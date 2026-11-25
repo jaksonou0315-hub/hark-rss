@@ -434,10 +434,10 @@ struct HomeShelves {
         let withArt = recent.filter { $0.poster != nil || $0.backdrop != nil }
         h.hero = Array((withArt.isEmpty ? recent : withArt).prefix(8))
         h.cont = Groupings.continueWatching(items)
-        let dTV = h.disney.filter(\.isTV).count
-        h.nMovies = h.movies.count + h.animeMovies.count + h.disney.count - dTV
-        h.nShows = h.shows.count + h.anime.count + h.variety.count + dTV
-        h.nOther = items.count - h.nMovies - h.nShows   // 纪录片/BL/短剧/演唱会/其他 都算进来，三格加起来 = 影片总数
+        // same rule as 设置 › 资源库: matched films / matched series / not matched online (BL, 纪录片… count as 电影 or 电视剧 by type)
+        for it in items {
+            if it.tmdbId == nil { h.nOther += 1 } else if it.isTV { h.nShows += 1 } else { h.nMovies += 1 }
+        }
         return h
     }
 }
