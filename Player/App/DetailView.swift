@@ -73,6 +73,8 @@ struct DetailView: View {
     @State private var showEdit = false
     @State private var barsVisible = true
     @State private var confirmRemove = false
+    @State private var deleteVersion: LibraryFile?
+    @State private var deleteError: String?
     @State private var openRelated: LibraryItem?
     @ObservedObject private var dl = DownloadStore.shared
 
@@ -429,9 +431,39 @@ struct DetailView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            Button { showEdit = true } label: { Label("编辑信息", systemImage: "square.and.pencil") }
+                            Button(role: .destructive) { deleteVersion = f } label: { Label("删除这个版本", systemImage: "trash") }
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
+            }
+        }
+        .confirmationDialog("删除这个版本？", isPresented: Binding(get: { deleteVersion != nil }, set: { if !$0 { deleteVersion = nil } }), titleVisibility: .visible, presenting: deleteVersion) { f in
+            Button("同时删除网盘里的文件", role: .destructive) { removeVersion(item, f, remote: true) }
+            Button("只从媒体库移除") { removeVersion(item, f, remote: false) }
+        } message: { f in Text(f.file.name) }
+        .alert("没有删除网盘文件", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+            Button("好") {}
+        } message: { Text(deleteError ?? "") }
+    }
+
+    private func removeVersion(_ item: LibraryItem, _ f: LibraryFile, remote: Bool) {
+        let last = item.files.count <= 1
+        if !remote {
+            library.removeFile(item.id, f.id); if pickedEp == f.id { pickedEp = nil }
+            if last { dismiss() }
+            return
+        }
+        Task {
+            do {
+                guard let src = sources.source(f.sourceId) else { throw AppError.message("找不到这个文件源") }
+                try await sources.provider(for: src).deleteRemote(f.file)
+                library.removeFile(item.id, f.id); if pickedEp == f.id { pickedEp = nil }
+                if last { dismiss() }
+            } catch {
+                deleteError = error.localizedDescription + "，媒体库里也没有移除。"
             }
         }
     }

@@ -154,6 +154,7 @@ enum TMDB {
 
     /// 中文译名 from /translations. nil = request failed (ask again later); .some(nil) = TMDB has no Chinese title.
     static func zhTitle(id: Int, tv: Bool) async -> String?? {
+        guard id > 0 else { return nil }
         guard let r = request("/\(tv ? "tv" : "movie")/\(id)/translations", [:]), let o = try? await HTTP.json(r) else { return nil }
         let ts = o.arr("translations").filter { $0.str("iso_639_1") == "zh" }
         for region in ["CN", "SG", "TW", "HK"] {
@@ -252,6 +253,7 @@ enum TMDB {
 
     /// Direct lookup, used for [tmdbid=123] in file / folder names.
     static func byId(_ id: Int, tv: Bool) async -> TMDBMatch? {
+        guard id > 0 else { return nil }
         guard let r = request("/\(tv ? "tv" : "movie")/\(id)", [:]), let o = try? await HTTP.json(r) else { return nil }
         var m = match(o, kind: tv ? "tv" : "movie")
         if m.genreIds.isEmpty { m.genreIds = o.arr("genres").compactMap { $0.int("id") } }
@@ -281,6 +283,7 @@ enum TMDB {
     /// Episode names/stills for a season.
     /// Season details are fetched once per show+season and cached (3 days, so airing shows pick up new episodes).
     static func season(tvId: Int, season: Int) async -> [Int: (name: String, still: URL?, overview: String?)] {
+        guard tvId > 0 else { return [:] }
         let key = "\(tvId)|\(season)|\(AppSettings.shared.tmdbLanguage)"
         if let c = TMDBCache.shared.season(key) {
             return Dictionary(uniqueKeysWithValues: c.map { ($0.key, (name: $0.value.name, still: $0.value.still, overview: $0.value.overview)) })
@@ -334,6 +337,7 @@ extension TMDB {
     private static func store(_ k: String, _ d: TMDBDetails) { cacheLock.lock(); cache[k] = d; cacheLock.unlock() }
 
     static func details(id: Int, tv: Bool) async -> TMDBDetails? {
+        guard id > 0 else { return nil }
         let key = "\(tv ? "tv" : "movie")-\(id)"
         if let c = cached(key) { return c }
         let lang = AppSettings.shared.tmdbLanguage

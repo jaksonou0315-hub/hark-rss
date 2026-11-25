@@ -217,7 +217,7 @@ final class SnapshotDB {
     @discardableResult
     func store(_ dir: RemoteFile?, listing: [RemoteFile], now: Date = Date()) -> Bool {
         let key = Self.key(dir)
-        let kept = listing.filter { $0.isDir || $0.isVideo || $0.isSubtitle }
+        let kept = listing.filter { $0.isDir || $0.isVideo || $0.isSubtitle || LocalArt.isLocalMeta($0) }
         let sig = Self.signature(kept)
         let old = dirs[key]
         if let old {
@@ -511,10 +511,10 @@ final class ScanCenter: ObservableObject {
     /// Walk the snapshot tree (no network) and turn it into found videos.
     nonisolated private static func assemble(_ src: MediaSource, _ folder: LibraryFolder, _ db: [String: DirSnap], lang: String,
                                              rootKey: String, rootParents: [String], into found: inout [ScanFound]) {
-        var stack: [(String, [String], Int)] = [(rootKey, rootParents, 0)]
+        var stack: [(String, [String], Int, [[RemoteFile]])] = [(rootKey, rootParents, 0, [])]
         var seen = Set<String>()
         while let top = stack.popLast() {
-            let (key, parents, depth) = top
+            let (key, parents, depth, anc) = top
             guard seen.insert(key).inserted, let snap = db[key], !snap.forbidden || !snap.children.isEmpty else { continue }
             let kids = snap.children
             var side: SubtitleService.Sidecars?
@@ -528,10 +528,11 @@ final class ScanCenter: ObservableObject {
             for f in kids {
                 if f.isDir {
                     if depth < ScanRules.maxDepth, !ScanRules.skipDir(f.name), !ScanRules.isDiscDir(f.name) {
-                        stack.append((f.id, [f.name] + parents, depth + 1))
+                        stack.append((f.id, [f.name] + parents, depth + 1, Array(([kids] + anc).prefix(2))))
                     }
                 } else if f.isVideo, !ScanRules.skipFile(f) {
                     var t = f; t.meta["folder"] = folder.id.uuidString
+                    LocalArt.tag(&t, dirs: [kids] + anc)
                     if side == nil { side = SubtitleService.Sidecars(kids, lang: lang) }
                     found.append(ScanFound(source: src, folder: folder, file: t, parents: parents,
                                            subs: side!.for(f)))

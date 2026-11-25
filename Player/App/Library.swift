@@ -278,7 +278,7 @@ final class LibraryStore: ObservableObject {
         let srcs = SourceStore.shared.sources
         let prefetchOff = Set(srcs.filter { $0.extra["prefetch"] == "0" }.map(\.id))
         let todo = items.filter { it in
-            it.tmdbId != nil && (it.certification == nil || it.genres == nil || it.keywords == nil || !(it.keywords ?? []).contains("#v4")
+            (it.tmdbId ?? 0) > 0 && (it.certification == nil || it.genres == nil || it.keywords == nil || !(it.keywords ?? []).contains("#v4")
                 || (!it.isTV && Groupings.isBL(it) && !(it.keywords ?? []).contains("#v5")))   // BL films: fetch runtime once for 微电影
                 && !(it.files.allSatisfy { prefetchOff.contains($0.sourceId) })
         }
@@ -724,6 +724,16 @@ final class LibraryStore: ObservableObject {
         save()
     }
 
+    /// One version / file leaves the item (the whole item when it was the last one).
+    func removeFile(_ itemId: String, _ fileId: String) {
+        var ex = Self.excludedFiles(); ex.insert(fileId)
+        UserDefaults.standard.set(Array(ex), forKey: "lib.excluded")
+        guard let j = items.firstIndex(where: { $0.id == itemId }) else { return }
+        items[j].files.removeAll { $0.id == fileId }
+        if items[j].files.isEmpty { items.remove(at: j) }
+        save()
+    }
+
     func restoreRemoved() {
         UserDefaults.standard.removeObject(forKey: "lib.excluded")
     }
@@ -825,6 +835,7 @@ final class LibraryStore: ObservableObject {
 
     private func needsMatch(_ it: LibraryItem) -> Bool {
         if it.tmdbId == nil, let o = overrides[it.id], o.match == nil { return false }
+        if (it.tmdbId ?? 0) < 0 { return false }      // 本地 NFO
         return it.tmdbId == nil || (it.isTV && it.files.contains { $0.episodeTitle == nil && $0.episode != nil })
     }
 
@@ -876,7 +887,7 @@ final class LibraryStore: ObservableObject {
     }
     /// matched, and for a show every numbered episode got its TMDB title
     nonisolated private static func matchComplete(_ it: LibraryItem) -> Bool {
-        it.tmdbId != nil && !(it.isTV && it.files.contains { $0.episodeTitle == nil && $0.episode != nil })
+        (it.tmdbId ?? 0) < 0 || it.tmdbId != nil && !(it.isTV && it.files.contains { $0.episodeTitle == nil && $0.episode != nil })
     }
     private func matchLoop() async {
         defer { flushMeta() }
@@ -932,6 +943,10 @@ final class LibraryStore: ObservableObject {
             }
             if found == nil { found = await TMDB.search(title: p.title, year: p.year, tv: item.isTV) }
             if let f = found, manual?.match == nil { found = await ZhNames.localized(f) }     // 中文名缓存 (manual matches kept as chosen)
+            if found == nil, manual?.match == nil, let local = await LocalNFO.load(item) {
+                ScanLog.log(.match, "\(label) → 本地 NFO/图片「\(local.title)」")
+                return local
+            }
             guard let m = found else {
                 let path = next.files.first.map { $0.file.path.isEmpty ? $0.file.name : $0.file.path } ?? ""
                 ScanLog.fail(.match, "\(label) 没匹配到（搜索词「\(p.title)」\(p.year.map { " \($0)" } ?? "")，\(String(format: "%.1f", Date().timeIntervalSince(t0)))s）路径：\(path)")

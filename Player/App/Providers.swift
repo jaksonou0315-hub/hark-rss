@@ -8,9 +8,12 @@ protocol SourceProvider: AnyObject {
     func playable(_ file: RemoteFile) async throws -> PlayableMedia
     /// Raw bytes of a small file (subtitles).
     func fetchData(_ file: RemoteFile) async throws -> Data
+    /// Delete a file on the drive (详情页长按版本 › 删除).
+    func deleteRemote(_ file: RemoteFile) async throws
 }
 
 extension SourceProvider {
+    func deleteRemote(_ file: RemoteFile) async throws { throw AppError.message("这个文件源暂不支持在 App 里删除文件") }
     func fetchData(_ file: RemoteFile) async throws -> Data {
         let p = try await playable(file)
         if p.url.isFileURL { return try Data(contentsOf: p.url) }
@@ -83,6 +86,7 @@ final class LocalProvider: SourceProvider {
     func playable(_ file: RemoteFile) async throws -> PlayableMedia {
         PlayableMedia(url: root.appendingPathComponent(file.path), title: file.name, resumeKey: resumeKey(file))
     }
+    func deleteRemote(_ file: RemoteFile) async throws { try FileManager.default.removeItem(at: root.appendingPathComponent(file.path)) }
 }
 
 // MARK: - SMB (browse with AMSMB2, play with VLC's smb2 access)
@@ -227,6 +231,14 @@ final class WebDAVProvider: SourceProvider {
         }
         guard let url = URL(string: s + file.path.urlPathEncoded) else { throw AppError.message("路径无效") }
         return PlayableMedia(url: url, title: file.name, headers: authHeader, resumeKey: resumeKey(file))
+    }
+    func deleteRemote(_ file: RemoteFile) async throws {
+        guard let url = URL(string: origin + file.path.urlPathEncoded) else { throw AppError.message("路径无效") }
+        var r = URLRequest(url: url); r.httpMethod = "DELETE"
+        for (k, v) in authHeader { r.setValue(v, forHTTPHeaderField: k) }
+        let (_, resp) = try await URLSession.shared.data(for: r)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) || code == 404 else { throw AppError.message("删除失败（HTTP \(code)）") }
     }
 }
 
