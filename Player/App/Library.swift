@@ -734,6 +734,27 @@ final class LibraryStore: ObservableObject {
         save()
     }
 
+    /// Hide every file of a source whose folder path (meta dirPath) is `np` or below; returns the hidden ids.
+    func removeFiles(source: UUID, under np: String) -> [String] {
+        var hit: [String] = []
+        for it in items { for f in it.files where f.sourceId == source {
+            let dp = f.file.meta["dirPath"] ?? ""
+            if dp == np || dp.hasPrefix(np + "/") { hit.append(f.id) }
+        } }
+        guard !hit.isEmpty else { return [] }
+        let hs = Set(hit)
+        var ex = Self.excludedFiles(); ex.formUnion(hs)
+        UserDefaults.standard.set(Array(ex), forKey: "lib.excluded")
+        for j in items.indices { items[j].files.removeAll { hs.contains($0.id) } }
+        items.removeAll { $0.files.isEmpty }
+        save()
+        return hit
+    }
+    func unexclude(_ ids: [String]) {
+        let ex = Self.excludedFiles().subtracting(ids)
+        UserDefaults.standard.set(Array(ex), forKey: "lib.excluded")
+    }
+
     func restoreRemoved() {
         UserDefaults.standard.removeObject(forKey: "lib.excluded")
     }

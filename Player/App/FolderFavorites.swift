@@ -27,6 +27,7 @@ final class FolderFavorites: ObservableObject {
     func toggle(_ s: MediaSource, _ d: RemoteFile?) {
         if contains(s, d) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d) }
         else {
+            restoreSub(fid(s, d))
             items.append(FavoriteFolder(sourceId: s.id, dir: d, title: d?.name ?? s.name))
             // A new favourite also goes into the media library and gets scanned right away (only the new folder).
             if !s.kind.isMediaServer {
@@ -43,6 +44,41 @@ final class FolderFavorites: ObservableObject {
             lib.removeFolder(f)
         }
     }
+    // MARK: 子文件夹: inside a favourite every sub-folder shows a filled star; tapping it takes just that sub-folder out.
+    /// covered sub-folder fid → its name path ("/整理好/短剧"), filled in while browsing (in memory)
+    private var covered: [String: String] = [:]
+    /// sub-folders taken out (persisted): fid → the library file ids hidden for it
+    private var removedSubs: [String: [String]] = (UserDefaults.standard.dictionary(forKey: "folderFavorites.removedSubs") as? [String: [String]]) ?? [:]
+    private func saveRemoved() { UserDefaults.standard.set(removedSubs, forKey: "folderFavorites.removedSubs") }
+
+    /// name path of a folder that is a favourite or sits inside one (nil = not covered)
+    func coverPath(_ s: MediaSource, _ d: RemoteFile?) -> String? {
+        let k = fid(s, d)
+        if let f = items.first(where: { $0.id == k }) { return "/" + (d?.name ?? f.title).trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
+        if removedSubs[k] != nil { return nil }
+        return covered[k]
+    }
+    /// called by a folder listing: its sub-folders inherit the star
+    func cover(_ s: MediaSource, parent: RemoteFile?, kids: [RemoteFile]) {
+        guard let base = coverPath(s, parent) else { return }
+        for k in kids where k.isDir { let id = fid(s, k); if removedSubs[id] == nil { covered[id] = base + "/" + k.name } }
+    }
+    func isInherited(_ s: MediaSource, _ d: RemoteFile) -> Bool { !contains(s, d) && coverPath(s, d) != nil }
+    func removeSub(_ s: MediaSource, _ d: RemoteFile) {
+        let k = fid(s, d)
+        guard let np = covered[k] else { return }
+        removedSubs[k] = LibraryStore.shared.removeFiles(source: s.id, under: np)
+        covered[k] = nil
+        saveRemoved()
+        objectWillChange.send()
+    }
+    /// favouriting a sub-folder that was taken out brings its files back
+    private func restoreSub(_ k: String) {
+        guard let ids = removedSubs.removeValue(forKey: k) else { return }
+        LibraryStore.shared.unexclude(ids)
+        saveRemoved()
+    }
+
     func move(from: IndexSet, to: Int) { items.move(fromOffsets: from, toOffset: to); save() }
     func purge(source: UUID) { items.removeAll { $0.sourceId == source }; save() }
 }
