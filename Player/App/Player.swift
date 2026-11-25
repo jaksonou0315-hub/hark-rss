@@ -30,6 +30,9 @@ final class PlayerController: NSObject, ObservableObject {
     private var styleSub: AnyCancellable?
     @Published var badges: [String] = []
     @Published var mediaBadges: [String] = []   // stays; shown top-centre with the controls
+    /// Top-left 「4K HDR10 · HEVC 10bit · 19 Mbps | 沉浸声 · DD+ 5.1」 pill shown once at start.
+    struct InfoPill: Equatable { var video: String; var videoSub: String; var audio: String; var audioSub: String }
+    @Published var infoPill: InfoPill?
     let pipBox = SamplePiP()
     @Published var pipActive = false
     private var didBadge = false
@@ -349,12 +352,59 @@ final class PlayerController: NSObject, ObservableObject {
         }
         badges = b
         mediaBadges = b
+        infoPill = makeInfoPill(dv: dv, audioBadge: audio)
         if b.contains("杜比视界") && engine is VLCEngine {
             toast = EngineChooser.nativeExts.contains(request.file.ext)
                 ? "杜比视界：请在设置里打开「苹果原生内核」以正确显示色彩"
                 : "VLC 内核显示杜比视界色彩不准，可在设置里把「MKV 播放内核」改为 MPV"
         }
         Task { try? await Task.sleep(nanoseconds: 5_000_000_000); badges = [] }
+        Task { try? await Task.sleep(nanoseconds: 6_000_000_000); infoPill = nil }
+    }
+
+    private func makeInfoPill(dv: Bool, audioBadge: String?) -> InfoPill? {
+        let name = request.file.name
+        let n = name.lowercased()
+        let probed = request.fileId.flatMap { MediaInfoStore.shared.infos[$0] }
+        // video
+        var res = ""
+        if let r = probed?.resolution, !r.isEmpty {
+            res = r.contains("4K") ? "4K" : r.contains("1080") ? "1080p" : r.contains("720") ? "720p" : ""
+        }
+        if res.isEmpty { res = n.contains("2160p") || n.contains("4k") || n.contains("uhd") ? "4K" : n.contains("1080") ? "1080p" : n.contains("720p") ? "720p" : "" }
+        var range = dv ? "杜比视界" : ""
+        if range.isEmpty, let c = probed?.colorRange, c != "SDR", !c.isEmpty { range = c }
+        if range.isEmpty { range = n.contains("hdr10+") || n.contains("hdr10plus") ? "HDR10+" : n.contains("hlg") ? "HLG" : n.contains("hdr") ? "HDR10" : "" }
+        var codec = ""
+        if let c = probed?.codec, !c.isEmpty { codec = c == "H.265" ? "HEVC" : c }
+        if codec.isEmpty { codec = ["x265", "h265", "h.265", "hevc"].contains(where: { n.contains($0) }) ? "HEVC" : ["x264", "h264", "h.264", "avc"].contains(where: { n.contains($0) }) ? "H.264" : n.contains("av1") ? "AV1" : "" }
+        let tenBit = n.contains("10bit") || n.contains("10-bit") || !range.isEmpty
+        var bits: [String] = []
+        if !codec.isEmpty { bits.append(tenBit ? "\(codec) 10bit" : codec) }
+        if request.file.size > 0, lengthMs > 10_000 {
+            let mbps = Double(request.file.size) * 8 / (Double(lengthMs) / 1000) / 1_000_000
+            if mbps >= 0.5 { bits.append(mbps >= 10 ? "\(Int(mbps.rounded())) Mbps" : String(format: "%.1f Mbps", mbps)) }
+        }
+        let video = [res, range].filter { !$0.isEmpty }.joined(separator: " ")
+        // audio
+        let an = (audioTracks.first { $0.id == currentAudio }?.name ?? "").lowercased() + " " + n
+        var ac = ""
+        if an.contains("truehd") { ac = "TrueHD" }
+        else if an.contains("eac3") || an.contains("e-ac-3") || an.contains("ddp") || an.contains("dd+") || (audioBadge ?? "").contains("Plus") { ac = "DD+" }
+        else if an.contains("dts-hd") || an.contains("dtshd") { ac = "DTS-HD" }
+        else if an.contains("dts") { ac = "DTS" }
+        else if an.contains("ac3") || an.contains("ac-3") || (audioBadge ?? "").contains("Dolby Digital") { ac = "DD" }
+        else if an.contains("flac") { ac = "FLAC" }
+        else if an.contains("aac") { ac = "AAC" }
+        else if an.contains("opus") { ac = "Opus" }
+        var ch = ""
+        if an.contains("7.1") { ch = "7.1" } else if an.contains("5.1") || an.contains("6ch") || an.contains("6 ch") { ch = "5.1" }
+        else if an.contains("2.0") || an.contains("stereo") { ch = "2.0" }
+        let atmos = DolbyBadges.nameHintsAtmos(name) || an.contains("atmos")
+        let audio = atmos ? "杜比全景声" : (ch == "5.1" || ch == "7.1") ? "沉浸声" : ch == "2.0" ? "立体声" : ac.isEmpty ? "" : "音频"
+        let audioSub = [ac, ch].filter { !$0.isEmpty }.joined(separator: " ")
+        if video.isEmpty && audio.isEmpty { return nil }
+        return InfoPill(video: video.isEmpty ? "视频" : video, videoSub: bits.joined(separator: "  "), audio: audio, audioSub: audioSub)
     }
 
     private func refreshTracks() {
@@ -609,16 +659,13 @@ struct PlayerView: View {
                 .padding(40)
             }
             LiveCaptionOverlay(captioner: c.captioner)
-            if !c.badges.isEmpty && !showControls {
+            if let pill = c.infoPill, !showControls, trackSheet == nil {
                 VStack {
-                    HStack(spacing: 8) {
-                        ForEach(c.badges, id: \.self) { b in
-                            Text(b).font(.caption.weight(.bold)).foregroundStyle(.white)
-                                .padding(.horizontal, 10).padding(.vertical, 6).glass(in: Capsule())
-                        }
-                    }.padding(.top, 64)
+                    HStack { MediaInfoPill(info: pill); Spacer() }
                     Spacer()
-                }.allowsHitTesting(false).transition(.opacity)
+                }
+                .padding(.top, 14).padding(.leading, 22)
+                .allowsHitTesting(false)
             }
             if locked {
                 if showControls {
@@ -701,16 +748,16 @@ struct PlayerView: View {
         }
         .sheet(isPresented: $showOnline) { OnlineSubtitleSheet(controller: c) }
         .animation(.easeInOut(duration: 0.2), value: showControls)
-        .animation(.spring(response: 0.35, dampingFraction: 0.9), value: trackSheet)
+        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: trackSheet)
         .animation(.spring(response: 0.35, dampingFraction: 0.9), value: showList)
         .animation(.spring, value: c.toast)
     }
 
-    /// Side panel dropping from the top right (like VidHub) so the video keeps playing in view; height follows the content.
+    /// Side panel growing out of the bottom-right buttons (VidHub-style spring) so the video keeps playing in view; height follows the content.
     private func trackPanel(_ k: TrackSheetKind) -> some View {
         GeometryReader { g in
             let land = g.size.width > g.size.height
-            ZStack(alignment: land ? .topTrailing : .top) {
+            ZStack(alignment: land ? .bottomTrailing : .bottom) {
                 Color.black.opacity(0.001).contentShape(Rectangle())
                     .onTapGesture { closePanel() }
                 Group {
@@ -725,8 +772,8 @@ struct PlayerView: View {
                     .background(.ultraThinMaterial.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .padding(.trailing, land ? 20 : 0).padding(.top, land ? 24 : 110)
-                    .transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
+                    .padding(.trailing, land ? 20 : 0).padding(.bottom, land ? 72 : 90)
+                    .transition(.scale(scale: 0.55, anchor: .bottomTrailing).combined(with: .opacity))
             }
         }
         .ignoresSafeArea(edges: .vertical)
@@ -1357,5 +1404,52 @@ private extension View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
             .containerBackground(.clear, for: .navigation)
+    }
+}
+
+
+/// Pops in as an icon, springs open to show the video / audio format, folds back and fades (VidHub-style).
+struct MediaInfoPill: View {
+    let info: PlayerController.InfoPill
+    @State private var stage = 0     // 0 hidden · 1 icon · 2 open
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "play.circle.fill").font(.system(size: 22, weight: .semibold)).symbolRenderingMode(.hierarchical)
+            if stage == 2 {
+                HStack(spacing: 12) {
+                    block(info.video, info.videoSub)
+                    if !info.audio.isEmpty {
+                        Rectangle().fill(.white.opacity(0.25)).frame(width: 0.6, height: 24)
+                        block(info.audio, info.audioSub)
+                    }
+                }
+                .fixedSize()
+                .transition(.opacity.combined(with: .offset(x: -12)))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.leading, 6).padding(.trailing, stage == 2 ? 14 : 6).padding(.vertical, 5)
+        .background(.ultraThinMaterial.opacity(0.85), in: Capsule())
+        .background(Color.black.opacity(0.3), in: Capsule())
+        .clipShape(Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+        .scaleEffect(stage == 0 ? 0.3 : 1, anchor: .leading)
+        .opacity(stage == 0 ? 0 : 1)
+        .task {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.65)) { stage = 1 }
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { stage = 2 }
+            try? await Task.sleep(nanoseconds: 3_200_000_000)
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { stage = 1 }
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            withAnimation(.easeOut(duration: 0.3)) { stage = 0 }
+        }
+    }
+    private func block(_ a: String, _ b: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(a).font(.system(size: 12, weight: .bold))
+            if !b.isEmpty { Text(b).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.6)) }
+        }
+        .lineLimit(1)
     }
 }

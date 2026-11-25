@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.34（build 121）。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.35（build 122）。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -43,6 +43,7 @@
 - 1.22.32：子分类页竖排货架（ItemGridView.showShelves）；BL 微电影按片长 rt:N ≤50 分钟。未编译、未真机验证。
 - 1.22.33：ItemGridView 用 LibraryStore.shared 快照（pool，2 秒防抖）+ memoItems/memoEntries，不再随同步每次重算。未编译、未真机验证。
 - 1.22.34：TrackSheet 重做（Page 枚举 + path，pageChrome 隐藏系统栏），trackPanel 顶部右侧弹出，panelHeight 随内容；MPV sub-scale。未编译、未真机验证。
+- 1.22.35：trackPanel 改回右下角弹出；MediaInfoPill（Player.swift 末尾）+ PlayerController.makeInfoPill。未真机验证。
 - 1.22.22–23：匹配时降温（元数据每 4 秒合并发布、补全 4 并发、Thermal 降速、ImageIO 缩略解码、不预载背景图）；海报屏幕上失败自动重试 + 独立 URLSession。
 - 1.22.20–21：中英混名只在「中文名 + 纯外文原名」时拆分；长按菜单期间暂停首页货架刷新（MenuGate）。
 - 1.22.19：ISO 播放、「全部」点不进去的修复（改为 Button + path.append，同步/补全期间首页重建节流）。
