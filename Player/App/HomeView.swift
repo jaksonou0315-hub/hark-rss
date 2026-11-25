@@ -1215,16 +1215,24 @@ struct ItemGridView: View {
         .toolbar {
             if selecting {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(selected.count == items.count ? "全不选" : "全选") {
-                        selected = selected.count == items.count ? [] : Set(items.map(\.id))
+                    Button { selected = selected.count == items.count ? [] : Set(items.map(\.id)) } label: {
+                        Image(systemName: selected.count == items.count ? "circle.dashed" : "checklist").font(.system(size: 15, weight: .semibold))
                     }
+                    .accessibilityLabel(selected.count == items.count ? "全不选" : "全选")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { selecting = false; selected = [] }.bold()
+                    Button { selecting = false; selected = [] } label: {
+                        Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
+                    }
+                    .accessibilityLabel("完成")
                 }
             } else {
+                // icons only, small: the text 「选择」 made the top-right capsule too big
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("选择") { selecting = true; selected = [] }
+                    Button { selecting = true; selected = [] } label: {
+                        Image(systemName: "checkmark.circle").font(.system(size: 15, weight: .semibold))
+                    }
+                    .accessibilityLabel("选择")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -1232,7 +1240,7 @@ struct ItemGridView: View {
                         sortButton(1, "名称", "A→Z", "Z→A")
                         sortButton(2, "评分", "低→高", "高→低")
                         sortButton(3, "年份", "从旧到新", "从新到旧")
-                    } label: { Image(systemName: "arrow.up.arrow.down") }
+                    } label: { Image(systemName: "arrow.up.arrow.down").font(.system(size: 14, weight: .semibold)) }
                     .menuActionDismissBehavior(.disabled)
                 }
             }
