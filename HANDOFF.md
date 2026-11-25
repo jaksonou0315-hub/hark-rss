@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.31（build 118）。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.32（build 119）。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -40,6 +40,7 @@
 - 1.22.29：TMDB API 域名 api.tmdb.org 优先、api.themoviedb.org 兜底（HTTP.TMDBHost，Store.swift），未编译、未真机验证。
 - 1.22.30：ScrapeFailures.swift 刮削失败账本；PosterCache 解码合并/取消/预取；PosterImage 收 posterReady 单卡刷新；删海报质量设置（PosterSpec），未真机验证。
 - 1.22.31：ZhNames.swift 中文名缓存；Resume.snapshot；LibraryStore.item(id) 索引；首页进度只刷新继续观看；PlayerController 初始化即解析链接。未编译、未真机验证。
+- 1.22.32：子分类页竖排货架（ItemGridView.showShelves）；BL 微电影按片长 rt:N ≤50 分钟。未编译、未真机验证。
 - 1.22.22–23：匹配时降温（元数据每 4 秒合并发布、补全 4 并发、Thermal 降速、ImageIO 缩略解码、不预载背景图）；海报屏幕上失败自动重试 + 独立 URLSession。
 - 1.22.20–21：中英混名只在「中文名 + 纯外文原名」时拆分；长按菜单期间暂停首页货架刷新（MenuGate）。
 - 1.22.19：ISO 播放、「全部」点不进去的修复（改为 Button + path.append，同步/补全期间首页重建节流）。

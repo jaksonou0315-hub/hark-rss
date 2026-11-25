@@ -398,7 +398,7 @@ extension TMDB {
                             }(),
                             keywords: ((o.dict("keywords")?.arr(tv ? "results" : "keywords")) ?? []).compactMap { $0.str("name")?.lowercased() }
                                 + (o.arr("networks") + o.arr("production_companies")).compactMap { $0.str("name").map { "net:" + $0.lowercased() } }
-                                + ["#v2", "#v3", "#v4"],
+                                + ["#v2", "#v3", "#v4", "#v5"],
                             collectionId: o.dict("belongs_to_collection")?.int("id"),
                             collectionName: o.dict("belongs_to_collection")?.str("name"),
                             collectionPoster: o.dict("belongs_to_collection")?.str("poster_path").flatMap { URL(string: imageBase + "w500" + $0) },

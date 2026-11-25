@@ -176,7 +176,7 @@ enum Groupings {
     static func autoBLSub(_ i: LibraryItem) -> BLSub {
         // 微电影: tagged in title/folder or by Douban/TMDB genre "短片".
         let hay = i.title + (i.originalTitle ?? "") + (i.files.first?.file.path ?? "")
-        if !i.isTV, hay.contains("微电影") || (i.dbGenres ?? []).contains("短片") || (i.genres ?? []).contains("短片") { return .micro }
+        if !i.isTV, isMicroFilm(i, hay) { return .micro }
         switch autoCategory(i, ignoreBL: true) {
         case .shortDrama: return .short
         case .anime, .animeMovie: return .anime
@@ -187,6 +187,15 @@ enum Groupings {
         }
     }
     static func blSub(_ i: LibraryItem) -> BLSub { blSubOverride(i.id) ?? autoBLSub(i) }
+    /// TMDB has no 短片 genre, so besides the name / Douban genre also: TMDB keyword "short film" or runtime ≤ 50 min.
+    private static func isMicroFilm(_ i: LibraryItem, _ hay: String) -> Bool {
+        if hay.contains("微电影") || hay.contains("短片") || hay.localizedCaseInsensitiveContains("short film") { return true }
+        if (i.dbGenres ?? []).contains("短片") || (i.genres ?? []).contains("短片") { return true }
+        let kw = i.keywords ?? []
+        if kw.contains("short film") || kw.contains("short") { return true }
+        if let rt = kw.first(where: { $0.hasPrefix("rt:") }).flatMap({ Int($0.dropFirst(3)) }), rt > 0, rt <= 50 { return true }
+        return false
+    }
     @MainActor static func setBLSub(_ ids: [String], _ c: BLSub?) {
         var d = (UserDefaults.standard.dictionary(forKey: blSubKey) as? [String: String]) ?? [:]
         for id in ids { d[id] = c?.rawValue }
@@ -1130,6 +1139,7 @@ struct ItemGridView: View {
             HomeStyle.bg.ignoresSafeArea()
             ScrollView {
                 if bl { blTabs } else if disney { disneyTabs } else if Groupings.regionTabs(title) != nil { regionTabs }
+                if showShelves { subShelvesView } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)], spacing: 18) {
                     ForEach(Array(entries.enumerated()), id: \.element.id) { idx, e in
                       Group {
@@ -1169,6 +1179,7 @@ struct ItemGridView: View {
                 .padding(16)
                 .padding(.bottom, 120)
                 .task(id: prefetchKey) { prefetchPosters(from: 0) }
+                }
             }
             if selecting { selectionBar }
             if let t = toast {
@@ -1221,6 +1232,64 @@ struct ItemGridView: View {
                 Text(name)
             }
         }
+    }
+
+    /// 「全部」 on a page with sub-categories: one shelf per sub-category, stacked like Home; a tab still shows the grid.
+    private var showShelves: Bool {
+        guard !selecting else { return false }
+        if bl { return blTab == nil }
+        if disney { return disneyTab == nil }
+        if Groupings.regionTabs(title) != nil { return regionTab == nil }
+        return false
+    }
+    private var subGroups: [(String, [LibraryItem])] {
+        let xs = items
+        if bl { return Groupings.BLSub.allCases.map { c in (c.name, xs.filter { Groupings.blSub($0) == c }) }.filter { !$0.1.isEmpty } }
+        if disney { return Groupings.DisneySub.allCases.map { c in (c.name, xs.filter { Groupings.disneySub($0) == c }) }.filter { !$0.1.isEmpty } }
+        let defs = Groupings.regionTabs(title) ?? []
+        return defs.map { d in (d.0, xs.filter { d.1.contains(Groupings.region($0)) }) }.filter { !$0.1.isEmpty }
+    }
+    private func pickSub(_ name: String) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if bl { blTab = Groupings.BLSub.allCases.first { $0.name == name } }
+            else if disney { disneyTab = Groupings.DisneySub.allCases.first { $0.name == name } }
+            else { regionTab = name }
+            selected = []
+        }
+    }
+    private var subShelvesView: some View {
+        LazyVStack(alignment: .leading, spacing: 26) {
+            ForEach(subGroups, id: \.0) { g in
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(g.0).font(.title3.bold())
+                        Spacer()
+                        Button { pickSub(g.0) } label: {
+                            HStack(spacing: 3) { Text("全部 · \(g.1.count)"); Image(systemName: "chevron.right") }
+                                .font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 16)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(g.1.prefix(30)) { it in
+                                NavigationLink(value: it) { PosterTile(item: it) }.buttonStyle(.plain)
+                                    .contextMenu {
+                                        if bl { BLSubMenuItems(item: it) }
+                                        if disney { DisneySubMenuItems(item: it) }
+                                        CategoryMenuItems(item: it, flat: true)
+                                    }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                }
+            }
+        }
+        .padding(.top, 16)
+        .padding(.bottom, 120)
     }
 
     private var blTabs: some View {

@@ -278,7 +278,8 @@ final class LibraryStore: ObservableObject {
         let srcs = SourceStore.shared.sources
         let prefetchOff = Set(srcs.filter { $0.extra["prefetch"] == "0" }.map(\.id))
         let todo = items.filter { it in
-            it.tmdbId != nil && (it.certification == nil || it.genres == nil || it.keywords == nil || !(it.keywords ?? []).contains("#v4"))
+            it.tmdbId != nil && (it.certification == nil || it.genres == nil || it.keywords == nil || !(it.keywords ?? []).contains("#v4")
+                || (!it.isTV && Groupings.isBL(it) && !(it.keywords ?? []).contains("#v5")))   // BL films: fetch runtime once for 微电影
                 && !(it.files.allSatisfy { prefetchOff.contains($0.sourceId) })
         }
         var changed = 0
@@ -294,7 +295,8 @@ final class LibraryStore: ObservableObject {
                 if !d.genres.isEmpty { xs[i].genres = d.genres }
                 xs[i].certification = d.certification ?? ""
                 xs[i].countries = d.countries
-                xs[i].keywords = d.keywords
+                // runtime kept as "rt:<分钟>" (BL 微电影 = 50 分钟以内的电影)
+                xs[i].keywords = d.keywords + (d.runtime.map { ["rt:\($0)"] } ?? [])
                 xs[i].collectionId = d.collectionId; xs[i].collectionName = d.collectionName; xs[i].collectionPoster = d.collectionPoster
                 xs[i].regions = d.regionCodes; xs[i].lang = d.lang
             }
