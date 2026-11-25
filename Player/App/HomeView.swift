@@ -36,6 +36,7 @@ enum ShelfRoute: Hashable {
     case items(String, [String])          // title, item ids
     case buckets(String, [Bucket])
     case bl
+    case disney
     case collection(String, [String])     // TMDB movie collection: name, item ids
 }
 
@@ -56,19 +57,19 @@ enum Groupings {
 
     /// 首页分类。用户长按 / 详情页 ⋯ 手动指定的分类优先，其次自动判断。
     enum Category: String, CaseIterable {
-        case movie, animeMovie, tv, shortDrama, anime, variety, doc, concert, bl, other
+        case movie, animeMovie, tv, disney, shortDrama, anime, variety, doc, concert, bl, other
         var name: String {
             switch self {
             case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动画"
             case .variety: "综艺"; case .doc: "纪录片"; case .bl: "BL"; case .other: "其他"
-            case .shortDrama: "短剧"; case .concert: "演唱会"
+            case .shortDrama: "短剧"; case .concert: "演唱会"; case .disney: "迪斯尼"
             }
         }
         var icon: String {
             switch self {
             case .movie: "film"; case .animeMovie: "sparkles.tv"; case .tv: "tv"; case .anime: "sparkles"
             case .variety: "music.mic"; case .doc: "globe.asia.australia"; case .bl: "heart"; case .other: "square.grid.2x2"
-            case .shortDrama: "iphone"; case .concert: "music.note"
+            case .shortDrama: "iphone"; case .concert: "music.note"; case .disney: "wand.and.stars"
             }
         }
     }
@@ -91,7 +92,7 @@ enum Groupings {
         blCache = c; return c
     }
     static func invalidateCaches() {
-        memoLock.lock(); catCache = nil; blCache = nil; autoMemo = [:]; memoLock.unlock()
+        memoLock.lock(); catCache = nil; blCache = nil; disneyCache = nil; autoMemo = [:]; memoLock.unlock()
     }
     static func categoryOverride(_ id: String) -> Category? {
         catDict()[id].flatMap(Category.init(rawValue:))
@@ -200,6 +201,60 @@ enum Groupings {
         NotificationCenter.default.post(name: .categoryChanged, object: nil)
     }
 
+    // MARK: 迪斯尼 (Disney / Pixar productions) with sub-tabs 电影 / 电视剧 / 动漫
+
+    enum DisneySub: String, CaseIterable {
+        case movie, tv, anime
+        var name: String { switch self { case .movie: "电影"; case .tv: "电视剧"; case .anime: "动漫" } }
+    }
+    private static let disneySubKey = "lib.disneysub"
+    nonisolated(unsafe) private static var disneyCache: [String: String]?
+    private static func disneyDict() -> [String: String] {
+        memoLock.lock(); defer { memoLock.unlock() }
+        if let c = disneyCache { return c }
+        let c = (UserDefaults.standard.dictionary(forKey: disneySubKey) as? [String: String]) ?? [:]
+        disneyCache = c; return c
+    }
+    static func isDisney(_ i: LibraryItem) -> Bool { category(i) == .disney }
+    static func autoDisneySub(_ i: LibraryItem) -> DisneySub {
+        switch autoCategory(i, ignoreBL: true) {
+        case .anime, .animeMovie: return .anime
+        default: return i.isTV ? .tv : .movie
+        }
+    }
+    static func disneySub(_ i: LibraryItem) -> DisneySub {
+        disneyDict()[i.id].flatMap(DisneySub.init(rawValue:)) ?? autoDisneySub(i)
+    }
+    @MainActor static func setDisneySub(_ ids: [String], _ c: DisneySub?) {
+        var d = (UserDefaults.standard.dictionary(forKey: disneySubKey) as? [String: String]) ?? [:]
+        for id in ids { d[id] = c?.rawValue }
+        UserDefaults.standard.set(d, forKey: disneySubKey)
+        if c != nil {      // moving into a 迪斯尼 sub-category also puts the item in 迪斯尼
+            var cd = (UserDefaults.standard.dictionary(forKey: catKey) as? [String: String]) ?? [:]
+            for id in ids { cd[id] = Category.disney.rawValue }
+            UserDefaults.standard.set(cd, forKey: catKey)
+        }
+        memoLock.lock(); disneyCache = nil; memoLock.unlock()
+        invalidateCaches()
+        NotificationCenter.default.post(name: .categoryChanged, object: nil)
+    }
+    /// TMDB production companies / networks (stored as "net:<name>" keywords). Disney+ alone is not enough:
+    /// it also carries Marvel, Star Wars and Korean dramas that Disney didn't make.
+    private static let disneyStudios: [String] = [
+        "walt disney pictures", "walt disney animation", "walt disney productions", "walt disney television", "walt disney feature",
+        "disney television animation", "disneytoon", "disney channel", "disney junior", "disney xd", "disney jr",
+        "disney pictures", "disney animation", "disney+ original", "pixar",
+    ]
+    private static let disneyRegex = try! NSRegularExpression(pattern: "迪斯尼|迪士尼|皮克斯|disney|pixar", options: [.caseInsensitive])
+    private static func autoDisney(_ i: LibraryItem) -> Bool {
+        if (i.keywords ?? []).contains(where: { k in k.hasPrefix("net:") && disneyStudios.contains { k.contains($0) } }) { return true }
+        for f in i.files.prefix(3) {          // a 「迪士尼」/「Pixar」 folder in the drive path
+            let s = f.file.path.contains("/") ? f.file.path : f.file.name
+            if disneyRegex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
+        }
+        return false
+    }
+
     static func autoCategory(_ i: LibraryItem, ignoreBL: Bool = false) -> Category {
         // Regex-heavy, so memoise per item; the signature changes whenever the inputs do.
         let sig = "\(ignoreBL)|\(i.title)|\(i.originalTitle ?? "")|\(i.tmdbId ?? 0)|\(i.kind)|\(i.keywords?.count ?? -1)|\(i.genres?.joined() ?? "")|\(i.files.count)|\(i.files.first?.id ?? "")|\(i.dbGenres?.joined() ?? "-")"
@@ -212,6 +267,7 @@ enum Groupings {
     }
     private static func autoCategoryUncached(_ i: LibraryItem, ignoreBL: Bool) -> Category {
         if !ignoreBL && autoBL(i) { return .bl }
+        if !ignoreBL && autoDisney(i) { return .disney }
         if matches(i, concertRegex) || (i.keywords ?? []).contains(where: { concertKeywords.contains($0) }) { return .concert }
         if matches(i, shortRegex) || (i.keywords ?? []).contains(where: { k in shortKeywords.contains(k) || (k.hasPrefix("net:") && shortPlatforms.contains { k.contains($0) }) }) { return .shortDrama }
         if i.tmdbId == nil { return .other }
@@ -332,6 +388,7 @@ struct HomeShelves {
     var animeMovies: [LibraryItem] = []
     var anime: [LibraryItem] = []
     var bl: [LibraryItem] = []
+    var disney: [LibraryItem] = []
     var shortDramas: [LibraryItem] = []
     var concerts: [LibraryItem] = []
     var docs: [LibraryItem] = []
@@ -356,6 +413,7 @@ struct HomeShelves {
         h.variety = by[.variety] ?? []
         h.docs = by[.doc] ?? []
         h.bl = by[.bl] ?? []
+        h.disney = by[.disney] ?? []
         h.shortDramas = by[.shortDrama] ?? []
         h.concerts = by[.concert] ?? []
         h.other = by[.other] ?? []
@@ -364,8 +422,9 @@ struct HomeShelves {
         let withArt = recent.filter { $0.poster != nil || $0.backdrop != nil }
         h.hero = Array((withArt.isEmpty ? recent : withArt).prefix(8))
         h.cont = Groupings.continueWatching(items)
-        h.nMovies = h.movies.count + h.animeMovies.count
-        h.nShows = h.shows.count + h.anime.count + h.variety.count
+        let dTV = h.disney.filter(\.isTV).count
+        h.nMovies = h.movies.count + h.animeMovies.count + h.disney.count - dTV
+        h.nShows = h.shows.count + h.anime.count + h.variety.count + dTV
         h.nOther = items.count - h.nMovies - h.nShows   // 纪录片/BL/短剧/演唱会/其他 都算进来，三格加起来 = 影片总数
         return h
     }
@@ -427,6 +486,7 @@ struct HomeView: View {
                             shelfRow("电影", shelves.movies)
                             shelfRow("动画电影", shelves.animeMovies)
                             shelfRow("电视剧", shelves.shows)
+                            shelfRow("迪斯尼", shelves.disney, route: .disney)
                             shelfRow("短剧", shelves.shortDramas)
                             shelfRow("动画", shelves.anime)
                             shelfRow("综艺", shelves.variety)
@@ -465,6 +525,7 @@ struct HomeView: View {
                 case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
+                case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
                 }
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
@@ -821,6 +882,20 @@ struct CategoryMenuItems: View {
     }
 }
 
+struct DisneySubMenuItems: View {
+    let item: LibraryItem
+    var body: some View {
+        let cur = Groupings.disneySub(item)
+        Section("迪斯尼 子分类（当前：\(cur.name)）") {
+            ForEach(Groupings.DisneySub.allCases, id: \.self) { c in
+                Button { Groupings.setDisneySub([item.id], c) } label: {
+                    if c == cur { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+                }
+            }
+        }
+    }
+}
+
 struct BLSubMenuItems: View {
     let item: LibraryItem
     var body: some View {
@@ -842,6 +917,7 @@ extension View {
             .contextMenu {
                 Group {
                     if Groupings.isBL(item) { BLSubMenuItems(item: item) }
+                    if Groupings.isDisney(item) { DisneySubMenuItems(item: item) }
                     CategoryMenuItems(item: item, flat: true)
                 }
                 .onAppear { MenuGate.open() }
@@ -955,12 +1031,14 @@ struct ItemGridView: View {
     let title: String
     let ids: [String]
     var bl = false
+    var disney = false
     var groupCollections = false
     var sortByYear = false
     @EnvironmentObject var library: LibraryStore
     @AppStorage("grid.sort") private var sort = 0          // 0 添加时间 1 名称 2 评分 3 年份 (shared by every category)
     @AppStorage("grid.sortAsc") private var asc = false
     @State private var blTab: Groupings.BLSub? = nil
+    @State private var disneyTab: Groupings.DisneySub? = nil
     @State private var regionTab: String? = nil
     @State private var tick = 0
     @State private var selecting = false
@@ -973,6 +1051,9 @@ struct ItemGridView: View {
         if bl {
             let all = library.items.filter(Groupings.isBL).sorted { $0.added > $1.added }
             xs = blTab.map { t in all.filter { Groupings.blSub($0) == t } } ?? all
+        } else if disney {
+            let all = library.items.filter(Groupings.isDisney).sorted { $0.added > $1.added }
+            xs = disneyTab.map { t in all.filter { Groupings.disneySub($0) == t } } ?? all
         } else {
             let byId = Dictionary(library.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let base = ids.compactMap { byId[$0] }
@@ -1018,7 +1099,7 @@ struct ItemGridView: View {
         ZStack(alignment: .bottom) {
             HomeStyle.bg.ignoresSafeArea()
             ScrollView {
-                if bl { blTabs } else if Groupings.regionTabs(title) != nil { regionTabs }
+                if bl { blTabs } else if disney { disneyTabs } else if Groupings.regionTabs(title) != nil { regionTabs }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)], spacing: 18) {
                     ForEach(entries) { e in
                       switch e {
@@ -1044,6 +1125,7 @@ struct ItemGridView: View {
                                 .contextMenu {
                                     Button { selecting = true; selected = [it.id] } label: { Label("多选", systemImage: "checkmark.circle") }
                                     if bl { BLSubMenuItems(item: it) }
+                                    if disney { DisneySubMenuItems(item: it) }
                                     CategoryMenuItems(item: it, flat: true)
                                 }
                         }
@@ -1126,6 +1208,26 @@ struct ItemGridView: View {
         }
     }
 
+    private var disneyTabs: some View {
+        let all = library.items.filter(Groupings.isDisney)
+        let counts = Dictionary(grouping: all, by: Groupings.disneySub).mapValues(\.count)
+        let tabs: [(Groupings.DisneySub?, String, Int)] = [(nil, "全部", all.count)] + Groupings.DisneySub.allCases.map { ($0, $0.name, counts[$0] ?? 0) }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(tabs, id: \.1) { t in
+                    Button { withAnimation(.easeInOut(duration: 0.2)) { disneyTab = t.0; selected = [] } } label: {
+                        Text("\(t.1) \(t.2)").font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14).frame(height: 36)
+                            .foregroundStyle(disneyTab == t.0 ? Color.black : Color.white)
+                            .background(disneyTab == t.0 ? Color.white : HomeStyle.card, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 10)
+        }
+    }
+
     private var regionTabs: some View {
         let byId = Dictionary(library.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let base = ids.compactMap { byId[$0] }
@@ -1162,6 +1264,14 @@ struct ItemGridView: View {
                     Button { moveSub(nil) } label: { Label("BL 子分类改回自动", systemImage: "arrow.uturn.backward") }
                 }
             }
+            if disney {
+                Section("迪斯尼 子分类") {
+                    ForEach(Groupings.DisneySub.allCases, id: \.self) { c in
+                        Button("迪斯尼 · " + c.name) { moveDisney(c) }
+                    }
+                    Button { moveDisney(nil) } label: { Label("迪斯尼 子分类改回自动", systemImage: "arrow.uturn.backward") }
+                }
+            }
             ForEach(Groupings.Category.allCases, id: \.self) { c in
                 Button(c.name) { move(to: c) }
             }
@@ -1180,6 +1290,14 @@ struct ItemGridView: View {
         let ids = Array(selected)
         Groupings.setBLSub(ids, c)
         toast = c.map { "已把 \(ids.count) 部移到「BL · \($0.name)」" } ?? "已恢复 \(ids.count) 部的自动子分类"
+        selected = []
+        selecting = false
+    }
+
+    private func moveDisney(_ c: Groupings.DisneySub?) {
+        let ids = Array(selected)
+        Groupings.setDisneySub(ids, c)
+        toast = c.map { "已把 \(ids.count) 部移到「迪斯尼 · \($0.name)」" } ?? "已恢复 \(ids.count) 部的自动子分类"
         selected = []
         selecting = false
     }
@@ -1323,6 +1441,7 @@ struct LibrarySearchView: View {
                 case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
+                case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
                 }
             }
         }
