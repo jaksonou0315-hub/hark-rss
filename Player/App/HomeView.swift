@@ -762,8 +762,9 @@ struct HeroCarousel: View {
         (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 0
     }
     private var heroH: CGFloat {
+        // VidHub: poster fills the width and its bottom (dots) sits at ≈1.47 × width from the screen top
         let s = UIScreen.main.bounds
-        return min(s.width * 1.3, max(s.height, s.width) * 0.6)
+        return min(min(s.width, s.height) * 1.47, max(s.height, s.width) * 0.72) + safeTop
     }
 
     var body: some View {
