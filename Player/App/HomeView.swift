@@ -213,8 +213,8 @@ enum Groupings {
     // MARK: 迪斯尼 (Disney / Pixar productions) with sub-tabs 电影 / 电视剧 / 动漫
 
     enum DisneySub: String, CaseIterable {
-        case movie, tv, anime
-        var name: String { switch self { case .movie: "电影"; case .tv: "电视剧"; case .anime: "动漫" } }
+        case movie, animeMovie, tv, anime
+        var name: String { switch self { case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动漫" } }
     }
     private static let disneySubKey = "lib.disneysub"
     nonisolated(unsafe) private static var disneyCache: [String: String]?
@@ -227,7 +227,8 @@ enum Groupings {
     static func isDisney(_ i: LibraryItem) -> Bool { category(i) == .disney }
     static func autoDisneySub(_ i: LibraryItem) -> DisneySub {
         switch autoCategory(i, ignoreBL: true) {
-        case .anime, .animeMovie: return .anime
+        case .animeMovie: return i.isTV ? .anime : .animeMovie
+        case .anime: return i.isTV ? .anime : .animeMovie
         default: return i.isTV ? .tv : .movie
         }
     }
