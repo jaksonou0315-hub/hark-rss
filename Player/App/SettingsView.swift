@@ -8,6 +8,7 @@ struct SettingsView: View {
     enum Page: Hashable, Identifiable { case play, av, control, ai; var id: Self { self } }
     @State private var page: Page?
     @AppStorage(MetaSource.key) private var metaSource = "tmdb"
+    @AppStorage("posterQuality") private var posterQuality = PosterQuality.standard.rawValue
     @ObservedObject private var sourceStore = SourceStore.shared
     @State private var cd2Edit: MediaSource?
     @AppStorage("scan.low115") private var low115 = true
@@ -67,6 +68,22 @@ struct SettingsView: View {
                     if let tmdbStatus { Text(tmdbStatus).font(.footnote) }
                 } header: { Text("海报墙 · TMDB") } footer: {
                     Text("在 themoviedb.org › 设置 › API 免费申请。Key 只保存在本机钥匙串中。")
+                }
+
+                Section {
+                    Picker("海报保存质量", selection: $posterQuality) {
+                        ForEach(PosterQuality.allCases) { q in
+                            VStack(alignment: .leading) { Text(q.label); Text(q.detail).font(.caption).foregroundStyle(.secondary) }.tag(q.rawValue)
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                    .onChange(of: posterQuality) { _, _ in
+                        // re-save every poster at the new quality
+                        PosterCache.clearDisk(); PosterCache.shared.clearMemory()
+                        library.precachePosters(library.items)
+                    }
+                } header: { Text("海报墙 · 本地海报") } footer: {
+                    Text("海报会保存在本机，重开 App 直接显示，不用再等下载。改质量后会清掉已存的海报并在后台按新质量重新下载。占用空间见「存储与缓存」里的「海报缓存」。")
                 }
 
                 Section {

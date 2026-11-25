@@ -58,6 +58,37 @@ struct AuroraBackground: View {
     }
 }
 
+/// 设置 › 海报墙 › 海报保存质量. Only posters / episode stills follow it; hero backdrops stay 1400 px.
+enum PosterQuality: String, CaseIterable, Identifiable {
+    case small, standard, high, original
+    var id: String { rawValue }
+    static var current: PosterQuality { PosterQuality(rawValue: UserDefaults.standard.string(forKey: "posterQuality") ?? "") ?? .standard }
+    var label: String {
+        switch self { case .small: "省空间"; case .standard: "标准"; case .high: "高清"; case .original: "原图" }
+    }
+    var detail: String {
+        switch self {
+        case .small: "300 像素 · 每张约 20 KB"
+        case .standard: "400 像素 · 每张约 40 KB"
+        case .high: "600 像素 · 每张约 80 KB"
+        case .original: "TMDB 780 像素原文件 · 每张约 150 KB"
+        }
+    }
+    /// TMDB size segment to download for a poster
+    var tmdbSize: String {
+        switch self { case .small: "w342"; case .standard: "w500"; case .high: "w780"; case .original: "w780" }
+    }
+    /// longest edge kept on disk (nil = keep the downloaded bytes untouched)
+    var diskPixel: Int? {
+        switch self { case .small: 300; case .standard: 400; case .high: 600; case .original: nil }
+    }
+    var jpegQuality: CGFloat {
+        switch self { case .small: 0.72; case .standard: 0.82; case .high: 0.9; case .original: 0.9 }
+    }
+    /// decoded size kept in memory / drawn (originals are still decoded small so the wall doesn't eat RAM)
+    var displayPixel: Int { min(diskPixel ?? 600, 600) }
+}
+
 /// Poster loader: memory cache → own disk cache (Caches/posters, small pre-sized JPEGs that survive relaunch)
 /// → network (shared in-flight loads, retries). Disk hits show on the first frame after launch like Infuse/VidHub.
 @MainActor
@@ -79,7 +110,14 @@ final class PosterCache {
         c.timeoutIntervalForRequest = 30
         return URLSession(configuration: c)
     }()
-    nonisolated static func maxPixel(_ u: URL) -> Int { u.absoluteString.contains("/w1280") || u.absoluteString.contains("/w780") ? 1400 : 400 }
+    nonisolated static func isBackdrop(_ u: URL) -> Bool { u.absoluteString.contains("/w1280") || u.absoluteString.contains("/w780") }
+    nonisolated static func maxPixel(_ u: URL) -> Int { isBackdrop(u) ? 1400 : PosterQuality.current.displayPixel }
+    /// TMDB poster URLs are stored as w500; download the size the chosen quality needs (cache key stays the stored URL).
+    nonisolated static func networkURL(_ u: URL) -> URL {
+        let s = u.absoluteString
+        guard s.hasPrefix("https://image.tmdb.org/t/p/w500/") else { return u }
+        return URL(string: s.replacingOccurrences(of: "/t/p/w500/", with: "/t/p/\(PosterQuality.current.tmdbSize)/")) ?? u
+    }
     nonisolated static func file(_ u: URL) -> URL {
         // FNV-1a 64 of the URL string: stable across launches (Hasher is seeded per process)
         var h: UInt64 = 0xcbf29ce484222325
@@ -102,14 +140,19 @@ final class PosterCache {
     /// Network fetch → pre-sized image, written to disk. Never touches the memory cache (safe for background precache).
     nonisolated static func fetch(_ u: URL, attempts: Int = 3) async -> UIImage? {
         for attempt in 0..<attempts {
-            var r = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            var r = URLRequest(url: networkURL(u), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
             r.setValue("image/*", forHTTPHeaderField: "Accept")
             if let (d, resp) = try? await session.data(for: r),
                (resp as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true,
                let img = downsample(d, maxPixel: maxPixel(u)) {
-                if let jpg = img.jpegData(compressionQuality: 0.85) {
+                let q = PosterQuality.current
+                let out: Data?
+                if isBackdrop(u) { out = img.jpegData(compressionQuality: 0.85) }
+                else if let px = q.diskPixel { out = (px == maxPixel(u) ? img : downsample(d, maxPixel: px))?.jpegData(compressionQuality: q.jpegQuality) }
+                else { out = d }
+                if let out {
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                    try? jpg.write(to: file(u), options: .atomic)
+                    try? out.write(to: file(u), options: .atomic)
                 }
                 return img
             }

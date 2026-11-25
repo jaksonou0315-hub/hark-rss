@@ -103,3 +103,4 @@
 | 1.22.22 | 109 | 0d2100a | cooler matching: buffered metadata publishes (4 s), enrich 4-wide, thermal back-off, ImageIO downsampled posters, no backdrop precache |
 | 1.22.23 | 110 | e30af72 | posters retry while on screen (3/8/20/45 s), dedicated poster URLSession |
 | 1.22.24 | 111 | — | 海报磁盘缓存 Caches/posters（预缩放 JPEG，重启后首帧直接显示）；启动时把最新 90 张海报+12 张横幅从磁盘预热到内存，再后台把缺的海报全部下载到磁盘；设置「存储与缓存」新增「海报缓存」一行 |
+| 1.22.25 | 112 | — | 设置 › 海报墙 新增「海报保存质量」：省空间 300px / 标准 400px / 高清 600px / 原图（TMDB w780 原文件）；改质量会清掉海报缓存并后台按新质量重新下载 |
