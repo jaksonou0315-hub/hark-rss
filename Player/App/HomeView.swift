@@ -62,7 +62,7 @@ enum Groupings {
             switch self {
             case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动画"
             case .variety: "综艺"; case .doc: "纪录片"; case .bl: "BL"; case .other: "其他"
-            case .shortDrama: "短剧"; case .concert: "演唱会"; case .disney: "迪斯尼"
+            case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .disney: "迪斯尼"
             }
         }
         var icon: String {
@@ -276,10 +276,11 @@ enum Groupings {
         return c
     }
     private static func autoCategoryUncached(_ i: LibraryItem, ignoreBL: Bool) -> Category {
+        // BL folders keep their own short dramas; every other 短剧/漫剧/AI 剧 (红果、ReelShort…) lives only in 短剧漫剧
         if !ignoreBL && autoBL(i) { return .bl }
+        if matches(i, shortRegex) || (i.keywords ?? []).contains(where: { k in shortKeywords.contains(k) || (k.hasPrefix("net:") && shortPlatforms.contains { k.contains($0) }) }) { return .shortDrama }
         if !ignoreBL && autoDisney(i) { return .disney }
         if matches(i, concertRegex) || (i.keywords ?? []).contains(where: { concertKeywords.contains($0) }) { return .concert }
-        if matches(i, shortRegex) || (i.keywords ?? []).contains(where: { k in shortKeywords.contains(k) || (k.hasPrefix("net:") && shortPlatforms.contains { k.contains($0) }) }) { return .shortDrama }
         if i.tmdbId == nil { return .other }
         let anim = isAnimation(i)
         if i.isTV {
@@ -310,7 +311,7 @@ enum Groupings {
         "河马剧场", "番茄短剧", "点众", "九州短剧", "麦芽短剧", "繁花剧场", "抖音短剧", "快手短剧", "微短剧",
     ]
     private static let concertRegex = try! NSRegularExpression(pattern: "演唱会|演唱會|音乐会|音樂會|巡演|巡回演唱|concert|live tour|world tour|in concert|コンサート|ライブ|콘서트", options: [.caseInsensitive])
-    private static let shortRegex = try! NSRegularExpression(pattern: "短剧|短劇|微短剧|竖屏剧|小剧场", options: [.caseInsensitive])
+    private static let shortRegex = try! NSRegularExpression(pattern: "短剧|短劇|微短剧|竖屏剧|小剧场|漫剧|漫劇|动态漫|動態漫|AI ?短?剧|AI ?短?劇|AIGC ?剧|红果|紅果|hongguo|reel ?short|drama ?box|short ?max|good ?short|net ?short|flex ?tv|drama ?wave|河马剧场|番茄短剧|抖音短剧|快手短剧|九州短剧|麦芽短剧|繁花剧场", options: [.caseInsensitive])
     private static func matches(_ i: LibraryItem, _ re: NSRegularExpression) -> Bool {
         for s in [i.title, i.originalTitle ?? ""] + i.files.prefix(3).map({ $0.file.path.contains("/") ? $0.file.path : $0.file.name }) {
             if re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
@@ -335,7 +336,7 @@ enum Groupings {
 
     static func genres(_ items: [LibraryItem]) -> [Bucket] {
         var map: [String: [LibraryItem]] = [:]
-        for i in items { for g in i.genres ?? [] { map[g, default: []].append(i) } }
+        for i in items where category(i) != .shortDrama { for g in i.genres ?? [] { map[g, default: []].append(i) } }   // 短剧漫剧 only shows in its own category
         return map.map { Bucket(name: $0.key, items: $0.value) }.sorted { $0.items.count > $1.items.count }
     }
 
@@ -505,7 +506,7 @@ struct HomeView: View {
                             shelfRow("动画电影", shelves.animeMovies)
                             shelfRow("电视剧", shelves.shows)
                             shelfRow("迪斯尼", shelves.disney, route: .disney)
-                            shelfRow("短剧", shelves.shortDramas)
+                            shelfRow("短剧漫剧", shelves.shortDramas)
                             shelfRow("动画", shelves.anime)
                             shelfRow("综艺", shelves.variety)
                             shelfRow("纪录片", shelves.docs)
