@@ -1159,7 +1159,7 @@ struct ItemGridView: View {
         ZStack(alignment: .bottom) {
             HomeStyle.bg.ignoresSafeArea()
             ScrollView {
-                if bl { blTabs } else if disney { disneyTabs } else if Groupings.regionTabs(title) != nil { regionTabs }
+                // sub-category chip bar removed (user 2025-11-26): 「全部 · N」 on each shelf opens that sub-category
                 if showShelves { subShelvesView } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)], spacing: 18) {
                     ForEach(Array(entries.enumerated()), id: \.element.id) { idx, e in
@@ -1209,7 +1209,7 @@ struct ItemGridView: View {
                     .task(id: t) { try? await Task.sleep(nanoseconds: 1_800_000_000); withAnimation { toast = nil } }
             }
         }
-        .navigationTitle(selecting ? "已选 \(selected.count) 部" : title)
+        .navigationTitle(selecting ? "已选 \(selected.count) 部" : (subTabName ?? title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
@@ -1227,6 +1227,13 @@ struct ItemGridView: View {
                     .accessibilityLabel("完成")
                 }
             } else {
+                if subTabName != nil {
+                    // inside one sub-category: back returns to the shelves of 「全部」, not out of the page
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { clearSub() } label: { Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold)) }
+                            .accessibilityLabel("返回")
+                    }
+                }
                 // icons only, small: the text 「选择」 made the top-right capsule too big
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { selecting = true; selected = [] } label: {
@@ -1245,7 +1252,7 @@ struct ItemGridView: View {
                 }
             }
         }
-        .navigationBarBackButtonHidden(selecting)
+        .navigationBarBackButtonHidden(selecting || subTabName != nil)
         .foregroundStyle(.white)
         .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
         .onAppear { if pool.isEmpty { pool = library.items; recompute() } }
@@ -1288,6 +1295,15 @@ struct ItemGridView: View {
         if disney { return Groupings.DisneySub.allCases.map { c in (c.name, xs.filter { Groupings.disneySub($0) == c }) }.filter { !$0.1.isEmpty } }
         let defs = Groupings.regionTabs(title) ?? []
         return defs.map { d in (d.0, xs.filter { d.1.contains(Groupings.region($0)) }) }.filter { !$0.1.isEmpty }
+    }
+    private var subTabName: String? {
+        if bl { return blTab?.name }
+        if disney { return disneyTab?.name }
+        if Groupings.regionTabs(title) != nil { return regionTab }
+        return nil
+    }
+    private func clearSub() {
+        withAnimation(.easeInOut(duration: 0.2)) { blTab = nil; disneyTab = nil; regionTab = nil; selected = [] }
     }
     private func pickSub(_ name: String) {
         withAnimation(.easeInOut(duration: 0.2)) {
