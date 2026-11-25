@@ -763,7 +763,7 @@ struct HeroCarousel: View {
     }
     private var heroH: CGFloat {
         let s = UIScreen.main.bounds
-        return min(s.width * 1.42, max(s.height, s.width) * 0.66)
+        return min(s.width * 1.3, max(s.height, s.width) * 0.6)
     }
 
     var body: some View {
