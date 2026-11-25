@@ -664,7 +664,8 @@ struct PlayerView: View {
                     HStack { MediaInfoPill(info: pill); Spacer() }
                     Spacer()
                 }
-                .padding(.top, 14).padding(.leading, 22)
+                .padding(.top, videoInset.height + 14).padding(.leading, videoInset.width + 22)
+                .ignoresSafeArea()
                 .allowsHitTesting(false)
             }
             if locked {
@@ -748,7 +749,7 @@ struct PlayerView: View {
         }
         .sheet(isPresented: $showOnline) { OnlineSubtitleSheet(controller: c) }
         .animation(.easeInOut(duration: 0.2), value: showControls)
-        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: trackSheet)
+        .animation(.spring(response: 0.42, dampingFraction: 0.78), value: trackSheet)
         .animation(.spring(response: 0.35, dampingFraction: 0.9), value: showList)
         .animation(.spring, value: c.toast)
     }
@@ -767,23 +768,42 @@ struct PlayerView: View {
                                    openOnline: { closePanel(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showOnline = true } })
                     }
                 }
-                    .frame(width: land ? 320 : min(g.size.width - 32, 340),
+                    .frame(width: land ? 280 : min(g.size.width - 32, 300),
                            height: min(g.size.height * (land ? 0.86 : 0.6), panelHeight(k)))
-                    .background(.ultraThinMaterial.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .background(.ultraThinMaterial.opacity(0.95), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 0.5))
                     .padding(.trailing, land ? 20 : 0).padding(.bottom, land ? 72 : 90)
-                    .transition(.scale(scale: 0.55, anchor: .bottomTrailing).combined(with: .opacity))
+                    // grows out of the tapped icon and folds back into it (VidHub-style)
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 0.06, anchor: panelAnchor(k)).combined(with: .opacity),
+                        removal: .scale(scale: 0.06, anchor: panelAnchor(k)).combined(with: .opacity.animation(.easeIn(duration: 0.18)))))
             }
         }
         .ignoresSafeArea(edges: .vertical)
     }
 
+    /// Letterbox / pillarbox bars around the picture in 「适应屏幕」 mode, so overlays sit on the video, not on black.
+    private var videoInset: CGSize {
+        let d = c.engine.videoDims
+        let W = screenSize.width, H = screenSize.height
+        guard curFill == 0, d.width > 0, d.height > 0, W > 0, H > 0 else { return .zero }
+        let va = d.width / d.height, sa = W / H
+        if va > sa { return CGSize(width: 0, height: max(0, (H - W / va) / 2)) }
+        return CGSize(width: max(0, (W - H * va) / 2), height: 0)
+    }
+
+    /// Where the button that opened a panel sits on the panel's frame, so the panel grows out of that icon.
+    private func panelAnchor(_ k: TrackSheetKind) -> UnitPoint {
+        switch k { case .subtitle: return UnitPoint(x: 0.36, y: 1.08); case .audio: return UnitPoint(x: 0.63, y: 1.08); case .more: return UnitPoint(x: 0.9, y: 1.08) }
+    }
+
     private func panelHeight(_ k: TrackSheetKind) -> CGFloat {
         switch k {
-        case .more: return 250
-        case .audio: return 60 + CGFloat(max(1, c.audioTracks.count)) * 62
-        case .subtitle: return 560
+        case .more: return 230
+        case .audio: return 50 + CGFloat(max(1, c.audioTracks.count)) * 50
+        case .subtitle: return 470
         }
     }
 
@@ -800,12 +820,6 @@ struct PlayerView: View {
                 // top: close | fill mode, shrink (picture in picture)
                 HStack(spacing: 14) {
                     roundButton("xmark") { close() }
-                    Spacer()
-                    HStack(spacing: 6) {
-                        ForEach(c.mediaBadges, id: \.self) { b in
-                            Text(b).font(.caption.weight(.bold)).padding(.horizontal, 12).padding(.vertical, 7).glass(in: Capsule())
-                        }
-                    }
                     Spacer()
                     roundButton(curFill == 0 ? "arrow.up.left.and.arrow.down.right.rectangle" : curFill == 1 ? "rectangle.arrowtriangle.2.inward" : "arrow.left.and.right.square") {
                         curFill = (curFill + 1) % 3
@@ -846,8 +860,11 @@ struct PlayerView: View {
                         speedMenu
                         Spacer()
                         Button { trackSheet = .subtitle; hideTask?.cancel() } label: { Image(systemName: "text.bubble").font(.title2).frame(width: 44, height: 44) }
+                            .opacity(trackSheet == .subtitle ? 0 : 1).scaleEffect(trackSheet == .subtitle ? 0.4 : 1)
                         Button { trackSheet = .audio; hideTask?.cancel() } label: { Image(systemName: "waveform.circle").font(.title2).frame(width: 44, height: 44) }
+                            .opacity(trackSheet == .audio ? 0 : 1).scaleEffect(trackSheet == .audio ? 0.4 : 1)
                         Button { trackSheet = .more; hideTask?.cancel() } label: { Image(systemName: "gearshape").font(.title2).frame(width: 44, height: 44) }
+                            .opacity(trackSheet == .more ? 0 : 1).scaleEffect(trackSheet == .more ? 0.4 : 1)
                     }
                 }
                 .padding(.top, 6)
@@ -1332,9 +1349,9 @@ struct TrackSheet: View {
         Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.horizontal, 20).padding(.vertical, 6)
     }
     private func sectionTitle(_ t: String) -> some View {
-        Text(t).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.45))
+        Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.45))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 2)
+            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 2)
     }
     private func empty(_ t: String) -> some View {
         Text(t).font(.footnote).foregroundStyle(.white.opacity(0.45)).frame(maxWidth: .infinity).padding(.vertical, 16)
@@ -1343,29 +1360,29 @@ struct TrackSheet: View {
     private func navRow(_ icon: String, _ title: String, _ sub: String?, chevron: Bool = true, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(width: 26)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.medium))
-                    if let sub, !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
+                Image(systemName: icon).font(.system(size: 15, weight: .medium)).frame(width: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 15, weight: .medium))
+                    if let sub, !sub.isEmpty { Text(sub).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
-                if chevron { Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.75)) }
+                if chevron { Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.6)) }
             }
-            .padding(.horizontal, 20).frame(minHeight: 52).contentShape(Rectangle())
+            .padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
     /// ✓ · title / grey detail
     private func line(_ name: String, _ detail: String?, selected: Bool, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
             HStack(spacing: 14) {
-                Image(systemName: "checkmark").font(.system(size: 16, weight: .semibold)).opacity(selected ? 1 : 0).frame(width: 26)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
-                    if let detail, !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
+                Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).opacity(selected ? 1 : 0).frame(width: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name).font(.system(size: 15, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
+                    if let detail, !detail.isEmpty { Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 20).frame(minHeight: 52).contentShape(Rectangle())
+            .padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
     private func pageHeader(_ t: String) -> some View {
