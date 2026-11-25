@@ -757,6 +757,14 @@ struct HeroCarousel: View {
     @State private var page = 0
     @State private var logos: [String: URL] = [:]
     @State private var metas: [String: TMDBDetails] = [:]
+    /// Poster-shaped hero (≈2:3 like VidHub), never more than ~2/3 of the screen; runs up under the status bar.
+    private var safeTop: CGFloat {
+        (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 0
+    }
+    private var heroH: CGFloat {
+        let s = UIScreen.main.bounds
+        return min(s.width * 1.42, max(s.height, s.width) * 0.66)
+    }
 
     var body: some View {
         if !items.isEmpty {
@@ -779,7 +787,8 @@ struct HeroCarousel: View {
                     .padding(.bottom, 4)
                 }
             }
-            .frame(height: 600)
+            .frame(height: heroH)
+            .padding(.top, -safeTop)
             .task(id: items.map(\.id)) {
                 for it in items where metas[it.id] == nil {
                     if let id = it.tmdbId, let d = await TMDB.details(id: id, tv: it.isTV) { metas[it.id] = d }
@@ -798,7 +807,7 @@ struct HeroCarousel: View {
         let d = metas[it.id]
         return ZStack(alignment: .bottom) {
             PosterImage(url: d?.posterHi ?? it.poster ?? it.backdrop, title: "")
-                .frame(width: width, height: 600)
+                .frame(width: width, height: heroH)
                 .clipped()
                 .overlay(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.45),
                                                 .init(color: HomeStyle.bg.opacity(0.85), location: 0.78), .init(color: HomeStyle.bg, location: 1)],
@@ -808,7 +817,7 @@ struct HeroCarousel: View {
                     AsyncImage(url: logo) { ph in
                         if let i = ph.image { i.resizable().scaledToFit() } else { title(it) }
                     }
-                    .frame(maxWidth: width * 0.7, maxHeight: 110)
+                    .frame(maxWidth: width * 0.62, maxHeight: 84)
                     .shadow(color: .black.opacity(0.4), radius: 6)
                 } else {
                     title(it)
@@ -816,18 +825,18 @@ struct HeroCarousel: View {
                 meta(it, d)
                 if let o = (MetaSource.douban && it.dbIntro?.isEmpty == false ? it.dbIntro : d?.overview?.isEmpty == false ? d?.overview : it.overview), !o.isEmpty {
                     Text(o).font(.footnote).foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(3).multilineTextAlignment(.leading)
+                        .lineLimit(2).multilineTextAlignment(.center)
                         .padding(.horizontal, 18)
                 }
             }
             .padding(.bottom, 26)
         }
-        .frame(width: width, height: 600)
+        .frame(width: width, height: heroH)
         .contentShape(Rectangle())
     }
 
     private func title(_ it: LibraryItem) -> some View {
-        Text(it.title).font(.system(size: 34, weight: .heavy)).multilineTextAlignment(.center).lineLimit(2)
+        Text(it.title).font(.system(size: 26, weight: .heavy)).multilineTextAlignment(.center).lineLimit(2)
             .padding(.horizontal, 24).shadow(color: .black.opacity(0.5), radius: 6)
     }
 
