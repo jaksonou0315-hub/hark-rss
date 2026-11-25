@@ -1,0 +1,105 @@
+# HarkPlayer version history (condensed)
+- 1.0–1.3 (11-20): base player; 夸克/光鸭, AI 实时字幕, 系统翻译; NativePlayer AVPlayer for MP4/MOV (Dolby), MKV in VLC; scan fixes, TrackSheet.
+- 1.4–1.7: ThinScrubber, SubtitleStyle; DetailView; HomeView shelves; AITranslator LLM subtitle translation (external subs only).
+- 1.8–1.8.2: MoreDrives (123, pCloud, Box, OneDrive/Dropbox/Yandex via api.oplist.org); TMDB cache lock crash fix; listRetrying.
+- 1.9–1.11.2: FolderFavorites 文件源 tab, ＋ slot; ScanScheduler (SourceGate, CrawlRun, SnapshotDB); no launch scan, manual scan relists all; favorite-folder search; two-phase scan; count line.
+- 1.12–1.12.3: progressive library (publisher + matchLoop, staged until matched); perf; tile tap fix.
+- 1.13–1.13.2: detail ⋯ menu (编辑信息, 下载, 标记, 分享, 单片重扫, 移除); back button dup fix; 相关推荐 + scroll-hide top bar.
+- 1.14–1.14.2: MPV engine for MKV DV (setting 自动/MPV/VLC); related tap fix; 光鸭 paging fix + background task.
+- 1.15–1.15.6: category shelves via TMDB keywords; manual 移到分类; 短剧/演唱会; 短剧 by TMDB networks; list deadline (180s cloud/90s); flat long-press menu, single count line; removed 未观看, shelf order, home top bar hide on scroll.
+- 1.15.7 (9efc5b5): native player X toggles with tap, auto-hides 3.5s while playing.
+- 1.15.8 (e72a6fd): scan CPU — snapshot walk detached off main, Sidecars per folder (linear), flushIfStale 20s.
+- 1.15.9 (d9aef3c): crash closing native player — stop() idempotent.
+- 1.15.10 (ac2e6bd): start() aborts if stopped after awaits; stop() no replaceCurrentItem(nil); dismantle pauses; auto-PiP inline off. Untested.
+- 1.15.11 (7ea711e): MPV crash breadcrumb (MPVGuard steps); after an MPV crash, auto engine uses VLC and Settings shows the crash step + 重新启用 MPV; EDR setter async. MPV root cause still unknown (crash leaves no .ips).
+- 1.15.12 (12cc8e3): MPV crashes inside mpv_initialize (breadcrumb). Added synchronous MPV startup log + 设置 › 播放 › 导出 MPV 日志. Waiting on user's log.
+- 1.15.13 (48a733c): MPV crash root cause = libmpv (static in app) bound FFmpeg/libass/freetype/dav1d/harfbuzz symbols to MobileVLCKit's FFmpeg 4.4 → 'libavcodec build 63 incompatible with runtime 58' fatal. CI now force-loads MPVKit static libs (Player/ci/arx.py extracts ar members w/o name collisions, drops vulkan.o from avcodec/swscale; avfilter not force-loaded). Verified no binds to VLCKit except libtasn1. Untested on device.
+- 1.16 (ec693fa): 全部 grid multi-select (选择 / long-press 多选) → 移到分类 batch; detail 文件位置 section (drive, meta dirPath set at scan, file names, long-press copy). Untested.
+- 1.16.1 (99a0c66): episode/version tiles contentShape (thumbnail taps did nothing); 查看全部 sheet plays after dismiss.
+- 1.17 (9a9e26d): BL sub-categories 电影/电视剧/短剧/动画/综艺 (auto from non-BL category, override lib.blsub), tabs on BL page, batch move, long-press.
+- 1.17.1 (266cd9a): episode tile first tap selects (文件位置 shows that one episode), second tap plays.
+- 1.17.2 (aa70965): episode tap = info card (overview, drive/path/file, 播放), never plays; top 播放 plays picked episode.
+- 1.18 (253e81f): 媒体信息 cards 视频/音频/字幕 (MediaInfo.swift: filename hints + VLCMedia network parse, cached mediainfo.v1). HDR range from filename only.
+- 1.18.1 (c9c2479): removed 播放 button from episode info card.
+- 1.18.2 (0a6e2c0): movie version tap selects (highlight), 媒体信息 + top play follow it; no auto-play.
+- 1.18.3 (42b02f3, build 50): rotate-to-landscape left video as thin strip; VideoHost container re-fits engine view, MPV drawableSize follows bounds.
+- 1.18.4 (7632d90, build 51): MPV rotation fix = forced VO reconfig (video-aspect-override nudge) since MPVKit moltenvk context only resizes on reconfig; mpv destroy moved onto drain queue (crash in mpv_wait_event).
+- 1.18.5 (a62fc58, build 52) pushed, build CANCELLED by user (停止); not delivered: OrientationLock portrait outside player, close rotates first.
+- 1.18.6 (ccd323e, build 53): player opens landscape; close snaps to portrait (animations off) and dismisses without slide; app portrait-locked outside player on iPhone (OrientationLock + OrientationDelegate in HarkPlayerApp.swift). Includes 1.18.5.
+- 1.18.7 (e7375ce, build 54): PlaybackRouter.play presents player with animations disabled (no slide-up); player onAppear snaps to landscape.
+- 1.18.8 (d024928, build 55): FillSlider (SubtitleStyle.swift) for 字幕大小/粗细(weight 0-3, subStyle.weight; bold = weight>=2)/描边/背景不透明度.
+- 1.18.9 (0ed52a1, build 56): subtitle colour = ColorSlider spectrum (white left 8%, then hues); presets/ColorPicker removed.
+- 1.18.10 (44d5101, build 57): .tp/.trp added to video extensions (Korean TS captures).
+- 1.19 (cf4ff5d, build 58): movies grouped by TMDB collection (belongs_to_collection → LibraryItem.collectionId/Name/Poster; #v3 re-enrich) in 电影/动画电影 grids; CollectionTile → ShelfRoute.collection sorted by year.
+- 1.20 (7c56e3c, build 59): region sub-tabs (Groupings.region/regionTabs) for 电影/动画电影/电视剧/动画/综艺/纪录片; LibraryItem.regions (ISO) + lang; #v4 re-enrich.
+- 1.20.3 (2fd4642, build 62): star button on drive folder rows/tiles; favouriting adds folder to library + delta scan; unfavouriting removes it from library (1.20.1/1.20.2 builds cancelled, folded in).
+- 1.20.4 (77ba573, build 63): scan lag fix: enrich batches publishes (60 items/4 s), Groupings category memo + cached override dicts, Home debounce 1.5 s, FolderView smart map off-main. Cause: watchdog 8BADF00D in FolderView.smartItem; Home frozen during 数据同步中.
+- 1.20.5 (473e4d3, build 64): removed episode info card (第1季·第1集, drive/path/file) under episode thumbnails in detail view (user asked).
+- 1.20.6 (5289d11, build 65, not delivered alone): enrich runs 8 concurrent TMDB detail requests, saves per batch; top pill 「补全分类 剩余 N」. Cause of region tabs all in 其他: enrich unfinished.
+- 1.20.7 (62616ae, build 66): full rescan always relists every folder (dropped 15-min verified skip) so new files appear. Delivered with 1.20.6.
+- 1.20.8 (953eef8, build 67): 文件源 favourite rows show yellow star (tap = 取消收藏), long-press 重新扫描 / 取消收藏; drive subfolders long-press 重新扫描, plus 编辑匹配 only on a film/show's own folder (direct videos or season dirs). LibraryStore.rescanDir force-crawls one subtree.
+- 1.20.9 (bb0e105, build 68): category grid sort menu 添加时间/名称/评分/年份; first tap ascending (年份 从旧到新), repeat tap flips; shared via AppStorage grid.sort/grid.sortAsc.
+
+## 1.20.10 (build 69, 4e28e31) 2026-11-23
+- Edge swipe-back works on pages with hidden nav bar/back button (App/SwipeBack.swift: UINavigationController extension sets interactivePopGestureRecognizer delegate). Untested on device.
+
+## 1.20.12 (build 71, ab87501) 2026-11-23
+- 电影 grid region tabs: 华语/日韩/欧美/东南亚电影/其他 (Region.th added; TH folded into 东南亚 everywhere). 1.20.11 (泰国电影 tab) superseded, build cancelled.
+
+## 1.20.13 (build 72, 54d10fc) 2026-11-23
+- DetailView top bar pinned to window safe-area top (windowTopInset, ignoresSafeArea), buttons 44pt; was sitting too low because hidden nav bar still reserved space.
+
+## 1.20.14 (build 73, d257ced) 2026-11-23
+- KeyboardIdle.swift: app-wide keyboard auto-hides 3 s after shown/last keystroke (even with no typing); waits while IME marked text pending. Search views scrollDismissesKeyboard(.immediately).
+
+## 1.20.15 (build 76, 79d9907) 2026-11-23
+- Settings top: 「播放体验」 4 tiles (SettingsTile) 播放 / 音画 / 操控 / AI 字幕, each pushes a page (PlaybackSettingsPage, SubtitleSettingsPage as 音画 incl. 杜比兼容 + SubtitleStyleEditor, ControlSettingsPage, AISettingsPage). Lower sections (TMDB, 媒体库, 关于) unchanged per user. New @AppStorage ctl.doubleTap / ctl.seek (5–60 s) / ctl.hide (2–10 s) used in Player.swift (VLC/MPV player).
+
+## 1.21.0 (build 77, 42ea147) — 2026-11-23
+- 播放体验 sub-pages rebuilt per user's reference screenshots: 播放 (自动下一集, 记忆进度, 跳片头/回顾, TheIntroDB 在线片头片尾, 跳片尾, 跳预告, 内核), 音画 (默认画面 默认/填充/拉伸, 杜比兼容, 服务器清晰度, 跟随视频方向, 画中画 + 回到桌面自动画中画, 字幕), 操控 (旋转/按钮/快进快退时长/双击/滑动音量亮度/捏合/锁定/默认倍速/长按快进), AI 字幕 (总开关, AI 翻译开关, 模型列表, 用量).
+- Player: auto next episode, skip pill, manual intro/credits marks, gestures layer, lock, snapshot to Photos, long-press speed.
+- PiP only on native AVPlayer (MP4/MOV); VLC/MPV not supported. Untested on device. 音画 reference image (图二) never received.
+
+## 1.21.1 (build 78, 691935f) — 2026-11-23
+- Settings 「刮削源」: TMDB / 豆瓣 cards, horizontal scroll, white frame = selected (user's design). 豆瓣 = TMDB posters/categories + Douban rating & synopsis (Douban.swift: movie.douban.com/j/subject_suggest + m.douban.com/rexxar/api/v2/{movie|tv}/id, no key). LibraryItem dbId/dbRating/dbIntro; LibraryStore.enrichDouban (sequential, 0.6 s pause). Detail shows 豆瓣 badge linking to subject. Untested.
+
+## 1.21.2 (build 79, 3fd78aa) — 2026-11-23
+- BL detection: user reported BL all landing in 电影/电视剧. Douban lookup now runs for every source (not only 豆瓣 source); Douban genre 「同性」 → BL unless TMDB marks GL. Added TMDB keywords gay relationship etc. LibraryItem.dbGenres. Untested.
+
+## 1.21.3 (build 80, a2d5428) 2026-11-23
+- 编辑信息：选中剧集结果时卡片内出现 第N季 / 第N集 下拉（季数、集数取自 TMDB）和 确认 按钮。确认后按文件名排序，从所选集开始依次编号，季集写入 overrides，重扫保留。未真机测试。
+
+## 1.21.4 (build 81, dff28c4) 2026-11-23
+- 编辑信息 季/集 改为弹出数字网格选择页（NumberGridPicker），修复长剧下拉菜单卡顿后跳回顶部。未真机测试。
+
+## 1.21.5 (build 82, 6b3194f) 2026-11-23
+- 搜索页空白状态：历史记录（AppStorage search.history，最多 20 条，垃圾桶清空，ChipFlow 自适应宽度）+ 推荐观看（媒体库随机 9 部，优先评分≥6.5，换一批）。去掉类型 chips。不加文件源/影视服务器切换（用户说不用）。未真机测试。
+
+## 1.21.6 (build 83, 7a55079) 2026-11-23
+- 设置顶部 StorageCard 空间占用（视频=tmp, 图片=Caches/URLCache, 资源库=library/tmdb/scan, 下载, AI 模型=Models+Fonts, 其他）+ 清理图片和临时缓存。iCloud 同步（自签多半无权限）和 Trakt（需用户 Client ID）暂缓。未真机测试。
+
+## 1.21.7 (build 84, ed4c6c1) 2026-11-23
+- 同一 TMDB 剧集（分季放在不同文件夹）在 save() 时按 tmdbId 合并为一个（mergeDuplicateShows）。未真机测试。
+- 1.21.8 (build 85, bfb0e2a): native player falls back when no picture (hev1 4K 10bit MP4 audio-only); own X removed (system X only); PosterCache (NSCache + shared in-flight + retry) replaces AsyncImage; LibraryStore.save coalesced 3 s + flush on background (cpu_resource: save JSON encode at 74% CPU).
+- 1.21.9 (build 86, d8852dd): Remux.swift — FFmpeg (MPVKit Libavformat) re-wraps MKV / hev1 MP4 into fMP4 HLS on 127.0.0.1 for AVPlayer (hvc1/dvh1 + dvcC, E-AC-3 passthrough, DV P7 → HDR10 base). Setting 「MKV 重封装给原生内核」 (nativeRemux, default on). PlayMode native→remux→VLC/MPV fallback chain (native.bad / remux.bad). No embedded subs in remux. Untested.
+- 1.22.1 (build 88, f31280f): 存储与缓存详情页（点卡片进入，长按/点按单项清理，去掉清理按钮）+ 1.22.0 播放界面重排（播放列表条、锁屏、旋转、上滑下一集）。Untested.
+- 1.22.2 (build 89, 96047c9): 空间占用卡片缩小（图例单行），去掉箭头，点卡片进存储与缓存。Untested.
+- 1.22.3 (build 90, 018eeab): 主页「其他」= 总数-电影-电视剧（三格之和=影片数量）；首页加「共 N 部影片 · M 个视频文件」；设置加视频文件数；文件夹重新扫描显示顶部胶囊、进度行和完成结果。Untested.
+- 1.22.4 (build 91, 1731815): 剧集条只显示当前季；上一集/快退/播放/快进/下一集居中；音频格式（杜比等）顶部居中常驻；VLC/MPV 画中画（SamplePiP.swift，AVSampleBufferDisplayLayer 截帧）。Untested.
+- 1.22.5 (build 92, c60fff3): 播放器方向只允许横屏（竖屏仅旋转按钮/竖版视频），切回 App 重设方向并重铺画面。Untested.
+- 1.22.6 (build 93, 429142a): TMDB 搜索多种名字变体（中英拆分、去季号/括号）+ 429/网络错误重试，减少「其他」；编辑信息后与已有剧合并时详情页跟随合并后的条目（不再空白）。Untested.
+- 1.22.7 (build 94, 9cf48f8): 播放列表只显示当前季且同集去重；字幕/音频面板按用户截图改成紧凑小面板（主/副切换、关闭、内封字幕折叠、搜索字幕、加载本地字幕、字幕设置子页；音频带声道标签），面板打开时控制条保留；副字幕（MPV 内封用 secondary-sid，外挂字幕自绘顶部）；同 tmdbid 电影也合并；中英混名优先用剧/片总文件夹名（含 tmdbid 或年份的父文件夹，跳过 Season）。Untested.
+
+- 1.22.8 (build 95, 3dc1838): CloudDrive2 source kind (.cd2 wraps WebDAVProvider, auto port 19798 + /dav); Settings section 「CloudDrive2」 under 海报墙. Untested.
+- 1.22.9–1.22.13 (builds 96–100, d0b1211): 字幕/音频 panel header like 更多设置; .strm playback; 115 低频扫描; per-source QPS 限制; new drives autoScan off (only starred folders). Untested.
+- 1.22.14 (build 101, 24ae47f): BL sub-category 微电影 (BLSub.micro; auto by 微电影 in title/path or 短片 genre).
+- 1.22.15 (build 102, f9b039e): Home taps no longer cancelled during 数据同步 (shelf rebuild throttled to 15 s while scanning).
+- 1.22.16 (build 103, e53a317): long-press context menu uses fixed poster preview (tile snapshot floated around).
+- 1.22.17 (build 104, e3624d4): long-press lifts tile in place (custom preview removed; it centred).
+- 1.22.18 (build 105, fb4b083): cleanTitle drops dangling bracket after year cut (航海王 ( → 航海王); load-time fix for unmatched saved titles.
+| 1.22.19 | 106 | 39f846a | Blu-ray/DVD ISO playback (IsoStream.swift: UDF via range reads, main m2ts via local proxy); 全部 header Button+path.append; home rebuild throttle also during enrich/dirScan |
+| 1.22.20 | 107 | 7e70e1b | 中英混名 split only when tail is pure Latin original title (哆啦A梦 kept whole) |
+| 1.22.21 | 108 | 5537e0f | MenuGate: home shelf rebuilds held while long-press menu open/dismissing; shelf swaps without animation |
+| 1.22.22 | 109 | 0d2100a | cooler matching: buffered metadata publishes (4 s), enrich 4-wide, thermal back-off, ImageIO downsampled posters, no backdrop precache |
+| 1.22.23 | 110 | e30af72 | posters retry while on screen (3/8/20/45 s), dedicated poster URLSession |
+| 1.22.24 | 111 | — | 海报磁盘缓存 Caches/posters（预缩放 JPEG，重启后首帧直接显示）；启动时把最新 90 张海报+12 张横幅从磁盘预热到内存，再后台把缺的海报全部下载到磁盘；设置「存储与缓存」新增「海报缓存」一行 |

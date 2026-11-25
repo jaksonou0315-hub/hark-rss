@@ -1,0 +1,41 @@
+# Hark 影音 (HarkPlayer) — 交接说明
+
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.24（build 111）。
+
+## 目录
+- `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
+- `Player/App/` — 全部 Swift 源码。
+- `Player/ci/arx.py` — CI 用：强制链接 MPVKit 静态库（去掉重复的 vulkan.o）。
+- `.github/workflows/build-player.yml` — 推送 `Player/**` 即在 GitHub Actions (macOS) 构建，产物 `HarkPlayer-unsigned-ipa`（未签名 IPA）。
+- `VERSIONS.md` — 每个版本改了什么。
+
+## 构建
+- 仓库：jaksonou0315-hub/HarkPlayer（私有，2026-11-25 从 hark-rss 连历史迁来；Actions 目前关闭，用户要求暂不出/不发布 IPA）。
+1. 新建 GitHub 仓库，把 `Player/` 和 `.github/workflows/build-player.yml` 放进去，推送即自动构建。
+2. 本地：`brew install xcodegen && cd Player && xcodegen` 后用 Xcode 打开。
+3. 每次发版改 `project.yml` 的 MARKETING_VERSION / CURRENT_PROJECT_VERSION，并在 VERSIONS.md 记一行。
+4. 注意：libmpv 曾把 FFmpeg 符号绑到 VLCKit 的 FFmpeg 4.4 导致崩溃，CI 里的 “Find MPVKit static libs to force-load” 步骤必须保留。
+
+## 关键文件
+- Models.swift 数据模型、视频扩展名；Providers.swift / CloudDrives.swift / MoreDrives.swift 各网盘（移植自 OpenList 驱动，含 115、光鸭、WebDAV、SMB、CloudDrive2）。
+- Library.swift / ScanScheduler.swift 扫描入库、TMDB/豆瓣刮削；Groupings 分类（电影、动画电影、电视剧、短剧、动画、综艺、纪录片、演唱会、BL、其他，含地区子标签）。
+- HomeView.swift 首页货架；DetailView.swift 详情；ItemActions.swift 下载/播放入口（DownloadStore.playable）。
+- NativePlayer.swift（AVPlayer）、Player.swift + Engines.swift（VLC/MPV）、Remux.swift（MKV→本地 HLS fMP4 给 AVPlayer，DV/Atmos）、IsoStream.swift（蓝光/DVD ISO：HTTP 分段读 UDF，找最大 BDMV/STREAM m2ts，本地代理播放）。
+- Subtitles.swift / SubtitleStyle.swift / SecondarySub.swift 字幕；AITranslator / AICaptions AI 字幕。
+- SettingsView.swift 设置，含「存储与缓存」页（规则：任何新功能有自己的缓存，必须在 StorageDetailView 加一行）。
+
+## 用户偏好 / 规则
+- 回复用中文；修 bug 后出新 IPA 并一句话说明改了什么。
+- 不要自动在启动时扫描；手动刷新会重新列出全部文件夹。
+- 未经用户明确同意不要发布 GitHub Release。
+- 用户已拒绝（除非再提）：IMDb/OMDb 评分、内封字幕翻译、追更变更流、MEGA、SMB CHANGE_NOTIFY、BGProcessingTask、SQLite、把「动画」改名、外接显示器、搜索页文件源/影视服务器切换、弹幕/模块、章节标记、内嵌 OpenList/CloudDrive2 服务端。
+- 播放器布局（VLC/MPV）：顶部 X | 画面比例 + 画中画；中间 锁屏 | 旋转；底部 播放列表(剧集缩略图) + 倍速，中央 -10/播放/+10，右侧 字幕/音频/更多设置；中间区域上滑 = 下一集。
+
+## 待办 / 未在真机验证
+- 1.22.24：海报磁盘缓存 + 启动预热（PosterCache.dir / warmPostersAtLaunch），未真机验证。
+- 1.22.22–23：匹配时降温（元数据每 4 秒合并发布、补全 4 并发、Thermal 降速、ImageIO 缩略解码、不预载背景图）；海报屏幕上失败自动重试 + 独立 URLSession。
+- 1.22.20–21：中英混名只在「中文名 + 纯外文原名」时拆分；长按菜单期间暂停首页货架刷新（MenuGate）。
+- 1.22.19：ISO 播放、「全部」点不进去的修复（改为 Button + path.append，同步/补全期间首页重建节流）。
+- 画中画（VLC/MPV 用 SamplePiP，可能黑屏）、手势层、锁屏、截图、豆瓣补全、BL 自动分类、副字幕、.strm、115 低频扫描、QPS 限制等均未在真机验证。
+- 已知问题：MPV 播放器内旋转按钮会切到竖屏；VLC 关闭 X；扫描卡顿与内存增长；关闭原生播放器崩溃（需 1.15.10 之后的新日志）。
+- Trakt 需要用户的 Trakt Client ID；iCloud 同步在自签下大概率不可行。

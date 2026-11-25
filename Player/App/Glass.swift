@@ -58,21 +58,34 @@ struct AuroraBackground: View {
     }
 }
 
-/// Poster loader: memory cache + shared in-flight loads (re-renders never cancel a download) + URLCache on disk, retries twice.
+/// Poster loader: memory cache → own disk cache (Caches/posters, small pre-sized JPEGs that survive relaunch)
+/// → network (shared in-flight loads, retries). Disk hits show on the first frame after launch like Infuse/VidHub.
 @MainActor
 final class PosterCache {
     static let shared = PosterCache()
-    private let mem: NSCache<NSURL, UIImage> = { let c = NSCache<NSURL, UIImage>(); c.totalCostLimit = 120 << 20; return c }()
+    private let mem: NSCache<NSURL, UIImage> = { let c = NSCache<NSURL, UIImage>(); c.totalCostLimit = 160 << 20; return c }()
     private var inflight: [URL: Task<UIImage?, Never>] = [:]
     func clearMemory() { mem.removeAllObjects() }
+    nonisolated static let dir: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("posters", isDirectory: true)
+    nonisolated static func clearDisk() {
+        let fm = FileManager.default
+        for u in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: u) }
+    }
     /// Own session so on-screen posters don't queue behind background precache / TMDB API calls on URLSession.shared.
     nonisolated static let session: URLSession = {
         let c = URLSessionConfiguration.default
-        c.urlCache = URLCache.shared
+        c.urlCache = nil                      // we keep our own pre-sized copies; no need to store full-size bodies twice
         c.httpMaximumConnectionsPerHost = 8
         c.timeoutIntervalForRequest = 30
         return URLSession(configuration: c)
     }()
+    nonisolated static func maxPixel(_ u: URL) -> Int { u.absoluteString.contains("/w1280") || u.absoluteString.contains("/w780") ? 1400 : 400 }
+    nonisolated static func file(_ u: URL) -> URL {
+        // FNV-1a 64 of the URL string: stable across launches (Hasher is seeded per process)
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in u.absoluteString.utf8 { h ^= UInt64(b); h = h &* 0x100000001b3 }
+        return dir.appendingPathComponent(String(h, radix: 16) + ".jpg")
+    }
     /// Decode straight to display size (ImageIO thumbnail) instead of full decode + preparingForDisplay.
     nonisolated static func downsample(_ d: Data, maxPixel: Int) -> UIImage? {
         guard let src = CGImageSourceCreateWithData(d as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return UIImage(data: d) }
@@ -81,28 +94,66 @@ final class PosterCache {
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return UIImage(data: d) }
         return UIImage(cgImage: cg)
     }
+    nonisolated static func readDisk(_ u: URL) -> UIImage? {
+        guard let d = try? Data(contentsOf: file(u)) else { return nil }
+        return downsample(d, maxPixel: maxPixel(u))
+    }
+    nonisolated static func onDisk(_ u: URL) -> Bool { FileManager.default.fileExists(atPath: file(u).path) }
+    /// Network fetch → pre-sized image, written to disk. Never touches the memory cache (safe for background precache).
+    nonisolated static func fetch(_ u: URL, attempts: Int = 3) async -> UIImage? {
+        for attempt in 0..<attempts {
+            var r = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            r.setValue("image/*", forHTTPHeaderField: "Accept")
+            if let (d, resp) = try? await session.data(for: r),
+               (resp as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true,
+               let img = downsample(d, maxPixel: maxPixel(u)) {
+                if let jpg = img.jpegData(compressionQuality: 0.85) {
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    try? jpg.write(to: file(u), options: .atomic)
+                }
+                return img
+            }
+            if attempt < attempts - 1 { try? await Task.sleep(nanoseconds: UInt64(attempt + 1) * 800_000_000) }
+        }
+        return nil
+    }
     func cached(_ u: URL) -> UIImage? { mem.object(forKey: u as NSURL) }
+    private func remember(_ img: UIImage, _ u: URL) {
+        mem.setObject(img, forKey: u as NSURL, cost: Int(img.size.width * img.size.height * img.scale * img.scale * 4))
+    }
+    /// Memory or disk only, no network. Fast enough to show without a placeholder flash.
+    func loadLocal(_ u: URL) async -> UIImage? {
+        if let i = cached(u) { return i }
+        guard let img = await Task.detached(priority: .userInitiated, operation: { PosterCache.readDisk(u) }).value else { return nil }
+        remember(img, u)
+        return img
+    }
     func load(_ u: URL) async -> UIImage? {
         if let i = cached(u) { return i }
         if let t = inflight[u] { return await t.value }
         let t = Task.detached(priority: .userInitiated) { () -> UIImage? in
-            for attempt in 0..<3 {
-                var r = URLRequest(url: u, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 20)
-                r.setValue("image/*", forHTTPHeaderField: "Accept")
-                if let (d, resp) = try? await PosterCache.session.data(for: r),
-                   (resp as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true,
-                   let img = PosterCache.downsample(d, maxPixel: u.absoluteString.contains("/w1280") ? 1400 : 560) {
-                    return img
-                }
-                try? await Task.sleep(nanoseconds: UInt64(attempt + 1) * 800_000_000)
-            }
-            return nil
+            if let i = PosterCache.readDisk(u) { return i }
+            return await PosterCache.fetch(u)
         }
         inflight[u] = t
         let img = await t.value
         inflight[u] = nil
-        if let img { mem.setObject(img, forKey: u as NSURL, cost: Int(img.size.width * img.size.height * img.scale * img.scale * 4)) }
+        if let img { remember(img, u) }
         return img
+    }
+    /// Launch: decode the first screens' posters from disk into memory before the shelves draw them.
+    func warm(_ urls: [URL]) async {
+        let list = urls.filter { cached($0) == nil }
+        let imgs = await withTaskGroup(of: (URL, UIImage?).self) { g -> [(URL, UIImage?)] in
+            var out: [(URL, UIImage?)] = [], it = list.makeIterator(), running = 0
+            while running < 4, let u = it.next() { g.addTask { (u, PosterCache.readDisk(u)) }; running += 1 }
+            while let r = await g.next() {
+                out.append(r)
+                if let u = it.next() { g.addTask { (u, PosterCache.readDisk(u)) } }
+            }
+            return out
+        }
+        for (u, i) in imgs { if let i { remember(i, u) } }
     }
 }
 
@@ -130,6 +181,8 @@ struct PosterImage: View {
         .task(id: url) {
             guard let url else { image = nil; return }
             if let c = PosterCache.shared.cached(url) { image = c; return }
+            // saved copy on disk: show at once, no fade
+            if let d = await PosterCache.shared.loadLocal(url) { image = d; return }
             image = nil
             // a failed load (busy network while matching) retries while the tile stays on screen
             for wait in [0, 3, 8, 20, 45] as [UInt64] {

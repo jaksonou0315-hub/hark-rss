@@ -110,6 +110,7 @@ final class LibraryStore: ObservableObject {
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { if let self, self.saveTask != nil { self.saveTask?.cancel(); self.saveNow() } }
         }
+        warmPostersAtLaunch()
     }
     /// Encode + write off the main thread (library.json can be several MB).
     /// Same show split across folders (e.g. one folder per season) → one item per TMDB id.
@@ -212,22 +213,35 @@ final class LibraryStore: ObservableObject {
         save()
     }
 
-    private func precachePosters(_ list: [LibraryItem]) {
+    /// Downloads every library poster that isn't in the disk poster cache yet (3 at a time, thermal-aware),
+    /// so the next launch shows the whole wall at once instead of filling in over minutes.
+    func precachePosters(_ list: [LibraryItem]) {
         let off = Set(SourceStore.shared.sources.filter { $0.extra["posterCache"] == "0" }.map(\.id))
-        let urls = list.filter { !$0.files.allSatisfy { off.contains($0.sourceId) } }.compactMap(\.poster)   // backdrops load on demand (w1280 for every film was heavy)
+        let urls = list.sorted { $0.added > $1.added }
+            .filter { !$0.files.allSatisfy { off.contains($0.sourceId) } }.compactMap(\.poster)   // backdrops load on demand (w1280 for every film was heavy)
         guard !urls.isEmpty else { return }
         Task.detached(priority: .background) {
-            for chunk in stride(from: 0, to: urls.count, by: 3).map({ Array(urls[$0..<min($0 + 3, urls.count)]) }) {
+            let missing = urls.filter { !PosterCache.onDisk($0) }
+            for chunk in stride(from: 0, to: missing.count, by: 3).map({ Array(missing[$0..<min($0 + 3, missing.count)]) }) {
                 await Thermal.breathe()
                 await withTaskGroup(of: Void.self) { g in
-                    for u in chunk {
-                        g.addTask {
-                            let r = URLRequest(url: u)
-                            if URLCache.shared.cachedResponse(for: r) == nil { _ = try? await URLSession.shared.data(for: r) }
-                        }
-                    }
+                    for u in chunk { g.addTask { _ = await PosterCache.fetch(u, attempts: 2) } }
                 }
             }
+        }
+    }
+
+    /// App launch: newest posters + hero art from disk into memory first, then fill disk gaps in the background.
+    func warmPostersAtLaunch() {
+        let recent = items.sorted { $0.added > $1.added }
+        var urls: [URL] = []
+        for it in recent.prefix(12) { if let b = it.backdrop { urls.append(b) } }
+        for it in recent.prefix(90) { if let p = it.poster { urls.append(p) } }
+        let all = items
+        Task { @MainActor in
+            await PosterCache.shared.warm(urls)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            self.precachePosters(all)
         }
     }
 
