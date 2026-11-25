@@ -166,6 +166,7 @@ final class PosterCache {
                 }
                 return img
             }
+            if attempt == attempts - 1 { ScanLog.fail(.poster, "下载失败（\(attempts) 次）：\(networkURL(u).absoluteString)") }
             if attempt < attempts - 1 { try? await Task.sleep(nanoseconds: UInt64(attempt + 1) * 800_000_000) }
         }
         return nil

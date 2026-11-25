@@ -97,8 +97,15 @@ enum HTTP {
     }
 
     static func data(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (d, resp) = try await (isMetaHost(r.url) ? metaSession : session).data(for: r)
+        let meta = isMetaHost(r.url)
+        let d: Data, resp: URLResponse
+        do { (d, resp) = try await (meta ? metaSession : session).data(for: r) }
+        catch {
+            if meta, !(error is CancellationError) { ScanLog.fail(.net, "\(r.url?.host ?? "") \(r.url?.path ?? "")：\((error as NSError).localizedDescription)") }
+            throw error
+        }
         guard let h = resp as? HTTPURLResponse else { throw AppError.message("无效响应") }
+        if meta, h.statusCode >= 400 { ScanLog.fail(.net, "\(r.url?.host ?? "") \(r.url?.path ?? "") HTTP \(h.statusCode)") }
         return (d, h)
     }
 

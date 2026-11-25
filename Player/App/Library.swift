@@ -85,6 +85,7 @@ final class LibraryStore: ObservableObject {
         if live.line != l { live.line = l }
     }
     private static let ioQueue = DispatchQueue(label: "library.save", qos: .utility)
+    nonisolated(unsafe) private static var lastSavedSig: Int?      // touched only on ioQueue
     @Published private(set) var enriching = false
     @Published private(set) var enrichLeft = 0
 
@@ -148,7 +149,10 @@ final class LibraryStore: ObservableObject {
     private func save() {
         guard saveTask == nil else { return }
         saveTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            // while scanning / matching the library changes every few seconds; rewriting the whole JSON each time
+            // dirtied 17 GB in 96 min (diskwrites report, 1.22.26). Busy = at most every 30 s.
+            let busy = self?.scanning == true || self?.refreshingOnline == true || (self?.enrichLeft ?? 0) > 0
+            try? await Task.sleep(nanoseconds: busy ? 30_000_000_000 : 3_000_000_000)
             guard !Task.isCancelled else { return }
             self?.saveNow()
         }
@@ -159,7 +163,11 @@ final class LibraryStore: ObservableObject {
         let snap = Snapshot(folders: folders, items: items)
         let url = fileURL
         Self.ioQueue.async {
-            if let d = try? JSONEncoder().encode(snap) { try? d.write(to: url, options: .atomic) }
+            guard let d = try? JSONEncoder().encode(snap) else { return }
+            var h = Hasher(); h.combine(d); let sig = h.finalize()
+            if sig == Self.lastSavedSig { return }          // nothing changed since the last write
+            Self.lastSavedSig = sig
+            try? d.write(to: url, options: .atomic)
         }
     }
 
@@ -354,7 +362,8 @@ final class LibraryStore: ObservableObject {
     func refreshOnlineData() async {
         guard !scanning, !refreshingOnline else { return }
         refreshingOnline = true
-        defer { refreshingOnline = false; progress = "" }
+        ScanLog.log(.info, "刷新在线影视数据：\(items.count) 部")
+        defer { refreshingOnline = false; progress = ""; ScanLog.log(.info, "刷新在线影视数据结束") }
         TMDBCache.shared.clearSeasons()
         var xs = items
         for i in xs.indices {
@@ -426,6 +435,8 @@ final class LibraryStore: ObservableObject {
         }
         let before = Set(items.flatMap { $0.files.map(\.id) })
         let folderSnapshot = folders
+        let scanT0 = Date()
+        ScanLog.log(.scan, "开始\(force ? "完整" : "增量")扫描：\(folderSnapshot.count) 个文件夹，现有 \(items.count) 部")
 
         // show videos as soon as their folder is read, and match posters while the crawl goes on
         let publisher = Task { @MainActor [weak self] in
@@ -480,12 +491,16 @@ final class LibraryStore: ObservableObject {
         } else {
             lastResult = "扫描完成：\(newItems.count) 部影片，新增 \(newFileCount) 个文件" + (errors.isEmpty ? "" : "（\(errors.count) 个文件夹读取失败）")
         }
+        for e in errors { ScanLog.fail(.scan, "文件夹读取失败：\(e)") }
+        ScanLog.log(.scan, "读取完成 \(Int(Date().timeIntervalSince(scanT0)))s：\(newItems.count) 部，新增 \(newFileCount) 个文件，失败 \(errors.count) 个文件夹")
 
         // phase 2: TMDB only for what isn't matched yet (new / renamed), plus missing episode titles
         crawlActive = false
         progress = ""
         await matcher.value
         TMDBCache.shared.flush()
+        let unmatched = items.filter { $0.tmdbId == nil }.count
+        ScanLog.log(.scan, "匹配结束 \(Int(Date().timeIntervalSince(scanT0)))s：共 \(items.count) 部，未匹配 \(unmatched) 部")
         Task { await enrich() }
         precachePosters(items)
     }
@@ -628,6 +643,7 @@ final class LibraryStore: ObservableObject {
         if sn == nil, let o = overrides[itemId], o.match?.id == m?.id { sn = o.season; ep = o.episode }
         if m?.kind != "tv" { sn = nil; ep = nil }
         overrides[itemId] = Override(match: m, season: sn, episode: ep)
+        ScanLog.log(.match, m.map { "手动改为 TMDB \($0.kind) \($0.id)「\($0.title)」\($0.poster == nil ? " ⚠︎无海报" : "")" } ?? "手动改为使用原文件数据")
         guard let j = items.firstIndex(where: { $0.id == itemId }) else { return }
         var it = items[j]
         if let m {
@@ -866,6 +882,8 @@ final class LibraryStore: ObservableObject {
     /// nil = no match found (item is shown as-is).
     nonisolated private static func lookup(_ next: LibraryItem, manual: Override?) async -> LibraryItem? {
         var item = next
+        let t0 = Date()
+        let label = "「\(next.title)\(next.year.map { " (\($0))" } ?? "")」\(next.isTV ? "剧集" : "电影")"
         if item.tmdbId == nil {
             let p = ParsedName(title: item.title, year: item.year, season: nil, episode: nil)
             var found: TMDBMatch? = manual?.match
@@ -873,8 +891,18 @@ final class LibraryStore: ObservableObject {
                 found = await TMDB.byId(tid, tv: item.isTV)
                 if found == nil { found = await TMDB.byId(tid, tv: !item.isTV) }
             }
+            var how = manual?.match != nil ? "手动指定" : found != nil ? "路径里的 tmdbid" : "搜索"
+            if found == nil, manual?.match == nil, item.files.contains(where: { TMDB.idInPath($0.file.path + "/" + $0.file.name) != nil }) {
+                ScanLog.fail(.match, "\(label) 路径里的 tmdbid 查不到，改用搜索")
+                how = "搜索"
+            }
             if found == nil { found = await TMDB.search(title: p.title, year: p.year, tv: item.isTV) }
-            guard let m = found else { return nil }
+            guard let m = found else {
+                let path = next.files.first.map { $0.file.path.isEmpty ? $0.file.name : $0.file.path } ?? ""
+                ScanLog.fail(.match, "\(label) 没匹配到（搜索词「\(p.title)」\(p.year.map { " \($0)" } ?? "")，\(String(format: "%.1f", Date().timeIntervalSince(t0)))s）路径：\(path)")
+                return nil
+            }
+            ScanLog.log(.match, "\(label) → TMDB \(m.kind) \(m.id)「\(m.title)」[\(how)] \(m.poster == nil ? "⚠︎无海报 " : "")\(String(format: "%.1f", Date().timeIntervalSince(t0)))s")
             item.title = m.title.isEmpty ? item.title : m.title
             item.originalTitle = m.originalTitle; item.year = m.year ?? item.year; item.overview = m.overview ?? item.overview
             item.poster = m.poster ?? item.poster; item.backdrop = m.backdrop; item.rating = m.rating; item.tmdbId = m.id
@@ -894,6 +922,7 @@ final class LibraryStore: ObservableObject {
                 for await (sn, eps) in g { out[sn] = eps }
                 return out
             }
+            for sn in missing where (seasons[sn] ?? [:]).isEmpty { ScanLog.fail(.match, "\(label) 第 \(sn) 季分集信息取不到（TMDB \(tid)）") }
             for i in item.files.indices where item.files[i].episodeTitle == nil {
                 if let sn = item.files[i].season, let e = item.files[i].episode, let info = seasons[sn]?[e] {
                     item.files[i].episodeTitle = info.name; item.files[i].still = info.still

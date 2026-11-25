@@ -46,6 +46,7 @@ struct LibraryManageView: View {
                 }
                 .tint(.green).disabled(library.scanning || library.refreshingOnline)
 
+                NavigationLink { ScanLogView() } label: { Text("刮削日志") }
                 HStack {
                     Text("缓存图片和视频数据 (\(fmt(mediaCache)))")
                     Spacer()

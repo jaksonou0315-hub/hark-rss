@@ -536,6 +536,7 @@ struct StorageDetailView: View {
             Row(id: "字幕缓存", dirs: [tmp.appendingPathComponent("subs")]),
             Row(id: "数据请求缓存", dirs: [sup.appendingPathComponent("tmdb-cache.json"), sup.appendingPathComponent("scan")]),
             Row(id: "离线下载", dirs: [sup.appendingPathComponent("Downloads")]),
+            Row(id: "刮削日志", dirs: [sup.appendingPathComponent("logs")]),
             Row(id: "AI 字幕模型", dirs: [sup.appendingPathComponent("Models")]),
         ]
     }
