@@ -1058,7 +1058,13 @@ struct ItemGridView: View {
     var disney = false
     var groupCollections = false
     var sortByYear = false
-    @EnvironmentObject var library: LibraryStore
+    /// Not observed: while 数据同步中 the store publishes every few seconds, and re-filtering thousands of
+    /// items on each publish froze this page (taps on 全部 seemed to do nothing). It refreshes from a
+    /// 2-second-debounced snapshot instead.
+    private var library: LibraryStore { LibraryStore.shared }
+    @State private var pool: [LibraryItem] = []
+    @State private var memoItems: [LibraryItem] = []
+    @State private var memoEntries: [Entry] = []
     @AppStorage("grid.sort") private var sort = 0          // 0 添加时间 1 名称 2 评分 3 年份 (shared by every category)
     @AppStorage("grid.sortAsc") private var asc = false
     @State private var blTab: Groupings.BLSub? = nil
@@ -1069,17 +1075,23 @@ struct ItemGridView: View {
     @State private var selected = Set<String>()
     @State private var toast: String?
 
-    private var items: [LibraryItem] {
-        let _ = tick
+    private var items: [LibraryItem] { memoItems }
+    private var entries: [Entry] { memoEntries }
+    private func recompute() {
+        let xs = computeItems()
+        memoItems = xs
+        memoEntries = computeEntries(xs)
+    }
+    private func computeItems() -> [LibraryItem] {
         let xs: [LibraryItem]
         if bl {
-            let all = library.items.filter(Groupings.isBL).sorted { $0.added > $1.added }
+            let all = pool.filter(Groupings.isBL).sorted { $0.added > $1.added }
             xs = blTab.map { t in all.filter { Groupings.blSub($0) == t } } ?? all
         } else if disney {
-            let all = library.items.filter(Groupings.isDisney).sorted { $0.added > $1.added }
+            let all = pool.filter(Groupings.isDisney).sorted { $0.added > $1.added }
             xs = disneyTab.map { t in all.filter { Groupings.disneySub($0) == t } } ?? all
         } else {
-            let byId = Dictionary(library.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let byId = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let base = ids.compactMap { byId[$0] }
             if let t = regionTab, let set = Groupings.regionTabs(title)?.first(where: { $0.0 == t })?.1 {
                 xs = base.filter { set.contains(Groupings.region($0)) }
@@ -1117,8 +1129,7 @@ struct ItemGridView: View {
     }
 
     /// Movies sharing a TMDB collection (2+ in this grid) fold into one tile at the first member's position.
-    private var entries: [Entry] {
-        let xs = items
+    private func computeEntries(_ xs: [LibraryItem]) -> [Entry] {
         guard groupCollections, !selecting else { return xs.map { .item($0) } }
         var members: [Int: [LibraryItem]] = [:]
         for it in xs where !it.isTV { if let c = it.collectionId { members[c, default: []].append(it) } }
@@ -1219,6 +1230,17 @@ struct ItemGridView: View {
         .navigationBarBackButtonHidden(selecting)
         .foregroundStyle(.white)
         .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
+        .onAppear { if pool.isEmpty { pool = library.items; recompute() } }
+        .onReceive(LibraryStore.shared.$items.dropFirst().debounce(for: .seconds(2), scheduler: RunLoop.main)) { xs in
+            pool = xs; recompute()
+        }
+        .onChange(of: tick) { _, _ in recompute() }
+        .onChange(of: blTab) { _, _ in recompute() }
+        .onChange(of: disneyTab) { _, _ in recompute() }
+        .onChange(of: regionTab) { _, _ in recompute() }
+        .onChange(of: sort) { _, _ in recompute() }
+        .onChange(of: asc) { _, _ in recompute() }
+        .onChange(of: selecting) { _, _ in recompute() }
     }
 
     /// Tap a sort once = ascending (年份 从旧到新); tap it again = descending, and so on.
@@ -1293,7 +1315,7 @@ struct ItemGridView: View {
     }
 
     private var blTabs: some View {
-        let all = library.items.filter(Groupings.isBL)
+        let all = pool.filter(Groupings.isBL)
         let counts = Dictionary(grouping: all, by: Groupings.blSub).mapValues(\.count)
         let tabs: [(Groupings.BLSub?, String, Int)] = [(nil, "全部", all.count)] + Groupings.BLSub.allCases.map { ($0, $0.name, counts[$0] ?? 0) }
         return ScrollView(.horizontal, showsIndicators: false) {
@@ -1313,7 +1335,7 @@ struct ItemGridView: View {
     }
 
     private var disneyTabs: some View {
-        let all = library.items.filter(Groupings.isDisney)
+        let all = pool.filter(Groupings.isDisney)
         let counts = Dictionary(grouping: all, by: Groupings.disneySub).mapValues(\.count)
         let tabs: [(Groupings.DisneySub?, String, Int)] = [(nil, "全部", all.count)] + Groupings.DisneySub.allCases.map { ($0, $0.name, counts[$0] ?? 0) }
         return ScrollView(.horizontal, showsIndicators: false) {
@@ -1333,7 +1355,7 @@ struct ItemGridView: View {
     }
 
     private var regionTabs: some View {
-        let byId = Dictionary(library.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let byId = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let base = ids.compactMap { byId[$0] }
         let regs = base.map(Groupings.region)
         let defs = Groupings.regionTabs(title) ?? []
