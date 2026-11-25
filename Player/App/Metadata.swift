@@ -430,6 +430,7 @@ final class TMDBCache: @unchecked Sendable {
         guard let e = disk.seasons[k], Date().timeIntervalSince(e.at) < 3 * 86_400 else { return nil }
         return e.eps
     }
+    func clearSeasons() { lock.lock(); disk.seasons = [:]; dirty = true; lock.unlock() }
     func setSeason(_ k: String, _ eps: [Int: Ep]) { lock.lock(); disk.seasons[k] = SeasonEntry(at: Date(), eps: eps); dirty = true; lock.unlock() }
 
     func flush() {

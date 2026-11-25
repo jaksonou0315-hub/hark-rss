@@ -225,7 +225,7 @@ final class LibraryStore: ObservableObject {
             for chunk in stride(from: 0, to: missing.count, by: 3).map({ Array(missing[$0..<min($0 + 3, missing.count)]) }) {
                 await Thermal.breathe()
                 await withTaskGroup(of: Void.self) { g in
-                    for u in chunk { g.addTask { _ = await PosterCache.fetch(u, attempts: 2) } }
+                    for u in chunk { g.addTask { _ = await PosterCache.fetch(u, attempts: 2, background: true) } }
                 }
             }
         }
@@ -283,7 +283,7 @@ final class LibraryStore: ObservableObject {
         while idx < todo.count {
             await AppActivity.shared.waitUntilActive()
             await Thermal.breathe()
-            let chunk = Array(todo[idx..<min(idx + 4, todo.count)])
+            let chunk = Array(todo[idx..<min(idx + 6, todo.count)])
             idx += chunk.count
             let got = await withTaskGroup(of: (String, TMDBDetails?).self) { g -> [(String, TMDBDetails?)] in
                 for it in chunk {
@@ -349,6 +349,27 @@ final class LibraryStore: ObservableObject {
 
 
     /// force = list every folder now (重新扫描文件); otherwise a delta pass that only lists dirs past their TTL.
+    /// 设置 › 资源库 › 刷新在线影视数据: re-fetch episode titles / stills and details for everything, no folder listing.
+    @Published private(set) var refreshingOnline = false
+    func refreshOnlineData() async {
+        guard !scanning, !refreshingOnline else { return }
+        refreshingOnline = true
+        defer { refreshingOnline = false; progress = "" }
+        TMDBCache.shared.clearSeasons()
+        var xs = items
+        for i in xs.indices {
+            xs[i].keywords = nil                                     // enrich() refetches details for these
+            if xs[i].isTV { for j in xs[i].files.indices where xs[i].files[j].episode != nil { xs[i].files[j].episodeTitle = nil; xs[i].files[j].still = nil } }
+        }
+        items = xs
+        matchTried = []
+        crawlActive = false
+        await matchLoop()
+        TMDBCache.shared.flush()
+        await enrich()
+        precachePosters(items)
+    }
+
     func scan(force: Bool = true) async {
         if scanning { rescanPending = true; pendingForce = pendingForce || force; return }
         var f = force
@@ -365,14 +386,14 @@ final class LibraryStore: ObservableObject {
     private var staged: [String: LibraryItem] = [:]
     private var stagedOrder: [String] = []
     private var knownIds = Set<String>()
-    private var inMatch: String?
+    private var inMatch = Set<String>()          // items whose TMDB lookup is in flight
 
     /// Split freshly built items: anything already shown, matched, or with a server poster goes in;
     /// brand-new unmatched ones wait in `staged` until matchLoop has tried them.
     private func publish(_ built: [LibraryItem], keepMissing: Bool) {
         var visible: [LibraryItem] = []
         for it in built {
-            let ready = it.tmdbId != nil || it.poster != nil || knownIds.contains(it.id) || (matchTried.contains(it.id) && inMatch != it.id)
+            let ready = it.tmdbId != nil || it.poster != nil || knownIds.contains(it.id) || (matchTried.contains(it.id) && !inMatch.contains(it.id))
             if ready { visible.append(it); staged[it.id] = nil }
             else {
                 if staged[it.id] == nil { stagedOrder.append(it.id) }
@@ -803,75 +824,102 @@ final class LibraryStore: ObservableObject {
         }
         refreshCounts()
     }
+    /// 4 lookups in flight at once (one at a time took 1–3 s per title from China); results are applied on the main actor.
+    private static let matchWidth = 4
+    private func nextToMatch() -> LibraryItem? {
+        if let s = stagedOrder.lazy.compactMap({ self.staged[$0] }).first(where: { !self.matchTried.contains($0.id) }) { return s }
+        return items.first(where: { needsMatch($0) && !matchTried.contains($0.id) })
+    }
     private func matchLoop() async {
         defer { flushMeta() }
-        var done = 0
-        while true {
-            if Task.isCancelled { return }
-            let stagedNext = stagedOrder.lazy.compactMap { self.staged[$0] }.first
-            guard let next = stagedNext ?? items.first(where: { needsMatch($0) && !matchTried.contains($0.id) }) else {
-                if !crawlActive { break }
-                try? await Task.sleep(for: .seconds(1))
-                continue
-            }
-            let id = next.id
-            matchTried.insert(id)
-            inMatch = id
-            defer { inMatch = nil }
-            done += 1
-            await AppActivity.shared.waitUntilActive()     // pause (not drop) metadata work while in background
-            var item = next
-            if !crawlActive { progress = "正在匹配海报：\(item.title)" }
-            if item.tmdbId == nil {
-                let p = ParsedName(title: item.title, year: item.year, season: nil, episode: nil)
-                let manual = overrides[id]
-                if let manual, manual.match == nil { reveal(id); continue }          // 使用原文件数据
-                var found: TMDBMatch? = manual?.match
-                if found == nil, let tid = item.files.lazy.compactMap({ TMDB.idInPath($0.file.path + "/" + $0.file.name) }).first {
-                    found = await TMDB.byId(tid, tv: item.isTV)
-                    if found == nil { found = await TMDB.byId(tid, tv: !item.isTV) }
+        await withTaskGroup(of: (String, LibraryItem?).self) { g in
+            var running = 0
+            while !Task.isCancelled {
+                while running < Self.matchWidth, let next = nextToMatch() {
+                    let id = next.id
+                    matchTried.insert(id)
+                    let manual = overrides[id]
+                    if next.tmdbId == nil, let manual, manual.match == nil { reveal(id); continue }     // 使用原文件数据
+                    await AppActivity.shared.waitUntilActive()     // pause (not drop) metadata work while in background
+                    inMatch.insert(id)
+                    if !crawlActive { progress = "正在匹配海报：\(next.title)" }
+                    g.addTask { (id, await Self.lookup(next, manual: manual)) }
+                    running += 1
                 }
-                if found == nil { found = await TMDB.search(title: p.title, year: p.year, tv: item.isTV) }
-                guard let m = found else { reveal(id); continue }
-                item.title = m.title.isEmpty ? item.title : m.title
-                item.originalTitle = m.originalTitle; item.year = m.year ?? item.year; item.overview = m.overview ?? item.overview
-                item.poster = m.poster ?? item.poster; item.backdrop = m.backdrop; item.rating = m.rating; item.tmdbId = m.id
-                let gs = m.genreIds.compactMap { TMDB.genreName($0) }
-                if !gs.isEmpty { item.genres = gs }
-                if m.kind == "tv" { item.kind = "tv" }
-                if let manual, manual.match?.id == m.id, m.kind == "tv", let sn = manual.season {
-                    Self.pinEpisodes(&item, season: sn, episode: manual.episode)
+                if running == 0 {
+                    if !crawlActive { break }
+                    try? await Task.sleep(for: .seconds(1))
+                    continue
                 }
+                guard let (id, result) = await g.next() else { continue }
+                running -= 1
+                inMatch.remove(id)
+                if let item = result { applyLookup(id, item) } else { reveal(id) }
+                if Date().timeIntervalSince(metaFlushAt) > 4 { flushMeta() }
+                await Thermal.breathe()
             }
-            if item.isTV, let tid = item.tmdbId {
-                let missing = Set(item.files.filter { $0.episodeTitle == nil && $0.episode != nil }.compactMap { $0.season })
-                for sn in missing {
-                    let eps = await TMDB.season(tvId: tid, season: sn)
-                    for i in item.files.indices where item.files[i].season == sn && item.files[i].episodeTitle == nil {
-                        if let e = item.files[i].episode, let info = eps[e] { item.files[i].episodeTitle = info.name; item.files[i].still = info.still }
-                    }
-                }
-            }
-            if var st = staged[id] {
-                // first time it shows up: with its poster already in place
-                st.title = item.title; st.originalTitle = item.originalTitle; st.year = item.year; st.overview = item.overview
-                st.poster = item.poster; st.backdrop = item.backdrop; st.rating = item.rating; st.tmdbId = item.tmdbId
-                st.genres = item.genres; st.kind = item.kind
-                for i in st.files.indices {
-                    if let f = item.files.first(where: { $0.id == st.files[i].id }), f.episodeTitle != nil {
-                        st.files[i].episodeTitle = f.episodeTitle; st.files[i].still = f.still
-                    }
-                }
-                staged[id] = st
-                reveal(id)
-            } else {
-                // buffered: one publish every few seconds instead of one per film (each publish redrew Home → phone ran hot)
-                metaBuf[id] = item
-            }
-            if Date().timeIntervalSince(metaFlushAt) > 4 { flushMeta() }
-            await Thermal.breathe()
         }
         save()
+    }
+
+    /// Network part of matching (off the main actor): TMDB match if needed, then every missing season in parallel.
+    /// nil = no match found (item is shown as-is).
+    nonisolated private static func lookup(_ next: LibraryItem, manual: Override?) async -> LibraryItem? {
+        var item = next
+        if item.tmdbId == nil {
+            let p = ParsedName(title: item.title, year: item.year, season: nil, episode: nil)
+            var found: TMDBMatch? = manual?.match
+            if found == nil, let tid = item.files.lazy.compactMap({ TMDB.idInPath($0.file.path + "/" + $0.file.name) }).first {
+                found = await TMDB.byId(tid, tv: item.isTV)
+                if found == nil { found = await TMDB.byId(tid, tv: !item.isTV) }
+            }
+            if found == nil { found = await TMDB.search(title: p.title, year: p.year, tv: item.isTV) }
+            guard let m = found else { return nil }
+            item.title = m.title.isEmpty ? item.title : m.title
+            item.originalTitle = m.originalTitle; item.year = m.year ?? item.year; item.overview = m.overview ?? item.overview
+            item.poster = m.poster ?? item.poster; item.backdrop = m.backdrop; item.rating = m.rating; item.tmdbId = m.id
+            let gs = m.genreIds.compactMap { TMDB.genreName($0) }
+            if !gs.isEmpty { item.genres = gs }
+            if m.kind == "tv" { item.kind = "tv" }
+            if let manual, manual.match?.id == m.id, m.kind == "tv", let sn = manual.season {
+                pinEpisodes(&item, season: sn, episode: manual.episode)
+            }
+        }
+        if item.isTV, let tid = item.tmdbId {
+            let missing = Set(item.files.filter { $0.episodeTitle == nil && $0.episode != nil }.compactMap { $0.season })
+            typealias Eps = [Int: (name: String, still: URL?, overview: String?)]
+            let seasons = await withTaskGroup(of: (Int, Eps).self) { g -> [Int: Eps] in
+                for sn in missing { g.addTask { (sn, await TMDB.season(tvId: tid, season: sn)) } }
+                var out: [Int: Eps] = [:]
+                for await (sn, eps) in g { out[sn] = eps }
+                return out
+            }
+            for i in item.files.indices where item.files[i].episodeTitle == nil {
+                if let sn = item.files[i].season, let e = item.files[i].episode, let info = seasons[sn]?[e] {
+                    item.files[i].episodeTitle = info.name; item.files[i].still = info.still
+                }
+            }
+        }
+        return item
+    }
+
+    private func applyLookup(_ id: String, _ item: LibraryItem) {
+        if var st = staged[id] {
+            // first time it shows up: with its poster already in place
+            st.title = item.title; st.originalTitle = item.originalTitle; st.year = item.year; st.overview = item.overview
+            st.poster = item.poster; st.backdrop = item.backdrop; st.rating = item.rating; st.tmdbId = item.tmdbId
+            st.genres = item.genres; st.kind = item.kind
+            for i in st.files.indices {
+                if let f = item.files.first(where: { $0.id == st.files[i].id }), f.episodeTitle != nil {
+                    st.files[i].episodeTitle = f.episodeTitle; st.files[i].still = f.still
+                }
+            }
+            staged[id] = st
+            reveal(id)
+        } else {
+            // buffered: one publish every few seconds instead of one per film (each publish redrew Home → phone ran hot)
+            metaBuf[id] = item
+        }
     }
 }
 

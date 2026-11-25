@@ -110,6 +110,15 @@ final class PosterCache {
         c.timeoutIntervalForRequest = 30
         return URLSession(configuration: c)
     }()
+    /// Background precache lane: few connections, low priority, so on-screen posters always go first.
+    nonisolated static let bgSession: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.urlCache = nil
+        c.httpMaximumConnectionsPerHost = 2
+        c.timeoutIntervalForRequest = 30
+        c.networkServiceType = .background
+        return URLSession(configuration: c)
+    }()
     nonisolated static func isBackdrop(_ u: URL) -> Bool { u.absoluteString.contains("/w1280") || u.absoluteString.contains("/w780") }
     nonisolated static func maxPixel(_ u: URL) -> Int { isBackdrop(u) ? 1400 : PosterQuality.current.displayPixel }
     /// TMDB poster URLs are stored as w500; download the size the chosen quality needs (cache key stays the stored URL).
@@ -138,11 +147,12 @@ final class PosterCache {
     }
     nonisolated static func onDisk(_ u: URL) -> Bool { FileManager.default.fileExists(atPath: file(u).path) }
     /// Network fetch → pre-sized image, written to disk. Never touches the memory cache (safe for background precache).
-    nonisolated static func fetch(_ u: URL, attempts: Int = 3) async -> UIImage? {
+    nonisolated static func fetch(_ u: URL, attempts: Int = 3, background: Bool = false) async -> UIImage? {
         for attempt in 0..<attempts {
             var r = URLRequest(url: networkURL(u), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
             r.setValue("image/*", forHTTPHeaderField: "Accept")
-            if let (d, resp) = try? await session.data(for: r),
+            r.networkServiceType = background ? .background : .responsiveData
+            if let (d, resp) = try? await (background ? bgSession : session).data(for: r),
                (resp as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true,
                let img = downsample(d, maxPixel: maxPixel(u)) {
                 let q = PosterQuality.current
@@ -200,9 +210,33 @@ final class PosterCache {
     }
 }
 
+/// Episode thumbnail: 单集缩略图 → TMDB 横屏海报 (also when the still fails to load) → 竖版海报 on a blurred copy of itself.
+struct EpisodeThumb: View {
+    var still: URL?
+    var backdrop: URL?
+    var poster: URL?
+    var title: String = ""
+    var body: some View {
+        if let main = still ?? backdrop {
+            PosterImage(url: main, title: title, fallback: still != nil ? (backdrop ?? poster) : poster)
+        } else if let poster {
+            ZStack {
+                PosterImage(url: poster, title: "").blur(radius: 16).opacity(0.75)
+                PosterImage(url: poster, title: title).aspectRatio(2 / 3, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)).padding(.vertical, 6)
+            }
+            .clipped()
+        } else {
+            PosterImage(url: nil, title: title)
+        }
+    }
+}
+
 struct PosterImage: View {
     var url: URL?
     var title: String
+    /// shown instead when `url` can't be loaded (e.g. an episode still that 404s → the show's backdrop)
+    var fallback: URL? = nil
     @State private var image: UIImage?
     var body: some View {
         let img = image ?? url.flatMap { PosterCache.shared.cached($0) }
@@ -228,10 +262,15 @@ struct PosterImage: View {
             if let d = await PosterCache.shared.loadLocal(url) { image = d; return }
             image = nil
             // a failed load (busy network while matching) retries while the tile stays on screen
-            for wait in [0, 3, 8, 20, 45] as [UInt64] {
+            for (n, wait) in ([0, 3, 8, 20, 45] as [UInt64]).enumerated() {
                 if wait > 0 { try? await Task.sleep(nanoseconds: wait * 1_000_000_000) }
                 if Task.isCancelled { return }
                 if let i = await PosterCache.shared.load(url) { withAnimation(.easeOut(duration: 0.2)) { image = i }; return }
+                // first try failed: show the fallback meanwhile; a later success still replaces it
+                if n == 0, let fallback, image == nil, let f = await PosterCache.shared.load(fallback) {
+                    withAnimation(.easeOut(duration: 0.2)) { image = f }
+                    return
+                }
             }
         }
     }

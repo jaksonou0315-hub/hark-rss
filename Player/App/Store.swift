@@ -65,6 +65,20 @@ enum HTTP {
         c.httpShouldSetCookies = false
         return URLSession(configuration: c)
     }()
+    /// Lane for scraping (TMDB / 豆瓣): background work never queues ahead of drive listing on `session`.
+    static let metaSession: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 20
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.httpMaximumConnectionsPerHost = 8
+        c.urlCache = nil
+        return URLSession(configuration: c)
+    }()
+    static func isMetaHost(_ u: URL?) -> Bool {
+        guard let h = u?.host?.lowercased() else { return false }
+        return h.hasSuffix("themoviedb.org") || h.hasSuffix("tmdb.org") || h.hasSuffix("douban.com")
+    }
 
     static func request(_ url: URL, method: String = "GET", headers: [String: String] = [:], json: [String: Any]? = nil, form: [String: String]? = nil, body: Data? = nil) -> URLRequest {
         var r = URLRequest(url: url)
@@ -83,7 +97,7 @@ enum HTTP {
     }
 
     static func data(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (d, resp) = try await session.data(for: r)
+        let (d, resp) = try await (isMetaHost(r.url) ? metaSession : session).data(for: r)
         guard let h = resp as? HTTPURLResponse else { throw AppError.message("无效响应") }
         return (d, h)
     }

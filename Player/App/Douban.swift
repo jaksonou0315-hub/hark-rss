@@ -17,7 +17,7 @@ enum Douban {
         var r = URLRequest(url: url, timeoutInterval: 15)
         r.setValue(ua, forHTTPHeaderField: "User-Agent")
         r.setValue(referer, forHTTPHeaderField: "Referer")
-        guard let (d, resp) = try? await URLSession.shared.data(for: r), let code = (resp as? HTTPURLResponse)?.statusCode else { return .none }
+        guard let (d, resp) = try? await HTTP.metaSession.data(for: r), let code = (resp as? HTTPURLResponse)?.statusCode else { return .none }
         if code == 404 { return .some(nil) }
         guard code == 200 else { return .none }
         return .some(d)

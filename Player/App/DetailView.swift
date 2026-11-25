@@ -33,7 +33,7 @@ final class PosterTone: ObservableObject {
     func load(_ url: URL?) async {
         guard let url, url != loaded else { return }
         loaded = url
-        guard let (data, _) = try? await URLSession.shared.data(from: url), let img = UIImage(data: data) else { return }
+        guard let (data, _) = try? await PosterCache.session.data(from: url), let img = UIImage(data: data) else { return }
         image = img
         // average of the bottom third, which is what the background continues from
         guard let ci = CIImage(image: img) else { return }
@@ -331,7 +331,7 @@ struct DetailView: View {
                             withAnimation(.easeInOut(duration: 0.15)) { pickedEp = ep.id }
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                PosterImage(url: ep.still ?? item.backdrop, title: "")
+                                EpisodeThumb(still: ep.still, backdrop: item.backdrop, poster: item.poster)
                                     .frame(width: 232, height: 130)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .overlay {
@@ -751,7 +751,7 @@ struct AllEpisodesSheet: View {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { play(ep) }   // let the sheet finish closing first
                     } label: {
                         HStack(spacing: 12) {
-                            PosterImage(url: ep.still ?? item.backdrop, title: "")
+                            EpisodeThumb(still: ep.still, backdrop: item.backdrop, poster: item.poster)
                                 .frame(width: 128, height: 72)
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             VStack(alignment: .leading, spacing: 4) {

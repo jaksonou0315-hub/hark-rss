@@ -231,7 +231,7 @@ final class PlayerController: NSObject, ObservableObject {
         return PlayRequest(source: r.source, file: vids[i + 1], siblings: r.siblings)
     }
 
-    struct EpisodeEntry: Identifiable { let id: String; let title: String; let subtitle: String; let still: URL?; let current: Bool; let request: PlayRequest }
+    struct EpisodeEntry: Identifiable { let id: String; let title: String; let subtitle: String; let still: URL?; var backdrop: URL? = nil; var poster: URL? = nil; let current: Bool; let request: PlayRequest }
 
     /// Every episode of this show (library) or every video in the folder, for the playlist strip.
     lazy var episodes: [EpisodeEntry] = {
@@ -249,7 +249,7 @@ final class PlayerController: NSObject, ObservableObject {
                 let req = PlayRequest(source: src, file: f.file, siblings: [], title: "\(item.title) 第\(f.episode ?? 0)集",
                                       extraSubtitles: f.subtitles, itemId: iid, fileId: f.id)
                 return EpisodeEntry(id: f.id, title: "第 \(f.episode ?? 0) 集", subtitle: "第\(f.season ?? 1)季,第\(f.episode ?? 0)集",
-                                    still: f.still ?? item.backdrop ?? item.poster, current: f.id == r.fileId, request: req)
+                                    still: f.still, backdrop: item.backdrop, poster: item.poster, current: f.id == r.fileId, request: req)
             }
         }
         let vids = r.siblings.filter { $0.isVideo }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -838,7 +838,7 @@ struct PlayerView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
                                     ZStack(alignment: .bottomLeading) {
-                                        PosterImage(url: e.still, title: e.title)
+                                        EpisodeThumb(still: e.still, backdrop: e.backdrop, poster: e.poster, title: e.still == nil && e.backdrop == nil && e.poster == nil ? e.title : "")
                                             .frame(width: 200, height: 112)
                                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                         if e.current {

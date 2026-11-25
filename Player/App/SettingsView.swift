@@ -10,7 +10,6 @@ struct SettingsView: View {
     @AppStorage(MetaSource.key) private var metaSource = "tmdb"
     @AppStorage("posterQuality") private var posterQuality = PosterQuality.standard.rawValue
     @ObservedObject private var sourceStore = SourceStore.shared
-    @State private var cd2Edit: MediaSource?
     @AppStorage("scan.low115") private var low115 = true
 
     var body: some View {
@@ -87,22 +86,14 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    ForEach(sourceStore.sources.filter { $0.kind == .cd2 }) { src in
-                        Button { cd2Edit = src } label: {
-                            HStack {
-                                Image(systemName: "externaldrive.badge.icloud").foregroundStyle(.teal)
-                                VStack(alignment: .leading) {
-                                    Text(src.name).foregroundStyle(.primary)
-                                    Text(src.host).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
+                    NavigationLink { LibraryManageView() } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("资源库")
+                                Text("\(library.items.count) 部影片 · \(library.folders.count) 个文件夹").font(.caption).foregroundStyle(.secondary)
                             }
-                        }
+                        } icon: { Image(systemName: "square.stack.3d.up.fill").foregroundStyle(.green) }
                     }
-                    Button {
-                        cd2Edit = MediaSource(kind: .cd2, name: "CloudDrive2")
-                    } label: { Label("登录 CloudDrive2", systemImage: "plus.circle") }
-                } header: { Text("CloudDrive2") } footer: {
-                    Text("连接电脑或 NAS 上运行的 CloudDrive2，直接浏览它挂载的所有网盘。添加后也会出现在「文件源」里。")
                 }
 
                 Section("媒体库") {
@@ -126,7 +117,6 @@ struct SettingsView: View {
                 } header: { Text("关于 Hark 影音") }
             }
             .navigationTitle("设置")
-            .sheet(item: $cd2Edit) { src in SourceEditor(source: src).environmentObject(SourceStore.shared) }
             .navigationDestination(item: $page) { p in
                 switch p {
                 case .play: PlaybackSettingsPage().navigationTitle("播放")
