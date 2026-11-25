@@ -155,7 +155,7 @@ final class AppActivity {
     private init() {
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { AppActivity.shared.active = false; ScanCenter.shared.flushAllDBs() }
+            MainActor.assumeIsolated { AppActivity.shared.active = false }
         }
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppActivity.shared.resume() }
@@ -254,7 +254,6 @@ final class SnapshotDB {
     func flush() {
         guard dirty else { return }
         dirty = false
-        lastFlush = Date()
         let copy = dirs, u = url
         Self.ioQueue.async {
             if let d = try? JSONEncoder().encode(copy) { try? d.write(to: u, options: .atomic) }
@@ -262,12 +261,9 @@ final class SnapshotDB {
     }
 
     private var lastFlush = Date.distantPast
-    /// The snapshot is rewritten whole, so the gap grows with its size: at least 90 s, plus 8 s per
-    /// ~500 folders (≈1 MB; a 15 000-folder tree every 4 min). Every 20 s on a big drive dirtied 17 GB in 1.5 h and hit iOS's
-    /// disk-write limit (diskwrites_resource, 1.22.26).
     func flushIfStale() {
-        let gap = max(90, Double(dirs.count) / 500 * 8)
-        guard dirty, Date().timeIntervalSince(lastFlush) > gap else { return }
+        guard Date().timeIntervalSince(lastFlush) > 20 else { return }
+        lastFlush = Date()
         flush()
     }
 
@@ -371,9 +367,6 @@ final class ScanCenter: ObservableObject {
         gateMs[s.id] = delay
         return g
     }
-    /// App going to the background: write what the throttle held back.
-    func flushAllDBs() { dbs.values.forEach { $0.flush() } }
-
     func db(_ id: UUID) -> SnapshotDB {
         if let d = dbs[id] { return d }
         let d = SnapshotDB(sourceId: id)
@@ -412,8 +405,7 @@ final class ScanCenter: ObservableObject {
             do {
                 let list = try await provider.list(dir)
                 await g.onSuccess(ms: Date().timeIntervalSince(t0) * 1000)
-                // browsing used to rewrite the whole snapshot after every folder opened
-                if !s.kind.isMediaServer { db(s.id).store(dir, listing: list); db(s.id).flushIfStale() }
+                if !s.kind.isMediaServer { db(s.id).store(dir, listing: list); db(s.id).flush() }
                 return list
             } catch {
                 if error is CancellationError { throw error }
