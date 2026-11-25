@@ -494,7 +494,9 @@ final class MPVEngine: MediaEngine {
     func applySubtitleStyle() {
         let st = SubtitleStyle.shared
         core.set("sub-font", st.vlcFontName)
-        core.set("sub-font-size", String(Int((48 * st.scale / 100).rounded())))
+        // sub-scale also enlarges ASS / embedded styled subs (sub-font-size only touched plain text ones)
+        core.set("sub-font-size", "52")
+        core.set("sub-scale", String(format: "%.2f", st.scale / 100))
         core.set("sub-color", String(format: "#%06X", st.color & 0xFFFFFF))
         core.set("sub-bold", st.bold ? "yes" : "no")
         core.set("sub-border-size", ["0", "1.5", "3", "4.5"][max(0, min(3, st.outline))])

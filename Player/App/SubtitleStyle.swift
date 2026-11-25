@@ -155,7 +155,7 @@ struct SubtitleStyleEditor: View {
         Section {
             preview
             ColorSlider(color: $style.color)
-            FillSlider(title: "字幕大小", value: $style.scale, range: 50...200, step: 10) { "\(Int($0))%" }
+            FillSlider(title: "字幕大小", value: $style.scale, range: 50...300, step: 10) { "\(Int($0))%" }
             FillSlider(title: "粗细", value: Binding(get: { Double(style.weight) }, set: { style.weight = Int($0.rounded()) }),
                        range: 0...3, step: 1) { SubtitleStyle.weightNames[max(0, min(3, Int($0.rounded())))] }
             FillSlider(title: "描边", value: Binding(get: { Double(style.outline) }, set: { style.outline = Int($0.rounded()) }),

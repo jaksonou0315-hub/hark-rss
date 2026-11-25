@@ -706,11 +706,11 @@ struct PlayerView: View {
         .animation(.spring, value: c.toast)
     }
 
-    /// Small side panel (landscape: right quarter; portrait: lower part) so the video keeps playing in view.
+    /// Side panel dropping from the top right (like VidHub) so the video keeps playing in view; height follows the content.
     private func trackPanel(_ k: TrackSheetKind) -> some View {
         GeometryReader { g in
             let land = g.size.width > g.size.height
-            ZStack(alignment: land ? .bottomTrailing : .bottom) {
+            ZStack(alignment: land ? .topTrailing : .top) {
                 Color.black.opacity(0.001).contentShape(Rectangle())
                     .onTapGesture { closePanel() }
                 Group {
@@ -720,16 +720,24 @@ struct PlayerView: View {
                                    openOnline: { closePanel(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showOnline = true } })
                     }
                 }
-                    .frame(width: land ? 290 : min(g.size.width - 32, 340),
-                           height: land ? min(g.size.height * 0.62, k == .more ? 250 : (k == .audio ? 250 : 330)) : min(g.size.height * 0.45, 380))
+                    .frame(width: land ? 320 : min(g.size.width - 32, 340),
+                           height: min(g.size.height * (land ? 0.86 : 0.6), panelHeight(k)))
                     .background(.ultraThinMaterial.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .padding(.trailing, land ? 20 : 0).padding(.bottom, land ? 72 : 90)
-                    .transition(.scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity))
+                    .padding(.trailing, land ? 20 : 0).padding(.top, land ? 24 : 110)
+                    .transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
             }
         }
         .ignoresSafeArea(edges: .vertical)
+    }
+
+    private func panelHeight(_ k: TrackSheetKind) -> CGFloat {
+        switch k {
+        case .more: return 250
+        case .audio: return 60 + CGFloat(max(1, c.audioTracks.count)) * 62
+        case .subtitle: return 560
+        }
     }
 
     private func closePanel() {
@@ -1095,36 +1103,24 @@ struct TrackSheet: View {
     let kind: TrackSheetKind
     let close: () -> Void
     let openOnline: () -> Void
-    @State private var showAISettings = false
-    @State private var showSettings = false
-    @State private var secondary = false
-    @State private var embeddedOpen = true
     @State private var importing = false
 
+    enum Page: Hashable { case embedded, external, secondary, ai, aiSettings, display }
+    @State private var path: [Page] = []
+
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                // Same header as 更多设置 (system nav bar was oversized and covered the 主/副 switch).
-                Text(kind == .subtitle ? "字幕" : "音频").font(.headline).padding(.vertical, 10)
-                Divider().overlay(.white.opacity(0.15))
-                ScrollView {
-                    VStack(spacing: 0) {
-                        if kind == .subtitle { subtitleRoot } else { audioRoot }
-                    }
-                    .padding(.bottom, 8)
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    if kind == .subtitle { subtitleRoot } else { audioRoot }
                 }
-                .scrollIndicators(.hidden)
+                .padding(.bottom, 10)
             }
+            .scrollIndicators(.hidden)
             .foregroundStyle(.white)
             .toolbar(.hidden, for: .navigationBar)
             .containerBackground(.clear, for: .navigation)
-            .navigationDestination(isPresented: $showSettings) { settingsList.toolbar(.visible, for: .navigationBar) }
-            .navigationDestination(isPresented: $showAISettings) {
-                Form { AITranslateSettings() }
-                    .scrollContentBackground(.hidden)
-                    .containerBackground(.clear, for: .navigation)
-                    .navigationTitle("AI 翻译").navigationBarTitleDisplayMode(.inline).toolbar(.visible, for: .navigationBar)
-            }
+            .navigationDestination(for: Page.self) { p in destination(p) }
         }
         .preferredColorScheme(.dark)
         .tint(.green)
@@ -1133,156 +1129,216 @@ struct TrackSheet: View {
         }
     }
 
-    // MARK: 字幕
-    private var embedded: [TrackInfo] { c.subtitleTracks.filter { $0.id >= 0 && $0.name != "关闭" && $0.name != "Disable" } }
+    // MARK: 字幕 (one list like VidHub: 选择字幕 › …, 操作)
+    private var allTracks: [TrackInfo] { c.subtitleTracks.filter { $0.id >= 0 && $0.name != "关闭" && $0.name != "Disable" } }
+    /// Tracks added from files (sidecar / 导入 / 在线 / AI 译) — matched by file name.
+    private func isExternal(_ t: TrackInfo) -> Bool {
+        c.loadedSubs.contains { s in
+            let stem = (s.name as NSString).deletingPathExtension
+            return t.name == s.name || (!stem.isEmpty && t.name.contains(stem)) || t.name.contains(s.url.deletingPathExtension().lastPathComponent)
+        }
+    }
+    private var embedded: [TrackInfo] { allTracks.filter { !isExternal($0) } }
+    private var external: [TrackInfo] { allTracks.filter(isExternal) }
+    private var currentTrack: TrackInfo? { allTracks.first { $0.id == c.currentSub } }
+    private var aiOn: Bool { UserDefaults.standard.object(forKey: "ai.enabled") as? Bool ?? true }
+
     @ViewBuilder private var subtitleRoot: some View {
-        HStack(spacing: 4) {
-            seg("主", !secondary) { secondary = false }
-            seg("副", secondary) { secondary = true }
-        }
-        .padding(3).background(.white.opacity(0.1), in: Capsule())
-        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, secondary ? 4 : 6)
-        if secondary {
-            Text("顶部显示 · 仅文本字幕").font(.caption2).foregroundStyle(.white.opacity(0.5)).padding(.bottom, 6)
-            line("关闭", selected: c.secondaryKey == "off") { c.setSecondary("off") }
-            if c.engineSecondary, !embedded.isEmpty {
-                group("内封字幕 (\(embedded.count))") {
-                    ForEach(embedded, id: \.id) { t in
-                        line(t.name, selected: c.secondaryKey == "e:\(t.id)", indent: true) { c.setSecondary("e:\(t.id)") }
-                    }
+        let cur = currentTrack
+        sectionTitle("选择字幕")
+        navRow(cur.map { !isExternal($0) } == true ? "checkmark" : "captions.bubble", "内封字幕",
+               cur.flatMap { isExternal($0) ? nil : $0.name } ?? (embedded.isEmpty ? "无" : "\(embedded.count) 条")) { path.append(.embedded) }
+        navRow(cur.map(isExternal) == true ? "checkmark" : "doc.text", "外挂字幕",
+               cur.flatMap { isExternal($0) ? $0.name : nil } ?? (external.isEmpty ? "无" : "\(external.count) 条")) { path.append(.external) }
+        navRow("text.bubble", "副字幕", c.secondaryKey == "off" ? "关闭" : secondaryName) { path.append(.secondary) }
+        if aiOn { navRow("sparkles", "AI 字幕", c.captioner.running ? "开启" : "关闭") { path.append(.ai) } }
+        navRow("magnifyingglass", "搜索字幕", nil, chevron: false) { openOnline() }
+        navRow("square.and.arrow.down", "导入字幕", nil, chevron: false) { importing = true }
+        divider
+        sectionTitle("操作")
+        navRow("gearshape", "显示设置", nil) { path.append(.display) }
+        navRow("xmark.circle", "关闭字幕", nil, chevron: false) { c.selectSub(-1) }
+    }
+    private var secondaryName: String {
+        let k = c.secondaryKey
+        if k.hasPrefix("e:"), let id = Int32(k.dropFirst(2)) { return allTracks.first { $0.id == id }?.name ?? "已开启" }
+        if k.hasPrefix("f:"), let i = Int(k.dropFirst(2)), i < c.loadedSubs.count { return c.loadedSubs[i].name }
+        return "已开启"
+    }
+
+    @ViewBuilder private func destination(_ p: Page) -> some View {
+        switch p {
+        case .embedded:
+            page("内封字幕") {
+                line("关闭", nil, selected: c.currentSub < 0) { c.selectSub(-1) }
+                ForEach(embedded, id: \.id) { t in line(t.name, nil, selected: t.id == c.currentSub) { c.selectSub(t.id) } }
+                if embedded.isEmpty { empty("这个视频没有内封字幕") }
+            }
+        case .external:
+            page("外挂字幕") {
+                ForEach(external, id: \.id) { t in line(t.name, nil, selected: t.id == c.currentSub) { c.selectSub(t.id) } }
+                if external.isEmpty { empty("还没有外挂字幕") }
+                divider
+                navRow("magnifyingglass", "搜索字幕", nil, chevron: false) { openOnline() }
+                navRow("square.and.arrow.down", "导入字幕", nil, chevron: false) { importing = true }
+            }
+        case .secondary:
+            page("副字幕") {
+                Text("显示在顶部 · 仅文本字幕").font(.footnote).foregroundStyle(.white.opacity(0.45))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 4)
+                line("关闭", nil, selected: c.secondaryKey == "off") { c.setSecondary("off") }
+                if c.engineSecondary {
+                    ForEach(embedded, id: \.id) { t in line(t.name, "内封", selected: c.secondaryKey == "e:\(t.id)") { c.setSecondary("e:\(t.id)") } }
+                }
+                ForEach(Array(c.loadedSubs.enumerated()), id: \.offset) { i, s in
+                    line(s.name, "外挂", selected: c.secondaryKey == "f:\(i)") { c.setSecondary("f:\(i)") }
                 }
             }
-            ForEach(Array(c.loadedSubs.enumerated()), id: \.offset) { i, s in
-                line(s.name, selected: c.secondaryKey == "f:\(i)") { c.setSecondary("f:\(i)") }
-            }
-        } else {
-            line("关闭", selected: c.currentSub < 0) { c.selectSub(-1) }
-            if !embedded.isEmpty {
-                group("内封字幕 (\(embedded.count))") {
-                    ForEach(embedded, id: \.id) { t in
-                        line(t.name, selected: t.id == c.currentSub, indent: true) { c.selectSub(t.id) }
+        case .ai:
+            page("AI 字幕") {
+                line("AI 实时字幕", "边播边识别语音", selected: c.captioner.running) { Task { await c.toggleAICaptions() } }
+                if !c.loadedSubs.isEmpty {
+                    divider
+                    sectionTitle("翻译外挂字幕")
+                    ForEach(Array(c.loadedSubs.enumerated()), id: \.offset) { _, s in
+                        if UserDefaults.standard.object(forKey: "aitr.enabled") as? Bool ?? true {
+                            navRow("sparkles", "AI 翻译", s.name, chevron: false) { Task { await c.aiTranslateSub(s.url, name: s.name) } }
+                                .disabled(c.translating)
+                        }
+                        navRow("translate", "系统翻译", s.name, chevron: false) { Task { await c.translateSub(s.url, name: s.name) } }
+                            .disabled(c.translating)
                     }
                 }
+                divider
+                navRow("key", "AI 翻译设置", AITranslateConfig.shared.provider.title) { path.append(.aiSettings) }
             }
+        case .aiSettings:
+            VStack(spacing: 0) {
+                pageHeader("AI 翻译设置")
+                Form { AITranslateSettings() }.scrollContentBackground(.hidden)
+            }
+            .pageChrome()
+        case .display:
+            VStack(spacing: 0) {
+                pageHeader("显示设置")
+                List {
+                    Section("字幕延迟（当前 \(String(format: "%.1f", Double(c.subDelayMs) / 1000)) 秒）") {
+                        HStack {
+                            Button("提前 0.5 秒") { c.shiftSubDelay(-500) }.buttonStyle(.bordered)
+                            Spacer()
+                            Button("延后 0.5 秒") { c.shiftSubDelay(500) }.buttonStyle(.bordered)
+                        }
+                    }
+                    SubtitleStyleEditor()
+                }
+                .scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, 38)
+            }
+            .pageChrome()
         }
-        Divider().overlay(.white.opacity(0.12)).padding(.horizontal, 16).padding(.vertical, 2)
-        action("magnifyingglass", "搜索字幕") { openOnline() }
-        action("doc.badge.plus", "加载本地字幕") { importing = true }
-        if !secondary { action("slider.horizontal.3", "字幕设置", chevron: true) { showSettings = true } }
     }
 
     // MARK: 音频
     @ViewBuilder private var audioRoot: some View {
+        sectionTitle("音轨")
         ForEach(c.audioTracks, id: \.id) { t in
-            Button { c.selectAudio(t.id) } label: {
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).opacity(t.id == c.currentAudio ? 1 : 0).frame(width: 24)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(t.name).font(.subheadline).multilineTextAlignment(.leading)
-                        if let tag = Self.channelTag(t.name) {
-                            Text(tag).font(.caption2.weight(.semibold)).foregroundStyle(.green)
-                                .padding(.horizontal, 6).padding(.vertical, 2).background(.green.opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 10).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            line(Self.audioTitle(t.name), Self.audioDetail(t.name), selected: t.id == c.currentAudio) { c.selectAudio(t.id) }
         }
-        if c.audioTracks.isEmpty { Text("没有可选音轨").font(.footnote).foregroundStyle(.white.opacity(0.5)).padding(.vertical, 14) }
+        if c.audioTracks.isEmpty { empty("没有可选音轨") }
+    }
+    private static let codecs: [(String, String)] = [("truehd", "TrueHD"), ("e-ac-3", "EAC3"), ("eac3", "EAC3"), ("ac-3", "AC3"), ("ac3", "AC3"),
+        ("dts-hd", "DTS-HD"), ("dts", "DTS"), ("flac", "FLAC"), ("opus", "Opus"), ("aac", "AAC"), ("mp3", "MP3"), ("pcm", "PCM")]
+    private static func langCode(_ n: String) -> String? {
+        let toks = n.lowercased().split(whereSeparator: { !$0.isLetter })
+        let skip: Set<String> = ["aac", "dts", "mp3", "pcm", "eac", "ac3", "hdr", "kbps", "dub", "the", "and", "mix", "ddp", "dd", "ch"]
+        for t in toks where t.count == 3 {
+            let s = String(t)
+            if skip.contains(s) { continue }
+            if let name = Locale(identifier: "zh-Hans").localizedString(forLanguageCode: s), name.lowercased() != s { return name }
+        }
+        return nil
+    }
+    static func audioTitle(_ n: String) -> String {
+        let t = n.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? "音轨" : t
+    }
+    static func audioDetail(_ n: String) -> String? {
+        let s = n.lowercased()
+        var parts: [String] = []
+        if let l = langCode(n), !n.contains(l) { parts.append(l) }
+        if let c = codecs.first(where: { s.contains($0.0) })?.1, !n.contains(c) { parts.append(c) }
+        if let ch = channelTag(n) { parts.append(ch) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
     static func channelTag(_ n: String) -> String? {
         let s = n.lowercased()
         if s.contains("7.1") { return "7.1 声道" }
         if s.contains("5.1") || s.contains("6 ch") || s.contains("6ch") { return "5.1 声道" }
         if s.contains("atmos") { return "全景声" }
-        if s.contains("stereo") || s.contains("立体声") || s.contains("2.0") || s.contains("aac") { return "立体声" }
+        if s.contains("stereo") || s.contains("立体声") || s.contains("2.0") { return "立体声" }
         if s.contains("mono") || s.contains("单声道") { return "单声道" }
         return nil
     }
 
     // MARK: rows
-    private func seg(_ t: String, _ on: Bool, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) {
-            Text(t).font(.footnote.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 26)
-                .background(on ? Color.white.opacity(0.28) : .clear, in: Capsule())
-        }.buttonStyle(.plain)
+    private var divider: some View {
+        Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.horizontal, 20).padding(.vertical, 6)
     }
-    private func line(_ name: String, selected: Bool, indent: Bool = false, _ a: @escaping () -> Void) -> some View {
+    private func sectionTitle(_ t: String) -> some View {
+        Text(t).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.45))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 2)
+    }
+    private func empty(_ t: String) -> some View {
+        Text(t).font(.footnote).foregroundStyle(.white.opacity(0.45)).frame(maxWidth: .infinity).padding(.vertical, 16)
+    }
+    /// icon · title / grey subtitle · chevron
+    private func navRow(_ icon: String, _ title: String, _ sub: String?, chevron: Bool = true, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
             HStack(spacing: 14) {
-                Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).opacity(selected ? 1 : 0).frame(width: 24)
-                Text(name).font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
+                Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(width: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.medium))
+                    if let sub, !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
+                if chevron { Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.75)) }
+            }
+            .padding(.horizontal, 20).frame(minHeight: 52).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    /// ✓ · title / grey detail
+    private func line(_ name: String, _ detail: String?, selected: Bool, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) {
+            HStack(spacing: 14) {
+                Image(systemName: "checkmark").font(.system(size: 16, weight: .semibold)).opacity(selected ? 1 : 0).frame(width: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                    if let detail, !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
+                }
                 Spacer(minLength: 0)
             }
-            .padding(.leading, indent ? 24 : 16).padding(.trailing, 16).frame(minHeight: 42).contentShape(Rectangle())
+            .padding(.horizontal, 20).frame(minHeight: 52).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
-    private func group<V: View>(_ title: String, @ViewBuilder _ content: () -> V) -> some View {
-        VStack(spacing: 0) {
-            Button { withAnimation(.easeInOut(duration: 0.2)) { embeddedOpen.toggle() } } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: "rectangle.stack").font(.subheadline).frame(width: 24)
-                    Text(title).font(.subheadline)
-                    Spacer()
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).rotationEffect(.degrees(embeddedOpen ? 0 : -90))
-                }
-                .foregroundStyle(.white.opacity(0.75)).padding(.horizontal, 16).frame(height: 42).contentShape(Rectangle())
+    private func pageHeader(_ t: String) -> some View {
+        HStack(spacing: 6) {
+            Button { if !path.isEmpty { path.removeLast() } } label: {
+                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 34, height: 34).contentShape(Rectangle())
             }.buttonStyle(.plain)
-            if embeddedOpen { content() }
+            Text(t).font(.headline)
+            Spacer()
         }
+        .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 2)
     }
-    private func action(_ icon: String, _ title: String, chevron: Bool = false, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.subheadline).frame(width: 24)
-                Text(title).font(.subheadline)
-                Spacer()
-                if chevron { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.5)) }
-            }
-            .padding(.horizontal, 16).frame(height: 42).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-
-    // MARK: 字幕设置 (delay, AI, style)
-    private var settingsList: some View {
-        List {
-            Section("字幕延迟（当前 \(String(format: "%.1f", Double(c.subDelayMs) / 1000)) 秒）") {
-                HStack {
-                    Button("提前 0.5 秒") { c.shiftSubDelay(-500) }.buttonStyle(.bordered)
-                    Spacer()
-                    Button("延后 0.5 秒") { c.shiftSubDelay(500) }.buttonStyle(.bordered)
-                }
-            }
-            if UserDefaults.standard.object(forKey: "ai.enabled") as? Bool ?? true {
-                Section("AI 与翻译") {
-                    Button { Task { await c.toggleAICaptions() } } label: {
-                        Label(c.captioner.running ? "关闭 AI 实时字幕" : "AI 实时字幕", systemImage: "waveform.badge.mic")
-                    }
-                    ForEach(Array(c.loadedSubs.enumerated()), id: \.offset) { _, s in
-                        if UserDefaults.standard.object(forKey: "aitr.enabled") as? Bool ?? true {
-                            Button { Task { await c.aiTranslateSub(s.url, name: s.name) } } label: {
-                                Label("AI 翻译：\(s.name)", systemImage: "sparkles").lineLimit(1)
-                            }.disabled(c.translating)
-                        }
-                        Button { Task { await c.translateSub(s.url, name: s.name) } } label: {
-                            Label("系统翻译：\(s.name)", systemImage: "translate").lineLimit(1)
-                        }.disabled(c.translating)
-                    }
-                    Button { showAISettings = true } label: {
-                        Label("AI 翻译设置（\(AITranslateConfig.shared.provider.title)）", systemImage: "key")
-                    }
-                }
-            }
-            SubtitleStyleEditor()
+    /// Sub page: own header instead of the system bar (that bar drew a big glass/rainbow strip).
+    private func page<V: View>(_ t: String, @ViewBuilder _ content: () -> V) -> some View {
+        VStack(spacing: 0) {
+            pageHeader(t)
+            ScrollView { VStack(spacing: 0) { content() }.padding(.bottom, 10) }.scrollIndicators(.hidden)
         }
-        .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListRowHeight, 38)
-        .containerBackground(.clear, for: .navigation)
-        .navigationTitle("字幕设置").navigationBarTitleDisplayMode(.inline)
+        .pageChrome()
     }
-
     private func row(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
@@ -1291,5 +1347,15 @@ struct TrackSheet: View {
                 if selected { Image(systemName: "checkmark").foregroundStyle(.tint) }
             }
         }
+    }
+}
+
+private extension View {
+    /// Track-panel sub page: no system nav bar, transparent so the panel's glass shows through.
+    func pageChrome() -> some View {
+        self.foregroundStyle(.white)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarBackButtonHidden(true)
+            .containerBackground(.clear, for: .navigation)
     }
 }
