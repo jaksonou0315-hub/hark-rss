@@ -155,7 +155,7 @@ enum TMDB {
     private static func request(_ path: String, _ query: [String: String]) -> URLRequest? {
         let key = AppSettings.shared.tmdbKey.trimmed
         guard !key.isEmpty else { return nil }
-        var c = URLComponents(string: "https://api.themoviedb.org/3" + path)!
+        var c = URLComponents(string: "https://\(HTTP.TMDBHost.current)/3" + path)!
         var items = query.map { URLQueryItem(name: $0.key, value: $0.value) }
         items.append(URLQueryItem(name: "language", value: AppSettings.shared.tmdbLanguage))
         var headers = ["Accept": "application/json"]

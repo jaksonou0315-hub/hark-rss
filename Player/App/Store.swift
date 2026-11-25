@@ -96,7 +96,50 @@ enum HTTP {
         return r
     }
 
+    /// TMDB API host: api.tmdb.org first (same v3 API, easier to reach from mainland China), api.themoviedb.org as fallback.
+    /// The last host that answered is remembered and tried first next time. Images stay on image.tmdb.org.
+    enum TMDBHost {
+        static let all = ["api.tmdb.org", "api.themoviedb.org"]
+        private static let key = "tmdb.apiHost"
+        static var current: String {
+            get { UserDefaults.standard.string(forKey: key).flatMap { all.contains($0) ? $0 : nil } ?? all[0] }
+            set { if UserDefaults.standard.string(forKey: key) != newValue { UserDefaults.standard.set(newValue, forKey: key) } }
+        }
+        static func isAPI(_ u: URL?) -> Bool { u?.host.map { all.contains($0.lowercased()) } ?? false }
+        static func unreachable(_ e: Error) -> Bool {
+            guard let u = e as? URLError else { return false }
+            switch u.code {
+            case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed,
+                 .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .cannotLoadFromNetwork:
+                return true
+            default: return false
+            }
+        }
+    }
+
     static func data(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard TMDBHost.isAPI(r.url), let url = r.url, var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return try await send(r) }
+        let first = TMDBHost.current
+        var lastError: Error?
+        for host in [first] + TMDBHost.all.filter({ $0 != first }) {
+            comps.host = host
+            guard let u = comps.url else { continue }
+            var req = r; req.url = u
+            req.timeoutInterval = 10
+            do {
+                let out = try await send(req)
+                if host != first { ScanLog.log(.net, "TMDB 改用 \(host)（\(first) 连不上）") }
+                TMDBHost.current = host
+                return out
+            } catch {
+                lastError = error
+                guard TMDBHost.unreachable(error) else { throw error }
+            }
+        }
+        throw lastError ?? URLError(.cannotConnectToHost)
+    }
+
+    private static func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let meta = isMetaHost(r.url)
         let d: Data, resp: URLResponse
         do { (d, resp) = try await (meta ? metaSession : session).data(for: r) }
