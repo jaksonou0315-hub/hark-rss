@@ -58,7 +58,18 @@ struct LibraryItem: Codable, Identifiable, Hashable {
 final class LibraryStore: ObservableObject {
     static let shared = LibraryStore()
     @Published var folders: [LibraryFolder] = []
-    @Published var items: [LibraryItem] = []
+    @Published var items: [LibraryItem] = [] { didSet { indexDirty = true } }
+    /// id → position, rebuilt lazily after `items` changes: cards / player look an item up without scanning the whole list.
+    private var indexDirty = true
+    private var indexCache: [String: Int] = [:]
+    func item(_ id: String) -> LibraryItem? {
+        if indexDirty {
+            indexCache = Dictionary(items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+            indexDirty = false
+        }
+        guard let i = indexCache[id], i < items.count, items[i].id == id else { return items.first { $0.id == id } }
+        return items[i]
+    }
     @Published var scanning = false
     let live = ScanLive()
     var progress: String {
@@ -918,6 +929,7 @@ final class LibraryStore: ObservableObject {
                 how = "搜索"
             }
             if found == nil { found = await TMDB.search(title: p.title, year: p.year, tv: item.isTV) }
+            if let f = found, manual?.match == nil { found = await ZhNames.localized(f) }     // 中文名缓存 (manual matches kept as chosen)
             guard let m = found else {
                 let path = next.files.first.map { $0.file.path.isEmpty ? $0.file.name : $0.file.path } ?? ""
                 ScanLog.fail(.match, "\(label) 没匹配到（搜索词「\(p.title)」\(p.year.map { " \($0)" } ?? "")，\(String(format: "%.1f", Date().timeIntervalSince(t0)))s）路径：\(path)")

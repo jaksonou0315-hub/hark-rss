@@ -152,6 +152,24 @@ enum TMDB {
     }
     static let imageBase = "https://image.tmdb.org/t/p/"
 
+    /// 中文译名 from /translations. nil = request failed (ask again later); .some(nil) = TMDB has no Chinese title.
+    static func zhTitle(id: Int, tv: Bool) async -> String?? {
+        guard let r = request("/\(tv ? "tv" : "movie")/\(id)/translations", [:]), let o = try? await HTTP.json(r) else { return nil }
+        let ts = o.arr("translations").filter { $0.str("iso_639_1") == "zh" }
+        for region in ["CN", "SG", "TW", "HK"] {
+            if let t = ts.first(where: { $0.str("iso_3166_1") == region }),
+               let n = t.dict("data")?.str(tv ? "name" : "title")?.trimmingCharacters(in: .whitespaces), !n.isEmpty { return .some(n) }
+        }
+        return .some(nil)
+    }
+    /// 中文人名: the person's name if already Chinese, else the first Chinese entry of also_known_as.
+    static func zhPersonName(id: Int) async -> String?? {
+        guard let r = request("/person/\(id)", [:]), let o = try? await HTTP.json(r) else { return nil }
+        if let n = o.str("name"), ZhNames.hasCJK(n) { return .some(n) }
+        let aka = (o["also_known_as"] as? [String]) ?? []
+        return .some(aka.first { ZhNames.hasCJK($0) })
+    }
+
     private static func request(_ path: String, _ query: [String: String]) -> URLRequest? {
         let key = AppSettings.shared.tmdbKey.trimmed
         guard !key.isEmpty else { return nil }
@@ -282,7 +300,7 @@ enum TMDB {
 
 // MARK: - Rich details for the detail page
 
-struct TMDBCast: Hashable { var name: String; var role: String; var photo: URL? }
+struct TMDBCast: Hashable { var name: String; var role: String; var photo: URL?; var id: Int? = nil }
 
 struct TMDBDetails {
     var title: String
@@ -342,11 +360,11 @@ extension TMDB {
         if tv {
             for c in (o.dict("aggregate_credits")?.arr("cast") ?? []).prefix(20) {
                 let role = c.arr("roles").first?.str("character") ?? ""
-                cast.append(TMDBCast(name: c.str("name") ?? "", role: role, photo: c.str("profile_path").flatMap { URL(string: imageBase + "w185" + $0) }))
+                cast.append(TMDBCast(name: c.str("name") ?? "", role: role, photo: c.str("profile_path").flatMap { URL(string: imageBase + "w185" + $0) }, id: c.int("id")))
             }
         } else {
             for c in (o.dict("credits")?.arr("cast") ?? []).prefix(20) {
-                cast.append(TMDBCast(name: c.str("name") ?? "", role: c.str("character") ?? "", photo: c.str("profile_path").flatMap { URL(string: imageBase + "w185" + $0) }))
+                cast.append(TMDBCast(name: c.str("name") ?? "", role: c.str("character") ?? "", photo: c.str("profile_path").flatMap { URL(string: imageBase + "w185" + $0) }, id: c.int("id")))
             }
         }
         var cert: String?

@@ -232,6 +232,22 @@ enum Resume {
     static func get(_ key: String) -> Int32 { Int32(d.integer(forKey: "resume." + key)) }
     static func total(_ key: String) -> Int32 { Int32(d.integer(forKey: "resume.total." + key)) }
     static func playedAt(_ key: String) -> Date? { d.object(forKey: "resume.at." + key) as? Date }
+    /// All progress in one pass over UserDefaults (a wall asks once, then each card reads the dictionaries).
+    struct Snapshot {
+        var ms: [String: Int] = [:], totals: [String: Int] = [:], at: [String: Date] = [:]
+        func get(_ k: String) -> Int32 { Int32(ms[k] ?? 0) }
+        func total(_ k: String) -> Int32 { Int32(totals[k] ?? 0) }
+        func playedAt(_ k: String) -> Date? { at[k] }
+    }
+    static func snapshot() -> Snapshot {
+        var s = Snapshot()
+        for (k, v) in d.dictionaryRepresentation() where k.hasPrefix("resume.") {
+            if k.hasPrefix("resume.total.") { s.totals[String(k.dropFirst(13))] = (v as? NSNumber)?.intValue }
+            else if k.hasPrefix("resume.at.") { s.at[String(k.dropFirst(10))] = v as? Date }
+            else { s.ms[String(k.dropFirst(7))] = (v as? NSNumber)?.intValue }
+        }
+        return s
+    }
     static func set(_ key: String, _ ms: Int32, total: Int32 = 0) {
         d.set(Int(ms), forKey: "resume." + key)
         if total > 0 { d.set(Int(total), forKey: "resume.total." + key) }

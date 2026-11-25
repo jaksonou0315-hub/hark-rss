@@ -76,7 +76,7 @@ struct DetailView: View {
     @State private var openRelated: LibraryItem?
     @ObservedObject private var dl = DownloadStore.shared
 
-    private var item: LibraryItem? { let id = library.resolve(itemId); return library.items.first { $0.id == id } }
+    private var item: LibraryItem? { library.item(library.resolve(itemId)) }
 
     var body: some View {
         GeometryReader { geo in
@@ -129,6 +129,11 @@ struct DetailView: View {
             if let id = item.tmdbId {
                 let d = await TMDB.details(id: id, tv: item.isTV)
                 withAnimation { details = d }
+                // 中文名缓存: cast names TMDB left in Latin letters
+                if let cast = d?.cast {
+                    let zh = await ZhNames.localizeCast(cast)
+                    if zh != cast { details?.cast = zh }
+                }
                 if let hi = d?.posterHi, hi != item.poster { await tone.load(hi) }
             }
         }

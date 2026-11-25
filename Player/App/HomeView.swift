@@ -359,11 +359,12 @@ enum Groupings {
 
     static func continueWatching(_ items: [LibraryItem]) -> [ContinueEntry] {
         var out: [ContinueEntry] = []
+        let r = Resume.snapshot()            // one read of all progress for the whole wall, not 3 lookups per file
         for it in items {
             for f in it.files {
-                let ms = Resume.get(f.id)
-                guard ms > 10_000, let at = Resume.playedAt(f.id) else { continue }
-                out.append(ContinueEntry(item: it, file: f, ms: ms, total: Resume.total(f.id), at: at))
+                let ms = r.get(f.id)
+                guard ms > 10_000, let at = r.playedAt(f.id) else { continue }
+                out.append(ContinueEntry(item: it, file: f, ms: ms, total: r.total(f.id), at: at))
             }
         }
         // one entry per show: the most recent episode
@@ -372,8 +373,9 @@ enum Groupings {
     }
 
     static func unwatched(_ items: [LibraryItem], marks: ItemMarks) -> [LibraryItem] {
-        items.filter { it in
-            !marks.watched.contains(it.id) && !it.files.contains { marks.watched.contains($0.id) || Resume.get($0.id) > 10_000 }
+        let r = Resume.snapshot()
+        return items.filter { it in
+            !marks.watched.contains(it.id) && !it.files.contains { marks.watched.contains($0.id) || r.get($0.id) > 10_000 }
         }
     }
 }
@@ -454,6 +456,7 @@ struct HomeView: View {
     @ObservedObject private var marks = ItemMarks.shared
     @State private var showFolders = false
     @State private var resumeTick = 0
+    @State private var contDirty = false
     @State private var path = NavigationPath()
     @State private var shelves = HomeShelves()
     @State private var barVisible = true
@@ -461,6 +464,11 @@ struct HomeView: View {
     @State private var lastBuild = Date.distantPast
     /// While 数据同步中 the items change every few seconds; rebuilding every shelf that often recreated the
     /// tiles under the finger and cancelled taps (nothing opened). During a scan rebuild at most every 15 s.
+    private func refreshContinue() {
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { shelves.cont = Groupings.continueWatching(library.items) }
+    }
+
     private func rebuild(force: Bool = false) {
         // Long-press menu open (or just closing): swapping the shelves under it made the lift/dismiss stutter.
         if MenuGate.busy { MenuGate.pending = true; return }
@@ -529,7 +537,14 @@ struct HomeView: View {
                 }
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
-            .onReceive(NotificationCenter.default.publisher(for: .resumeChanged).throttle(for: .seconds(3), scheduler: RunLoop.main, latest: true)) { _ in resumeTick += 1; rebuild() }
+            // progress only feeds the 继续观看 row: refresh that row alone, and not at all while the player is up
+            .onReceive(NotificationCenter.default.publisher(for: .resumeChanged).throttle(for: .seconds(3), scheduler: RunLoop.main, latest: true)) { _ in
+                resumeTick += 1
+                if router.request != nil { contDirty = true } else { refreshContinue() }
+            }
+            .onChange(of: router.request == nil) { _, closed in
+                if closed, contDirty { contDirty = false; refreshContinue() }
+            }
             .onReceive(library.$items.debounce(for: .seconds(1.5), scheduler: RunLoop.main)) { _ in rebuild() }
             .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in
                 MenuGate.pending = true; MenuGate.flushSoon()
@@ -1417,7 +1432,7 @@ struct LibrarySearchView: View {
                                 }
                                 .padding(.bottom, 8)
                             }
-                            let items = picks.compactMap { id in library.items.first { $0.id == id } }
+                            let items = picks.compactMap { id in library.item(id) }
                             if !items.isEmpty {
                                 HStack {
                                     Text("推荐观看").font(.title3.bold())

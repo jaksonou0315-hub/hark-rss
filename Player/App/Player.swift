@@ -107,6 +107,11 @@ final class PlayerController: NSObject, ObservableObject {
         let localCopy = DownloadStore.shared.localURL(r.source.id.uuidString + ":" + r.file.id) != nil
         engine = EngineChooser.useMPV(r, local: localCopy) ? MPVEngine() : VLCEngine()
         super.init()
+        // 起播并行: resolve the play link (drive API / 302 / local copy) while the player view is still being built,
+        // instead of waiting for the view's .task to start it
+        let provider = SourceStore.shared.provider(for: r.source)
+        let file = r.file
+        prepared = Task { try await DownloadStore.shared.playable(provider, file) }
         captioner.bridge = bridge
         styleSub = SubtitleStyle.shared.objectWillChange
             .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
@@ -114,13 +119,16 @@ final class PlayerController: NSObject, ObservableObject {
     }
 
     func applySubtitleStyleLive() { engine.applySubtitleStyle() }
+    private var prepared: Task<PlayableMedia, Error>?
 
     func start() async {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         let provider = SourceStore.shared.provider(for: request.source)
         do {
-            let p = try await DownloadStore.shared.playable(provider, request.file)
+            let p: PlayableMedia
+            if let t = prepared { p = try await t.value } else { p = try await DownloadStore.shared.playable(provider, request.file) }
+            prepared = nil
             playable = p
             engine.open(p)
             let dr = Float(PlayerPrefs.defaultRate)
@@ -216,7 +224,7 @@ final class PlayerController: NSObject, ObservableObject {
 
     static func findNext(_ r: PlayRequest) -> PlayRequest? {
         if let iid = r.itemId, let fid = r.fileId,
-           let item = LibraryStore.shared.items.first(where: { $0.id == iid }), item.isTV {
+           let item = LibraryStore.shared.item(iid), item.isTV {
             let curSeason = item.files.first(where: { $0.id == r.fileId })?.season ?? 1
             let eps = item.files.filter { $0.episode != nil && ($0.season ?? 1) == curSeason }
                 .sorted { ($0.season ?? 0, $0.episode ?? 0, $0.file.name) < ($1.season ?? 0, $1.episode ?? 0, $1.file.name) }
@@ -236,7 +244,7 @@ final class PlayerController: NSObject, ObservableObject {
     /// Every episode of this show (library) or every video in the folder, for the playlist strip.
     lazy var episodes: [EpisodeEntry] = {
         let r = request
-        if let iid = r.itemId, let item = LibraryStore.shared.items.first(where: { $0.id == iid }), item.isTV {
+        if let iid = r.itemId, let item = LibraryStore.shared.item(iid), item.isTV {
             let curSeason = item.files.first(where: { $0.id == r.fileId })?.season ?? 1
             var seen = Set<Int>()
             let mine = item.files.filter { $0.episode != nil && ($0.season ?? 1) == curSeason }
@@ -276,7 +284,7 @@ final class PlayerController: NSObject, ObservableObject {
     private func loadSegments() async {
         var seg = SkipSegments()
         if PlayerPrefs.onlineSegments, let iid = request.itemId,
-           let item = LibraryStore.shared.items.first(where: { $0.id == iid }), let tid = item.tmdbId {
+           let item = LibraryStore.shared.item(iid), let tid = item.tmdbId {
             let lf = item.files.first { $0.id == request.fileId }
             if let r = await IntroDB.fetch(tmdbId: tid, tv: item.isTV, season: lf?.season, episode: lf?.episode, durationMs: lengthMs) { seg = r }
         }
