@@ -58,44 +58,40 @@ struct AuroraBackground: View {
     }
 }
 
-/// 设置 › 海报墙 › 海报保存质量. Only posters / episode stills follow it; hero backdrops stay 1400 px.
-enum PosterQuality: String, CaseIterable, Identifiable {
-    case small, standard, high, original
-    var id: String { rawValue }
-    static var current: PosterQuality { PosterQuality(rawValue: UserDefaults.standard.string(forKey: "posterQuality") ?? "") ?? .standard }
-    var label: String {
-        switch self { case .small: "省空间"; case .standard: "标准"; case .high: "高清"; case .original: "原图" }
+/// Poster sizes (same defaults as OmniPlay: TMDB w500 file kept as downloaded, decoded to 640 px for display).
+/// The old 设置 › 海报保存质量 picker is gone (1.22.30).
+enum PosterSpec {
+    /// cards and the detail poster are ≤ ~320 pt, so 640 px covers Retina
+    static let displayPixel = 640
+    static let backdropPixel = 1400
+    /// one-time: drop posters saved under the old quality setting (300–600 px re-encodes) so they come back as w500 originals
+    static func migrateFromQualitySetting() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "poster.w500original") else { return }
+        d.set(true, forKey: "poster.w500original")
+        d.removeObject(forKey: "posterQuality")
+        guard !((try? FileManager.default.contentsOfDirectory(atPath: PosterCache.dir.path)) ?? []).isEmpty else { return }
+        PosterCache.clearDisk()
+        ScanLog.log(.info, "海报改为固定 w500 原图，旧质量设置下保存的海报已清除，后台重新下载")
     }
-    var detail: String {
-        switch self {
-        case .small: "300 像素 · 每张约 20 KB"
-        case .standard: "400 像素 · 每张约 40 KB"
-        case .high: "600 像素 · 每张约 80 KB"
-        case .original: "TMDB 780 像素原文件 · 每张约 150 KB"
-        }
-    }
-    /// TMDB size segment to download for a poster
-    var tmdbSize: String {
-        switch self { case .small: "w342"; case .standard: "w500"; case .high: "w780"; case .original: "w780" }
-    }
-    /// longest edge kept on disk (nil = keep the downloaded bytes untouched)
-    var diskPixel: Int? {
-        switch self { case .small: 300; case .standard: 400; case .high: 600; case .original: nil }
-    }
-    var jpegQuality: CGFloat {
-        switch self { case .small: 0.72; case .standard: 0.82; case .high: 0.9; case .original: 0.9 }
-    }
-    /// decoded size kept in memory / drawn (originals are still decoded small so the wall doesn't eat RAM)
-    var displayPixel: Int { min(diskPixel ?? 600, 600) }
 }
 
-/// Poster loader: memory cache → own disk cache (Caches/posters, small pre-sized JPEGs that survive relaunch)
+extension Notification.Name {
+    /// object: the poster URL whose file just landed on disk. Only the card showing that URL reloads.
+    static let posterReady = Notification.Name("hark.posterReady")
+}
+
+/// Poster loader: memory cache → own disk cache (Caches/posters, w500 files that survive relaunch)
 /// → network (shared in-flight loads, retries). Disk hits show on the first frame after launch like Infuse/VidHub.
 @MainActor
 final class PosterCache {
     static let shared = PosterCache()
-    private let mem: NSCache<NSURL, UIImage> = { let c = NSCache<NSURL, UIImage>(); c.totalCostLimit = 160 << 20; return c }()
+    /// a 640 px poster is ~1 MB decoded; 300 of them keeps two or three screens of a wall without eating an iPhone's RAM
+    private let mem: NSCache<NSURL, UIImage> = { let c = NSCache<NSURL, UIImage>(); c.countLimit = 300; c.totalCostLimit = 256 << 20; return c }()
     private var inflight: [URL: Task<UIImage?, Never>] = [:]
+    /// disk decodes shared by every card asking for the same file; cancelled when no card is waiting any more
+    private var decoding: [URL: (task: Task<UIImage?, Never>, waiters: Int)] = [:]
+    private var prefetchGen = 0
     func clearMemory() { mem.removeAllObjects() }
     nonisolated static let dir: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("posters", isDirectory: true)
     nonisolated static func clearDisk() {
@@ -105,7 +101,7 @@ final class PosterCache {
     /// Own session so on-screen posters don't queue behind background precache / TMDB API calls on URLSession.shared.
     nonisolated static let session: URLSession = {
         let c = URLSessionConfiguration.default
-        c.urlCache = nil                      // we keep our own pre-sized copies; no need to store full-size bodies twice
+        c.urlCache = nil                      // we keep our own copies; no need to store bodies twice
         c.httpMaximumConnectionsPerHost = 8
         c.timeoutIntervalForRequest = 30
         return URLSession(configuration: c)
@@ -120,13 +116,8 @@ final class PosterCache {
         return URLSession(configuration: c)
     }()
     nonisolated static func isBackdrop(_ u: URL) -> Bool { u.absoluteString.contains("/w1280") || u.absoluteString.contains("/w780") }
-    nonisolated static func maxPixel(_ u: URL) -> Int { isBackdrop(u) ? 1400 : PosterQuality.current.displayPixel }
-    /// TMDB poster URLs are stored as w500; download the size the chosen quality needs (cache key stays the stored URL).
-    nonisolated static func networkURL(_ u: URL) -> URL {
-        let s = u.absoluteString
-        guard s.hasPrefix("https://image.tmdb.org/t/p/w500/") else { return u }
-        return URL(string: s.replacingOccurrences(of: "/t/p/w500/", with: "/t/p/\(PosterQuality.current.tmdbSize)/")) ?? u
-    }
+    nonisolated static func maxPixel(_ u: URL) -> Int { isBackdrop(u) ? PosterSpec.backdropPixel : PosterSpec.displayPixel }
+    nonisolated static func networkURL(_ u: URL) -> URL { u }
     nonisolated static func file(_ u: URL) -> URL {
         // FNV-1a 64 of the URL string: stable across launches (Hasher is seeded per process)
         var h: UInt64 = 0xcbf29ce484222325
@@ -135,35 +126,40 @@ final class PosterCache {
     }
     /// Decode straight to display size (ImageIO thumbnail) instead of full decode + preparingForDisplay.
     nonisolated static func downsample(_ d: Data, maxPixel: Int) -> UIImage? {
-        guard let src = CGImageSourceCreateWithData(d as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return UIImage(data: d) }
+        guard let src = CGImageSourceCreateWithData(d as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                                      kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: maxPixel]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return UIImage(data: d) }
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
         return UIImage(cgImage: cg)
     }
+    /// Disk → display-size image. A file that no longer decodes is deleted so the next load downloads it again.
     nonisolated static func readDisk(_ u: URL) -> UIImage? {
-        guard let d = try? Data(contentsOf: file(u)) else { return nil }
-        return downsample(d, maxPixel: maxPixel(u))
+        let f = file(u)
+        guard let d = try? Data(contentsOf: f) else { return nil }
+        if let img = downsample(d, maxPixel: maxPixel(u)) { return img }
+        try? FileManager.default.removeItem(at: f)
+        ScanLog.fail(.poster, "本地图片损坏，已删除等待重下：\(u.absoluteString)")
+        return nil
     }
     nonisolated static func onDisk(_ u: URL) -> Bool { FileManager.default.fileExists(atPath: file(u).path) }
-    /// Network fetch → pre-sized image, written to disk. Never touches the memory cache (safe for background precache).
+    /// Network fetch → display-size image; the validated file goes to disk. Never touches the memory cache.
     nonisolated static func fetch(_ u: URL, attempts: Int = 3, background: Bool = false) async -> UIImage? {
         for attempt in 0..<attempts {
+            if Task.isCancelled { return nil }
             var r = URLRequest(url: networkURL(u), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
             r.setValue("image/*", forHTTPHeaderField: "Accept")
             r.networkServiceType = background ? .background : .responsiveData
             if let (d, resp) = try? await (background ? bgSession : session).data(for: r),
                (resp as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true,
                let img = downsample(d, maxPixel: maxPixel(u)) {
-                let q = PosterQuality.current
-                let out: Data?
-                if isBackdrop(u) { out = img.jpegData(compressionQuality: 0.85) }
-                else if let px = q.diskPixel { out = (px == maxPixel(u) ? img : downsample(d, maxPixel: px))?.jpegData(compressionQuality: q.jpegQuality) }
-                else { out = d }
+                // posters / stills: keep the w500 (w300) bytes as downloaded; hero backdrops re-encoded at display size
+                let out: Data? = isBackdrop(u) ? img.jpegData(compressionQuality: 0.85) : d
                 if let out {
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     try? out.write(to: file(u), options: .atomic)
                 }
+                ScrapeFailures.shared.clear(.image(u))
+                Task { @MainActor in NotificationCenter.default.post(name: .posterReady, object: u) }
                 return img
             }
             if attempt == attempts - 1 { ScanLog.fail(.poster, "下载失败（\(attempts) 次）：\(networkURL(u).absoluteString)") }
@@ -175,20 +171,41 @@ final class PosterCache {
     private func remember(_ img: UIImage, _ u: URL) {
         mem.setObject(img, forKey: u as NSURL, cost: Int(img.size.width * img.size.height * img.scale * img.scale * 4))
     }
-    /// Memory or disk only, no network. Fast enough to show without a placeholder flash.
+    /// Memory or disk only, no network. Concurrent asks for one file share a single background decode;
+    /// when every asking card has scrolled away (its task cancelled) the decode is cancelled too.
     func loadLocal(_ u: URL) async -> UIImage? {
         if let i = cached(u) { return i }
-        guard let img = await Task.detached(priority: .userInitiated, operation: { PosterCache.readDisk(u) }).value else { return nil }
-        remember(img, u)
+        let t: Task<UIImage?, Never>
+        if let d = decoding[u] {
+            t = d.task
+            decoding[u] = (t, d.waiters + 1)
+        } else {
+            t = Task.detached(priority: .userInitiated) { Task.isCancelled ? nil : PosterCache.readDisk(u) }
+            decoding[u] = (t, 1)
+        }
+        let img = await withTaskCancellationHandler {
+            await t.value
+        } onCancel: {
+            Task { @MainActor in PosterCache.shared.dropWaiter(u, t, cancel: true) }
+        }
+        if !Task.isCancelled { dropWaiter(u, t, cancel: false) }
+        if let img, cached(u) == nil { remember(img, u) }
         return img
     }
-    func load(_ u: URL) async -> UIImage? {
-        if let i = cached(u) { return i }
-        if let t = inflight[u] { return await t.value }
-        let t = Task.detached(priority: .userInitiated) { () -> UIImage? in
-            if let i = PosterCache.readDisk(u) { return i }
-            return await PosterCache.fetch(u)
+    private func dropWaiter(_ u: URL, _ t: Task<UIImage?, Never>, cancel: Bool) {
+        guard let d = decoding[u], d.task == t else { return }
+        if d.waiters <= 1 {
+            decoding[u] = nil
+            if cancel { t.cancel() }
+        } else {
+            decoding[u] = (t, d.waiters - 1)
         }
+    }
+    func load(_ u: URL) async -> UIImage? {
+        if let i = await loadLocal(u) { return i }
+        if Task.isCancelled { return nil }
+        if let t = inflight[u] { return await t.value }
+        let t = Task.detached(priority: .userInitiated) { await PosterCache.fetch(u) }
         inflight[u] = t
         let img = await t.value
         inflight[u] = nil
@@ -208,6 +225,32 @@ final class PosterCache {
             return out
         }
         for (u, i) in imgs { if let i { remember(i, u) } }
+    }
+    /// Next screen of a poster wall: read + decode up to 240 saved posters into memory on a low-priority lane
+    /// (disk only, no network). A newer call (sort / search / scroll changed) makes the older one stop.
+    func prefetch(_ urls: [URL]) {
+        prefetchGen += 1
+        let gen = prefetchGen
+        var seen = Set<URL>()
+        let list = urls.prefix(240).filter { seen.insert($0).inserted && cached($0) == nil }
+        guard !list.isEmpty else { return }
+        Task(priority: .utility) { @MainActor in
+            var i = 0
+            while i < list.count {
+                guard gen == self.prefetchGen else { return }
+                let chunk = list[i..<min(i + 2, list.count)].filter { self.cached($0) == nil && self.decoding[$0] == nil }
+                i += 2
+                guard !chunk.isEmpty else { continue }
+                let got = await withTaskGroup(of: (URL, UIImage?).self) { g -> [(URL, UIImage?)] in
+                    for u in chunk { g.addTask(priority: .utility) { (u, PosterCache.onDisk(u) ? PosterCache.readDisk(u) : nil) } }
+                    var out: [(URL, UIImage?)] = []
+                    for await r in g { out.append(r) }
+                    return out
+                }
+                guard gen == self.prefetchGen else { return }
+                for (u, img) in got { if let img, self.cached(u) == nil { self.remember(img, u) } }
+            }
+        }
     }
 }
 
@@ -261,18 +304,38 @@ struct PosterImage: View {
             if let c = PosterCache.shared.cached(url) { image = c; return }
             // saved copy on disk: show at once, no fade
             if let d = await PosterCache.shared.loadLocal(url) { image = d; return }
+            if Task.isCancelled { return }
             image = nil
+            // 3 automatic failures in a row: stop asking the network for it (刮削失败账本); still show the fallback
+            if ScrapeFailures.shared.blocked(.image(url)) {
+                if let fallback, let f = await loadFallback(fallback) { image = f }
+                return
+            }
             // a failed load (busy network while matching) retries while the tile stays on screen
             for (n, wait) in ([0, 3, 8, 20, 45] as [UInt64]).enumerated() {
                 if wait > 0 { try? await Task.sleep(nanoseconds: wait * 1_000_000_000) }
                 if Task.isCancelled { return }
                 if let i = await PosterCache.shared.load(url) { withAnimation(.easeOut(duration: 0.2)) { image = i }; return }
+                if Task.isCancelled { return }
                 // first try failed: show the fallback meanwhile; a later success still replaces it
-                if n == 0, let fallback, image == nil, let f = await PosterCache.shared.load(fallback) {
+                if n == 0, let fallback, image == nil, let f = await loadFallback(fallback) {
                     withAnimation(.easeOut(duration: 0.2)) { image = f }
-                    return
+                    break
                 }
             }
+            if !Task.isCancelled { ScrapeFailures.shared.fail(.image(url)) }
         }
+        // a background download finished for this very URL: reload just this card, not the whole wall
+        .onReceive(NotificationCenter.default.publisher(for: .posterReady)) { n in
+            guard let u = n.object as? URL, u == url else { return }
+            Task { if let i = await PosterCache.shared.loadLocal(u), i !== image { withAnimation(.easeOut(duration: 0.2)) { image = i } } }
+        }
+    }
+
+    private func loadFallback(_ u: URL) async -> UIImage? {
+        if ScrapeFailures.shared.blocked(.image(u)) { return await PosterCache.shared.loadLocal(u) }
+        if let i = await PosterCache.shared.load(u) { return i }
+        if !Task.isCancelled { ScrapeFailures.shared.fail(.image(u)) }
+        return nil
     }
 }

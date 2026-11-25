@@ -562,7 +562,7 @@ struct HomeView: View {
             }
             Spacer()
             Menu {
-                Button { Task { await library.scan(force: true) } } label: { Label("重新扫描文件", systemImage: "arrow.clockwise") }
+                Button { Task { await library.scan(force: true, manual: true) } } label: { Label("重新扫描文件", systemImage: "arrow.clockwise") }
                 Button { showFolders = true } label: { Label("管理媒体库文件夹", systemImage: "folder.badge.gearshape") }
             } label: {
                 Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
@@ -679,7 +679,7 @@ struct HomeView: View {
                     .font(.footnote).foregroundStyle(.white.opacity(0.6))
             }
             ScanCountLine(live: library.live)
-            Button { Task { await library.scan() } } label: {
+            Button { Task { await library.scan(manual: true) } } label: {
                 HStack(spacing: 8) {
                     if library.scanning { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") }
                     Text(library.scanning ? "正在扫描…" : "重新扫描文件")
@@ -1077,6 +1077,21 @@ struct ItemGridView: View {
         var id: String { switch self { case .item(let i): return i.id; case .col(let c, _, _, _): return "col-\(c)" } }
     }
 
+    /// changes when the wall's order or contents change (sort, tab, search) → a fresh prefetch generation
+    private var prefetchKey: Int {
+        let e = entries
+        var h = Hasher(); h.combine(e.count); for x in e.prefix(60) { h.combine(x.id) }
+        return h.finalize()
+    }
+    private func prefetchPosters(from i: Int) {
+        let e = entries
+        guard i < e.count else { return }
+        let urls = e[i..<min(e.count, i + 240)].compactMap { x -> URL? in
+            switch x { case .item(let it): return it.poster; case .col(_, _, let p, _): return p }
+        }
+        PosterCache.shared.prefetch(urls)
+    }
+
     /// Movies sharing a TMDB collection (2+ in this grid) fold into one tile at the first member's position.
     private var entries: [Entry] {
         let xs = items
@@ -1101,7 +1116,8 @@ struct ItemGridView: View {
             ScrollView {
                 if bl { blTabs } else if disney { disneyTabs } else if Groupings.regionTabs(title) != nil { regionTabs }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)], spacing: 18) {
-                    ForEach(entries) { e in
+                    ForEach(Array(entries.enumerated()), id: \.element.id) { idx, e in
+                      Group {
                       switch e {
                       case .col(_, let name, let poster, let ms):
                         NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
@@ -1130,10 +1146,14 @@ struct ItemGridView: View {
                                 }
                         }
                       }
+                      }
+                      // every ~2 rows scrolled, read the following screen's saved posters into memory ahead of time
+                      .onAppear { if idx % 24 == 0 { prefetchPosters(from: idx + 24) } }
                     }
                 }
                 .padding(16)
                 .padding(.bottom, 120)
+                .task(id: prefetchKey) { prefetchPosters(from: 0) }
             }
             if selecting { selectionBar }
             if let t = toast {

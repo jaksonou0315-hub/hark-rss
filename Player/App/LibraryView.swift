@@ -77,7 +77,7 @@ struct LibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button { Task { await library.scan() } } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+                        Button { Task { await library.scan(manual: true) } } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
                         Button { showFolders = true } label: { Label("管理媒体库文件夹", systemImage: "folder.badge.gearshape") }
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
@@ -142,8 +142,8 @@ struct LibraryFoldersView: View {
                     Text("在「浏览」中长按文件夹即可添加。左滑可移除。")
                 }
                 Section {
-                    Button("立即重新扫描") { Task { await library.scan() } }
-                    Button("清空海报缓存并重建", role: .destructive) { library.clear(); Task { await library.scan() } }
+                    Button("立即重新扫描") { Task { await library.scan(manual: true) } }
+                    Button("清空海报缓存并重建", role: .destructive) { library.clear(); Task { await library.scan(manual: true) } }
                 }
             }
             .navigationTitle("媒体库文件夹")

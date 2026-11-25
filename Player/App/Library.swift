@@ -229,11 +229,16 @@ final class LibraryStore: ObservableObject {
             .filter { !$0.files.allSatisfy { off.contains($0.sourceId) } }.compactMap(\.poster)   // backdrops load on demand (w1280 for every film was heavy)
         guard !urls.isEmpty else { return }
         Task.detached(priority: .background) {
-            let missing = urls.filter { !PosterCache.onDisk($0) }
+            // 刮削失败账本: posters that failed 3 automatic downloads in a row are skipped until a manual rescan / cache clear
+            let missing = urls.filter { !PosterCache.onDisk($0) && !ScrapeFailures.shared.blocked(.image($0)) }
             for chunk in stride(from: 0, to: missing.count, by: 3).map({ Array(missing[$0..<min($0 + 3, missing.count)]) }) {
                 await Thermal.breathe()
                 await withTaskGroup(of: Void.self) { g in
-                    for u in chunk { g.addTask { _ = await PosterCache.fetch(u, attempts: 2, background: true) } }
+                    for u in chunk {
+                        g.addTask {
+                            if await PosterCache.fetch(u, attempts: 2, background: true) == nil, !Task.isCancelled { ScrapeFailures.shared.fail(.image(u)) }
+                        }
+                    }
                 }
             }
         }
@@ -241,6 +246,7 @@ final class LibraryStore: ObservableObject {
 
     /// App launch: newest posters + hero art from disk into memory first, then fill disk gaps in the background.
     func warmPostersAtLaunch() {
+        PosterSpec.migrateFromQualitySetting()
         let recent = items.sorted { $0.added > $1.added }
         var urls: [URL] = []
         for it in recent.prefix(12) { if let b = it.backdrop { urls.append(b) } }
@@ -362,6 +368,7 @@ final class LibraryStore: ObservableObject {
     func refreshOnlineData() async {
         guard !scanning, !refreshingOnline else { return }
         refreshingOnline = true
+        ScrapeFailures.shared.reset()
         ScanLog.log(.info, "刷新在线影视数据：\(items.count) 部")
         defer { refreshingOnline = false; progress = ""; ScanLog.log(.info, "刷新在线影视数据结束") }
         TMDBCache.shared.clearSeasons()
@@ -379,7 +386,9 @@ final class LibraryStore: ObservableObject {
         precachePosters(items)
     }
 
-    func scan(force: Bool = true) async {
+    /// manual: a 重新扫描 button (not pull-to-refresh / adding a folder) — clears the 刮削失败账本 so everything is tried again.
+    func scan(force: Bool = true, manual: Bool = false) async {
+        if manual { ScrapeFailures.shared.reset() }
         if scanning { rescanPending = true; pendingForce = pendingForce || force; return }
         var f = force
         repeat {
@@ -402,7 +411,7 @@ final class LibraryStore: ObservableObject {
     private func publish(_ built: [LibraryItem], keepMissing: Bool) {
         var visible: [LibraryItem] = []
         for it in built {
-            let ready = it.tmdbId != nil || it.poster != nil || knownIds.contains(it.id) || (matchTried.contains(it.id) && !inMatch.contains(it.id))
+            let ready = it.tmdbId != nil || it.poster != nil || knownIds.contains(it.id) || (matchTried.contains(it.id) && !inMatch.contains(it.id)) || matchGaveUp(it)
             if ready { visible.append(it); staged[it.id] = nil }
             else {
                 if staged[it.id] == nil { stagedOrder.append(it.id) }
@@ -643,6 +652,7 @@ final class LibraryStore: ObservableObject {
         if sn == nil, let o = overrides[itemId], o.match?.id == m?.id { sn = o.season; ep = o.episode }
         if m?.kind != "tv" { sn = nil; ep = nil }
         overrides[itemId] = Override(match: m, season: sn, episode: ep)
+        ScrapeFailures.shared.clear(.match(itemId))
         ScanLog.log(.match, m.map { "手动改为 TMDB \($0.kind) \($0.id)「\($0.title)」\($0.poster == nil ? " ⚠︎无海报" : "")" } ?? "手动改为使用原文件数据")
         guard let j = items.firstIndex(where: { $0.id == itemId }) else { return }
         var it = items[j]
@@ -808,7 +818,7 @@ final class LibraryStore: ObservableObject {
     private func refreshCounts() {
         let stagedFiles = staged.values.reduce(0) { $0 + $1.files.count }
         let total = items.reduce(0) { $0 + $1.files.count } + stagedFiles
-        let pending = items.filter { needsMatch($0) && !matchTried.contains($0.id) }.reduce(0) { $0 + $1.files.count }
+        let pending = items.filter { needsMatch($0) && !matchTried.contains($0.id) && !matchGaveUp($0) }.reduce(0) { $0 + $1.files.count }
         scanFound = max(total, crawlActive ? scanFound : 0)
         scanDone = total - stagedFiles - pending
     }
@@ -843,8 +853,17 @@ final class LibraryStore: ObservableObject {
     /// 4 lookups in flight at once (one at a time took 1–3 s per title from China); results are applied on the main actor.
     private static let matchWidth = 4
     private func nextToMatch() -> LibraryItem? {
-        if let s = stagedOrder.lazy.compactMap({ self.staged[$0] }).first(where: { !self.matchTried.contains($0.id) }) { return s }
-        return items.first(where: { needsMatch($0) && !matchTried.contains($0.id) })
+        if let s = stagedOrder.lazy.compactMap({ self.staged[$0] }).first(where: { !self.matchTried.contains($0.id) && !self.matchGaveUp($0) }) { return s }
+        return items.first(where: { needsMatch($0) && !matchTried.contains($0.id) && !matchGaveUp($0) })
+    }
+    /// 刮削失败账本: 3 automatic misses in a row → automatic matching skips it (a manual match always goes through).
+    private func matchGaveUp(_ it: LibraryItem) -> Bool {
+        if overrides[it.id]?.match != nil { return false }
+        return ScrapeFailures.shared.blocked(.match(it.id))
+    }
+    /// matched, and for a show every numbered episode got its TMDB title
+    nonisolated private static func matchComplete(_ it: LibraryItem) -> Bool {
+        it.tmdbId != nil && !(it.isTV && it.files.contains { $0.episodeTitle == nil && $0.episode != nil })
     }
     private func matchLoop() async {
         defer { flushMeta() }
@@ -870,6 +889,8 @@ final class LibraryStore: ObservableObject {
                 guard let (id, result) = await g.next() else { continue }
                 running -= 1
                 inMatch.remove(id)
+                if let item = result, Self.matchComplete(item) { ScrapeFailures.shared.clear(.match(id)) }
+                else if overrides[id]?.match == nil { ScrapeFailures.shared.fail(.match(id)) }
                 if let item = result { applyLookup(id, item) } else { reveal(id) }
                 if Date().timeIntervalSince(metaFlushAt) > 4 { flushMeta() }
                 await Thermal.breathe()

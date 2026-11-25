@@ -8,7 +8,6 @@ struct SettingsView: View {
     enum Page: Hashable, Identifiable { case play, av, control, ai; var id: Self { self } }
     @State private var page: Page?
     @AppStorage(MetaSource.key) private var metaSource = "tmdb"
-    @AppStorage("posterQuality") private var posterQuality = PosterQuality.standard.rawValue
     @ObservedObject private var sourceStore = SourceStore.shared
     @AppStorage("scan.low115") private var low115 = true
 
@@ -70,22 +69,6 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("海报保存质量", selection: $posterQuality) {
-                        ForEach(PosterQuality.allCases) { q in
-                            VStack(alignment: .leading) { Text(q.label); Text(q.detail).font(.caption).foregroundStyle(.secondary) }.tag(q.rawValue)
-                        }
-                    }
-                    .pickerStyle(.navigationLink)
-                    .onChange(of: posterQuality) { _, _ in
-                        // re-save every poster at the new quality
-                        PosterCache.clearDisk(); PosterCache.shared.clearMemory()
-                        library.precachePosters(library.items)
-                    }
-                } header: { Text("海报墙 · 本地海报") } footer: {
-                    Text("海报会保存在本机，重开 App 直接显示，不用再等下载。改质量后会清掉已存的海报并在后台按新质量重新下载。占用空间见「存储与缓存」里的「海报缓存」。")
-                }
-
-                Section {
                     NavigationLink { LibraryManageView() } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
@@ -100,7 +83,7 @@ struct SettingsView: View {
                     LabeledContent("影片数量", value: "\(library.items.count)")
                     LabeledContent("视频文件", value: "\(library.items.reduce(0) { $0 + $1.files.count })")
                     Toggle("115 低频扫描（降低风控）", isOn: $low115)
-                    Button("完整重新扫描") { Task { await library.scan(force: true) } }
+                    Button("完整重新扫描") { Task { await library.scan(force: true, manual: true) } }
                     NavigationLink("扫描诊断") { ScanDiagnosticsView() }
                     NavigationLink("下载管理") { DownloadsView() }
                     if library.removedCount > 0 {
@@ -580,7 +563,7 @@ struct StorageDetailView: View {
         let fm = FileManager.default
         for r in list {
             if r.id == "图片缓存" { URLCache.shared.removeAllCachedResponses() }
-            if r.id == "海报缓存" { PosterCache.clearDisk(); PosterCache.shared.clearMemory(); continue }
+            if r.id == "海报缓存" { PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset(); continue }
             for d in r.dirs {
                 var isDir: ObjCBool = false
                 guard fm.fileExists(atPath: d.path, isDirectory: &isDir) else { continue }

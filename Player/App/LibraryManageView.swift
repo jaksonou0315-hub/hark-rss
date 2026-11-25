@@ -33,7 +33,7 @@ struct LibraryManageView: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
 
                 Button {
-                    Task { await library.scan(force: true) }
+                    Task { await library.scan(force: true, manual: true) }
                 } label: {
                     HStack { Text(library.scanning ? "正在扫描…" : "重新扫描文件"); if library.scanning { Spacer(); ProgressView() } }
                 }
@@ -150,7 +150,7 @@ struct LibraryManageView: View {
         }
         if what == "media" {
             URLCache.shared.removeAllCachedResponses()
-            PosterCache.clearDisk(); PosterCache.shared.clearMemory()
+            PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset()
             empty(fm.urls(for: .cachesDirectory, in: .userDomainMask)[0])
             empty(fm.temporaryDirectory, except: "subs")
         } else if what == "subs" {
