@@ -573,17 +573,22 @@ final class Pan115Provider: SourceProvider {
         let pc = file.meta["pickcode"] ?? ""
         // proapi (chrome/downurl) first: no size limit; the old webapi one refuses big files (「文件大小超出限制」)
         var proErr: String?
-        if let url = try? await proURL(pc, &proErr) {
-            let h = ["User-Agent": Self.ua, "Cookie": cookie, "Referer": "https://115.com/"]
+        if let got = try? await proURL(pc, &proErr) {
+            let url = got.0, fileCookie = got.1
+            // the CDN wants the cookie downurl sets (「no cookie value」 otherwise), plus the same UA
+            let ck = [fileCookie, cookie].filter { !$0.isEmpty }.joined(separator: "; ")
+            let h = ["User-Agent": Self.ua, "Cookie": ck]
             // probe the CDN link with the same headers so a refusal shows as a readable error instead of a black screen
             var pr = URLRequest(url: url, timeoutInterval: 12)
             for (k, v) in h { pr.setValue(v, forHTTPHeaderField: k) }
             pr.setValue("bytes=0-1", forHTTPHeaderField: "Range")
             do {
-                let (_, resp) = try await URLSession.shared.data(for: pr)
+                pr.httpShouldHandleCookies = false
+                let (body, resp) = try await URLSession.shared.data(for: pr)
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 if code != 200 && code != 206 {
-                    throw AppError.message("115 下载服务器拒绝了播放请求（HTTP \(code)，\(url.host ?? "")）")
+                    let msg = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["message"] as? String
+                    throw AppError.message("115 下载服务器拒绝了播放请求（HTTP \(code)\(msg.map { "，" + $0 } ?? "")\(fileCookie.isEmpty ? "，未拿到文件 cookie" : "")）")
                 }
             } catch let e as AppError { throw e } catch {
                 throw AppError.message("连不上 115 下载服务器（\(url.host ?? "")）：\(error.localizedDescription)")
@@ -598,7 +603,7 @@ final class Pan115Provider: SourceProvider {
         return PlayableMedia(url: url, title: file.name, headers: ["User-Agent": Self.ua, "Cookie": cookie, "Referer": "https://115.com/"], resumeKey: resumeKey(file))
     }
 
-    private func proURL(_ pc: String, _ err: inout String?) async throws -> URL? {
+    private func proURL(_ pc: String, _ err: inout String?) async throws -> (URL, String)? {
         let key = M115.newKey()
         guard !pc.isEmpty, let data = M115.encode(Array(#"{"pickcode":"\#(pc)"}"#.utf8), key: key) else { return nil }
         var r = URLRequest(url: URL(string: "https://proapi.115.com/app/chrome/downurl?t=\(Int(Date().timeIntervalSince1970))")!)
@@ -606,9 +611,17 @@ final class Pan115Provider: SourceProvider {
         r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         r.setValue(Self.ua, forHTTPHeaderField: "User-Agent")
         r.setValue(cookie, forHTTPHeaderField: "Cookie")
+        r.httpShouldHandleCookies = false
         var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
         r.httpBody = ("data=" + (data.addingPercentEncoding(withAllowedCharacters: allowed) ?? data)).data(using: .utf8)
-        let (d, _) = try await URLSession.shared.data(for: r)
+        let (d, resp) = try await URLSession.shared.data(for: r)
+        var fileCookie = ""
+        if let hr = resp as? HTTPURLResponse, let ru = hr.url {
+            let fields = hr.allHeaderFields.reduce(into: [String: String]()) { m, kv in
+                if let k = kv.key as? String, let v = kv.value as? String { m[k] = v }
+            }
+            fileCookie = HTTPCookie.cookies(withResponseHeaderFields: fields, for: ru).map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+        }
         guard let o = try JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
         guard (o["state"] as? Bool) == true, let enc = o["data"] as? String,
               let plain = M115.decode(enc, key: key),
@@ -616,7 +629,7 @@ final class Pan115Provider: SourceProvider {
             err = (o["msg"] as? String) ?? (o["error"] as? String); return nil
         }
         for case let v as [String: Any] in info.values {
-            if let u = (v["url"] as? [String: Any])?["url"] as? String, let url = URL(string: u) { return url }
+            if let u = (v["url"] as? [String: Any])?["url"] as? String, let url = URL(string: u) { return (url, fileCookie) }
         }
         return nil
     }

@@ -128,3 +128,4 @@
 | 1.22.47 | 134 | — | 115 播放改用 proapi chrome/downurl（M115.swift RSA+XOR），解决「文件大小超出限制」；失败再退回 webapi。未真机验证 |
 | 1.22.48 | 135 | — | 同一季多文件夹版本（原声/国语）：SeasonVersions.swift，详情页季名旁版本胶囊→「选择第N季的版本」，只列所选文件夹的集；播放器下一集/列表跟随当前版本。未编译、未真机验证 |
 | 1.22.49 | 136 | — | 115 黑屏：AVPlayer 加 AVURLAssetHTTPUserAgentKey；Remux 的 ffmpeg headers 去掉重复 UA；拿到链接后先 Range 探测，被拒/连不上直接显示错误（HTTP 码+域名）。未编译、未真机验证 |
+| 1.22.50 | 137 | — | 115 CDN 403（no cookie value）：取 downurl 响应的 Set-Cookie 文件 cookie，与账号 cookie 一起带给 CDN；去掉 Referer；报错附服务器 message。未编译、未真机验证 |
