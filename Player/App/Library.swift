@@ -49,9 +49,6 @@ struct LibraryItem: Codable, Identifiable, Hashable {
 
     var isTV: Bool { kind == "tv" }
     var seasons: [Int] { Array(Set(files.compactMap { $0.season })).sorted() }
-    func episodes(season: Int?) -> [LibraryFile] {
-        files.filter { $0.season == season }.sorted { ($0.episode ?? 0, $0.file.name) < ($1.episode ?? 0, $1.file.name) }
-    }
 }
 
 @MainActor

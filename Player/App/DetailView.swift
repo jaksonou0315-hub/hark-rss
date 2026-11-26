@@ -65,6 +65,8 @@ struct DetailView: View {
     @ObservedObject private var marks = ItemMarks.shared
     @StateObject private var tone = PosterTone()
     @State private var season: Int?
+    @State private var showVersions = false
+    @ObservedObject private var seasonVersions = SeasonVersions.shared
     @State private var pickedEp: String?
     @State private var epOverview: [String: String] = [:]
     @State private var details: TMDBDetails?
@@ -145,6 +147,9 @@ struct DetailView: View {
         } message: { Text("网盘里的文件不会被删除，可在 设置 › 媒体库 里恢复。") }
         .overlay(alignment: .bottom) { downloadBadge }
         .navigationDestination(item: $openRelated) { DetailView(itemId: $0.id) }
+        .sheet(isPresented: $showVersions) {
+            if let item { SeasonVersionSheet(item: item, season: season ?? item.seasons.first).environmentObject(sources) }
+        }
         .sheet(isPresented: $showAllEpisodes) {
             if let item { AllEpisodesSheet(item: item, season: $season, play: { play($0, item) }) }
         }
@@ -320,6 +325,17 @@ struct DetailView: View {
                         Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
                     }
                     .foregroundStyle(.white)
+                }
+                if let v = item.pickedVersion(season: s)?.first {
+                    Button { showVersions = true } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.stack.3d.up").font(.caption.weight(.semibold))
+                            Text(v.versionName).lineLimit(1)
+                        }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .glass(in: Capsule())
+                    }
                 }
                 Spacer()
                 Button { showAllEpisodes = true } label: {

@@ -229,7 +229,10 @@ final class PlayerController: NSObject, ObservableObject {
         if let iid = r.itemId, let fid = r.fileId,
            let item = LibraryStore.shared.item(iid), item.isTV {
             let curSeason = item.files.first(where: { $0.id == r.fileId })?.season ?? 1
-            let eps = item.files.filter { $0.episode != nil && ($0.season ?? 1) == curSeason }
+            let curKey = item.files.first(where: { $0.id == r.fileId })?.versionKey
+            let pool = item.files.filter { $0.episode != nil && ($0.season ?? 1) == curSeason }
+            let same = pool.filter { $0.versionKey == curKey }
+            let eps = (item.versions(season: curSeason).isEmpty || same.isEmpty ? pool : same)
                 .sorted { ($0.season ?? 0, $0.episode ?? 0, $0.file.name) < ($1.season ?? 0, $1.episode ?? 0, $1.file.name) }
             guard let i = eps.firstIndex(where: { $0.id == fid }),
                   let f = eps[(i + 1)...].first(where: { $0.episode != eps[i].episode }) else { return nil }
@@ -250,7 +253,10 @@ final class PlayerController: NSObject, ObservableObject {
         if let iid = r.itemId, let item = LibraryStore.shared.item(iid), item.isTV {
             let curSeason = item.files.first(where: { $0.id == r.fileId })?.season ?? 1
             var seen = Set<Int>()
-            let mine = item.files.filter { $0.episode != nil && ($0.season ?? 1) == curSeason }
+            let curKey = item.files.first(where: { $0.id == r.fileId })?.versionKey
+            let pool = item.files.filter { $0.episode != nil && ($0.season ?? 1) == curSeason }
+            let same = pool.filter { $0.versionKey == curKey }
+            let mine = item.versions(season: curSeason).isEmpty || same.isEmpty ? pool : same
             // one tile per episode number (other versions of the same episode are dropped; the playing one wins)
             let eps = (mine.filter { $0.id == r.fileId } + mine.filter { $0.id != r.fileId })
                 .filter { seen.insert($0.episode ?? 0).inserted }
