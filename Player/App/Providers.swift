@@ -574,7 +574,21 @@ final class Pan115Provider: SourceProvider {
         // proapi (chrome/downurl) first: no size limit; the old webapi one refuses big files (「文件大小超出限制」)
         var proErr: String?
         if let url = try? await proURL(pc, &proErr) {
-            return PlayableMedia(url: url, title: file.name, headers: ["User-Agent": Self.ua, "Cookie": cookie, "Referer": "https://115.com/"], resumeKey: resumeKey(file))
+            let h = ["User-Agent": Self.ua, "Cookie": cookie, "Referer": "https://115.com/"]
+            // probe the CDN link with the same headers so a refusal shows as a readable error instead of a black screen
+            var pr = URLRequest(url: url, timeoutInterval: 12)
+            for (k, v) in h { pr.setValue(v, forHTTPHeaderField: k) }
+            pr.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+            do {
+                let (_, resp) = try await URLSession.shared.data(for: pr)
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if code != 200 && code != 206 {
+                    throw AppError.message("115 下载服务器拒绝了播放请求（HTTP \(code)，\(url.host ?? "")）")
+                }
+            } catch let e as AppError { throw e } catch {
+                throw AppError.message("连不上 115 下载服务器（\(url.host ?? "")）：\(error.localizedDescription)")
+            }
+            return PlayableMedia(url: url, title: file.name, headers: h, resumeKey: resumeKey(file))
         }
         let u = URL(string: "https://webapi.115.com/files/download?pickcode=\(pc)&_=\(Int(Date().timeIntervalSince1970))")!
         let o = try await HTTP.json(HTTP.request(u, headers: headers))

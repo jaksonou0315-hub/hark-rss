@@ -130,7 +130,7 @@ final class RemuxSession {
     init(url: URL, headers: [String: String]) throws {
         var opts: OpaquePointer?
         if !headers.isEmpty {
-            av_dict_set(&opts, "headers", headers.map { "\($0.key): \($0.value)\r\n" }.joined(), 0)
+            av_dict_set(&opts, "headers", headers.filter { $0.key.lowercased() != "user-agent" }.map { "\($0.key): \($0.value)\r\n" }.joined(), 0)
             if let ua = headers.first(where: { $0.key.lowercased() == "user-agent" })?.value { av_dict_set(&opts, "user_agent", ua, 0) }
         }
         av_dict_set(&opts, "rw_timeout", "20000000", 0)

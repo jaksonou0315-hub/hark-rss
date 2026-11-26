@@ -134,6 +134,8 @@ final class NativePlayerModel: ObservableObject {
                 asset = AVURLAsset(url: local)
             } else {
                 if !p.headers.isEmpty { opts["AVURLAssetHTTPHeaderFieldsKey"] = p.headers }
+                // AVFoundation can replace a User-Agent passed in the header dict; 115 links only open with the UA that fetched them
+                if let ua = p.headers.first(where: { $0.key.lowercased() == "user-agent" })?.value { opts[AVURLAssetHTTPUserAgentKey] = ua }
                 asset = AVURLAsset(url: p.url, options: opts)
                 if await Self.videoUndrawable(asset) { guard !stopped else { return }; stop(); needsFallback = true; return }
             }
