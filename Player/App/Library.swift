@@ -554,6 +554,9 @@ final class LibraryStore: ObservableObject {
         var groups: [String: ScanGroup] = [:]
         var order: [String] = []
         let excluded = LibraryStore.excludedFiles()
+        // 同名不同年的剧 (大叔的爱 2021 / 2025) stay apart: a show's key gets its year only when one title has several years
+        var tvYears: [String: Set<Int>] = [:]
+        var parsedAll: [(ScanFound, ParsedName)] = []
         for f in found {
             if excluded.contains(f.source.id.uuidString + ":" + f.file.id) { continue }
             var p: ParsedName
@@ -572,7 +575,13 @@ final class LibraryStore: ObservableObject {
                     if !fp.title.isEmpty { p.title = fp.title; if let y = fp.year { p.year = y } }
                 }
             }
-            let key = (p.isEpisode ? "tv:" : "movie:") + p.title.lowercased() + (p.isEpisode ? "" : ":\(p.year ?? 0)")
+            if p.isEpisode, let y = p.year { tvYears[p.title.lowercased(), default: []].insert(y) }
+            parsedAll.append((f, p))
+        }
+        for (f, p) in parsedAll {
+            var key = (p.isEpisode ? "tv:" : "movie:") + p.title.lowercased() + (p.isEpisode ? "" : ":\(p.year ?? 0)")
+            if p.isEpisode, let y = p.year, (tvYears[p.title.lowercased()]?.count ?? 0) > 1 { key += ":\(y)" }
+            if !p.isEpisode, f.titleOverride == nil, let part = NameParser.part(f.file.name) { key += ":p" + part }   // 上 / 中 / 下 apart
             var ff = f.file
             let rootName = f.folder.dir.name.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             ff.meta["dirPath"] = "/" + ([rootName.isEmpty ? f.folder.title : rootName] + f.parents.reversed()).filter { !$0.isEmpty }.joined(separator: "/")
@@ -975,6 +984,7 @@ final class LibraryStore: ObservableObject {
             }
             ScanLog.log(.match, "\(label) → TMDB \(m.kind) \(m.id)「\(m.title)」[\(how)] \(m.poster == nil ? "⚠︎无海报 " : "")\(String(format: "%.1f", Date().timeIntervalSince(t0)))s")
             item.title = m.title.isEmpty ? item.title : m.title
+            if let r = next.id.range(of: ":p", options: .backwards), next.kind == "movie" { item.title += " " + String(next.id[r.upperBound...]) }
             item.originalTitle = m.originalTitle; item.year = m.year ?? item.year; item.overview = m.overview ?? item.overview
             item.poster = m.poster ?? item.poster; item.backdrop = m.backdrop; item.rating = m.rating; item.tmdbId = m.id
             let gs = m.genreIds.compactMap { TMDB.genreName($0) }

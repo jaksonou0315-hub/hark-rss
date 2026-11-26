@@ -53,6 +53,21 @@ enum NameParser {
         return s
     }
 
+    /// 上 / 中 / 下 (上集, 下部, 前篇, Part 2…) of a film split in parts; nil = not a part.
+    static func part(_ fileName: String) -> String? {
+        let n = (fileName as NSString).deletingPathExtension
+        let sep = #"[\s._\-（()\[\]【】]"#
+        if let re = try? NSRegularExpression(pattern: "(?:^|\(sep))(上|中|下|前|后|後)(?:集|部|篇|半部)?(?=\(sep)|$)"),
+           let m = re.firstMatch(in: n, range: NSRange(n.startIndex..., in: n)), let r = Range(m.range(at: 1), in: n) {
+            switch n[r] { case "前": return "上"; case "后", "後": return "下"; default: return String(n[r]) }
+        }
+        if let re = try? NSRegularExpression(pattern: #"(?i)(?:^|[\s._\-(\[])part[\s._]?(\d{1,2})"#),
+           let m = re.firstMatch(in: n, range: NSRange(n.startIndex..., in: n)), let r = Range(m.range(at: 1), in: n) {
+            return "Part \(n[r])"
+        }
+        return nil
+    }
+
     /// `parents` = folder names from nearest to farthest.
     static func parse(_ fileName: String, parents: [String] = []) -> ParsedName {
         let original = (fileName as NSString).deletingPathExtension
@@ -98,7 +113,9 @@ enum NameParser {
            // only a real 原名 tail ("流浪地球 The Wandering Earth"): the rest must be all Latin.
            // "哆啦A梦" / "X战警：天启" keep their letters.
            !title[cjkEnd...].contains(where: { !$0.isASCII && $0.isLetter }),
-           title[cjkEnd...].filter(\.isLetter).count >= 3 {
+           title[cjkEnd...].filter(\.isLetter).count >= 3,
+           // "大叔的爱：In the Sky" is a different show, not a 原名 tail
+           !(title[..<cjkEnd].trimmingCharacters(in: .whitespaces).last.map { ":：-–·".contains($0) } ?? false) {
             let cjk = cleanTitle(String(title[..<cjkEnd]))
             if !cjk.isEmpty { title = cjk }
         }
