@@ -571,12 +571,40 @@ final class Pan115Provider: SourceProvider {
 
     func playable(_ file: RemoteFile) async throws -> PlayableMedia {
         let pc = file.meta["pickcode"] ?? ""
+        // proapi (chrome/downurl) first: no size limit; the old webapi one refuses big files (「文件大小超出限制」)
+        var proErr: String?
+        if let url = try? await proURL(pc, &proErr) {
+            return PlayableMedia(url: url, title: file.name, headers: ["User-Agent": Self.ua, "Cookie": cookie, "Referer": "https://115.com/"], resumeKey: resumeKey(file))
+        }
         let u = URL(string: "https://webapi.115.com/files/download?pickcode=\(pc)&_=\(Int(Date().timeIntervalSince1970))")!
         let o = try await HTTP.json(HTTP.request(u, headers: headers))
         guard let s = o.str("file_url"), let url = URL(string: s) else {
-            throw AppError.message(o.str("msg") ?? o.str("error") ?? "115 获取下载地址失败（该接口为非官方接口，可能已被限制）")
+            throw AppError.message(proErr ?? o.str("msg") ?? o.str("error") ?? "115 获取下载地址失败（该接口为非官方接口，可能已被限制）")
         }
         return PlayableMedia(url: url, title: file.name, headers: ["User-Agent": Self.ua, "Cookie": cookie, "Referer": "https://115.com/"], resumeKey: resumeKey(file))
+    }
+
+    private func proURL(_ pc: String, _ err: inout String?) async throws -> URL? {
+        let key = M115.newKey()
+        guard !pc.isEmpty, let data = M115.encode(Array(#"{"pickcode":"\#(pc)"}"#.utf8), key: key) else { return nil }
+        var r = URLRequest(url: URL(string: "https://proapi.115.com/app/chrome/downurl?t=\(Int(Date().timeIntervalSince1970))")!)
+        r.httpMethod = "POST"
+        r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        r.setValue(Self.ua, forHTTPHeaderField: "User-Agent")
+        r.setValue(cookie, forHTTPHeaderField: "Cookie")
+        var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
+        r.httpBody = ("data=" + (data.addingPercentEncoding(withAllowedCharacters: allowed) ?? data)).data(using: .utf8)
+        let (d, _) = try await URLSession.shared.data(for: r)
+        guard let o = try JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        guard (o["state"] as? Bool) == true, let enc = o["data"] as? String,
+              let plain = M115.decode(enc, key: key),
+              let info = try JSONSerialization.jsonObject(with: Data(plain)) as? [String: Any] else {
+            err = (o["msg"] as? String) ?? (o["error"] as? String); return nil
+        }
+        for case let v as [String: Any] in info.values {
+            if let u = (v["url"] as? [String: Any])?["url"] as? String, let url = URL(string: u) { return url }
+        }
+        return nil
     }
 }
 
