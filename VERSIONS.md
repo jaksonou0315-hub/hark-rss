@@ -129,3 +129,4 @@
 | 1.22.48 | 135 | — | 同一季多文件夹版本（原声/国语）：SeasonVersions.swift，详情页季名旁版本胶囊→「选择第N季的版本」，只列所选文件夹的集；播放器下一集/列表跟随当前版本。未编译、未真机验证 |
 | 1.22.49 | 136 | — | 115 黑屏：AVPlayer 加 AVURLAssetHTTPUserAgentKey；Remux 的 ffmpeg headers 去掉重复 UA；拿到链接后先 Range 探测，被拒/连不上直接显示错误（HTTP 码+域名）。未编译、未真机验证 |
 | 1.22.50 | 137 | — | 115 CDN 403（no cookie value）：取 downurl 响应的 Set-Cookie 文件 cookie，与账号 cookie 一起带给 CDN；去掉 Referer；报错附服务器 message。未编译、未真机验证 |
+| 1.22.51 | 138 | — | 115 播放：VLC 不能带 Cookie，115 一律走 MPV；AVPlayer 同时用 AVURLAssetHTTPCookiesKey 传 cookie。未真机验证 |

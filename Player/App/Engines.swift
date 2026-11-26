@@ -91,6 +91,8 @@ extension EngineChooser {
     /// mpv (libplacebo) maps Dolby Vision / HDR correctly; VLC stays for SMB streams (mpv build has no smb) and as fallback.
     static func useMPV(_ r: PlayRequest, local: Bool) -> Bool {
         if r.source.kind == .smb && !local { return false }
+        // VLC cannot send a Cookie header, and 115's CDN refuses links without one: always mpv for 115 streams
+        if r.source.kind == .pan115 && !local { return true }
         switch AppSettings.shared.mkvEngine {
         case .vlc: return false
         case .mpv: return true

@@ -136,6 +136,15 @@ final class NativePlayerModel: ObservableObject {
                 if !p.headers.isEmpty { opts["AVURLAssetHTTPHeaderFieldsKey"] = p.headers }
                 // AVFoundation can replace a User-Agent passed in the header dict; 115 links only open with the UA that fetched them
                 if let ua = p.headers.first(where: { $0.key.lowercased() == "user-agent" })?.value { opts[AVURLAssetHTTPUserAgentKey] = ua }
+                // AVFoundation drops a Cookie in the header dict; hand it over as cookies too (115's CDN refuses requests without them)
+                if let ck = p.headers.first(where: { $0.key.lowercased() == "cookie" })?.value, let host = p.url.host {
+                    let cookies: [HTTPCookie] = ck.split(separator: ";").compactMap { part in
+                        let kv = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                        guard kv.count == 2, !kv[0].isEmpty else { return nil }
+                        return HTTPCookie(properties: [.name: kv[0], .value: kv[1], .domain: host, .path: "/", .secure: "TRUE"])
+                    }
+                    if !cookies.isEmpty { opts[AVURLAssetHTTPCookiesKey] = cookies }
+                }
                 asset = AVURLAsset(url: p.url, options: opts)
                 if await Self.videoUndrawable(asset) { guard !stopped else { return }; stop(); needsFallback = true; return }
             }
