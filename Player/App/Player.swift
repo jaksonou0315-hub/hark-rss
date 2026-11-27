@@ -152,9 +152,23 @@ final class PlayerController: NSObject, ObservableObject {
             }
             pendingSubs = subs
         } catch {
-            errorText = error.localizedDescription
-            buffering = false
+            fail(error.localizedDescription)
         }
+    }
+
+    /// 115: the original file would not open → play 115's own HLS transcode in AVPlayer instead of a black screen.
+    private var failedOver = false
+    private func fail(_ msg: String) {
+        guard errorText == nil, !failedOver else { return }
+        if request.source.kind == .pan115, !request.hls115, let f = onNext {
+            failedOver = true
+            var r = request; r.hls115 = true
+            stop()
+            f(r)
+            return
+        }
+        errorText = msg
+        buffering = false
     }
 
     private func startTimer() {
@@ -177,8 +191,13 @@ final class PlayerController: NSObject, ObservableObject {
         if nl != lengthMs { lengthMs = nl }
         if lengthMs > 0 { let p = engine.position; if p != position { position = p } }
         if st == .error, errorText == nil {
-            errorText = (engine as? MPVEngine)?.errorText ?? "无法播放此文件（网络错误或格式不受支持）"
-            buffering = false
+            fail((engine as? MPVEngine)?.errorText ?? "无法播放此文件（网络错误或格式不受支持）")
+        }
+        // never sit on a silent black screen: nothing loaded after 20 s counts as a failure
+        let limit: TimeInterval = request.source.kind == .pan115 ? 20 : 45
+        if st == .opening, !playing, errorText == nil, Date().timeIntervalSince(startedAt) > limit {
+            let net = (engine as? MPVEngine)?.lastNetError
+            fail("\(Int(limit)) 秒内没能打开视频" + (net.map { "（\($0)）" } ?? "（服务器没有回应）"))
         }
         if st == .ended, !ended {
             ended = true

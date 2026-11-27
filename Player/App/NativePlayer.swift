@@ -11,6 +11,7 @@ enum EngineChooser {
     static let nativeExts: Set<String> = ["mp4", "m4v", "mov"]
     static let remuxExts: Set<String> = ["mkv", "mp4", "m4v", "mov", "ts", "m2ts", "webm"]
     static func mode(_ r: PlayRequest) -> PlayMode {
+        if r.hls115 { return .native }
         guard AppSettings.shared.nativeEngine, r.source.kind != .smb else { return .other }
         let ext = r.file.ext
         if nativeExts.contains(ext), !badNative.contains(r.file.id) { return .native }
@@ -121,7 +122,9 @@ final class NativePlayerModel: ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(true)
         let provider = SourceStore.shared.provider(for: request.source)
         do {
-            let p = try await DownloadStore.shared.playable(provider, request.file)
+            let p: PlayableMedia
+            if request.hls115, let p115 = provider as? Pan115Provider { p = try await p115.hls(request.file) }
+            else { p = try await DownloadStore.shared.playable(provider, request.file) }
             // closed while the link was still loading: never start playback into a torn-down view
             guard !stopped else { return }
             resumeKey = p.resumeKey
@@ -138,15 +141,17 @@ final class NativePlayerModel: ObservableObject {
                 if let ua = p.headers.first(where: { $0.key.lowercased() == "user-agent" })?.value { opts[AVURLAssetHTTPUserAgentKey] = ua }
                 // AVFoundation drops a Cookie in the header dict; hand it over as cookies too (115's CDN refuses requests without them)
                 if let ck = p.headers.first(where: { $0.key.lowercased() == "cookie" })?.value, let host = p.url.host {
-                    let cookies: [HTTPCookie] = ck.split(separator: ";").compactMap { part in
+                    // HLS playlists and segments of 115 live on several *.115.com hosts
+                    let domains = request.hls115 ? [host, ".115.com"] : [host]
+                    let cookies: [HTTPCookie] = ck.split(separator: ";").flatMap { part -> [HTTPCookie] in
                         let kv = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-                        guard kv.count == 2, !kv[0].isEmpty else { return nil }
-                        return HTTPCookie(properties: [.name: kv[0], .value: kv[1], .domain: host, .path: "/", .secure: "TRUE"])
+                        guard kv.count == 2, !kv[0].isEmpty else { return [] }
+                        return domains.compactMap { HTTPCookie(properties: [.name: kv[0], .value: kv[1], .domain: $0, .path: "/", .secure: "TRUE"]) }
                     }
                     if !cookies.isEmpty { opts[AVURLAssetHTTPCookiesKey] = cookies }
                 }
                 asset = AVURLAsset(url: p.url, options: opts)
-                if await Self.videoUndrawable(asset) { guard !stopped else { return }; stop(); needsFallback = true; return }
+                if !request.hls115, await Self.videoUndrawable(asset) { guard !stopped else { return }; stop(); needsFallback = true; return }
             }
             let item = AVPlayerItem(asset: asset)
             item.textStyleRules = SubtitleStyle.shared.avTextStyleRules
@@ -177,6 +182,7 @@ final class NativePlayerModel: ObservableObject {
             if DolbyBadges.nameHintsAtmos(request.file.name), let i = b.firstIndex(of: "Dolby Digital Plus") { b[i] = "杜比全景声" }
             badges = b
             if let e = item.error { errorText = e.localizedDescription }
+            if request.hls115 { toast115() }
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             showBadges = false
         } catch {
@@ -203,16 +209,27 @@ final class NativePlayerModel: ObservableObject {
             for _ in 0..<(self?.remux == true ? 15 : 8) {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard let self, !self.stopped else { return }
-                if item.status == .failed { self.stop(); self.needsFallback = true; return }
+                if item.status == .failed {
+                    // the 115 transcode is already the last resort: say why instead of bouncing back
+                    if self.request.hls115 { self.errorText = "115 转码版本也播放失败：" + (item.error?.localizedDescription ?? "未知错误"); return }
+                    self.stop(); self.needsFallback = true; return
+                }
                 if item.presentationSize.width > 0 { return }
             }
             guard let self, !self.stopped else { return }
             var hasVideo = self.remux
             if !hasVideo { hasVideo = ((try? await asset.loadTracks(withMediaType: .video)) ?? []).isEmpty == false }
             if hasVideo, item.presentationSize.width == 0, self.player.currentTime().seconds > 0.5 || item.status == .failed {
+                if self.request.hls115 { self.errorText = "115 转码版本没有画面：" + (item.error?.localizedDescription ?? "未知错误"); return }
                 self.stop(); self.needsFallback = true
             }
         }
+    }
+
+    @Published var note: String?
+    private func toast115() {
+        note = "原文件打不开，已改播 115 转码版本"
+        Task { @MainActor [weak self] in try? await Task.sleep(nanoseconds: 4_000_000_000); self?.note = nil }
     }
 
     private var stopped = false
@@ -298,6 +315,11 @@ struct NativePlayerView: View {
                     }
                 }
                 .padding(.top, 64).allowsHitTesting(false).transition(.opacity)
+            }
+            if let n = m.note, m.errorText == nil {
+                Text(n).font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 8).glass(in: Capsule())
+                    .padding(.top, 64).allowsHitTesting(false).transition(.opacity)
             }
             if let e = m.errorText {
                 VStack(spacing: 12) {

@@ -130,3 +130,4 @@
 | 1.22.49 | 136 | — | 115 黑屏：AVPlayer 加 AVURLAssetHTTPUserAgentKey；Remux 的 ffmpeg headers 去掉重复 UA；拿到链接后先 Range 探测，被拒/连不上直接显示错误（HTTP 码+域名）。未编译、未真机验证 |
 | 1.22.50 | 137 | — | 115 CDN 403（no cookie value）：取 downurl 响应的 Set-Cookie 文件 cookie，与账号 cookie 一起带给 CDN；去掉 Referer；报错附服务器 message。未编译、未真机验证 |
 | 1.22.51 | 138 | — | 115 播放：VLC 不能带 Cookie，115 一律走 MPV；AVPlayer 同时用 AVURLAssetHTTPCookiesKey 传 cookie。未真机验证 |
+| 1.22.52 | 139 | — | 115：原文件打不开（报错、取链失败或 20 秒没打开）自动改播 115 转码 HLS（115.com/api/video/m3u8/<pc>.m3u8，选最高清晰度，AVPlayer）；MPV 记录 HTTP/网络错误并显示在报错里；其他源 45 秒没打开也会报错。未真机验证 |

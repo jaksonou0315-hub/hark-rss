@@ -154,6 +154,8 @@ struct PlayRequest: Identifiable {
     var extraSubtitles: [RemoteFile] = []
     var itemId: String? = nil      // library item (for next episode / intro skip)
     var fileId: String? = nil      // LibraryFile id
+    /// 115 only: play the drive's own HLS transcode (AVPlayer) instead of the original file
+    var hls115 = false
 }
 
 enum AppError: LocalizedError {

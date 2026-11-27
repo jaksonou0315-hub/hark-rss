@@ -250,7 +250,9 @@ final class MPVCore: @unchecked Sendable {
     private(set) var handle: OpaquePointer?
     private let q = DispatchQueue(label: "mpv.events", qos: .userInitiated)
     private let lock = NSLock()
-    private var _ended = false, _error: String?, _loaded = false
+    private var _ended = false, _error: String?, _loaded = false, _net: String?
+    /// last HTTP / network failure mpv logged (ffmpeg's 「HTTP error 403 Forbidden」 etc.), shown with the error
+    var lastNetError: String? { lock.lock(); defer { lock.unlock() }; return _net }
     var ended: Bool { lock.lock(); defer { lock.unlock() }; return _ended }
     var error: String? { lock.lock(); defer { lock.unlock() }; return _error }
     var loaded: Bool { lock.lock(); defer { lock.unlock() }; return _loaded }
@@ -310,7 +312,15 @@ final class MPVCore: @unchecked Sendable {
                         let pre = lm.prefix.map { String(cString: $0) } ?? ""
                         let lv = lm.level.map { String(cString: $0) } ?? ""
                         let tx = lm.text.map { String(cString: $0) } ?? ""
-                        MPVLog.write("[\(pre)] \(lv): \(tx.trimmingCharacters(in: .newlines))")
+                        let t = tx.trimmingCharacters(in: .whitespacesAndNewlines)
+                        MPVLog.write("[\(pre)] \(lv): \(t)")
+                        if lv == "error" || lv == "warn" || lv == "fatal" {
+                            let l = t.lowercased()
+                            if l.contains("http error") || l.contains("server returned") || l.contains("forbidden") || l.contains("failed to open")
+                                || l.contains("connection") || l.contains("timed out") || l.contains("tls") || l.contains("ssl") {
+                                self.lock.lock(); self._net = String(t.prefix(120)); self.lock.unlock()
+                            }
+                        }
                     }
                 case MPV_EVENT_FILE_LOADED:
                     MPVGuard.mark("loaded")
@@ -320,7 +330,7 @@ final class MPVCore: @unchecked Sendable {
                         self.lock.lock()
                         if d.reason == MPV_END_FILE_REASON_EOF { self._ended = true }
                         if d.reason == MPV_END_FILE_REASON_ERROR {
-                            self._error = "无法播放此文件（" + String(cString: mpv_error_string(d.error)) + "）"
+                            self._error = "无法播放此文件（" + String(cString: mpv_error_string(d.error)) + (self._net.map { "：" + $0 } ?? "") + "）"
                         }
                         self.lock.unlock()
                     }
@@ -446,6 +456,7 @@ final class MPVEngine: MediaEngine {
         return core.flag("pause") ? .paused : .playing
     }
     var errorText: String? { core.error }
+    var lastNetError: String? { core.lastNetError }
     var timeMs: Int32 { Int32(((core.double("time-pos") ?? 0) * 1000).rounded()) }
     var lengthMs: Int32 { Int32(((core.double("duration") ?? 0) * 1000).rounded()) }
     var position: Float { Float((core.double("percent-pos") ?? 0) / 100) }

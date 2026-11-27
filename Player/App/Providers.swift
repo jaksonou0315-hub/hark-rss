@@ -603,6 +603,37 @@ final class Pan115Provider: SourceProvider {
         return PlayableMedia(url: url, title: file.name, headers: ["User-Agent": Self.ua, "Cookie": cookie, "Referer": "https://115.com/"], resumeKey: resumeKey(file))
     }
 
+    /// 115's own transcode: https://115.com/api/video/m3u8/<pickcode>.m3u8 (master playlist, needs the login cookie).
+    /// Empty body = not transcoded yet.
+    func hls(_ file: RemoteFile) async throws -> PlayableMedia {
+        let pc = file.meta["pickcode"] ?? ""
+        guard !pc.isEmpty, let u = URL(string: "https://115.com/api/video/m3u8/\(pc).m3u8") else { throw AppError.message("115 没有这个文件的提取码") }
+        var r = URLRequest(url: u, timeoutInterval: 15)
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        r.httpShouldHandleCookies = false
+        let (d, resp) = try await URLSession.shared.data(for: r)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let text = String(decoding: d, as: UTF8.self)
+        guard code == 200, text.contains("#EXTM3U") else {
+            throw AppError.message(code == 200 ? "115 还没有转码好这个视频，原文件也播放失败" : "115 转码播放地址打不开（HTTP \(code)）")
+        }
+        // pick the best rendition 115 lists (原画 YH › 4K BD › 1080P UD › 超清 HD › 高清 SD › 标清 3G)
+        let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        var best: (rank: Int, url: String)?
+        for (i, l) in lines.enumerated() where l.hasPrefix("#EXT-X-STREAM-INF") {
+            guard i + 1 < lines.count else { continue }
+            let next = lines[i + 1]
+            guard !next.isEmpty, !next.hasPrefix("#") else { continue }
+            let order = ["\"YH\"", "\"BD\"", "\"UD\"", "\"HD\"", "\"SD\"", "\"3G\""]
+            let rank = order.firstIndex(where: { l.contains($0) }) ?? order.count
+            if best == nil || rank < best!.rank { best = (rank, next) }
+        }
+        // alternate audio groups only work through the master playlist
+        if text.contains("#EXT-X-MEDIA") { best = nil }
+        let target = best.flatMap { URL(string: $0.url, relativeTo: u)?.absoluteURL } ?? u
+        return PlayableMedia(url: target, title: file.name, headers: headers, resumeKey: resumeKey(file))
+    }
+
     private func proURL(_ pc: String, _ err: inout String?) async throws -> (URL, String)? {
         let key = M115.newKey()
         guard !pc.isEmpty, let data = M115.encode(Array(#"{"pickcode":"\#(pc)"}"#.utf8), key: key) else { return nil }
