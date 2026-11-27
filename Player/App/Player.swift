@@ -142,7 +142,7 @@ final class PlayerController: NSObject, ObservableObject {
             if abs(dr - 1) > 0.01 { engine.setRate(dr); rate = dr }
             startedAt = Date()
             startTimer()
-            if let n = Self.handoverNote { Self.handoverNote = nil; toast = n }
+            if let n = Self.handoverNote { Self.handoverNote = nil; MPVLog.write("handover: " + n) }   // silent: log only, no toast (用户要求)
             // sidecar subtitles: server-provided URLs + files next to the video (downloaded and re-encoded to UTF-8)
             var subs: [URL] = []
             for u in p.subtitleFiles {
