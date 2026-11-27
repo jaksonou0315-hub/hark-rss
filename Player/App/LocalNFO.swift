@@ -35,7 +35,7 @@ enum LocalArt {
         let vb = base(t)
         var nfo: (Int, RemoteFile)?, poster: RemoteFile?, backdrop: RemoteFile?
         for (lvl, kids) in dirs.enumerated() {
-            let metas = kids.filter(isLocalMeta)
+            let metas = kids.filter { isLocalMeta($0) }
             for m in metas where (m.name.lowercased() as NSString).pathExtension == "nfo" {
                 let b = base(m)
                 let rank = b == "tvshow" ? 0 : b == "movie" ? 1 : (lvl == 0 && b == vb) ? 2 : 9
