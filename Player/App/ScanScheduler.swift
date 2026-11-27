@@ -217,7 +217,10 @@ final class SnapshotDB {
     @discardableResult
     func store(_ dir: RemoteFile?, listing: [RemoteFile], now: Date = Date()) -> Bool {
         let key = Self.key(dir)
-        let kept = listing.filter { $0.isDir || $0.isVideo || $0.isSubtitle || LocalArt.isLocalMeta($0) }
+        let vbases = LocalArt.videoBases(listing)
+        let metaFolder = dir?.name.lowercased() == "metadata"     // Emby/Jellyfin episode thumbs: keep its images
+        let kept = listing.filter { $0.isDir || $0.isVideo || $0.isSubtitle || LocalArt.isLocalMeta($0, videoBases: vbases)
+            || (metaFolder && LocalArt.isImage($0)) }
         let sig = Self.signature(kept)
         let old = dirs[key]
         if let old {
@@ -532,7 +535,9 @@ final class ScanCenter: ObservableObject {
                     }
                 } else if f.isVideo, !ScanRules.skipFile(f) {
                     var t = f; t.meta["folder"] = folder.id.uuidString
-                    LocalArt.tag(&t, dirs: [kids] + anc)
+                    // metadata/ sub-folder (Emby/Jellyfin keep episode thumbs there)
+                    let metaDir = kids.first { $0.isDir && $0.name.lowercased() == "metadata" }.flatMap { db[$0.id]?.children } ?? []
+                    LocalArt.tag(&t, dirs: [kids] + anc, metadata: metaDir)
                     if side == nil { side = SubtitleService.Sidecars(kids, lang: lang) }
                     found.append(ScanFound(source: src, folder: folder, file: t, parents: parents,
                                            subs: side!.for(f)))

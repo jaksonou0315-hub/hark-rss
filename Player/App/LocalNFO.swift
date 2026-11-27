@@ -8,15 +8,28 @@ enum LocalArt {
     private static let backdropNames = ["fanart", "backdrop", "landscape", "background"]
     private static let imageExts = ["jpg", "jpeg", "png", "webp"]
 
-    static func isLocalMeta(_ f: RemoteFile) -> Bool {
+    static func isImage(_ f: RemoteFile) -> Bool { !f.isDir && imageExts.contains((f.name.lowercased() as NSString).pathExtension) }
+    static func videoBases(_ listing: [RemoteFile]) -> Set<String> {
+        Set(listing.filter(\.isVideo).map { ($0.name.lowercased() as NSString).deletingPathExtension })
+    }
+    /// Base name an episode thumbnail may carry for video base `vb`: <name>-thumb, <name>, <name>-fanart / -landscape.
+    static func thumbBases(_ vb: String) -> [String] { [vb + "-thumb", vb, vb + "-landscape", vb + "-fanart", vb + "-poster"] }
+
+    static func isLocalMeta(_ f: RemoteFile, videoBases: Set<String> = []) -> Bool {
         guard !f.isDir else { return false }
         let n = f.name.lowercased(), ext = (n as NSString).pathExtension, base = (n as NSString).deletingPathExtension
         if ext == "nfo" { return true }
-        return imageExts.contains(ext) && (posterNames.contains(base) || backdropNames.contains(base))
+        guard imageExts.contains(ext) else { return false }
+        if posterNames.contains(base) || backdropNames.contains(base) { return true }
+        // per-episode thumbs (S01E01-thumb.jpg / S01E01.jpg) next to their video
+        for suf in ["-thumb", "-landscape", "-fanart", "-poster", ""] where base.hasSuffix(suf) {
+            if videoBases.contains(String(base.dropLast(suf.count))) { return true }
+        }
+        return false
     }
 
     /// dirs[0] = the video's own folder, then its parent, grandparent (Season 01 → show folder).
-    static func tag(_ t: inout RemoteFile, dirs: [[RemoteFile]]) {
+    static func tag(_ t: inout RemoteFile, dirs: [[RemoteFile]], metadata: [RemoteFile] = []) {
         func enc(_ f: RemoteFile) -> String? { (try? JSONEncoder().encode(f)).flatMap { String(data: $0, encoding: .utf8) } }
         func base(_ f: RemoteFile) -> String { (f.name.lowercased() as NSString).deletingPathExtension }
         let vb = base(t)
@@ -30,6 +43,14 @@ enum LocalArt {
             }
             if poster == nil { poster = posterNames.lazy.compactMap { n in metas.first { base($0) == n && !$0.name.lowercased().hasSuffix(".nfo") } }.first }
             if backdrop == nil { backdrop = backdropNames.lazy.compactMap { n in metas.first { base($0) == n && !$0.name.lowercased().hasSuffix(".nfo") } }.first }
+        }
+        // this episode's own nfo and thumbnail, never shared between episodes
+        if let kids = dirs.first {
+            let imgs = kids.filter { imageExts.contains(($0.name.lowercased() as NSString).pathExtension) }
+            if let en = kids.first(where: { (($0.name.lowercased() as NSString).pathExtension) == "nfo" && base($0) == vb }) { t.meta["art.epnfo"] = enc(en) }
+            let th = thumbBases(vb).lazy.compactMap { n in imgs.first { base($0) == n } }.first
+                ?? metadata.first { imageExts.contains(($0.name.lowercased() as NSString).pathExtension) && base($0) == vb }
+            if let th { t.meta["art.thumb"] = enc(th) }
         }
         if let n = nfo?.1 { t.meta["art.nfo"] = enc(n) }
         if let p = poster { t.meta["art.poster"] = enc(p) }
@@ -69,11 +90,52 @@ enum LocalNFO {
         if let bf = dec("art.backdrop"), let u = await store(p, bf, "https://local.hark/w1280/\(key)-b.jpg") { out.backdrop = u }
         guard out.poster != nil || dec("art.nfo") != nil else { return nil }
         out.tmdbId = pseudoId(it.id)
-        // episodes keep their file names as titles
+        await fillEpisodes(&out, p)
         for i in out.files.indices where out.files[i].episodeTitle == nil && out.files[i].episode != nil {
             out.files[i].episodeTitle = "第 \(out.files[i].episode!) 集"
         }
         return out
+    }
+
+    /// Per-episode <episodedetails> nfo (title, plot, season/episode) and the episode's own thumbnail.
+    /// Also used after a TMDB match to fill stills TMDB doesn't have.
+    static func fillEpisodes(_ out: inout LibraryItem, _ p: SourceProvider, onlyMissing: Bool = false) async {
+        func dec(_ f: RemoteFile, _ k: String) -> RemoteFile? {
+            f.meta[k].flatMap { $0.data(using: .utf8) }.flatMap { try? JSONDecoder().decode(RemoteFile.self, from: $0) }
+        }
+        for i in out.files.indices {
+            let lf = out.files[i]
+            if !onlyMissing, let nf = dec(lf.file, "art.epnfo"), let d = try? await p.fetchData(nf),
+               let x = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16),
+               x.range(of: "<episodedetails", options: .caseInsensitive) != nil {
+                if let t = tag(x, "title"), !t.isEmpty { out.files[i].episodeTitle = t }
+                if let t = tag(x, "plot") ?? tag(x, "outline"), !t.isEmpty { out.files[i].episodeOverview = t }
+                if let s = tag(x, "season").flatMap({ Int($0) }), s >= 0 { out.files[i].season = s }
+                if let e = tag(x, "episode").flatMap({ Int($0) }), e > 0 { out.files[i].episode = e }
+            }
+            if onlyMissing, out.files[i].still != nil { continue }
+            if let tf = dec(lf.file, "art.thumb") {
+                let k = String(pseudoId(lf.id).magnitude)
+                if let u = await store(p, tf, "https://local.hark/w500/\(k)-e.jpg") { out.files[i].still = u }
+            }
+        }
+    }
+
+    /// tmdb id written in a local nfo (<uniqueid type="tmdb">, <tmdbid>), so the online match can skip searching.
+    static func tmdbId(_ it: LibraryItem) async -> Int? {
+        guard let f = it.files.first(where: { $0.file.meta["art.nfo"] != nil }),
+              let nf = f.file.meta["art.nfo"].flatMap({ $0.data(using: .utf8) }).flatMap({ try? JSONDecoder().decode(RemoteFile.self, from: $0) }),
+              let p = await MainActor.run(body: { SourceStore.shared.source(f.sourceId).map { SourceStore.shared.provider(for: $0) } }),
+              let d = try? await p.fetchData(nf),
+              let x = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16) else { return nil }
+        if let re = try? NSRegularExpression(pattern: "<uniqueid[^>]*type=\"tmdb\"[^>]*>\\s*(\\d+)\\s*</uniqueid>", options: .caseInsensitive),
+           let m = re.firstMatch(in: x, range: NSRange(x.startIndex..., in: x)), let r = Range(m.range(at: 1), in: x), let v = Int(x[r]), v > 0 { return v }
+        return tag(x, "tmdbid").flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    static func provider(_ it: LibraryItem) async -> SourceProvider? {
+        guard let f = it.files.first else { return nil }
+        return await MainActor.run(body: { SourceStore.shared.source(f.sourceId).map { SourceStore.shared.provider(for: $0) } })
     }
 
     private static func store(_ p: SourceProvider, _ f: RemoteFile, _ s: String) async -> URL? {

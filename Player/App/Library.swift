@@ -18,6 +18,8 @@ struct LibraryFile: Codable, Identifiable, Hashable {
     var subtitles: [RemoteFile] = []
     var episodeTitle: String?
     var still: URL?
+    /// 单集简介 from a local <episodedetails> nfo (TMDB ones are fetched on demand)
+    var episodeOverview: String? = nil
 }
 
 struct LibraryItem: Codable, Identifiable, Hashable {
@@ -964,6 +966,11 @@ final class LibraryStore: ObservableObject {
                 if found == nil { found = await TMDB.byId(tid, tv: !item.isTV) }
             }
             var how = manual?.match != nil ? "手动指定" : found != nil ? "路径里的 tmdbid" : "搜索"
+            if found == nil, manual?.match == nil, let nid = await LocalNFO.tmdbId(item) {
+                found = await TMDB.byId(nid, tv: item.isTV)
+                if found == nil { found = await TMDB.byId(nid, tv: !item.isTV) }
+                if found != nil { how = "NFO 里的 tmdbid" }
+            }
             if found == nil, manual?.match == nil, item.files.contains(where: { TMDB.idInPath($0.file.path + "/" + $0.file.name) != nil }) {
                 ScanLog.fail(.match, "\(label) 路径里的 tmdbid 查不到，改用搜索")
                 how = "搜索"
@@ -1007,6 +1014,10 @@ final class LibraryStore: ObservableObject {
                 }
             }
         }
+        // episodes TMDB has no still for: use the thumbnail sitting next to the video
+        if item.isTV, item.files.contains(where: { $0.still == nil && $0.file.meta["art.thumb"] != nil }), let p = await LocalNFO.provider(item) {
+            await LocalNFO.fillEpisodes(&item, p, onlyMissing: true)
+        }
         return item
     }
 
@@ -1018,7 +1029,7 @@ final class LibraryStore: ObservableObject {
             st.genres = item.genres; st.kind = item.kind
             for i in st.files.indices {
                 if let f = item.files.first(where: { $0.id == st.files[i].id }), f.episodeTitle != nil {
-                    st.files[i].episodeTitle = f.episodeTitle; st.files[i].still = f.still
+                    st.files[i].episodeTitle = f.episodeTitle; st.files[i].still = f.still; st.files[i].episodeOverview = f.episodeOverview
                 }
             }
             staged[id] = st

@@ -396,7 +396,7 @@ struct DetailView: View {
                     Button { withAnimation { pickedEp = nil } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.5)) }
                         .buttonStyle(.plain)
                 }
-                if let o = epOverview[ep.id], !o.isEmpty {
+                if let o = ep.episodeOverview ?? epOverview[ep.id], !o.isEmpty {
                     Text(o).font(.subheadline).foregroundStyle(.white.opacity(0.85))
                 }
                 if let g {
@@ -415,7 +415,7 @@ struct DetailView: View {
             .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.horizontal, 20)
             .task(id: ep.id) {
-                guard epOverview[ep.id] == nil, let tv = item.tmdbId, let s = ep.season, let e = ep.episode else { return }
+                guard ep.episodeOverview == nil, epOverview[ep.id] == nil, let tv = item.tmdbId, tv > 0, let s = ep.season, let e = ep.episode else { return }
                 let eps = await TMDB.season(tvId: tv, season: s)
                 epOverview[ep.id] = eps[e]?.overview ?? ""
             }
