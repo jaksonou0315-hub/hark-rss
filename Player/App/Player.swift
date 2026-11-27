@@ -142,6 +142,7 @@ final class PlayerController: NSObject, ObservableObject {
             if abs(dr - 1) > 0.01 { engine.setRate(dr); rate = dr }
             startedAt = Date()
             startTimer()
+            if let n = Self.handoverNote { Self.handoverNote = nil; toast = n }
             // sidecar subtitles: server-provided URLs + files next to the video (downloaded and re-encoded to UTF-8)
             var subs: [URL] = []
             for u in p.subtitleFiles {
@@ -162,6 +163,8 @@ final class PlayerController: NSObject, ObservableObject {
 
     /// 115: the original file would not open → play 115's own HLS transcode in AVPlayer instead of a black screen.
     private var failedOver = false
+    /// why the previous engine gave up, shown once by the engine that took over
+    static var handoverNote: String?
     private func fail(_ msg: String) {
         guard errorText == nil, !failedOver else { return }
         if request.source.kind == .pan115, !request.hls115, let f = onNext {
@@ -200,6 +203,7 @@ final class PlayerController: NSObject, ObservableObject {
         if let av = engine as? AVEngine, !av.hls, !failedOver, errorText == nil, av.needsFallback || st == .error || timedOut, let f = onNext {
             failedOver = true
             EngineChooser.markBad(request.file.id, av.remux ? .remux : .native)
+            Self.handoverNote = "苹果内核打不开（" + (av.errorText ?? (timedOut ? "超时" : "未知")) + "），已换 MPV/VLC"
             stop()
             f(request)
             return
@@ -397,7 +401,6 @@ final class PlayerController: NSObject, ObservableObject {
                 : "VLC 内核显示杜比视界色彩不准，可在设置里把「MKV 播放内核」改为 MPV"
         }
         Task { try? await Task.sleep(nanoseconds: 5_000_000_000); badges = [] }
-        Task { try? await Task.sleep(nanoseconds: 6_000_000_000); infoPill = nil }
     }
 
     private func makeInfoPill(dv: Bool, audioBadge: String?) -> InfoPill? {
@@ -683,7 +686,7 @@ struct PlayerView: View {
                 .allowsHitTesting(false)
             }
 
-            if c.buffering && c.errorText == nil && !showControls {
+            if c.buffering && c.errorText == nil {
                 ProgressView().controlSize(.large).tint(.white)
                     .padding(22).glass(in: Circle())
             }
@@ -697,14 +700,15 @@ struct PlayerView: View {
                 .padding(40)
             }
             LiveCaptionOverlay(captioner: c.captioner)
-            if let pill = c.infoPill, !showControls, trackSheet == nil {
+            if let pill = c.infoPill, trackSheet == nil, !locked, !showList {
+                // sits exactly where the close X is: grows out of it, then folds back into the X
                 VStack {
-                    HStack { MediaInfoPill(info: pill); Spacer() }
+                    HStack { MediaInfoPill(info: pill, onDone: { withAnimation(.easeInOut(duration: 0.25)) { c.infoPill = nil } }); Spacer() }
                     Spacer()
                 }
-                .padding(.top, videoInset.height + 14).padding(.leading, videoInset.width + 22)
-                .ignoresSafeArea()
+                .padding(.horizontal, 20).padding(.top, 10)
                 .allowsHitTesting(false)
+                .zIndex(5)
             }
             if locked {
                 if showControls {
@@ -769,7 +773,9 @@ struct PlayerView: View {
             curFill = fillMode
             landscape = true
             if !PlayerView.switching { OrientationLock.set(.landscape, force: .landscapeRight) }
-            PlayerView.switching = false
+            // the old view's onDisappear can run after this onAppear (engine fallback / next episode):
+            // clear the flag only later, or it forces portrait and a landscape film opens 竖屏
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { PlayerView.switching = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             // 切回 App（控制中心/通知中心/其他 App）后保持原来的方向，并重新铺一次画面
@@ -858,6 +864,7 @@ struct PlayerView: View {
                 // top: close | fill mode, shrink (picture in picture)
                 HStack(spacing: 14) {
                     roundButton("xmark") { close() }
+                        .opacity(c.infoPill == nil ? 1 : 0)   // the info pill stands in for it at start
                     Spacer()
                     roundButton(curFill == 0 ? "arrow.up.left.and.arrow.down.right.rectangle" : curFill == 1 ? "rectangle.arrowtriangle.2.inward" : "arrow.left.and.right.square") {
                         curFill = (curFill + 1) % 3
@@ -873,7 +880,6 @@ struct PlayerView: View {
                 HStack {
                     roundButton("lock.circle.dotted", size: 52) { locked = true; showControls = true; scheduleHide() }
                     Spacer()
-                    if screenSize.width >= screenSize.height { transport }
                     Spacer()
                     if rotateButton {
                         roundButton("rectangle.portrait.rotate", size: 52) { landscape.toggle(); setOrientation(portrait: !landscape); scheduleHide() }
@@ -1466,10 +1472,17 @@ private extension View {
 /// Pops in as an icon, springs open to show the video / audio format, folds back and fades (VidHub-style).
 struct MediaInfoPill: View {
     let info: PlayerController.InfoPill
-    @State private var stage = 0     // 0 hidden · 1 icon · 2 open
+    var onDone: () -> Void = {}
+    /// 0 hidden (X spot empty) · 2 open · 3 folded back into a round X
+    @State private var stage = 0
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "play.circle.fill").font(.system(size: 22, weight: .semibold)).symbolRenderingMode(.hierarchical)
+            ZStack {
+                Image(systemName: "play.circle.fill").font(.system(size: 22, weight: .semibold)).symbolRenderingMode(.hierarchical)
+                    .opacity(stage == 3 ? 0 : 1)
+                Image(systemName: "xmark").font(.title3).opacity(stage == 3 ? 1 : 0)
+            }
+            .frame(width: stage == 3 ? 52 : 30, height: 30)
             if stage == 2 {
                 HStack(spacing: 12) {
                     block(info.video, info.videoSub)
@@ -1479,25 +1492,26 @@ struct MediaInfoPill: View {
                     }
                 }
                 .fixedSize()
-                .transition(.opacity.combined(with: .offset(x: -12)))
+                .transition(.opacity.combined(with: .offset(x: -16)))
             }
         }
         .foregroundStyle(.white)
-        .padding(.leading, 6).padding(.trailing, stage == 2 ? 14 : 6).padding(.vertical, 5)
+        .padding(.leading, stage == 3 ? 0 : 11).padding(.trailing, stage == 2 ? 18 : (stage == 3 ? 0 : 11))
+        .frame(height: 52)
         .background(.ultraThinMaterial.opacity(0.85), in: Capsule())
         .background(Color.black.opacity(0.3), in: Capsule())
         .clipShape(Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-        .scaleEffect(stage == 0 ? 0.3 : 1, anchor: .leading)
+        .scaleEffect(stage == 0 ? 0.4 : 1, anchor: .leading)
         .opacity(stage == 0 ? 0 : 1)
         .task {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.65)) { stage = 1 }
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { stage = 2 }
-            try? await Task.sleep(nanoseconds: 3_200_000_000)
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { stage = 1 }
-            try? await Task.sleep(nanoseconds: 600_000_000)
-            withAnimation(.easeOut(duration: 0.3)) { stage = 0 }
+            // slow open out of the X spot, hold, slow fold back into the X
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            withAnimation(.easeInOut(duration: 1.0)) { stage = 2 }
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            withAnimation(.easeInOut(duration: 1.0)) { stage = 3 }
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            onDone()
         }
     }
     private func block(_ a: String, _ b: String) -> some View {
