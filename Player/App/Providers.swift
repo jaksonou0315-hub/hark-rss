@@ -515,6 +515,29 @@ final class Pan115Provider: SourceProvider {
     static let ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 115Browser/27.0.5.7"
     init(_ s: MediaSource) { source = s }
     private var cookie: String { source.extra["cookie"] ?? "" }
+
+    /// One request on a brand-new connection, retried on dropped / stale connections.
+    /// 「The network connection was lost.」(-1005) on cellular came from URLSession.shared reusing a socket 115 had already closed.
+    static func fresh(_ r: URLRequest, tries: Int = 3) async throws -> (Data, URLResponse) {
+        let retry: Set<URLError.Code> = [.networkConnectionLost, .timedOut, .cannotConnectToHost, .secureConnectionFailed, .cannotFindHost, .dnsLookupFailed]
+        var last: Error = URLError(.unknown)
+        for i in 0..<max(1, tries) {
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.httpShouldUsePipelining = false
+            cfg.httpMaximumConnectionsPerHost = 1
+            cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+            cfg.httpCookieAcceptPolicy = .never
+            cfg.httpShouldSetCookies = false
+            let session = URLSession(configuration: cfg)
+            defer { session.finishTasksAndInvalidate() }
+            do { return try await session.data(for: r) }
+            catch let e as URLError where retry.contains(e.code) {
+                last = e
+                if i < tries - 1 { try? await Task.sleep(nanoseconds: UInt64(600_000_000 * (i + 1))) }
+            }
+        }
+        throw last
+    }
     private var headers: [String: String] { ["Cookie": cookie, "User-Agent": Self.ua, "Referer": "https://115.com/"] }
 
     static func startQR() async throws -> (uid: String, time: String, sign: String, qr: String) {
@@ -584,14 +607,15 @@ final class Pan115Provider: SourceProvider {
             pr.setValue("bytes=0-1", forHTTPHeaderField: "Range")
             do {
                 pr.httpShouldHandleCookies = false
-                let (body, resp) = try await URLSession.shared.data(for: pr)
+                let (body, resp) = try await Self.fresh(pr, tries: 2)
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 if code != 200 && code != 206 {
                     let msg = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["message"] as? String
                     throw AppError.message("115 下载服务器拒绝了播放请求（HTTP \(code)\(msg.map { "，" + $0 } ?? "")\(fileCookie.isEmpty ? "，未拿到文件 cookie" : "")）")
                 }
             } catch let e as AppError { throw e } catch {
-                throw AppError.message("连不上 115 下载服务器（\(url.host ?? "")）：\(error.localizedDescription)")
+                // the probe itself dropped (5G / reused connection, -1005): don't block playback on it,
+                // let the player try the link; a real refusal still surfaces from the player / HLS fallback
             }
             return PlayableMedia(url: url, title: file.name, headers: h, resumeKey: resumeKey(file))
         }
@@ -611,7 +635,7 @@ final class Pan115Provider: SourceProvider {
         var r = URLRequest(url: u, timeoutInterval: 15)
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
         r.httpShouldHandleCookies = false
-        let (d, resp) = try await URLSession.shared.data(for: r)
+        let (d, resp) = try await Self.fresh(r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let text = String(decoding: d, as: UTF8.self)
         guard code == 200, text.contains("#EXTM3U") else {
@@ -645,7 +669,7 @@ final class Pan115Provider: SourceProvider {
         r.httpShouldHandleCookies = false
         var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
         r.httpBody = ("data=" + (data.addingPercentEncoding(withAllowedCharacters: allowed) ?? data)).data(using: .utf8)
-        let (d, resp) = try await URLSession.shared.data(for: r)
+        let (d, resp) = try await Self.fresh(r)
         var fileCookie = ""
         if let hr = resp as? HTTPURLResponse, let ru = hr.url {
             let fields = hr.allHeaderFields.reduce(into: [String: String]()) { m, kv in
