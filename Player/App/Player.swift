@@ -108,13 +108,17 @@ final class PlayerController: NSObject, ObservableObject {
         request = r
         title = r.title ?? (r.file.name as NSString).deletingPathExtension
         let localCopy = DownloadStore.shared.localURL(r.source.id.uuidString + ":" + r.file.id) != nil
-        engine = EngineChooser.useMPV(r, local: localCopy) ? MPVEngine() : VLCEngine()
+        // one player UI for every engine: AVPlayer (mp4/mov, remuxed mkv, 115 HLS) sits behind the same controls as MPV/VLC
+        let mode = EngineChooser.mode(r)
+        if mode != .other { engine = AVEngine(remux: mode == .remux, hls: r.hls115) }
+        else { engine = EngineChooser.useMPV(r, local: localCopy) ? MPVEngine() : VLCEngine() }
         super.init()
         // 起播并行: resolve the play link (drive API / 302 / local copy) while the player view is still being built,
         // instead of waiting for the view's .task to start it
         let provider = SourceStore.shared.provider(for: r.source)
         let file = r.file
-        prepared = Task { try await DownloadStore.shared.playable(provider, file) }
+        if r.hls115, let p115 = provider as? Pan115Provider { prepared = Task { try await p115.hls(file) } }
+        else { prepared = Task { try await DownloadStore.shared.playable(provider, file) } }
         captioner.bridge = bridge
         styleSub = SubtitleStyle.shared.objectWillChange
             .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
@@ -190,12 +194,21 @@ final class PlayerController: NSObject, ObservableObject {
         let nl = engine.lengthMs
         if nl != lengthMs { lengthMs = nl }
         if lengthMs > 0 { let p = engine.position; if p != position { position = p } }
+        let limit: TimeInterval = request.source.kind == .pan115 ? 20 : 45
+        let timedOut = st == .opening && !playing && Date().timeIntervalSince(startedAt) > limit
+        // AVPlayer could not open / draw it: hand the file to MPV/VLC (and remember, like the old native view did)
+        if let av = engine as? AVEngine, !av.hls, !failedOver, errorText == nil, av.needsFallback || st == .error || timedOut, let f = onNext {
+            failedOver = true
+            EngineChooser.markBad(request.file.id, av.remux ? .remux : .native)
+            stop()
+            f(request)
+            return
+        }
         if st == .error, errorText == nil {
-            fail((engine as? MPVEngine)?.errorText ?? "无法播放此文件（网络错误或格式不受支持）")
+            fail((engine as? MPVEngine)?.errorText ?? (engine as? AVEngine)?.errorText ?? "无法播放此文件（网络错误或格式不受支持）")
         }
         // never sit on a silent black screen: nothing loaded after 20 s counts as a failure
-        let limit: TimeInterval = request.source.kind == .pan115 ? 20 : 45
-        if st == .opening, !playing, errorText == nil, Date().timeIntervalSince(startedAt) > limit {
+        if timedOut, errorText == nil {
             let net = (engine as? MPVEngine)?.lastNetError
             fail("\(Int(limit)) 秒内没能打开视频" + (net.map { "（\($0)）" } ?? "（服务器没有回应）"))
         }
@@ -209,7 +222,7 @@ final class PlayerController: NSObject, ObservableObject {
         checkSkips()
         if engine is MPVEngine, timeMs > 3000 { MPVGuard.clear() }
 
-        if !pendingSubs.isEmpty {
+        if !pendingSubs.isEmpty, !(engine is AVEngine) {
             let subs = pendingSubs
             pendingSubs = []
             for (i, u) in subs.enumerated() {
@@ -526,7 +539,7 @@ final class PlayerController: NSObject, ObservableObject {
     }
 
     @MainActor func setupPiP() {
-        guard SamplePiP.supported, UserDefaults.standard.object(forKey: "av.pip") as? Bool ?? true else { return }
+        guard !(engine is AVEngine), SamplePiP.supported, UserDefaults.standard.object(forKey: "av.pip") as? Bool ?? true else { return }
         let p = pipBox
         p.isPlaying = { [weak self] in self?.isPlaying ?? false }
         p.setPlaying = { [weak self] on in guard let self else { return }; if on != self.isPlaying { self.toggle() } }
@@ -866,7 +879,7 @@ struct PlayerView: View {
                         roundButton("rectangle.portrait.rotate", size: 52) { landscape.toggle(); setOrientation(portrait: !landscape); scheduleHide() }
                     }
                 }
-                if screenSize.width < screenSize.height { transport.scaleEffect(0.8).padding(.top, 12) }
+                // 竖屏 (short dramas): no centre buttons — double-tap to pause, swipe up for the next episode
                 Spacer()
                 // progress
                 HStack(spacing: 12) {

@@ -34,14 +34,9 @@ struct PlayerEntry: View {
     @State private var tick = 0
     var body: some View {
         let r = current ?? request
-        let m = EngineChooser.mode(r)
-        Group {
-            if m == .other { PlayerView(request: r, onNext: { current = $0 }).id(r.id) }
-            else {
-                NativePlayerView(request: r, remux: m == .remux, onFallback: { EngineChooser.markBad(r.file.id, m); tick += 1 })
-                    .id("\(r.id)-\(m == .remux)")
-            }
-        }.background(Text("\(tick)").hidden())
+        // every engine (AVPlayer, MPV, VLC) plays inside the same PlayerView; a fallback to another engine
+        // re-sends the same request, so the id carries a counter to rebuild the view
+        PlayerView(request: r, onNext: { current = $0; tick += 1 }).id("\(r.id)-\(tick)")
     }
 }
 

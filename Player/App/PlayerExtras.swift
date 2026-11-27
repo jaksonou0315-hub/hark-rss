@@ -212,11 +212,14 @@ extension MediaEngine {
             v.player.videoAspectRatio = mode == 2 ? strdup(ratio) : nil
         } else if let m = self as? MPVEngine {
             m.setFill(mode)
+        } else if let a = self as? AVEngine {
+            a.setFill(mode)
         }
     }
     var videoDims: CGSize {
         if let v = self as? VLCEngine { return v.player.videoSize }
         if let m = self as? MPVEngine { return m.videoDims }
+        if let a = self as? AVEngine { return a.videoDims }
         return .zero
     }
 }
