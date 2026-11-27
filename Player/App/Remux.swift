@@ -10,6 +10,7 @@ import Libavutil
 /// on 127.0.0.1 to AVPlayer, which then draws Dolby Vision / HDR10 and sends Atmos the system way.
 enum RemuxError: LocalizedError {
     case open, noVideo, codec, audio, index
+    case openFailed(String)
     var errorDescription: String? {
         switch self {
         case .open: return "重封装：打不开文件"
@@ -17,6 +18,7 @@ enum RemuxError: LocalizedError {
         case .codec: return "重封装：视频编码不是 H.264/H.265"
         case .audio: return "重封装：音轨格式原生内核不支持"
         case .index: return "重封装：文件没有关键帧索引"
+        case .openFailed(let why): return "重封装：打不开文件（" + why + "）"
         }
     }
 }
@@ -141,7 +143,12 @@ final class RemuxSession {
         var f: UnsafeMutablePointer<AVFormatContext>?
         let r = avformat_open_input(&f, path, nil, &opts)
         av_dict_free(&opts)
-        guard r >= 0, let f else { throw RemuxError.open }
+        guard r >= 0, let f else {
+            // keep FFmpeg's own reason (HTTP 403, I/O error, invalid data…) so the hand-over toast says why
+            var buf = [CChar](repeating: 0, count: 128)
+            av_strerror(r, &buf, buf.count)
+            throw RemuxError.openFailed(String(cString: buf) + " \(r)")
+        }
         fmt = f
         f.pointee.probesize = 5_000_000
         f.pointee.max_analyze_duration = 3_000_000
