@@ -39,7 +39,11 @@ protocol MediaEngine: AnyObject {
     /// 副字幕 from an embedded text track; false when the engine can't (VLC).
     func selectSecondarySub(_ id: Int32) -> Bool
 }
-extension MediaEngine { func selectSecondarySub(_ id: Int32) -> Bool { false } }
+extension MediaEngine {
+    func selectSecondarySub(_ id: Int32) -> Bool { false }
+    /// The current decoded video frame for 画中画, or nil (then the view is copied). Called off the main thread.
+    func pipFrame() -> CGImage? { nil }
+}
 
 enum EngineKind: String, CaseIterable { case auto, mpv, vlc
     var label: String {
@@ -387,6 +391,38 @@ final class MPVCore: @unchecked Sendable {
         defer { for p in cargs where p != nil { free(UnsafeMutablePointer(mutating: p)) } }
         mpv_command(h, &cargs)
     }
+    /// mpv 「screenshot-raw video bgra」: the decoded frame without subtitles, independent of the Metal view
+    /// (which stops drawing once the app is in the background). Thread-safe per the libmpv API.
+    func rawFrame() -> CGImage? {
+        guard let h = handle else { return nil }
+        var cargs: [UnsafePointer<CChar>?] = ["screenshot-raw", "video", "bgra"].map { UnsafePointer(strdup($0)) }
+        cargs.append(nil)
+        defer { for p in cargs where p != nil { free(UnsafeMutablePointer(mutating: p)) } }
+        var res = mpv_node()
+        guard mpv_command_ret(h, &cargs, &res) >= 0 else { return nil }
+        defer { mpv_free_node_contents(&res) }
+        guard res.format == MPV_FORMAT_NODE_MAP, let list = res.u.list?.pointee else { return nil }
+        var w = 0, hgt = 0, stride = 0
+        var bytes: UnsafeMutableRawPointer?, size = 0
+        for i in 0..<Int(list.num) {
+            guard let kp = list.keys?[i] else { continue }
+            let k = String(cString: kp), v = list.values[i]
+            switch k {
+            case "w": w = Int(v.u.int64)
+            case "h": hgt = Int(v.u.int64)
+            case "stride": stride = Int(v.u.int64)
+            case "data": if v.format == MPV_FORMAT_BYTE_ARRAY, let ba = v.u.ba?.pointee { bytes = ba.data; size = ba.size }
+            default: break
+            }
+        }
+        guard w > 0, hgt > 0, stride >= w * 4, let bytes, size >= stride * hgt else { return nil }
+        let data = Data(bytes: bytes, count: stride * hgt)   // copy: the node is freed on return
+        guard let dp = CGDataProvider(data: data as CFData) else { return nil }
+        return CGImage(width: w, height: hgt, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride,
+                       space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                       provider: dp, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
     func commandAsync(_ args: [String]) {
         guard let h = handle else { return }
         var cargs: [UnsafePointer<CChar>?] = args.map { UnsafePointer(strdup($0)) }
@@ -411,6 +447,7 @@ final class MPVEngine: MediaEngine {
     var view: UIView { mview }
     var name: String { "MPV" }
     private let core: MPVCore
+    func pipFrame() -> CGImage? { core.rawFrame() }
     private var opened = false
 
     init() {

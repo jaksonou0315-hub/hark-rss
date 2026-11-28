@@ -16,6 +16,10 @@ final class SamplePiP: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate,
     var duration: () -> Double = { 0 }
     var current: () -> Double = { 0 }
     var onState: (Bool) -> Void = { _ in }
+    /// The engine's own decoded frame (MPV). The view copy freezes in the background because Metal stops drawing there.
+    var frameSource: () -> CGImage? = { nil }
+    private let grabQ = DispatchQueue(label: "pip.grab", qos: .userInitiated)
+    private var grabbing = false
     private(set) var active = false
 
     static var supported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
@@ -59,8 +63,59 @@ final class SamplePiP: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate,
     }
 
     @MainActor private func push() {
-        guard let v = source, v.bounds.width > 1, v.bounds.height > 1 else { return }
         if let h = layer.superlayer, layer.frame != h.bounds { layer.frame = h.bounds }
+        if active {
+            // PiP showing: take the decoded frame from the engine (one at a time; 4K readback takes tens of ms)
+            guard !grabbing else { return }
+            grabbing = true
+            let src = frameSource
+            grabQ.async { [weak self] in
+                let img = src()
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.grabbing = false
+                    if let img { self.pushImage(img) } else { self.pushView() }
+                }
+            }
+            return
+        }
+        pushView()
+    }
+
+    @MainActor private func pushImage(_ img: CGImage) {
+        guard img.width > 1, img.height > 1 else { return }
+        let w = min(960, img.width)
+        let sz = CGSize(width: w & ~1, height: (w * img.height / img.width) & ~1)
+        guard let pb = makeBuffer(sz) else { return }
+        CVPixelBufferLockBaseAddress(pb, [])
+        if let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: Int(sz.width), height: Int(sz.height), bitsPerComponent: 8,
+                               bytesPerRow: CVPixelBufferGetBytesPerRow(pb), space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
+            ctx.interpolationQuality = .medium
+            ctx.draw(img, in: CGRect(origin: .zero, size: sz))
+        }
+        CVPixelBufferUnlockBaseAddress(pb, [])
+        enqueue(pb)
+    }
+
+    @MainActor private func makeBuffer(_ sz: CGSize) -> CVPixelBuffer? {
+        if pool == nil || poolSize != sz {
+            poolSize = sz
+            let attrs: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                                        kCVPixelBufferWidthKey as String: Int(sz.width), kCVPixelBufferHeightKey as String: Int(sz.height),
+                                        kCVPixelBufferIOSurfacePropertiesKey as String: [:], kCVPixelBufferCGImageCompatibilityKey as String: true,
+                                        kCVPixelBufferCGBitmapContextCompatibilityKey as String: true]
+            pool = nil
+            CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &pool)
+        }
+        guard let pool else { return nil }
+        var pb: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
+        return pb
+    }
+
+    @MainActor private func pushView() {
+        guard let v = source, v.bounds.width > 1, v.bounds.height > 1 else { return }
         let w = min(960, v.bounds.width * 2)
         let sz = CGSize(width: Int(w) & ~1, height: Int(w * v.bounds.height / v.bounds.width) & ~1)
         if pool == nil || poolSize != sz {
@@ -86,6 +141,10 @@ final class SamplePiP: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate,
             UIGraphicsPopContext()
         }
         CVPixelBufferUnlockBaseAddress(pb, [])
+        enqueue(pb)
+    }
+
+    @MainActor private func enqueue(_ pb: CVPixelBuffer) {
         var fmt: CMVideoFormatDescription?
         CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pb, formatDescriptionOut: &fmt)
         guard let fmt else { return }

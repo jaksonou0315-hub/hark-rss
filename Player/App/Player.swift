@@ -550,6 +550,9 @@ final class PlayerController: NSObject, ObservableObject {
         p.duration = { [weak self] in Double(self?.lengthMs ?? 0) / 1000 }
         p.current = { [weak self] in Double(self?.timeMs ?? 0) / 1000 }
         p.onState = { [weak self] on in self?.pipActive = on }
+        // MPV draws through Metal, which iOS stops in the background: copying the view gives a frozen picture.
+        // Ask the engine for the decoded frame instead (mpv screenshot-raw), off the main thread.
+        p.frameSource = { [weak self] in self?.engine.pipFrame() }
         p.attach(to: videoView, auto: UserDefaults.standard.object(forKey: "av.pipAuto") as? Bool ?? true)
     }
     func stop() {
@@ -950,7 +953,7 @@ struct PlayerView: View {
             VStack(spacing: 0) {
                 // top: back + title | picture in picture, settings
                 HStack(spacing: 10) {
-                    flat("chevron.left", size: 40, font: .title2.weight(.semibold)) { close() }
+                    flat("xmark", size: 40, font: .title2.weight(.semibold)) { close() }   // 用户要求：X，不要返回箭头
                     Text(c.title).font(.title3.weight(.semibold)).lineLimit(1)
                         .shadow(color: .black.opacity(0.5), radius: 3)
                     Spacer(minLength: 12)
