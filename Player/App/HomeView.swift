@@ -1104,7 +1104,11 @@ struct ItemGridView: View {
             xs = disneyTab.map { t in all.filter { Groupings.disneySub($0) == t } } ?? all
         } else {
             let byId = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let base = ids.compactMap { byId[$0] }
+            var base = ids.compactMap { byId[$0] }
+            // ids were fixed when the page opened: drop what was just moved to another category (移到分类)
+            if let cat = Groupings.Category.allCases.first(where: { $0.name == title }) {
+                base = base.filter { Groupings.category($0) == cat }
+            }
             if let t = regionTab, let set = Groupings.regionTabs(title)?.first(where: { $0.0 == t })?.1 {
                 xs = base.filter { set.contains(Groupings.region($0)) }
             } else { xs = base }
