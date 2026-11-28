@@ -37,6 +37,7 @@ enum ShelfRoute: Hashable {
     case buckets(String, [Bucket])
     case bl
     case disney
+    case nick
     case collection(String, [String])     // TMDB movie collection: name, item ids
 }
 
@@ -57,19 +58,19 @@ enum Groupings {
 
     /// 首页分类。用户长按 / 详情页 ⋯ 手动指定的分类优先，其次自动判断。
     enum Category: String, CaseIterable {
-        case movie, animeMovie, tv, disney, shortDrama, anime, variety, doc, concert, bl, other
+        case movie, animeMovie, tv, disney, nick, shortDrama, anime, variety, doc, concert, bl, other
         var name: String {
             switch self {
             case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动画"
             case .variety: "综艺"; case .doc: "纪录片"; case .bl: "BL"; case .other: "其他"
-            case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .disney: "迪斯尼"
+            case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .disney: "迪斯尼"; case .nick: "Nickelodeon"
             }
         }
         var icon: String {
             switch self {
             case .movie: "film"; case .animeMovie: "sparkles.tv"; case .tv: "tv"; case .anime: "sparkles"
             case .variety: "music.mic"; case .doc: "globe.asia.australia"; case .bl: "heart"; case .other: "square.grid.2x2"
-            case .shortDrama: "iphone"; case .concert: "music.note"; case .disney: "wand.and.stars"
+            case .shortDrama: "iphone"; case .concert: "music.note"; case .disney: "wand.and.stars"; case .nick: "star.bubble"
             }
         }
     }
@@ -92,7 +93,7 @@ enum Groupings {
         blCache = c; return c
     }
     static func invalidateCaches() {
-        memoLock.lock(); catCache = nil; blCache = nil; disneyCache = nil; autoMemo = [:]; memoLock.unlock()
+        memoLock.lock(); catCache = nil; blCache = nil; disneyCache = nil; nickCache = nil; autoMemo = [:]; memoLock.unlock()
     }
     static func categoryOverride(_ id: String) -> Category? {
         catDict()[id].flatMap(Category.init(rawValue:))
@@ -248,6 +249,56 @@ enum Groupings {
         invalidateCaches()
         NotificationCenter.default.post(name: .categoryChanged, object: nil)
     }
+    // MARK: Nickelodeon — same page as 迪斯尼 (ItemGridView disney mode) with its own sub-tabs 电影 / 电视剧 / 动画
+
+    enum Studio: String {
+        case disney, nick
+        var category: Category { self == .disney ? .disney : .nick }
+        var name: String { self == .disney ? "迪斯尼" : "Nickelodeon" }
+        var subs: [DisneySub] { self == .disney ? DisneySub.allCases : [.movie, .tv, .anime] }
+        func subName(_ s: DisneySub) -> String { self == .nick && s == .anime ? "动画" : s.name }
+    }
+    private static let nickSubKey = "lib.nicksub"
+    nonisolated(unsafe) private static var nickCache: [String: String]?
+    private static func nickDict() -> [String: String] {
+        memoLock.lock(); defer { memoLock.unlock() }
+        if let c = nickCache { return c }
+        let c = (UserDefaults.standard.dictionary(forKey: nickSubKey) as? [String: String]) ?? [:]
+        nickCache = c; return c
+    }
+    static func isNick(_ i: LibraryItem) -> Bool { category(i) == .nick }
+    static func studioSub(_ i: LibraryItem, _ st: Studio) -> DisneySub {
+        if st == .disney { return disneySub(i) }
+        if let s = nickDict()[i.id].flatMap(DisneySub.init(rawValue:)), st.subs.contains(s) { return s }
+        if isAnimation(i) { return .anime }          // Nicktoons, SpongeBob movies… all under 动画
+        return i.isTV ? .tv : .movie
+    }
+    @MainActor static func setStudioSub(_ ids: [String], _ c: DisneySub?, _ st: Studio) {
+        if st == .disney { setDisneySub(ids, c); return }
+        var d = (UserDefaults.standard.dictionary(forKey: nickSubKey) as? [String: String]) ?? [:]
+        for id in ids { d[id] = c?.rawValue }
+        UserDefaults.standard.set(d, forKey: nickSubKey)
+        if c != nil {
+            var cd = (UserDefaults.standard.dictionary(forKey: catKey) as? [String: String]) ?? [:]
+            for id in ids { cd[id] = Category.nick.rawValue }
+            UserDefaults.standard.set(cd, forKey: catKey)
+        }
+        memoLock.lock(); nickCache = nil; memoLock.unlock()
+        invalidateCaches()
+        NotificationCenter.default.post(name: .categoryChanged, object: nil)
+    }
+    /// Nickelodeon productions: TMDB companies / networks, or a Nickelodeon folder in the drive path.
+    private static let nickStudios: [String] = ["nickelodeon", "nick jr", "nicktoons", "nick at nite", "nick studios", "teennick"]
+    private static let nickRegex = try! NSRegularExpression(pattern: "nickelodeon|尼克儿童|尼克国际|nicktoons|nick ?jr", options: [.caseInsensitive])
+    private static func autoNick(_ i: LibraryItem) -> Bool {
+        if (i.keywords ?? []).contains(where: { k in k.hasPrefix("net:") && nickStudios.contains { k.contains($0) } }) { return true }
+        for f in i.files.prefix(3) {
+            let s = f.file.path.contains("/") ? f.file.path : f.file.name
+            if nickRegex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
+        }
+        return false
+    }
+
     /// TMDB production companies / networks (stored as "net:<name>" keywords). Disney+ alone is not enough:
     /// it also carries Marvel, Star Wars and Korean dramas that Disney didn't make.
     private static let disneyStudios: [String] = [
@@ -280,6 +331,7 @@ enum Groupings {
         if !ignoreBL && autoBL(i) { return .bl }
         if matches(i, shortRegex) || (i.keywords ?? []).contains(where: { k in shortKeywords.contains(k) || (k.hasPrefix("net:") && shortPlatforms.contains { k.contains($0) }) }) { return .shortDrama }
         if !ignoreBL && autoDisney(i) { return .disney }
+        if !ignoreBL && autoNick(i) { return .nick }
         if matches(i, concertRegex) || (i.keywords ?? []).contains(where: { concertKeywords.contains($0) }) { return .concert }
         if i.tmdbId == nil { return .other }
         let anim = isAnimation(i)
@@ -402,6 +454,7 @@ struct HomeShelves {
     var anime: [LibraryItem] = []
     var bl: [LibraryItem] = []
     var disney: [LibraryItem] = []
+    var nick: [LibraryItem] = []
     var shortDramas: [LibraryItem] = []
     var concerts: [LibraryItem] = []
     var docs: [LibraryItem] = []
@@ -427,6 +480,7 @@ struct HomeShelves {
         h.docs = by[.doc] ?? []
         h.bl = by[.bl] ?? []
         h.disney = by[.disney] ?? []
+        h.nick = by[.nick] ?? []
         h.shortDramas = by[.shortDrama] ?? []
         h.concerts = by[.concert] ?? []
         h.other = by[.other] ?? []
@@ -507,6 +561,7 @@ struct HomeView: View {
                             shelfRow("动画电影", shelves.animeMovies)
                             shelfRow("电视剧", shelves.shows)
                             shelfRow("迪斯尼", shelves.disney, route: .disney)
+                            shelfRow("Nickelodeon", shelves.nick, route: .nick)
                             shelfRow("短剧漫剧", shelves.shortDramas)
                             shelfRow("动画", shelves.anime)
                             shelfRow("综艺", shelves.variety)
@@ -546,6 +601,7 @@ struct HomeView: View {
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
                 case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
+                case .nick: ItemGridView(title: "Nickelodeon", ids: [], disney: true, studio: .nick)
                 }
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
@@ -921,12 +977,13 @@ struct CategoryMenuItems: View {
 
 struct DisneySubMenuItems: View {
     let item: LibraryItem
+    var studio: Groupings.Studio = .disney
     var body: some View {
-        let cur = Groupings.disneySub(item)
-        Section("迪斯尼 子分类（当前：\(cur.name)）") {
-            ForEach(Groupings.DisneySub.allCases, id: \.self) { c in
-                Button { Groupings.setDisneySub([item.id], c) } label: {
-                    if c == cur { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+        let cur = Groupings.studioSub(item, studio)
+        Section("\(studio.name) 子分类（当前：\(studio.subName(cur))）") {
+            ForEach(studio.subs, id: \.self) { c in
+                Button { Groupings.setStudioSub([item.id], c, studio) } label: {
+                    if c == cur { Label(studio.subName(c), systemImage: "checkmark") } else { Text(studio.subName(c)) }
                 }
             }
         }
@@ -955,6 +1012,7 @@ extension View {
                 Group {
                     if Groupings.isBL(item) { BLSubMenuItems(item: item) }
                     if Groupings.isDisney(item) { DisneySubMenuItems(item: item) }
+                    if Groupings.isNick(item) { DisneySubMenuItems(item: item, studio: .nick) }
                     CategoryMenuItems(item: item, flat: true)
                 }
                 .onAppear { MenuGate.open() }
@@ -1069,6 +1127,7 @@ struct ItemGridView: View {
     let ids: [String]
     var bl = false
     var disney = false
+    var studio: Groupings.Studio = .disney      // disney mode serves 迪斯尼 and Nickelodeon
     var groupCollections = false
     var sortByYear = false
     /// Not observed: while 数据同步中 the store publishes every few seconds, and re-filtering thousands of
@@ -1101,8 +1160,8 @@ struct ItemGridView: View {
             let all = pool.filter(Groupings.isBL).sorted { $0.added > $1.added }
             xs = blTab.map { t in all.filter { Groupings.blSub($0) == t } } ?? all
         } else if disney {
-            let all = pool.filter(Groupings.isDisney).sorted { $0.added > $1.added }
-            xs = disneyTab.map { t in all.filter { Groupings.disneySub($0) == t } } ?? all
+            let all = pool.filter { Groupings.category($0) == studio.category }.sorted { $0.added > $1.added }
+            xs = disneyTab.map { t in all.filter { Groupings.studioSub($0, studio) == t } } ?? all
         } else {
             let byId = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             var base = ids.compactMap { byId[$0] }
@@ -1194,7 +1253,7 @@ struct ItemGridView: View {
                                 .contextMenu {
                                     Button { selecting = true; selected = [it.id] } label: { Label("多选", systemImage: "checkmark.circle") }
                                     if bl { BLSubMenuItems(item: it) }
-                                    if disney { DisneySubMenuItems(item: it) }
+                                    if disney { DisneySubMenuItems(item: it, studio: studio) }
                                     CategoryMenuItems(item: it, flat: true)
                                 }
                         }
@@ -1299,13 +1358,13 @@ struct ItemGridView: View {
     private var subGroups: [(String, [LibraryItem])] {
         let xs = items
         if bl { return Groupings.BLSub.allCases.map { c in (c.name, xs.filter { Groupings.blSub($0) == c }) }.filter { !$0.1.isEmpty } }
-        if disney { return Groupings.DisneySub.allCases.map { c in (c.name, xs.filter { Groupings.disneySub($0) == c }) }.filter { !$0.1.isEmpty } }
+        if disney { return studio.subs.map { c in (studio.subName(c), xs.filter { Groupings.studioSub($0, studio) == c }) }.filter { !$0.1.isEmpty } }
         let defs = Groupings.regionTabs(title) ?? []
         return defs.map { d in (d.0, xs.filter { d.1.contains(Groupings.region($0)) }) }.filter { !$0.1.isEmpty }
     }
     private var subTabName: String? {
         if bl { return blTab?.name }
-        if disney { return disneyTab?.name }
+        if disney { return disneyTab.map { studio.subName($0) } }
         if Groupings.regionTabs(title) != nil { return regionTab }
         return nil
     }
@@ -1315,7 +1374,7 @@ struct ItemGridView: View {
     private func pickSub(_ name: String) {
         withAnimation(.easeInOut(duration: 0.2)) {
             if bl { blTab = Groupings.BLSub.allCases.first { $0.name == name } }
-            else if disney { disneyTab = Groupings.DisneySub.allCases.first { $0.name == name } }
+            else if disney { disneyTab = studio.subs.first { studio.subName($0) == name } }
             else { regionTab = name }
             selected = []
         }
@@ -1341,7 +1400,7 @@ struct ItemGridView: View {
                                 NavigationLink(value: it) { PosterTile(item: it) }.buttonStyle(.plain)
                                     .contextMenu {
                                         if bl { BLSubMenuItems(item: it) }
-                                        if disney { DisneySubMenuItems(item: it) }
+                                        if disney { DisneySubMenuItems(item: it, studio: studio) }
                                         CategoryMenuItems(item: it, flat: true)
                                     }
                             }
@@ -1376,9 +1435,9 @@ struct ItemGridView: View {
     }
 
     private var disneyTabs: some View {
-        let all = pool.filter(Groupings.isDisney)
-        let counts = Dictionary(grouping: all, by: Groupings.disneySub).mapValues(\.count)
-        let tabs: [(Groupings.DisneySub?, String, Int)] = [(nil, "全部", all.count)] + Groupings.DisneySub.allCases.map { ($0, $0.name, counts[$0] ?? 0) }
+        let all = pool.filter { Groupings.category($0) == studio.category }
+        let counts = Dictionary(grouping: all, by: { Groupings.studioSub($0, studio) }).mapValues(\.count)
+        let tabs: [(Groupings.DisneySub?, String, Int)] = [(nil, "全部", all.count)] + studio.subs.map { ($0, studio.subName($0), counts[$0] ?? 0) }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(tabs, id: \.1) { t in
@@ -1432,11 +1491,11 @@ struct ItemGridView: View {
                 }
             }
             if disney {
-                Section("迪斯尼 子分类") {
-                    ForEach(Groupings.DisneySub.allCases, id: \.self) { c in
-                        Button("迪斯尼 · " + c.name) { moveDisney(c) }
+                Section(studio.name + " 子分类") {
+                    ForEach(studio.subs, id: \.self) { c in
+                        Button(studio.name + " · " + studio.subName(c)) { moveDisney(c) }
                     }
-                    Button { moveDisney(nil) } label: { Label("迪斯尼 子分类改回自动", systemImage: "arrow.uturn.backward") }
+                    Button { moveDisney(nil) } label: { Label(studio.name + " 子分类改回自动", systemImage: "arrow.uturn.backward") }
                 }
             }
             ForEach(Groupings.Category.allCases, id: \.self) { c in
@@ -1463,8 +1522,8 @@ struct ItemGridView: View {
 
     private func moveDisney(_ c: Groupings.DisneySub?) {
         let ids = Array(selected)
-        Groupings.setDisneySub(ids, c)
-        toast = c.map { "已把 \(ids.count) 部移到「迪斯尼 · \($0.name)」" } ?? "已恢复 \(ids.count) 部的自动子分类"
+        Groupings.setStudioSub(ids, c, studio)
+        toast = c.map { "已把 \(ids.count) 部移到「\(studio.name) · \(studio.subName($0))」" } ?? "已恢复 \(ids.count) 部的自动子分类"
         selected = []
         selecting = false
     }
@@ -1609,6 +1668,7 @@ struct LibrarySearchView: View {
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
                 case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
+                case .nick: ItemGridView(title: "Nickelodeon", ids: [], disney: true, studio: .nick)
                 }
             }
         }
