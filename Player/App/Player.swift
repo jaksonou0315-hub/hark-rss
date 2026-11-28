@@ -603,6 +603,8 @@ struct PlayerView: View {
     @State private var showControls = true
     @StateObject private var dm = DanmakuStore()
     @AppStorage("dm.on") private var dmOn = true
+    @State private var dmExpanded = false
+    @State private var dmSearch = false
     @State private var hideTask: Task<Void, Never>?
     @State private var scrubbing = false
     @State private var scrubValue: Float = 0
@@ -800,6 +802,7 @@ struct PlayerView: View {
             if followVideo, d.height > d.width * 1.05, d.width > 0 { landscape = false; setOrientation(portrait: true) }
         }
         .sheet(isPresented: $showOnline) { OnlineSubtitleSheet(controller: c) }
+        .fullScreenCover(isPresented: $dmSearch) { DanmakuSearchView(store: dm) { dmOn = true } }
         .animation(.easeInOut(duration: 0.2), value: showControls)
         .animation(.spring(response: 0.42, dampingFraction: 0.78), value: trackSheet)
         .animation(.spring(response: 0.35, dampingFraction: 0.9), value: showList)
@@ -900,8 +903,15 @@ struct PlayerView: View {
         }
     }
     private var playRow: some View {
-        HStack(spacing: isLand ? 56 : 40) {
-            flat(Self.seekIcon("gobackward", backStep), size: 52, font: .system(size: 30)) { c.skip(Int32(-backStep)); scheduleHide() }
+        // 更多设置 toggles: 上一集/下一集 adds ⏮ ⏭ beside play, 快退/快进 adds −N / +N
+        HStack(spacing: isLand ? 44 : (nextButton && seekButtons ? 18 : 32)) {
+            if nextButton {
+                flat("backward.end.fill", size: 44, font: .system(size: 24)) { c.playPrev(); scheduleHide() }
+                    .disabled(c.prevRequest == nil).opacity(c.prevRequest == nil ? 0.35 : 1)
+            }
+            if seekButtons {
+                flat(Self.seekIcon("gobackward", backStep), size: 52, font: .system(size: 30)) { c.skip(Int32(-backStep)); scheduleHide() }
+            }
             Button { c.toggle(); scheduleHide() } label: {
                 Group {
                     if c.buffering && c.errorText == nil { ProgressView().controlSize(.large).tint(.white) }
@@ -910,8 +920,16 @@ struct PlayerView: View {
                 .frame(width: 60, height: 56).contentShape(Rectangle())
             }
             .buttonStyle(.plain).shadow(color: .black.opacity(0.5), radius: 3)
-            flat(Self.seekIcon("goforward", fwdStep), size: 52, font: .system(size: 30)) { c.skip(Int32(fwdStep)); scheduleHide() }
+            if seekButtons {
+                flat(Self.seekIcon("goforward", fwdStep), size: 52, font: .system(size: 30)) { c.skip(Int32(fwdStep)); scheduleHide() }
+            }
+            if nextButton {
+                flat("forward.end.fill", size: 44, font: .system(size: 24)) { c.playNext(); scheduleHide() }
+                    .disabled(c.nextRequest == nil).opacity(c.nextRequest == nil ? 0.35 : 1)
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: nextButton)
+        .animation(.easeInOut(duration: 0.2), value: seekButtons)
     }
     private var progressRow: some View {
         HStack(spacing: 12) {
@@ -1058,6 +1076,7 @@ struct PlayerView: View {
             Divider().overlay(.white.opacity(0.15))
             ScrollView {
                 VStack(spacing: 0) {
+                    danmakuRows
                     Menu {
                         Button { ManualSegments.setIntroEnd(c.segKey, c.timeMs); c.reloadSegments(); flash("已把当前位置设为片头结束") } label: { Label("当前位置设为片头结束", systemImage: "forward.frame") }
                         Button { ManualSegments.setCreditsFromEnd(c.segKey, max(0, c.lengthMs - c.timeMs)); c.reloadSegments(); flash("已把当前位置设为片尾开始") } label: { Label("当前位置设为片尾开始", systemImage: "backward.frame") }
@@ -1070,6 +1089,45 @@ struct PlayerView: View {
             }
         }
         .foregroundStyle(.white).tint(.green)
+    }
+    /// 更多设置 › 弹幕: 关闭 / the matched episodes (✓ current) / 搜索…
+    @ViewBuilder private var danmakuRows: some View {
+        Button { withAnimation(.easeInOut(duration: 0.2)) { dmExpanded.toggle() } } label: {
+            moreRow("text.bubble", dmOn ? (dm.current.map { "弹幕 · " + $0.server } ?? "弹幕") : "弹幕 · 关闭") {
+                Image(systemName: dmExpanded ? "chevron.down" : "chevron.right").foregroundStyle(.white.opacity(0.7))
+            }
+        }
+        .buttonStyle(.plain)
+        if dmExpanded {
+            VStack(alignment: .leading, spacing: 0) {
+                dmChoice(!dmOn, "关闭") { dmOn = false }
+                ForEach(dm.candidates) { cand in
+                    dmChoice(dmOn && dm.current?.id == cand.id, cand.title + " — " + cand.server) {
+                        dmOn = true
+                        Task { await dm.choose(cand) }
+                    }
+                }
+                if dm.searching { HStack { ProgressView().tint(.white); Text("匹配中…").font(.caption) }.padding(.horizontal, 54).frame(minHeight: 36) }
+                else if dm.candidates.isEmpty, !dm.status.isEmpty { Text(dm.status).font(.caption).foregroundStyle(.white.opacity(0.6)).padding(.horizontal, 54).padding(.vertical, 6) }
+                Button { closePanel(); dmSearch = true } label: {
+                    HStack(spacing: 12) { Image(systemName: "magnifyingglass"); Text("搜索…"); Spacer() }
+                        .font(.subheadline).padding(.leading, 54).padding(.trailing, 16).frame(minHeight: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Divider().overlay(.white.opacity(0.15))
+        }
+    }
+    private func dmChoice(_ on: Bool, _ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "checkmark").font(.caption.weight(.bold)).opacity(on ? 1 : 0).frame(width: 22).padding(.top, 2)
+                Text(title).font(.subheadline).multilineTextAlignment(.leading).lineLimit(3)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 24).padding(.trailing, 16).padding(.vertical, 8).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
     private func moreRow<T: View>(_ icon: String, _ title: String, @ViewBuilder trailing: () -> T) -> some View {
         HStack(spacing: 14) {

@@ -30,6 +30,9 @@ enum DanmakuPrefs {
         get { d.data(forKey: "dm.servers").flatMap { try? JSONDecoder().decode([DanmakuServer].self, from: $0) } ?? [] }
         set { d.set(try? JSONEncoder().encode(newValue), forKey: "dm.servers") }
     }
+    static func name(_ base: String) -> String {
+        base == official ? "DanDanPlay.net" : servers.first { $0.url.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) == base }?.name ?? (URL(string: base)?.host ?? base)
+    }
     /// Servers to ask, in order: official (when it has an AppId) then the user's own.
     static var activeBases: [String] {
         guard remote else { return [] }
@@ -90,24 +93,31 @@ enum DanmakuAPI {
         } catch { return "❌ \(error.localizedDescription)" }
     }
 
-    static func match(_ base: String, name: String, hash: String?, size: Int64) async throws -> (Int, String)? {
+    static func match(_ base: String, name: String, hash: String?, size: Int64) async throws -> [(Int, String)] {
         var body: [String: Any] = ["fileName": name, "fileSize": size, "matchMode": hash == nil ? "fileNameOnly" : "hashAndFileName"]
         body["fileHash"] = hash ?? "00000000000000000000000000000000"
         let j = try await request(base, "/api/v2/match", body: body) as? [String: Any]
-        guard let ms = j?["matches"] as? [[String: Any]], let m = ms.first,
-              let id = (m["episodeId"] as? Int) ?? (m["episodeId"] as? NSNumber)?.intValue else { return nil }
-        let label = [m["animeTitle"] as? String, m["episodeTitle"] as? String].compactMap { $0 }.joined(separator: " ")
-        return (id, label)
+        let ms = j?["matches"] as? [[String: Any]] ?? []
+        return ms.compactMap { m in
+            guard let id = (m["episodeId"] as? NSNumber)?.intValue else { return nil }
+            return (id, [m["animeTitle"] as? String, m["episodeTitle"] as? String].compactMap { $0 }.joined(separator: " "))
+        }
     }
 
-    static func search(_ base: String, anime: String, episode: Int?) async throws -> (Int, String)? {
+    struct AnimeHit: Identifiable { let id = UUID(); let title: String; let type: String; let episodes: [(id: Int, title: String)] }
+
+    static func search(_ base: String, anime: String, episode: Int?) async throws -> [AnimeHit] {
         var q = [URLQueryItem(name: "anime", value: anime)]
         if let episode { q.append(URLQueryItem(name: "episode", value: String(episode))) }
         let j = try await request(base, "/api/v2/search/episodes", query: q) as? [String: Any]
-        guard let animes = j?["animes"] as? [[String: Any]], let a = animes.first,
-              let eps = a["episodes"] as? [[String: Any]], let e = eps.first,
-              let id = (e["episodeId"] as? Int) ?? (e["episodeId"] as? NSNumber)?.intValue else { return nil }
-        return (id, [a["animeTitle"] as? String, e["episodeTitle"] as? String].compactMap { $0 }.joined(separator: " "))
+        let animes = j?["animes"] as? [[String: Any]] ?? []
+        return animes.map { a in
+            let eps = (a["episodes"] as? [[String: Any]] ?? []).compactMap { e -> (id: Int, title: String)? in
+                guard let id = (e["episodeId"] as? NSNumber)?.intValue else { return nil }
+                return (id, e["episodeTitle"] as? String ?? "")
+            }
+            return AnimeHit(title: a["animeTitle"] as? String ?? "", type: a["typeDescription"] as? String ?? "", episodes: eps)
+        }.filter { !$0.episodes.isEmpty }
     }
 
     static func comments(_ base: String, episodeId: Int) async throws -> [DanmakuComment] {
@@ -125,48 +135,114 @@ enum DanmakuAPI {
     }
 }
 
-/// Loads (and caches) the comments for what is playing.
+struct DanmakuCandidate: Identifiable, Hashable {
+    let base: String
+    let episodeId: Int
+    let title: String
+    var id: String { base + "#" + String(episodeId) }
+    var server: String { DanmakuPrefs.name(base) }
+}
+
+/// Loads (and caches) the comments for what is playing; the player's 更多设置 › 弹幕 picks among the candidates.
 @MainActor
 final class DanmakuStore: ObservableObject {
     @Published var comments: [DanmakuComment] = []
     @Published var status = ""
+    @Published var candidates: [DanmakuCandidate] = []
+    @Published var current: DanmakuCandidate?
+    @Published var searching = false
     private var loadedFor: String?
+    private var request: PlayRequest?
 
     private static var cacheDir: URL {
         let u = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("danmaku", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
-    private static func epKey(_ r: PlayRequest) -> String { "dm.ep." + r.source.id.uuidString + ":" + r.file.id }
+    private static func fileKey(_ r: PlayRequest) -> String { r.source.id.uuidString + ":" + r.file.id }
+    /// the pick for this file: "base#episodeId"
+    private static func pickKey(_ r: PlayRequest) -> String { "dm.pick." + fileKey(r) }
 
     func load(_ r: PlayRequest) async {
-        let key = r.source.id.uuidString + ":" + r.file.id
+        let key = Self.fileKey(r)
         guard DanmakuPrefs.enabled, loadedFor != key else { return }
-        loadedFor = key; comments = []; status = ""
+        loadedFor = key; request = r; comments = []; candidates = []; current = nil; status = ""
         let bases = DanmakuPrefs.activeBases
         guard !bases.isEmpty else { status = "未设置弹幕来源"; return }
+        searching = true
+        defer { searching = false }
+        // a pick made before wins
+        if let saved = UserDefaults.standard.string(forKey: Self.pickKey(r)), let h = saved.lastIndex(of: "#"),
+           let ep = Int(saved[saved.index(after: h)...]) {
+            let base = String(saved[..<h])
+            let t = UserDefaults.standard.string(forKey: Self.pickKey(r) + ".t") ?? "第 \(ep) 期"
+            let c = DanmakuCandidate(base: base, episodeId: ep, title: t)
+            candidates = [c]
+            await choose(c, remember: false)
+        }
+        var found: [DanmakuCandidate] = []
+        let hash = DanmakuPrefs.hashMatch ? await Self.hash16M(r) : nil
         for base in bases {
             do {
-                var ep = UserDefaults.standard.object(forKey: Self.epKey(r) + "@" + base) as? Int
-                if ep == nil {
-                    let hash = DanmakuPrefs.hashMatch ? await Self.hash16M(r) : nil
-                    ep = try await DanmakuAPI.match(base, name: r.file.name, hash: hash, size: r.file.size)?.0
-                    if ep == nil, let te = Self.titleAndEpisode(r) {
-                        ep = try await DanmakuAPI.search(base, anime: te.0, episode: te.1)?.0
-                    }
-                    if let ep { UserDefaults.standard.set(ep, forKey: Self.epKey(r) + "@" + base) }
+                var hits = try await DanmakuAPI.match(base, name: r.file.name, hash: hash, size: r.file.size)
+                    .map { DanmakuCandidate(base: base, episodeId: $0.0, title: $0.1) }
+                if hits.isEmpty, let te = Self.titleAndEpisode(r) {
+                    hits = try await DanmakuAPI.search(base, anime: te.0, episode: te.1).prefix(4)
+                        .compactMap { a in a.episodes.first.map { DanmakuCandidate(base: base, episodeId: $0.id, title: a.title + " " + $0.title) } }
                 }
-                guard let ep else { continue }
-                let cs = try await cached(base, ep)
-                guard loadedFor == key else { return }
-                comments = cs
-                status = cs.isEmpty ? "这一集暂无弹幕" : "已加载 \(cs.count) 条弹幕"
-                return
+                found += hits
             } catch {
-                status = error.localizedDescription
+                if status.isEmpty { status = error.localizedDescription }
             }
         }
-        if status.isEmpty { status = "没找到这一集的弹幕" }
+        guard loadedFor == key else { return }
+        for f in found where !candidates.contains(where: { $0.id == f.id }) { candidates.append(f) }
+        if current == nil, let first = candidates.first { await choose(first, remember: false) }
+        if candidates.isEmpty, status.isEmpty { status = "没找到这一集的弹幕" }
+    }
+
+    /// Use this candidate (from the list or 搜索) for the playing file.
+    func choose(_ c: DanmakuCandidate, remember: Bool = true) async {
+        guard let r = request else { return }
+        current = c
+        if !candidates.contains(where: { $0.id == c.id }) { candidates.insert(c, at: 0) }
+        if remember {
+            UserDefaults.standard.set(c.id, forKey: Self.pickKey(r))
+            UserDefaults.standard.set(c.title, forKey: Self.pickKey(r) + ".t")
+        }
+        do {
+            let cs = try await cached(c.base, c.episodeId)
+            guard current?.id == c.id else { return }
+            comments = cs
+            status = cs.isEmpty ? "这一集暂无弹幕" : "已加载 \(cs.count) 条弹幕"
+        } catch { status = error.localizedDescription }
+    }
+
+    struct SearchGroup: Identifiable { let id = UUID(); let base: String; let hits: [DanmakuAPI.AnimeHit] }
+
+    /// 搜索 sheet: "折月亮 S01E01" / "折月亮 第1集" / "折月亮".
+    func search(_ q: String) async -> [SearchGroup] {
+        var anime = q.trimmingCharacters(in: .whitespaces), ep: Int?
+        for pat in ["\\s*[Ss]\\d+[Ee](\\d+)\\s*$", "\\s*[Ee][Pp]?(\\d+)\\s*$", "\\s*第\\s*(\\d+)\\s*[集话話]\\s*$"] {
+            if let re = try? NSRegularExpression(pattern: pat), let m = re.firstMatch(in: anime, range: NSRange(anime.startIndex..., in: anime)),
+               let all = Range(m.range, in: anime), let n = Range(m.range(at: 1), in: anime) {
+                ep = Int(anime[n]); anime = String(anime[..<all.lowerBound]); break
+            }
+        }
+        var out: [SearchGroup] = []
+        for base in DanmakuPrefs.activeBases {
+            if let hits = try? await DanmakuAPI.search(base, anime: anime, episode: ep), !hits.isEmpty { out.append(SearchGroup(base: base, hits: hits)) }
+        }
+        return out
+    }
+
+    /// What the 搜索 box starts with: 片名 S01E01.
+    func defaultQuery() -> String {
+        guard let r = request else { return "" }
+        if let te = Self.titleAndEpisode(r) {
+            return te.0 + (te.1.map { String(format: " S01E%02d", $0) } ?? "")
+        }
+        return (r.file.name as NSString).deletingPathExtension
     }
 
     private func cached(_ base: String, _ ep: Int) async throws -> [DanmakuComment] {
@@ -478,4 +554,93 @@ struct AddDanmakuServerView: View {
         }
     }
     private var clean: String { url.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) }
+}
+
+// MARK: - 搜索 (player › 更多设置 › 弹幕 › 搜索…)
+
+struct DanmakuSearchView: View {
+    @ObservedObject var store: DanmakuStore
+    var onPick: () -> Void = {}
+    @Environment(\.dismiss) private var dismiss
+    @State private var q = ""
+    @State private var groups: [DanmakuStore.SearchGroup] = []
+    @State private var busy = false
+    @State private var searched = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text("弹幕").font(.headline)
+                HStack {
+                    Button { dismiss() } label: { Image(systemName: "xmark").font(.title3).frame(width: 44, height: 44) }
+                        .glass(in: Circle(), interactive: true)
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 12)
+            HStack(spacing: 12) {
+                TextField("片名 S01E01", text: $q)
+                    .textFieldStyle(.plain).padding(.horizontal, 14).frame(height: 44)
+                    .background(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.25)))
+                    .submitLabel(.search).onSubmit { run() }
+                Button("搜索") { run() }
+                    .foregroundStyle(.orange).padding(.horizontal, 18).frame(height: 40)
+                    .background(Capsule().fill(.white.opacity(0.12)))
+                    .disabled(q.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 16)
+            if busy { ProgressView().tint(.white).padding() }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(groups) { g in
+                        Text(DanmakuPrefs.name(g.base)).font(.headline).foregroundStyle(.white.opacity(0.6)).padding(.top, 12).padding(.horizontal, 12)
+                        ForEach(g.hits) { a in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(a.title).font(.subheadline).foregroundStyle(.white.opacity(0.7))
+                                if !a.type.isEmpty { Text(a.type).font(.caption).foregroundStyle(.white.opacity(0.45)) }
+                            }
+                            .padding(.horizontal, 12).padding(.top, 14)
+                            ForEach(a.episodes, id: \.id) { e in
+                                let cand = DanmakuCandidate(base: g.base, episodeId: e.id, title: a.title + " " + e.title)
+                                Button {
+                                    onPick()
+                                    Task { await store.choose(cand) }
+                                    dismiss()
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(e.title.isEmpty ? a.title : e.title).font(.body).lineLimit(2)
+                                            Text("#\(e.id)").font(.caption).foregroundStyle(.white.opacity(0.45))
+                                        }
+                                        Spacer()
+                                        if store.current?.id == cand.id { Image(systemName: "checkmark") }
+                                    }
+                                    .padding(.horizontal, 16).padding(.vertical, 12)
+                                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(store.current?.id == cand.id ? .white.opacity(0.1) : .clear))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    if searched, !busy, groups.isEmpty {
+                        Text(DanmakuPrefs.activeBases.isEmpty ? "还没有弹幕来源，去 设置 › 弹幕 › 编辑来源 添加" : "没搜到，换个片名试试")
+                            .font(.subheadline).foregroundStyle(.white.opacity(0.6)).frame(maxWidth: .infinity).padding(.top, 30)
+                    }
+                }
+                .padding(.horizontal, 20).padding(.bottom, 30)
+            }
+        }
+        .foregroundStyle(.white)
+        .background(Color.black.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .onAppear { if q.isEmpty { q = store.defaultQuery(); run() } }
+    }
+
+    private func run() {
+        let s = q.trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty else { return }
+        busy = true
+        Task { groups = await store.search(s); busy = false; searched = true }
+    }
 }
