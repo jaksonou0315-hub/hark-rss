@@ -38,6 +38,7 @@ enum ShelfRoute: Hashable {
     case bl
     case disney
     case nick
+    case cn
     case collection(String, [String])     // TMDB movie collection: name, item ids
 }
 
@@ -58,19 +59,19 @@ enum Groupings {
 
     /// 首页分类。用户长按 / 详情页 ⋯ 手动指定的分类优先，其次自动判断。
     enum Category: String, CaseIterable {
-        case movie, animeMovie, tv, disney, nick, shortDrama, anime, variety, doc, concert, bl, other
+        case movie, animeMovie, tv, disney, nick, cn, shortDrama, anime, variety, doc, concert, bl, other
         var name: String {
             switch self {
             case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动画"
             case .variety: "综艺"; case .doc: "纪录片"; case .bl: "BL"; case .other: "其他"
-            case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .disney: "迪斯尼"; case .nick: "Nickelodeon"
+            case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .disney: "迪斯尼"; case .nick: "Nickelodeon"; case .cn: "CN卡通"
             }
         }
         var icon: String {
             switch self {
             case .movie: "film"; case .animeMovie: "sparkles.tv"; case .tv: "tv"; case .anime: "sparkles"
             case .variety: "music.mic"; case .doc: "globe.asia.australia"; case .bl: "heart"; case .other: "square.grid.2x2"
-            case .shortDrama: "iphone"; case .concert: "music.note"; case .disney: "wand.and.stars"; case .nick: "star.bubble"
+            case .shortDrama: "iphone"; case .concert: "music.note"; case .disney: "wand.and.stars"; case .nick: "star.bubble"; case .cn: "tortoise"
             }
         }
     }
@@ -93,7 +94,7 @@ enum Groupings {
         blCache = c; return c
     }
     static func invalidateCaches() {
-        memoLock.lock(); catCache = nil; blCache = nil; disneyCache = nil; nickCache = nil; autoMemo = [:]; memoLock.unlock()
+        memoLock.lock(); catCache = nil; blCache = nil; disneyCache = nil; studioCache = [:]; autoMemo = [:]; memoLock.unlock()
     }
     static func categoryOverride(_ id: String) -> Category? {
         catDict()[id].flatMap(Category.init(rawValue:))
@@ -249,55 +250,63 @@ enum Groupings {
         invalidateCaches()
         NotificationCenter.default.post(name: .categoryChanged, object: nil)
     }
-    // MARK: Nickelodeon — same page as 迪斯尼 (ItemGridView disney mode) with its own sub-tabs 电影 / 电视剧 / 动画
+    // MARK: Nickelodeon / CN卡通 — same page as 迪斯尼 (ItemGridView disney mode), each with its own sub-tabs
 
     enum Studio: String {
-        case disney, nick
-        var category: Category { self == .disney ? .disney : .nick }
-        var name: String { self == .disney ? "迪斯尼" : "Nickelodeon" }
-        var subs: [DisneySub] { self == .disney ? DisneySub.allCases : [.movie, .tv, .anime] }
-        func subName(_ s: DisneySub) -> String { self == .nick && s == .anime ? "动画" : s.name }
+        case disney, nick, cn
+        var category: Category { switch self { case .disney: .disney; case .nick: .nick; case .cn: .cn } }
+        var name: String { switch self { case .disney: "迪斯尼"; case .nick: "Nickelodeon"; case .cn: "CN卡通" } }
+        var subs: [DisneySub] {
+            switch self { case .disney: DisneySub.allCases; case .nick: [.movie, .tv, .anime]; case .cn: [.movie, .anime] }
+        }
+        func subName(_ s: DisneySub) -> String { self != .disney && s == .anime ? "动画" : s.name }
+        fileprivate var subKey: String { "lib.\(rawValue)sub" }
     }
-    private static let nickSubKey = "lib.nicksub"
-    nonisolated(unsafe) private static var nickCache: [String: String]?
-    private static func nickDict() -> [String: String] {
+    nonisolated(unsafe) private static var studioCache: [String: [String: String]] = [:]
+    private static func studioDict(_ st: Studio) -> [String: String] {
         memoLock.lock(); defer { memoLock.unlock() }
-        if let c = nickCache { return c }
-        let c = (UserDefaults.standard.dictionary(forKey: nickSubKey) as? [String: String]) ?? [:]
-        nickCache = c; return c
+        if let c = studioCache[st.subKey] { return c }
+        let c = (UserDefaults.standard.dictionary(forKey: st.subKey) as? [String: String]) ?? [:]
+        studioCache[st.subKey] = c; return c
     }
     static func isNick(_ i: LibraryItem) -> Bool { category(i) == .nick }
+    static func isCN(_ i: LibraryItem) -> Bool { category(i) == .cn }
     static func studioSub(_ i: LibraryItem, _ st: Studio) -> DisneySub {
         if st == .disney { return disneySub(i) }
-        if let s = nickDict()[i.id].flatMap(DisneySub.init(rawValue:)), st.subs.contains(s) { return s }
-        if isAnimation(i) { return .anime }          // Nicktoons, SpongeBob movies… all under 动画
+        if let s = studioDict(st)[i.id].flatMap(DisneySub.init(rawValue:)), st.subs.contains(s) { return s }
+        if st == .cn { return i.isTV ? .anime : .movie }      // CN卡通: films → 电影, series → 动画
+        if isAnimation(i) { return .anime }                    // Nicktoons, SpongeBob movies… all under 动画
         return i.isTV ? .tv : .movie
     }
     @MainActor static func setStudioSub(_ ids: [String], _ c: DisneySub?, _ st: Studio) {
         if st == .disney { setDisneySub(ids, c); return }
-        var d = (UserDefaults.standard.dictionary(forKey: nickSubKey) as? [String: String]) ?? [:]
+        var d = (UserDefaults.standard.dictionary(forKey: st.subKey) as? [String: String]) ?? [:]
         for id in ids { d[id] = c?.rawValue }
-        UserDefaults.standard.set(d, forKey: nickSubKey)
+        UserDefaults.standard.set(d, forKey: st.subKey)
         if c != nil {
             var cd = (UserDefaults.standard.dictionary(forKey: catKey) as? [String: String]) ?? [:]
-            for id in ids { cd[id] = Category.nick.rawValue }
+            for id in ids { cd[id] = st.category.rawValue }
             UserDefaults.standard.set(cd, forKey: catKey)
         }
-        memoLock.lock(); nickCache = nil; memoLock.unlock()
+        memoLock.lock(); studioCache[st.subKey] = nil; memoLock.unlock()
         invalidateCaches()
         NotificationCenter.default.post(name: .categoryChanged, object: nil)
     }
-    /// Nickelodeon productions: TMDB companies / networks, or a Nickelodeon folder in the drive path.
+    /// TMDB companies / networks, or the studio's name in the drive path.
     private static let nickStudios: [String] = ["nickelodeon", "nick jr", "nicktoons", "nick at nite", "nick studios", "teennick"]
     private static let nickRegex = try! NSRegularExpression(pattern: "nickelodeon|尼克儿童|尼克国际|nicktoons|nick ?jr", options: [.caseInsensitive])
-    private static func autoNick(_ i: LibraryItem) -> Bool {
-        if (i.keywords ?? []).contains(where: { k in k.hasPrefix("net:") && nickStudios.contains { k.contains($0) } }) { return true }
+    private static let cnStudios: [String] = ["cartoon network", "cartoonito", "adult swim"]
+    private static let cnRegex = try! NSRegularExpression(pattern: "cartoon ?network|卡通频道|卡通網絡|卡通网络", options: [.caseInsensitive])
+    private static func autoStudio(_ i: LibraryItem, _ names: [String], _ re: NSRegularExpression) -> Bool {
+        if (i.keywords ?? []).contains(where: { k in k.hasPrefix("net:") && names.contains { k.contains($0) } }) { return true }
         for f in i.files.prefix(3) {
             let s = f.file.path.contains("/") ? f.file.path : f.file.name
-            if nickRegex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
+            if re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
         }
         return false
     }
+    private static func autoNick(_ i: LibraryItem) -> Bool { autoStudio(i, nickStudios, nickRegex) }
+    private static func autoCN(_ i: LibraryItem) -> Bool { autoStudio(i, cnStudios, cnRegex) }
 
     /// TMDB production companies / networks (stored as "net:<name>" keywords). Disney+ alone is not enough:
     /// it also carries Marvel, Star Wars and Korean dramas that Disney didn't make.
@@ -332,6 +341,7 @@ enum Groupings {
         if matches(i, shortRegex) || (i.keywords ?? []).contains(where: { k in shortKeywords.contains(k) || (k.hasPrefix("net:") && shortPlatforms.contains { k.contains($0) }) }) { return .shortDrama }
         if !ignoreBL && autoDisney(i) { return .disney }
         if !ignoreBL && autoNick(i) { return .nick }
+        if !ignoreBL && autoCN(i) { return .cn }
         if matches(i, concertRegex) || (i.keywords ?? []).contains(where: { concertKeywords.contains($0) }) { return .concert }
         if i.tmdbId == nil { return .other }
         let anim = isAnimation(i)
@@ -455,6 +465,7 @@ struct HomeShelves {
     var bl: [LibraryItem] = []
     var disney: [LibraryItem] = []
     var nick: [LibraryItem] = []
+    var cn: [LibraryItem] = []
     var shortDramas: [LibraryItem] = []
     var concerts: [LibraryItem] = []
     var docs: [LibraryItem] = []
@@ -481,6 +492,7 @@ struct HomeShelves {
         h.bl = by[.bl] ?? []
         h.disney = by[.disney] ?? []
         h.nick = by[.nick] ?? []
+        h.cn = by[.cn] ?? []
         h.shortDramas = by[.shortDrama] ?? []
         h.concerts = by[.concert] ?? []
         h.other = by[.other] ?? []
@@ -562,6 +574,7 @@ struct HomeView: View {
                             shelfRow("电视剧", shelves.shows)
                             shelfRow("迪斯尼", shelves.disney, route: .disney)
                             shelfRow("Nickelodeon", shelves.nick, route: .nick)
+                            shelfRow("CN卡通", shelves.cn, route: .cn)
                             shelfRow("短剧漫剧", shelves.shortDramas)
                             shelfRow("动画", shelves.anime)
                             shelfRow("综艺", shelves.variety)
@@ -602,6 +615,7 @@ struct HomeView: View {
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
                 case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
                 case .nick: ItemGridView(title: "Nickelodeon", ids: [], disney: true, studio: .nick)
+                case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
                 }
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
@@ -1013,6 +1027,7 @@ extension View {
                     if Groupings.isBL(item) { BLSubMenuItems(item: item) }
                     if Groupings.isDisney(item) { DisneySubMenuItems(item: item) }
                     if Groupings.isNick(item) { DisneySubMenuItems(item: item, studio: .nick) }
+                    if Groupings.isCN(item) { DisneySubMenuItems(item: item, studio: .cn) }
                     CategoryMenuItems(item: item, flat: true)
                 }
                 .onAppear { MenuGate.open() }
@@ -1669,6 +1684,7 @@ struct LibrarySearchView: View {
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
                 case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
                 case .nick: ItemGridView(title: "Nickelodeon", ids: [], disney: true, studio: .nick)
+                case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
                 }
             }
         }

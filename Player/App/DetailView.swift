@@ -61,6 +61,9 @@ struct DetailView: View {
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var sources: SourceStore
     @State private var rescanMsg: String?
+    @State private var nfoBanner: (ok: Bool, msg: String)?
+    @State private var nfoOpen = false
+    @State private var nfoReading = false
     @EnvironmentObject var router: PlaybackRouter
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var marks = ItemMarks.shared
@@ -286,6 +289,53 @@ struct DetailView: View {
         .buttonStyle(.plain)
     }
 
+    /// 读取本地 NFO 的结果，显示在剧情介绍上方：先是一个小胶囊，点一下展开说明，随后自己消失。
+    @ViewBuilder private var nfoBannerView: some View {
+        if nfoReading {
+            HStack(spacing: 8) { ProgressView().tint(.white); Text("正在读取本地 NFO…").font(.subheadline.weight(.medium)) }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .glass(in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
+        } else if let b = nfoBanner {
+            Button {
+                withAnimation(.spring(duration: 0.35)) { nfoOpen = true }
+                let msg = b.msg
+                Task {
+                    try? await Task.sleep(nanoseconds: 2_500_000_000)
+                    withAnimation(.easeInOut(duration: 0.4)) { if nfoBanner?.msg == msg { nfoBanner = nil; nfoOpen = false } }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: b.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(b.ok ? Color.green : Color.yellow)
+                    Text(nfoOpen ? b.msg : (b.ok ? "读取成功" : "读取失败"))
+                        .font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .glass(in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
+        }
+    }
+
+    private func readNFO(_ item: LibraryItem) {
+        withAnimation { nfoReading = true; nfoBanner = nil; nfoOpen = false }
+        Task {
+            let r = await library.readLocalNFO(item.id)
+            withAnimation(.spring(duration: 0.4)) {
+                nfoReading = false
+                nfoBanner = r
+                if r.ok { details = nil }
+            }
+            let msg = r.msg
+            try? await Task.sleep(nanoseconds: 8_000_000_000)       // not tapped: leave by itself
+            withAnimation(.easeInOut(duration: 0.4)) { if nfoBanner?.msg == msg, !nfoOpen { nfoBanner = nil } }
+        }
+    }
+
     private func overview(_ item: LibraryItem) -> some View {
         let text = (MetaSource.douban && item.dbIntro?.isEmpty == false ? item.dbIntro : details?.overview?.isEmpty == false ? details?.overview : item.overview) ?? ""
         let head: String = {
@@ -294,6 +344,7 @@ struct DetailView: View {
             return t + "」"
         }()
         return VStack(spacing: 12) {
+            nfoBannerView
             if !text.isEmpty {
                 (Text(head).bold() + Text(text))
                     .font(.subheadline)
@@ -715,6 +766,7 @@ struct DetailView: View {
                         withAnimation { if rescanMsg == r { rescanMsg = nil } }
                     }
                 } label: { Label("重新扫描文件", systemImage: "arrow.clockwise") }
+                Button { readNFO(item) } label: { Label("读取本地 NFO", systemImage: "doc.text.magnifyingglass") }
                 Button(role: .destructive) { confirmRemove = true } label: { Label("从媒体库中移除", systemImage: "trash") }
                 if !item.isTV && item.files.count > 1 {
                     Section("选择版本播放") {

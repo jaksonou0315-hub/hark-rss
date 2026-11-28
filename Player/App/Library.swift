@@ -828,6 +828,62 @@ final class LibraryStore: ObservableObject {
     }
 
     /// 单片「重新扫描文件」: relist the folders this item's files live in, rebuild, rematch it.
+    /// 详情页 ⋯ › 读取本地 NFO: relist the item's folders, then fill it from its nfo / poster / per-episode nfo & thumbnails.
+    /// Local NFO wins over an online match when the folder has a show/movie nfo or poster; with only episode files,
+    /// the match is kept and just the episodes are filled.
+    func readLocalNFO(_ itemId: String) async -> (ok: Bool, msg: String) {
+        guard let it = items.first(where: { $0.id == itemId }) else { return (false, "没找到这部影片") }
+        await relistFolders(of: it)
+        guard let j = items.firstIndex(where: { $0.id == itemId }) else { return (false, "没找到这部影片") }
+        var x = items[j]
+        let keys = ["art.nfo", "art.poster", "art.epnfo", "art.thumb"]
+        guard x.files.contains(where: { f in keys.contains { f.file.meta[$0] != nil } }) else {
+            return (false, "文件夹里没找到 NFO 或图片")
+        }
+        for i in x.files.indices { x.files[i].episodeTitle = nil; x.files[i].still = nil; x.files[i].episodeOverview = nil }
+        var out: LibraryItem
+        var whole = false
+        if let r = await LocalNFO.load(x) { out = r; whole = true }
+        else if let p = await LocalNFO.provider(x) {
+            out = x
+            await LocalNFO.fillEpisodes(&out, p)
+            for i in out.files.indices where out.files[i].episodeTitle == nil {
+                out.files[i].episodeTitle = items[j].files.first(where: { $0.id == out.files[i].id })?.episodeTitle
+                if out.files[i].still == nil { out.files[i].still = items[j].files.first(where: { $0.id == out.files[i].id })?.still }
+            }
+        } else { return (false, "这个文件源读不了 NFO") }
+        guard let k = items.firstIndex(where: { $0.id == itemId }) else { return (false, "没找到这部影片") }
+        out.added = items[k].added
+        items[k] = out
+        save()
+        let eps = out.files.filter { $0.episodeOverview != nil || ($0.file.meta["art.epnfo"] != nil) }.count
+        let thumbs = out.files.filter { $0.still != nil && $0.file.meta["art.thumb"] != nil }.count
+        var parts: [String] = []
+        if whole { parts.append("标题和简介") }
+        if eps > 0 { parts.append("\(eps) 集信息") }
+        if thumbs > 0 { parts.append("\(thumbs) 张单集缩略图") }
+        return (true, "已读取本地 NFO" + (parts.isEmpty ? "" : "：" + parts.joined(separator: "、")))
+    }
+
+    /// List the item's folders (and their metadata/ sub-folder) again and rebuild items from the fresh listings.
+    private func relistFolders(of it: LibraryItem) async {
+        let fileIds = Set(it.files.map(\.file.id))
+        for sid in Set(it.files.map(\.sourceId)) {
+            guard let src = SourceStore.shared.source(sid), !src.kind.isMediaServer else { continue }
+            let db = ScanCenter.shared.db(sid)
+            let parents = db.dirs.values.filter { $0.children.contains { fileIds.contains($0.id) } }
+            for snap in parents {
+                _ = try? await ScanCenter.shared.browse(src, snap.dir)
+                for m in snap.children where m.isDir && m.name.lowercased() == "metadata" { _ = try? await ScanCenter.shared.browse(src, m) }
+            }
+        }
+        let f = await ScanCenter.shared.snapshotFound(folders)
+        let current = items
+        let (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
+        let have = Set(built.map(\.id))
+        items = built + items.filter { !have.contains($0.id) }
+    }
+
     @discardableResult
     func rescanItem(_ itemId: String) async -> String {
         guard let it = items.first(where: { $0.id == itemId }) else { return "没找到这部影片" }
