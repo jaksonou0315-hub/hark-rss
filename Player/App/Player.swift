@@ -840,7 +840,7 @@ struct PlayerView: View {
 
     /// Where the button that opened a panel sits on the panel's frame, so the panel grows out of that icon.
     private func panelAnchor(_ k: TrackSheetKind) -> UnitPoint {
-        switch k { case .subtitle: return UnitPoint(x: 0.36, y: 1.08); case .audio: return UnitPoint(x: 0.63, y: 1.08); case .more: return UnitPoint(x: 0.9, y: 1.08) }
+        switch k { case .subtitle: return UnitPoint(x: 0.95, y: 1.08); case .audio: return UnitPoint(x: 0.8, y: 1.08); case .more: return UnitPoint(x: 0.95, y: -0.08) }
     }
 
     private func panelHeight(_ k: TrackSheetKind) -> CGFloat {
@@ -856,62 +856,111 @@ struct PlayerView: View {
         scheduleHide()
     }
 
+    // Layout after the user's reference screenshots (2026-11-28):
+    // top: ‹ title … PiP · settings | sides: rotate + fill (left), lock (right)
+    // landscape bottom: time ─── time / 1.0x 选集 … −10 ⏯ +10 … audio subtitle
+    // portrait: rotate/fill left, audio/lock/subtitle right on the picture; bottom: 1.0x −10 ⏯ +10 选集
+    private var isLand: Bool { screenSize.width >= screenSize.height }
+
+    private func flat(_ icon: String, size: CGFloat = 44, font: Font = .title2, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).font(font).frame(width: size, height: size).contentShape(Rectangle()) }
+            .buttonStyle(.plain).shadow(color: .black.opacity(0.5), radius: 3)
+    }
+    private var fillIcon: String { curFill == 0 ? "arrow.up.left.and.arrow.down.right" : curFill == 1 ? "arrow.down.right.and.arrow.up.left" : "arrow.left.and.right" }
+    private func cycleFill() {
+        curFill = (curFill + 1) % 3
+        c.engine.applyFill(curFill, screen: screenSize)
+        flash(["适应屏幕", "填充屏幕", "拉伸铺满"][curFill]); scheduleHide()
+    }
+    private var rotateBtn: some View {
+        flat(landscape ? "iphone.gen3" : "iphone.gen3.landscape") { landscape.toggle(); setOrientation(portrait: !landscape); scheduleHide() }
+    }
+    private var fillBtn: some View { flat(fillIcon) { cycleFill() } }
+    private var lockBtn: some View { flat("lock.open") { locked = true; showControls = true; scheduleHide() } }
+    private var subBtn: some View {
+        flat("captions.bubble") { trackSheet = .subtitle; hideTask?.cancel() }
+            .opacity(trackSheet == .subtitle ? 0 : 1).scaleEffect(trackSheet == .subtitle ? 0.4 : 1)
+    }
+    private var audioBtn: some View {
+        flat("waveform") { trackSheet = .audio; hideTask?.cancel() }
+            .opacity(trackSheet == .audio ? 0 : 1).scaleEffect(trackSheet == .audio ? 0.4 : 1)
+    }
+    @ViewBuilder private var listBtn: some View {
+        if c.episodes.count > 1 {
+            Button { showList = true; hideTask?.cancel() } label: { Text("选集").font(.title3.weight(.medium)).frame(minWidth: 44, minHeight: 44) }
+                .buttonStyle(.plain).shadow(color: .black.opacity(0.5), radius: 3)
+        }
+    }
+    private var playRow: some View {
+        HStack(spacing: isLand ? 56 : 40) {
+            flat(Self.seekIcon("gobackward", backStep), size: 52, font: .system(size: 30)) { c.skip(Int32(-backStep)); scheduleHide() }
+            Button { c.toggle(); scheduleHide() } label: {
+                Group {
+                    if c.buffering && c.errorText == nil { ProgressView().controlSize(.large).tint(.white) }
+                    else { Image(systemName: c.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 40)) }
+                }
+                .frame(width: 60, height: 56).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).shadow(color: .black.opacity(0.5), radius: 3)
+            flat(Self.seekIcon("goforward", fwdStep), size: 52, font: .system(size: 30)) { c.skip(Int32(fwdStep)); scheduleHide() }
+        }
+    }
+    private var progressRow: some View {
+        HStack(spacing: 12) {
+            Text(PlayerController.fmt(scrubbing ? Int32(Float(c.lengthMs) * scrubValue) : c.timeMs))
+            ThinScrubber(value: scrubbing ? scrubValue : c.position,
+                         onChanged: { v in scrubbing = true; scrubValue = v; hideTask?.cancel() },
+                         onEnded: { v in scrubValue = v; c.seek(v); scrubbing = false; scheduleHide() })
+            Text(PlayerController.fmt(c.lengthMs))
+        }
+        .font(.subheadline.monospacedDigit()).foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.6), radius: 2)
+    }
+
     private var controls: some View {
         ZStack {
-            LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [.black.opacity(0.45), .clear, .clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea().allowsHitTesting(false)
             VStack(spacing: 0) {
-                // top: close | fill mode, shrink (picture in picture)
-                HStack(spacing: 14) {
-                    roundButton("xmark") { close() }
-                        .opacity(c.infoPill == nil ? 1 : 0)   // the info pill stands in for it at start
-                    Spacer()
-                    roundButton(curFill == 0 ? "arrow.up.left.and.arrow.down.right.rectangle" : curFill == 1 ? "rectangle.arrowtriangle.2.inward" : "arrow.left.and.right.square") {
-                        curFill = (curFill + 1) % 3
-                        c.engine.applyFill(curFill, screen: screenSize)
-                        flash(["适应屏幕", "填充屏幕", "拉伸铺满"][curFill]); scheduleHide()
-                    }
-                    roundButton("pip.enter") {
-                        if SamplePiP.supported { c.pipBox.toggle() } else { flash("这台设备不支持画中画") }
-                    }
+                // top: back + title | picture in picture, settings
+                HStack(spacing: 10) {
+                    flat("chevron.left", size: 40, font: .title2.weight(.semibold)) { close() }
+                    Text(c.title).font(.title3.weight(.semibold)).lineLimit(1)
+                        .shadow(color: .black.opacity(0.5), radius: 3)
+                    Spacer(minLength: 12)
+                    flat("pip.enter") { if SamplePiP.supported { c.pipBox.toggle() } else { flash("这台设备不支持画中画") } }
+                    flat("gearshape") { trackSheet = .more; hideTask?.cancel() }
+                        .opacity(trackSheet == .more ? 0 : 1)
                 }
-                Spacer()
-                // middle: lock | rotate
-                HStack {
-                    roundButton("lock.circle.dotted", size: 52) { locked = true; showControls = true; scheduleHide() }
+                .opacity(c.infoPill == nil ? 1 : 0)   // the info pill stands in for it at start
+                if isLand {
                     Spacer()
-                    Spacer()
-                    if rotateButton {
-                        roundButton("rectangle.portrait.rotate", size: 52) { landscape.toggle(); setOrientation(portrait: !landscape); scheduleHide() }
-                    }
-                }
-                // 竖屏 (short dramas): no centre buttons — double-tap to pause, swipe up for the next episode
-                Spacer()
-                // progress
-                HStack(spacing: 12) {
-                    Text(PlayerController.fmt(scrubbing ? Int32(Float(c.lengthMs) * scrubValue) : c.timeMs))
-                    ThinScrubber(value: scrubbing ? scrubValue : c.position,
-                                 onChanged: { v in scrubbing = true; scrubValue = v; hideTask?.cancel() },
-                                 onEnded: { v in scrubValue = v; c.seek(v); scrubbing = false; scheduleHide() })
-                    Text(PlayerController.fmt(c.lengthMs))
-                }
-                .font(.subheadline.monospacedDigit()).foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.6), radius: 2)
-                // bottom row
-                ZStack {
-                    HStack(spacing: 22) {
-                        Button { showList = true; hideTask?.cancel() } label: { Image(systemName: "list.bullet").font(.title2).frame(width: 44, height: 44) }
-                        speedMenu
+                    HStack {
+                        VStack(spacing: 28) { if rotateButton { rotateBtn }; fillBtn }
                         Spacer()
-                        Button { trackSheet = .subtitle; hideTask?.cancel() } label: { Image(systemName: "text.bubble").font(.title2).frame(width: 44, height: 44) }
-                            .opacity(trackSheet == .subtitle ? 0 : 1).scaleEffect(trackSheet == .subtitle ? 0.4 : 1)
-                        Button { trackSheet = .audio; hideTask?.cancel() } label: { Image(systemName: "waveform.circle").font(.title2).frame(width: 44, height: 44) }
-                            .opacity(trackSheet == .audio ? 0 : 1).scaleEffect(trackSheet == .audio ? 0.4 : 1)
-                        Button { trackSheet = .more; hideTask?.cancel() } label: { Image(systemName: "gearshape").font(.title2).frame(width: 44, height: 44) }
-                            .opacity(trackSheet == .more ? 0 : 1).scaleEffect(trackSheet == .more ? 0.4 : 1)
+                        lockBtn
                     }
+                    Spacer()
+                    progressRow
+                    ZStack {
+                        HStack(spacing: 24) { speedMenu; listBtn; Spacer(); audioBtn; subBtn }
+                        playRow
+                    }
+                    .padding(.top, 6)
+                } else {
+                    // portrait: side buttons sit on the picture itself
+                    Spacer(minLength: 0)
+                    HStack(alignment: .center) {
+                        VStack(spacing: 24) { if rotateButton { rotateBtn }; fillBtn }
+                        Spacer()
+                        VStack(spacing: 0) { audioBtn; Spacer(minLength: 16); lockBtn; Spacer(minLength: 16); subBtn }
+                    }
+                    .frame(height: max(180, min(screenSize.height * 0.4, screenSize.height - 2 * videoInset.height - 120)))
+                    Spacer(minLength: 0)
+                    progressRow
+                    HStack { speedMenu; Spacer(); playRow; Spacer(); listBtn.frame(minWidth: 44) }
+                        .padding(.top, 10)
                 }
-                .padding(.top, 6)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)
@@ -1042,7 +1091,7 @@ struct PlayerView: View {
                 }
             }
         } label: {
-            Text("\(Double(c.rate), specifier: "%g")x").font(.title3.weight(.medium)).frame(minWidth: 44, minHeight: 44)
+            Text(String(format: Double(c.rate) == Double(c.rate).rounded() ? "%.1fx" : "%gx", Double(c.rate))).font(.title3.weight(.medium)).frame(minWidth: 44, minHeight: 44)
         }
     }
 
