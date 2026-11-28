@@ -146,3 +146,4 @@
 | 1.22.65 | 152 | — | 详情页「重新扫描文件」：走和扫描同一套匹配（nfo tmdbid → TMDB → 本地 NFO + 单集 nfo/缩略图），顺带重新列 metadata/ 子文件夹；顶部胶囊显示进度和结果（之前只试 TMDB，本地 NFO 剧会没反应）。未真机验证 |
 | 1.22.66 | 153 | — | 新分类 Nickelodeon（首页排在迪斯尼下面），子分类 电影 / 电视剧 / 动画：TMDB 出品公司/电视网含 Nickelodeon、Nick Jr.、Nicktoons、TeenNick 等，或路径里有 Nickelodeon/尼克儿童 的自动归入（优先级在迪斯尼之后）；动画类（含动画电影）进「动画」。页面复用迪斯尼页（Groupings.Studio）。未真机验证 |
 | 1.22.67 | 154 | — | 详情页 ⋯ 加「读取本地 NFO」：重新列文件夹后用 nfo/海报/单集 nfo/缩略图填充（有剧/片 nfo 或海报时本地优先，只有单集文件时保留原匹配只填单集），结果胶囊显示在剧情介绍上方，点一下展开说明后自动消失。新分类 CN卡通（排在 Nickelodeon 下面）：TMDB 出品方/电视网含 Cartoon Network、Cartoonito、Adult Swim 或路径含 Cartoon Network/卡通频道，子分类 电影 / 动画（电影进电影，剧集进动画）。Studio 子分类存储改为 lib.<studio>sub。未真机验证 |
+| 1.22.68 | 155 | — | Nickelodeon 和 CN卡通 加子分类「动画电影」（排在电影后面）；「动画」只放动画剧集。Nick：电影/动画电影/电视剧/动画；CN卡通：电影/动画电影/动画。未真机验证 |

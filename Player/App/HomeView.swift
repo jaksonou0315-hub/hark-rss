@@ -257,7 +257,7 @@ enum Groupings {
         var category: Category { switch self { case .disney: .disney; case .nick: .nick; case .cn: .cn } }
         var name: String { switch self { case .disney: "迪斯尼"; case .nick: "Nickelodeon"; case .cn: "CN卡通" } }
         var subs: [DisneySub] {
-            switch self { case .disney: DisneySub.allCases; case .nick: [.movie, .tv, .anime]; case .cn: [.movie, .anime] }
+            switch self { case .disney: DisneySub.allCases; case .nick: [.movie, .animeMovie, .tv, .anime]; case .cn: [.movie, .animeMovie, .anime] }
         }
         func subName(_ s: DisneySub) -> String { self != .disney && s == .anime ? "动画" : s.name }
         fileprivate var subKey: String { "lib.\(rawValue)sub" }
@@ -274,8 +274,9 @@ enum Groupings {
     static func studioSub(_ i: LibraryItem, _ st: Studio) -> DisneySub {
         if st == .disney { return disneySub(i) }
         if let s = studioDict(st)[i.id].flatMap(DisneySub.init(rawValue:)), st.subs.contains(s) { return s }
-        if st == .cn { return i.isTV ? .anime : .movie }      // CN卡通: films → 电影, series → 动画
-        if isAnimation(i) { return .anime }                    // Nicktoons, SpongeBob movies… all under 动画
+        // 动画 = animated series only; animated films go to 动画电影 (user, 2026-11-28)
+        if isAnimation(i) { return i.isTV ? .anime : .animeMovie }
+        if st == .cn { return i.isTV ? .anime : .movie }      // CN卡通 has no 电视剧 tab
         return i.isTV ? .tv : .movie
     }
     @MainActor static func setStudioSub(_ ids: [String], _ c: DisneySub?, _ st: Studio) {
