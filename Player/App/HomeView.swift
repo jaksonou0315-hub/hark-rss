@@ -437,7 +437,8 @@ struct HomeShelves {
         h.cont = Groupings.continueWatching(items)
         // same rule as 设置 › 资源库: matched films / matched series / not matched online (BL, 纪录片… count as 电影 or 电视剧 by type)
         for it in items {
-            if it.tmdbId == nil { h.nOther += 1 } else if it.isTV { h.nShows += 1 } else { h.nMovies += 1 }
+            // unmatched ones the user moved into a category count by type, not as 其他
+            if it.tmdbId == nil, Groupings.category(it) == .other { h.nOther += 1 } else if it.isTV { h.nShows += 1 } else { h.nMovies += 1 }
         }
         return h
     }
