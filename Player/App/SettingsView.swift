@@ -79,6 +79,12 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    NavigationLink { DanmakuSettingsView() } label: {
+                        Label("弹幕", systemImage: "text.bubble.fill")
+                    }
+                }
+
                 Section("媒体库") {
                     LabeledContent("影片数量", value: "\(library.items.count)")
                     LabeledContent("视频文件", value: "\(library.items.reduce(0) { $0 + $1.files.count })")

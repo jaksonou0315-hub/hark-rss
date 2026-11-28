@@ -601,6 +601,8 @@ struct PlayerView: View {
     @StateObject private var c: PlayerController
     @Environment(\.dismiss) private var dismiss
     @State private var showControls = true
+    @StateObject private var dm = DanmakuStore()
+    @AppStorage("dm.on") private var dmOn = true
     @State private var hideTask: Task<Void, Never>?
     @State private var scrubbing = false
     @State private var scrubValue: Float = 0
@@ -737,6 +739,11 @@ struct PlayerView: View {
                 }
                 .transition(.opacity)
             }
+            if dmOn, !dm.comments.isEmpty {
+                DanmakuOverlay(comments: dm.comments, timeMs: c.timeMs, playing: c.isPlaying, rate: c.rate)
+                    .padding(.top, videoInset.height).padding(.bottom, videoInset.height)
+                    .ignoresSafeArea()
+            }
             if !c.secondaryLine.isEmpty {
                 VStack {
                     Text(c.secondaryLine).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
@@ -764,6 +771,7 @@ struct PlayerView: View {
         .statusBarHidden(!showControls)
         .persistentSystemOverlays(.hidden)
         .task { c.onNext = { r in PlayerView.switching = true; onNext(r) }; await c.start(); c.setupPiP(); scheduleHide() }
+        .task(id: dmOn) { if dmOn { await dm.load(c.request) } }
         .onAppear {
             if PlayerView.slideIn {
                 PlayerView.slideIn = false
@@ -928,6 +936,10 @@ struct PlayerView: View {
                     Text(c.title).font(.title3.weight(.semibold)).lineLimit(1)
                         .shadow(color: .black.opacity(0.5), radius: 3)
                     Spacer(minLength: 12)
+                    flat(dmOn ? "text.bubble.fill" : "text.bubble") {
+                        dmOn.toggle()
+                        flash(dmOn ? (dm.status.isEmpty ? "弹幕已开启" : dm.status) : "弹幕已关闭"); scheduleHide()
+                    }
                     flat("pip.enter") { if SamplePiP.supported { c.pipBox.toggle() } else { flash("这台设备不支持画中画") } }
                     flat("gearshape") { trackSheet = .more; hideTask?.cancel() }
                         .opacity(trackSheet == .more ? 0 : 1)
