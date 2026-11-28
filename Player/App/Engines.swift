@@ -395,7 +395,8 @@ final class MPVCore: @unchecked Sendable {
     /// (which stops drawing once the app is in the background). Thread-safe per the libmpv API.
     func rawFrame() -> CGImage? {
         guard let h = handle else { return nil }
-        var cargs: [UnsafePointer<CChar>?] = ["screenshot-raw", "video", "bgra"].map { UnsafePointer(strdup($0)) }
+        let words: [String] = ["screenshot-raw", "video", "bgra"]
+        var cargs: [UnsafePointer<CChar>?] = words.map { UnsafePointer(strdup($0)) }
         cargs.append(nil)
         defer { for p in cargs where p != nil { free(UnsafeMutablePointer(mutating: p)) } }
         var res = mpv_node()
