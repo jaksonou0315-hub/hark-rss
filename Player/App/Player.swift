@@ -745,7 +745,8 @@ struct PlayerView: View {
                 .transition(.opacity)
             }
             if dmOn, !dm.comments.isEmpty {
-                DanmakuOverlay(comments: dm.comments, timeMs: c.timeMs, playing: c.isPlaying, rate: c.rate)
+                DanmakuLayerView(comments: dm.comments, timeMs: c.timeMs, playing: c.isPlaying, rate: c.rate)
+                    .allowsHitTesting(false)
                     .padding(.top, videoInset.height).padding(.bottom, videoInset.height)
                     .ignoresSafeArea()
             }

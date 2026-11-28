@@ -20,7 +20,7 @@ enum DanmakuPrefs {
     static var d: UserDefaults { .standard }
 
     static var enabled: Bool { d.object(forKey: "dm.on") as? Bool ?? true }
-    static var hashMatch: Bool { d.bool(forKey: "dm.hash") }
+    static var hashMatch: Bool { false }   // 「按文件哈希值匹配」已去掉（用户要求）
     static var remote: Bool { d.object(forKey: "dm.remote") as? Bool ?? true }
     static var officialOn: Bool { d.object(forKey: "dm.official") as? Bool ?? true }
     static var appId: String { Keychain.get("dm.appId") ?? "" }
@@ -435,7 +435,6 @@ struct DanmakuOverlay: View {
 
 struct DanmakuSettingsView: View {
     @AppStorage("dm.on") private var on = true
-    @AppStorage("dm.hash") private var hash = false
     @AppStorage("dm.opacity") private var opacity = 1.0
     @AppStorage("dm.size") private var size = 1.0
     @AppStorage("dm.area") private var area = 1.0
@@ -448,9 +447,8 @@ struct DanmakuSettingsView: View {
         Form {
             Section {
                 Toggle("显示弹幕", isOn: $on)
-                Toggle("按文件哈希值匹配", isOn: $hash)
                 NavigationLink("编辑来源") { DanmakuSourcesView() }
-            } footer: { Text("哈希匹配更准，但每次打开新视频要先读取前 16 MB。") }
+            }
             Section("外观") {
                 stepper("透明度", $opacity, 0.1, 1, 0.1)
                 stepper("尺寸", $size, 0.5, 2, 0.1)
@@ -642,5 +640,187 @@ struct DanmakuSearchView: View {
         guard !s.isEmpty else { return }
         busy = true
         Task { groups = await store.search(s); busy = false; searched = true }
+    }
+}
+
+// MARK: - Smooth renderer (Core Animation)
+//
+// The Canvas version redrew every comment each frame and re-anchored its clock to the player's 0.4 s ticks,
+// so it stuttered. Here each comment is a label that Core Animation moves on the GPU; the clock only decides
+// when to launch the next one. Pause freezes the layer tree; a seek clears the screen.
+
+struct DanmakuLayerView: UIViewRepresentable {
+    let comments: [DanmakuComment]
+    let timeMs: Int32
+    let playing: Bool
+    let rate: Float
+    func makeUIView(context: Context) -> DanmakuCanvasView { DanmakuCanvasView() }
+    func updateUIView(_ v: DanmakuCanvasView, context: Context) {
+        v.update(comments: comments, timeMs: timeMs, playing: playing, rate: rate)
+    }
+    static func dismantleUIView(_ v: DanmakuCanvasView, coordinator: ()) { v.shutdown() }
+}
+
+final class DanmakuCanvasView: UIView, CAAnimationDelegate {
+    private var comments: [DanmakuComment] = []
+    private var sig = ""
+    private var cursor = 0
+    private var clockT: Double = 0
+    private var clockAt: CFTimeInterval = CACurrentMediaTime()
+    private var playing = false
+    private var rate: Double = 1
+    private var link: CADisplayLink?
+    private var look = DanmakuLook.current
+    private var scrollFree: [Double] = [], scrollLeave: [Double] = [], topFree: [Double] = [], botFree: [Double] = []
+    private var lastSize = CGSize.zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        clipsToBounds = true
+        backgroundColor = .clear
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private var fontSize: CGFloat { 22 * look.size }
+    private var lineH: CGFloat { fontSize * (1.25 + look.spacing) }
+    private var duration: Double { 8 / look.speed }
+
+    private func now() -> Double {
+        playing ? clockT + (CACurrentMediaTime() - clockAt) * rate : clockT
+    }
+
+    func update(comments cs: [DanmakuComment], timeMs: Int32, playing p: Bool, rate r: Float) {
+        let newSig = "\(cs.count)-\(cs.first?.t ?? 0)-\(cs.last?.t ?? 0)"
+        let t = Double(timeMs) / 1000
+        if newSig != sig {
+            sig = newSig; comments = cs
+            look = DanmakuLook.current
+            alpha = look.opacity
+            clockT = t; clockAt = CACurrentMediaTime()
+            reset(at: t)
+        }
+        let pred = now()
+        if abs(t - pred) > 1.2 {
+            // a seek (or a long stall): start over from here
+            clockT = t; clockAt = CACurrentMediaTime()
+            reset(at: t)
+        } else if p {
+            // tiny drift: nudge the clock, never jump it (on-screen comments are moved by Core Animation anyway)
+            clockT = pred + (t - pred) * 0.15; clockAt = CACurrentMediaTime()
+        } else {
+            clockT = t; clockAt = CACurrentMediaTime()
+        }
+        if Double(r) != rate { rate = Double(r); if playing { layer.speed = Float(rate) } }
+        if p != playing {
+            playing = p
+            p ? resumeLayers() : pauseLayers()
+        }
+        if link == nil {
+            let l = CADisplayLink(target: self, selector: #selector(tick))
+            l.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 12)
+            l.add(to: .main, forMode: .common)
+            link = l
+        }
+    }
+
+    func shutdown() { link?.invalidate(); link = nil; subviews.forEach { $0.removeFromSuperview() } }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != lastSize { lastSize = bounds.size; reset(at: now()) }
+    }
+
+    private func reset(at t: Double) {
+        subviews.forEach { $0.layer.removeAllAnimations(); $0.removeFromSuperview() }
+        let usable = bounds.height * look.area * (look.protectSubs ? 0.82 : 1)
+        let n = max(1, Int(usable / max(lineH, 1)))
+        scrollFree = .init(repeating: -1e9, count: n); scrollLeave = .init(repeating: -1e9, count: n)
+        topFree = .init(repeating: -1e9, count: n); botFree = .init(repeating: -1e9, count: n)
+        var lo = 0, hi = comments.count
+        while lo < hi { let m = (lo + hi) / 2; if comments[m].t < t { lo = m + 1 } else { hi = m } }
+        cursor = lo
+    }
+
+    @objc private func tick() {
+        guard playing, bounds.width > 1, !comments.isEmpty else { return }
+        let cur = now()
+        var launched = 0
+        while cursor < comments.count, comments[cursor].t <= cur {
+            let c = comments[cursor]; cursor += 1
+            // skip what is already late (after a resume or a slow tick) and keep each tick light
+            if cur - c.t < 0.6, launched < 12 { if launch(c, late: cur - c.t) { launched += 1 } }
+        }
+    }
+
+    private func color(_ c: UInt32) -> UIColor {
+        UIColor(red: CGFloat((c >> 16) & 0xFF) / 255, green: CGFloat((c >> 8) & 0xFF) / 255, blue: CGFloat(c & 0xFF) / 255, alpha: 1)
+    }
+
+    private func label(_ c: DanmakuComment) -> UILabel {
+        let l = UILabel()
+        var attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: fontSize, weight: .semibold), .foregroundColor: color(c.color)]
+        if look.outline { attrs[.strokeColor] = UIColor.black.withAlphaComponent(0.85); attrs[.strokeWidth] = -2.5 }
+        l.attributedText = NSAttributedString(string: c.text, attributes: attrs)
+        l.layer.shadowColor = UIColor.black.cgColor; l.layer.shadowOpacity = 0.5; l.layer.shadowRadius = 1; l.layer.shadowOffset = .zero
+        l.sizeToFit()
+        return l
+    }
+
+    private func launch(_ c: DanmakuComment, late: Double) -> Bool {
+        let W = Double(bounds.width), n = scrollFree.count
+        let l = label(c)
+        let w = Double(l.bounds.width)
+        switch c.mode {
+        case 4, 5:
+            var arr = c.mode == 5 ? topFree : botFree
+            guard let lane = arr.firstIndex(where: { $0 <= c.t }) else { return false }
+            arr[lane] = c.t + 4
+            if c.mode == 5 { topFree = arr } else { botFree = arr }
+            let bottom = Double(bounds.height) * (look.protectSubs ? 0.82 : 1)
+            let y = c.mode == 5 ? Double(lineH) * (Double(lane) + 0.5) + 4 : bottom - Double(lineH) * (Double(lane) + 0.5)
+            l.center = CGPoint(x: W / 2, y: y)
+            addSubview(l)
+            let a = CABasicAnimation(keyPath: "opacity")
+            a.fromValue = 1; a.toValue = 1; a.duration = max(0.5, 4 - late)
+            finish(a, l)
+        default:
+            let v = (W + w) / duration
+            guard let lane = (0..<n).first(where: { scrollFree[$0] <= c.t && c.t + W / v >= scrollLeave[$0] }) else { return false }
+            scrollFree[lane] = c.t + w / v + 0.25
+            scrollLeave[lane] = c.t + duration
+            let y = Double(lineH) * (Double(lane) + 0.5) + 4
+            let startX = W + w / 2 - (W + w) * late / duration
+            l.center = CGPoint(x: -w / 2, y: y)          // final position; the animation runs from the right edge
+            addSubview(l)
+            let a = CABasicAnimation(keyPath: "position.x")
+            a.fromValue = startX; a.toValue = -w / 2
+            a.duration = max(0.1, duration - late)
+            a.timingFunction = CAMediaTimingFunction(name: .linear)
+            finish(a, l)
+        }
+        return true
+    }
+
+    private func finish(_ a: CABasicAnimation, _ l: UILabel) {
+        a.isRemovedOnCompletion = true
+        a.setValue(l, forKey: "dmLabel")
+        a.delegate = self
+        l.layer.add(a, forKey: "dm")
+    }
+
+    func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
+        (anim.value(forKey: "dmLabel") as? UILabel)?.removeFromSuperview()
+    }
+
+    // Apple QA1673: pause / resume a layer tree's animations
+    private func pauseLayers() {
+        let t = layer.convertTime(CACurrentMediaTime(), from: nil)
+        layer.speed = 0; layer.timeOffset = t
+    }
+    private func resumeLayers() {
+        let paused = layer.timeOffset
+        layer.speed = Float(rate); layer.timeOffset = 0; layer.beginTime = 0
+        layer.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) - paused
     }
 }
