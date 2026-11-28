@@ -828,8 +828,9 @@ final class LibraryStore: ObservableObject {
     }
 
     /// 单片「重新扫描文件」: relist the folders this item's files live in, rebuild, rematch it.
-    func rescanItem(_ itemId: String) async {
-        guard let it = items.first(where: { $0.id == itemId }) else { return }
+    @discardableResult
+    func rescanItem(_ itemId: String) async -> String {
+        guard let it = items.first(where: { $0.id == itemId }) else { return "没找到这部影片" }
         progress = "正在重新扫描 \(it.title)…"
         defer { progress = "" }
         let fileIds = Set(it.files.map(\.file.id))
@@ -837,29 +838,39 @@ final class LibraryStore: ObservableObject {
             guard let src = SourceStore.shared.source(sid), !src.kind.isMediaServer else { continue }
             let db = ScanCenter.shared.db(sid)
             let parents = db.dirs.values.filter { $0.children.contains { fileIds.contains($0.id) } }
-            for snap in parents { _ = try? await ScanCenter.shared.browse(src, snap.dir) }
+            for snap in parents {
+                _ = try? await ScanCenter.shared.browse(src, snap.dir)
+                // Emby/Jellyfin keep episode thumbnails in a metadata/ sub-folder
+                for m in snap.children where m.isDir && m.name.lowercased() == "metadata" { _ = try? await ScanCenter.shared.browse(src, m) }
+            }
         }
         let f = await ScanCenter.shared.snapshotFound(folders)
         let current = items
         let (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
         let have = Set(built.map(\.id))
         items = built + items.filter { !have.contains($0.id) }
-        // force a fresh match unless the user pinned one
-        if let j = items.firstIndex(where: { $0.id == itemId }) {
-            if let o = overrides[itemId] { await applyMatch(itemId, o.match); return }
-            var x = items[j]
-            x.tmdbId = nil
-            for i in x.files.indices { x.files[i].episodeTitle = nil }
-            items[j] = x
-            if let tid = x.files.lazy.compactMap({ TMDB.idInPath($0.file.path + "/" + $0.file.name) }).first,
-               let m = await TMDB.byId(tid, tv: x.isTV) {
-                await applyMatch(itemId, m); overrides[itemId] = nil; return
-            }
-            if let m = await TMDB.search(title: x.title, year: x.year, tv: x.isTV) {
-                await applyMatch(itemId, m); overrides[itemId] = nil
-            }
+        // force a fresh match unless the user pinned one — the same lookup a scan uses, so a show matched from
+        // local NFO re-reads its nfo files and per-episode thumbnails (it used to only try TMDB and give up)
+        guard let j = items.firstIndex(where: { $0.id == itemId }) else { save(); return "重新扫描完成" }
+        if let o = overrides[itemId] { await applyMatch(itemId, o.match); save(); return "重新扫描完成，保留手动指定的信息" }
+        var x = items[j]
+        let wasLocal = (x.tmdbId ?? 0) < 0
+        x.tmdbId = nil
+        for i in x.files.indices { x.files[i].episodeTitle = nil; x.files[i].still = nil; x.files[i].episodeOverview = nil }
+        if wasLocal { x.poster = nil; x.backdrop = nil }
+        ScrapeFailures.shared.clear(.match(itemId))
+        let found = await Self.lookup(x, manual: nil)
+        guard let k = items.firstIndex(where: { $0.id == itemId }) else { save(); return "重新扫描完成" }
+        if var r = found {
+            r.added = items[k].added
+            items[k] = r
+            save()
+            let thumbs = r.files.filter { $0.still != nil }.count
+            return (r.tmdbId ?? 0) < 0 ? "重新扫描完成：本地 NFO，\(r.files.count) 个文件，\(thumbs) 张单集缩略图" : "重新扫描完成：\(r.files.count) 个文件"
         }
+        items[k] = it          // nothing matched: keep what it had
         save()
+        return "重新扫描完成，但没匹配到信息"
     }
 
     private func needsMatch(_ it: LibraryItem) -> Bool {

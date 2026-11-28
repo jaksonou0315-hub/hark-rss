@@ -60,6 +60,7 @@ struct DetailView: View {
     let itemId: String
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var sources: SourceStore
+    @State private var rescanMsg: String?
     @EnvironmentObject var router: PlaybackRouter
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var marks = ItemMarks.shared
@@ -118,6 +119,19 @@ struct DetailView: View {
                         .offset(y: barsVisible ? 0 : -20)
                         .allowsHitTesting(barsVisible)
                 }
+            }
+        }
+        .overlay(alignment: .top) {
+            if let m = rescanMsg {
+                HStack(spacing: 8) {
+                    if m.hasPrefix("正在") { ProgressView().tint(.white) }
+                    Text(m).font(.subheadline.weight(.medium)).lineLimit(2)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .glass(in: Capsule())
+                .padding(.top, 54).padding(.horizontal, 24)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .onTapGesture { rescanMsg = nil }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -692,7 +706,15 @@ struct DetailView: View {
                 Button { setWatched(item, true) } label: { Label("标记为已观看", systemImage: "flag.fill") }
                 Button { setWatched(item, false) } label: { Label("标记为未观看", systemImage: "flag") }
                 ShareLink(item: shareText(item)) { Label("分享", systemImage: "square.and.arrow.up") }
-                Button { Task { await library.rescanItem(item.id) } } label: { Label("重新扫描文件", systemImage: "arrow.clockwise") }
+                Button {
+                    withAnimation { rescanMsg = "正在重新扫描「\(item.title)」…" }
+                    Task {
+                        let r = await library.rescanItem(item.id)
+                        withAnimation { rescanMsg = r }
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        withAnimation { if rescanMsg == r { rescanMsg = nil } }
+                    }
+                } label: { Label("重新扫描文件", systemImage: "arrow.clockwise") }
                 Button(role: .destructive) { confirmRemove = true } label: { Label("从媒体库中移除", systemImage: "trash") }
                 if !item.isTV && item.files.count > 1 {
                     Section("选择版本播放") {
