@@ -1327,6 +1327,35 @@ struct OnlineSubtitleSheet: View {
 }
 
 
+/// 导入字幕: present the Files picker from the top view controller. A SwiftUI .fileImporter inside the track panel lost
+/// its presenter when the panel closed, leaving a blank picker that could not be used or dismissed.
+@MainActor
+final class SubFilePicker: NSObject, UIDocumentPickerDelegate {
+    private static var current: SubFilePicker?
+    private let onPick: (URL) -> Void
+    private init(_ f: @escaping (URL) -> Void) { onPick = f }
+
+    static func present(_ f: @escaping (URL) -> Void) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let root = (scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first)?.rootViewController else { return }
+        var top = root
+        while let p = top.presentedViewController, !p.isBeingDismissed { top = p }
+        let p = SubFilePicker(f)
+        current = p
+        let vc = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        vc.delegate = p
+        vc.allowsMultipleSelection = false
+        vc.modalPresentationStyle = .formSheet
+        vc.overrideUserInterfaceStyle = .dark
+        top.present(vc, animated: true)
+    }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if let u = urls.first { onPick(u) }
+        Self.current = nil
+    }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { Self.current = nil }
+}
+
 enum TrackSheetKind: String, Identifiable { case subtitle, audio, more; var id: String { rawValue } }
 
 struct TrackSheet: View {
@@ -1355,16 +1384,14 @@ struct TrackSheet: View {
         }
         .preferredColorScheme(.dark)
         .tint(.green)
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: false) { r in
-            if case .success(let us) = r, let u = us.first { c.loadLocalSub(u) }
-        }
     }
 
     // MARK: 字幕 (one list like VidHub: 选择字幕 › …, 操作)
     private var allTracks: [TrackInfo] { c.subtitleTracks.filter { $0.id >= 0 && $0.name != "关闭" && $0.name != "Disable" } }
     /// Tracks added from files (sidecar / 导入 / 在线 / AI 译) — matched by file name.
     private func isExternal(_ t: TrackInfo) -> Bool {
-        c.loadedSubs.contains { s in
+        if t.name.hasSuffix("外挂") { return true }          // mpv marks sub-add'ed tracks
+        return c.loadedSubs.contains { s in
             let stem = (s.name as NSString).deletingPathExtension
             return t.name == s.name || (!stem.isEmpty && t.name.contains(stem)) || t.name.contains(s.url.deletingPathExtension().lastPathComponent)
         }
@@ -1384,7 +1411,7 @@ struct TrackSheet: View {
         navRow("text.bubble", "副字幕", c.secondaryKey == "off" ? "关闭" : secondaryName) { path.append(.secondary) }
         if aiOn { navRow("sparkles", "AI 字幕", c.captioner.running ? "开启" : "关闭") { path.append(.ai) } }
         navRow("magnifyingglass", "搜索字幕", nil, chevron: false) { openOnline() }
-        navRow("square.and.arrow.down", "导入字幕", nil, chevron: false) { importing = true }
+        navRow("square.and.arrow.down", "导入字幕", nil, chevron: false) { SubFilePicker.present { u in c.loadLocalSub(u) } }
         divider
         sectionTitle("操作")
         navRow("gearshape", "显示设置", nil) { path.append(.display) }
@@ -1411,7 +1438,7 @@ struct TrackSheet: View {
                 if external.isEmpty { empty("还没有外挂字幕") }
                 divider
                 navRow("magnifyingglass", "搜索字幕", nil, chevron: false) { openOnline() }
-                navRow("square.and.arrow.down", "导入字幕", nil, chevron: false) { importing = true }
+                navRow("square.and.arrow.down", "导入字幕", nil, chevron: false) { SubFilePicker.present { u in c.loadLocalSub(u) } }
             }
         case .secondary:
             page("副字幕") {

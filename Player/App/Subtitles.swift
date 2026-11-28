@@ -72,7 +72,13 @@ enum SubtitleService {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var ext = (name as NSString).pathExtension.lowercased()
         if !FileKinds.subtitle.contains(ext) { ext = "srt" }
-        let url = dir.appendingPathComponent(UUID().uuidString + "." + ext)
+        // a fresh folder per copy keeps the original file name (shown as the track name) without clashes
+        let one = dir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: one, withIntermediateDirectories: true)
+        var stem = ((name as NSString).lastPathComponent as NSString).deletingPathExtension
+        stem = String(stem.map { "/:\\".contains($0) ? "_" : $0 }.prefix(80))
+        if stem.isEmpty { stem = "subtitle" }
+        let url = one.appendingPathComponent(stem + "." + ext)
         if let s = decode(data) { try s.data(using: .utf8)!.write(to: url) } else { try data.write(to: url) }
         return url
     }

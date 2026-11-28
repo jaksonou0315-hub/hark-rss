@@ -509,7 +509,11 @@ final class MPVEngine: MediaEngine {
         for i in 0..<n {
             let b = "track-list/\(i)/"
             guard let type = core.string(b + "type"), let id = core.int(b + "id") else { continue }
-            let title = core.string(b + "title") ?? ""
+            var title = core.string(b + "title") ?? ""
+            // sub-add'ed files have no title: show the file name (temp copies keep the original name)
+            if title.isEmpty, core.flag(b + "external"), let fn = core.string(b + "external-filename") {
+                title = ((fn as NSString).lastPathComponent as NSString).deletingPathExtension
+            }
             let lang = core.string(b + "lang") ?? ""
             let codec = core.string(b + "codec") ?? ""
             var parts: [String] = []
