@@ -111,6 +111,16 @@ struct DetailView: View {
                     }
                     .scrollIndicators(.hidden)
                     .ignoresSafeArea(edges: .top)
+                    // pull down = rescan only this title's folders
+                    .refreshable {
+                        withAnimation { rescanMsg = "正在重新扫描「\(item.title)」…" }
+                        let r = await library.rescanItem(item.id)
+                        withAnimation { rescanMsg = r }
+                        Task {
+                            try? await Task.sleep(nanoseconds: 3_000_000_000)
+                            withAnimation { if rescanMsg == r { rescanMsg = nil } }
+                        }
+                    }
                     .onScrollGeometryChange(for: Bool.self) { g in
                         g.contentOffset.y + g.contentInsets.top < 30
                     } action: { _, atTop in
