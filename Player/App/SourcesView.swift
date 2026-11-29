@@ -233,6 +233,11 @@ struct FolderView: View {
             let src = currentSource
             Task { await library.rescanDir(source: src, dir: f); toast = "已重新扫描 \(f.name)" }
         } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+        Button {
+            toast = "正在只扫新增 \(f.name)…"
+            let src = currentSource
+            Task { await library.rescanDir(source: src, dir: f, newOnly: true); toast = "已扫完新增 \(f.name)" }
+        } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
         if isVideoFolder(f) {
             Button { editMatch(f) } label: { Label("编辑匹配", systemImage: "square.and.pencil") }
         }

@@ -425,6 +425,17 @@ final class LibraryStore: ObservableObject {
     }
 
     /// manual: a 重新扫描 button (not pull-to-refresh / adding a folder) — clears the 刮削失败账本 so everything is tried again.
+    /// 只扫新增文件 from Home: every source except 115 (115 throttles hard; it is scanned only from 文件源 by hand)
+    func scanNewOnly() async {
+        guard !scanning else { return }
+        skip115 = true
+        ScanCenter.shared.newOnly = true
+        await scan(force: false)
+        ScanCenter.shared.newOnly = false
+        skip115 = false
+    }
+    private var skip115 = false
+
     func scan(force: Bool = true, manual: Bool = false) async {
         if manual { ScrapeFailures.shared.reset() }
         if scanning { rescanPending = true; pendingForce = pendingForce || force; return }
@@ -481,7 +492,7 @@ final class LibraryStore: ObservableObject {
             if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
         }
         let before = Set(items.flatMap { $0.files.map(\.id) })
-        let folderSnapshot = folders
+        let folderSnapshot = skip115 ? folders.filter { SourceStore.shared.source($0.sourceId)?.kind != .pan115 } : folders
         let scanT0 = Date()
         ScanLog.log(.scan, "开始\(force ? "完整" : "增量")扫描：\(folderSnapshot.count) 个文件夹，现有 \(items.count) 部")
 
@@ -505,7 +516,7 @@ final class LibraryStore: ObservableObject {
         }
         let matcher = Task { @MainActor [weak self] in await self?.matchLoop() }
 
-        let outcome = await ScanCenter.shared.collect(folders, force: force, resume: false, counts: { [weak self] found, left, read in
+        let outcome = await ScanCenter.shared.collect(folderSnapshot, force: force, resume: false, counts: { [weak self] found, left, read in
             self?.foldersLeft = left
             self?.foldersRead = read
             if let self, found > self.scanFound { self.scanFound = found }
@@ -821,7 +832,7 @@ final class LibraryStore: ObservableObject {
     }
 
     /// 长按「重新扫描」 on a drive folder: relist it and everything under it now, rebuild, match what's new.
-    func rescanDir(source: MediaSource, dir: RemoteFile?) async {
+    func rescanDir(source: MediaSource, dir: RemoteFile?, newOnly: Bool = false) async {
         guard !source.kind.isMediaServer else { await scan(force: true); return }
         let name = dir?.name ?? source.name
         progress = "正在重新扫描 \(name)…"
@@ -829,8 +840,10 @@ final class LibraryStore: ObservableObject {
         lastResult = nil
         defer { progress = ""; dirScan = nil }
         let center = ScanCenter.shared
-        let run = CrawlRunHandle.make(center: center, source: source, db: center.db(source.id), gate: center.gate(source), force: true) { [weak self] m in self?.progress = m; self?.dirScan = "重新扫描「\(name)」"; self?.live.line = m }
+        center.newOnly = newOnly
+        let run = CrawlRunHandle.make(center: center, source: source, db: center.db(source.id), gate: center.gate(source), force: !newOnly) { [weak self] m in self?.progress = m; self?.dirScan = "\(newOnly ? "只扫新增" : "重新扫描")「\(name)」"; self?.live.line = m }
         await run(dir)
+        center.newOnly = false
         center.db(source.id).flush()
         let before = Set(items.map(\.id))
         // only this source's folders, and only files under the rescanned folder: assembling and rebuilding the
@@ -916,6 +929,23 @@ final class LibraryStore: ObservableObject {
         return (true, "已读取本地 NFO" + (parts.isEmpty ? "" : "：" + parts.joined(separator: "、")))
     }
 
+    /// The show folder above the season folders: list it, then any season folder it has that was never listed
+    /// (only folders that look like seasons, so a category folder above a film never fans out).
+    private func relistSeasons(_ src: MediaSource, db: SnapshotDB, parents: [DirSnap]) async {
+        let ids = Set(parents.compactMap { $0.dir?.id })
+        let shows = db.dirs.values.filter { $0.children.contains { ids.contains($0.id) } }
+        let seasonRe = try? NSRegularExpression(pattern: "^(season ?\\d+|s\\d{1,2}|第.{1,3}季|specials?)$", options: [.caseInsensitive])
+        for show in shows.prefix(2) {
+            guard let list = try? await ScanCenter.shared.browse(src, show.dir) else { continue }
+            for d in list where d.isDir && !ids.contains(d.id) {
+                let n = d.name.trimmingCharacters(in: .whitespaces)
+                if seasonRe?.firstMatch(in: n, range: NSRange(n.startIndex..., in: n)) != nil {
+                    _ = try? await ScanCenter.shared.browse(src, d)
+                }
+            }
+        }
+    }
+
     /// Items rebuilt from one source's files keep their versions on other sources.
     private func keepOtherSourceFiles(_ built: [LibraryItem], source: UUID) -> [LibraryItem] {
         let old = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -941,6 +971,7 @@ final class LibraryStore: ObservableObject {
                 _ = try? await ScanCenter.shared.browse(src, snap.dir)
                 for m in snap.children where m.isDir && m.name.lowercased() == "metadata" { _ = try? await ScanCenter.shared.browse(src, m) }
             }
+            if it.isTV { await relistSeasons(src, db: db, parents: parents) }
         }
         // rebuild from the item's own sources only (the whole library at once is a big memory spike)
         let sids = Set(it.files.map(\.sourceId))
@@ -967,6 +998,8 @@ final class LibraryStore: ObservableObject {
                 // Emby/Jellyfin keep episode thumbnails in a metadata/ sub-folder
                 for m in snap.children where m.isDir && m.name.lowercased() == "metadata" { _ = try? await ScanCenter.shared.browse(src, m) }
             }
+            // a show: list its own folder again too, so a new 「Season 2」 folder (and the episodes in it) is found
+            if it.isTV { await relistSeasons(src, db: db, parents: parents) }
         }
         // rebuild from the item's own sources only (the whole library at once is a big memory spike)
         let sids = Set(it.files.map(\.sourceId))

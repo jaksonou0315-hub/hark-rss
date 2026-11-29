@@ -590,7 +590,7 @@ struct HomeView: View {
                     }
                     .scrollIndicators(.hidden)
                     .ignoresSafeArea(edges: .top)
-                    .refreshable { await library.scan(force: false) }     // pull = 只扫新增 (folders past their TTL)
+                    .refreshable { await library.scanNewOnly() }     // pull = 只扫新增 (115 skipped)
                     // hide the top controls while scrolling down, bring them back on any upward scroll (or at the top)
                     .onScrollGeometryChange(for: CGFloat.self) { g in g.contentOffset.y + g.contentInsets.top } action: { old, y in
                         let show: Bool
@@ -660,7 +660,7 @@ struct HomeView: View {
             }
             Spacer()
             Menu {
-                Button { Task { await library.scan(force: false) } } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
+                Button { Task { await library.scanNewOnly() } } label: { Label("只扫新增文件（不含 115）", systemImage: "plus.magnifyingglass") }
                 Button { Task { await library.scan(force: true, manual: true) } } label: { Label("全盘重新扫描", systemImage: "arrow.clockwise") }
                 Button { showFolders = true } label: { Label("管理媒体库文件夹", systemImage: "folder.badge.gearshape") }
             } label: {

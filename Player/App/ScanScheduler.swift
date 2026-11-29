@@ -342,6 +342,9 @@ struct ScanOutcome {
 
 @MainActor
 final class ScanCenter: ObservableObject {
+    /// 只扫新增文件: list every folder never listed and every folder that holds sub-folders (so new folders anywhere
+    /// are found), but skip already-listed leaf folders that are still fresh. Set around one crawl.
+    var newOnly = false
     static let shared = ScanCenter()
     @Published private(set) var stats: [UUID: GateStats] = [:]
     private var gates: [UUID: SourceGate] = [:]
@@ -614,7 +617,9 @@ private final class CrawlRun {
 
     init(center: ScanCenter, source: MediaSource, db: SnapshotDB, gate: SourceGate, force: Bool, progress: @escaping (String) -> Void) {
         self.center = center; self.source = source; self.db = db; self.gate = gate; self.force = force; self.progress = progress
+        self.newOnly = center.newOnly
     }
+    let newOnly: Bool
 
     func enqueue(dir: RemoteFile?, depth: Int, type: ScanTaskType, retry: Int = 0, delayMs: Int = 0, reauthed: Bool = false, discLevel: Int = 0) {
         let key = SnapshotDB.key(dir)
@@ -674,7 +679,9 @@ private final class CrawlRun {
         // force = relist anything not verified in the last 15 min, so an interrupted full rescan resumes where it stopped
         // (only when the previous full rescan was cut short; a normal 重新扫描 lists every folder so new files always show)
         let recent = resumeWindow > 0 && (db[key].map { Date().timeIntervalSince($0.verifiedAt) < resumeWindow } ?? false)
-        let mustList = job.retry > 0 || (force ? !recent : db.isDue(key))
+        let mustList = job.retry > 0 || (force ? !recent
+            : newOnly ? (db[key].map { s in s.children.contains { $0.isDir } || db.isDue(key) } ?? true)
+            : db.isDue(key))
         if !mustList, let snap = db[key] {
             visited.insert(key)
             skipped += 1
