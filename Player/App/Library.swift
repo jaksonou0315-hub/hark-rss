@@ -821,9 +821,16 @@ final class LibraryStore: ObservableObject {
         await run(dir)
         center.db(source.id).flush()
         let before = Set(items.map(\.id))
-        let f = await center.snapshotFound(folders)
+        // only this source's folders, and only files under the rescanned folder: assembling and rebuilding the
+        // whole library (90k+ files, several copies) for one folder pushed memory past 6 GB (jetsam, 2026-11-29)
+        let all = await center.snapshotFound(folders.filter { $0.sourceId == source.id })
+        let dirPath = dir?.path ?? ""
+        let f = dir == nil ? all : all.filter { x in
+            (!dirPath.isEmpty && x.file.path.hasPrefix(dirPath)) || x.parents.contains(name) || x.folder.dir.id == dir?.id
+        }
         let current = items
-        let (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
+        var (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
+        built = keepOtherSourceFiles(built, source: source.id)
         // only touch items from this folder; everything else stays as it was
         let touched = Set(built.filter { b in b.files.contains { lf in
             lf.sourceId == source.id && (dir == nil || (lf.file.meta["dirPath"] ?? "").contains("/\(name)") || lf.file.path.contains("/\(name)/") || (!(dir?.path.isEmpty ?? true) && lf.file.path.hasPrefix(dir!.path)))
@@ -897,6 +904,20 @@ final class LibraryStore: ObservableObject {
         return (true, "已读取本地 NFO" + (parts.isEmpty ? "" : "：" + parts.joined(separator: "、")))
     }
 
+    /// Items rebuilt from one source's files keep their versions on other sources.
+    private func keepOtherSourceFiles(_ built: [LibraryItem], source: UUID) -> [LibraryItem] {
+        let old = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return built.map { b in
+            guard let o = old[b.id] else { return b }
+            let others = o.files.filter { $0.sourceId != source }
+            guard !others.isEmpty else { return b }
+            var x = b
+            let have = Set(x.files.map(\.id))
+            x.files += others.filter { !have.contains($0.id) }
+            return x
+        }
+    }
+
     /// List the item's folders (and their metadata/ sub-folder) again and rebuild items from the fresh listings.
     private func relistFolders(of it: LibraryItem) async {
         let fileIds = Set(it.files.map(\.file.id))
@@ -909,9 +930,12 @@ final class LibraryStore: ObservableObject {
                 for m in snap.children where m.isDir && m.name.lowercased() == "metadata" { _ = try? await ScanCenter.shared.browse(src, m) }
             }
         }
-        let f = await ScanCenter.shared.snapshotFound(folders)
+        // rebuild from the item's own sources only (the whole library at once is a big memory spike)
+        let sids = Set(it.files.map(\.sourceId))
+        let f = await ScanCenter.shared.snapshotFound(folders.filter { sids.contains($0.sourceId) })
         let current = items
-        let (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
+        var (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
+        for sid in sids { built = keepOtherSourceFiles(built, source: sid) }
         let have = Set(built.map(\.id))
         items = built + items.filter { !have.contains($0.id) }
     }
@@ -932,9 +956,12 @@ final class LibraryStore: ObservableObject {
                 for m in snap.children where m.isDir && m.name.lowercased() == "metadata" { _ = try? await ScanCenter.shared.browse(src, m) }
             }
         }
-        let f = await ScanCenter.shared.snapshotFound(folders)
+        // rebuild from the item's own sources only (the whole library at once is a big memory spike)
+        let sids = Set(it.files.map(\.sourceId))
+        let f = await ScanCenter.shared.snapshotFound(folders.filter { sids.contains($0.sourceId) })
         let current = items
-        let (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
+        var (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
+        for sid in sids { built = keepOtherSourceFiles(built, source: sid) }
         let have = Set(built.map(\.id))
         items = built + items.filter { !have.contains($0.id) }
         // force a fresh match unless the user pinned one — the same lookup a scan uses, so a show matched from
