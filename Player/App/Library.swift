@@ -132,6 +132,31 @@ final class LibraryStore: ObservableObject {
         while let nx = mergedInto[cur], n < 8, !items.contains(where: { $0.id == cur }) { cur = nx; n += 1 }
         return cur
     }
+    /// Files the user split off into their own item (版本 › 编辑这个版本的信息): file id → item key. buildItems honours it.
+    nonisolated static let splitKey = "lib.splitFiles"
+    nonisolated static func splitFiles() -> [String: String] { (UserDefaults.standard.dictionary(forKey: splitKey) as? [String: String]) ?? [:] }
+
+    /// Take one version out of a merged film into an item of its own; returns the new item id.
+    func splitVersion(_ itemId: String, fileId: String) -> String? {
+        guard let j = items.firstIndex(where: { $0.id == itemId }), items[j].files.count > 1,
+              let fi = items[j].files.firstIndex(where: { $0.id == fileId }) else { return nil }
+        let key = "split:" + fileId
+        var m = Self.splitFiles(); m[fileId] = key
+        UserDefaults.standard.set(m, forKey: Self.splitKey)
+        var src = items[j]
+        let f = src.files.remove(at: fi)
+        items[j] = src
+        var n = src
+        n.id = key
+        n.files = [f]
+        n.added = Date()
+        items.insert(n, at: j + 1)
+        mergedInto[key] = nil
+        Groupings.invalidateCaches()
+        save()
+        return key
+    }
+
     private func mergeDuplicateShows() {
         var first: [Int: Int] = [:]
         var drop = IndexSet()
@@ -553,6 +578,7 @@ final class LibraryStore: ObservableObject {
         var groups: [String: ScanGroup] = [:]
         var order: [String] = []
         let excluded = LibraryStore.excludedFiles()
+        let splits = LibraryStore.splitFiles()
         // 同名不同年的剧 (大叔的爱 2021 / 2025) stay apart: a show's key gets its year only when one title has several years
         var tvYears: [String: Set<Int>] = [:]
         var parsedAll: [(ScanFound, ParsedName)] = []
@@ -586,6 +612,7 @@ final class LibraryStore: ObservableObject {
             ff.meta["dirPath"] = "/" + ([rootName.isEmpty ? f.folder.title : rootName] + f.parents.reversed()).filter { !$0.isEmpty }.joined(separator: "/")
             let lf = LibraryFile(id: f.source.id.uuidString + ":" + f.file.id, sourceId: f.source.id, file: ff,
                                  season: p.season, episode: p.episode, subtitles: f.subs)
+            if let sk = splits[lf.id] { key = sk }
             if groups[key] == nil { groups[key] = ScanGroup(parsed: p, files: [], serverPoster: f.file.posterURL, serverOverview: f.file.overview); order.append(key) }
             groups[key]?.files.append(lf)
         }

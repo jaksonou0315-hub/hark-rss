@@ -77,6 +77,7 @@ struct DetailView: View {
     @State private var expanded = false
     @State private var showAllEpisodes = false
     @State private var showEdit = false
+    @State private var editVersion: String?     // 版本 long-press › 编辑信息: that file only
     @State private var barsVisible = true
     @State private var confirmRemove = false
     @State private var deleteVersion: LibraryFile?
@@ -158,7 +159,7 @@ struct DetailView: View {
                 if let hi = d?.posterHi, hi != item.poster { await tone.load(hi) }
             }
         }
-        .sheet(isPresented: $showEdit) { if let item { EditInfoView(item: item) } }
+        .sheet(isPresented: $showEdit, onDismiss: { editVersion = nil }) { if let item { EditInfoView(item: item, splitFileId: editVersion) } }
         .confirmationDialog("从媒体库中移除？", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("移除", role: .destructive) { library.removeItem(library.resolve(itemId)); dismiss() }
         } message: { Text("网盘里的文件不会被删除，可在 设置 › 媒体库 里恢复。") }
@@ -534,7 +535,7 @@ struct DetailView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            Button { showEdit = true } label: { Label("编辑信息", systemImage: "square.and.pencil") }
+                            Button { editVersion = f.id; showEdit = true } label: { Label("编辑这个版本的信息", systemImage: "square.and.pencil") }
                             Button(role: .destructive) { deleteVersion = f } label: { Label("删除这个版本", systemImage: "trash") }
                         }
                     }

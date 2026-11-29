@@ -236,6 +236,8 @@ struct DownloadsView: View {
 
 struct EditInfoView: View {
     let item: LibraryItem
+    /// set when opened from one 版本's long-press: the match applies to that file only, which leaves this item
+    var splitFileId: String? = nil
     @EnvironmentObject var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -334,7 +336,12 @@ struct EditInfoView: View {
                 }
             }
             .task {
-                query = item.title
+                if let fid = splitFileId, let f = item.files.first(where: { $0.id == fid }) {
+                    let p = NameParser.parse(f.file.name, parents: [])
+                    query = p.title.isEmpty ? item.title : p.title + (p.year.map { " \($0)" } ?? "")
+                } else {
+                    query = item.title
+                }
                 tv = item.isTV
                 selected = item.tmdbId ?? (library.overrides[item.id] != nil ? -1 : nil)
                 let o = library.overrides[item.id]
@@ -351,10 +358,16 @@ struct EditInfoView: View {
         saving = true
         Task {
             let m = selected == -1 ? nil : results.first { $0.id == selected }
+            // a different film picked for one version: that file becomes its own item (it was merged in only
+            // because it had matched the same TMDB id), instead of renaming the whole page
+            var target = item.id
+            if let fid = splitFileId, item.files.count > 1, m?.id != item.tmdbId, let nid = library.splitVersion(item.id, fileId: fid) {
+                target = nid
+            }
             if let m, m.kind == "tv" {
-                await library.applyMatch(item.id, m, season: pickSeason, episode: pickEpisode)
+                await library.applyMatch(target, m, season: pickSeason, episode: pickEpisode)
             } else {
-                await library.applyMatch(item.id, m)
+                await library.applyMatch(target, m)
             }
             dismiss()
         }
