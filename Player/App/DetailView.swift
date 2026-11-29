@@ -27,14 +27,35 @@ final class PosterTone: ObservableObject {
     @Published var color: Color = Color(white: 0.16)
     @Published var isLight = false
     @Published var image: UIImage?
+    /// small pre-blurred copy for the page background (blurring the full poster live on every frame heated the phone)
+    @Published var blurred: UIImage?
+    private static let blurCache = NSCache<NSURL, UIImage>()
     private var loaded: URL?
     private static let ctx = CIContext(options: [.workingColorSpace: NSNull()])
+
+    nonisolated private static func makeBlurred(_ img: UIImage) -> UIImage? {
+        // shrink to ~160 px first: a blur this strong loses nothing, and it is ~100× less work
+        let w: CGFloat = 160, h = w * img.size.height / max(img.size.width, 1)
+        let small = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+            .image { _ in img.draw(in: CGRect(x: 0, y: 0, width: w, height: h)) }
+        guard let ci = CIImage(image: small) else { return nil }
+        let blurred = ci.clampedToExtent().applyingGaussianBlur(sigma: 9).cropped(to: ci.extent)
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.25])
+        let ctx = CIContext(options: [.useSoftwareRenderer: false])
+        guard let cg = ctx.createCGImage(blurred, from: ci.extent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
 
     func load(_ url: URL?) async {
         guard let url, url != loaded else { return }
         loaded = url
         guard let (data, _) = try? await PosterCache.session.data(from: url), let img = UIImage(data: data) else { return }
         image = img
+        if let b = Self.blurCache.object(forKey: url as NSURL) { blurred = b }
+        else {
+            let b = await Task.detached(priority: .utility) { Self.makeBlurred(img) }.value
+            if let b { Self.blurCache.setObject(b, forKey: url as NSURL); withAnimation(.easeOut(duration: 0.35)) { blurred = b } }
+        }
         // average of the bottom third, which is what the background continues from
         guard let ci = CIImage(image: img) else { return }
         let e = ci.extent
@@ -197,19 +218,17 @@ struct DetailView: View {
     @ViewBuilder private func backdrop(_ size: CGSize) -> some View {
         ZStack {
             tone.color
-            if let img = tone.image {
-                Image(uiImage: img).resizable().scaledToFill()
+            if let img = tone.blurred {
+                // pre-blurred small image, scaled up: same frosted look, no live blur or material while scrolling
+                Image(uiImage: img).resizable().interpolation(.medium).scaledToFill()
                     .frame(width: size.width, height: size.height + 120)
                     .clipped()
-                    .blur(radius: 48, opaque: true)
-                    .saturation(1.25)
                     .transition(.opacity)
-                Rectangle().fill(.ultraThinMaterial).opacity(0.55)
-                LinearGradient(colors: [.black.opacity(0.10), .black.opacity(0.42)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.black.opacity(0.22), .black.opacity(0.50)], startPoint: .top, endPoint: .bottom)
             }
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.35), value: tone.image != nil)
+        .animation(.easeInOut(duration: 0.35), value: tone.blurred != nil)
     }
 
     private func hero(_ item: LibraryItem, width: CGFloat, height: CGFloat) -> some View {

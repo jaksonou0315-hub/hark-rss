@@ -46,15 +46,23 @@ struct GlassGroup<Content: View>: View {
 }
 
 struct AuroraBackground: View {
+    private func glow(_ c: Color, _ a: Double, _ d: CGFloat) -> some View {
+        RadialGradient(colors: [c.opacity(a), c.opacity(a * 0.45), c.opacity(0)], center: .center, startRadius: 0, endRadius: d * 0.95)
+            .frame(width: d * 2, height: d * 2)
+    }
     var body: some View {
         ZStack {
             LinearGradient(colors: [Color(red: 0.05, green: 0.05, blue: 0.12), Color(red: 0.10, green: 0.04, blue: 0.16), Color(red: 0.02, green: 0.09, blue: 0.14)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
-            Circle().fill(Color.pink.opacity(0.28)).frame(width: 340).blur(radius: 110).offset(x: -130, y: -300)
-            Circle().fill(Color.cyan.opacity(0.22)).frame(width: 320).blur(radius: 110).offset(x: 150, y: 280)
-            Circle().fill(Color.indigo.opacity(0.3)).frame(width: 260).blur(radius: 90).offset(x: 120, y: -60)
+            // soft glows as radial gradients: three 100-pt Gaussian blurs behind every scrolling page were
+            // re-rendered constantly (heat / lag, 2026-11-30); a gradient looks the same and costs nothing
+            glow(.pink, 0.28, 340).offset(x: -130, y: -300)
+            glow(.cyan, 0.22, 320).offset(x: 150, y: 280)
+            glow(.indigo, 0.30, 260).offset(x: 120, y: -60)
         }
+        .drawingGroup(opaque: true)
         .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }
 

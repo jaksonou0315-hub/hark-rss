@@ -688,6 +688,11 @@ private final class CrawlRun {
             expand(job, snap.children)
             return
         }
+        // the phone is hot: hold the crawl until it cools (scanning is never worth a thermal throttle)
+        while ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue, !Task.isCancelled {
+            progress("手机温度偏高，扫描暂停中…")
+            try? await Task.sleep(for: .seconds(10))
+        }
         progress("正在扫描（已读 \(listed) 个文件夹，剩 \(pending.count + inFlight.count)）\(job.dir?.name ?? source.name)")
         let provider = SourceStore.shared.provider(for: source)
         do {
