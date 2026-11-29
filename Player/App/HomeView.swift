@@ -1615,13 +1615,31 @@ struct LibrarySearchView: View {
         picks = Array(src.shuffled().prefix(9)).map(\.id)
     }
 
-    private var results: [LibraryItem] {
+    /// Computed off the main thread after a short pause in typing, only when the query changes: filtering every
+    /// title and 90k file names inside body, on each keystroke and each library publish during a scan, blocked the
+    /// main thread until iOS killed the app (watchdog 0x8BADF00D, 2026-11-30).
+    @State private var results: [LibraryItem] = []
+    @State private var searchTask: Task<Void, Never>?
+    private func runSearch() {
+        searchTask?.cancel()
         let t = q.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { return [] }
-        return library.items.filter {
-            $0.title.localizedCaseInsensitiveContains(t) || ($0.originalTitle ?? "").localizedCaseInsensitiveContains(t)
-                || ($0.genres ?? []).contains { $0.localizedCaseInsensitiveContains(t) }
-                || $0.files.contains { $0.file.name.localizedCaseInsensitiveContains(t) }
+        guard !t.isEmpty else { results = []; return }
+        let pool = library.items
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            let r = await Task.detached(priority: .userInitiated) { () -> [LibraryItem] in
+                var out: [LibraryItem] = []
+                for it in pool {
+                    if Task.isCancelled { break }
+                    if it.title.localizedCaseInsensitiveContains(t) || (it.originalTitle ?? "").localizedCaseInsensitiveContains(t)
+                        || (it.genres ?? []).contains(where: { $0.localizedCaseInsensitiveContains(t) })
+                        || it.files.contains(where: { $0.file.name.localizedCaseInsensitiveContains(t) }) { out.append(it) }
+                }
+                return out
+            }.value
+            guard !Task.isCancelled else { return }
+            results = r
         }
     }
 
@@ -1687,6 +1705,7 @@ struct LibrarySearchView: View {
             }
             .navigationTitle("搜索")
             .searchable(text: $q, prompt: "影片、剧集、类型、文件名")
+            .onChange(of: q) { _, _ in runSearch() }
             .onSubmit(of: .search) { remember(q) }
             .onAppear { if picks.isEmpty { shuffle() } }
             .onChange(of: library.items.count) { _, _ in if picks.isEmpty { shuffle() } }
