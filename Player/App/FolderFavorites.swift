@@ -300,14 +300,23 @@ extension ScanCenter {
     }
 
     /// Name search over the snapshot trees of the starred folders only (no network).
-    func searchFavorites(_ q: String, _ favs: [FavoriteFolder]) -> [FavoriteFileHit] {
+    /// Runs off the main thread: walking tens of thousands of folders on every keystroke froze typing.
+    func searchFavorites(_ q: String, _ favs: [FavoriteFolder]) async -> [FavoriteFileHit] {
         let t = q.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return [] }
-        var out: [FavoriteFileHit] = []
-        var seen = Set<String>()
+        var jobs: [(MediaSource, FavoriteFolder, [String: DirSnap])] = []
         for fav in favs {
             guard let s = SourceStore.shared.source(fav.sourceId) else { continue }
-            let db = db(s.id)
+            jobs.append((s, fav, db(s.id).dirs))          // copy-on-write, no real copy
+        }
+        return await Task.detached(priority: .userInitiated) { Self.searchWork(t, jobs) }.value
+    }
+
+    nonisolated private static func searchWork(_ t: String, _ jobs: [(MediaSource, FavoriteFolder, [String: DirSnap])]) -> [FavoriteFileHit] {
+        var out: [FavoriteFileHit] = []
+        var seen = Set<String>()
+        for (s, fav, db) in jobs {
+            if Task.isCancelled { break }
             var stack: [(String, String, Int)] = [(SnapshotDB.key(fav.dir), fav.title, 0)]
             while let top = stack.popLast(), out.count < 400 {
                 let (key, place, depth) = top
@@ -397,7 +406,19 @@ struct FavoriteFilesSearchView: View {
         .contentShape(Rectangle())
     }
 
-    private func refresh() { hits = ScanCenter.shared.searchFavorites(q, favs.items) }
+    @State private var searchTask: Task<Void, Never>?
+    /// debounced: pinyin input fires a change per letter ("la", "la bi", …)
+    private func refresh() {
+        searchTask?.cancel()
+        let query = q, fs = favs.items
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            let r = await ScanCenter.shared.searchFavorites(query, fs)
+            guard !Task.isCancelled else { return }
+            hits = r
+        }
+    }
 
     private func buildIndex() async {
         for f in favs.items {
