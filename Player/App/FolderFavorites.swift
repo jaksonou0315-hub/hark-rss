@@ -304,20 +304,20 @@ extension ScanCenter {
     func searchFavorites(_ q: String, _ favs: [FavoriteFolder]) async -> [FavoriteFileHit] {
         let t = q.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return [] }
-        var jobs: [(MediaSource, FavoriteFolder, [String: DirSnap])] = []
+        var jobs: [(MediaSource, FavoriteFolder, String, [String: DirSnap])] = []
         for fav in favs {
             guard let s = SourceStore.shared.source(fav.sourceId) else { continue }
-            jobs.append((s, fav, db(s.id).dirs))          // copy-on-write, no real copy
+            jobs.append((s, fav, SnapshotDB.key(fav.dir), db(s.id).dirs))          // copy-on-write, no real copy
         }
         return await Task.detached(priority: .userInitiated) { Self.searchWork(t, jobs) }.value
     }
 
-    nonisolated private static func searchWork(_ t: String, _ jobs: [(MediaSource, FavoriteFolder, [String: DirSnap])]) -> [FavoriteFileHit] {
+    nonisolated private static func searchWork(_ t: String, _ jobs: [(MediaSource, FavoriteFolder, String, [String: DirSnap])]) -> [FavoriteFileHit] {
         var out: [FavoriteFileHit] = []
         var seen = Set<String>()
-        for (s, fav, db) in jobs {
+        for (s, fav, root, db) in jobs {
             if Task.isCancelled { break }
-            var stack: [(String, String, Int)] = [(SnapshotDB.key(fav.dir), fav.title, 0)]
+            var stack: [(String, String, Int)] = [(root, fav.title, 0)]
             while let top = stack.popLast(), out.count < 400 {
                 let (key, place, depth) = top
                 guard seen.insert(s.id.uuidString + key).inserted, let snap = db[key] else { continue }
