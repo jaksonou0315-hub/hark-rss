@@ -64,7 +64,7 @@ enum Groupings {
             switch self {
             case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动画"
             case .variety: "综艺"; case .doc: "纪录片"; case .bl: "BL"; case .other: "其他"
-            case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .disney: "迪斯尼"; case .nick: "Nickelodeon"; case .cn: "CN卡通"
+            case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通"
             }
         }
         var icon: String {
@@ -255,7 +255,7 @@ enum Groupings {
     enum Studio: String {
         case disney, nick, cn
         var category: Category { switch self { case .disney: .disney; case .nick: .nick; case .cn: .cn } }
-        var name: String { switch self { case .disney: "迪斯尼"; case .nick: "Nickelodeon"; case .cn: "CN卡通" } }
+        var name: String { switch self { case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通" } }
         var subs: [DisneySub] {
             switch self { case .disney: DisneySub.allCases; case .nick: [.movie, .animeMovie, .tv, .anime]; case .cn: [.movie, .animeMovie, .anime] }
         }
@@ -574,7 +574,7 @@ struct HomeView: View {
                             shelfRow("动画电影", shelves.animeMovies)
                             shelfRow("电视剧", shelves.shows)
                             shelfRow("迪斯尼", shelves.disney, route: .disney)
-                            shelfRow("Nickelodeon", shelves.nick, route: .nick)
+                            shelfRow("尼克频道", shelves.nick, route: .nick)
                             shelfRow("CN卡通", shelves.cn, route: .cn)
                             shelfRow("短剧漫剧", shelves.shortDramas)
                             shelfRow("动画", shelves.anime)
@@ -615,7 +615,7 @@ struct HomeView: View {
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
                 case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
-                case .nick: ItemGridView(title: "Nickelodeon", ids: [], disney: true, studio: .nick)
+                case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
                 case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
                 }
             }
@@ -689,9 +689,16 @@ struct HomeView: View {
 
     // MARK: rows
 
+    private static let shelfLogos: [String: (String, CGFloat)] = ["迪斯尼": ("logo-disney", 30), "尼克频道": ("logo-nick", 22), "CN卡通": ("logo-cn", 34)]
     private func header(_ title: String, count: Int, route: ShelfRoute) -> some View {
         HStack {
-            Text(title).font(.title3.bold())
+            // 迪斯尼 / 尼克频道 / CN卡通: the studio's logo instead of the name (user, 2026-11-29)
+            if let logo = Self.shelfLogos[title] {
+                Image(logo.0).resizable().scaledToFit().frame(height: logo.1)
+                    .accessibilityLabel(title)
+            } else {
+                Text(title).font(.title3.bold())
+            }
             Spacer()
             // Button + path.append: a NavigationLink whose value (thousands of ids) changes on every
             // rebuild during sync/enrich lost the tap.
@@ -1684,7 +1691,7 @@ struct LibrarySearchView: View {
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
                 case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
-                case .nick: ItemGridView(title: "Nickelodeon", ids: [], disney: true, studio: .nick)
+                case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
                 case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
                 }
             }
