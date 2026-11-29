@@ -610,7 +610,7 @@ struct HomeView: View {
             .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
             .navigationDestination(for: ShelfRoute.self) { r in
                 switch r {
-                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: t == "电影" || t == "动画电影")
+                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影"))
                 case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
@@ -1712,7 +1712,7 @@ struct LibrarySearchView: View {
             .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
             .navigationDestination(for: ShelfRoute.self) { r in
                 switch r {
-                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: t == "电影" || t == "动画电影")
+                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影"))
                 case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)

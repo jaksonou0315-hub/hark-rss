@@ -77,6 +77,7 @@ struct DetailView: View {
     @State private var expanded = false
     @State private var showAllEpisodes = false
     @State private var showEdit = false
+    @State private var askVersion = false
     @State private var editVersion: String?     // 版本 long-press › 编辑信息: that file only
     @State private var barsVisible = true
     @State private var confirmRemove = false
@@ -169,6 +170,12 @@ struct DetailView: View {
                 if let hi = d?.posterHi, hi != item.poster { await tone.load(hi) }
             }
         }
+        .confirmationDialog("选择播放版本", isPresented: $askVersion, titleVisibility: .visible) {
+            if let item {
+                ForEach(item.files) { f in Button(f.file.name) { play(f, item) } }
+            }
+            Button("取消", role: .cancel) {}
+        }
         .sheet(isPresented: $showEdit, onDismiss: { editVersion = nil }) { if let item { EditInfoView(item: item, splitFileId: editVersion) } }
         .confirmationDialog("从媒体库中移除？", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("移除", role: .destructive) { library.removeItem(library.resolve(itemId)); dismiss() }
@@ -224,7 +231,7 @@ struct DetailView: View {
             )
 
             VStack(spacing: 10) {
-                if let logo = details?.logo {
+                if let logo = details?.logo, MetaPrefs.showLogo(tv: item.isTV) {
                     AsyncImage(url: logo) { ph in
                         if let i = ph.image { i.resizable().scaledToFit() } else { titleText(item) }
                     }
@@ -238,7 +245,7 @@ struct DetailView: View {
                     Text(sub).font(.subheadline).foregroundStyle(.white.opacity(0.85))
                 }
                 if let f = firstPlayable(item) {
-                    Button { play(f, item) } label: {
+                    Button { playMain(f, item) } label: {
                         Label(resumeLabel(item, f), systemImage: "play.fill")
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(.black)
@@ -268,7 +275,7 @@ struct DetailView: View {
         if let c = details?.countries, !c.isEmpty { parts.append(c.joined(separator: ",")) }
         if let g = details?.genres, !g.isEmpty { parts.append(g.prefix(2).joined(separator: ",")) }
         if !item.isTV, let rt = details?.runtime, rt > 0 { parts.append("\(rt / 60 > 0 ? "\(rt / 60)小时" : "")\(rt % 60)分钟") }
-        let rating = MetaSource.douban && (item.dbRating ?? 0) > 0 ? item.dbRating : (details?.rating ?? item.rating)
+        let rating = !MetaPrefs.showRating(tv: item.isTV) ? nil : MetaSource.douban && (item.dbRating ?? 0) > 0 ? item.dbRating : (details?.rating ?? item.rating)
         let ps = parts
         return HStack(spacing: 8) {
             if let r = rating, r > 0 {
@@ -385,7 +392,7 @@ struct DetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onTapGesture { withAnimation(.easeInOut) { expanded.toggle() } }
             }
-            if let r = item.dbRating, r > 0, let id = item.dbId, !id.isEmpty {
+            if MetaPrefs.showRating(tv: item.isTV), let r = item.dbRating, r > 0, let id = item.dbId, !id.isEmpty {
                 Link(destination: URL(string: "https://movie.douban.com/subject/\(id)/")!) {
                     HStack(spacing: 6) {
                         Text("豆瓣").font(.caption2.weight(.black)).padding(.horizontal, 5).padding(.vertical, 2)
@@ -394,7 +401,7 @@ struct DetailView: View {
                     }
                 }
             }
-            if let vc = details?.voteCount, vc > 0, let r = details?.rating, r > 0 {
+            if MetaPrefs.showRating(tv: item.isTV), let vc = details?.voteCount, vc > 0, let r = details?.rating, r > 0 {
                 HStack(spacing: 6) {
                     Text("TMDB").font(.caption2.weight(.black)).padding(.horizontal, 5).padding(.vertical, 2)
                         .background(Color(red: 0.0, green: 0.82, blue: 0.67), in: RoundedRectangle(cornerRadius: 3)).foregroundStyle(.black)
@@ -874,12 +881,22 @@ struct DetailView: View {
             return eps.first { !marks.watched.contains($0.id) } ?? eps.first
         }
         if let p = pickedEp, let f = item.files.first(where: { $0.id == p }) { return f }
-        return item.files.first
+        return MetaPrefs.pick(item.files, mode: MetaPrefs.defaultVersion) ?? item.files.first     // 合并后默认选择版本
     }
 
     private func resumeLabel(_ item: LibraryItem, _ f: LibraryFile) -> String {
         if item.isTV, let e = f.episode, f.id != item.episodes(season: season ?? item.seasons.first).first?.id { return "播放 第\(e)集" }
         return "播放"
+    }
+
+    /// the big 播放 button: 设置 › 系列与版本 › 播放版本 decides which version of a multi-version film plays
+    private func playMain(_ f: LibraryFile, _ item: LibraryItem) {
+        guard !item.isTV, item.files.count > 1, pickedEp == nil else { play(f, item); return }
+        switch MetaPrefs.playVersion {
+        case "ask": askVersion = true
+        case "quality", "smooth": play(MetaPrefs.pick(item.files, mode: MetaPrefs.playVersion) ?? f, item)
+        default: play(f, item)
+        }
     }
 
     private func play(_ f: LibraryFile, _ item: LibraryItem) {

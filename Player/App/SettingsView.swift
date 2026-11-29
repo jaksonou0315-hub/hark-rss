@@ -80,6 +80,12 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink { MetadataSettingsView() } label: {
+                        Label("元数据和封面", systemImage: "photo.on.rectangle.angled")
+                    }
+                    NavigationLink { SeriesVersionSettingsView() } label: {
+                        Label("系列与版本", systemImage: "square.stack")
+                    }
                     NavigationLink { DanmakuSettingsView() } label: {
                         Label("弹幕", systemImage: "text.bubble.fill")
                     }

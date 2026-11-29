@@ -164,6 +164,7 @@ final class LibraryStore: ObservableObject {
         // same TMDB id = same show / film, whatever the file names say (films get more versions)
         for (i, it) in merged.enumerated() {
             guard let t0 = it.tmdbId else { continue }
+            if !it.isTV && !MetaPrefs.mergeVersions { continue }      // 设置 › 系列与版本 › 电影多版本合并
             let t = it.isTV ? t0 : -t0
             if let k = first[t] {
                 let have = Set(merged[k].files.map(\.id))
@@ -1043,6 +1044,7 @@ final class LibraryStore: ObservableObject {
     /// 4 lookups in flight at once (one at a time took 1–3 s per title from China); results are applied on the main actor.
     private static let matchWidth = 4
     private func nextToMatch() -> LibraryItem? {
+        guard MetaPrefs.autoFetch else { return nil }         // 设置 › 元数据和封面 › 自动下载元数据
         if let s = stagedOrder.lazy.compactMap({ self.staged[$0] }).first(where: { !self.matchTried.contains($0.id) && !self.matchGaveUp($0) }) { return s }
         return items.first(where: { needsMatch($0) && !matchTried.contains($0.id) && !matchGaveUp($0) })
     }
@@ -1096,6 +1098,11 @@ final class LibraryStore: ObservableObject {
         let t0 = Date()
         let label = "「\(next.title)\(next.year.map { " (\($0))" } ?? "")」\(next.isTV ? "剧集" : "电影")"
         if item.tmdbId == nil {
+            // 本地元数据优先: a folder with an nfo / poster wins over TMDB
+            if MetaPrefs.localFirst, manual?.match == nil, let local = await LocalNFO.load(item) {
+                ScanLog.log(.match, "\(label) → 本地元数据优先「\(local.title)」")
+                return local
+            }
             let p = ParsedName(title: item.title, year: item.year, season: nil, episode: nil)
             var found: TMDBMatch? = manual?.match
             if found == nil, let tid = item.files.lazy.compactMap({ TMDB.idInPath($0.file.path + "/" + $0.file.name) }).first {
