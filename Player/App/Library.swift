@@ -488,7 +488,8 @@ final class LibraryStore: ObservableObject {
         let publisher = Task { @MainActor [weak self] in
             var lastSig = -1
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3))
+                // a full rebuild of every file each time: not more often than every 15 s (was 3 s)
+                try? await Task.sleep(for: .seconds(15))
                 guard let self, !Task.isCancelled else { return }
                 let sig = self.scanFound &* 31 &+ self.foldersLeft
                 if sig == lastSig { continue }                      // nothing new was read
@@ -590,8 +591,10 @@ final class LibraryStore: ObservableObject {
             }
         }
         var parsedAll: [(ScanFound, ParsedName)] = []
-        for f in found {
-            if excluded.contains(f.source.id.uuidString + ":" + f.file.id) { continue }
+        // autoreleasepool per file: NSString / regex bridging in these loops piled up autoreleased objects for the
+        // whole 90k-file pass, every few seconds during a scan (jetsam at 6 GB, 2026-11-29/30)
+        for f in found { autoreleasepool {
+            if excluded.contains(f.source.id.uuidString + ":" + f.file.id) { return }
             var p: ParsedName
             if let series = f.file.meta["series"] {          // Emby/Jellyfin episode
                 p = ParsedName(title: series, year: nil, season: f.file.meta["season"].flatMap { Int($0) }, episode: f.file.meta["episode"].flatMap { Int($0) })
@@ -610,8 +613,8 @@ final class LibraryStore: ObservableObject {
             }
             if p.isEpisode, let y = p.year { tvYears[p.title.lowercased(), default: []].insert(y) }
             parsedAll.append((f, p))
-        }
-        for (f, p) in parsedAll {
+        } }
+        for (f, p) in parsedAll { autoreleasepool {
             var key = (p.isEpisode ? "tv:" : "movie:") + p.title.lowercased() + (p.isEpisode ? "" : ":\(p.year ?? 0)")
             if p.isEpisode, let y = p.year, (tvYears[p.title.lowercased()]?.count ?? 0) > 1 { key += ":\(y)" }
             if !p.isEpisode, f.titleOverride == nil, let part = NameParser.part(f.file.name) { key += ":p" + part }   // 上 / 中 / 下 apart
@@ -623,7 +626,7 @@ final class LibraryStore: ObservableObject {
             if let sk = splits[lf.id] { key = sk }
             if groups[key] == nil { groups[key] = ScanGroup(parsed: p, files: [], serverPoster: f.file.posterURL, serverOverview: f.file.overview); order.append(key) }
             groups[key]?.files.append(lf)
-        }
+        } }
 
         // put every file in the library right away (no network), reusing what earlier scans matched
         let old = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

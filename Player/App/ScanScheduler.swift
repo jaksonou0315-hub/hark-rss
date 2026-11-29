@@ -516,9 +516,9 @@ final class ScanCenter: ObservableObject {
                                              rootKey: String, rootParents: [String], into found: inout [ScanFound]) {
         var stack: [(String, [String], Int, [[RemoteFile]])] = [(rootKey, rootParents, 0, [])]
         var seen = Set<String>()
-        while let top = stack.popLast() {
+        while let top = stack.popLast() { autoreleasepool {
             let (key, parents, depth, anc) = top
-            guard seen.insert(key).inserted, let snap = db[key], !snap.forbidden || !snap.children.isEmpty else { continue }
+            guard seen.insert(key).inserted, let snap = db[key], !snap.forbidden || !snap.children.isEmpty else { return }
             let kids = snap.children
             var side: SubtitleService.Sidecars?
             // Blu-ray / DVD folder = one movie: largest stream file, titled by this folder.
@@ -543,7 +543,7 @@ final class ScanCenter: ObservableObject {
                                            subs: side!.for(f)))
                 }
             }
-        }
+        } }
     }
 
     nonisolated private static func discMain(_ db: [String: DirSnap], _ disc: RemoteFile) -> RemoteFile? {
