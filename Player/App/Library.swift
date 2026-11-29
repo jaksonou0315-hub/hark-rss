@@ -581,6 +581,14 @@ final class LibraryStore: ObservableObject {
         let splits = LibraryStore.splitFiles()
         // 同名不同年的剧 (大叔的爱 2021 / 2025) stay apart: a show's key gets its year only when one title has several years
         var tvYears: [String: Set<Int>] = [:]
+        // a partial rebuild (one folder) sees only some years of a title: seed with the years already in the library
+        // (ids "tv:<title>:<year>"), or 大长今 2003 and 大长今 2005 lose their year and collide (2026-11-30)
+        for it in current where it.id.hasPrefix("tv:") {
+            let parts = it.id.split(separator: ":", omittingEmptySubsequences: false)
+            if parts.count >= 3, let y = Int(parts[parts.count - 1]) {
+                tvYears[parts[1..<(parts.count - 1)].joined(separator: ":"), default: []].insert(y)
+            }
+        }
         var parsedAll: [(ScanFound, ParsedName)] = []
         for f in found {
             if excluded.contains(f.source.id.uuidString + ":" + f.file.id) { continue }
