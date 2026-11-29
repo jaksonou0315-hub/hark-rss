@@ -371,7 +371,16 @@ struct FavoriteFilesSearchView: View {
             .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0) }
             .searchable(text: $q, prompt: "收藏文件夹里的文件名")
             .onChange(of: q) { _, _ in refresh() }
-            .task { await buildIndex() }
+            // search only what is already indexed: crawling every starred folder on open listed hundreds of
+            // folders in a row and risked the drives' rate limits (风控). Re-indexing is a deliberate tap.
+            .onAppear { refresh() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await buildIndex() } } label: { Image(systemName: "arrow.clockwise") }
+                        .disabled(indexing != nil)
+                        .accessibilityLabel("更新索引")
+                }
+            }
         }
     }
 
