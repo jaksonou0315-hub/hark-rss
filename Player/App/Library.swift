@@ -870,7 +870,12 @@ final class LibraryStore: ObservableObject {
         for i in x.files.indices { x.files[i].episodeTitle = nil; x.files[i].still = nil; x.files[i].episodeOverview = nil }
         var out: LibraryItem
         var whole = false
-        if let r = await LocalNFO.load(x) { out = r; whole = true }
+        if var r = await LocalNFO.load(x) {
+            // the page shows 豆瓣 / TMDB text first when present: drop them so the nfo's own plot and art show
+            r.dbId = ""; r.dbRating = nil; r.dbIntro = nil; r.dbGenres = nil      // "" = don't look Douban up again
+            out = r; whole = true
+            overrides[itemId] = nil
+        }
         else if let p = await LocalNFO.provider(x) {
             out = x
             await LocalNFO.fillEpisodes(&out, p)

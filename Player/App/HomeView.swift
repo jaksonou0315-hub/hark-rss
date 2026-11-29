@@ -1167,6 +1167,7 @@ struct ItemGridView: View {
     @State private var regionTab: String? = nil
     @State private var tick = 0
     @State private var selecting = false
+    @State private var stalePool: [LibraryItem]?
     @State private var selected = Set<String>()
     @State private var toast: String?
 
@@ -1346,7 +1347,9 @@ struct ItemGridView: View {
         .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
         .onAppear { if pool.isEmpty { pool = library.items; recompute() } }
         .onReceive(LibraryStore.shared.$items.dropFirst().debounce(for: .seconds(2), scheduler: RunLoop.main)) { xs in
-            pool = xs; recompute()
+            // while picking films to move, keep the wall still: a library publish (sync / enrich) rebuilt the
+            // grid and threw the scroll back to the top. The fresh pool is applied when 选择 ends.
+            if selecting { stalePool = xs } else { pool = xs; recompute() }
         }
         .onChange(of: tick) { _, _ in recompute() }
         .onChange(of: blTab) { _, _ in recompute() }
@@ -1354,7 +1357,10 @@ struct ItemGridView: View {
         .onChange(of: regionTab) { _, _ in recompute() }
         .onChange(of: sort) { _, _ in recompute() }
         .onChange(of: asc) { _, _ in recompute() }
-        .onChange(of: selecting) { _, _ in recompute() }
+        .onChange(of: selecting) { _, on in
+            if !on, let p = stalePool { pool = p; stalePool = nil }
+            recompute()
+        }
     }
 
     /// Tap a sort once = ascending (年份 从旧到新); tap it again = descending, and so on.
