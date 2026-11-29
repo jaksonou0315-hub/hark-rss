@@ -89,7 +89,7 @@ struct DetailView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
-                tone.color.ignoresSafeArea()
+                backdrop(geo.size)
                 if let item {
                     ScrollView {
                         VStack(spacing: 0) {
@@ -174,6 +174,26 @@ struct DetailView: View {
 
     // MARK: hero
 
+    /// Page background: the poster itself, heavily blurred like frosted glass (Liquid Glass look), fixed behind the
+    /// scrolling content. Falls back to the poster's average colour while the image loads.
+    @ViewBuilder private func backdrop(_ size: CGSize) -> some View {
+        ZStack {
+            tone.color
+            if let img = tone.image {
+                Image(uiImage: img).resizable().scaledToFill()
+                    .frame(width: size.width, height: size.height + 120)
+                    .clipped()
+                    .blur(radius: 48, opaque: true)
+                    .saturation(1.25)
+                    .transition(.opacity)
+                Rectangle().fill(.ultraThinMaterial).opacity(0.55)
+                LinearGradient(colors: [.black.opacity(0.10), .black.opacity(0.42)], startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.35), value: tone.image != nil)
+    }
+
     private func hero(_ item: LibraryItem, width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottom) {
             Group {
@@ -185,9 +205,10 @@ struct DetailView: View {
             }
             .frame(width: width, height: height)
             .clipped()
-            .overlay(
-                LinearGradient(stops: [.init(color: .clear, location: 0.0), .init(color: .clear, location: 0.45),
-                                       .init(color: tone.color.opacity(0.75), location: 0.75), .init(color: tone.color, location: 1.0)],
+            // fade the poster out into the frosted backdrop below it instead of into a flat colour
+            .mask(
+                LinearGradient(stops: [.init(color: .black, location: 0.0), .init(color: .black, location: 0.55),
+                                       .init(color: .black.opacity(0.55), location: 0.78), .init(color: .clear, location: 1.0)],
                                startPoint: .top, endPoint: .bottom)
             )
 
