@@ -633,6 +633,7 @@ struct PlayerView: View {
     @AppStorage("ctl.followRotation") private var followRotation = true
     @AppStorage("ctl.rotateButton") private var rotateButton = true
     @AppStorage("ctl.nextButton") private var nextButton = true
+    @State private var subPosStart: Double = 100
     @AppStorage("ctl.seekButtons") private var seekButtons = true
     @AppStorage("ctl.shotButton") private var shotButton = true
     @AppStorage("ctl.btnSub") private var btnSub = true
@@ -1230,6 +1231,18 @@ struct PlayerView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { PlayerView.slideIn = true; c.playNext() }
                 } else { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { swipeY = 0 } }
             },
+            onTwoFingerPan: { began, dy, ended in
+                guard !locked else { return }
+                let st = SubtitleStyle.shared
+                if began { subPosStart = st.position; return }
+                let v = max(0, min(100, subPosStart + Double(dy) * 100))
+                if !c.engine.setSubPosition(v) {
+                    if ended { flash("当前内核不支持调整字幕位置") }
+                    return
+                }
+                if ended { st.position = v; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { levelHUD = nil } }
+                else { levelHUD = "字幕位置 " + (v >= 99.5 ? "底部" : v <= 0.5 ? "顶部" : "\(Int(v))%") }
+            },
             onPinch: { scale, ended in
                 guard pinchZoom, !locked, ended else { return }
                 if scale > 1.12 { curFill = 1; flash("填充屏幕") }
@@ -1408,7 +1421,9 @@ struct TrackSheet: View {
                cur.flatMap { isExternal($0) ? nil : $0.name } ?? (embedded.isEmpty ? "无" : "\(embedded.count) 条")) { path.append(.embedded) }
         navRow(cur.map(isExternal) == true ? "checkmark" : "doc.text", "外挂字幕",
                cur.flatMap { isExternal($0) ? $0.name : nil } ?? (external.isEmpty ? "无" : "\(external.count) 条")) { path.append(.external) }
-        navRow("text.bubble", "副字幕", c.secondaryKey == "off" ? "关闭" : secondaryName) { path.append(.secondary) }
+        if (c.engineSecondary && !embedded.isEmpty) || !c.loadedSubs.isEmpty {
+            navRow("text.bubble", "副字幕", c.secondaryKey == "off" ? "关闭" : secondaryName) { path.append(.secondary) }
+        }
         if aiOn { navRow("sparkles", "AI 字幕", c.captioner.running ? "开启" : "关闭") { path.append(.ai) } }
         navRow("magnifyingglass", "搜索字幕", nil, chevron: false) { openOnline() }
         navRow("square.and.arrow.down", "导入字幕", nil, chevron: false) { SubFilePicker.present { u in c.loadLocalSub(u) } }

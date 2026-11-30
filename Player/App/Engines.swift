@@ -38,9 +38,12 @@ protocol MediaEngine: AnyObject {
     func stop()
     /// 副字幕 from an embedded text track; false when the engine can't (VLC).
     func selectSecondarySub(_ id: Int32) -> Bool
+    /// Moves subtitles vertically (0 top … 100 bottom); false when the engine can't (VLC / AVPlayer).
+    func setSubPosition(_ p: Double) -> Bool
 }
 extension MediaEngine {
     func selectSecondarySub(_ id: Int32) -> Bool { false }
+    func setSubPosition(_ p: Double) -> Bool { false }
     /// The current decoded video frame for 画中画, or nil (then the view is copied). Called off the main thread.
     func pipFrame() -> CGImage? { nil }
 }
@@ -540,6 +543,7 @@ final class MPVEngine: MediaEngine {
     func selectSub(_ id: Int32) { core.set("sid", id < 0 ? "no" : String(id)) }
     func selectAudio(_ id: Int32) { core.set("aid", id < 0 ? "no" : String(id)) }
     func selectSecondarySub(_ id: Int32) -> Bool { core.set("secondary-sid", id < 0 ? "no" : String(id)); return true }
+    func setSubPosition(_ p: Double) -> Bool { core.set("sub-pos", String(Int(max(0, min(100, p)).rounded()))); return true }
     func setRate(_ r: Float) { core.set("speed", String(format: "%.2f", r)) }
     func setSubDelay(ms: Int) { core.set("sub-delay", String(format: "%.3f", Double(ms) / 1000)) }
     func addSubtitle(_ url: URL, select: Bool) {
@@ -556,6 +560,9 @@ final class MPVEngine: MediaEngine {
         core.set("sub-bold", st.bold ? "yes" : "no")
         core.set("sub-border-size", ["0", "1.5", "3", "4.5"][max(0, min(3, st.outline))])
         core.set("sub-border-color", "#000000")
+        core.set("sub-pos", String(Int(max(0, min(100, st.position)).rounded())))
+        // force: drop the file's own {\an8}/ASS placement so 字幕位置 always applies; scale keeps ASS styling
+        core.set("sub-ass-override", st.forcePosition ? "force" : "scale")
         if st.background {
             core.set("sub-border-style", "background-box")
             core.set("sub-back-color", String(format: "#%02X000000", Int(st.backgroundOpacity * 255)))

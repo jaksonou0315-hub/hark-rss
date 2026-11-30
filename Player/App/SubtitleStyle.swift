@@ -26,6 +26,10 @@ final class SubtitleStyle: ObservableObject {
     /// font family name, "" = system default
     @Published var font: String { didSet { d.set(font, forKey: "subStyle.font") } }
     @Published var importedFamilies: [String] = []
+    /// mpv sub-pos: 100 = bottom edge, 0 = top. Changed by two-finger vertical drag in the player.
+    @Published var position: Double { didSet { d.set(position, forKey: "subStyle.pos") } }
+    /// Ignore the subtitle file's own placement ({\an8} / ASS styles) so the position above always applies.
+    @Published var forcePosition: Bool { didSet { d.set(forcePosition, forKey: "subStyle.forcePos") } }
 
     static let presetColors: [(String, Int)] = [("白", 0xFFFFFF), ("黄", 0xFFE14D), ("浅蓝", 0x7FD4FF), ("绿", 0x8CFF9E), ("粉", 0xFF8FC7), ("橙", 0xFFAE5C)]
     static let curatedFonts: [(String, String)] = [
@@ -42,6 +46,8 @@ final class SubtitleStyle: ObservableObject {
         background = d.object(forKey: "subStyle.bg") as? Bool ?? false
         backgroundOpacity = d.object(forKey: "subStyle.bgOpacity") as? Double ?? 0.5
         font = d.string(forKey: "subStyle.font") ?? ""
+        position = (d.object(forKey: "subStyle.pos") as? Double) ?? 100
+        forcePosition = d.bool(forKey: "subStyle.forcePos")
         registerImportedFonts()
     }
 
@@ -161,6 +167,8 @@ struct SubtitleStyleEditor: View {
             FillSlider(title: "描边", value: Binding(get: { Double(style.outline) }, set: { style.outline = Int($0.rounded()) }),
                        range: 0...3, step: 1) { SubtitleStyle.outlineNames[max(0, min(3, Int($0.rounded())))] }
             Toggle("字幕背景", isOn: $style.background)
+            FillSlider(title: "字幕位置", value: $style.position, range: 0...100, step: 1) { $0 >= 99.5 ? "底部" : $0 <= 0.5 ? "顶部" : "\(Int($0))%" }
+            Toggle("忽略字幕自带位置（仅 MPV）", isOn: $style.forcePosition)
             if style.background {
                 FillSlider(title: "背景不透明度", value: $style.backgroundOpacity, range: 0.1...1, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
             }

@@ -106,6 +106,8 @@ struct GestureLayer: UIViewRepresentable {
     /// Vertical drag that starts in the middle third: total dy (up is negative), ended.
     var onSwipe: (_ dy: CGFloat, _ ended: Bool) -> Void = { _, _ in }
     var onPinch: (_ scale: CGFloat, _ ended: Bool) -> Void
+    /// Two-finger vertical drag: began, total dy (down positive) as a fraction of the view height, ended.
+    var onTwoFingerPan: (_ began: Bool, _ dyFraction: CGFloat, _ ended: Bool) -> Void = { _, _, _ in }
 
     func makeCoordinator() -> Coord { Coord(self) }
     func makeUIView(context: Context) -> UIView {
@@ -117,7 +119,11 @@ struct GestureLayer: UIViewRepresentable {
         let pan = UIPanGestureRecognizer(target: c, action: #selector(Coord.pan(_:))); pan.maximumNumberOfTouches = 1
         pan.delegate = c
         let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coord.pinch(_:)))
-        [dbl, tap, long, pan, pinch].forEach { v.addGestureRecognizer($0) }
+        let pan2 = UIPanGestureRecognizer(target: c, action: #selector(Coord.pan2(_:)))
+        pan2.minimumNumberOfTouches = 2; pan2.maximumNumberOfTouches = 2
+        pan2.delegate = c; pinch.delegate = c
+        c.pan2 = pan2; c.pinchG = pinch
+        [dbl, tap, long, pan, pinch, pan2].forEach { v.addGestureRecognizer($0) }
         SystemLevels.install(in: v)
         return v
     }
@@ -128,6 +134,20 @@ struct GestureLayer: UIViewRepresentable {
         private var longStart: CGPoint = .zero
         private var panLeft = false
         private var panMiddle = false
+        weak var pan2: UIPanGestureRecognizer?
+        weak var pinchG: UIPinchGestureRecognizer?
+        func gestureRecognizer(_ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer) -> Bool {
+            (a === pan2 && b === pinchG) || (a === pinchG && b === pan2)
+        }
+        @objc func pan2(_ g: UIPanGestureRecognizer) {
+            guard let v = g.view else { return }
+            let h = max(1, v.bounds.height)
+            switch g.state {
+            case .began: p.onTwoFingerPan(true, 0, false)
+            case .changed: p.onTwoFingerPan(false, g.translation(in: v).y / h, false)
+            default: p.onTwoFingerPan(false, g.translation(in: v).y / h, true)
+            }
+        }
         init(_ p: GestureLayer) { self.p = p }
         @objc func tap(_ g: UITapGestureRecognizer) { p.onTap() }
         @objc func double(_ g: UITapGestureRecognizer) {
@@ -146,6 +166,7 @@ struct GestureLayer: UIViewRepresentable {
         }
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             guard let pan = g as? UIPanGestureRecognizer else { return true }
+            if pan === pan2 { let v = pan.velocity(in: pan.view); return abs(v.y) > abs(v.x) }
             let v = pan.velocity(in: pan.view)
             return abs(v.y) > abs(v.x) * 1.3
         }
