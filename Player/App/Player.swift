@@ -270,11 +270,30 @@ final class PlayerController: NSObject, ObservableObject {
             let same = pool.filter { $0.versionKey == curKey }
             let eps = (item.versions(season: curSeason).isEmpty || same.isEmpty ? pool : same)
                 .sorted { ($0.season ?? 0, $0.episode ?? 0, $0.file.name) < ($1.season ?? 0, $1.episode ?? 0, $1.file.name) }
-            guard let i = eps.firstIndex(where: { $0.id == fid }),
-                  let f = eps[(i + 1)...].first(where: { $0.episode != eps[i].episode }) else { return nil }
-            guard let src = SourceStore.shared.source(f.sourceId) else { return nil }
-            return PlayRequest(source: src, file: f.file, siblings: [], title: "\(item.title) 第\(f.episode ?? 0)集",
-                               extraSubtitles: f.subtitles, itemId: iid, fileId: f.id)
+            var next: LibraryFile? = nil
+            if let i = eps.firstIndex(where: { $0.id == fid }) {
+                next = eps[(i + 1)...].first(where: { $0.episode != eps[i].episode })
+            }
+            // last episode of the season → first episode of the next season that exists
+            if next == nil, eps.contains(where: { $0.id == fid }) {
+                let later = item.files.filter { $0.episode != nil && ($0.season ?? 1) > curSeason }
+                    .sorted { ($0.season ?? 0, $0.episode ?? 0, $0.file.name) < ($1.season ?? 0, $1.episode ?? 0, $1.file.name) }
+                next = later.first(where: { $0.versionKey == curKey }) ?? later.first
+            }
+            if let f = next, let src = SourceStore.shared.source(f.sourceId) {
+                return PlayRequest(source: src, file: f.file, siblings: [], title: "\(item.title) 第\(f.episode ?? 0)集",
+                                   extraSubtitles: f.subtitles, itemId: iid, fileId: f.id)
+            }
+            if eps.contains(where: { $0.id == fid }) { return nil }
+            // episode numbers missing for this file: fall back to name order within the show
+            let byName = item.files.sorted { $0.file.name.localizedStandardCompare($1.file.name) == .orderedAscending }
+            if let i = byName.firstIndex(where: { $0.id == fid }), i + 1 < byName.count,
+               let src = SourceStore.shared.source(byName[i + 1].sourceId) {
+                let f = byName[i + 1]
+                return PlayRequest(source: src, file: f.file, siblings: [], title: item.title,
+                                   extraSubtitles: f.subtitles, itemId: iid, fileId: f.id)
+            }
+            return nil
         }
         let vids = r.siblings.filter { $0.isVideo }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         guard let i = vids.firstIndex(where: { $0.id == r.file.id }), i + 1 < vids.count else { return nil }
