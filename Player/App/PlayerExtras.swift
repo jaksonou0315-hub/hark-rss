@@ -105,9 +105,9 @@ struct GestureLayer: UIViewRepresentable {
     var onPan: (_ began: Bool, _ leftSide: Bool, _ dy: CGFloat, _ ended: Bool) -> Void
     /// Vertical drag that starts in the middle third: total dy (up is negative), ended.
     var onSwipe: (_ dy: CGFloat, _ ended: Bool) -> Void = { _, _ in }
-    var onPinch: (_ scale: CGFloat, _ ended: Bool) -> Void
     /// Two-finger vertical drag: began, total dy (down positive) as a fraction of the view height, ended.
     var onTwoFingerPan: (_ began: Bool, _ dyFraction: CGFloat, _ ended: Bool) -> Void = { _, _, _ in }
+    var onPinch: (_ scale: CGFloat, _ ended: Bool) -> Void
 
     func makeCoordinator() -> Coord { Coord(self) }
     func makeUIView(context: Context) -> UIView {
