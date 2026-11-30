@@ -51,18 +51,22 @@ struct AuroraBackground: View {
             .frame(width: d * 2, height: d * 2)
     }
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(red: 0.05, green: 0.05, blue: 0.12), Color(red: 0.10, green: 0.04, blue: 0.16), Color(red: 0.02, green: 0.09, blue: 0.14)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            // soft glows as radial gradients: three 100-pt Gaussian blurs behind every scrolling page were
-            // re-rendered constantly (heat / lag, 2026-11-30); a gradient looks the same and costs nothing
-            glow(.pink, 0.28, 340).offset(x: -130, y: -300)
-            glow(.cyan, 0.22, 320).offset(x: 150, y: 280)
-            glow(.indigo, 0.30, 260).offset(x: 120, y: -60)
-        }
-        .drawingGroup(opaque: true)
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
+        // the glows sit in an overlay so their 500–700 pt frames never widen the page (a ZStack sized itself to them
+        // and pushed 文件源's list off the left edge, 1.22.83)
+        LinearGradient(colors: [Color(red: 0.05, green: 0.05, blue: 0.12), Color(red: 0.10, green: 0.04, blue: 0.16), Color(red: 0.02, green: 0.09, blue: 0.14)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay {
+                ZStack {
+                    // soft glows as radial gradients instead of three 100-pt live blurs (heat / lag, 2026-11-30)
+                    glow(.pink, 0.28, 340).offset(x: -130, y: -300)
+                    glow(.cyan, 0.22, 320).offset(x: 150, y: 280)
+                    glow(.indigo, 0.30, 260).offset(x: 120, y: -60)
+                }
+            }
+            .clipped()
+            .drawingGroup(opaque: true)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 }
 
