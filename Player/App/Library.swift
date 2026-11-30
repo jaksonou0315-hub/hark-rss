@@ -642,6 +642,10 @@ final class LibraryStore: ObservableObject {
 
         // put every file in the library right away (no network), reusing what earlier scans matched
         let old = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // file id → matched item, so a title whose group key changed (year missing in a partial / new-folder scan)
+        // keeps the match it already had instead of dropping into 其他
+        var matchedByFile: [String: String] = [:]
+        for it in current where it.tmdbId != nil { for f in it.files where matchedByFile[f.id] == nil { matchedByFile[f.id] = it.id } }
         var newItems: [LibraryItem] = []
         var newFileCount = 0
         for key in order {
@@ -649,7 +653,7 @@ final class LibraryStore: ObservableObject {
             let isTV = g.parsed.isEpisode
             var item = LibraryItem(id: key, kind: isTV ? "tv" : "movie", title: g.parsed.title, year: g.parsed.year,
                                    overview: g.serverOverview, poster: g.serverPoster, files: g.files)
-            if let prev = old[key] {
+            if let prev = old[key] ?? g.files.lazy.compactMap({ matchedByFile[$0.id] }).first.flatMap({ old[$0] }) {
                 let prevIds = Set(prev.files.map(\.id))
                 let fresh = g.files.filter { !prevIds.contains($0.id) }.count
                 item.added = fresh > 0 ? Date() : prev.added      // new episodes move the show to the front of 最近添加
