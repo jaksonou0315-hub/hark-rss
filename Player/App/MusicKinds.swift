@@ -1,0 +1,285 @@
+import SwiftUI
+
+// MARK: - 音乐 / 有声书 / 播客 / 环境音（1.22.96）
+// 文件源里长按文件夹 ›「添加到音乐库」› 选目录里的内容。
+// 音乐：进专辑 / 歌手 / 歌曲。有声书、播客：每个子文件夹一本，按文件名顺序播，记住每集听到哪里（只存本机）。
+// 环境音：单曲循环。
+
+/// 文件源长按菜单里的「添加到音乐库」子菜单
+struct MusicAddMenu: View {
+    var source: MediaSource
+    var dir: RemoteFile?
+    var title = "添加到音乐库"
+    var done: (String) -> Void
+
+    var body: some View {
+        let cur = MusicStore.shared.folderKind(source, dir)
+        Menu {
+            Section("目录里的内容") {
+                ForEach(MusicKind.allCases) { k in
+                    Button { done(MusicStore.shared.addFolder(source: source, dir: dir, kind: k)) } label: {
+                        Label(k.title, systemImage: cur == k ? "checkmark" : k.icon)
+                    }
+                }
+            }
+        } label: { Label(cur == nil ? title : "音乐库（\(cur!.title)）", systemImage: "music.note.list") }
+    }
+}
+
+/// 音乐库里已添加的文件夹改类型
+struct MusicKindPicker: View {
+    var folder: MusicFolder
+    var body: some View {
+        Menu {
+            ForEach(MusicKind.allCases) { k in
+                Button { MusicStore.shared.setKind(folder, k) } label: {
+                    Label(k.title, systemImage: folder.k == k ? "checkmark" : k.icon)
+                }
+            }
+        } label: { Label("目录里的内容：\(folder.k.title)", systemImage: folder.k.icon) }
+    }
+}
+
+enum BookProgress {
+    @MainActor static func text(_ a: MusicAlbum) -> String {
+        let r = MusicResume.shared
+        let done = a.tracks.filter { r.finished($0.id) }.count
+        if done == a.tracks.count, done > 0 { return "已听完 · \(a.tracks.count) 集" }
+        if let id = r.last[a.id], let i = a.tracks.firstIndex(where: { $0.id == id }) { return "听到第 \(i + 1) 集 · 共 \(a.tracks.count) 集" }
+        return "\(a.tracks.count) 集"
+    }
+
+    /// 继续听：最近那一集没听完就接着听，听完了就下一集
+    @MainActor static func resumeIndex(_ a: MusicAlbum) -> Int? {
+        let r = MusicResume.shared
+        guard let id = r.last[a.id], let i = a.tracks.firstIndex(where: { $0.id == id }) else { return nil }
+        if r.finished(id) { return i + 1 < a.tracks.count ? i + 1 : nil }
+        return i
+    }
+}
+
+/// 有声书 / 播客 / 环境音的一本
+struct MusicBookView: View {
+    var albumId: String
+    @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var resume = MusicResume.shared
+
+    var body: some View {
+        ScrollView {
+            if let a = store.album(albumId) {
+                let k = a.tracks.first.map { store.kind(of: $0) } ?? .audiobook
+                VStack(spacing: 14) {
+                    MusicCover(cover: a.cover, size: Device.isPad ? 260 : 200, corner: 12).shadow(radius: 12)
+                    VStack(spacing: 4) {
+                        Text(a.title.isEmpty ? "未命名" : a.title).font(.title3.bold()).multilineTextAlignment(.center)
+                        if a.artist != "未知歌手" { Text(a.artist).foregroundStyle(.secondary) }
+                        Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个 · 单曲循环").font(.caption).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 12) {
+                        if k.spoken, let i = BookProgress.resumeIndex(a) {
+                            Button { player.play(a.tracks, start: i) } label: {
+                                Label("继续听第 \(i + 1) 集", systemImage: "play.fill").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        Button { player.play(a.tracks) } label: {
+                            Label(k.spoken ? "从第 1 集" : "播放", systemImage: k.spoken ? "backward.end.fill" : "play.fill").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .controlSize(.large)
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
+                            row(t, i: i, spoken: k.spoken) { player.play(a.tracks, start: i) }
+                            Divider().padding(.leading, 44)
+                        }
+                    }
+                }
+                .padding(16)
+                .padding(.bottom, 90)
+            } else {
+                ContentUnavailableView("不存在", systemImage: "book.closed")
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let a = store.album(albumId), a.tracks.first.map({ store.kind(of: $0).spoken }) == true {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { resume.markDone(a.tracks) } label: { Label("全部标记为已听完", systemImage: "checkmark.circle") }
+                        Button(role: .destructive) { resume.reset(a.tracks.map(\.id)) } label: { Label("清除收听进度", systemImage: "arrow.counterclockwise") }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
+            }
+        }
+    }
+
+    private func row(_ t: MusicTrack, i: Int, spoken: Bool, play: @escaping () -> Void) -> some View {
+        let isCur = player.current?.id == t.id
+        let done = spoken && resume.finished(t.id)
+        let prog = spoken ? resume.progress(t.id) : nil
+        return Button(action: play) {
+            HStack(spacing: 12) {
+                Group {
+                    if isCur { Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").foregroundStyle(.pink) }
+                    else if done { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    else { Text("\(i + 1)").foregroundStyle(.secondary) }
+                }
+                .font(.subheadline).frame(width: 32)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(t.title).lineLimit(2).foregroundStyle(done && !isCur ? Color.secondary : Color.primary)
+                    if let p = prog, !done, p > 0.01 {
+                        ProgressView(value: p).tint(.pink).frame(maxWidth: 160)
+                    }
+                }
+                Spacer()
+                if let d = t.duration, d > 0 { Text(MusicTime.text(d)).font(.caption).foregroundStyle(.secondary) }
+            }
+            .padding(.vertical, 10).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if spoken {
+                Button { resume.markDone([t]) } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
+                Button { resume.reset([t.id]) } label: { Label("标记为未听", systemImage: "circle") }
+            }
+            TrackMenu(tracks: [t])
+        }
+    }
+}
+
+/// 自定义歌词 / 封面接口
+struct MusicAPISettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var lyrics = MusicOnline.customLyricsURL
+    @State private var cover = MusicOnline.customCoverURL
+    @State private var auth = MusicOnline.customAuth
+    @State private var testing = false
+    @State private var result: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("https://example.com/lyrics", text: $lyrics)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                } header: { Text("歌词接口") } footer: {
+                    Text("本地、服务器和文件内嵌都没有歌词时先查这里，查不到再查 LRCLIB。接口返回 LRC 文本，或 JSON 里的 lrc / lyrics / syncedLyrics 字段都可以。")
+                }
+                Section {
+                    TextField("https://example.com/cover", text: $cover)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                } header: { Text("封面接口") } footer: {
+                    Text("专辑没有封面时先查这里，再查 iTunes。接口直接返回图片，或 JSON 里给 url / cover / image 字段都可以。「在线找封面」里也会排在第一个。")
+                }
+                Section {
+                    SecureField("可留空", text: $auth)
+                } header: { Text("Authorization 请求头") } footer: {
+                    Text("地址里可以写 {title} {artist} {album} {duration}，会替换成歌名、歌手、专辑和秒数；不写的话会自动在后面加 ?title=&artist=&album=。兼容 LrcApi 这类自建服务。")
+                }
+                Section {
+                    Button {
+                        save()
+                        testing = true; result = nil
+                        Task {
+                            let t = MusicPlayer.shared.current
+                            let title = t?.title ?? "晴天", artist = t?.artist ?? "周杰伦", album = t?.album ?? "叶惠美"
+                            var lines: [String] = []
+                            if !lyrics.isEmpty {
+                                let l = await MusicOnline.customLyrics(title: title, artist: artist, album: album, duration: t?.duration)
+                                lines.append(l.map { "歌词：拿到 \(Lyrics.parse($0).count) 行" } ?? "歌词：没拿到")
+                            }
+                            if !cover.isEmpty {
+                                let d = await MusicOnline.customCover(album: album, artist: artist)
+                                lines.append(d.map { "封面：拿到 \($0.count / 1024) KB 图片" } ?? "封面：没拿到")
+                            }
+                            result = "用「\(title) - \(artist)」测试：" + (lines.isEmpty ? "没有填接口" : lines.joined(separator: "；"))
+                            testing = false
+                        }
+                    } label: {
+                        HStack { Text("测试"); if testing { Spacer(); ProgressView() } }
+                    }
+                    .disabled(testing || (lyrics.trimmed.isEmpty && cover.trimmed.isEmpty))
+                    if let r = result { Text(r).font(.footnote).foregroundStyle(.secondary) }
+                } footer: { Text("正在播放时用当前这首测试，否则用「晴天 - 周杰伦」。") }
+            }
+            .navigationTitle("自定义接口")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("保存") { save(); dismiss() } }
+            }
+        }
+    }
+
+    private func save() {
+        MusicOnline.customLyricsURL = lyrics
+        MusicOnline.customCoverURL = cover
+        MusicOnline.customAuth = auth
+    }
+}
+
+/// 文件源 tab 的「音乐」一栏：已添加到音乐库的文件夹，按类型分组
+struct MusicSourcesList: View {
+    @ObservedObject private var store = MusicStore.shared
+    @EnvironmentObject var sources: SourceStore
+    var toast: (String) -> Void
+
+    var body: some View {
+        if store.folders.isEmpty {
+            VStack(spacing: 14) {
+                Image(systemName: "music.note.list").font(.system(size: 46)).foregroundStyle(.secondary)
+                Text("还没有音乐文件夹").font(.headline)
+                Text("进入已添加的网盘，在存放音乐、有声书、播客或环境音的文件夹上长按，选「添加到音乐库」，再选目录里的内容。")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List {
+                if let s = store.scanning {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(MusicKind.allCases) { k in
+                    let fs = store.folders.filter { $0.k == k }
+                    if !fs.isEmpty {
+                        Section(k.title) {
+                            ForEach(fs) { f in folderRow(f) }
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    @ViewBuilder private func folderRow(_ f: MusicFolder) -> some View {
+        if let s = sources.source(f.sourceId) {
+            NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) {
+                HStack(spacing: 14) {
+                    Image(systemName: f.k.icon).font(.title3).foregroundStyle(s.kind.tint)
+                        .frame(width: 46, height: 46)
+                        .glass(in: RoundedRectangle(cornerRadius: 12, style: .continuous), tint: s.kind.tint.opacity(0.25))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(f.dir?.name ?? "\(s.name) 全部").font(.headline).lineLimit(1)
+                        Text("\(s.name) · \(store.tracks.filter { $0.folderId == f.id }.count) 个音频").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .listRowBackground(Color.clear)
+            .swipeActions {
+                Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("移除", systemImage: "trash") }
+            }
+            .contextMenu {
+                Button { Task { await store.scan(f) } ; toast("正在重新扫描 \(f.title)") } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+                MusicKindPicker(folder: f)
+                Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("从音乐库移除", systemImage: "trash") }
+            }
+        } else {
+            Text("\(f.title)（文件源已删除）").foregroundStyle(.secondary)
+                .swipeActions { Button(role: .destructive) { store.removeFolder(f) } label: { Label("移除", systemImage: "trash") } }
+        }
+    }
+}

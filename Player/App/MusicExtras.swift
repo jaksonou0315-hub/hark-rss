@@ -400,6 +400,94 @@ enum MusicOnline {
         set { UserDefaults.standard.set(newValue, forKey: "music.onlineCovers") }
     }
 
+    // MARK: 自定义接口（兼容 LrcApi 一类：GET 返回 LRC 文本 / 图片，或带歌词 / 图片地址的 JSON）
+
+    static var customLyricsURL: String {
+        get { UserDefaults.standard.string(forKey: "music.customLyricsURL") ?? "" }
+        set { UserDefaults.standard.set(newValue.trimmed, forKey: "music.customLyricsURL") }
+    }
+    static var customCoverURL: String {
+        get { UserDefaults.standard.string(forKey: "music.customCoverURL") ?? "" }
+        set { UserDefaults.standard.set(newValue.trimmed, forKey: "music.customCoverURL") }
+    }
+    /// 放进 Authorization 请求头，可留空
+    static var customAuth: String {
+        get { UserDefaults.standard.string(forKey: "music.customAuth") ?? "" }
+        set { UserDefaults.standard.set(newValue.trimmed, forKey: "music.customAuth") }
+    }
+    static var hasCustomCover: Bool { !customCoverURL.isEmpty }
+
+    /// 地址里写了 {title} {artist} {album} {duration} 就替换；没写就在后面加 ?title=&artist=&album=
+    static func fill(_ tpl: String, title: String, artist: String, album: String, duration: Double?) -> URL? {
+        guard !tpl.isEmpty else { return nil }
+        let dur = duration.map { String(Int($0.rounded())) } ?? ""
+        if tpl.contains("{") {
+            func enc(_ v: String) -> String { v.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }
+            let u = tpl.replacingOccurrences(of: "{title}", with: enc(title))
+                .replacingOccurrences(of: "{artist}", with: enc(artist))
+                .replacingOccurrences(of: "{album}", with: enc(album))
+                .replacingOccurrences(of: "{duration}", with: dur)
+            return URL(string: u)
+        }
+        guard var c = URLComponents(string: tpl) else { return nil }
+        var q = c.queryItems ?? []
+        q.append(URLQueryItem(name: "title", value: title))
+        q.append(URLQueryItem(name: "artist", value: artist))
+        if !album.isEmpty { q.append(URLQueryItem(name: "album", value: album)) }
+        if !dur.isEmpty { q.append(URLQueryItem(name: "duration", value: dur)) }
+        c.queryItems = q
+        return c.url
+    }
+
+    private static func fetch(_ u: URL, auth: Bool) async -> (Data, String)? {
+        var r = URLRequest(url: u, timeoutInterval: 12)
+        r.setValue("HarkPlayer/1.0", forHTTPHeaderField: "User-Agent")
+        if auth, !customAuth.isEmpty { r.setValue(customAuth, forHTTPHeaderField: "Authorization") }
+        guard let (d, resp) = try? await URLSession.shared.data(for: r),
+              let h = resp as? HTTPURLResponse, h.statusCode == 200, !d.isEmpty else { return nil }
+        return (d, (h.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased())
+    }
+
+    /// JSON 里按常见字段名找字符串（顶层、data 下、数组前几项）
+    private static func find(_ o: Any, _ keys: [String]) -> String? {
+        if let d = o as? [String: Any] {
+            for k in keys { if let v = d[k] as? String, !v.trimmed.isEmpty { return v } }
+            for k in ["data", "result", "results", "items"] { if let v = d[k], let s = find(v, keys) { return s } }
+        } else if let a = o as? [Any] {
+            for v in a.prefix(5) { if let s = find(v, keys) { return s } }
+        }
+        return nil
+    }
+
+    static func customLyrics(title: String, artist: String, album: String, duration: Double?) async -> String? {
+        guard !title.isEmpty, let u = fill(customLyricsURL, title: title, artist: artist, album: album, duration: duration),
+              let (d, type) = await fetch(u, auth: true) else { return nil }
+        if type.contains("json") || d.first == UInt8(ascii: "{") || d.first == UInt8(ascii: "[") {
+            guard let o = try? JSONSerialization.jsonObject(with: d) else { return nil }
+            return find(o, ["syncedLyrics", "lrc", "lyrics", "lyric", "plainLyrics", "content"])
+        }
+        let t = Lyrics.decode(d)
+        if t.trimmed.isEmpty || t.lowercased().contains("<html") { return nil }
+        return t
+    }
+
+    /// 先自定义接口，再 LRCLIB
+    static func lyrics(_ t: MusicTrack) async -> String? {
+        if !customLyricsURL.isEmpty, let s = await customLyrics(title: t.title, artist: t.artist, album: t.album, duration: t.duration) { return s }
+        return await lrclib(t)
+    }
+
+    /// 自定义封面接口：直接返回图片，或 JSON 里给图片地址
+    static func customCover(album: String, artist: String) async -> Data? {
+        guard !album.isEmpty, let u = fill(customCoverURL, title: album, artist: artist, album: album, duration: nil),
+              let (d, _) = await fetch(u, auth: true) else { return nil }
+        if UIImage(data: d) != nil { return d }
+        guard let o = try? JSONSerialization.jsonObject(with: d),
+              let str = find(o, ["url", "cover", "image", "img", "pic", "artworkUrl", "artwork"]), let iu = URL(string: str),
+              let (img, _) = await fetch(iu, auth: false), UIImage(data: img) != nil else { return nil }
+        return img
+    }
+
     private static func json(_ u: URL) async -> Any? {
         var r = URLRequest(url: u, timeoutInterval: 12)
         r.setValue("HarkPlayer/1.0 (https://github.com/jaksonou0315-hub/HarkPlayer)", forHTTPHeaderField: "User-Agent")
@@ -480,5 +568,60 @@ enum MusicOnline {
             let artistOK = r.isEmpty || hr.contains(r) || r.contains(hr)
             return albumOK && artistOK
         }?.url
+    }
+}
+
+
+// MARK: - 有声书 / 播客的收听进度（只存本机）
+
+@MainActor
+final class MusicResume: ObservableObject {
+    static let shared = MusicResume()
+    struct Entry: Codable { var pos: Double; var dur: Double; var at: Date }
+    private struct Saved: Codable { var items: [String: Entry]; var last: [String: String] }
+    @Published private(set) var items: [String: Entry] = [:]
+    /// 专辑（书）→ 最近听的那一集
+    @Published private(set) var last: [String: String] = [:]
+    private var saveTask: Task<Void, Never>?
+    private nonisolated static var file: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Music/resume.json")
+    }
+
+    private init() {
+        if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) { items = s.items; last = s.last }
+    }
+
+    func finished(_ id: String) -> Bool { items[id].map { $0.dur > 0 && $0.dur - $0.pos < 20 } ?? false }
+    /// 续播位置：没听过或已听完返回 nil
+    func position(_ id: String) -> Double? {
+        guard let e = items[id], e.pos > 5, !finished(id) else { return nil }
+        return e.pos
+    }
+    func progress(_ id: String) -> Double? { items[id].flatMap { $0.dur > 0 ? min(1, $0.pos / $0.dur) : nil } }
+
+    func save(_ t: MusicTrack, pos: Double, dur: Double) {
+        guard pos.isFinite, pos >= 0 else { return }
+        items[t.id] = Entry(pos: pos, dur: dur.isFinite ? dur : 0, at: Date())
+        last[t.albumKey] = t.id
+        persist()
+    }
+    func reset(_ ids: [String]) { for i in ids { items[i] = nil }; persist() }
+    func markDone(_ ts: [MusicTrack]) {
+        for t in ts {
+            let d = max(1, t.duration ?? items[t.id]?.dur ?? 1)
+            items[t.id] = Entry(pos: d, dur: d, at: Date())
+        }
+        persist()
+    }
+
+    private func persist() {
+        saveTask?.cancel()
+        let s = Saved(items: items, last: last)
+        let url = Self.file
+        saveTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if Task.isCancelled { return }
+            if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
+        }
     }
 }

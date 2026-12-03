@@ -20,12 +20,39 @@ extension RemoteFile {
     }
 }
 
+/// 添加文件夹时选的「目录里的内容」。有声书、播客记住每集听到哪里、按文件名顺序播；环境音单曲循环。
+enum MusicKind: String, Codable, CaseIterable, Identifiable {
+    case music, audiobook, podcast, ambient
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .music: return "音乐"
+        case .audiobook: return "有声书"
+        case .podcast: return "播客"
+        case .ambient: return "环境音"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .music: return "music.note"
+        case .audiobook: return "book.closed"
+        case .podcast: return "antenna.radiowaves.left.and.right"
+        case .ambient: return "leaf"
+        }
+    }
+    /// 记播放进度、按顺序播
+    var spoken: Bool { self == .audiobook || self == .podcast }
+}
+
 struct MusicFolder: Codable, Identifiable, Hashable {
     var id = UUID()
     var sourceId: UUID
     var dir: RemoteFile?
     var title: String
     var scannedAt: Date?
+    /// 旧数据没有这个字段，当作音乐
+    var kind: MusicKind? = nil
+    var k: MusicKind { kind ?? .music }
 }
 
 struct MusicTrack: Codable, Identifiable, Hashable {
@@ -66,8 +93,15 @@ struct MusicArtist: Identifiable {
 final class MusicStore: ObservableObject {
     static let shared = MusicStore()
 
-    @Published var folders: [MusicFolder] = []
-    @Published var tracks: [MusicTrack] = [] { didSet { cache = nil; rebuildPinyin() } }
+    @Published var folders: [MusicFolder] = [] { didSet { cache = [:]; kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }) } }
+    @Published var tracks: [MusicTrack] = [] { didSet { cache = [:]; rebuildPinyin() } }
+    private var kindMap: [UUID: MusicKind] = [:]
+    func kind(of t: MusicTrack) -> MusicKind { kindMap[t.folderId] ?? .music }
+    /// 音乐库里出现过的类型（音乐总在第一个）
+    var kindsPresent: [MusicKind] {
+        let ks = Set(folders.map(\.k))
+        return MusicKind.allCases.filter { $0 == .music || ks.contains($0) }
+    }
     /// 歌名 / 歌手 / 专辑 → 拼音搜索键，后台算好
     private var pinyin: [String: String] = [:]
     private var pinyinTask: Task<Void, Never>?
@@ -101,7 +135,7 @@ final class MusicStore: ObservableObject {
     @Published var scanning: String?
     @Published var lastResult: String?
 
-    private var cache: (albums: [MusicAlbum], artists: [String: [MusicAlbum]])?
+    private var cache: [MusicKind: (tracks: [MusicTrack], albums: [MusicAlbum], artists: [String: [MusicAlbum]])] = [:]
     private var saveTask: Task<Void, Never>?
 
     static let dir: URL = {
@@ -200,44 +234,76 @@ final class MusicStore: ObservableObject {
 
     // MARK: grouping
 
-    private func build() -> (albums: [MusicAlbum], artists: [String: [MusicAlbum]]) {
-        if let c = cache { return c }
+    private func build(_ kind: MusicKind = .music) -> (tracks: [MusicTrack], albums: [MusicAlbum], artists: [String: [MusicAlbum]]) {
+        if let c = cache[kind] { return c }
+        let mine = tracks.filter { (kindMap[$0.folderId] ?? .music) == kind }
         var groups: [String: [MusicTrack]] = [:]
         var order: [String] = []
-        for t in tracks {
+        for t in mine {
             if groups[t.albumKey] == nil { order.append(t.albumKey) }
             groups[t.albumKey, default: []].append(t)
         }
         let albums = order.compactMap { k -> MusicAlbum? in
             guard let ts = groups[k], let f = ts.first else { return nil }
-            let sorted = ts.sorted {
+            let sorted = kind == .music ? ts.sorted {
                 ($0.disc ?? 1, $0.track ?? 9999, $0.file.name) < ($1.disc ?? 1, $1.track ?? 9999, $1.file.name)
+            } : ts.sorted {
+                // 有声书 / 播客：按文件名自然顺序（第2集在第10集前面）
+                ($0.disc ?? 1) != ($1.disc ?? 1) ? ($0.disc ?? 1) < ($1.disc ?? 1)
+                    : $0.file.name.localizedStandardCompare($1.file.name) == .orderedAscending
             }
             return MusicAlbum(id: k, title: f.album, artist: f.artist, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted)
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let artists = Dictionary(grouping: albums, by: \.artist)
-        cache = (albums, artists)
-        return cache!
+        let c = (mine, albums, artists)
+        cache[kind] = c
+        return c
     }
     var albums: [MusicAlbum] { build().albums }
+    /// 只算音乐类型文件夹里的歌（有声书、播客、环境音不进专辑 / 歌手 / 歌曲）
+    var musicTracks: [MusicTrack] { build().tracks }
+    /// 有声书 / 播客 / 环境音：每个子文件夹（专辑名）一本
+    func books(_ k: MusicKind) -> [MusicAlbum] { build(k).albums }
     var artists: [MusicArtist] {
         build().artists.map { MusicArtist(name: $0.key, albums: $0.value) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
-    func album(_ id: String) -> MusicAlbum? { albums.first { $0.id == id } }
+    func album(_ id: String) -> MusicAlbum? {
+        for k in MusicKind.allCases { if let a = build(k).albums.first(where: { $0.id == id }) { return a } }
+        return nil
+    }
 
     // MARK: folders
 
     func contains(_ s: MediaSource, _ dir: RemoteFile?) -> Bool { folders.contains { $0.sourceId == s.id && $0.dir?.id == dir?.id } }
 
-    func addFolder(source s: MediaSource, dir: RemoteFile?) {
-        if let f = folders.first(where: { $0.sourceId == s.id && $0.dir?.id == dir?.id }) {
+    func folderKind(_ s: MediaSource, _ dir: RemoteFile?) -> MusicKind? {
+        folders.first { $0.sourceId == s.id && $0.dir?.id == dir?.id }?.k
+    }
+
+    /// 返回给界面显示的提示
+    @discardableResult
+    func addFolder(source s: MediaSource, dir: RemoteFile?, kind: MusicKind = .music) -> String {
+        if let i = folders.firstIndex(where: { $0.sourceId == s.id && $0.dir?.id == dir?.id }) {
+            if folders[i].k != kind {
+                folders[i].kind = kind
+                save()
+                return "已改为「\(kind.title)」"
+            }
+            let f = folders[i]
             Task { await scan(f) }
-            return
+            return "已在音乐库里，正在重新扫描"
         }
-        let f = MusicFolder(sourceId: s.id, dir: dir, title: dir.map { "\(s.name) · \($0.name)" } ?? "\(s.name) · 全部")
+        let f = MusicFolder(sourceId: s.id, dir: dir, title: dir.map { "\(s.name) · \($0.name)" } ?? "\(s.name) · 全部", kind: kind)
         folders.append(f)
         save()
         Task { await scan(f) }
+        return "已添加为「\(kind.title)」，正在扫描"
+    }
+
+    func setKind(_ f: MusicFolder, _ k: MusicKind) {
+        guard let i = folders.firstIndex(where: { $0.id == f.id }), folders[i].k != k else { return }
+        folders[i].kind = k
+        save()
     }
 
     func removeFolder(_ f: MusicFolder) {
@@ -376,7 +442,12 @@ final class MusicStore: ObservableObject {
 
     /// 在线封面：下载后存本机，整张专辑都用它（manual = 手动选的，会替换已有封面）
     func setAlbumCover(_ key: String, from u: URL, manual: Bool) async -> Bool {
-        guard let (d, _) = try? await URLSession.shared.data(from: u), let img = UIImage(data: d) else { return false }
+        guard let (d, _) = try? await URLSession.shared.data(from: u) else { return false }
+        return setAlbumCover(key, data: d, manual: manual)
+    }
+
+    func setAlbumCover(_ key: String, data d: Data, manual: Bool) -> Bool {
+        guard let img = UIImage(data: d) else { return false }
         let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
         guard let jpg = small.jpegData(compressionQuality: 0.85) else { return false }
         let name = Hash.md5("web:" + key + String(Date().timeIntervalSince1970)) + ".jpg"

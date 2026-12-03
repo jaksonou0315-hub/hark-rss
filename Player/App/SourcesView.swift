@@ -212,7 +212,7 @@ struct FolderView: View {
                     if let d = target.dir {
                         Button { library.addFolder(source: target.source, dir: d); toast = "已添加到媒体库，正在扫描" } label: { Label("将此文件夹添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
                     }
-                    Button { MusicStore.shared.addFolder(source: target.source, dir: target.dir); toast = "已添加到音乐库，正在扫描" } label: { Label("将此文件夹添加到音乐库", systemImage: "music.note.list") }
+                    MusicAddMenu(source: target.source, dir: target.dir, title: "将此文件夹添加到音乐库") { toast = $0 }
                     Toggle(isOn: $showAll) { Label("显示全部文件", systemImage: "doc.on.doc") }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
@@ -316,7 +316,7 @@ struct FolderView: View {
                     folderActions(f)
                     Button { pushDir = f } label: { Label("打开文件夹", systemImage: "folder") }
                     Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
-                    Button { MusicStore.shared.addFolder(source: target.source, dir: f); toast = "已添加到音乐库，正在扫描" } label: { Label("添加到音乐库", systemImage: "music.note.list") }
+                    MusicAddMenu(source: target.source, dir: f) { toast = $0 }
                 }
         } else if f.isDir {
             NavigationLink(value: BrowseTarget(source: target.source, dir: f)) { label() }
@@ -325,7 +325,7 @@ struct FolderView: View {
                     favButton(f)
                     folderActions(f)
                     Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
-                    Button { MusicStore.shared.addFolder(source: target.source, dir: f); toast = "已添加到音乐库，正在扫描" } label: { Label("添加到音乐库", systemImage: "music.note.list") }
+                    MusicAddMenu(source: target.source, dir: f) { toast = $0 }
                 }
         } else {
             Button {

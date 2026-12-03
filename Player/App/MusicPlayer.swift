@@ -44,7 +44,7 @@ final class MusicPlayer: ObservableObject {
     @Published private(set) var engine = ""          // 系统解码 / VLC 解码
     @Published var error: String?
     @Published var mode: Mode = Mode(rawValue: UserDefaults.standard.integer(forKey: "music.mode")) ?? .order {
-        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "music.mode") }
+        didSet { if musicMode == nil { UserDefaults.standard.set(mode.rawValue, forKey: "music.mode") } }
     }
 
     var current: MusicTrack? { queue.indices.contains(index) ? queue[index] : nil }
@@ -102,11 +102,47 @@ final class MusicPlayer: ObservableObject {
 
     func play(_ tracks: [MusicTrack], start: Int = 0, shuffled: Bool = false) {
         guard !tracks.isEmpty else { return }
+        applyKind(MusicStore.shared.kind(of: tracks[max(0, min(start, tracks.count - 1))]))
         if shuffled { mode = .shuffle }
         queue = tracks
         history = []
         index = shuffled ? Int.random(in: 0..<tracks.count) : max(0, min(start, tracks.count - 1))
         load()
+    }
+
+    /// 播放前的音乐模式：放有声书 / 环境音时临时换掉，回到音乐时还原
+    private var musicMode: Mode?
+    /// 有声书 / 播客按顺序播，环境音单曲循环
+    private func applyKind(_ k: MusicKind) {
+        switch k {
+        case .music:
+            if let m = musicMode { musicMode = nil; mode = m }
+        case .ambient:
+            if musicMode == nil { musicMode = mode }
+            mode = .repeatOne
+        case .audiobook, .podcast:
+            if musicMode == nil { musicMode = mode }
+            mode = .order
+        }
+    }
+
+    /// 有声书 / 播客：加载好之后跳到上次听到的位置
+    private var pendingSeek: Double?
+    private var lastResumeSave = Date.distantPast
+    private func saveResume() {
+        guard let tr = current, !loading, elapsed > 0, MusicStore.shared.kind(of: tr).spoken else { return }
+        lastResumeSave = Date()
+        MusicResume.shared.save(tr, pos: elapsed, dur: duration)
+    }
+    private func resumeTick() {
+        guard let tr = current, MusicStore.shared.kind(of: tr).spoken, !loading else { return }
+        if let ps = pendingSeek {
+            guard duration > 0 else { return }
+            pendingSeek = nil
+            if ps < duration - 5 { seek(ps) }
+            return
+        }
+        if playing, Date().timeIntervalSince(lastResumeSave) > 5 { saveResume() }
     }
 
     /// 文件源里直接点音频文件：这个文件夹的音频当队列。
@@ -155,6 +191,7 @@ final class MusicPlayer: ObservableObject {
 
     func next(auto: Bool = false) {
         guard !queue.isEmpty else { return }
+        if pendingSeek == nil { saveResume() }
         if auto && mode == .repeatOne { load(); return }
         history.append(index)
         if mode == .shuffle, queue.count > 1 {
@@ -192,6 +229,7 @@ final class MusicPlayer: ObservableObject {
     func toggle() { playing ? pause() : resume() }
 
     func pause() {
+        if pendingSeek == nil { saveResume() }
         av?.pause()
         if vlc?.isPlaying == true { vlc?.pause() }
         if mpvActive { mpv?.setFlag("pause", true) }
@@ -252,7 +290,9 @@ final class MusicPlayer: ObservableObject {
         elapsed = 0
         quality = ""
         duration = current?.duration ?? 0
+        pendingSeek = nil
         guard let tr = current, let s = SourceStore.shared.source(tr.sourceId) else { playing = false; error = "文件源已删除"; return }
+        if MusicStore.shared.kind(of: tr).spoken { pendingSeek = MusicResume.shared.position(tr.id) }
         loading = true
         playing = true
         activateSession()
@@ -337,6 +377,7 @@ final class MusicPlayer: ObservableObject {
             // AVQueuePlayer 已经接着放下一首：只换界面和锁屏信息
             preloadObs?.invalidate(); preloadObs = nil
             preload = nil
+            if MusicStore.shared.kind(of: queue[index]).spoken { MusicResume.shared.save(queue[index], pos: duration, dur: duration) }
             history.append(index)
             index = pl.index
             elapsed = 0
@@ -454,7 +495,7 @@ final class MusicPlayer: ObservableObject {
                     }
                 }
             }
-            if text == nil { text = await MusicOnline.lrclib(tr) }
+            if text == nil { text = await MusicOnline.lyrics(tr) }
             guard let text, !text.trimmed.isEmpty else { return }
             Lyrics.store(id, text)
             if self.lyricsFor == id { self.lyrics = Lyrics.parse(text) }
@@ -539,6 +580,7 @@ final class MusicPlayer: ObservableObject {
         if let nx = mpvNext, let pos = c.int("playlist-pos"), pos >= 1, queue.indices.contains(nx) {
             mpvNext = nil
             c.command(["playlist-remove", "0"])
+            if queue.indices.contains(index), MusicStore.shared.kind(of: queue[index]).spoken { MusicResume.shared.save(queue[index], pos: duration, dur: duration) }
             mpvGraceUntil = Date().addingTimeInterval(2)
             history.append(index)
             index = nx
@@ -641,6 +683,7 @@ final class MusicPlayer: ObservableObject {
 
     private func tick() {
         elapsedAt = Date()
+        defer { resumeTick() }
         if let av, let item = av.currentItem {
             let e = item.currentTime().seconds
             if e.isFinite { elapsed = e }

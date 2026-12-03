@@ -34,6 +34,8 @@ struct MusicHomeView: View {
     @ObservedObject private var player = MusicPlayer.shared
     @State private var tab = 0
     @State private var q = ""
+    @State private var kind: MusicKind = .music
+    @State private var showAPI = false
 
     private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
 
@@ -45,11 +47,28 @@ struct MusicHomeView: View {
                 ContentUnavailableView {
                     Label("音乐库是空的", systemImage: "music.note.list")
                 } description: {
-                    Text("在「文件源」里长按存放音乐的文件夹，选「添加到音乐库」。所有网盘、WebDAV、SMB、Emby 和 Jellyfin 都可以。")
+                    Text("在「文件源」里长按存放音乐的文件夹，选「添加到音乐库」，再选目录里的内容（音乐、有声书、播客、环境音）。所有网盘、WebDAV、SMB、Emby 和 Jellyfin 都可以。")
                 }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
+                        let kinds = store.kindsPresent
+                        if kinds.count > 1 {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(kinds) { k in
+                                        Button { kind = k } label: {
+                                            Label(k.title, systemImage: k.icon).font(.subheadline.weight(.medium))
+                                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                                .background(kind == k ? Color.pink.opacity(0.85) : Color(white: 0.16), in: Capsule())
+                                                .foregroundStyle(.white)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                        if kind == .music || !kinds.contains(kind) {
                         Picker("", selection: $tab) {
                             Text("专辑").tag(0); Text("歌手").tag(1); Text("歌曲").tag(2); Text("歌单").tag(4); Text("文件夹").tag(3)
                         }
@@ -66,6 +85,12 @@ struct MusicHomeView: View {
                         case 4: MusicPlaylistsSection()
                         default: folderList
                         }
+                        } else {
+                            if let s = store.scanning {
+                                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
+                            }
+                            bookGrid(filtered(store.books(kind)), kind: kind)
+                        }
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, player.current == nil ? 30 : 100)
@@ -80,8 +105,8 @@ struct MusicHomeView: View {
                 Menu {
                     Button { Task { await store.rescanAll() } } label: { Label("重新扫描全部音乐文件夹", systemImage: "arrow.clockwise") }
                         .disabled(store.scanning != nil || store.folders.isEmpty)
-                    if !store.tracks.isEmpty {
-                        Button { player.play(store.tracks, shuffled: true) } label: { Label("随机播放全部", systemImage: "shuffle") }
+                    if !store.musicTracks.isEmpty {
+                        Button { player.play(store.musicTracks, shuffled: true) } label: { Label("随机播放全部音乐", systemImage: "shuffle") }
                     }
                     Toggle(isOn: Binding(get: { onlineLyrics }, set: { onlineLyrics = $0; MusicOnline.lyricsOn = $0 })) {
                         Label("在线找歌词（LRCLIB）", systemImage: "text.quote")
@@ -89,13 +114,16 @@ struct MusicHomeView: View {
                     Toggle(isOn: Binding(get: { onlineCovers }, set: { onlineCovers = $0; MusicOnline.coversOn = $0 })) {
                         Label("自动找专辑封面（iTunes）", systemImage: "photo")
                     }
+                    Button { showAPI = true } label: { Label("自定义歌词 / 封面接口", systemImage: "link") }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
+        .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
         .navigationDestination(for: MusicRoute.self) { r in
             switch r {
             case .album(let id): MusicAlbumView(albumId: id)
             case .artist(let n): MusicArtistView(name: n)
+            case .book(let id): MusicBookView(albumId: id)
             default: MusicListView(route: r)
             }
         }
@@ -140,8 +168,27 @@ struct MusicHomeView: View {
         }
     }
 
+    /// 有声书 / 播客 / 环境音：每个子文件夹一本
+    @ViewBuilder private func bookGrid(_ books: [MusicAlbum], kind k: MusicKind) -> some View {
+        if books.isEmpty {
+            Text(store.scanning == nil ? "这个类型的文件夹里还没扫到音频。" : "扫描中…").font(.footnote).foregroundStyle(.secondary).padding(.top, 20)
+        }
+        LazyVGrid(columns: cols, spacing: 18) {
+            ForEach(books) { a in
+                NavigationLink(value: MusicRoute.book(a.id)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        MusicCover(cover: a.cover)
+                        Text(a.title.isEmpty ? "未命名" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                        Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
     private var songList: some View {
-        let list = store.tracks.filter { match($0.title) || match($0.artist) || match($0.album) }
+        let list = store.musicTracks.filter { match($0.title) || match($0.artist) || match($0.album) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(list.prefix(3000).enumerated()), id: \.element.id) { i, t in
@@ -155,7 +202,7 @@ struct MusicHomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(store.folders) { f in
                 HStack {
-                    Image(systemName: "folder.fill").foregroundStyle(.orange)
+                    Image(systemName: f.k == .music ? "folder.fill" : f.k.icon).foregroundStyle(.orange).frame(width: 24)
                     VStack(alignment: .leading) {
                         Text(f.title).lineLimit(1)
                         Text("\(store.tracks.filter { $0.folderId == f.id }.count) 首" + (f.scannedAt.map { " · 扫描于 " + $0.formatted(date: .abbreviated, time: .shortened) } ?? ""))
@@ -164,6 +211,7 @@ struct MusicHomeView: View {
                     Spacer()
                     Menu {
                         Button { Task { await store.scan(f) } } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+                        MusicKindPicker(folder: f)
                         Button(role: .destructive) { store.removeFolder(f) } label: { Label("从音乐库移除", systemImage: "trash") }
                     } label: { Image(systemName: "ellipsis").frame(width: 36, height: 36) }
                 }
@@ -182,6 +230,8 @@ enum MusicRoute: Hashable {
     case artist(String)
     case favorites, recent, offline
     case playlist(UUID)
+    /// 有声书 / 播客 / 环境音的一本
+    case book(String)
 }
 
 struct TrackRow: View {
@@ -500,9 +550,12 @@ struct MusicAlbumView: View {
         }
         .task(id: albumId) {
             // 没封面就自动找一次（名字对得上才用）
-            guard MusicOnline.coversOn, let a = store.album(albumId), a.cover == nil, !a.title.isEmpty,
+            guard MusicOnline.coversOn || MusicOnline.hasCustomCover, let a = store.album(albumId), a.cover == nil, !a.title.isEmpty,
                   !store.coverTried.contains(a.id) else { return }
             store.coverTried.insert(a.id)
+            if MusicOnline.hasCustomCover, let d = await MusicOnline.customCover(album: a.title, artist: a.artist),
+               store.setAlbumCover(a.id, data: d, manual: false) { return }
+            guard MusicOnline.coversOn else { return }
             if let u = await MusicOnline.autoCover(album: a.title, artist: a.artist) {
                 _ = await store.setAlbumCover(a.id, from: u, manual: false)
             }
@@ -783,6 +836,8 @@ struct CoverPickerView: View {
     @State private var loading = true
     @State private var saving: URL?
     @State private var failed = false
+    /// 自定义封面接口的结果
+    @State private var custom: Data?
     private let cols = [GridItem(.adaptive(minimum: 140), spacing: 14)]
 
     var body: some View {
@@ -790,10 +845,25 @@ struct CoverPickerView: View {
             ScrollView {
                 if loading {
                     ProgressView().padding(.top, 80)
-                } else if hits.isEmpty {
-                    ContentUnavailableView("没找到封面", systemImage: "photo", description: Text("iTunes 上没有搜到「\(album)」。"))
+                } else if hits.isEmpty && custom == nil {
+                    ContentUnavailableView("没找到封面", systemImage: "photo", description: Text("自定义接口和 iTunes 上都没有找到「\(album)」。"))
                 } else {
                     LazyVGrid(columns: cols, spacing: 16) {
+                        if let d = custom, let img = UIImage(data: d) {
+                            Button {
+                                if MusicStore.shared.setAlbumCover(albumKey, data: d, manual: true) { dismiss() } else { failed = true }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Image(uiImage: img).resizable().scaledToFill()
+                                        .frame(minWidth: 0, maxWidth: .infinity).aspectRatio(1, contentMode: .fit).clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    Text("自定义接口").font(.caption.weight(.medium)).lineLimit(1)
+                                    Text(album).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(saving != nil)
+                        }
                         ForEach(hits) { h in
                             Button {
                                 saving = h.url
@@ -823,6 +893,7 @@ struct CoverPickerView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
             .alert("封面下载失败", isPresented: $failed) { Button("好", role: .cancel) {} }
             .task {
+                if MusicOnline.hasCustomCover { custom = await MusicOnline.customCover(album: album, artist: artist) }
                 hits = await MusicOnline.coverCandidates(album: album, artist: artist)
                 loading = false
             }

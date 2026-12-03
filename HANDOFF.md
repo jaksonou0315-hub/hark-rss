@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.95（build 182），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.96（build 183），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -68,3 +68,9 @@
 - 1.22.94：MusicPlayer 的 MPV 路径（startMPV/tickMPV/scheduleMPVPreload），MPVCore.init(audioOnly:) 和 resetState() 在 Engines.swift。无缝靠 playlist-pos 变 1 时 playlist-remove 0，切换后 2 秒内忽略 ended。看视频时音乐 MPV 只暂停不销毁（两个 mpv 实例并存，未验证）。
 - 1.22.95：MusicOnline（MusicExtras.swift）负责 LRCLIB 和 iTunes 封面；KaraokeLine/CoverPickerView 在 MusicView.swift；MusicStore.setAlbumCover。MusicBrainz 没接（iTunes 不够再加，限速 1 次/秒）。
 - 还没做：CUE 整轨、交叉淡化/均衡器、小组件。
+
+## 音乐类型与自定义接口（1.22.96，未真机验证）
+- MusicKind（music/audiobook/podcast/ambient）存在 MusicFolder.kind（可选，旧数据为音乐）。MusicStore.build(kind) 按类型分缓存；albums/artists/musicTracks 只算音乐；books(kind) 给有声书等。
+- MusicResume（MusicExtras.swift）：有声书/播客每集进度，Music/resume.json；MusicPlayer.load 设 pendingSeek，tick 的 defer resumeTick 在加载好后跳转，每 5 秒、暂停、切歌时保存。applyKind：有声书/播客强制顺序、环境音单曲循环，musicMode 暂存原模式且期间不写 UserDefaults。
+- 界面：MusicKinds.swift（MusicAddMenu、MusicKindPicker、MusicBookView、MusicAPISettingsView、MusicSourcesList）；文件源 tab 用 @AppStorage("sources.section") 切影视/音乐。
+- 自定义接口：MusicOnline.customLyricsURL/customCoverURL/customAuth，fill() 替换占位符或追加 title/artist/album/duration 查询参数；MusicOnline.lyrics() 先自定义再 LRCLIB；setAlbumCover(data:) 新增同步版本。

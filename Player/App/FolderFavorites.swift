@@ -106,12 +106,19 @@ struct FavoriteSourcesView: View {
     @State private var editItem: LibraryItem?
     @State private var pickList: [LibraryItem] = []
     @State private var showPick = false
+    /// 0 影视（收藏的文件夹）/ 1 音乐（音乐库文件夹）
+    @AppStorage("sources.section") private var section = 0
 
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
                 AuroraBackground()
-                if favs.items.isEmpty {
+                VStack(spacing: 0) {
+                Picker("", selection: $section) { Text("影视").tag(0); Text("音乐").tag(1) }
+                    .pickerStyle(.segmented).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
+                if section == 1 {
+                    MusicSourcesList { toast = $0 }
+                } else if favs.items.isEmpty {
                     VStack(spacing: 14) {
                         Image(systemName: "star.square.on.square").font(.system(size: 46)).foregroundStyle(.secondary)
                         Text("还没有收藏的文件夹").font(.headline)
@@ -120,6 +127,7 @@ struct FavoriteSourcesView: View {
                         Button { path.append(SourceRoute.manage) } label: { Label("添加 / 管理网盘", systemImage: "plus") }
                             .buttonStyle(.borderedProminent)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List {
                         ForEach(favs.items) { f in
@@ -163,6 +171,7 @@ struct FavoriteSourcesView: View {
                     }
                     .scrollContentBackground(.hidden)
                 }
+                }
                 if let t = toast {
                     VStack { Spacer(); Text(t).font(.footnote).padding(.horizontal, 16).padding(.vertical, 10).glass(in: Capsule()).padding(.bottom, 90) }
                         .task(id: t) { try? await Task.sleep(nanoseconds: 2_500_000_000); if toast == t { toast = nil } }
@@ -185,7 +194,7 @@ struct FavoriteSourcesView: View {
                 case .added: AddedSourcesView(editing: $editing)
                 }
             }
-            .toolbar { if !favs.items.isEmpty { ToolbarItem(placement: .topBarTrailing) { EditButton() } } }
+            .toolbar { if section == 0 && !favs.items.isEmpty { ToolbarItem(placement: .topBarTrailing) { EditButton() } } }
             .sheet(item: $editing) { SourceEditor(source: $0) }
             .onReceive(NotificationCenter.default.publisher(for: .openSourceManager)) { _ in
                 if path.isEmpty { path.append(SourceRoute.manage) }
