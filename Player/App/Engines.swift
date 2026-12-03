@@ -306,6 +306,35 @@ final class MPVCore: @unchecked Sendable {
         MPVGuard.mark("ready")
     }
 
+    /// 音乐用：没有画面，只出声；播放列表预取下一首，做到无缝衔接。
+    init(audioOnly: Bool) {
+        MPVGuard.mark("create")
+        guard let m = mpv_create() else { MPVGuard.clear(); return }
+        handle = m
+        let opts: [(String, String)] = [
+            ("vo", "null"), ("vid", "no"), ("audio-display", "no"),
+            ("gapless-audio", "yes"), ("prefetch-playlist", "yes"),
+            ("keep-open", "no"), ("idle", "yes"), ("input-default-bindings", "no"),
+            ("cache", "yes"), ("demuxer-max-bytes", "64MiB"), ("demuxer-max-back-bytes", "16MiB"),
+            ("network-timeout", "30"), ("audio-channels", "auto-safe"),
+            ("ytdl", "no"), ("load-scripts", "no"), ("osd-level", "0"),
+        ]
+        for (k, v) in opts { mpv_set_option_string(m, k, v) }
+        mpv_request_log_messages(m, "warn")
+        mpv_set_wakeup_callback(m, { ctx in
+            guard let ctx else { return }
+            Unmanaged<MPVCore>.fromOpaque(ctx).takeUnretainedValue().drain()
+        }, Unmanaged.passUnretained(self).toOpaque())
+        MPVGuard.mark("initialize")
+        mpv_initialize(m)
+        MPVGuard.clear()
+    }
+
+    /// 换下一个文件前清掉上一首留下的「已加载 / 已结束 / 出错」
+    func resetState() {
+        lock.lock(); _ended = false; _loaded = false; _error = nil; _net = nil; lock.unlock()
+    }
+
     private func drain() {
         q.async { [weak self] in
             guard let self, let m = self.handle else { return }

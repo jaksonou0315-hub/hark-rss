@@ -61,6 +61,14 @@ final class MusicPlayer: ObservableObject {
     private var preloadTask: Task<Void, Never>?
     private var vlc: VLCMediaPlayer?
     private var vlcStarted = false
+    /// 系统解不了的格式走 MPV（纯音频实例，播完不销毁，下次接着用）
+    private var mpv: MPVCore?
+    private var mpvActive = false
+    private var mpvStarted = false
+    /// 已经 append 进 MPV 播放列表的下一首
+    private var mpvNext: Int?
+    private var mpvHeaders: [String: String] = [:]
+    private var mpvGraceUntil = Date.distantPast
     private var statusObs: NSKeyValueObservation?
     private var endObs: NSObjectProtocol?
     private var timer: Timer?
@@ -134,6 +142,7 @@ final class MusicPlayer: ObservableObject {
         preloadTask?.cancel(); preloadTask = nil
         preloadObs?.invalidate(); preloadObs = nil
         if let pl = preload { av?.remove(pl.item); preload = nil }
+        if mpvNext != nil { mpv?.command(["playlist-clear"]); mpvNext = nil }
         if avItem?.status == .readyToPlay { schedulePreload() }
     }
 
@@ -185,16 +194,18 @@ final class MusicPlayer: ObservableObject {
     func pause() {
         av?.pause()
         if vlc?.isPlaying == true { vlc?.pause() }
+        if mpvActive { mpv?.setFlag("pause", true) }
         playing = false
         updateNowPlaying()
     }
 
     func resume() {
         guard current != nil else { return }
-        if av == nil && vlc == nil { load(); return }
+        if av == nil && vlc == nil && !mpvActive { load(); return }
         activateSession()
         av?.play()
         vlc?.play()
+        if mpvActive { mpv?.setFlag("pause", false); startTimer() }
         playing = true
         updateNowPlaying()
     }
@@ -203,6 +214,7 @@ final class MusicPlayer: ObservableObject {
         let s = max(0, sec)
         if let av { av.seek(to: CMTime(seconds: s, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
         if let vlc { vlc.time = VLCTime(int: Int32(s * 1000)) }
+        if mpvActive { mpv?.command(["seek", String(format: "%.2f", s), "absolute+exact"]) }
         elapsed = s
         updateNowPlaying()
     }
@@ -228,6 +240,8 @@ final class MusicPlayer: ObservableObject {
         av?.pause(); av?.removeAllItems(); av = nil; avItem = nil
         if let v = vlc { v.stop(); vlc = nil }
         vlcStarted = false
+        if mpvActive { mpv?.command(["stop"]) }
+        mpvActive = false; mpvStarted = false; mpvNext = nil
     }
 
     private func load() {
@@ -251,7 +265,7 @@ final class MusicPlayer: ObservableObject {
             do {
                 let media = try await Self.media(for: tr, provider: p)
                 guard t == self.token else { return }
-                if Self.vlcOnly.contains(tr.file.ext) { self.startVLC(media) } else { self.startAV(media, track: tr) }
+                if Self.vlcOnly.contains(tr.file.ext) { self.startMPV(media) } else { self.startAV(media, track: tr) }
             } catch {
                 guard t == self.token else { return }
                 self.loading = false
@@ -296,9 +310,9 @@ final class MusicPlayer: ObservableObject {
                 let me = MusicPlayer.shared
                 guard t == me.token, me.avItem === item else { return }
                 if st == .failed {
-                    // 系统打不开 → VLC
+                    // 系统打不开 → MPV
                     me.stopEngines()
-                    me.startVLC(m)
+                    me.startMPV(m)
                 } else if st == .readyToPlay {
                     me.loading = false
                     if secs.isFinite, secs > 0 { me.duration = secs }
@@ -454,6 +468,116 @@ final class MusicPlayer: ObservableObject {
         return best
     }
 
+    // MARK: MPV（纯音频）
+
+    private static func mpvPath(_ m: PlayableMedia) -> String { m.url.isFileURL ? m.url.path : m.url.absoluteString }
+
+    private static func applyHeaders(_ c: MPVCore, _ h: [String: String]) {
+        c.set("user-agent", h.first { $0.key.caseInsensitiveCompare("User-Agent") == .orderedSame }?.value ?? "libmpv")
+        c.command(["change-list", "http-header-fields", "clr", ""])
+        for (k, v) in h where k.caseInsensitiveCompare("User-Agent") != .orderedSame {
+            c.command(["change-list", "http-header-fields", "append", "\(k): \(v)"])
+        }
+    }
+
+    private func startMPV(_ m: PlayableMedia) {
+        if mpv == nil, !MPVGuard.crashed {
+            let c = MPVCore(audioOnly: true)
+            if c.handle != nil { mpv = c }
+        }
+        guard let c = mpv else { startVLC(m); return }   // MPV 起不来才用 VLC
+        engine = "MPV 解码"
+        quality = current?.file.ext.uppercased() ?? ""
+        mpvActive = true
+        mpvStarted = false
+        mpvNext = nil
+        mpvGraceUntil = .distantPast
+        c.resetState()
+        Self.applyHeaders(c, m.headers)
+        mpvHeaders = m.headers
+        c.setFlag("pause", !playing)
+        c.command(["loadfile", Self.mpvPath(m), "replace"])
+        startTimer()
+        if let tr = current { loadLyrics(tr, asset: nil) }
+    }
+
+    /// 下一首提前排进 MPV 播放列表（同一套请求头才能排，否则到时候正常切）
+    private func scheduleMPVPreload() {
+        guard mpvActive, mpvNext == nil, preloadTask == nil, let ni = upcomingIndex() else { return }
+        let tr = queue[ni]
+        guard let s = SourceStore.shared.source(tr.sourceId) else { return }
+        let p = SourceStore.shared.provider(for: s)
+        let t = token
+        preloadTask = Task { @MainActor in
+            defer { if t == self.token { self.preloadTask = nil } }
+            guard let m = try? await Self.media(for: tr, provider: p), t == self.token, self.mpvActive,
+                  self.mpvNext == nil, let c = self.mpv else { return }
+            guard m.headers == self.mpvHeaders else { return }
+            c.command(["loadfile", Self.mpvPath(m), "append"])
+            self.mpvNext = ni
+        }
+    }
+
+    private func readMPVQuality(_ c: MPVCore) {
+        var parts: [String] = []
+        if let codec = c.string("audio-codec-name"), !codec.isEmpty {
+            let map = ["dsd_lsbf": "DSD", "dsd_msbf": "DSD", "dsd_lsbf_planar": "DSD", "dsd_msbf_planar": "DSD",
+                       "wmav2": "WMA", "wmapro": "WMA Pro", "wmalossless": "WMA 无损", "truehd": "TrueHD", "eac3": "E-AC-3", "ac3": "AC-3"]
+            parts.append(map[codec] ?? codec.uppercased())
+        } else if let tr = current { parts.append(tr.file.ext.uppercased()) }
+        if let sr = c.int("audio-params/samplerate"), sr > 0 {
+            let k = Double(sr) / 1000
+            parts.append(k == k.rounded() ? "\(Int(k))kHz" : String(format: "%.1fkHz", k))
+        }
+        if let ch = c.int("audio-params/channel-count"), ch > 2 { parts.append(ch == 6 ? "5.1" : ch == 8 ? "7.1" : "\(ch) 声道") }
+        quality = parts.joined(separator: " · ")
+    }
+
+    private func tickMPV(_ c: MPVCore) {
+        // 播放列表已经走到排好的下一首：只换界面
+        if let nx = mpvNext, let pos = c.int("playlist-pos"), pos >= 1, queue.indices.contains(nx) {
+            mpvNext = nil
+            c.command(["playlist-remove", "0"])
+            mpvGraceUntil = Date().addingTimeInterval(2)
+            history.append(index)
+            index = nx
+            elapsed = 0
+            duration = queue[index].duration ?? 0
+            MusicUserData.shared.played(queue[index].id)
+            lyrics = []; lyricsFor = nil
+            loadLyrics(queue[index], asset: nil)
+            readMPVQuality(c)
+            updateNowPlaying()
+            return
+        }
+        if c.loaded && !mpvStarted {
+            mpvStarted = true
+            loading = false
+            readMPVQuality(c)
+            updateNowPlaying()
+        }
+        if let e = c.double("time-pos"), e.isFinite, e >= 0 { elapsed = e }
+        if let d = c.double("duration"), d.isFinite, d > 0, abs(d - duration) > 0.5 { duration = d; updateNowPlaying() }
+        if let err = c.error {
+            if mpvNext != nil {
+                // 排好的下一首打不开（上一首已播完）：按普通方式切过去，出错会在那时显示
+                mpvNext = nil; mpvStarted = false; mpvActive = false
+                next(auto: true)
+            } else {
+                loading = false; playing = false; mpvActive = false; mpvStarted = false
+                error = err
+            }
+            return
+        }
+        if c.ended, mpvNext == nil, Date() > mpvGraceUntil, mpvStarted {
+            mpvStarted = false
+            mpvActive = false
+            next(auto: true)
+            return
+        }
+        if mpvStarted, mode != .repeatOne { scheduleMPVPreload() }
+    }
+
     private func startVLC(_ m: PlayableMedia) {
         engine = "VLC 解码"
         if let tr = current { quality = tr.file.ext.uppercased() }
@@ -512,6 +636,8 @@ final class MusicPlayer: ObservableObject {
             if e.isFinite { elapsed = e }
             let d = item.duration.seconds
             if d.isFinite, d > 0, abs(d - duration) > 0.5 { duration = d; updateNowPlaying() }
+        } else if mpvActive, let c = mpv {
+            tickMPV(c)
         } else if let v = vlc {
             let ms = Double(v.time.intValue)
             let len = Double(v.media?.length.intValue ?? 0)

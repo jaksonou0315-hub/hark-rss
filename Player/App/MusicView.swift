@@ -93,7 +93,7 @@ struct MusicHomeView: View {
         }
     }
 
-    private func match(_ s: String) -> Bool { q.isEmpty || s.localizedCaseInsensitiveContains(q) }
+    private func match(_ s: String) -> Bool { store.matches(s, q) }
     private func filtered(_ a: [MusicAlbum]) -> [MusicAlbum] { q.isEmpty ? a : a.filter { match($0.title) || match($0.artist) } }
 
     @ViewBuilder private func albumGrid(_ albums: [MusicAlbum]) -> some View {
@@ -457,8 +457,13 @@ struct MusicAlbumView: View {
                         Button { player.play(a.tracks, shuffled: true) } label: { Label("随机", systemImage: "shuffle").frame(maxWidth: .infinity) }
                     }
                     .buttonStyle(.bordered).controlSize(.large)
+                    let multiDisc = Set(a.tracks.map { $0.disc ?? 1 }).count > 1
                     LazyVStack(spacing: 0) {
                         ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
+                            if multiDisc, i == 0 || (a.tracks[i - 1].disc ?? 1) != (t.disc ?? 1) {
+                                Text("碟 \(t.disc ?? 1)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, i == 0 ? 4 : 18).padding(.bottom, 6)
+                            }
                             TrackRow(track: t, number: t.track ?? (i + 1)) { player.play(a.tracks, start: i) }
                             Divider().padding(.leading, 40)
                         }
@@ -485,16 +490,30 @@ struct MusicArtistView: View {
     var name: String
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var user = MusicUserData.shared
     private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
 
     var body: some View {
         let albums = store.artists.first { $0.name == name }?.albums ?? []
+        // 本机播放次数最多的 5 首（没听过就不显示）
+        let top = Array(albums.flatMap(\.tracks).filter { (user.plays[$0.id] ?? 0) > 0 }
+            .sorted { (user.plays[$0.id] ?? 0) > (user.plays[$1.id] ?? 0) }.prefix(5))
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Button { player.play(albums.flatMap(\.tracks), shuffled: true) } label: {
                     Label("随机播放这位歌手", systemImage: "shuffle").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered).controlSize(.large)
+                if !top.isEmpty {
+                    Text("常听").font(.headline)
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(top.enumerated()), id: \.element.id) { i, t in
+                            TrackRow(track: t, showCover: true) { player.play(top, start: i) }
+                            Divider().padding(.leading, 64)
+                        }
+                    }
+                    Text("专辑").font(.headline)
+                }
                 LazyVGrid(columns: cols, spacing: 18) {
                     ForEach(albums) { a in
                         NavigationLink(value: MusicRoute.album(a.id)) {

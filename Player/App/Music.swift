@@ -67,7 +67,37 @@ final class MusicStore: ObservableObject {
     static let shared = MusicStore()
 
     @Published var folders: [MusicFolder] = []
-    @Published var tracks: [MusicTrack] = [] { didSet { cache = nil } }
+    @Published var tracks: [MusicTrack] = [] { didSet { cache = nil; rebuildPinyin() } }
+    /// 歌名 / 歌手 / 专辑 → 拼音搜索键，后台算好
+    private var pinyin: [String: String] = [:]
+    private var pinyinTask: Task<Void, Never>?
+
+    private func rebuildPinyin() {
+        pinyinTask?.cancel()
+        let ts = tracks, old = pinyin
+        pinyinTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            var out: [String: String] = [:]
+            for (i, t) in ts.enumerated() {
+                if i % 500 == 0, Task.isCancelled { return }
+                autoreleasepool {
+                    for f in [t.title, t.artist, t.album] where out[f] == nil {
+                        out[f] = old[f] ?? PinyinKey.key(f)
+                    }
+                }
+            }
+            let done = out
+            await MainActor.run { MusicStore.shared.pinyin = done }
+        }
+    }
+
+    /// 支持原文、全拼、首字母（「zjl」「zhoujielun」都能搜到周杰伦）
+    func matches(_ s: String, _ q: String) -> Bool {
+        if q.isEmpty || s.localizedCaseInsensitiveContains(q) { return true }
+        guard let k = pinyin[s], !k.isEmpty else { return false }
+        let qq = q.lowercased().filter { $0 != " " }
+        return !qq.isEmpty && qq.allSatisfy({ $0.isASCII }) && k.contains(qq)
+    }
     @Published var scanning: String?
     @Published var lastResult: String?
 

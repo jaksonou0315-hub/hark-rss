@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.93（build 180），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.94（build 181），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -65,4 +65,5 @@
 - EmbyProvider.allAudio 和 playable 的 Audio 分支（/Audio/{id}/stream?static=true）。SourcesView：显示音频文件，点击即播，菜单「添加到音乐库」。
 - 1.22.92 第二期：`MusicExtras.swift` 有 MusicUserData（music-user.json：收藏/最近/歌单，exportState/importState 给 LibrarySync，较新的一方整体覆盖，不能同步的条目留在本机）、Lyrics（LRC 解析，含 offset，UTF-8/GB18030）、MusicOffline（Music/Offline/<md5(id)>.<ext>）。MusicPlayer 改用 AVQueuePlayer，readyToPlay 后 schedulePreload 插入下一首，itemEnded 切到预排的那首；队列或模式变化时 dropPreload。EmbyProvider.audioLyrics。
 - 1.22.93：全局迷你播放条在 RootView（MusicAccessory 修饰器 + MusicPresence），`tabViewBottomAccessory(isEnabled:)` 需 iOS 26.1，编译若报不存在就改成只用 overlay 分支。曲库存储改为 Music/folders.json + Music/Tracks/<sourceId>.json（fnv 指纹去重写），MusicStore.loaded。方案文档：项目工作区 files/docs/音乐页方案-参考Primuse.md（Primuse 为 AGPL，只借思路）。
-- 还没做：MPV 纯音频兜底（全格式无缝）、碟号分组、拼音搜索、热门歌曲、逐字歌词、LRCLIB、封面刮削。
+- 1.22.94：MusicPlayer 的 MPV 路径（startMPV/tickMPV/scheduleMPVPreload），MPVCore.init(audioOnly:) 和 resetState() 在 Engines.swift。无缝靠 playlist-pos 变 1 时 playlist-remove 0，切换后 2 秒内忽略 ended。看视频时音乐 MPV 只暂停不销毁（两个 mpv 实例并存，未验证）。
+- 还没做：逐字歌词、LRCLIB 在线歌词、封面刮削、CUE、均衡器。

@@ -29,17 +29,19 @@ final class MusicUserData: ObservableObject {
     private(set) var updatedAt: Date = .distantPast
 
     private static var file: URL { MusicStore.dir.appendingPathComponent("music-user.json") }
-    private struct Saved: Codable { var favorites: [String]; var recent: [String]; var playlists: [MusicPlaylist]; var updatedAt: Date }
+    /// 本机播放次数（只存本机，不参与多设备同步），给歌手页「常听」用
+    @Published private(set) var plays: [String: Int] = [:]
+    private struct Saved: Codable { var favorites: [String]; var recent: [String]; var playlists: [MusicPlaylist]; var updatedAt: Date; var plays: [String: Int]? = nil }
 
     private init() {
         if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            favorites = s.favorites; recent = s.recent; playlists = s.playlists; updatedAt = s.updatedAt
+            favorites = s.favorites; recent = s.recent; playlists = s.playlists; updatedAt = s.updatedAt; plays = s.plays ?? [:]
         }
     }
 
     private func changed(sync: Bool = true) {
         updatedAt = Date()
-        let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt)
+        let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt, plays: plays)
         if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
         if sync { LibrarySync.shared.noteMusicChange() }
     }
@@ -56,6 +58,7 @@ final class MusicUserData: ObservableObject {
         recent.removeAll { $0 == id }
         recent.insert(id, at: 0)
         if recent.count > 200 { recent.removeLast(recent.count - 200) }
+        plays[id, default: 0] += 1
         changed()
     }
     func clearRecent() { recent = []; changed() }
@@ -118,7 +121,7 @@ final class MusicUserData: ObservableObject {
         }
         playlists = lists
         updatedAt = r.updatedAt
-        let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt)
+        let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt, plays: plays)
         if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
     }
 }
@@ -334,5 +337,19 @@ struct MusicAccessory: ViewModifier {
                 }
             }
         }
+    }
+}
+
+/// 中文转拼音的搜索键：「周杰伦」→「zhoujielun zjl」。没有汉字返回空。
+enum PinyinKey {
+    static func key(_ s: String) -> String {
+        guard s.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) }) else { return "" }
+        let m = NSMutableString(string: s)
+        CFStringTransform(m, nil, kCFStringTransformMandarinLatin, false)
+        CFStringTransform(m, nil, kCFStringTransformStripDiacritics, false)
+        let words = (m as String).lowercased().split(whereSeparator: { $0 == " " || $0 == "\u{2019}" || $0 == "'" })
+        let full = words.joined()
+        let initials = String(words.compactMap(\.first))
+        return full + " " + initials
     }
 }
