@@ -632,13 +632,14 @@ struct SyncSettingsView: View {
     @ObservedObject private var sync = LibrarySync.shared
     @ObservedObject private var sources = SourceStore.shared
     @State private var busy = false
+    @State private var resolved = false
 
     var body: some View {
         Form {
             Section {
                 Toggle("在网盘里保存片库快照", isOn: $sync.enabled)
             } footer: {
-                Text("刮削结果存在各网盘根目录的隐藏文件夹 .harkplayer 里。另一台设备添加同一个网盘时直接读取，不用再全盘扫描 115。写入最多 10 分钟一次（115），其他网盘 3 分钟一次。分享链接、媒体服务器和其他写不进的网盘只存本机。")
+                Text("刮削结果存在各网盘根目录的隐藏文件夹 .harkplayer 里。另一台设备登录同一个账号时直接读取，不用再全盘扫描。支持 115、阿里云盘、百度网盘、123 云盘、OneDrive、Dropbox、Box、pCloud、Yandex、WebDAV、CloudDrive2、SMB。写入间隔：115 至少 10 分钟，其他网盘至少 5 分钟，WebDAV 和 SMB 至少 3 分钟。夸克、光鸭、Emby、Jellyfin 和分享链接只存本机。阿里云盘需要重新扫码登录一次，才能获得写入权限。")
             }
             if sync.enabled {
                 Section {
@@ -666,5 +667,7 @@ struct SyncSettingsView: View {
             }
         }
         .navigationTitle("多设备同步")
+        .id(resolved)
+        .task { await CloudSync.resolve(); resolved = true }
     }
 }

@@ -296,7 +296,7 @@ final class PCloudProvider: SourceProvider {
         throw AppError.message("pCloud 登录失败")
     }
 
-    private func call(_ method: String, _ q: [String: String]) async throws -> [String: Any] {
+    func call(_ method: String, _ q: [String: String]) async throws -> [String: Any] {
         if source.token.isEmpty { source = try await Self.login(source); await SourceStore.shared.updateCredentials(source) }
         func once() async throws -> [String: Any] {
             var c = URLComponents(string: Self.host(source) + "/" + method)!
@@ -385,7 +385,7 @@ final class Pan123Provider: SourceProvider {
         return s
     }
 
-    private func request(_ path: String, method: String = "GET", query: [String: String] = [:], json: [String: Any]? = nil) async throws -> [String: Any] {
+    func request(_ path: String, method: String = "GET", query: [String: String] = [:], json: [String: Any]? = nil) async throws -> [String: Any] {
         if source.token.isEmpty { source = try await Self.login(source); await SourceStore.shared.updateCredentials(source) }
         func once() async throws -> [String: Any] {
             var c = URLComponents(string: Self.main + path)!

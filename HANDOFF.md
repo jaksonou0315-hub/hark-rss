@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.89（build 176），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.90（build 177），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -55,4 +55,5 @@
 ## 多设备同步（1.22.89，未真机验证）
 - `LibrarySync.swift`：SyncDrive.identity（跨设备识别同一网盘：115 用 UID，WebDAV/SMB 用 host+用户名）；DAVSyncIO / SMBSyncIO / Pan115SyncIO 读写 `.harkplayer/`；LibrarySync 负责拉取、导入（按 sourceId 重映射文件 id 与 folder）、限频写入。
 - 115 的写入：先用 files/getid 查文件夹，没有就用 files/add 建立；然后通过 sampleinitupload 上传到 OSS，文件名为 `<base>.<毫秒>`，上传成功后用 rb/delete 删掉旧版本。115 列表会隐藏根目录下的 .harkplayer。
+- 1.22.90 `SyncDrives.swift`：阿里云盘/百度/123/OneDrive/Dropbox/Box/pCloud/Yandex 走 CloudSyncIO（CloudSyncOps 每盘实现 accountId/makeFolder/upload/delete；读取用 provider.list + fetchData）。身份 `cloud:<kind>:<账号id>`，账号 id 由 CloudSync.resolve 异步查好后缓存。阿里云盘扫码 scope 加了 file:all:write，旧登录写不进，需要重新扫码。夸克、光鸭不支持。全部未真机验证。
 - 挂钩：LibraryStore.save → noteLibraryChange；addFolder/addRoot 前先调用 covers()；SourceStore.upsert 新登录 → sourceAdded；ItemMarks 变化 → .marksChanged。

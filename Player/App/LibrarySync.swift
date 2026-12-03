@@ -57,7 +57,9 @@ enum SyncDrive {
             while h.hasSuffix("/") { h.removeLast() }
             return h.isEmpty ? nil : "smb:\(h)|\(s.username)"
         default:
-            return nil      // 分享链接、媒体服务器、只读或无写接口的网盘：只用本机缓存
+            // 账号型网盘：账号 id 查到之后才有身份（CloudSync.resolve）
+            if CloudSync.kinds.contains(s.kind), let u = CloudSync.cachedUID(s) { return "cloud:\(s.kind.rawValue):\(u)" }
+            return nil      // 分享链接、媒体服务器、夸克（只读接口）、光鸭：只用本机缓存
         }
     }
 
@@ -76,7 +78,7 @@ enum SyncDrive {
             guard let p = Providers.make(s) as? WebDAVProvider else { return nil }
             return DAVSyncIO(p.source)          // CloudDrive2's host already normalized to …/dav
         case .smb: return SMBSyncIO(s)
-        default: return nil
+        default: return CloudSync.kinds.contains(s.kind) ? CloudSyncIO(s) : nil
         }
     }
 
@@ -329,8 +331,9 @@ final class LibrarySync: ObservableObject {
     private func lastPull(_ id: String) -> Date { (d.object(forKey: "sync.p." + id) as? Date) ?? .distantPast }
 
     /// 115 风控: writes ≥ 10 min apart, checks ≥ 6 h apart; LAN / WebDAV: 3 min and every launch.
-    private func writeGap(_ s: MediaSource) -> TimeInterval { s.kind == .pan115 ? 600 : 180 }
-    private func pullGap(_ s: MediaSource) -> TimeInterval { s.kind == .pan115 ? 6 * 3600 : 60 }
+    /// 账号型网盘（阿里、百度、123、OneDrive…）：5 分钟写一次，10 分钟查一次。
+    private func writeGap(_ s: MediaSource) -> TimeInterval { s.kind == .pan115 ? 600 : CloudSync.kinds.contains(s.kind) ? 300 : 180 }
+    private func pullGap(_ s: MediaSource) -> TimeInterval { s.kind == .pan115 ? 6 * 3600 : CloudSync.kinds.contains(s.kind) ? 600 : 60 }
 
     var writableSources: [MediaSource] { SourceStore.shared.sources.filter { SyncDrive.identity($0) != nil && $0.isLoggedIn } }
     var primary: MediaSource? {
@@ -386,13 +389,20 @@ final class LibrarySync: ObservableObject {
 
     /// A drive was just added on this device: read its snapshot before anything lists it.
     func sourceAdded(_ s: MediaSource) {
-        guard enabled, SyncDrive.io(s) != nil else { return }
-        Task(priority: .utility) { @MainActor in _ = await self.pull(s, force: true) }
+        guard enabled else { return }
+        if CloudSync.kinds.contains(s.kind) { CloudSync.forget(s) }      // maybe another account now
+        Task(priority: .utility) { @MainActor in
+            await CloudSync.resolve()
+            guard let cur = SourceStore.shared.source(s.id), SyncDrive.io(cur) != nil else { return }
+            _ = await self.pull(cur, force: true)
+        }
     }
 
     /// addFolder / addRoot ask first: when the drive's snapshot already holds this folder, no scan is needed.
     func covers(source s: MediaSource, dir: RemoteFile?) async -> Bool {
-        guard enabled, SyncDrive.io(s) != nil else { return false }
+        guard enabled else { return false }
+        await CloudSync.resolve()
+        guard SyncDrive.io(s) != nil else { return false }
         if !pulledThisRun.contains(s.id) { _ = await pull(s, force: true) }
         let lib = LibraryStore.shared
         let hasFiles = lib.items.contains { $0.files.contains { $0.sourceId == s.id } }
@@ -405,6 +415,7 @@ final class LibrarySync: ObservableObject {
 
     private func pullAll(force: Bool) async {
         guard enabled else { return }
+        await CloudSync.resolve()
         for s in writableSources {
             _ = await pull(s, force: force)
         }
@@ -540,7 +551,7 @@ final class LibrarySync: ObservableObject {
         return i + "|" + k.dropFirst(37)
     }
     private func inKey(_ k: String, _ m: [String: UUID]) -> String? {
-        guard let bar = k.firstIndex(of: "|"), k.hasPrefix("115:") || k.hasPrefix("dav:") || k.hasPrefix("smb:") else { return k }
+        guard let bar = k.firstIndex(of: "|"), k.hasPrefix("115:") || k.hasPrefix("dav:") || k.hasPrefix("smb:") || k.hasPrefix("cloud:") else { return k }
         // identities contain "|" themselves (dav:host|user) → split on the last one that leaves a known identity
         var cut = k.endIndex
         while let r = k[..<cut].lastIndex(of: "|"), r >= bar {
@@ -619,6 +630,7 @@ final class LibrarySync: ObservableObject {
         if !final && (lib.scanning || lib.matching) { return }
         running = true
         defer { running = false }
+        await CloudSync.resolve()
         if libDirty {
             libDirty = false
             for s in writableSources where lib.folders.contains(where: { $0.sourceId == s.id }) {

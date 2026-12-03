@@ -426,7 +426,7 @@ final class AliyunProvider: SourceProvider {
     static func startQR(clientId: String, clientSecret: String) async throws -> (qrURL: String, sid: String) {
         let r = HTTP.request(URL(string: api + "/oauth/authorize/qrcode")!, method: "POST",
                              json: ["client_id": clientId, "client_secret": clientSecret,
-                                    "scopes": ["user:base", "file:all:read"], "width": 430, "height": 430])
+                                    "scopes": ["user:base", "file:all:read", "file:all:write"], "width": 430, "height": 430])
         let o = try await HTTP.json(r)
         guard let u = o.str("qrCodeUrl"), let sid = o.str("sid") else { throw AppError.message("获取二维码失败") }
         return (u, sid)
@@ -464,7 +464,7 @@ final class AliyunProvider: SourceProvider {
         await SourceStore.shared.updateCredentials(source)
     }
 
-    private func call(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
+    func call(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
         try await refreshIfNeeded()
         let r = HTTP.request(URL(string: Self.api + path)!, method: "POST", headers: ["Authorization": "Bearer \(source.token)"], json: body)
         return try await HTTP.json(r)
@@ -723,7 +723,7 @@ final class BaiduProvider: SourceProvider {
         throw AppError.message(o.str("error_description") ?? "授权失败")
     }
 
-    private func refreshIfNeeded() async throws {
+    func refreshIfNeeded() async throws {
         if !source.token.isEmpty, let e = source.tokenExpiry, e > Date() { return }
         guard !source.refreshToken.isEmpty else { throw AppError.message("请先登录百度网盘") }
         let u = URL(string: "https://openapi.baidu.com/oauth/2.0/token?grant_type=refresh_token&refresh_token=\(source.refreshToken)&client_id=\(source.extra["appKey"] ?? "")&client_secret=\(source.extra["secretKey"] ?? "")")!
