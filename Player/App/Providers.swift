@@ -574,6 +574,7 @@ final class Pan115Provider: SourceProvider {
             for it in data {
                 let isDir = it["fid"] == nil
                 let name = it.str("n") ?? ""
+                if isDir && name == SyncDrive.folder && cid == "0" { continue }     // 多设备同步的隐藏文件夹
                 if isDir {
                     let id = it.str("cid") ?? ""
                     out.append(RemoteFile(id: id, name: name, path: id, isDir: true))

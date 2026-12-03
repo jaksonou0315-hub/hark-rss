@@ -270,6 +270,14 @@ final class SnapshotDB {
         flush()
     }
 
+    /// 多设备同步: listings another device made of this drive (kept where this device has its own).
+    func adopt(_ v: [String: DirSnap]) {
+        guard !v.isEmpty else { return }
+        for (k, s) in v where dirs[k] == nil { dirs[k] = s }
+        dirty = true
+        flush()
+    }
+
     func purge() {
         dirs = [:]; dirty = false
         try? FileManager.default.removeItem(at: url)

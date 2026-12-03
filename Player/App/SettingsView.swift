@@ -89,6 +89,9 @@ struct SettingsView: View {
                     NavigationLink { DanmakuSettingsView() } label: {
                         Label("弹幕", systemImage: "text.bubble.fill")
                     }
+                    NavigationLink { SyncSettingsView() } label: {
+                        Label("多设备同步", systemImage: "arrow.triangle.2.circlepath")
+                    }
                 }
 
                 Section("媒体库") {
@@ -619,5 +622,49 @@ struct StorageDetailView: View {
             }
             return out
         }.value
+    }
+}
+
+
+// MARK: - 多设备同步
+
+struct SyncSettingsView: View {
+    @ObservedObject private var sync = LibrarySync.shared
+    @ObservedObject private var sources = SourceStore.shared
+    @State private var busy = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("在网盘里保存片库快照", isOn: $sync.enabled)
+            } footer: {
+                Text("刮削结果存在各网盘根目录的隐藏文件夹 .harkplayer 里。另一台设备添加同一个网盘时直接读取，不用再全盘扫描 115。写入最多 10 分钟一次（115），其他网盘 3 分钟一次。分享链接、媒体服务器和其他写不进的网盘只存本机。")
+            }
+            if sync.enabled {
+                Section {
+                    Picker("主盘", selection: $sync.primaryChoice) {
+                        Text("自动（\(sync.primary?.name ?? "无可写网盘")）").tag("")
+                        ForEach(sync.writableSources) { s in
+                            if let id = SyncDrive.identity(s) { Text(s.name).tag(id) }
+                        }
+                    }
+                } footer: {
+                    Text("播放进度、收藏、待看和已看只存在主盘里的一个小文件，按更新时间取新。")
+                }
+                Section {
+                    Button {
+                        busy = true
+                        Task { await sync.syncNow(); busy = false }
+                    } label: {
+                        HStack { Text("立即同步"); Spacer(); if busy { ProgressView() } }
+                    }
+                    .disabled(busy)
+                    if !sync.status.isEmpty {
+                        Text(sync.status).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .navigationTitle("多设备同步")
     }
 }

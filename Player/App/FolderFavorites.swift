@@ -36,6 +36,14 @@ final class FolderFavorites: ObservableObject {
         }
         save()
     }
+    /// 多设备同步: favourites another device made on this drive (no scan: their films come with the snapshot).
+    func adoptSynced(_ favs: [FavoriteFolder]) {
+        let have = Set(items.map(\.id))
+        let add = favs.filter { !have.contains($0.id) }
+        guard !add.isEmpty else { return }
+        items += add
+        save()
+    }
     func remove(_ f: FavoriteFolder) { items.removeAll { $0.id == f.id }; unlink(f.sourceId, f.dir); save() }
     /// 取消收藏 also takes that folder (and its films) out of the media library.
     private func unlink(_ sid: UUID, _ d: RemoteFile?) {

@@ -263,7 +263,10 @@ enum Resume {
     }
 }
 
-extension Notification.Name { static let resumeChanged = Notification.Name("hark.resumeChanged") }
+extension Notification.Name {
+    static let resumeChanged = Notification.Name("hark.resumeChanged")
+    static let marksChanged = Notification.Name("hark.marksChanged")
+}
 
 // MARK: - Keychain
 

@@ -182,7 +182,14 @@ final class LibraryStore: ObservableObject {
 
     /// Coalesced: encoding several MB of JSON every few seconds during enrich ran the CPU at 74% (cpu_resource report, 1.21.7).
     private var saveTask: Task<Void, Never>?
+    /// 多设备同步 laid a drive's snapshot in.
+    func syncDidImport() {
+        Groupings.invalidateCaches()
+        saveTask?.cancel(); saveTask = nil
+        saveNow()
+    }
     private func save() {
+        LibrarySync.shared.noteLibraryChange()
         guard saveTask == nil else { return }
         saveTask = Task { @MainActor [weak self] in
             // while scanning / matching the library changes every few seconds; rewriting the whole JSON each time
@@ -217,7 +224,11 @@ final class LibraryStore: ObservableObject {
         }) else { return }      // already in the library, or inside a library folder
         folders.append(LibraryFolder(sourceId: source.id, dir: dir, title: "\(source.name) · \(dir.name)"))
         save()
-        Task { await scan(force: false) }   // delta pass: only the new folder has never been listed
+        Task {
+            // 多设备同步: the drive's snapshot already holds this folder → no listing at all (115 风控)
+            if await LibrarySync.shared.covers(source: source, dir: dir) { return }
+            await scan(force: false)   // delta pass: only the new folder has never been listed
+        }
     }
 
     /// Whole drive as one library folder (used by 自动扫描).
@@ -227,7 +238,10 @@ final class LibraryStore: ObservableObject {
         root.meta["root"] = "1"
         folders.append(LibraryFolder(sourceId: source.id, dir: root, title: "\(source.name) · 全部"))
         save()
-        Task { await scan() }
+        Task {
+            if await LibrarySync.shared.covers(source: source, dir: nil) { return }
+            await scan()
+        }
     }
 
     func removeFolder(_ f: LibraryFolder) {

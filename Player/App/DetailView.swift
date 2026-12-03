@@ -7,9 +7,16 @@ import CoreImage
 final class ItemMarks: ObservableObject {
     static let shared = ItemMarks()
     private let d = UserDefaults.standard
-    @Published var favorites: Set<String> { didSet { d.set(Array(favorites), forKey: "marks.fav") } }
-    @Published var watchlist: Set<String> { didSet { d.set(Array(watchlist), forKey: "marks.list") } }
-    @Published var watched: Set<String> { didSet { d.set(Array(watched), forKey: "marks.watched") } }
+    @Published var favorites: Set<String> { didSet { d.set(Array(favorites), forKey: "marks.fav"); changed() } }
+    @Published var watchlist: Set<String> { didSet { d.set(Array(watchlist), forKey: "marks.list"); changed() } }
+    @Published var watched: Set<String> { didSet { d.set(Array(watched), forKey: "marks.watched"); changed() } }
+    /// set while 多设备同步 writes another device's marks in (so that isn't counted as a local change)
+    var syncing = false
+    private func changed() {
+        guard !syncing else { return }
+        d.set(Date(), forKey: "sync.marksAt")
+        NotificationCenter.default.post(name: .marksChanged, object: nil)
+    }
     private init() {
         favorites = Set(d.stringArray(forKey: "marks.fav") ?? [])
         watchlist = Set(d.stringArray(forKey: "marks.list") ?? [])

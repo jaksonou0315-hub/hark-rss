@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.88（build 175），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.89（build 176），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -51,3 +51,8 @@
 - 画中画（VLC/MPV 用 SamplePiP，可能黑屏）、手势层、锁屏、截图、豆瓣补全、BL 自动分类、副字幕、.strm、115 低频扫描、QPS 限制等均未在真机验证。
 - 已知问题：MPV 播放器内旋转按钮会切到竖屏；VLC 关闭 X；扫描卡顿与内存增长；关闭原生播放器崩溃（需 1.15.10 之后的新日志）。
 - Trakt 需要用户的 Trakt Client ID；iCloud 同步在自签下大概率不可行。
+
+## 多设备同步（1.22.89，未真机验证）
+- `LibrarySync.swift`：SyncDrive.identity（跨设备识别同一网盘：115 用 UID，WebDAV/SMB 用 host+用户名）；DAVSyncIO / SMBSyncIO / Pan115SyncIO 读写 `.harkplayer/`；LibrarySync 负责拉取、导入（按 sourceId 重映射文件 id 与 folder）、限频写入。
+- 115 的写入：先用 files/getid 查文件夹，没有就用 files/add 建立；然后通过 sampleinitupload 上传到 OSS，文件名为 `<base>.<毫秒>`，上传成功后用 rb/delete 删掉旧版本。115 列表会隐藏根目录下的 .harkplayer。
+- 挂钩：LibraryStore.save → noteLibraryChange；addFolder/addRoot 前先调用 covers()；SourceStore.upsert 新登录 → sourceAdded；ItemMarks 变化 → .marksChanged。

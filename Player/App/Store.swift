@@ -23,9 +23,12 @@ final class SourceStore: ObservableObject {
     func source(_ id: UUID) -> MediaSource? { sources.first { $0.id == id } }
 
     func upsert(_ s: MediaSource) {
+        let wasLoggedIn = sources.first { $0.id == s.id }?.isLoggedIn ?? false
         if let i = sources.firstIndex(where: { $0.id == s.id }) { sources[i] = s } else { sources.append(s) }
         providers[s.id] = nil
         save()
+        // 多设备同步: a drive just added / logged in → read its snapshot (whole library, no scan)
+        if s.isLoggedIn && !wasLoggedIn { LibrarySync.shared.sourceAdded(s) }
     }
 
     /// Called by providers when tokens are refreshed: keeps the cached provider.
