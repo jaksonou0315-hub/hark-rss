@@ -28,6 +28,8 @@ struct UserStateFile: Codable {
     var fav: [String]
     var list: [String]
     var watched: [String]
+    /// 音乐收藏 / 最近播放 / 歌单（1.22.92 起）
+    var music: MusicUserState? = nil
 }
 
 /// One drive's hidden folder.
@@ -344,6 +346,7 @@ final class LibrarySync: ObservableObject {
     }
 
     func noteLibraryChange() { libDirty = true }
+    func noteMusicChange() { userDirty = true }
 
     private func setStatus(_ s: String) {
         let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm"
@@ -550,6 +553,11 @@ final class LibrarySync: ObservableObject {
         guard let i = m[String(k.prefix(36))] else { return nil }
         return i + "|" + k.dropFirst(37)
     }
+    /// a music track id only syncs when its drive has an identity (not Emby / Jellyfin / share links)
+    private func musicOut(_ k: String, _ m: [String: String]) -> String? {
+        guard let o = outKey(k, m), o != k else { return nil }
+        return o
+    }
     private func inKey(_ k: String, _ m: [String: UUID]) -> String? {
         guard let bar = k.firstIndex(of: "|"), k.hasPrefix("115:") || k.hasPrefix("dav:") || k.hasPrefix("smb:") || k.hasPrefix("cloud:") else { return k }
         // identities contain "|" themselves (dav:host|user) → split on the last one that leaves a known identity
@@ -573,7 +581,8 @@ final class LibrarySync: ObservableObject {
         return UserStateFile(updatedAt: Date(), device: device, resume: out,
                              marksAt: (d.object(forKey: "sync.marksAt") as? Date) ?? .distantPast,
                              fav: Array(marks.favorites).sorted(), list: Array(marks.watchlist).sorted(),
-                             watched: marks.watched.compactMap { outKey($0, maps.toId) }.sorted())
+                             watched: marks.watched.compactMap { outKey($0, maps.toId) }.sorted(),
+                             music: MusicUserData.shared.exportState { self.musicOut($0, maps.toId) })
     }
 
     private func pullUserState() async {
@@ -614,6 +623,9 @@ final class LibrarySync: ObservableObject {
             m.watched = Set(r.watched.compactMap { inKey($0, maps.toLocal) })
             m.syncing = false
             d.set(r.marksAt, forKey: "sync.marksAt")
+        }
+        if let m = r.music {
+            MusicUserData.shared.importState(m, { self.inKey($0, maps.toLocal) }, { self.musicOut($0, maps.toId) })
         }
         if changed {
             NotificationCenter.default.post(name: .resumeChanged, object: nil)
@@ -661,7 +673,8 @@ final class LibrarySync: ObservableObject {
                 userDirty = false
                 var st = localUserState()
                 let sigData = (try? JSONEncoder().encode(UserStateFile(updatedAt: .distantPast, device: "", resume: st.resume, marksAt: st.marksAt,
-                                                                       fav: st.fav, list: st.list, watched: st.watched))) ?? Data()
+                                                                       fav: st.fav, list: st.list, watched: st.watched,
+                                                                       music: st.music.map { MusicUserState(updatedAt: $0.updatedAt, favorites: [], recent: [], playlists: []) }))) ?? Data()
                 let sig = SyncDrive.fnv(sigData)
                 if sig != syncedSig(key) {
                     do {

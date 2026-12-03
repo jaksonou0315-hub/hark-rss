@@ -47,7 +47,16 @@ final class MusicPlayer: ObservableObject {
 
     var current: MusicTrack? { queue.indices.contains(index) ? queue[index] : nil }
 
-    private var av: AVPlayer?
+    @Published private(set) var lyrics: [LyricLine] = []
+    @Published private(set) var lyricsLoading = false
+    private var lyricsFor: String?
+
+    private var av: AVQueuePlayer?
+    private var avItem: AVPlayerItem?
+    /// 无缝播放：下一首提前排进 AVQueuePlayer
+    private var preload: (index: Int, item: AVPlayerItem, asset: AVURLAsset, media: PlayableMedia)?
+    private var preloadObs: NSKeyValueObservation?
+    private var preloadTask: Task<Void, Never>?
     private var vlc: VLCMediaPlayer?
     private var vlcStarted = false
     private var statusObs: NSKeyValueObservation?
@@ -93,6 +102,7 @@ final class MusicPlayer: ObservableObject {
     /// 文件源里直接点音频文件：这个文件夹的音频当队列。
     func playFiles(source s: MediaSource, files: [RemoteFile], start: RemoteFile) {
         let lib = Dictionary(MusicStore.shared.tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let lrcs = MusicStore.lyricFiles(files)
         let tracks = files.filter(\.isAudio).map { f -> MusicTrack in
             if let t = lib[s.id.uuidString + ":" + f.id] { return t }
             var t = MusicStore.parse(f, names: [], rootName: "")
@@ -100,9 +110,29 @@ final class MusicPlayer: ObservableObject {
             t.sourceId = s.id
             t.album = ""
             if t.artist == "未知歌手" { t.artist = s.name }
+            t.lyrics = lrcs[f.baseName.lowercased()]
             return t
         }
         play(tracks, start: tracks.firstIndex { $0.file.id == start.id } ?? 0)
+    }
+
+    /// 插到当前这首后面
+    func playNext(_ t: MusicTrack) {
+        guard !queue.isEmpty else { play([t]); return }
+        if let i = queue.firstIndex(where: { $0.id == t.id }), i != index {
+            queue.remove(at: i)
+            if i < index { index -= 1 }
+        }
+        queue.insert(t, at: index + 1)
+        dropPreload()
+    }
+
+    /// 队列变了：已经排进去的下一首作废，重新排
+    private func dropPreload() {
+        preloadTask?.cancel(); preloadTask = nil
+        preloadObs?.invalidate(); preloadObs = nil
+        if let pl = preload { av?.remove(pl.item); preload = nil }
+        if avItem?.status == .readyToPlay { schedulePreload() }
     }
 
     func jump(to i: Int) {
@@ -143,6 +173,7 @@ final class MusicPlayer: ObservableObject {
     func cycleMode() {
         let all = Mode.allCases
         mode = all[(all.firstIndex(of: mode)! + 1) % all.count]
+        dropPreload()
     }
 
     // MARK: transport
@@ -189,7 +220,10 @@ final class MusicPlayer: ObservableObject {
     private func stopEngines() {
         statusObs?.invalidate(); statusObs = nil
         if let e = endObs { NotificationCenter.default.removeObserver(e); endObs = nil }
-        av?.pause(); av = nil
+        preloadTask?.cancel(); preloadTask = nil
+        preloadObs?.invalidate(); preloadObs = nil
+        preload = nil
+        av?.pause(); av?.removeAllItems(); av = nil; avItem = nil
         if let v = vlc { v.stop(); vlc = nil }
         vlcStarted = false
     }
@@ -207,10 +241,12 @@ final class MusicPlayer: ObservableObject {
         activateSession()
         updateNowPlaying()
         startTimer()
+        MusicUserData.shared.played(tr.id)
+        if lyricsFor != tr.id { lyrics = []; lyricsFor = nil }
         let p = SourceStore.shared.provider(for: s)
         Task { @MainActor in
             do {
-                let media = try await p.playable(tr.file)
+                let media = try await Self.media(for: tr, provider: p)
                 guard t == self.token else { return }
                 if Self.vlcOnly.contains(tr.file.ext) { self.startVLC(media) } else { self.startAV(media, track: tr) }
             } catch {
@@ -222,40 +258,160 @@ final class MusicPlayer: ObservableObject {
         }
     }
 
-    private func startAV(_ m: PlayableMedia, track: MusicTrack) {
-        engine = "系统解码"
+    /// 缓存到本机的优先，否则向网盘要播放地址。
+    private static func media(for t: MusicTrack, provider p: SourceProvider) async throws -> PlayableMedia {
+        if let u = MusicOffline.shared.localURL(t) { return PlayableMedia(url: u, title: t.title, resumeKey: "") }
+        return try await p.playable(t.file)
+    }
+
+    private static func asset(_ m: PlayableMedia) -> AVURLAsset {
         var opts: [String: Any] = [:]
         if !m.headers.isEmpty { opts["AVURLAssetHTTPHeaderFieldsKey"] = m.headers }
-        let asset = AVURLAsset(url: m.url, options: opts)
+        return AVURLAsset(url: m.url, options: opts)
+    }
+
+    private func startAV(_ m: PlayableMedia, track: MusicTrack) {
+        engine = "系统解码"
+        let asset = Self.asset(m)
         let item = AVPlayerItem(asset: asset)
-        let player = AVPlayer(playerItem: item)
+        let player = AVQueuePlayer(items: [item])
         player.automaticallyWaitsToMinimizeStalling = true
+        player.actionAtItemEnd = .advance
         av = player
+        attach(item, asset: asset, media: m, track: track)
+        if playing { player.play() }
+    }
+
+    /// Observers for the item now playing (first one, or a preloaded one the queue moved on to).
+    private func attach(_ item: AVPlayerItem, asset: AVURLAsset, media m: PlayableMedia, track: MusicTrack) {
+        avItem = item
+        statusObs?.invalidate()
+        if let e = endObs { NotificationCenter.default.removeObserver(e); endObs = nil }
         let t = token
         statusObs = Self.observeStatus(item) { st, secs in
             Task { @MainActor in
                 let me = MusicPlayer.shared
-                guard t == me.token else { return }
+                guard t == me.token, me.avItem === item else { return }
                 if st == .failed {
                     // 系统打不开 → VLC
-                    me.statusObs?.invalidate(); me.statusObs = nil
-                    me.av?.pause(); me.av = nil
+                    me.stopEngines()
                     me.startVLC(m)
                 } else if st == .readyToPlay {
                     me.loading = false
                     if secs.isFinite, secs > 0 { me.duration = secs }
                     me.updateNowPlaying()
+                    me.schedulePreload()
                 }
             }
         }
         endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in
             MainActor.assumeIsolated {
                 let me = MusicPlayer.shared
-                if t == me.token { me.next(auto: true) }
+                if t == me.token, me.avItem === item { me.itemEnded() }
             }
         }
-        if playing { player.play() }
         readTags(asset, track: track, token: t)
+        loadLyrics(track, asset: asset)
+    }
+
+    private func itemEnded() {
+        if mode != .repeatOne, let pl = preload, let av, av.items().contains(pl.item), queue.indices.contains(pl.index) {
+            // AVQueuePlayer 已经接着放下一首：只换界面和锁屏信息
+            preloadObs?.invalidate(); preloadObs = nil
+            preload = nil
+            history.append(index)
+            index = pl.index
+            elapsed = 0
+            duration = queue[index].duration ?? 0
+            MusicUserData.shared.played(queue[index].id)
+            lyrics = []; lyricsFor = nil
+            attach(pl.item, asset: pl.asset, media: pl.media, track: queue[index])
+            updateNowPlaying()
+            if pl.item.status == .readyToPlay { schedulePreload() }
+        } else {
+            next(auto: true)
+        }
+    }
+
+    private func upcomingIndex() -> Int? {
+        if mode == .repeatOne || queue.isEmpty { return nil }
+        if mode == .shuffle {
+            guard queue.count > 1 else { return nil }
+            var n = index
+            while n == index { n = Int.random(in: 0..<queue.count) }
+            return n
+        }
+        if index + 1 < queue.count { return index + 1 }
+        return mode == .repeatAll ? 0 : nil
+    }
+
+    private func schedulePreload() {
+        guard preload == nil, preloadTask == nil, av != nil, let ni = upcomingIndex() else { return }
+        let tr = queue[ni]
+        guard !Self.vlcOnly.contains(tr.file.ext), let s = SourceStore.shared.source(tr.sourceId) else { return }
+        let p = SourceStore.shared.provider(for: s)
+        let t = token
+        let cur = avItem
+        preloadTask = Task { @MainActor in
+            defer { if t == self.token { self.preloadTask = nil } }
+            guard let m = try? await Self.media(for: tr, provider: p), t == self.token, self.avItem === cur, let av = self.av else { return }
+            let asset = Self.asset(m)
+            let item = AVPlayerItem(asset: asset)
+            guard av.canInsert(item, after: cur) else { return }
+            av.insert(item, after: cur)
+            self.preload = (ni, item, asset, m)
+            // 排好的下一首打不开：拿掉，到时候按普通方式切（VLC 兜底）
+            self.preloadObs = Self.observeStatus(item) { st, _ in
+                guard st == .failed else { return }
+                Task { @MainActor in
+                    let me = MusicPlayer.shared
+                    guard me.preload?.item === item else { return }
+                    me.av?.remove(item)
+                    me.preload = nil
+                }
+            }
+        }
+    }
+
+    // MARK: lyrics
+
+    /// 同名 .lrc → Emby / Jellyfin 服务器歌词 → 文件内嵌歌词；读到的存本地。
+    private func loadLyrics(_ tr: MusicTrack, asset: AVURLAsset?) {
+        guard lyricsFor != tr.id else { return }
+        lyricsFor = tr.id
+        lyrics = []
+        if let c = Lyrics.cached(tr.id) { lyrics = Lyrics.parse(c); return }
+        lyricsLoading = true
+        let id = tr.id
+        Task { @MainActor in
+            defer { if self.lyricsFor == id { self.lyricsLoading = false } }
+            var text: String?
+            if let s = SourceStore.shared.source(tr.sourceId) {
+                let p = SourceStore.shared.provider(for: s)
+                if let f = tr.lyrics, let d = try? await p.fetchData(f) { text = Lyrics.decode(d) }
+                if text == nil, let e = p as? EmbyProvider { text = await e.audioLyrics(tr.file) }
+            }
+            if text == nil, let asset {
+                if let l = try? await asset.load(.lyrics), !l.trimmed.isEmpty { text = l }
+                else if let md = try? await asset.load(.metadata) {
+                    for key in [AVMetadataIdentifier.id3MetadataUnsynchronizedLyric, .iTunesMetadataLyrics] {
+                        if let i = AVMetadataItem.metadataItems(from: md, filteredByIdentifier: key).first,
+                           let v = try? await i.load(.stringValue), !v.trimmed.isEmpty { text = v; break }
+                    }
+                }
+            }
+            guard let text, !text.trimmed.isEmpty else { return }
+            Lyrics.store(id, text)
+            if self.lyricsFor == id { self.lyrics = Lyrics.parse(text) }
+        }
+    }
+
+    /// 当前该亮的那一行
+    func lyricIndex(at t: Double) -> Int? {
+        guard lyrics.first?.time != nil else { return nil }
+        var best: Int?
+        for l in lyrics { if let lt = l.time, lt <= t + 0.2 { best = l.id } else { break } }
+        return best
     }
 
     private func startVLC(_ m: PlayableMedia) {
@@ -268,6 +424,7 @@ final class MusicPlayer: ObservableObject {
         vlc = v
         vlcStarted = false
         if playing { v.play() }
+        if let tr = current { loadLyrics(tr, asset: nil) }
     }
 
     /// Title / artist / album / artwork from the file itself (formats AVFoundation can read).

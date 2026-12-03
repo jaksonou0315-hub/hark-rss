@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.91（build 178），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.92（build 179），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -63,4 +63,5 @@
 - `MusicPlayer.swift`：AVPlayer 优先，vlcOnly 扩展名或 AVPlayerItem 失败时改用 VLCMediaPlayer（:no-video）；MPRemoteCommandCenter/NowPlaying；音频会话 .playback/.longFormAudio；拔耳机暂停；RootView 在 router.request 出现时暂停音乐。
 - `MusicView.swift`：MusicHomeView（ShelfRoute.music，从首页顶栏 ♪ 进入）、专辑页、歌手页、迷你播放条、NowPlayingView、队列。
 - EmbyProvider.allAudio 和 playable 的 Audio 分支（/Audio/{id}/stream?static=true）。SourcesView：显示音频文件，点击即播，菜单「添加到音乐库」。
-- 还没做：歌词、歌单、收藏、无缝播放、离线缓存、音乐同步，以及全局迷你播放条（目前只在音乐页显示）。
+- 1.22.92 第二期：`MusicExtras.swift` 有 MusicUserData（music-user.json：收藏/最近/歌单，exportState/importState 给 LibrarySync，较新的一方整体覆盖，不能同步的条目留在本机）、Lyrics（LRC 解析，含 offset，UTF-8/GB18030）、MusicOffline（Music/Offline/<md5(id)>.<ext>）。MusicPlayer 改用 AVQueuePlayer，readyToPlay 后 schedulePreload 插入下一首，itemEnded 切到预排的那首；队列或模式变化时 dropPreload。EmbyProvider.audioLyrics。
+- 还没做：全局迷你播放条（目前只在音乐页显示）、VLC 格式的无缝播放。

@@ -42,6 +42,8 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     /// local cover file name (Covers dir) or an http URL (Emby / Jellyfin)
     var cover: String?
     var tagged = false
+    /// 同名 .lrc
+    var lyrics: RemoteFile?
 
     var albumKey: String { (artist + "\u{1}" + album).lowercased() }
 }
@@ -174,7 +176,7 @@ final class MusicStore: ObservableObject {
             let old = Dictionary(tracks.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let merged = found.map { t -> MusicTrack in
                 guard let o = old[t.id], o.tagged else { return t }
-                var m = o; m.file = t.file
+                var m = o; m.file = t.file; m.lyrics = t.lyrics
                 if m.cover == nil { m.cover = t.cover }
                 return m
             }
@@ -204,6 +206,7 @@ final class MusicStore: ObservableObject {
             for f in files where f.isDir && !f.name.hasPrefix(".") { queue.append((f, names + [f.name])) }
             let audio = files.filter(\.isAudio)
             guard !audio.isEmpty else { continue }
+            let lrcs = Self.lyricFiles(files)
             var cover: String?
             if let c = Self.coverFile(files) { cover = await saveCover(p, c) }
             for a in audio {
@@ -212,10 +215,15 @@ final class MusicStore: ObservableObject {
                 t.sourceId = s.id
                 t.folderId = folder.id
                 t.cover = cover
+                t.lyrics = lrcs[a.baseName.lowercased()]
                 out.append(t)
             }
         }
         return out
+    }
+
+    static func lyricFiles(_ files: [RemoteFile]) -> [String: RemoteFile] {
+        Dictionary(files.filter { !$0.isDir && $0.ext == "lrc" }.map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
     }
 
     private static func coverFile(_ files: [RemoteFile]) -> RemoteFile? {

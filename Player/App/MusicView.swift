@@ -48,7 +48,7 @@ struct MusicHomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         Picker("", selection: $tab) {
-                            Text("专辑").tag(0); Text("歌手").tag(1); Text("歌曲").tag(2); Text("文件夹").tag(3)
+                            Text("专辑").tag(0); Text("歌手").tag(1); Text("歌曲").tag(2); Text("歌单").tag(4); Text("文件夹").tag(3)
                         }
                         .pickerStyle(.segmented)
                         if let s = store.scanning {
@@ -60,6 +60,7 @@ struct MusicHomeView: View {
                         case 0: albumGrid(filtered(store.albums))
                         case 1: artistList
                         case 2: songList
+                        case 4: MusicPlaylistsSection()
                         default: folderList
                         }
                     }
@@ -88,6 +89,7 @@ struct MusicHomeView: View {
             switch r {
             case .album(let id): MusicAlbumView(albumId: id)
             case .artist(let n): MusicArtistView(name: n)
+            default: MusicListView(route: r)
             }
         }
     }
@@ -161,6 +163,7 @@ struct MusicHomeView: View {
                 .padding(12)
                 .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 12))
             }
+            OfflineCacheRow()
             Text("在「文件源」里长按文件夹 ›「添加到音乐库」可以继续添加。重新扫描 115 时每个文件夹间隔约 1 秒。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -170,6 +173,8 @@ struct MusicHomeView: View {
 enum MusicRoute: Hashable {
     case album(String)
     case artist(String)
+    case favorites, recent, offline
+    case playlist(UUID)
 }
 
 struct TrackRow: View {
@@ -178,6 +183,7 @@ struct TrackRow: View {
     var number: Int? = nil
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var offline = MusicOffline.shared
 
     var body: some View {
         Button(action: action) {
@@ -193,6 +199,11 @@ struct TrackRow: View {
                     Text(showCover ? "\(track.artist) · \(track.album)" : track.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
+                if offline.downloading.contains(track.id) {
+                    ProgressView().controlSize(.mini)
+                } else if offline.cachedIds.contains(track.id) {
+                    Image(systemName: "arrow.down.circle.fill").font(.caption2).foregroundStyle(.secondary)
+                }
                 if player.current?.id == track.id {
                     Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").font(.caption).foregroundStyle(.pink)
                 } else if let d = track.duration {
@@ -203,6 +214,219 @@ struct TrackRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu { TrackMenu(tracks: [track]) }
+    }
+}
+
+/// 长按歌曲 / 专辑：下一首播放、收藏、加入歌单、缓存
+struct TrackMenu: View {
+    var tracks: [MusicTrack]
+    @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var offline = MusicOffline.shared
+
+    var body: some View {
+        if tracks.count == 1, let t = tracks.first {
+            Button { MusicPlayer.shared.playNext(t) } label: { Label("下一首播放", systemImage: "text.insert") }
+            Button { user.toggleFavorite(t.id) } label: {
+                user.isFavorite(t.id) ? Label("取消收藏", systemImage: "heart.slash") : Label("收藏", systemImage: "heart")
+            }
+        }
+        Menu {
+            Button { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: tracks.map(\.id)) } label: { Label("新建歌单并加入", systemImage: "plus") }
+            ForEach(user.playlists) { p in
+                Button(p.name) { user.add(tracks.map(\.id), to: p.id) }
+            }
+        } label: { Label("加入歌单", systemImage: "text.badge.plus") }
+        if tracks.allSatisfy({ offline.isCached($0) }) {
+            Button(role: .destructive) { tracks.forEach { offline.remove($0) } } label: { Label("删除本机缓存", systemImage: "trash") }
+        } else {
+            Button { offline.download(tracks) } label: { Label(tracks.count == 1 ? "缓存到本机" : "全部缓存到本机", systemImage: "arrow.down.circle") }
+        }
+    }
+}
+
+struct OfflineCacheRow: View {
+    @ObservedObject private var offline = MusicOffline.shared
+    @State private var confirm = false
+
+    var body: some View {
+        HStack {
+            Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green)
+            VStack(alignment: .leading) {
+                Text("本机缓存")
+                Text("\(offline.cachedIds.count) 首 · " + ByteCountFormatter.string(fromByteCount: offline.totalBytes, countStyle: .file)
+                     + (offline.downloading.isEmpty ? "" : " · 正在缓存 \(offline.downloading.count) 首"))
+                    .font(.caption).foregroundStyle(.secondary)
+                if let e = offline.lastError { Text(e).font(.caption).foregroundStyle(.red).lineLimit(2) }
+            }
+            Spacer()
+            Button("清空") { confirm = true }.disabled(offline.cachedIds.isEmpty)
+        }
+        .padding(12)
+        .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 12))
+        .confirmationDialog("删除全部缓存的歌曲？", isPresented: $confirm, titleVisibility: .visible) {
+            Button("全部删除", role: .destructive) { offline.removeAll() }
+        }
+    }
+}
+
+struct MusicPlaylistsSection: View {
+    @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var offline = MusicOffline.shared
+    @State private var naming = false
+    @State private var name = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            row(.favorites, "我的收藏", "heart.fill", .pink, user.favorites.count)
+            row(.recent, "最近播放", "clock.fill", .orange, user.recent.count)
+            row(.offline, "已缓存到本机", "arrow.down.circle.fill", .green, offline.cachedIds.count)
+            HStack {
+                Text("歌单").font(.headline)
+                Spacer()
+                Button { name = ""; naming = true } label: { Label("新建", systemImage: "plus") }
+            }
+            .padding(.top, 18).padding(.bottom, 6)
+            if user.playlists.isEmpty {
+                Text("长按歌曲或专辑 ›「加入歌单」，或点「新建」。").font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(user.playlists) { p in
+                row(.playlist(p.id), p.name, "music.note.list", .purple, p.tracks.count)
+            }
+            Text("收藏、最近播放和歌单跟着「多设备同步」存到主盘；Emby / Jellyfin 的歌只存在本机。")
+                .font(.footnote).foregroundStyle(.secondary).padding(.top, 12)
+        }
+        .alert("新建歌单", isPresented: $naming) {
+            TextField("歌单名", text: $name)
+            Button("取消", role: .cancel) {}
+            Button("创建") { user.newPlaylist(name) }
+        }
+    }
+
+    private func row(_ r: MusicRoute, _ title: String, _ icon: String, _ color: Color, _ n: Int) -> some View {
+        NavigationLink(value: r) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(color).frame(width: 44, height: 44)
+                    .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 8))
+                Text(title).lineLimit(1)
+                Spacer()
+                Text("\(n)").foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 4).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 收藏 / 最近播放 / 已缓存 / 某个歌单
+struct MusicListView: View {
+    var route: MusicRoute
+    @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var offline = MusicOffline.shared
+    @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var player = MusicPlayer.shared
+    @State private var renaming = false
+    @State private var name = ""
+    @State private var confirmDelete = false
+    @Environment(\.dismiss) private var dismiss
+
+    private var playlist: MusicPlaylist? {
+        if case .playlist(let id) = route { return user.playlists.first { $0.id == id } }
+        return nil
+    }
+    private var title: String {
+        switch route {
+        case .favorites: return "我的收藏"
+        case .recent: return "最近播放"
+        case .offline: return "已缓存到本机"
+        default: return playlist?.name ?? "歌单"
+        }
+    }
+    private var tracks: [MusicTrack] {
+        switch route {
+        case .favorites: return user.resolve(user.favorites)
+        case .recent: return user.resolve(user.recent)
+        case .offline: return store.tracks.filter { offline.cachedIds.contains($0.id) }
+        default: return user.resolve(playlist?.tracks ?? [])
+        }
+    }
+
+    var body: some View {
+        let list = tracks
+        let del: ((IndexSet) -> Void)? = deletable ? { delete($0, list) } : nil
+        let pid = playlist?.id
+        let mov: ((IndexSet, Int) -> Void)? = (pid != nil && list.count == (playlist?.tracks.count ?? -1)) ? { from, to in
+            if let pid { user.move(from: from, to: to, in: pid) }
+        } : nil
+        List {
+            Section {
+                HStack(spacing: 12) {
+                    Button { player.play(list) } label: { Label("播放", systemImage: "play.fill").frame(maxWidth: .infinity) }
+                    Button { player.play(list, shuffled: true) } label: { Label("随机", systemImage: "shuffle").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(.bordered).controlSize(.large).disabled(list.isEmpty)
+                .listRowBackground(Color.clear)
+            }
+            Section {
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                    TrackRow(track: t, showCover: true) { player.play(list, start: i) }
+                }
+                .onDelete(perform: del)
+                .onMove(perform: mov)
+            } footer: {
+                if let p = playlist, p.tracks.count > list.count {
+                    Text("有 \(p.tracks.count - list.count) 首在这台设备没添加的文件源里。")
+                }
+            }
+        }
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if !list.isEmpty && route != .offline {
+                        Button { offline.download(list) } label: { Label("全部缓存到本机", systemImage: "arrow.down.circle") }
+                    }
+                    if route == .recent {
+                        Button(role: .destructive) { user.clearRecent() } label: { Label("清空最近播放", systemImage: "trash") }
+                    }
+                    if let p = playlist {
+                        Button { name = p.name; renaming = true } label: { Label("重命名", systemImage: "pencil") }
+                        Button(role: .destructive) { confirmDelete = true } label: { Label("删除歌单", systemImage: "trash") }
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }
+            }
+            if playlist != nil { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+        }
+        .alert("重命名歌单", isPresented: $renaming) {
+            TextField("歌单名", text: $name)
+            Button("取消", role: .cancel) {}
+            Button("保存") { if let p = playlist { user.rename(p.id, name) } }
+        }
+        .confirmationDialog("删除这个歌单？歌曲文件不受影响。", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("删除", role: .destructive) { if let p = playlist { user.deletePlaylist(p.id); dismiss() } }
+        }
+    }
+
+    private var deletable: Bool {
+        switch route {
+        case .favorites, .offline: return true
+        case .playlist: return true
+        default: return false
+        }
+    }
+
+    private func delete(_ offsets: IndexSet, _ list: [MusicTrack]) {
+        let picked = offsets.map { list[$0] }
+        switch route {
+        case .favorites: picked.forEach { user.toggleFavorite($0.id) }
+        case .offline: picked.forEach { offline.remove($0) }
+        case .playlist(let id):
+            guard let p = user.playlists.first(where: { $0.id == id }) else { return }
+            let idx = IndexSet(picked.compactMap { t in p.tracks.firstIndex(of: t.id) })
+            user.remove(at: idx, from: id)
+        default: break
+        }
     }
 }
 
@@ -248,6 +472,13 @@ struct MusicAlbumView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let a = store.album(albumId) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu { TrackMenu(tracks: a.tracks) } label: { Image(systemName: "ellipsis.circle") }
+                }
+            }
+        }
     }
 }
 
@@ -316,19 +547,34 @@ struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double?
     @State private var showQueue = false
+    @State private var showLyrics = false
+    @ObservedObject private var user = MusicUserData.shared
 
     var body: some View {
         VStack(spacing: 22) {
             Capsule().fill(.secondary).frame(width: 40, height: 5).padding(.top, 8)
             if let t = player.current {
-                Spacer(minLength: 0)
-                MusicCover(cover: t.cover, size: min(Device.windowSize.width - 64, 380), corner: 14).shadow(radius: 20)
-                VStack(spacing: 4) {
-                    Text(t.title).font(.title3.bold()).lineLimit(2).multilineTextAlignment(.center)
-                    Text([t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
-                    if let e = player.error { Text(e).font(.footnote).foregroundStyle(.red) }
+                if showLyrics {
+                    LyricsPane().frame(maxHeight: .infinity)
+                } else {
+                    Spacer(minLength: 0)
+                    MusicCover(cover: t.cover, size: min(Device.windowSize.width - 64, 380), corner: 14).shadow(radius: 20)
+                        .onTapGesture { showLyrics = true }
                 }
-                .padding(.horizontal, 24)
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(t.title).font(.title3.bold()).lineLimit(2)
+                        Text([t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
+                        if let e = player.error { Text(e).font(.footnote).foregroundStyle(.red) }
+                    }
+                    Spacer()
+                    Button { user.toggleFavorite(t.id) } label: {
+                        Image(systemName: user.isFavorite(t.id) ? "heart.fill" : "heart").font(.title2)
+                            .foregroundStyle(user.isFavorite(t.id) ? Color.pink : Color.white)
+                    }
+                    Menu { TrackMenu(tracks: [t]) } label: { Image(systemName: "ellipsis.circle").font(.title2).foregroundStyle(.white) }
+                }
+                .padding(.horizontal, 28)
                 VStack(spacing: 4) {
                     Slider(value: Binding(get: { scrub ?? player.elapsed }, set: { scrub = $0 }),
                            in: 0...max(player.duration, 1)) { editing in
@@ -355,7 +601,14 @@ struct NowPlayingView: View {
                     Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title3) }
                 }
                 .foregroundStyle(.white)
-                Text(player.mode.title).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 28) {
+                    Text(player.mode.title)
+                    Button { withAnimation { showLyrics.toggle() } } label: {
+                        Label("歌词", systemImage: showLyrics ? "quote.bubble.fill" : "quote.bubble")
+                    }
+                    .foregroundStyle(showLyrics ? Color.pink : Color.secondary)
+                }
+                .font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else {
                 Spacer()
@@ -377,6 +630,54 @@ struct NowPlayingView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showQueue = false } } }
             }
             .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+
+/// 歌词：当前句高亮并居中，点一句跳到那里
+struct LyricsPane: View {
+    @ObservedObject private var player = MusicPlayer.shared
+
+    var body: some View {
+        let cur = player.lyricIndex(at: player.elapsed)
+        Group {
+            if player.lyrics.isEmpty {
+                VStack(spacing: 8) {
+                    Spacer()
+                    if player.lyricsLoading { ProgressView() }
+                    Text(player.lyricsLoading ? "正在找歌词" : "没有歌词").foregroundStyle(.secondary)
+                    if !player.lyricsLoading {
+                        Text("放一个和歌曲同名的 .lrc 文件在同一个文件夹，或用带内嵌歌词的文件。").font(.caption).foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center).padding(.horizontal, 40)
+                    }
+                    Spacer()
+                }
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            ForEach(player.lyrics) { l in
+                                Text(l.text)
+                                    .font(.title3.weight(l.id == cur ? .bold : .semibold))
+                                    .foregroundStyle(l.id == cur ? Color.white : Color.white.opacity(cur == nil && l.time == nil ? 0.85 : 0.4))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { if let t = l.time { player.seek(t) } }
+                                    .id(l.id)
+                            }
+                        }
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 120)
+                    }
+                    .scrollIndicators(.hidden)
+                    .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .top, endPoint: .bottom))
+                    .onChange(of: cur) { _, v in
+                        if let v { withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(v, anchor: .center) } }
+                    }
+                    .onAppear { if let cur { proxy.scrollTo(cur, anchor: .center) } }
+                }
+            }
         }
     }
 }

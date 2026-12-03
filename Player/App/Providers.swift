@@ -386,6 +386,35 @@ final class EmbyProvider: SourceProvider {
         return out
     }
 
+    /// 歌词：Jellyfin 10.9+ 的 /Audio/{id}/Lyrics，或 Emby 当作外挂字幕的 .lrc。
+    func audioLyrics(_ file: RemoteFile) async -> String? {
+        if source.kind == .jellyfin, let o = try? await get("/Audio/\(file.id)/Lyrics") {
+            let lines = o.arr("Lyrics")
+            if !lines.isEmpty {
+                let timed = lines.allSatisfy { $0.int64("Start") != nil }
+                return lines.map { l -> String in
+                    let text = l.str("Text") ?? ""
+                    guard timed, let ticks = l.int64("Start") else { return text }
+                    let cs = ticks / 100_000
+                    return String(format: "[%02lld:%02lld.%02lld]", cs / 6000, cs / 100 % 60, cs % 100) + text
+                }.joined(separator: "\n")
+            }
+        }
+        guard let item = try? await get("/Users/\(source.userId)/Items/\(file.id)"), let ms = item.arr("MediaSources").first else { return nil }
+        let msid = ms.str("Id") ?? file.id
+        for st in ms.arr("MediaStreams") where st.str("Type") == "Subtitle" {
+            guard let idx = st.int("Index") else { continue }
+            let path = source.kind == .jellyfin
+                ? "/Videos/\(file.id)/\(msid)/Subtitles/\(idx)/0/Stream.lrc"
+                : "/Videos/\(file.id)/\(msid)/Subtitles/\(idx)/Stream.lrc"
+            guard let u = URL(string: base + path + "?api_key=\(source.token)"),
+                  let (d, r) = try? await URLSession.shared.data(for: HTTP.request(u, headers: headers)),
+                  (r as? HTTPURLResponse)?.statusCode == 200, !d.isEmpty else { continue }
+            return Lyrics.decode(d)
+        }
+        return nil
+    }
+
     /// 音乐库：服务器里的全部歌曲（标签、专辑封面由服务器给）。
     func allAudio(under dir: RemoteFile?) async throws -> [RemoteFile] {
         if source.token.isEmpty { source = try await EmbyProvider.login(source); await SourceStore.shared.updateCredentials(source) }
