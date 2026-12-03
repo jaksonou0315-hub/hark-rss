@@ -68,6 +68,14 @@ struct RootView: View {
 }
 
 
+enum Device {
+    static let isPad = UIDevice.current.userInterfaceIdiom == .pad
+    /// the app window's size (right in iPad split view / Stage Manager, where UIScreen.main.bounds is not)
+    @MainActor static var windowSize: CGSize {
+        (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.bounds.size) ?? UIScreen.main.bounds.size
+    }
+}
+
 /// Library and settings stay portrait on iPhone; only the player unlocks landscape.
 enum OrientationLock {
     static var mask: UIInterfaceOrientationMask = UIDevice.current.userInterfaceIdiom == .pad ? .all : .portrait

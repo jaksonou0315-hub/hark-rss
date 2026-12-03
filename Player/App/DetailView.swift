@@ -116,7 +116,7 @@ struct DetailView: View {
                 if let item {
                     ScrollView {
                         VStack(spacing: 0) {
-                            hero(item, width: geo.size.width, height: max(520, geo.size.height * 0.72))
+                            hero(item, width: geo.size.width, height: Device.isPad ? max(420, min(geo.size.width * 0.56, geo.size.height * 0.72)) : max(520, geo.size.height * 0.72))
                             VStack(alignment: .leading, spacing: 26) {
                                 actionRow(item)
                                 overview(item)
@@ -234,7 +234,9 @@ struct DetailView: View {
     private func hero(_ item: LibraryItem, width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottom) {
             Group {
-                if let img = tone.image {
+                if Device.isPad, let b = item.backdrop {
+                    PosterImage(url: b, title: "")      // iPad: wide backdrop, a 2:3 poster would be cropped to a strip
+                } else if let img = tone.image {
                     Image(uiImage: img).resizable().scaledToFill()
                 } else {
                     PosterImage(url: item.poster, title: "")

@@ -990,7 +990,7 @@ struct PlayerView: View {
                 if isLand {
                     Spacer()
                     HStack {
-                        VStack(spacing: 28) { if rotateButton { rotateBtn }; fillBtn }
+                        VStack(spacing: 28) { if rotateButton && !Device.isPad { rotateBtn }; fillBtn }
                         Spacer()
                         lockBtn
                     }
@@ -1005,7 +1005,7 @@ struct PlayerView: View {
                     // portrait: side buttons sit on the picture itself
                     Spacer(minLength: 0)
                     HStack(alignment: .center) {
-                        VStack(spacing: 24) { if rotateButton { rotateBtn }; fillBtn }
+                        VStack(spacing: 24) { if rotateButton && !Device.isPad { rotateBtn }; fillBtn }
                         Spacer()
                         VStack(spacing: 0) { audioBtn; Spacer(minLength: 16); lockBtn; Spacer(minLength: 16); subBtn }
                     }

@@ -866,6 +866,8 @@ struct HeroCarousel: View {
     }
     private var heroH: CGFloat {
         // VidHub: poster fills the width and its bottom (dots) sits at ≈1.47 × width from the screen top
+        // iPad: a wide backdrop banner instead of a cropped full-width poster
+        if Device.isPad { let s = Device.windowSize; return max(360, min(s.width * 0.56, s.height * 0.62)) + safeTop }
         let s = UIScreen.main.bounds
         return min(min(s.width, s.height) * 1.47, max(s.height, s.width) * 0.72) + safeTop
     }
@@ -910,7 +912,7 @@ struct HeroCarousel: View {
     private func slide(_ it: LibraryItem, width: CGFloat) -> some View {
         let d = metas[it.id]
         return ZStack(alignment: .bottom) {
-            PosterImage(url: d?.posterHi ?? it.poster ?? it.backdrop, title: "")
+            PosterImage(url: Device.isPad ? (it.backdrop ?? d?.posterHi ?? it.poster) : (d?.posterHi ?? it.poster ?? it.backdrop), title: "")
                 .frame(width: width, height: heroH)
                 .clipped()
                 .overlay(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.45),
@@ -1665,7 +1667,7 @@ struct LibrarySearchView: View {
         }
     }
 
-    private var tileWidth: CGFloat { max(90, (UIScreen.main.bounds.width - 32 - 24) / 3) }
+    private var tileWidth: CGFloat { Device.isPad ? 130 : max(90, (UIScreen.main.bounds.width - 32 - 24) / 3) }
 
     var body: some View {
         NavigationStack {

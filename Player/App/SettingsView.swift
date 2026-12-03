@@ -347,8 +347,11 @@ struct ControlSettingsPage: View {
     var body: some View {
         Form {
             Section {
-                Toggle("跟随设备旋转", isOn: $followRotation)
-                Toggle("显示转屏按钮", isOn: $rotateButton)
+                // iPad 跟随系统旋转，这两项在 iPad 上不起作用，不显示
+                if !Device.isPad {
+                    Toggle("跟随设备旋转", isOn: $followRotation)
+                    Toggle("显示转屏按钮", isOn: $rotateButton)
+                }
             }
             Section {
                 NavigationLink("播放器按钮") { PlayerButtonsPage().navigationTitle("播放器按钮") }
