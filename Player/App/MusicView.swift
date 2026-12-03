@@ -32,13 +32,14 @@ struct MusicHomeView: View {
     @ObservedObject private var player = MusicPlayer.shared
     @State private var tab = 0
     @State private var q = ""
-    @State private var showNow = false
 
     private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
 
     var body: some View {
         Group {
-            if store.tracks.isEmpty && store.folders.isEmpty {
+            if !store.loaded {
+                ProgressView("正在读取音乐库").frame(maxWidth: .infinity).padding(.top, 80)
+            } else if store.tracks.isEmpty && store.folders.isEmpty {
                 ContentUnavailableView {
                     Label("音乐库是空的", systemImage: "music.note.list")
                 } description: {
@@ -83,8 +84,6 @@ struct MusicHomeView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
-        .safeAreaInset(edge: .bottom) { if player.current != nil { MiniPlayerBar { showNow = true }.padding(.horizontal, 12).padding(.bottom, 6) } }
-        .sheet(isPresented: $showNow) { NowPlayingView() }
         .navigationDestination(for: MusicRoute.self) { r in
             switch r {
             case .album(let id): MusicAlbumView(albumId: id)
@@ -517,13 +516,15 @@ struct MusicArtistView: View {
 }
 
 struct MiniPlayerBar: View {
+    /// 放在系统标签栏附件里：背景由系统画
+    var embedded = false
     var open: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
 
     var body: some View {
         if let t = player.current {
             HStack(spacing: 12) {
-                MusicCover(cover: t.cover, size: 44, corner: 6)
+                MusicCover(cover: t.cover, size: embedded ? 32 : 44, corner: 6)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title).font(.subheadline.weight(.medium)).lineLimit(1)
                     Text(player.error ?? t.artist).font(.caption).foregroundStyle(player.error == nil ? Color.secondary : Color.red).lineLimit(1)
@@ -534,11 +535,31 @@ struct MiniPlayerBar: View {
                 Button { player.next() } label: { Image(systemName: "forward.fill").font(.title3).frame(width: 40, height: 40) }
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .glass(in: RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal, 10).padding(.vertical, embedded ? 2 : 8)
+            .overlay(alignment: .bottom) {
+                GeometryReader { g in
+                    Capsule().fill(Color.pink.opacity(0.8))
+                        .frame(width: g.size.width * min(1, player.elapsed / max(player.duration, 1)), height: 2)
+                }
+                .frame(height: 2)
+                .padding(.horizontal, embedded ? 14 : 18)
+            }
+            .modifier(MiniBarBackground(embedded: embedded))
             .contentShape(Rectangle())
             .onTapGesture(perform: open)
+            .gesture(DragGesture(minimumDistance: 30).onEnded { v in
+                guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                if v.translation.width < 0 { player.next() } else { player.previous() }
+            })
         }
+    }
+}
+
+private struct MiniBarBackground: ViewModifier {
+    var embedded: Bool
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if embedded { content } else { content.glass(in: RoundedRectangle(cornerRadius: 18)) }
     }
 }
 
@@ -583,7 +604,8 @@ struct NowPlayingView: View {
                     HStack {
                         Text(MusicTime.text(scrub ?? player.elapsed))
                         Spacer()
-                        Text(player.engine).foregroundStyle(.tertiary)
+                        Text([player.quality, player.engine].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
                         Spacer()
                         Text(MusicTime.text(player.duration))
                     }
@@ -638,6 +660,8 @@ struct NowPlayingView: View {
 /// 歌词：当前句高亮并居中，点一句跳到那里
 struct LyricsPane: View {
     @ObservedObject private var player = MusicPlayer.shared
+    /// 手动滑动后 3 秒内不自动跟随
+    @State private var touchedAt: Date = .distantPast
 
     var body: some View {
         let cur = player.lyricIndex(at: player.elapsed)
@@ -658,8 +682,13 @@ struct LyricsPane: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 18) {
                             ForEach(player.lyrics) { l in
-                                Text(l.text)
-                                    .font(.title3.weight(l.id == cur ? .bold : .semibold))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(l.text)
+                                        .font(.title3.weight(l.id == cur ? .bold : .semibold))
+                                    if let tr = l.translation {
+                                        Text(tr).font(.subheadline.weight(.medium))
+                                    }
+                                }
                                     .foregroundStyle(l.id == cur ? Color.white : Color.white.opacity(cur == nil && l.time == nil ? 0.85 : 0.4))
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
@@ -672,8 +701,10 @@ struct LyricsPane: View {
                     }
                     .scrollIndicators(.hidden)
                     .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .top, endPoint: .bottom))
+                    .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in touchedAt = Date() })
                     .onChange(of: cur) { _, v in
-                        if let v { withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(v, anchor: .center) } }
+                        guard let v, Date().timeIntervalSince(touchedAt) > 3 else { return }
+                        withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(v, anchor: .center) }
                     }
                     .onAppear { if let cur { proxy.scrollTo(cur, anchor: .center) } }
                 }

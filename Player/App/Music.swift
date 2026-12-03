@@ -84,24 +84,87 @@ final class MusicStore: ObservableObject {
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }()
-    private static var file: URL { dir.appendingPathComponent("music.json") }
+    /// 1.22.91–92 的整库单文件，读到就迁移
+    private nonisolated static var legacyFile: URL { dir.appendingPathComponent("music.json") }
+    private nonisolated static var foldersFile: URL { dir.appendingPathComponent("folders.json") }
+    private static let tracksDir: URL = {
+        let d = dir.appendingPathComponent("Tracks", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
 
     private struct Saved: Codable { var folders: [MusicFolder]; var tracks: [MusicTrack] }
 
+    /// 后台读完之前为 false（曲库页显示加载中，不会被当成空库）
+    @Published private(set) var loaded = false
+    /// 每个来源上次写盘的内容指纹，没变就不重写
+    private var savedSig: [UUID: UInt64] = [:]
+
     private init() {
-        if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            folders = s.folders
-            tracks = s.tracks
+        Task.detached(priority: .userInitiated) {
+            let r = MusicStore.readAll()
+            await MainActor.run {
+                let me = MusicStore.shared
+                // 读盘期间如果已经有新扫描结果，保留新的
+                if me.folders.isEmpty { me.folders = r.folders }
+                if me.tracks.isEmpty { me.tracks = r.tracks }
+                me.savedSig = r.sig
+                me.loaded = true
+                MusicOffline.shared.refreshIds()
+                if r.migrated { me.save() }
+            }
         }
     }
 
+    private nonisolated static func readAll() -> (folders: [MusicFolder], tracks: [MusicTrack], sig: [UUID: UInt64], migrated: Bool) {
+        let dec = JSONDecoder()
+        if let d = try? Data(contentsOf: legacyFile), let s = try? dec.decode(Saved.self, from: d) {
+            try? FileManager.default.removeItem(at: legacyFile)
+            return (s.folders, s.tracks, [:], true)
+        }
+        let folders = (try? Data(contentsOf: foldersFile)).flatMap { try? dec.decode([MusicFolder].self, from: $0) } ?? []
+        var tracks: [MusicTrack] = []
+        var sig: [UUID: UInt64] = [:]
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: tracksDir.path)) ?? []
+        for n in names where n.hasSuffix(".json") {
+            autoreleasepool {
+                guard let id = UUID(uuidString: String(n.dropLast(5))),
+                      let d = try? Data(contentsOf: tracksDir.appendingPathComponent(n)),
+                      let t = try? dec.decode([MusicTrack].self, from: d) else { return }
+                tracks += t
+                sig[id] = SyncDrive.fnv(d)
+            }
+        }
+        return (folders, tracks, sig, false)
+    }
+
+    /// 按来源分文件写，只重写内容变了的来源
     func save() {
+        guard loaded else { return }
         saveTask?.cancel()
-        let s = Saved(folders: folders, tracks: tracks)
+        let folders = self.folders, tracks = self.tracks, old = savedSig
         saveTask = Task.detached(priority: .utility) {
             try? await Task.sleep(nanoseconds: 800_000_000)
             if Task.isCancelled { return }
-            if let d = try? JSONEncoder().encode(s) { try? d.write(to: MusicStore.file, options: .atomic) }
+            let enc = JSONEncoder()
+            if let d = try? enc.encode(folders) { try? d.write(to: MusicStore.foldersFile, options: .atomic) }
+            let groups = Dictionary(grouping: tracks, by: \.sourceId)
+            var sig: [UUID: UInt64] = [:]
+            for (id, ts) in groups {
+                autoreleasepool {
+                    guard let d = try? enc.encode(ts) else { return }
+                    let h = SyncDrive.fnv(d)
+                    sig[id] = h
+                    if old[id] != h {
+                        try? d.write(to: MusicStore.tracksDir.appendingPathComponent(id.uuidString + ".json"), options: .atomic)
+                    }
+                }
+            }
+            for id in old.keys where groups[id] == nil {
+                try? FileManager.default.removeItem(at: MusicStore.tracksDir.appendingPathComponent(id.uuidString + ".json"))
+            }
+            let done = sig
+            await MainActor.run { MusicStore.shared.savedSig = done }
         }
     }
 

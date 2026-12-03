@@ -129,6 +129,8 @@ struct LyricLine: Identifiable, Hashable {
     var id: Int
     var time: Double?          // nil = unsynced text
     var text: String
+    /// 同一时间戳的第二行（译文）
+    var translation: String?
 }
 
 enum Lyrics {
@@ -175,7 +177,18 @@ enum Lyrics {
             }
         }
         if !timed.isEmpty {
-            return timed.sorted { $0.0 < $1.0 }.filter { !$0.1.isEmpty }.enumerated().map { LyricLine(id: $0.offset, time: $0.element.0, text: $0.element.1) }
+            // 稳定排序：同一时间的原文在前、译文在后
+            let sorted = timed.enumerated().sorted { $0.element.0 != $1.element.0 ? $0.element.0 < $1.element.0 : $0.offset < $1.offset }
+                .map { $0.element }.filter { !$0.1.isEmpty }
+            var out: [LyricLine] = []
+            for (t, text) in sorted {
+                if let last = out.last, let lt = last.time, abs(lt - t) < 0.01, last.translation == nil, last.text != text {
+                    out[out.count - 1].translation = text
+                } else {
+                    out.append(LyricLine(id: out.count, time: t, text: text))
+                }
+            }
+            return out
         }
         return plain.enumerated().map { LyricLine(id: $0.offset, time: nil, text: $0.element) }
     }
@@ -224,7 +237,7 @@ final class MusicOffline: ObservableObject {
     /// md5(track id) → file name
     private var index: [String: String] = [:]
 
-    private func refreshIds() {
+    func refreshIds() {
         let keys = Set(index.keys)
         cachedIds = Set(MusicStore.shared.tracks.map(\.id).filter { keys.contains(Hash.md5($0)) })
     }
@@ -291,6 +304,35 @@ final class MusicOffline: ObservableObject {
         index.values.reduce(Int64(0)) { sum, n in
             let a = try? FileManager.default.attributesOfItem(atPath: Self.dir.appendingPathComponent(n).path)
             return sum + ((a?[.size] as? NSNumber)?.int64Value ?? 0)
+        }
+    }
+}
+
+/// 只告诉根视图「有没有在放音乐」，避免根视图跟着播放进度刷新
+@MainActor
+final class MusicPresence: ObservableObject {
+    static let shared = MusicPresence()
+    @Published private(set) var active = false
+    @Published var showNowPlaying = false
+    func sync(_ v: Bool) { if active != v { active = v } }
+}
+
+/// 全局迷你播放条：iOS 26.1+ 放在标签栏上方的系统附件位，更早的系统浮在标签栏上方
+struct MusicAccessory: ViewModifier {
+    var active: Bool
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: active) {
+                MiniPlayerBar(embedded: true) { MusicPresence.shared.showNowPlaying = true }
+            }
+        } else {
+            content.overlay(alignment: .bottom) {
+                if active {
+                    MiniPlayerBar { MusicPresence.shared.showNowPlaying = true }
+                        .padding(.horizontal, 12).padding(.bottom, 56)
+                }
+            }
         }
     }
 }

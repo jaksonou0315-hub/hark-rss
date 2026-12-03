@@ -33,8 +33,10 @@ final class MusicPlayer: ObservableObject {
         }
     }
 
-    @Published private(set) var queue: [MusicTrack] = []
-    @Published private(set) var index = 0
+    @Published private(set) var queue: [MusicTrack] = [] { didSet { MusicPresence.shared.sync(current != nil) } }
+    @Published private(set) var index = 0 { didSet { MusicPresence.shared.sync(current != nil) } }
+    /// 实际音质，例如「FLAC · 24bit · 96kHz」；读不到就空
+    @Published private(set) var quality = ""
     @Published private(set) var playing = false
     @Published private(set) var loading = false
     @Published private(set) var elapsed: Double = 0
@@ -234,6 +236,7 @@ final class MusicPlayer: ObservableObject {
         token = t
         error = nil
         elapsed = 0
+        quality = ""
         duration = current?.duration ?? 0
         guard let tr = current, let s = SourceStore.shared.source(tr.sourceId) else { playing = false; error = "文件源已删除"; return }
         loading = true
@@ -301,6 +304,7 @@ final class MusicPlayer: ObservableObject {
                     if secs.isFinite, secs > 0 { me.duration = secs }
                     me.updateNowPlaying()
                     me.schedulePreload()
+                    me.readQuality(asset, ext: track.file.ext)
                 }
             }
         }
@@ -322,6 +326,7 @@ final class MusicPlayer: ObservableObject {
             history.append(index)
             index = pl.index
             elapsed = 0
+            quality = ""
             duration = queue[index].duration ?? 0
             MusicUserData.shared.played(queue[index].id)
             lyrics = []; lyricsFor = nil
@@ -373,6 +378,41 @@ final class MusicPlayer: ObservableObject {
         }
     }
 
+    // MARK: quality
+
+    private func readQuality(_ asset: AVURLAsset, ext: String) {
+        let id = avItem
+        Task { @MainActor in
+            guard let tr = try? await asset.loadTracks(withMediaType: .audio).first,
+                  let fd = (try? await tr.load(.formatDescriptions))?.first,
+                  let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fd)?.pointee,
+                  self.avItem === id else { return }
+            self.quality = Self.qualityText(sub: CMFormatDescriptionGetMediaSubType(fd), asbd: asbd, ext: ext)
+        }
+    }
+
+    static func qualityText(sub: FourCharCode, asbd: AudioStreamBasicDescription, ext: String) -> String {
+        let names: [FourCharCode: String] = [
+            kAudioFormatFLAC: "FLAC", kAudioFormatAppleLossless: "ALAC", kAudioFormatMPEG4AAC: "AAC",
+            kAudioFormatMPEG4AAC_HE: "HE-AAC", kAudioFormatMPEGLayer3: "MP3", kAudioFormatLinearPCM: "PCM",
+            kAudioFormatAC3: "AC-3", kAudioFormatEnhancedAC3: "E-AC-3（杜比数字+）", kAudioFormatOpus: "Opus",
+        ]
+        var parts = [names[sub] ?? ext.uppercased()]
+        var bits = Int(asbd.mBitsPerChannel)
+        if bits == 0, sub == kAudioFormatFLAC || sub == kAudioFormatAppleLossless {
+            // 无损压缩把位深放在 flags 里：1=16 2=20 3=24 4=32
+            bits = [1: 16, 2: 20, 3: 24, 4: 32][Int(asbd.mFormatFlags)] ?? 0
+        }
+        if bits > 0 { parts.append("\(bits)bit") }
+        if asbd.mSampleRate > 0 {
+            let k = asbd.mSampleRate / 1000
+            parts.append(k == k.rounded() ? "\(Int(k))kHz" : String(format: "%.1fkHz", k))
+        }
+        let ch = Int(asbd.mChannelsPerFrame)
+        if ch > 2 { parts.append(ch == 6 ? "5.1" : ch == 8 ? "7.1" : "\(ch) 声道") }
+        return parts.joined(separator: " · ")
+    }
+
     // MARK: lyrics
 
     /// 同名 .lrc → Emby / Jellyfin 服务器歌词 → 文件内嵌歌词；读到的存本地。
@@ -416,6 +456,7 @@ final class MusicPlayer: ObservableObject {
 
     private func startVLC(_ m: PlayableMedia) {
         engine = "VLC 解码"
+        if let tr = current { quality = tr.file.ext.uppercased() }
         let v = VLCMediaPlayer()
         let media = VLCMedia(url: m.url)
         for o in m.vlcOptions { media.addOption(o) }

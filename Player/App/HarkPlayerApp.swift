@@ -34,6 +34,7 @@ struct RootView: View {
     @State private var lastTab = 0
     @ObservedObject private var favNav = FavoritesNav.shared
     @State private var favSearch = false     // follows favNav.inFolder only while 文件源 is the visible tab
+    @ObservedObject private var music = MusicPresence.shared
 
     var body: some View {
         TabView(selection: $tab) {
@@ -61,6 +62,8 @@ struct RootView: View {
         .onChange(of: favNav.inFolder) { _, v in if tab == 1 { favSearch = v } }
         .onChange(of: router.request?.id) { _, v in if v != nil { MusicPlayer.shared.stopForVideo() } }   // 看视频时音乐暂停
         .minimizingTabBar()
+        .modifier(MusicAccessory(active: music.active))
+        .sheet(isPresented: $music.showNowPlaying) { NowPlayingView() }
 
         .fullScreenCover(item: $router.request) { r in
             PlayerEntry(request: r)
