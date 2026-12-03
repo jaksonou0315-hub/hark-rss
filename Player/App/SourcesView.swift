@@ -129,7 +129,7 @@ struct FolderView: View {
         smartMap = map
     }
 
-    private var visible: [RemoteFile] { showAll ? files : files.filter { $0.isDir || $0.isVideo } }
+    private var visible: [RemoteFile] { showAll ? files : files.filter { $0.isDir || $0.isVideo || $0.isAudio } }
     private var posterMode: Bool { target.source.kind.isMediaServer && target.dir != nil && files.filter({ $0.posterURL != nil }).count > 3 }
 
     var body: some View {
@@ -170,8 +170,8 @@ struct FolderView: View {
                                 if let p = f.posterURL ?? smartItem(f)?.poster {
                                     PosterImage(url: p, title: "").frame(width: 40, height: 56).clipShape(RoundedRectangle(cornerRadius: 6))
                                 } else {
-                                    Image(systemName: f.isDir ? "folder.fill" : (f.isVideo ? "film" : (f.isSubtitle ? "captions.bubble" : "doc")))
-                                        .font(.title3).foregroundStyle(f.isDir ? Color.blue : (f.isVideo ? Color.pink : Color.secondary))
+                                    Image(systemName: f.isDir ? "folder.fill" : (f.isVideo ? "film" : (f.isAudio ? "music.note" : (f.isSubtitle ? "captions.bubble" : "doc"))))
+                                        .font(.title3).foregroundStyle(f.isDir ? Color.blue : (f.isVideo ? Color.pink : (f.isAudio ? Color.orange : Color.secondary)))
                                         .frame(width: 40)
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
@@ -212,6 +212,7 @@ struct FolderView: View {
                     if let d = target.dir {
                         Button { library.addFolder(source: target.source, dir: d); toast = "已添加到媒体库，正在扫描" } label: { Label("将此文件夹添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
                     }
+                    Button { MusicStore.shared.addFolder(source: target.source, dir: target.dir); toast = "已添加到音乐库，正在扫描" } label: { Label("将此文件夹添加到音乐库", systemImage: "music.note.list") }
                     Toggle(isOn: $showAll) { Label("显示全部文件", systemImage: "doc.on.doc") }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
@@ -315,6 +316,7 @@ struct FolderView: View {
                     folderActions(f)
                     Button { pushDir = f } label: { Label("打开文件夹", systemImage: "folder") }
                     Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+                    Button { MusicStore.shared.addFolder(source: target.source, dir: f); toast = "已添加到音乐库，正在扫描" } label: { Label("添加到音乐库", systemImage: "music.note.list") }
                 }
         } else if f.isDir {
             NavigationLink(value: BrowseTarget(source: target.source, dir: f)) { label() }
@@ -323,11 +325,15 @@ struct FolderView: View {
                     favButton(f)
                     folderActions(f)
                     Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+                    Button { MusicStore.shared.addFolder(source: target.source, dir: f); toast = "已添加到音乐库，正在扫描" } label: { Label("添加到音乐库", systemImage: "music.note.list") }
                 }
         } else {
             Button {
                 if f.isVideo {
                     router.play(PlayRequest(source: currentSource, file: f, siblings: files))
+                } else if f.isAudio {
+                    MusicPlayer.shared.playFiles(source: currentSource, files: files, start: f)
+                    toast = "正在播放：\(f.baseName)"
                 }
             } label: { label() }
             .buttonStyle(.plain)

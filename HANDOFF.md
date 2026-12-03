@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.90（build 177），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.91（build 178），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -57,3 +57,10 @@
 - 115 的写入：先用 files/getid 查文件夹，没有就用 files/add 建立；然后通过 sampleinitupload 上传到 OSS，文件名为 `<base>.<毫秒>`，上传成功后用 rb/delete 删掉旧版本。115 列表会隐藏根目录下的 .harkplayer。
 - 1.22.90 `SyncDrives.swift`：阿里云盘/百度/123/OneDrive/Dropbox/Box/pCloud/Yandex 走 CloudSyncIO（CloudSyncOps 每盘实现 accountId/makeFolder/upload/delete；读取用 provider.list + fetchData）。身份 `cloud:<kind>:<账号id>`，账号 id 由 CloudSync.resolve 异步查好后缓存。阿里云盘扫码 scope 加了 file:all:write，旧登录写不进，需要重新扫码。夸克、光鸭不支持。全部未真机验证。
 - 挂钩：LibraryStore.save → noteLibraryChange；addFolder/addRoot 前先调用 covers()；SourceStore.upsert 新登录 → sourceAdded；ItemMarks 变化 → .marksChanged。
+
+## 音乐（1.22.91，未真机验证）
+- `Music.swift`：MusicStore（Application Support/Music/music.json，封面 Music/Covers），MusicFolder/MusicTrack，按目录名和文件名推断标签（parse），applyTags 用播放时读到的标签补全整张专辑。FileKinds.audio，RemoteFile.isAudio（Emby 用 meta type=Audio）。
+- `MusicPlayer.swift`：AVPlayer 优先，vlcOnly 扩展名或 AVPlayerItem 失败时改用 VLCMediaPlayer（:no-video）；MPRemoteCommandCenter/NowPlaying；音频会话 .playback/.longFormAudio；拔耳机暂停；RootView 在 router.request 出现时暂停音乐。
+- `MusicView.swift`：MusicHomeView（ShelfRoute.music，从首页顶栏 ♪ 进入）、专辑页、歌手页、迷你播放条、NowPlayingView、队列。
+- EmbyProvider.allAudio 和 playable 的 Audio 分支（/Audio/{id}/stream?static=true）。SourcesView：显示音频文件，点击即播，菜单「添加到音乐库」。
+- 还没做：歌词、歌单、收藏、无缝播放、离线缓存、音乐同步，以及全局迷你播放条（目前只在音乐页显示）。

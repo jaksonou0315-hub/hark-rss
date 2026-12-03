@@ -1,0 +1,335 @@
+import Foundation
+import SwiftUI
+import CryptoKit
+
+// MARK: - 音乐库
+// 用户在文件源里长按文件夹 ›「添加到音乐库」，只扫这些文件夹里的音频文件（不自动扫描，115 每次列目录间隔 1.2 秒）。
+// 歌名 / 歌手 / 专辑先按「歌手/专辑/01 歌名」的目录和文件名推断，播放时再用文件自带的标签补全（系统播放器能读的格式）。
+// Emby / Jellyfin 直接读服务器的音乐库（标签、封面都由服务器给）。
+
+extension FileKinds {
+    static let audio: Set<String> = ["mp3", "m4a", "aac", "flac", "alac", "wav", "aiff", "aif", "caf", "m4b", "ape", "dsf", "dff", "wma",
+                                     "ogg", "oga", "opus", "wv", "tak", "ec3", "eac3", "ac3", "mka", "dts", "thd", "mlp"]
+    static let image: Set<String> = ["jpg", "jpeg", "png", "webp"]
+}
+
+extension RemoteFile {
+    var isAudio: Bool {
+        if let t = meta["type"] { return t == "Audio" }
+        return !isDir && FileKinds.audio.contains(ext)
+    }
+}
+
+struct MusicFolder: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var sourceId: UUID
+    var dir: RemoteFile?
+    var title: String
+    var scannedAt: Date?
+}
+
+struct MusicTrack: Codable, Identifiable, Hashable {
+    var id: String                 // "<source uuid>:<file id>"
+    var sourceId: UUID
+    var folderId: UUID
+    var file: RemoteFile
+    var title: String
+    var artist: String
+    var album: String
+    var track: Int?
+    var disc: Int?
+    var duration: Double?
+    /// local cover file name (Covers dir) or an http URL (Emby / Jellyfin)
+    var cover: String?
+    var tagged = false
+
+    var albumKey: String { (artist + "\u{1}" + album).lowercased() }
+}
+
+struct MusicAlbum: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var artist: String
+    var cover: String?
+    var tracks: [MusicTrack]
+}
+
+struct MusicArtist: Identifiable {
+    var id: String { name }
+    var name: String
+    var albums: [MusicAlbum]
+}
+
+@MainActor
+final class MusicStore: ObservableObject {
+    static let shared = MusicStore()
+
+    @Published var folders: [MusicFolder] = []
+    @Published var tracks: [MusicTrack] = [] { didSet { cache = nil } }
+    @Published var scanning: String?
+    @Published var lastResult: String?
+
+    private var cache: (albums: [MusicAlbum], artists: [String: [MusicAlbum]])?
+    private var saveTask: Task<Void, Never>?
+
+    static let dir: URL = {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Music", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    static let coverDir: URL = {
+        let d = dir.appendingPathComponent("Covers", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    private static var file: URL { dir.appendingPathComponent("music.json") }
+
+    private struct Saved: Codable { var folders: [MusicFolder]; var tracks: [MusicTrack] }
+
+    private init() {
+        if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
+            folders = s.folders
+            tracks = s.tracks
+        }
+    }
+
+    func save() {
+        saveTask?.cancel()
+        let s = Saved(folders: folders, tracks: tracks)
+        saveTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if Task.isCancelled { return }
+            if let d = try? JSONEncoder().encode(s) { try? d.write(to: MusicStore.file, options: .atomic) }
+        }
+    }
+
+    // MARK: grouping
+
+    private func build() -> (albums: [MusicAlbum], artists: [String: [MusicAlbum]]) {
+        if let c = cache { return c }
+        var groups: [String: [MusicTrack]] = [:]
+        var order: [String] = []
+        for t in tracks {
+            if groups[t.albumKey] == nil { order.append(t.albumKey) }
+            groups[t.albumKey, default: []].append(t)
+        }
+        let albums = order.compactMap { k -> MusicAlbum? in
+            guard let ts = groups[k], let f = ts.first else { return nil }
+            let sorted = ts.sorted {
+                ($0.disc ?? 1, $0.track ?? 9999, $0.file.name) < ($1.disc ?? 1, $1.track ?? 9999, $1.file.name)
+            }
+            return MusicAlbum(id: k, title: f.album, artist: f.artist, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted)
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let artists = Dictionary(grouping: albums, by: \.artist)
+        cache = (albums, artists)
+        return cache!
+    }
+    var albums: [MusicAlbum] { build().albums }
+    var artists: [MusicArtist] {
+        build().artists.map { MusicArtist(name: $0.key, albums: $0.value) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+    func album(_ id: String) -> MusicAlbum? { albums.first { $0.id == id } }
+
+    // MARK: folders
+
+    func contains(_ s: MediaSource, _ dir: RemoteFile?) -> Bool { folders.contains { $0.sourceId == s.id && $0.dir?.id == dir?.id } }
+
+    func addFolder(source s: MediaSource, dir: RemoteFile?) {
+        if let f = folders.first(where: { $0.sourceId == s.id && $0.dir?.id == dir?.id }) {
+            Task { await scan(f) }
+            return
+        }
+        let f = MusicFolder(sourceId: s.id, dir: dir, title: dir.map { "\(s.name) · \($0.name)" } ?? "\(s.name) · 全部")
+        folders.append(f)
+        save()
+        Task { await scan(f) }
+    }
+
+    func removeFolder(_ f: MusicFolder) {
+        folders.removeAll { $0.id == f.id }
+        tracks.removeAll { $0.folderId == f.id }
+        save()
+    }
+
+    func rescanAll() async {
+        for f in folders { await scan(f) }
+    }
+
+    // MARK: scanning
+
+    func scan(_ folder: MusicFolder) async {
+        guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return }
+        guard let s = SourceStore.shared.source(folder.sourceId) else { lastResult = "文件源已删除"; return }
+        let p = SourceStore.shared.provider(for: s)
+        scanning = folder.title
+        defer { scanning = nil }
+        do {
+            let found: [MusicTrack]
+            if let e = p as? EmbyProvider {
+                found = try await e.allAudio(under: folder.dir).map { Self.track(emby: $0, source: s, folder: folder) }
+            } else {
+                found = try await crawl(p, source: s, folder: folder)
+            }
+            // keep tags this device already read from the files
+            let old = Dictionary(tracks.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let merged = found.map { t -> MusicTrack in
+                guard let o = old[t.id], o.tagged else { return t }
+                var m = o; m.file = t.file
+                if m.cover == nil { m.cover = t.cover }
+                return m
+            }
+            tracks.removeAll { $0.folderId == folder.id }
+            tracks.append(contentsOf: merged)
+            if let i = folders.firstIndex(where: { $0.id == folder.id }) { folders[i].scannedAt = Date() }
+            save()
+            lastResult = "「\(folder.title)」找到 \(merged.count) 首"
+        } catch {
+            lastResult = "扫描失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func crawl(_ p: SourceProvider, source s: MediaSource, folder: MusicFolder) async throws -> [MusicTrack] {
+        let slow = s.kind == .pan115
+        var out: [MusicTrack] = []
+        // (dir, folder names below the music folder)
+        var queue: [(RemoteFile?, [String])] = [(folder.dir, [])]
+        var listed = 0
+        while !queue.isEmpty, listed < 20000 {
+            let (dir, names) = queue.removeFirst()
+            if slow && listed > 0 { try? await Task.sleep(nanoseconds: 1_200_000_000) }      // 115 风控
+            let files: [RemoteFile]
+            do { files = try await p.list(dir) } catch { if listed == 0 { throw error }; continue }
+            listed += 1
+            if listed % 5 == 0 { scanning = "\(folder.title)（已看 \(listed) 个文件夹，\(out.count) 首）" }
+            for f in files where f.isDir && !f.name.hasPrefix(".") { queue.append((f, names + [f.name])) }
+            let audio = files.filter(\.isAudio)
+            guard !audio.isEmpty else { continue }
+            var cover: String?
+            if let c = Self.coverFile(files) { cover = await saveCover(p, c) }
+            for a in audio {
+                var t = Self.parse(a, names: names, rootName: folder.dir?.name ?? s.name)
+                t.id = s.id.uuidString + ":" + a.id
+                t.sourceId = s.id
+                t.folderId = folder.id
+                t.cover = cover
+                out.append(t)
+            }
+        }
+        return out
+    }
+
+    private static func coverFile(_ files: [RemoteFile]) -> RemoteFile? {
+        let imgs = files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }
+        let preferred = ["cover", "folder", "front", "albumart", "album", "封面"]
+        for n in preferred {
+            if let f = imgs.first(where: { $0.baseName.lowercased() == n }) { return f }
+        }
+        return imgs.count == 1 ? imgs[0] : nil
+    }
+
+    private func saveCover(_ p: SourceProvider, _ f: RemoteFile) async -> String? {
+        let name = Hash.md5(p.source.id.uuidString + f.id) + ".jpg"
+        let url = Self.coverDir.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: url.path) { return name }
+        guard let d = try? await p.fetchData(f), let img = UIImage(data: d) else { return nil }
+        let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
+        guard let jpg = small.jpegData(compressionQuality: 0.85) else { return nil }
+        try? jpg.write(to: url)
+        return name
+    }
+
+    static func fit(_ s: CGSize, _ m: CGFloat) -> CGSize {
+        let k = min(1, m / max(s.width, s.height, 1))
+        return CGSize(width: s.width * k, height: s.height * k)
+    }
+
+    /// Tags read from the file while playing (title / artist / album / artwork).
+    func applyTags(_ id: String, title: String?, artist: String?, album: String?, duration: Double?, artwork: Data?) {
+        guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
+        var t = tracks[i]
+        let oldKey = t.albumKey
+        if let v = title?.trimmed, !v.isEmpty { t.title = v }
+        if let v = artist?.trimmed, !v.isEmpty { t.artist = v }
+        if let v = album?.trimmed, !v.isEmpty { t.album = v }
+        if let d = duration, d > 0 { t.duration = d }
+        if t.cover == nil, let a = artwork, let img = UIImage(data: a) {
+            let name = Hash.md5("art:" + t.albumKey) + ".jpg"
+            let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
+            if let jpg = small.jpegData(compressionQuality: 0.85) {
+                try? jpg.write(to: Self.coverDir.appendingPathComponent(name))
+                t.cover = name
+            }
+        }
+        t.tagged = true
+        guard t != tracks[i] else { return }
+        tracks[i] = t
+        // the rest of the album follows the album / artist the tags gave, and gets the artwork too
+        if t.albumKey != oldKey || t.cover != nil {
+            for j in tracks.indices where j != i && tracks[j].albumKey == oldKey && tracks[j].folderId == t.folderId && !tracks[j].tagged {
+                if t.albumKey != oldKey { tracks[j].album = t.album; tracks[j].artist = t.artist }
+                if tracks[j].cover == nil { tracks[j].cover = t.cover }
+            }
+        }
+        save()
+    }
+
+    // MARK: names → tags
+
+    private static let junk = try! NSRegularExpression(pattern: #"\s*[\[\(【（][^\]\)】）]*(flac|ape|wav|mp3|dsd|dsf|bit|khz|hi-?res|320k|sacd|24-|16-|无损|整轨|分轨|cue)[^\]\)】）]*[\]\)】）]"#, options: [.caseInsensitive])
+    private static let discRe = try! NSRegularExpression(pattern: #"^(cd|disc|disk|碟)\s*(\d{1,2})$"#, options: [.caseInsensitive])
+    private static let trackRe = try! NSRegularExpression(pattern: #"^(\d{1,3})\s*[\.\-_、．\s]\s*(.+)$"#)
+    private static let yearRe = try! NSRegularExpression(pattern: #"^\s*[\[\(]?\d{4}[\]\)]?\s*[\.\-_ ]\s*"#)
+
+    static func clean(_ s: String) -> String {
+        var t = s
+        t = junk.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "")
+        t = yearRe.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "")
+        t = t.replacingOccurrences(of: "_", with: " ").trimmed
+        return t.isEmpty ? s : t
+    }
+
+    private static func groups(_ re: NSRegularExpression, _ s: String) -> [String]? {
+        guard let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
+        return (1..<m.numberOfRanges).map { i in Range(m.range(at: i), in: s).map { String(s[$0]) } ?? "" }
+    }
+
+    static func parse(_ f: RemoteFile, names: [String], rootName: String) -> MusicTrack {
+        var dirs = names
+        var disc: Int?
+        if let last = dirs.last, let g = groups(discRe, last.trimmed) { disc = Int(g[1]); dirs.removeLast() }
+        var artist: String?
+        var album: String
+        if let a = dirs.last {
+            let c = clean(a)
+            if let r = c.range(of: " - ") {
+                artist = String(c[..<r.lowerBound]).trimmed
+                album = String(c[r.upperBound...]).trimmed
+            } else {
+                album = c
+                if dirs.count >= 2 { artist = clean(dirs[dirs.count - 2]) }
+            }
+        } else {
+            album = clean(rootName)
+        }
+        var title = f.baseName.trimmed
+        var track: Int?
+        if let g = groups(trackRe, title) { track = Int(g[0]); title = g[1].trimmed }
+        if let r = title.range(of: " - ") {
+            let left = String(title[..<r.lowerBound]).trimmed, right = String(title[r.upperBound...]).trimmed
+            if !right.isEmpty {
+                if artist == nil || dirs.isEmpty { artist = left }
+                title = right
+            }
+        }
+        return MusicTrack(id: f.id, sourceId: UUID(), folderId: UUID(), file: f, title: title, artist: artist ?? "未知歌手", album: album,
+                          track: track, disc: disc)
+    }
+
+    static func track(emby f: RemoteFile, source s: MediaSource, folder: MusicFolder) -> MusicTrack {
+        MusicTrack(id: s.id.uuidString + ":" + f.id, sourceId: s.id, folderId: folder.id, file: f, title: f.name,
+                   artist: f.meta["artist"].flatMap { $0.isEmpty ? nil : $0 } ?? "未知歌手",
+                   album: f.meta["album"].flatMap { $0.isEmpty ? nil : $0 } ?? "未知专辑",
+                   track: f.meta["episode"].flatMap(Int.init), disc: f.meta["season"].flatMap(Int.init),
+                   duration: f.meta["runtime"].flatMap(Double.init), cover: f.posterURL?.absoluteString, tagged: true)
+    }
+}

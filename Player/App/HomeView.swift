@@ -41,6 +41,7 @@ enum ShelfRoute: Hashable {
     case cn
     case short
     case collection(String, [String])     // TMDB movie collection: name, item ids
+    case music
 }
 
 struct ContinueEntry: Identifiable {
@@ -638,6 +639,7 @@ struct HomeView: View {
                 case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
                 case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
                 case .short: ItemGridView(title: "短剧漫剧", ids: [], disney: true, studio: .short)
+                case .music: MusicHomeView()
                 }
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
@@ -680,6 +682,11 @@ struct HomeView: View {
                 .transition(.opacity)
             }
             Spacer()
+            Button { path.append(ShelfRoute.music) } label: {
+                Image(systemName: "music.note").font(.headline).frame(width: 44, height: 44)
+            }
+            .glass(in: Circle(), interactive: true)
+            .accessibilityLabel("音乐")
             Menu {
                 Button { Task { await library.scanNewOnly() } } label: { Label("只扫新增文件（不含 115）", systemImage: "plus.magnifyingglass") }
                 Button { Task { await library.scan(force: true, manual: true) } } label: { Label("全盘重新扫描", systemImage: "arrow.clockwise") }
@@ -1744,6 +1751,7 @@ struct LibrarySearchView: View {
                 case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
                 case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
                 case .short: ItemGridView(title: "短剧漫剧", ids: [], disney: true, studio: .short)
+                case .music: MusicHomeView()
                 }
             }
         }

@@ -59,6 +59,7 @@ struct RootView: View {
             if new != 4 { lastTab = new }
         }
         .onChange(of: favNav.inFolder) { _, v in if tab == 1 { favSearch = v } }
+        .onChange(of: router.request?.id) { _, v in if v != nil { MusicPlayer.shared.stopForVideo() } }   // 看视频时音乐暂停
         .minimizingTabBar()
 
         .fullScreenCover(item: $router.request) { r in

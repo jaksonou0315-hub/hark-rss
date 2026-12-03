@@ -386,8 +386,42 @@ final class EmbyProvider: SourceProvider {
         return out
     }
 
+    /// 音乐库：服务器里的全部歌曲（标签、专辑封面由服务器给）。
+    func allAudio(under dir: RemoteFile?) async throws -> [RemoteFile] {
+        if source.token.isEmpty { source = try await EmbyProvider.login(source); await SourceStore.shared.updateCredentials(source) }
+        var out: [RemoteFile] = []
+        var start = 0
+        let parent = dir.map { "&ParentId=\($0.id)" } ?? ""
+        while out.count < 100000 {
+            let o = try await get("/Users/\(source.userId)/Items?Recursive=true&IncludeItemTypes=Audio\(parent)&Fields=Path,MediaSources&SortBy=Album,ParentIndexNumber,IndexNumber,SortName&StartIndex=\(start)&Limit=500&EnableImageTypes=Primary")
+            let items = o.arr("Items")
+            for it in items {
+                let id = it.str("Id") ?? ""
+                var f = RemoteFile(id: id, name: it.str("Name") ?? "未命名", path: id, isDir: false, size: 0)
+                f.meta["type"] = "Audio"
+                f.meta["album"] = it.str("Album") ?? ""
+                f.meta["artist"] = it.str("AlbumArtist") ?? (it["Artists"] as? [String])?.first ?? ""
+                if let n = it.int("IndexNumber") { f.meta["episode"] = String(n) }
+                if let d = it.int("ParentIndexNumber") { f.meta["season"] = String(d) }
+                if let ticks = it.int64("RunTimeTicks") { f.meta["runtime"] = String(ticks / 10_000_000) }
+                if let path = it.str("Path") { f.meta["filePath"] = path }
+                if let aid = it.str("AlbumId"), let tag = it.str("AlbumPrimaryImageTag") { f.posterURL = image(aid, tag: tag) }
+                else if let tag = it.dict("ImageTags")?.str("Primary") { f.posterURL = image(id, tag: tag) }
+                out.append(f)
+            }
+            start += items.count
+            if items.count < 500 || start >= (o.int("TotalRecordCount") ?? 0) { break }
+        }
+        return out
+    }
+
     func playable(_ file: RemoteFile) async throws -> PlayableMedia {
         if source.token.isEmpty { source = try await EmbyProvider.login(source); await SourceStore.shared.updateCredentials(source) }
+        if file.meta["type"] == "Audio" {
+            // 原文件直出（不转码），杜比 / 无损保持原样
+            guard let url = URL(string: "\(base)/Audio/\(file.id)/stream?static=true&api_key=\(source.token)&DeviceId=\(Self.deviceId)") else { throw AppError.message("地址无效") }
+            return PlayableMedia(url: url, title: file.name, resumeKey: resumeKey(file))
+        }
         let q = UserDefaults.standard.integer(forKey: "av.serverQuality")   // 0 = 原画, else Mbps
         let u = q > 0
             ? "\(base)/Videos/\(file.id)/master.m3u8?MediaSourceId=\(file.id)&api_key=\(source.token)&DeviceId=\(Self.deviceId)&PlaySessionId=\(UUID().uuidString)&VideoCodec=h264&AudioCodec=aac&TranscodingMaxAudioChannels=2&MaxStreamingBitrate=\(q * 1_000_000)&VideoBitrate=\(q * 1_000_000 - 192_000)&AudioBitrate=192000&SegmentContainer=ts"
