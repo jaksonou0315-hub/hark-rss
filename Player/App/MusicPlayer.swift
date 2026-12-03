@@ -454,6 +454,7 @@ final class MusicPlayer: ObservableObject {
                     }
                 }
             }
+            if text == nil { text = await MusicOnline.lrclib(tr) }
             guard let text, !text.trimmed.isEmpty else { return }
             Lyrics.store(id, text)
             if self.lyricsFor == id { self.lyrics = Lyrics.parse(text) }
@@ -630,7 +631,16 @@ final class MusicPlayer: ObservableObject {
         }
     }
 
+    /// 上次刷新 elapsed 的时刻，逐字歌词据此插值
+    private(set) var elapsedAt = Date()
+    /// 逐字歌词用的当前时间（两次刷新之间按真实时间推算）
+    func liveTime(_ now: Date) -> Double {
+        guard playing, !loading else { return elapsed }
+        return elapsed + min(0.6, max(0, now.timeIntervalSince(elapsedAt)))
+    }
+
     private func tick() {
+        elapsedAt = Date()
         if let av, let item = av.currentItem {
             let e = item.currentTime().seconds
             if e.isFinite { elapsed = e }

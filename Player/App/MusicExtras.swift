@@ -134,10 +134,18 @@ struct LyricLine: Identifiable, Hashable {
     var text: String
     /// 同一时间戳的第二行（译文）
     var translation: String?
+    /// 逐字歌词（增强 LRC 的 <mm:ss.xx>），每段的开始时间
+    var words: [LyricWord]?
+}
+
+struct LyricWord: Hashable {
+    var time: Double
+    var text: String
 }
 
 enum Lyrics {
     private static let tagRe = try! NSRegularExpression(pattern: #"\[(\d{1,3}):(\d{1,2})(?:[\.:](\d{1,3}))?\]"#)
+    private static let wordRe = try! NSRegularExpression(pattern: #"<(\d{1,3}):(\d{1,2})(?:[\.:](\d{1,3}))?>"#)
     private static let offsetRe = try! NSRegularExpression(pattern: #"\[offset:\s*([+-]?\d+)\]"#, options: [.caseInsensitive])
 
     static func decode(_ d: Data) -> String {
@@ -153,6 +161,7 @@ enum Lyrics {
         if let m = offsetRe.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
            let r = Range(m.range(at: 1), in: text), let v = Double(text[r]) { offset = v / 1000 }
         var timed: [(Double, String)] = []
+        var wordsFor: [String: [LyricWord]] = [:]
         var plain: [String] = []
         for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
@@ -165,7 +174,11 @@ enum Lyrics {
                 continue
             }
             let lastEnd = ms.last!.range.location + ms.last!.range.length
-            let body = (line as NSString).substring(from: lastEnd).trimmed
+            var body = (line as NSString).substring(from: lastEnd).trimmed
+            if let w = words(body, offset: offset) {
+                body = w.map(\.text).joined().trimmed
+                wordsFor[body] = w
+            }
             for m in ms {
                 func n(_ i: Int) -> Double {
                     guard let r = Range(m.range(at: i), in: line) else { return 0 }
@@ -188,12 +201,33 @@ enum Lyrics {
                 if let last = out.last, let lt = last.time, abs(lt - t) < 0.01, last.translation == nil, last.text != text {
                     out[out.count - 1].translation = text
                 } else {
-                    out.append(LyricLine(id: out.count, time: t, text: text))
+                    out.append(LyricLine(id: out.count, time: t, text: text, words: wordsFor[text]))
                 }
             }
             return out
         }
         return plain.enumerated().map { LyricLine(id: $0.offset, time: nil, text: $0.element) }
+    }
+
+    /// 「<00:12.34>我<00:12.80>爱你」→ 逐字段；没有逐字标记返回 nil
+    private static func words(_ body: String, offset: Double) -> [LyricWord]? {
+        let ns = body as NSString
+        let ms = wordRe.matches(in: body, range: NSRange(location: 0, length: ns.length))
+        guard ms.count >= 2 else { return nil }
+        var out: [LyricWord] = []
+        for (i, m) in ms.enumerated() {
+            func n(_ k: Int) -> Double { m.range(at: k).location == NSNotFound ? 0 : Double(ns.substring(with: m.range(at: k))) ?? 0 }
+            var frac = 0.0
+            if m.range(at: 3).location != NSNotFound {
+                let f = ns.substring(with: m.range(at: 3))
+                frac = (Double(f) ?? 0) / pow(10, Double(f.count))
+            }
+            let start = m.range.location + m.range.length
+            let end = i + 1 < ms.count ? ms[i + 1].range.location : ns.length
+            let text = end > start ? ns.substring(with: NSRange(location: start, length: end - start)) : ""
+            if !text.isEmpty { out.append(LyricWord(time: max(0, n(1) * 60 + n(2) + frac - offset), text: text)) }
+        }
+        return out.isEmpty ? nil : out
     }
 
     private static let dir: URL = {
@@ -351,5 +385,100 @@ enum PinyinKey {
         let full = words.joined()
         let initials = String(words.compactMap(\.first))
         return full + " " + initials
+    }
+}
+
+// MARK: - 在线歌词 / 封面
+
+enum MusicOnline {
+    static var lyricsOn: Bool {
+        get { UserDefaults.standard.object(forKey: "music.onlineLyrics") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "music.onlineLyrics") }
+    }
+    static var coversOn: Bool {
+        get { UserDefaults.standard.object(forKey: "music.onlineCovers") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "music.onlineCovers") }
+    }
+
+    private static func json(_ u: URL) async -> Any? {
+        var r = URLRequest(url: u, timeoutInterval: 12)
+        r.setValue("HarkPlayer/1.0 (https://github.com/jaksonou0315-hub/HarkPlayer)", forHTTPHeaderField: "User-Agent")
+        guard let (d, resp) = try? await URLSession.shared.data(for: r),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONSerialization.jsonObject(with: d)
+    }
+
+    private static func url(_ base: String, _ q: [String: String]) -> URL? {
+        var c = URLComponents(string: base)
+        c?.queryItems = q.map { URLQueryItem(name: $0.key, value: $0.value) }
+        return c?.url
+    }
+
+    /// LRCLIB：先精确匹配（歌名 + 歌手 + 专辑 + 时长），再搜索并按时长挑（相差 3 秒内）。优先带时间轴的歌词。
+    static func lrclib(_ t: MusicTrack) async -> String? {
+        guard lyricsOn, !t.title.isEmpty, !t.artist.isEmpty else { return nil }
+        func pick(_ o: [String: Any]) -> String? {
+            if let s = o["syncedLyrics"] as? String, !s.trimmed.isEmpty { return s }
+            if let s = o["plainLyrics"] as? String, !s.trimmed.isEmpty { return s }
+            return nil
+        }
+        var q = ["track_name": t.title, "artist_name": t.artist]
+        if !t.album.isEmpty { q["album_name"] = t.album }
+        if let d = t.duration, d > 0 { q["duration"] = String(Int(d.rounded())) }
+        if let u = url("https://lrclib.net/api/get", q), let o = await json(u) as? [String: Any], let s = pick(o) { return s }
+        guard let u = url("https://lrclib.net/api/search", ["track_name": t.title, "artist_name": t.artist]),
+              let arr = await json(u) as? [[String: Any]] else { return nil }
+        let ok = arr.filter { o in
+            guard let d = t.duration, d > 0, let od = o["duration"] as? Double else { return true }
+            return abs(od - d) <= 3
+        }
+        for o in ok.sorted(by: { ($0["syncedLyrics"] as? String != nil ? 0 : 1) < ($1["syncedLyrics"] as? String != nil ? 0 : 1) }) {
+            if let s = pick(o) { return s }
+        }
+        return nil
+    }
+
+    struct CoverHit: Identifiable, Hashable {
+        var id: String { url.absoluteString }
+        var url: URL
+        var album: String
+        var artist: String
+    }
+
+    /// iTunes Search 的专辑封面（600×600），先中国区再美区
+    static func coverCandidates(album: String, artist: String) async -> [CoverHit] {
+        let term = [artist, album].filter { !$0.isEmpty }.joined(separator: " ")
+        guard !term.isEmpty else { return [] }
+        var out: [CoverHit] = []
+        for country in ["cn", "us"] {
+            guard let u = url("https://itunes.apple.com/search", ["term": term, "entity": "album", "limit": "10", "country": country]),
+                  let o = await json(u) as? [String: Any], let rs = o["results"] as? [[String: Any]] else { continue }
+            for r in rs {
+                guard let a = r["artworkUrl100"] as? String,
+                      let big = URL(string: a.replacingOccurrences(of: "100x100bb", with: "600x600bb")),
+                      !out.contains(where: { $0.url == big }) else { continue }
+                out.append(CoverHit(url: big, album: r["collectionName"] as? String ?? "", artist: r["artistName"] as? String ?? ""))
+            }
+            if !out.isEmpty { break }
+        }
+        return out
+    }
+
+    private static func norm(_ s: String) -> String {
+        s.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
+            .filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// 自动选：专辑名和歌手名都对得上才用，否则留给手动选
+    static func autoCover(album: String, artist: String) async -> URL? {
+        let a = norm(album), r = norm(artist)
+        guard !a.isEmpty else { return nil }
+        let hits = await coverCandidates(album: album, artist: artist)
+        return hits.first { h in
+            let ha = norm(h.album), hr = norm(h.artist)
+            let albumOK = ha == a || (a.count >= 3 && (ha.hasPrefix(a) || a.hasPrefix(ha)))
+            let artistOK = r.isEmpty || hr.contains(r) || r.contains(hr)
+            return albumOK && artistOK
+        }?.url
     }
 }

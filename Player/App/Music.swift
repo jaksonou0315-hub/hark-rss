@@ -374,6 +374,24 @@ final class MusicStore: ObservableObject {
         save()
     }
 
+    /// 在线封面：下载后存本机，整张专辑都用它（manual = 手动选的，会替换已有封面）
+    func setAlbumCover(_ key: String, from u: URL, manual: Bool) async -> Bool {
+        guard let (d, _) = try? await URLSession.shared.data(from: u), let img = UIImage(data: d) else { return false }
+        let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
+        guard let jpg = small.jpegData(compressionQuality: 0.85) else { return false }
+        let name = Hash.md5("web:" + key + String(Date().timeIntervalSince1970)) + ".jpg"
+        do { try jpg.write(to: Self.coverDir.appendingPathComponent(name)) } catch { return false }
+        var changed = false
+        for j in tracks.indices where tracks[j].albumKey == key && (manual || tracks[j].cover == nil) {
+            tracks[j].cover = name; changed = true
+        }
+        if changed { save() }
+        return changed
+    }
+
+    /// 本次运行里已经自动找过封面的专辑，不重复请求
+    var coverTried: Set<String> = []
+
     // MARK: names → tags
 
     private static let junk = try! NSRegularExpression(pattern: #"\s*[\[\(【（][^\]\)】）]*(flac|ape|wav|mp3|dsd|dsf|bit|khz|hi-?res|320k|sacd|24-|16-|无损|整轨|分轨|cue)[^\]\)】）]*[\]\)】）]"#, options: [.caseInsensitive])

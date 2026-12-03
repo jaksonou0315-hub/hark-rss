@@ -28,6 +28,8 @@ struct MusicCover: View {
 }
 
 struct MusicHomeView: View {
+    @State private var onlineLyrics = MusicOnline.lyricsOn
+    @State private var onlineCovers = MusicOnline.coversOn
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @State private var tab = 0
@@ -80,6 +82,12 @@ struct MusicHomeView: View {
                         .disabled(store.scanning != nil || store.folders.isEmpty)
                     if !store.tracks.isEmpty {
                         Button { player.play(store.tracks, shuffled: true) } label: { Label("随机播放全部", systemImage: "shuffle") }
+                    }
+                    Toggle(isOn: Binding(get: { onlineLyrics }, set: { onlineLyrics = $0; MusicOnline.lyricsOn = $0 })) {
+                        Label("在线找歌词（LRCLIB）", systemImage: "text.quote")
+                    }
+                    Toggle(isOn: Binding(get: { onlineCovers }, set: { onlineCovers = $0; MusicOnline.coversOn = $0 })) {
+                        Label("自动找专辑封面（iTunes）", systemImage: "photo")
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
@@ -441,6 +449,7 @@ struct MusicAlbumView: View {
     var albumId: String
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
+    @State private var pickCover = false
 
     var body: some View {
         ScrollView {
@@ -479,8 +488,23 @@ struct MusicAlbumView: View {
         .toolbar {
             if let a = store.album(albumId) {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu { TrackMenu(tracks: a.tracks) } label: { Image(systemName: "ellipsis.circle") }
+                    Menu {
+                        TrackMenu(tracks: a.tracks)
+                        Button { pickCover = true } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
+                    } label: { Image(systemName: "ellipsis.circle") }
                 }
+            }
+        }
+        .sheet(isPresented: $pickCover) {
+            if let a = store.album(albumId) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
+        }
+        .task(id: albumId) {
+            // 没封面就自动找一次（名字对得上才用）
+            guard MusicOnline.coversOn, let a = store.album(albumId), a.cover == nil, !a.title.isEmpty,
+                  !store.coverTried.contains(a.id) else { return }
+            store.coverTried.insert(a.id)
+            if let u = await MusicOnline.autoCover(album: a.title, artist: a.artist) {
+                _ = await store.setAlbumCover(a.id, from: u, manual: false)
             }
         }
     }
@@ -691,7 +715,7 @@ struct LyricsPane: View {
                     if player.lyricsLoading { ProgressView() }
                     Text(player.lyricsLoading ? "正在找歌词" : "没有歌词").foregroundStyle(.secondary)
                     if !player.lyricsLoading {
-                        Text("放一个和歌曲同名的 .lrc 文件在同一个文件夹，或用带内嵌歌词的文件。").font(.caption).foregroundStyle(.tertiary)
+                        Text("放一个和歌曲同名的 .lrc 文件在同一个文件夹，或用带内嵌歌词的文件。" + (MusicOnline.lyricsOn ? "" : "也可以在音乐页右上角打开「在线找歌词」。")).font(.caption).foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center).padding(.horizontal, 40)
                     }
                     Spacer()
@@ -702,8 +726,12 @@ struct LyricsPane: View {
                         LazyVStack(alignment: .leading, spacing: 18) {
                             ForEach(player.lyrics) { l in
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(l.text)
-                                        .font(.title3.weight(l.id == cur ? .bold : .semibold))
+                                    if l.id == cur, let w = l.words {
+                                        KaraokeLine(words: w).font(.title3.weight(.bold))
+                                    } else {
+                                        Text(l.text)
+                                            .font(.title3.weight(l.id == cur ? .bold : .semibold))
+                                    }
                                     if let tr = l.translation {
                                         Text(tr).font(.subheadline.weight(.medium))
                                     }
@@ -727,6 +755,76 @@ struct LyricsPane: View {
                     }
                     .onAppear { if let cur { proxy.scrollTo(cur, anchor: .center) } }
                 }
+            }
+        }
+    }
+}
+
+/// 逐字歌词：唱到的字亮起来
+struct KaraokeLine: View {
+    var words: [LyricWord]
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
+            let t = MusicPlayer.shared.liveTime(ctx.date)
+            words.reduce(Text("")) { acc, w in
+                acc + Text(w.text).foregroundColor(w.time <= t ? .white : .white.opacity(0.45))
+            }
+        }
+    }
+}
+
+/// 手动选封面：iTunes 搜索结果
+struct CoverPickerView: View {
+    var albumKey: String
+    var album: String
+    var artist: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var hits: [MusicOnline.CoverHit] = []
+    @State private var loading = true
+    @State private var saving: URL?
+    @State private var failed = false
+    private let cols = [GridItem(.adaptive(minimum: 140), spacing: 14)]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if loading {
+                    ProgressView().padding(.top, 80)
+                } else if hits.isEmpty {
+                    ContentUnavailableView("没找到封面", systemImage: "photo", description: Text("iTunes 上没有搜到「\(album)」。"))
+                } else {
+                    LazyVGrid(columns: cols, spacing: 16) {
+                        ForEach(hits) { h in
+                            Button {
+                                saving = h.url
+                                Task {
+                                    let ok = await MusicStore.shared.setAlbumCover(albumKey, from: h.url, manual: true)
+                                    saving = nil
+                                    if ok { dismiss() } else { failed = true }
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    AsyncImage(url: h.url) { img in img.resizable().scaledToFill() } placeholder: { Color(white: 0.15) }
+                                        .aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .overlay { if saving == h.url { ProgressView() } }
+                                    Text(h.album).font(.caption.weight(.medium)).lineLimit(2)
+                                    Text(h.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(saving != nil)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("选择封面")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+            .alert("封面下载失败", isPresented: $failed) { Button("好", role: .cancel) {} }
+            .task {
+                hits = await MusicOnline.coverCandidates(album: album, artist: artist)
+                loading = false
             }
         }
     }
