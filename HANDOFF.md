@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.6（build 193），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.7（build 194），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -126,3 +126,6 @@
 - 播放：AV 用 forwardPlaybackEndTime + 起点 seek，分轨 actionAtItemEnd=.pause，相邻分轨（同文件、起止相接、顺序/列表循环）直接延长终点不重载；分轨不做预加载。MPV 设 start/end 选项（全局，分轨不排下一首）；VLC 用 :start-time/:stop-time。
 - ReplayGain：TagLibBridge 读 REPLAYGAIN_TRACK/ALBUM_GAIN/PEAK；系统解码用 AVAudioMix（只能衰减，≤1）；MPV 用自带 replaygain 选项（自己读标签，115 也有效）；VLC 用 audio-replay-gain-mode。默认「按曲目」。老曲库要「重新读取标签」才有增益值（MPV 不受影响）。
 - 淡入淡出：系统解码在 AVAudioMix 里做音量斜坡；MPV / VLC 用定时器（0.1 秒）调音量。默认关闭。
+
+## 1.23.7：音乐首页 Cover Flow（未真机验证）
+- MusicHome.swift MusicCoverFlow：LazyHStack 负间距叠放，visualEffect 按离中心距离做偏移 + 62° 旋转 + 缩放，zIndex 按离当前项的序号差；倒影是翻转后裁剪的封面加渐变遮罩；只有中间那张是 NavigationLink。

@@ -302,32 +302,34 @@ struct MusicHomeSections: View {
     }
 }
 
-/// 3D 封面轮播，滑到中间的那张下方显示名字，点一下进专辑
+/// Cover Flow：中间一张正对，两边的斜着叠在一起，下面带倒影；点两边的先转到中间，点中间的进专辑
 struct MusicCoverFlow: View {
     var albums: [MusicAlbum]
     @Binding var current: String?
 
     var body: some View {
-        let side: CGFloat = Device.isPad ? 300 : 230
+        let side: CGFloat = Device.isPad ? 300 : 220
         let w = Device.windowSize.width
+        let refl = side * 0.32
+        let curIdx = albums.firstIndex { $0.id == current } ?? 0
         ScrollView(.horizontal) {
-            LazyHStack(spacing: 4) {
-                ForEach(albums) { a in
-                    NavigationLink(value: MusicRoute.album(a.id)) {
-                        MusicCover(cover: a.cover, size: side, corner: 18)
-                            .shadow(color: .black.opacity(0.25), radius: 14, y: 8)
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu { TrackMenu(tracks: a.tracks) }
-                    .visualEffect { c, proxy in
-                        let mid = proxy.frame(in: .scrollView).midX
-                        let width = proxy.bounds(of: .scrollView)?.width ?? 0
-                        let d = max(-1.5, min(1.5, (mid - width / 2) / side))
-                        return c
-                            .rotation3DEffect(.degrees(Double(-d) * 38), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
-                            .scaleEffect(1 - min(abs(d), 1) * 0.18)
-                    }
-                    .id(a.id)
+            LazyHStack(spacing: -side * 0.55) {
+                ForEach(Array(albums.enumerated()), id: \.element.id) { i, a in
+                    item(a, side: side, refl: refl)
+                        .visualEffect { c, proxy in
+                            let mid = proxy.frame(in: .scrollView).midX
+                            let width = proxy.bounds(of: .scrollView)?.width ?? 0
+                            // 以相邻两张的间距为单位：0 = 正中间
+                            let d = (mid - width / 2) / (side * 0.45)
+                            let k = max(-1, min(1, d))
+                            return c
+                                .offset(x: k * side * 0.32)
+                                .rotation3DEffect(.degrees(Double(-k) * 62), axis: (x: 0, y: 1, z: 0),
+                                                  anchor: .center, perspective: 0.45)
+                                .scaleEffect(1 - abs(k) * 0.12)
+                        }
+                        .zIndex(-Double(abs(i - curIdx)))
+                        .id(a.id)
                 }
             }
             .scrollTargetLayout()
@@ -336,7 +338,29 @@ struct MusicCoverFlow: View {
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $current)
         .scrollIndicators(.hidden)
-        .frame(height: side + 36)
+        .frame(height: side + refl + 24)
+        .onAppear { if current == nil { current = albums.first?.id } }
+    }
+
+    @ViewBuilder private func item(_ a: MusicAlbum, side: CGFloat, refl: CGFloat) -> some View {
+        let art = VStack(spacing: 2) {
+            MusicCover(cover: a.cover, size: side, corner: 6)
+            // 倒影
+            MusicCover(cover: a.cover, size: side, corner: 6)
+                .scaleEffect(x: 1, y: -1)
+                .frame(width: side, height: refl, alignment: .top)
+                .clipped()
+                .mask(LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
+                .allowsHitTesting(false)
+        }
+        if a.id == current {
+            NavigationLink(value: MusicRoute.album(a.id)) { art }
+                .buttonStyle(.plain)
+                .contextMenu { TrackMenu(tracks: a.tracks) }
+        } else {
+            Button { withAnimation(.easeInOut(duration: 0.35)) { current = a.id } } label: { art }
+                .buttonStyle(.plain)
+        }
     }
 }
 
