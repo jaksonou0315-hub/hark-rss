@@ -9,17 +9,22 @@ struct MusicCover: View {
     @State private var remote: UIImage?
 
     var body: some View {
-        ZStack {
-            if let img = MusicCoverCache.image(cover) ?? remote {
-                Image(uiImage: img).resizable().scaledToFill()
-            } else {
-                LinearGradient(colors: [Color(white: 0.22), Color(white: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Image(systemName: "music.note").font(.system(size: (size ?? 120) * 0.3)).foregroundStyle(.white.opacity(0.35))
+        // 先定一个正方形框，图片放在 overlay 里裁切：竖版 / 横版海报都不会把格子撑高
+        Color.clear
+            .frame(width: size, height: size)
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let img = MusicCoverCache.image(cover) ?? remote {
+                    Image(uiImage: img).resizable().scaledToFill()
+                } else {
+                    ZStack {
+                        LinearGradient(colors: [Color(white: 0.22), Color(white: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        Image(systemName: "music.note").font(.system(size: (size ?? 120) * 0.3)).foregroundStyle(.white.opacity(0.35))
+                    }
+                }
             }
-        }
-        .frame(width: size, height: size)
-        .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: corner))
+            .clipShape(RoundedRectangle(cornerRadius: corner))
+            .contentShape(RoundedRectangle(cornerRadius: corner))
         .task(id: cover) {
             remote = nil
             if let c = cover, c.hasPrefix("http"), let u = URL(string: c) { remote = await MusicCoverCache.load(u) }
