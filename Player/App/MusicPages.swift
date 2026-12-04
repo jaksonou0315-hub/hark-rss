@@ -177,14 +177,16 @@ struct MusicAlbumView: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var job = MusicScrapeJob.shared
     @State private var pickCover = false
     @State private var tint: UIColor?
+    private var aid: String { job.moved[albumId] ?? albumId }
 
     var body: some View {
         let bg = CoverTint.dark(tint)
         let w = Device.windowSize.width
         ScrollView {
-            if let a = store.album(albumId) {
+            if let a = store.album(aid) {
                 VStack(spacing: 0) {
                     MusicCoverFill(cover: a.cover)
                         .frame(width: w, height: min(w, 520))
@@ -244,31 +246,34 @@ struct MusicAlbumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            if let a = store.album(albumId) {
+            if let a = store.album(aid) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         TrackMenu(tracks: a.tracks)
                         Button { pickCover = true } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
+                        if job.albumId == a.id {
+                            Button(role: .destructive) { job.cancel() } label: { Label("停止刮削", systemImage: "stop.circle") }
+                        } else {
+                            Button { job.run(a) } label: { Label("刮削整张专辑（在线匹配）", systemImage: "wand.and.stars") }
+                                .disabled(job.albumId != nil)
+                        }
                     } label: { Image(systemName: "ellipsis") }
                 }
             }
         }
-        .sheet(isPresented: $pickCover) {
-            if let a = store.album(albumId) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
-        }
-        .task(id: store.album(albumId)?.cover) { tint = await CoverTint.color(store.album(albumId)?.cover) }
-        .task(id: albumId) {
-            // 没封面就自动找一次（名字对得上才用）
-            guard MusicOnline.coversOn || MusicOnline.hasCustomCover, let a = store.album(albumId), a.cover == nil, !a.title.isEmpty,
-                  !store.coverTried.contains(a.id) else { return }
-            store.coverTried.insert(a.id)
-            if MusicOnline.hasCustomCover, let d = await MusicOnline.customCover(album: a.title, artist: a.artist),
-               store.setAlbumCover(a.id, data: d, manual: false) { return }
-            guard MusicOnline.coversOn else { return }
-            if let u = await MusicOnline.autoCover(album: a.title, artist: a.artist) {
-                _ = await store.setAlbumCover(a.id, from: u, manual: false)
+        .overlay(alignment: .bottom) {
+            if job.albumId != nil, job.albumId == aid || job.albumId == albumId {
+                Text(job.progress).font(.footnote).padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Color.black.opacity(0.75), in: Capsule()).padding(.bottom, 90)
             }
         }
+        .alert("整张专辑刮削", isPresented: Binding(get: { job.result != nil }, set: { if !$0 { job.result = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: { Text(job.result ?? "") }
+        .sheet(isPresented: $pickCover) {
+            if let a = store.album(aid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
+        }
+        .task(id: store.album(aid)?.cover) { tint = await CoverTint.color(store.album(aid)?.cover) }
     }
 }
 
@@ -547,6 +552,7 @@ struct NowPlayingView: View {
                             Button { goto = MusicGoto(route: .book(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
                         }
                         Button { scrape = t } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
+                        Button { player.searchLyricsOnline() } label: { Label("在线搜索歌词", systemImage: "text.magnifyingglass") }
                     } label: {
                         Image(systemName: "ellipsis").font(.title2.weight(.semibold)).foregroundStyle(fg).frame(width: 36, height: 36)
                     }

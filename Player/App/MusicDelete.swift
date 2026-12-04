@@ -12,8 +12,17 @@ struct MusicDeleteGroup: Identifiable {
 }
 
 extension MusicStore {
+    /// CUE 分轨删的是整轨文件：同一文件的其他分轨一起算进来
+    func expandCue(_ ts: [MusicTrack]) -> [MusicTrack] {
+        let files = Set(ts.filter(\.isCue).map { $0.sourceId.uuidString + ":" + $0.file.id })
+        guard !files.isEmpty else { return ts }
+        let have = Set(ts.map(\.id))
+        return ts + tracks.filter { $0.isCue && !have.contains($0.id) && files.contains($0.sourceId.uuidString + ":" + $0.file.id) }
+    }
+
     func deleteGroups(_ ts: [MusicTrack]) -> [MusicDeleteGroup] {
-        Dictionary(grouping: ts, by: \.sourceId).map { sid, list in
+        let ts = expandCue(ts)
+        return Dictionary(grouping: ts, by: \.sourceId).map { sid, list in
             guard let s = SourceStore.shared.source(sid) else {
                 return MusicDeleteGroup(id: sid, name: "已移除的文件源", kind: .unsupported, tracks: list)
             }
@@ -28,6 +37,9 @@ extension MusicStore {
         if gs.contains(where: { $0.kind != .unsupported }) {
             lines.append("")
             lines.append("删除成功的歌会从音乐库、收藏和歌单里移除，并清掉本机缓存、封面和歌词缓存。网盘上的同名 .lrc 不会删。")
+        }
+        if gs.contains(where: { $0.tracks.contains(where: \.isCue) }) {
+            lines.append("CUE 分轨删除的是整轨文件，同一文件的其他分轨也会一起移除（.cue 文件本身不删）。")
         }
         if gs.contains(where: { $0.kind == .trash("移入 115 回收站") }) {
             lines.append("115 每 100 首一批，批次间隔 3 秒，防止风控。")
@@ -47,7 +59,9 @@ extension MusicStore {
                 failed += g.tracks.map { (title: $0.title, why: "\(g.name) 暂不支持删除") }
                 continue
             }
-            let fail = await SourceStore.shared.provider(for: s).deleteMany(g.tracks.map(\.file))
+            var seenFiles = Set<String>()
+            let files = g.tracks.map(\.file).filter { seenFiles.insert($0.id).inserted }
+            let fail = await SourceStore.shared.provider(for: s).deleteMany(files)
             for t in g.tracks {
                 if let w = fail[t.file.id] { failed.append((t.title, w)) } else { gone.insert(t.id) }
             }

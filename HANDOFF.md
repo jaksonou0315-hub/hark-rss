@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.5（build 192），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.6（build 193），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -117,3 +117,12 @@
 - 播放页「…」：前往艺术家（专辑艺人名 → MusicArtistView）、前往专辑（albumKey → MusicAlbumView，有声书等走 MusicBookView）。在播放页上再弹一个带 NavigationStack 的 sheet，目的地统一用 MusicRouteView。
 - 「刮削元数据」（MusicScrape.swift）：只在用户点了才查 iTunes Search（song，先 cn 后 us），列表里选一条，写入歌名/歌手/专辑/专辑艺人/年份/曲序/封面，并标 metaManual；之后 merge() 读标签只更新时长。开关「同专辑的其他歌一起改」默认开。
 - 用户要求：优先用音乐文件自带标签，不主动刮削。
+
+## 1.23.6：MusicBrainz 刮削、CUE 分轨、ReplayGain / 淡入淡出（未真机验证）
+- 规则（用户 2026-12-05）：平时以文件自带标签为准，元数据、封面、歌词都只在用户点了才在线查。已去掉专辑页自动找封面和播放时自动 LRCLIB；菜单里原来的两个开关删掉。歌词页 / 播放页「…」有「在线搜索歌词」。
+- MusicScrape.swift：Apple Music（iTunes Search）+ MusicBrainz（recording 搜索，MusicBrainzGate 全局 1.1 秒一次，User-Agent 带版本和仓库地址），封面 Cover Art Archive front-500。打分：标题 40 / 歌手 30 / 专辑 15，时长差 ≤3 秒 +25、≤8 +10、>15 −30；confident = 时长差 ≤8 且 ≥70 分（不知道时长时 ≥80）。单首 sheet 显示时长差，全部对不上时提示不确定。
+- 专辑页「…」›「刮削整张专辑」（MusicScrapeJob）：逐首、串行、utility 优先级，thermalState ≥ serious 每 20 秒等一次；只写 confident 的，专辑名 / 专辑艺人 / 年份按多数票统一；专辑原来没封面才补封面。专辑名改了用 moved 映射让专辑页继续显示。
+- MusicCue.swift：扫描时读同目录 .cue（UTF-8/BOM → GB18030 → Big5 → Shift-JIS），FILE 名匹配同名 / 同名不同扩展名 / 与 cue 同名；分轨 id = 源:文件id#NN，cueStart/cueEnd；整轨文件不再单列。tagPass 每个文件只读一次，结果给所有分轨（分轨只取封面和 ReplayGain）。离线缓存按 offlineId（整轨文件）共用；删除分轨会删整轨文件并移除同文件所有分轨。
+- 播放：AV 用 forwardPlaybackEndTime + 起点 seek，分轨 actionAtItemEnd=.pause，相邻分轨（同文件、起止相接、顺序/列表循环）直接延长终点不重载；分轨不做预加载。MPV 设 start/end 选项（全局，分轨不排下一首）；VLC 用 :start-time/:stop-time。
+- ReplayGain：TagLibBridge 读 REPLAYGAIN_TRACK/ALBUM_GAIN/PEAK；系统解码用 AVAudioMix（只能衰减，≤1）；MPV 用自带 replaygain 选项（自己读标签，115 也有效）；VLC 用 audio-replay-gain-mode。默认「按曲目」。老曲库要「重新读取标签」才有增益值（MPV 不受影响）。
+- 淡入淡出：系统解码在 AVAudioMix 里做音量斜坡；MPV / VLC 用定时器（0.1 秒）调音量。默认关闭。

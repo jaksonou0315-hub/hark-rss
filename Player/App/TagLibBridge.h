@@ -14,6 +14,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// 秒；0 = 没读到
 @property (nonatomic) double duration;
 @property (nonatomic, copy, nullable) NSData *art;
+/// ReplayGain（REPLAYGAIN_TRACK_GAIN 等）；has* 为 NO 表示没有；峰值 0 = 没有
+@property (nonatomic) BOOL hasTrackGain;
+@property (nonatomic) BOOL hasAlbumGain;
+@property (nonatomic) double trackGain;
+@property (nonatomic) double albumGain;
+@property (nonatomic) double trackPeak;
+@property (nonatomic) double albumPeak;
 @end
 
 @interface HKTagLib : NSObject

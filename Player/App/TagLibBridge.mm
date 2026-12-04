@@ -1,6 +1,7 @@
 #import "TagLibBridge.h"
 
 #include <memory>
+#include <cmath>
 #include <taglib/tbytevectorstream.h>
 #include <taglib/tfile.h>
 #include <taglib/tag.h>
@@ -36,6 +37,19 @@ static NSInteger HKInt(const TagLib::PropertyMap &p, const char *key) {
     auto it = p.find(key);
     if (it == p.end() || it->second.isEmpty()) return 0;
     return (NSInteger)it->second.front().toInt();   // "1/2" → 1
+}
+
+/// "-6.54 dB" → -6.54
+static BOOL HKGain(const TagLib::PropertyMap &p, const char *key, double *out) {
+    auto it = p.find(key);
+    if (it == p.end() || it->second.isEmpty()) return NO;
+    NSString *s = HKStr(it->second.front());
+    if (!s) return NO;
+    NSScanner *sc = [NSScanner scannerWithString:s];
+    double v = 0;
+    if (![sc scanDouble:&v] || !std::isfinite(v) || std::fabs(v) > 60) return NO;
+    *out = v;
+    return YES;
 }
 
 static TagLib::File *HKOpen(TagLib::IOStream *s, NSString *ext, bool rp) {
@@ -80,6 +94,11 @@ static TagLib::File *HKOpen(TagLib::IOStream *s, NSString *ext, bool rp) {
         if (aa != p.end() && !aa->second.isEmpty()) r.albumArtist = HKStr(aa->second.front());
         r.disc = HKInt(p, "DISCNUMBER");
         if (r.track == 0) r.track = HKInt(p, "TRACKNUMBER");
+        double g = 0;
+        if (HKGain(p, "REPLAYGAIN_TRACK_GAIN", &g)) { r.hasTrackGain = YES; r.trackGain = g; }
+        if (HKGain(p, "REPLAYGAIN_ALBUM_GAIN", &g)) { r.hasAlbumGain = YES; r.albumGain = g; }
+        if (HKGain(p, "REPLAYGAIN_TRACK_PEAK", &g) && g > 0) r.trackPeak = g;
+        if (HKGain(p, "REPLAYGAIN_ALBUM_PEAK", &g) && g > 0) r.albumPeak = g;
         if (readProperties) {
             if (TagLib::AudioProperties *ap = file->audioProperties()) {
                 int ms = ap->lengthInMilliseconds();
@@ -97,7 +116,7 @@ static TagLib::File *HKOpen(TagLib::IOStream *s, NSString *ext, bool rp) {
             }
             if (!best.isEmpty()) r.art = [NSData dataWithBytes:best.data() length:best.size()];
         }
-        if (!r.title && !r.artist && !r.album && !r.art && r.track == 0) return nil;
+        if (!r.title && !r.artist && !r.album && !r.art && r.track == 0 && !r.hasTrackGain && !r.hasAlbumGain) return nil;
         return r;
     } catch (...) {
         return nil;

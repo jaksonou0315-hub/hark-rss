@@ -81,6 +81,18 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     var added: Date?
     /// 手动刮削过：之后读标签不再覆盖歌名 / 歌手 / 专辑 / 年份 / 曲序
     var metaManual: Bool?
+    /// CUE 整轨分割出来的虚拟分轨：在整轨文件里的起止秒数（cueEnd 为空 = 放到文件结尾）
+    var cueStart: Double?
+    var cueEnd: Double?
+    /// ReplayGain（dB / 峰值），读标签时写入
+    var rgTrack: Double?
+    var rgAlbum: Double?
+    var rgTrackPeak: Double?
+    var rgAlbumPeak: Double?
+
+    var isCue: Bool { cueStart != nil }
+    /// 离线缓存按文件算：同一个整轨文件的分轨共用一份
+    var offlineId: String { isCue ? sourceId.uuidString + ":" + file.id : id }
 
     /// 专辑归在谁名下：专辑艺人优先
     var albumArtistName: String { (albumArtist?.isEmpty == false ? albumArtist : nil) ?? artist }
@@ -362,6 +374,20 @@ final class MusicStore: ObservableObject {
             let now = Date()
             let merged = found.map { t -> MusicTrack in
                 guard let o = old[t.id] else { var n = t; n.added = now; return n }
+                if t.isCue {
+                    // 分轨的起止时间以新的 CUE 为准；封面、音量信息、手动刮削的内容保留
+                    var n = t
+                    n.added = o.added
+                    n.cover = o.cover ?? t.cover
+                    n.coverManual = o.coverManual
+                    n.tagged = o.tagged
+                    n.rgTrack = o.rgTrack; n.rgAlbum = o.rgAlbum; n.rgTrackPeak = o.rgTrackPeak; n.rgAlbumPeak = o.rgAlbumPeak
+                    if o.metaManual == true {
+                        n.title = o.title; n.artist = o.artist; n.album = o.album; n.albumArtist = o.albumArtist
+                        n.year = o.year; n.track = o.track; n.disc = o.disc; n.metaManual = true
+                    }
+                    return n
+                }
                 guard o.tagged else { var n = t; n.added = o.added; return n }
                 var m = o; m.file = t.file; m.lyrics = t.lyrics
                 if m.cover == nil { m.cover = t.cover }
@@ -396,8 +422,35 @@ final class MusicStore: ObservableObject {
             listed += 1
             if listed % 5 == 0 { scanning = "\(folder.title)（已看 \(listed) 个文件夹，\(out.count) 首）" }
             for f in files where f.isDir && !f.name.hasPrefix(".") { queue.append((f, names + [f.name])) }
-            let audio = files.filter(\.isAudio)
+            var audio = files.filter(\.isAudio)
             guard !audio.isEmpty else { continue }
+            // CUE 整轨：读同目录的 .cue，拆成虚拟分轨，原整轨文件不再单独列出
+            var cueTracks: [MusicTrack] = []
+            for cue in files where !cue.isDir && cue.ext == "cue" {
+                if slow { try? await Task.sleep(nanoseconds: 1_200_000_000) }
+                guard let d = try? await p.fetchData(cue), let text = MusicCue.decode(d), let sheet = MusicCue.parse(text) else { continue }
+                var used: Set<String> = []
+                for (ct, end) in sheet.ranges() {
+                    guard let a = MusicCue.match(ct.file, cue: cue, audio: audio) else { continue }
+                    used.insert(a.id)
+                    var t = Self.parse(a, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
+                    t.id = s.id.uuidString + ":" + a.id + "#" + String(format: "%02d", ct.number)
+                    t.sourceId = s.id
+                    t.folderId = folder.id
+                    t.title = ct.title?.trimmed.isEmpty == false ? ct.title!.trimmed : "音轨 \(ct.number)"
+                    if let v = ct.performer?.trimmed, !v.isEmpty { t.artist = v } else if let v = sheet.performer?.trimmed, !v.isEmpty { t.artist = v }
+                    if let v = sheet.title?.trimmed, !v.isEmpty { t.album = v }
+                    if let v = sheet.performer?.trimmed, !v.isEmpty { t.albumArtist = v }
+                    t.track = ct.number
+                    if let n = sheet.disc { t.disc = n }
+                    if let y = sheet.year { t.year = y }
+                    t.cueStart = ct.start
+                    t.cueEnd = end
+                    if let end { t.duration = max(0, end - ct.start) }
+                    cueTracks.append(t)
+                }
+                audio.removeAll { used.contains($0.id) }
+            }
             let lrcs = Self.lyricFiles(files)
             var cover: String?
             if let c = Self.coverFile(files) { cover = await saveCover(p, c) }
@@ -412,6 +465,10 @@ final class MusicStore: ObservableObject {
                 t.cover = cover
                 if let img = sameName[a.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c }
                 t.lyrics = lrcs[a.baseName.lowercased()]
+                out.append(t)
+            }
+            for var t in cueTracks {
+                t.cover = cover
                 out.append(t)
             }
         }
@@ -478,6 +535,20 @@ final class MusicStore: ObservableObject {
 
     /// 把标签写进一首歌（不碰 tracks 数组）。g.art 要先用 shrinkArt 缩好。
     private static func merge(_ t: inout MusicTrack, _ g: FileTags, artOverrides: Bool) {
+        if let v = g.rgTrack { t.rgTrack = v }
+        if let v = g.rgAlbum { t.rgAlbum = v }
+        if let v = g.rgTrackPeak { t.rgTrackPeak = v }
+        if let v = g.rgAlbumPeak { t.rgAlbumPeak = v }
+        if t.isCue {
+            // 分轨的歌名 / 曲序来自 CUE；整轨文件的标签只取封面
+            if let jpg = g.art, t.coverManual != true, t.cover == nil {
+                let name = Hash.md5("art:" + t.albumKey) + ".jpg"
+                let url = coverDir.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil { t.cover = name }
+            }
+            t.tagged = true
+            return
+        }
         if t.metaManual == true {
             if let d = g.duration, d > 0 { t.duration = d }
             t.tagged = true
@@ -540,7 +611,15 @@ final class MusicStore: ObservableObject {
 
     /// 同时读 2 首（低优先级）；返回读到标签的首数
     private func tagPass(_ folder: MusicFolder, provider p: SourceProvider, force: Bool) async -> Int {
-        let todo = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) }
+        let need = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) }
+        // CUE 分轨共用一个整轨文件：每个文件只读一次，结果给同文件的所有分轨
+        var sibs: [String: [String]] = [:]
+        var todo: [MusicTrack] = []
+        for t in need {
+            if sibs[t.file.id] == nil { todo.append(t) }
+            sibs[t.file.id, default: []].append(t.id)
+        }
+        let idsByFirst = Dictionary(todo.map { ($0.id, sibs[$0.file.id] ?? [$0.id]) }, uniquingKeysWith: { a, _ in a })
         guard !todo.isEmpty else { return 0 }
         var done = 0, got = 0
         var pending: [(String, FileTags)] = []
@@ -554,7 +633,10 @@ final class MusicStore: ObservableObject {
             }
             while let (id, tags) = await g.next() {
                 done += 1
-                if let tags, !tags.isEmpty { pending.append((id, tags)); got += 1 }
+                if let tags, !tags.isEmpty {
+                    for sid in idsByFirst[id] ?? [id] { pending.append((sid, tags)) }
+                    got += 1
+                }
                 if done % 10 == 0 || done == todo.count { scanning = "\(folder.title)（读取标签 \(done)/\(todo.count)）" }
                 // 每 400 首或 15 秒写回一次
                 if pending.count >= 400 || (!pending.isEmpty && Date().timeIntervalSince(lastCommit) > 15) {

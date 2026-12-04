@@ -14,7 +14,12 @@ struct FileTags {
     var year: Int?
     var duration: Double?
     var art: Data?
-    var isEmpty: Bool { title == nil && artist == nil && album == nil && art == nil && track == nil }
+    /// ReplayGain：dB 和峰值（线性）
+    var rgTrack: Double?
+    var rgAlbum: Double?
+    var rgTrackPeak: Double?
+    var rgAlbumPeak: Double?
+    var isEmpty: Bool { title == nil && artist == nil && album == nil && art == nil && track == nil && rgTrack == nil && rgAlbum == nil }
 }
 
 enum MusicTagReader {
@@ -60,6 +65,10 @@ enum MusicTagReader {
         t.year = (1900...2100).contains(r.year) ? r.year : nil
         if props, r.duration > 0 { t.duration = r.duration }
         t.art = r.art
+        if r.hasTrackGain { t.rgTrack = r.trackGain }
+        if r.hasAlbumGain { t.rgAlbum = r.albumGain }
+        if r.trackPeak > 0 { t.rgTrackPeak = r.trackPeak }
+        if r.albumPeak > 0 { t.rgAlbumPeak = r.albumPeak }
         return t
     }
 

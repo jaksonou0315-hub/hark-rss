@@ -28,8 +28,8 @@ struct MusicCover: View {
 }
 
 struct MusicHomeView: View {
-    @State private var onlineLyrics = MusicOnline.lyricsOn
-    @State private var onlineCovers = MusicOnline.coversOn
+    @State private var rgMode = MusicAudioPrefs.rgMode
+    @State private var fade = MusicAudioPrefs.fade
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @State private var tab = 5
@@ -133,12 +133,15 @@ struct MusicHomeView: View {
                     if !store.musicTracks.isEmpty {
                         Button { player.play(store.musicTracks, shuffled: true) } label: { Label("随机播放全部音乐", systemImage: "shuffle") }
                     }
-                    Toggle(isOn: Binding(get: { onlineLyrics }, set: { onlineLyrics = $0; MusicOnline.lyricsOn = $0 })) {
-                        Label("在线找歌词（LRCLIB）", systemImage: "text.quote")
-                    }
-                    Toggle(isOn: Binding(get: { onlineCovers }, set: { onlineCovers = $0; MusicOnline.coversOn = $0 })) {
-                        Label("自动找专辑封面（iTunes）", systemImage: "photo")
-                    }
+                    Picker(selection: Binding(get: { rgMode }, set: { rgMode = $0; MusicAudioPrefs.rgMode = $0 })) {
+                        ForEach(MusicAudioPrefs.RG.allCases) { Text($0.title).tag($0) }
+                    } label: { Label("音量均衡（ReplayGain）", systemImage: "speaker.wave.2") }
+                        .pickerStyle(.menu)
+                    Picker(selection: Binding(get: { fade }, set: { fade = $0; MusicAudioPrefs.fade = $0 })) {
+                        Text("关闭").tag(0.0)
+                        ForEach([1.0, 2, 3, 5, 8], id: \.self) { Text("\(Int($0)) 秒").tag($0) }
+                    } label: { Label("淡入淡出", systemImage: "waveform.path") }
+                        .pickerStyle(.menu)
                     Button { showAPI = true } label: { Label("自定义歌词 / 封面接口", systemImage: "link") }
                     if canSelect {
                         Button(role: .destructive) { picked = []; selecting = true } label: {
@@ -659,10 +662,12 @@ struct LyricsPane: View {
                 VStack(spacing: 8) {
                     Spacer()
                     if player.lyricsLoading { ProgressView() }
-                    Text(player.lyricsLoading ? "正在找歌词" : "没有歌词").foregroundStyle(.secondary)
+                    Text(player.lyricsLoading ? "正在找歌词" : (player.lyricsNote ?? "没有歌词")).foregroundStyle(.secondary)
                     if !player.lyricsLoading {
-                        Text("放一个和歌曲同名的 .lrc 文件在同一个文件夹，或用带内嵌歌词的文件。" + (MusicOnline.lyricsOn ? "" : "也可以在音乐页右上角打开「在线找歌词」。")).font(.caption).foregroundStyle(.tertiary)
+                        Text("默认只用和歌曲同名的 .lrc 或文件内嵌歌词。").font(.caption).foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center).padding(.horizontal, 40)
+                        Button { player.searchLyricsOnline() } label: { Label("在线搜索歌词", systemImage: "magnifyingglass") }
+                            .buttonStyle(.bordered).padding(.top, 4)
                     }
                     Spacer()
                 }

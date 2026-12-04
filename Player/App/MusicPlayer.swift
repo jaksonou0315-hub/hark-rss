@@ -75,6 +75,11 @@ final class MusicPlayer: ObservableObject {
     private var token = UUID()
     private var commandsReady = false
     private var history: [Int] = []          // shuffle: where 上一首 goes back to
+    /// CUE 分轨：这一轨在整轨文件里的起点 / 终点（普通文件为 0 / nil）
+    private var cueOffset: Double = 0
+    private var cueEndAt: Double?
+    /// MPV / VLC 的淡入淡出用音量模拟，记上次设的值，没变就不设
+    private var softVolume: Double = -1
 
     /// Formats the system player can't open: straight to VLC.
     private static let vlcOnly: Set<String> = ["ape", "dsf", "dff", "wma", "ogg", "oga", "opus", "wv", "tak", "mka", "dts", "thd", "mlp"]
@@ -289,9 +294,10 @@ final class MusicPlayer: ObservableObject {
 
     func seek(_ sec: Double) {
         let s = max(0, sec)
-        if let av { av.seek(to: CMTime(seconds: s, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
-        if let vlc { vlc.time = VLCTime(int: Int32(s * 1000)) }
-        if mpvActive { mpv?.command(["seek", String(format: "%.2f", s), "absolute+exact"]) }
+        let pos = s + cueOffset          // CUE 分轨：换算成整轨文件里的位置
+        if let av { av.seek(to: CMTime(seconds: pos, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+        if let vlc { vlc.time = VLCTime(int: Int32(pos * 1000)) }
+        if mpvActive { mpv?.command(["seek", String(format: "%.2f", pos), "absolute+exact"]) }
         elapsed = s
         updateNowPlaying()
     }
@@ -330,6 +336,9 @@ final class MusicPlayer: ObservableObject {
         quality = ""
         duration = current?.duration ?? 0
         pendingSeek = nil
+        cueOffset = current?.cueStart ?? 0
+        cueEndAt = current?.cueEnd
+        softVolume = -1
         if let tr = current, RadioStore.isRadio(tr) { loadRadio(tr, token: t); return }
         guard let tr = current, let s = SourceStore.shared.source(tr.sourceId) else { playing = false; error = "文件源已删除"; return }
         if MusicStore.shared.kind(of: tr).spoken { pendingSeek = MusicResume.shared.position(tr.id) }
@@ -365,6 +374,7 @@ final class MusicPlayer: ObservableObject {
         updateNowPlaying()
         startTimer()
         let media = PlayableMedia(url: u, title: tr.title, resumeKey: "")
+        cueOffset = 0; cueEndAt = nil
         if Self.vlcOnly.contains(tr.file.ext) { startMPV(media) } else { startAV(media, track: tr) }
     }
 
@@ -384,11 +394,18 @@ final class MusicPlayer: ObservableObject {
         engine = "系统解码"
         let asset = Self.asset(m)
         let item = AVPlayerItem(asset: asset)
+        if let e = cueEndAt { item.forwardPlaybackEndTime = CMTime(seconds: e, preferredTimescale: 600) }
         let player = AVQueuePlayer(items: [item])
         player.automaticallyWaitsToMinimizeStalling = true
-        player.actionAtItemEnd = .advance
+        // CUE 分轨到终点先停住：下一轨是同一文件的接着放（不重新加载），否则正常切
+        player.actionAtItemEnd = track.isCue ? .pause : .advance
         av = player
+        applyMix(item, asset: asset, track: track, fadeIn: true)
         attach(item, asset: asset, media: m, track: track)
+        if cueOffset > 0 {
+            let off = cueOffset
+            player.seek(to: CMTime(seconds: off, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
+        }
         if playing { player.play() }
     }
 
@@ -408,7 +425,7 @@ final class MusicPlayer: ObservableObject {
                     me.startMPV(m)
                 } else if st == .readyToPlay {
                     me.loading = false
-                    if secs.isFinite, secs > 0 { me.duration = secs }
+                    if secs.isFinite, secs > 0 { me.duration = (me.cueEndAt ?? secs) - me.cueOffset }
                     me.updateNowPlaying()
                     me.schedulePreload()
                     me.readQuality(asset, ext: track.file.ext)
@@ -422,10 +439,11 @@ final class MusicPlayer: ObservableObject {
             }
         }
         readTags(asset, track: track, token: t)
-        loadLyrics(track, asset: asset)
+        loadLyrics(track, asset: track.isCue ? nil : asset)   // 整轨文件的内嵌歌词不属于某一轨
     }
 
     private func itemEnded() {
+        if continueCue() { return }
         if mode != .repeatOne, let pl = preload, let av, av.items().contains(pl.item), queue.indices.contains(pl.index) {
             // AVQueuePlayer 已经接着放下一首：只换界面和锁屏信息
             preloadObs?.invalidate(); preloadObs = nil
@@ -433,6 +451,7 @@ final class MusicPlayer: ObservableObject {
             if MusicStore.shared.kind(of: queue[index]).spoken { MusicResume.shared.save(queue[index], pos: duration, dur: duration) }
             history.append(index)
             index = pl.index
+            cueOffset = 0; cueEndAt = nil
             elapsed = 0
             quality = ""
             duration = queue[index].duration ?? 0
@@ -444,6 +463,28 @@ final class MusicPlayer: ObservableObject {
         } else {
             next(auto: true)
         }
+    }
+
+    /// CUE：下一轨就是同一个整轨文件紧接着的一段 → 不重新加载，延长终点接着放
+    private func continueCue() -> Bool {
+        guard let cur = current, cur.isCue, let end = cur.cueEnd, mode == .order || mode == .repeatAll,
+              index + 1 < queue.count, let av, let item = avItem else { return false }
+        let nx = queue[index + 1]
+        guard nx.isCue, nx.file.id == cur.file.id, nx.sourceId == cur.sourceId, let ns = nx.cueStart, abs(ns - end) < 0.5 else { return false }
+        history.append(index)
+        index += 1
+        cueOffset = ns
+        cueEndAt = nx.cueEnd
+        item.forwardPlaybackEndTime = nx.cueEnd.map { CMTime(seconds: $0, preferredTimescale: 600) } ?? .invalid
+        if let a = item.asset as? AVURLAsset { applyMix(item, asset: a, track: nx, fadeIn: false) }
+        elapsed = 0
+        duration = nx.duration ?? max(0, item.duration.seconds.isFinite ? item.duration.seconds - ns : 0)
+        MusicUserData.shared.played(nx.id)
+        lyrics = []; lyricsFor = nil
+        loadLyrics(nx, asset: nil)
+        if playing { av.play() }
+        updateNowPlaying()
+        return true
     }
 
     private func upcomingIndex() -> Int? {
@@ -461,6 +502,8 @@ final class MusicPlayer: ObservableObject {
     private func schedulePreload() {
         guard preload == nil, preloadTask == nil, av != nil, let ni = upcomingIndex() else { return }
         let tr = queue[ni]
+        // CUE 分轨要跳起点，不提前排
+        guard !tr.isCue, current?.isCue != true else { return }
         guard !Self.vlcOnly.contains(tr.file.ext), let s = SourceStore.shared.source(tr.sourceId) else { return }
         let p = SourceStore.shared.provider(for: s)
         let t = token
@@ -471,6 +514,7 @@ final class MusicPlayer: ObservableObject {
             let asset = Self.asset(m)
             let item = AVPlayerItem(asset: asset)
             guard av.canInsert(item, after: cur) else { return }
+            self.applyMix(item, asset: asset, track: tr, fadeIn: true)
             av.insert(item, after: cur)
             self.preload = (ni, item, asset, m)
             // 排好的下一首打不开：拿掉，到时候按普通方式切（VLC 兜底）
@@ -528,6 +572,7 @@ final class MusicPlayer: ObservableObject {
         guard lyricsFor != tr.id, !RadioStore.isRadio(tr) else { return }
         lyricsFor = tr.id
         lyrics = []
+        lyricsNote = nil
         if let c = Lyrics.cached(tr.id) { lyrics = Lyrics.parse(c); return }
         lyricsLoading = true
         let id = tr.id
@@ -548,12 +593,30 @@ final class MusicPlayer: ObservableObject {
                     }
                 }
             }
-            if text == nil { text = await MusicOnline.lyrics(tr) }
+            // 在线歌词只在用户点「在线搜索歌词」时查
             guard let text, !text.trimmed.isEmpty else { return }
             Lyrics.store(id, text)
             if self.lyricsFor == id { self.lyrics = Lyrics.parse(text) }
         }
     }
+
+    /// 用户点了才在线找歌词（自定义接口 → LRCLIB），找到就替换现在的
+    func searchLyricsOnline() {
+        guard let tr = current, !RadioStore.isRadio(tr), !lyricsLoading else { return }
+        let id = tr.id
+        lyricsLoading = true
+        lyricsNote = nil
+        Task { @MainActor in
+            let text = await MusicOnline.lyrics(tr)
+            guard self.current?.id == id else { return }
+            self.lyricsLoading = false
+            guard let text, !text.trimmed.isEmpty else { self.lyricsNote = "没有在线找到这首的歌词"; return }
+            Lyrics.store(id, text)
+            self.lyricsFor = id
+            self.lyrics = Lyrics.parse(text)
+        }
+    }
+    @Published var lyricsNote: String?
 
     /// 当前该亮的那一行
     func lyricIndex(at t: Double) -> Int? {
@@ -561,6 +624,48 @@ final class MusicPlayer: ObservableObject {
         var best: Int?
         for l in lyrics { if let lt = l.time, lt <= t + 0.2 { best = l.id } else { break } }
         return best
+    }
+
+    // MARK: ReplayGain / 淡入淡出
+
+    /// 系统解码：音量信息和淡入淡出都写进 AVAudioMix（按整轨文件的时间轴；系统播放器只能衰减，不能放大）
+    private func applyMix(_ item: AVPlayerItem, asset: AVURLAsset, track: MusicTrack, fadeIn: Bool) {
+        let g = Float(min(1, MusicAudioPrefs.gain(track)))
+        let f = MusicAudioPrefs.fade
+        guard g < 0.999 || f > 0 else { item.audioMix = nil; return }
+        let start = track.cueStart ?? 0
+        let end = track.cueEnd
+        Task { @MainActor in
+            guard let at = try? await asset.loadTracks(withMediaType: .audio).first else { return }
+            var stop = end
+            if stop == nil, let d = try? await asset.load(.duration), d.seconds.isFinite, d.seconds > 0 { stop = d.seconds }
+            let p = AVMutableAudioMixInputParameters(track: at)
+            func t(_ s: Double) -> CMTime { CMTime(seconds: max(0, s), preferredTimescale: 600) }
+            if f > 0 {
+                if fadeIn {
+                    p.setVolumeRamp(fromStartVolume: 0, toEndVolume: g, timeRange: CMTimeRange(start: t(start), duration: t(f)))
+                } else {
+                    p.setVolume(g, at: t(start))
+                }
+                if let stop, stop - start > f * 2 {
+                    p.setVolumeRamp(fromStartVolume: g, toEndVolume: 0, timeRange: CMTimeRange(start: t(stop - f), duration: t(f)))
+                }
+            } else {
+                p.setVolume(g, at: .zero)
+            }
+            let mix = AVMutableAudioMix()
+            mix.inputParameters = [p]
+            item.audioMix = mix
+        }
+    }
+
+    /// MPV / VLC 的淡入淡出：按这一轨的进度算音量系数（0...1）
+    private func fadeFactor() -> Double {
+        let f = MusicAudioPrefs.fade
+        guard f > 0, current.map({ !RadioStore.isRadio($0) }) ?? false else { return 1 }
+        var k = min(1, max(0, elapsed / f))
+        if duration > f * 2 { k = min(k, max(0, (duration - elapsed) / f)) }
+        return k
     }
 
     // MARK: MPV（纯音频）
@@ -590,6 +695,12 @@ final class MusicPlayer: ObservableObject {
         c.resetState()
         Self.applyHeaders(c, m.headers)
         mpvHeaders = m.headers
+        // CUE 分轨：只放这一段；ReplayGain 由 MPV 自己读标签
+        c.set("start", cueOffset > 0 ? String(format: "%.3f", cueOffset) : "none")
+        c.set("end", cueEndAt.map { String(format: "%.3f", $0) } ?? "none")
+        c.set("replaygain", MusicAudioPrefs.rgMode.mpv)
+        c.set("volume", "100")
+        softVolume = -1
         c.setFlag("pause", !playing)
         c.command(["loadfile", Self.mpvPath(m), "replace"])
         startTimer()
@@ -600,6 +711,7 @@ final class MusicPlayer: ObservableObject {
     private func scheduleMPVPreload() {
         guard mpvActive, mpvNext == nil, preloadTask == nil, let ni = upcomingIndex() else { return }
         let tr = queue[ni]
+        guard !tr.isCue, current?.isCue != true else { return }   // start / end 是全局选项，分轨不排
         guard let s = SourceStore.shared.source(tr.sourceId) else { return }
         let p = SourceStore.shared.provider(for: s)
         let t = token
@@ -637,6 +749,8 @@ final class MusicPlayer: ObservableObject {
             mpvGraceUntil = Date().addingTimeInterval(2)
             history.append(index)
             index = nx
+            cueOffset = 0; cueEndAt = nil
+            softVolume = -1
             elapsed = 0
             duration = queue[index].duration ?? 0
             MusicUserData.shared.played(queue[index].id)
@@ -652,8 +766,13 @@ final class MusicPlayer: ObservableObject {
             readMPVQuality(c)
             updateNowPlaying()
         }
-        if let e = c.double("time-pos"), e.isFinite, e >= 0 { elapsed = e }
-        if let d = c.double("duration"), d.isFinite, d > 0, abs(d - duration) > 0.5 { duration = d; updateNowPlaying() }
+        if let e = c.double("time-pos"), e.isFinite, e >= 0 { elapsed = max(0, e - cueOffset) }
+        if let d0 = c.double("duration"), d0.isFinite, d0 > 0 {
+            let d = (cueEndAt ?? d0) - cueOffset
+            if abs(d - duration) > 0.5 { duration = d; updateNowPlaying() }
+        }
+        let fv = 100 * fadeFactor()
+        if abs(fv - softVolume) >= 1 { softVolume = fv; c.set("volume", String(format: "%.0f", fv)) }
         if let err = c.error {
             if mpvNext != nil {
                 // 排好的下一首打不开（上一首已播完）：按普通方式切过去，出错会在那时显示
@@ -681,6 +800,9 @@ final class MusicPlayer: ObservableObject {
         let media = VLCMedia(url: m.url)
         for o in m.vlcOptions { media.addOption(o) }
         media.addOption(":no-video")
+        if cueOffset > 0 { media.addOption(":start-time=\(cueOffset)") }
+        if let e = cueEndAt { media.addOption(":stop-time=\(e)") }
+        media.addOption(":audio-replay-gain-mode=\(MusicAudioPrefs.rgMode.vlc)")
         v.media = media
         vlc = v
         vlcStarted = false
@@ -721,7 +843,8 @@ final class MusicPlayer: ObservableObject {
 
     private func startTimer() {
         guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+        // 开了淡入淡出时 MPV / VLC 靠定时调音量，刷新快一点
+        timer = Timer.scheduledTimer(withTimeInterval: MusicAudioPrefs.fade > 0 ? 0.1 : 0.5, repeats: true) { _ in
             MainActor.assumeIsolated { MusicPlayer.shared.tick() }
         }
     }
@@ -739,22 +862,31 @@ final class MusicPlayer: ObservableObject {
         defer { resumeTick() }
         if let av, let item = av.currentItem {
             let e = item.currentTime().seconds
-            if e.isFinite { elapsed = e }
-            let d = item.duration.seconds
-            if d.isFinite, d > 0, abs(d - duration) > 0.5 { duration = d; updateNowPlaying() }
+            if e.isFinite { elapsed = max(0, e - cueOffset) }
+            let d0 = item.duration.seconds
+            if d0.isFinite, d0 > 0 {
+                let d = (cueEndAt ?? d0) - cueOffset
+                if abs(d - duration) > 0.5 { duration = d; updateNowPlaying() }
+            }
         } else if mpvActive, let c = mpv {
             tickMPV(c)
         } else if let v = vlc {
             let ms = Double(v.time.intValue)
             let len = Double(v.media?.length.intValue ?? 0)
             if v.isPlaying { vlcStarted = true; if loading { loading = false; updateNowPlaying() } }
-            if ms > 0 { elapsed = ms / 1000 }
-            if len > 0, abs(len / 1000 - duration) > 0.5 { duration = len / 1000; updateNowPlaying() }
+            if ms > 0 { elapsed = max(0, ms / 1000 - cueOffset) }
+            if len > 0 {
+                let d = (cueEndAt ?? len / 1000) - cueOffset
+                if abs(d - duration) > 0.5 { duration = d; updateNowPlaying() }
+            }
+            let fv = 100 * fadeFactor()
+            if abs(fv - softVolume) >= 1, let au = v.audio as VLCAudio? { softVolume = fv; au.volume = Int32(fv) }
             switch v.state {
             case .ended:
                 if vlcStarted { vlcStarted = false; next(auto: true) }
             case .stopped:
-                if vlcStarted, len > 0, len - ms < 3000 { vlcStarted = false; next(auto: true) }
+                let endMs = cueEndAt.map { $0 * 1000 } ?? len
+                if vlcStarted, endMs > 0, endMs - ms < 3000 { vlcStarted = false; next(auto: true) }
             case .error:
                 if playing { loading = false; playing = false; error = "这个文件 VLC 也解不了" }
             default: break
@@ -829,5 +961,47 @@ enum MusicCoverCache {
         guard let (d, _) = try? await URLSession.shared.data(from: u), let i = UIImage(data: d) else { return nil }
         cache.setObject(i, forKey: u.absoluteString as NSString)
         return i
+    }
+}
+
+// MARK: - 音质设置：ReplayGain、淡入淡出（只存本机）
+
+enum MusicAudioPrefs {
+    enum RG: String, CaseIterable, Identifiable {
+        case track, album, off
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .track: return "按曲目"
+            case .album: return "按专辑"
+            case .off: return "关闭"
+            }
+        }
+        var mpv: String { self == .off ? "no" : rawValue }
+        var vlc: String { self == .off ? "none" : rawValue }
+    }
+
+    static var rgMode: RG {
+        get { RG(rawValue: UserDefaults.standard.string(forKey: "music.replayGain") ?? "") ?? .track }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "music.replayGain") }
+    }
+    /// 秒；0 = 关闭
+    static var fade: Double {
+        get { UserDefaults.standard.double(forKey: "music.fade") }
+        set { UserDefaults.standard.set(newValue, forKey: "music.fade") }
+    }
+
+    /// 线性增益（标签里没有就是 1）；有峰值时不让它削波
+    static func gain(_ t: MusicTrack) -> Double {
+        let db: Double?, peak: Double?
+        switch rgMode {
+        case .off: return 1
+        case .track: db = t.rgTrack ?? t.rgAlbum; peak = t.rgTrack != nil ? t.rgTrackPeak : t.rgAlbumPeak
+        case .album: db = t.rgAlbum ?? t.rgTrack; peak = t.rgAlbum != nil ? t.rgAlbumPeak : t.rgTrackPeak
+        }
+        guard let db else { return 1 }
+        var g = pow(10, db / 20)
+        if let peak, peak > 0 { g = min(g, 1 / peak) }
+        return g
     }
 }

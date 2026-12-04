@@ -303,18 +303,19 @@ final class MusicOffline: ObservableObject {
 
     func refreshIds() {
         let keys = Set(index.keys)
-        cachedIds = Set(MusicStore.shared.tracks.map(\.id).filter { keys.contains(Hash.md5($0)) })
+        cachedIds = Set(MusicStore.shared.tracks.filter { keys.contains(Hash.md5($0.offlineId)) }.map(\.id))
     }
 
     func localURL(_ t: MusicTrack) -> URL? {
-        guard let n = index[Hash.md5(t.id)] else { return nil }
+        guard let n = index[Hash.md5(t.offlineId)] else { return nil }
         let u = Self.dir.appendingPathComponent(n)
         return FileManager.default.fileExists(atPath: u.path) ? u : nil
     }
-    func isCached(_ t: MusicTrack) -> Bool { index[Hash.md5(t.id)] != nil }
+    func isCached(_ t: MusicTrack) -> Bool { index[Hash.md5(t.offlineId)] != nil }
 
     func download(_ tracks: [MusicTrack]) {
-        for t in tracks where !isCached(t) && !downloading.contains(t.id) {
+        var seen = Set<String>()
+        for t in tracks where !isCached(t) && !downloading.contains(t.id) && seen.insert(t.offlineId).inserted {
             downloading.insert(t.id)
             queue.append(t)
         }
@@ -338,12 +339,12 @@ final class MusicOffline: ObservableObject {
                     throw AppError.message("服务器返回 \(h.statusCode)")
                 }
                 let ext = t.file.ext.isEmpty ? (m.url.pathExtension.isEmpty ? "audio" : m.url.pathExtension) : t.file.ext
-                let name = Hash.md5(t.id) + "." + ext
+                let name = Hash.md5(t.offlineId) + "." + ext
                 let dest = Self.dir.appendingPathComponent(name)
                 try? FileManager.default.removeItem(at: dest)
                 try FileManager.default.moveItem(at: tmp, to: dest)
-                index[Hash.md5(t.id)] = name
-                cachedIds.insert(t.id)
+                index[Hash.md5(t.offlineId)] = name
+                refreshIds()
             } catch {
                 lastError = "「\(t.title)」缓存失败：\(error.localizedDescription)"
             }
@@ -353,9 +354,9 @@ final class MusicOffline: ObservableObject {
     }
 
     func remove(_ t: MusicTrack) {
-        guard let n = index.removeValue(forKey: Hash.md5(t.id)) else { return }
+        guard let n = index.removeValue(forKey: Hash.md5(t.offlineId)) else { return }
         try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(n))
-        cachedIds.remove(t.id)
+        refreshIds()
     }
 
     func removeAll() {
@@ -531,7 +532,7 @@ enum MusicOnline {
 
     /// LRCLIB：先精确匹配（歌名 + 歌手 + 专辑 + 时长），再搜索并按时长挑（相差 3 秒内）。优先带时间轴的歌词。
     static func lrclib(_ t: MusicTrack) async -> String? {
-        guard lyricsOn, !t.title.isEmpty, !t.artist.isEmpty else { return nil }
+        guard !t.title.isEmpty, !t.artist.isEmpty else { return nil }
         func pick(_ o: [String: Any]) -> String? {
             if let s = o["syncedLyrics"] as? String, !s.trimmed.isEmpty { return s }
             if let s = o["plainLyrics"] as? String, !s.trimmed.isEmpty { return s }
