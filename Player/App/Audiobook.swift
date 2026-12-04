@@ -794,6 +794,26 @@ final class TranscriptJob: ObservableObject {
         return try? JSONDecoder().decode([Line].self, from: d)
     }
 
+    /// 文件名里不能用的字符换掉
+    nonisolated static func safeName(_ s: String, _ fallback: String) -> String {
+        let bad = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.newlines).union(.controlCharacters)
+        let v = s.components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        let t = v.hasPrefix(".") ? String(v.drop(while: { $0 == "." })) : v
+        return t.isEmpty ? fallback : String(t.prefix(120))
+    }
+
+    /// 文本版写到 Documents/文字稿/<书名>/<章节名>.txt，文件 App 里能看到
+    static func exportText(_ t: MusicTrack, _ lines: [Line]) {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("文字稿").appendingPathComponent(safeName(t.album, "未知书名"))
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var name = safeName(t.title, t.file.baseName)
+        if let n = t.track, n > 0, !name.hasPrefix(String(n)) { name = String(format: "%03d ", n) + name }
+        if let d = t.disc, d > 1 { name = "第\(d)季 " + name }
+        let body = lines.map { "[\(MusicTime.text(max($0.at, 0.1)))] \($0.text)" }.joined(separator: "\n")
+        try? (body + "\n").write(to: dir.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
+    }
+
     func cancel() { task?.cancel(); task = nil; running = false; status = "已停止" }
 
     func start(_ t: MusicTrack) {
@@ -854,7 +874,8 @@ final class TranscriptJob: ObservableObject {
             progress = (at - start) / (end - start)
         }
         if let d = try? JSONEncoder().encode(out) { try? d.write(to: Self.file(t.id), options: .atomic) }
-        status = out.isEmpty ? "没识别出文字" : "完成"
+        if !out.isEmpty { Self.exportText(t, out) }
+        status = out.isEmpty ? "没识别出文字" : "完成，已存到 文件 App › Hark 影音 › 文字稿 › \(Self.safeName(t.album, "未知书名"))"
     }
 
     private static func recognize(asset: AVURLAsset, track: AVAssetTrack, from: Double, length: Double,
