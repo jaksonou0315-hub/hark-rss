@@ -344,7 +344,12 @@ final class MusicStore: ObservableObject {
         save()
     }
 
+    /// 已移除的文件夹：正在进行的扫描 / 读标签看到就立刻停，不再写回
+    private var removedFolders: Set<UUID> = []
+    private func stopped(_ id: UUID) -> Bool { removedFolders.contains(id) || !folders.contains { $0.id == id } }
+
     func removeFolder(_ f: MusicFolder) {
+        removedFolders.insert(f.id)
         folders.removeAll { $0.id == f.id }
         tracks.removeAll { $0.folderId == f.id }
         save()
@@ -369,6 +374,7 @@ final class MusicStore: ObservableObject {
             } else {
                 found = try await crawl(p, source: s, folder: folder)
             }
+            guard !stopped(folder.id) else { lastResult = "「\(folder.title)」已移除，扫描已停止"; return }
             // keep tags this device already read from the files
             let old = Dictionary(tracks.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let now = Date()
@@ -401,6 +407,7 @@ final class MusicStore: ObservableObject {
             // 读文件自带的标签（115 风控，不读；播放时再读）
             if s.kind != .pan115, !(p is EmbyProvider) {
                 let n = await tagPass(folder, provider: p, force: false)
+                guard !stopped(folder.id) else { return }
                 lastResult = "「\(folder.title)」找到 \(merged.count) 首" + (n > 0 ? "，读到 \(n) 首的标签" : "")
             }
         } catch {
@@ -414,7 +421,7 @@ final class MusicStore: ObservableObject {
         // (dir, folder names below the music folder)
         var queue: [(RemoteFile?, [String])] = [(folder.dir, [])]
         var listed = 0
-        while !queue.isEmpty, listed < 20000 {
+        while !queue.isEmpty, listed < 20000, !stopped(folder.id) {
             let (dir, names) = queue.removeFirst()
             if slow && listed > 0 { try? await Task.sleep(nanoseconds: 1_200_000_000) }      // 115 风控
             let files: [RemoteFile]
@@ -606,6 +613,7 @@ final class MusicStore: ObservableObject {
         scanning = folder.title
         defer { scanning = nil }
         let n = await tagPass(folder, provider: p, force: true)
+        guard !stopped(folder.id) else { return }
         lastResult = n > 0 ? "「\(folder.title)」读到 \(n) 首的标签" : "「\(folder.title)」没读到标签"
     }
 
@@ -632,6 +640,7 @@ final class MusicStore: ObservableObject {
                 if let t = it.next() { let f = t.file; let id = t.id; let art = t.cover == nil; g.addTask(priority: .utility) { (id, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
             }
             while let (id, tags) = await g.next() {
+                if stopped(fid) { g.cancelAll(); break }
                 done += 1
                 if let tags, !tags.isEmpty {
                     for sid in idsByFirst[id] ?? [id] { pending.append((sid, tags)) }
@@ -645,6 +654,7 @@ final class MusicStore: ObservableObject {
                 if let t = it.next() { let f = t.file; let nid = t.id; let art = t.cover == nil; g.addTask(priority: .utility) { (nid, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
             }
         }
+        guard !stopped(fid) else { lastResult = "「\(folder.title)」已移除，读取标签已停止"; return got }
         commitTags(pending, folder: fid)
         inferAlbumArtists(folder.id)
         save()
