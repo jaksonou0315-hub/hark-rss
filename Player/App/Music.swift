@@ -273,7 +273,7 @@ final class MusicStore: ObservableObject {
     private func build(_ kind: MusicKind = .music) -> (tracks: [MusicTrack], albums: [MusicAlbum], artists: [String: [MusicAlbum]]) {
         if let c = cache[kind] { return c }
         let hidden = BookPrefs.shared.hiddenKeys
-        let mine = tracks.filter { kind(of: $0) == kind && (hidden.isEmpty || !hidden.contains($0.albumKey)) }
+        let mine = tracks.filter { self.kind(of: $0) == kind && (hidden.isEmpty || !hidden.contains($0.albumKey)) }
         var groups: [String: [MusicTrack]] = [:]
         var order: [String] = []
         for t in mine {
