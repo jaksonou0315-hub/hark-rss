@@ -380,6 +380,20 @@ final class MusicPresence: ObservableObject {
     @Published private(set) var active = false
     @Published var showNowPlaying = false
     func sync(_ v: Bool) { if active != v { active = v } }
+    /// 当前显示着的音乐页面（音乐页、专辑页、歌手页…），非空时右下角搜索只搜音乐
+    @Published private(set) var pages: Set<UUID> = []
+    func enter(_ id: UUID) { pages.insert(id) }
+    func leave(_ id: UUID) { pages.remove(id) }
+}
+
+/// 给音乐页面打标记，让标签栏的搜索知道现在在音乐里
+struct MusicPageMark: ViewModifier {
+    @State private var id = UUID()
+    func body(content: Content) -> some View {
+        content
+            .onAppear { MusicPresence.shared.enter(id) }
+            .onDisappear { MusicPresence.shared.leave(id) }
+    }
 }
 
 /// 全局迷你播放条：iOS 26.1+ 放在标签栏上方的系统附件位，更早的系统浮在标签栏上方

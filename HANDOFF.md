@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.9（build 196），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.10（build 197），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -135,3 +135,8 @@
 
 ## 1.23.9：撤回 1.23.8 毛玻璃背景
 - 用户 2026-12-05 02:52 说专辑/歌手页现在已经是毛玻璃效果，不用改；MusicFrost / CoverBlur 已删除，背景恢复原样。
+
+## 1.23.10：音乐搜索
+- 音乐页（MusicHomeView）去掉 `.searchable`。
+- `MusicPresence.pages`：音乐页和 MusicRouteView 用 `MusicPageMark` 登记。RootView 在 tab≠4 时据此更新 `searchMusic`，媒体库停在音乐页面时，右下角搜索标签换成 `MusicSearchView`（MusicSearch.swift），只搜音乐库：歌手、专辑、歌曲（前 300）、有声书/播客/环境音。防抖 250ms。
+- 未编译、未真机验证。

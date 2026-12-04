@@ -124,7 +124,7 @@ struct MusicHomeView: View {
         .onChange(of: radio) { _, r in if r && !deleting { endSelect() } }
         .navigationTitle(radio ? "电台" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))
         .toolbar(.visible, for: .navigationBar)
-        .searchable(text: $q, prompt: "歌名、歌手、专辑")
+        .modifier(MusicPageMark())
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -313,6 +313,7 @@ struct MusicHomeView: View {
 struct MusicRouteView: View {
     var route: MusicRoute
     var body: some View {
+        Group {
         switch route {
         case .album(let id): MusicAlbumView(albumId: id)
         case .artist(let n): MusicArtistView(name: n)
@@ -323,6 +324,8 @@ struct MusicRouteView: View {
         case .radioManage: RadioManageView()
         default: MusicListView(route: route)
         }
+        }
+        .modifier(MusicPageMark())
     }
 }
 

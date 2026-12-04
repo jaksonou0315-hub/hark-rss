@@ -35,6 +35,8 @@ struct RootView: View {
     @ObservedObject private var favNav = FavoritesNav.shared
     @State private var favSearch = false     // follows favNav.inFolder only while 文件源 is the visible tab
     @ObservedObject private var music = MusicPresence.shared
+    /// 在媒体库里停在音乐页面时，右下角搜索换成只搜音乐
+    @State private var searchMusic = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -46,6 +48,8 @@ struct RootView: View {
                 Tab(value: 4, role: .search) { FavoriteFilesSearchView() }
             } else if lastTab == 1 {
                 Tab("添加", systemImage: "plus", value: 4, role: .search) { Color.clear }
+            } else if searchMusic {
+                Tab(value: 4, role: .search) { MusicSearchView() }
             } else {
                 Tab(value: 4, role: .search) { LibrarySearchView() }
             }
@@ -57,8 +61,10 @@ struct RootView: View {
                 NotificationCenter.default.post(name: .openSourceManager, object: nil)
                 return
             }
-            if new != 4 { lastTab = new }
+            if new != 4 { lastTab = new; searchMusic = new == 0 && !music.pages.isEmpty }
         }
+        // 切到搜索时音乐页会消失，所以只在不在搜索标签时更新
+        .onChange(of: music.pages) { _, p in if tab != 4 { searchMusic = tab == 0 && !p.isEmpty } }
         .onChange(of: favNav.inFolder) { _, v in if tab == 1 { favSearch = v } }
         .onChange(of: router.request?.id) { _, v in if v != nil { MusicPlayer.shared.stopForVideo() } }   // 看视频时音乐暂停
         .minimizingTabBar()
