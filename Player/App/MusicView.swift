@@ -149,18 +149,7 @@ struct MusicHomeView: View {
             }
         }
         .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
-        .navigationDestination(for: MusicRoute.self) { r in
-            switch r {
-            case .album(let id): MusicAlbumView(albumId: id)
-            case .artist(let n): MusicArtistView(name: n)
-            case .book(let id): MusicBookView(albumId: id)
-            case .artistSongs(let n): MusicArtistSongsView(name: n)
-            case .artistAlbums(let n): MusicArtistAlbumsView(name: n)
-            case .recentAlbums: MusicRecentAlbumsView()
-            case .radioManage: RadioManageView()
-            default: MusicListView(route: r)
-            }
-        }
+        .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
     }
 
     private func match(_ s: String) -> Bool { store.matches(s, q) }
@@ -313,6 +302,23 @@ struct MusicHomeView: View {
             OfflineCacheRow()
             Text("在「文件源」里长按文件夹 ›「添加到音乐库」可以继续添加。重新扫描 115 时每个文件夹间隔约 1 秒。")
                 .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// 音乐各页面的目的地（音乐页和播放页的「前往艺术家 / 专辑」共用）
+struct MusicRouteView: View {
+    var route: MusicRoute
+    var body: some View {
+        switch route {
+        case .album(let id): MusicAlbumView(albumId: id)
+        case .artist(let n): MusicArtistView(name: n)
+        case .book(let id): MusicBookView(albumId: id)
+        case .artistSongs(let n): MusicArtistSongsView(name: n)
+        case .artistAlbums(let n): MusicArtistAlbumsView(name: n)
+        case .recentAlbums: MusicRecentAlbumsView()
+        case .radioManage: RadioManageView()
+        default: MusicListView(route: route)
         }
     }
 }

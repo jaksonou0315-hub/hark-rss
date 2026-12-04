@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.4（build 191），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.5（build 192），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -112,3 +112,8 @@
   - 本机、WebDAV、CloudDrive2：永久删除。夸克、光鸭、SMB、Emby/Jellyfin：不支持。
 - 成功后（MusicDelete.swift purgeDeleted）：移出曲库、删离线副本、歌词缓存、没人用的封面；MusicUserData.forget 去掉收藏/最近/歌单/播放次数并触发多设备同步。播放队列里的先 MusicPlayer.drop。网盘上同名 .lrc 不删。
 - 115 rb/delete、123 file/trash、百度 filemanager 都按公开资料实现，未实测返回格式。
+
+## 播放页菜单：前往艺术家 / 专辑、手动刮削（1.23.5，未真机验证）
+- 播放页「…」：前往艺术家（专辑艺人名 → MusicArtistView）、前往专辑（albumKey → MusicAlbumView，有声书等走 MusicBookView）。在播放页上再弹一个带 NavigationStack 的 sheet，目的地统一用 MusicRouteView。
+- 「刮削元数据」（MusicScrape.swift）：只在用户点了才查 iTunes Search（song，先 cn 后 us），列表里选一条，写入歌名/歌手/专辑/专辑艺人/年份/曲序/封面，并标 metaManual；之后 merge() 读标签只更新时长。开关「同专辑的其他歌一起改」默认开。
+- 用户要求：优先用音乐文件自带标签，不主动刮削。

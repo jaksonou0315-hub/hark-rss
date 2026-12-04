@@ -508,6 +508,8 @@ struct NowPlayingView: View {
     @State private var showQueue = false
     @State private var showLyrics = false
     @State private var tint: UIColor?
+    @State private var goto: MusicGoto?
+    @State private var scrape: MusicTrack?
 
     var body: some View {
         let light = CoverTint.isLight(tint)
@@ -533,7 +535,19 @@ struct NowPlayingView: View {
                         Image(systemName: user.isFavorite(t.id) ? "heart.fill" : "heart").font(.title2)
                             .foregroundStyle(user.isFavorite(t.id) ? Color.pink : fg)
                     }
-                    Menu { TrackMenu(tracks: [t]) } label: {
+                    Menu {
+                        TrackMenu(tracks: [t])
+                        Divider()
+                        if MusicStore.shared.kind(of: t) == .music {
+                            if !t.albumArtistName.isEmpty {
+                                Button { goto = MusicGoto(route: .artist(t.albumArtistName)) } label: { Label("前往艺术家", systemImage: "music.mic") }
+                            }
+                            Button { goto = MusicGoto(route: .album(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
+                        } else {
+                            Button { goto = MusicGoto(route: .book(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
+                        }
+                        Button { scrape = t } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
+                    } label: {
                         Image(systemName: "ellipsis").font(.title2.weight(.semibold)).foregroundStyle(fg).frame(width: 36, height: 36)
                     }
                 }
@@ -624,6 +638,14 @@ struct NowPlayingView: View {
             LinearGradient(colors: CoverTint.player(tint), startPoint: .top, endPoint: .bottom)
         }
         .task(id: player.current?.cover) { tint = await CoverTint.color(player.current?.cover) }
+        .sheet(item: $goto) { g in
+            NavigationStack {
+                MusicRouteView(route: g.route)
+                    .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { Button { goto = nil } label: { Image(systemName: "chevron.down") } } }
+            }
+        }
+        .sheet(item: $scrape) { MusicScrapeSheet(track: $0) }
         .sheet(isPresented: $showQueue) {
             NavigationStack {
                 List {

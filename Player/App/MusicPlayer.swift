@@ -173,6 +173,16 @@ final class MusicPlayer: ObservableObject {
         dropPreload()
     }
 
+    /// 曲库里的信息改了（刮削）：队列里的同一首跟着换
+    func refreshInfo(_ ts: [MusicTrack]) {
+        let m = Dictionary(ts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var q = queue, changed = false
+        for i in q.indices { if let n = m[q[i].id], n != q[i] { q[i] = n; changed = true } }
+        guard changed else { return }
+        queue = q
+        updateNowPlaying()
+    }
+
     /// 源文件要删了：从队列里拿掉。正在放的那首先切到后面还在的歌，没有就停下。
     func drop(_ ids: Set<String>) {
         guard queue.contains(where: { ids.contains($0.id) }) else { return }

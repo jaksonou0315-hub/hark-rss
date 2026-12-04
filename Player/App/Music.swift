@@ -79,6 +79,8 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     var coverManual: Bool?
     /// 第一次扫到的时间（最近添加专辑）
     var added: Date?
+    /// 手动刮削过：之后读标签不再覆盖歌名 / 歌手 / 专辑 / 年份 / 曲序
+    var metaManual: Bool?
 
     /// 专辑归在谁名下：专辑艺人优先
     var albumArtistName: String { (albumArtist?.isEmpty == false ? albumArtist : nil) ?? artist }
@@ -476,6 +478,11 @@ final class MusicStore: ObservableObject {
 
     /// 把标签写进一首歌（不碰 tracks 数组）。g.art 要先用 shrinkArt 缩好。
     private static func merge(_ t: inout MusicTrack, _ g: FileTags, artOverrides: Bool) {
+        if t.metaManual == true {
+            if let d = g.duration, d > 0 { t.duration = d }
+            t.tagged = true
+            return
+        }
         if let v = g.title?.trimmed, !v.isEmpty { t.title = v }
         if let v = g.artist?.trimmed, !v.isEmpty { t.artist = v }
         if let v = g.album?.trimmed, !v.isEmpty { t.album = v }
