@@ -49,7 +49,7 @@ enum MusicTagReader {
 
     static func taglib(_ buf: [UInt8], ext: String, wantArt: Bool) -> FileTags? {
         let props = trustedDuration.contains(ext)
-        guard let r = autoreleasepool(invoking: { HKTagLib.readData(Data(buf), ext: ext, wantArt: wantArt, readProperties: props) }) else { return nil }
+        guard let r = autoreleasepool(invoking: { HKTagLib.read(Data(buf), ext: ext, wantArt: wantArt, readProperties: props) }) else { return nil }
         var t = FileTags()
         t.title = fixLegacy(r.title)
         t.artist = fixLegacy(r.artist)
