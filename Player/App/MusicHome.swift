@@ -220,6 +220,7 @@ struct MusicHomeSections: View {
                     if let openTab {
                         ForEach([(0, "专辑", "square.stack.fill", "\(store.albums.count) 张"),
                                  (1, "歌手", "music.mic", "\(store.artists.count) 位"),
+                                 (2, "歌曲", "music.note", "\(store.musicTracks.count) 首"),
                                  (4, "歌单", "music.note.list", "\(user.playlists.count) 个"),
                                  (3, "文件夹", "folder.fill", "\(store.folders.count) 个")], id: \.0) { t in
                             Button { openTab(t.0) } label: {

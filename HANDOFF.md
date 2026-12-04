@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.11（build 198），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.12（build 199），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -144,3 +144,7 @@
 ## 1.23.11：收藏卡片加入口
 - MusicHomeSections 新参数 openTab；收藏卡片里「我喜欢的」后面加 专辑(0)/歌手(1)/歌单(4)/文件夹(3) 方块，点了切 MusicHomeView 的 tab。顶部分段标签保留。
 - 未编译、未真机验证。
+
+## 1.23.12：去掉顶部分段标签
+- MusicHomeView 去掉 Picker；tab≠5 时顶部显示「‹ 主页 + 标题」。收藏卡片加 歌曲(2) 入口。
+- 未真机验证。

@@ -65,10 +65,17 @@ struct MusicHomeView: View {
                         if radio {
                             MusicRadioSection()
                         } else if kind == .music || !kinds.contains(kind) {
-                        Picker("", selection: $tab) {
-                            Text("主页").tag(5); Text("专辑").tag(0); Text("歌手").tag(1); Text("歌曲").tag(2); Text("歌单").tag(4); Text("文件夹").tag(3)
+                        // 顶部分段标签已去掉（1.23.12），入口在主页「收藏」卡片里；子页面左上角回主页
+                        if tab != 5 {
+                            HStack(spacing: 10) {
+                                Button { withAnimation { tab = 5; endSelect() } } label: {
+                                    Label("主页", systemImage: "chevron.left").font(.subheadline.weight(.semibold))
+                                }
+                                .buttonStyle(.plain).foregroundStyle(Color.pink)
+                                Text([0: "专辑", 1: "歌手", 2: "歌曲", 4: "歌单", 3: "文件夹"][tab] ?? "").font(.title3.bold())
+                                Spacer()
+                            }
                         }
-                        .pickerStyle(.segmented)
                         if let s = store.scanning {
                             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
                         } else if let r = store.lastResult {
