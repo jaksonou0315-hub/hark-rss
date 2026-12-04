@@ -301,7 +301,7 @@ struct MusicScrapeSheet: View {
     @AppStorage("music.scrape.cover") private var wantCover = true
     @AppStorage("music.scrape.lyrics") private var wantLyrics = false
     @AppStorage("music.scrape.limit") private var limit = 20
-    @AppStorage("music.scrape.wholeAlbum") private var wholeAlbum = true
+    private let wholeAlbum = false
     @State private var manual = false
     @State private var autoRunning = false
     @State private var note: String?
@@ -328,9 +328,6 @@ struct MusicScrapeSheet: View {
                     Toggle("元数据（标题、艺术家、专辑）", isOn: $wantMeta)
                     Toggle("封面", isOn: $wantCover)
                     Toggle("歌词", isOn: $wantLyrics)
-                    if wantMeta || wantCover {
-                        Toggle("同专辑的其他歌一起改专辑、年份和封面", isOn: $wholeAlbum)
-                    }
                 }
                 Section {
                     Button { runAuto() } label: {
@@ -347,7 +344,6 @@ struct MusicScrapeSheet: View {
                     } label: { Label("每个源结果上限", systemImage: "list.number") }
                 } footer: {
                     if let note { Text(note) }
-                    else { Text("只在你点了才查。元数据和封面来自 Apple Music、MusicBrainz（封面 Cover Art Archive），歌词来自 LRCLIB 和你设置的歌词 API。自动刮削只采用时长和名字都对得上的结果。") }
                 }
             }
             .navigationTitle("刮削元数据")
@@ -449,7 +445,7 @@ struct MusicScrapeResults: View {
             ToolbarItem(placement: .cancellationAction) { Button(changed ? "完成" : "取消") { close() } }
             ToolbarItem(placement: .confirmationAction) { Button("返回") { back() } }
         }
-        .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "歌名、歌手")
+        .searchable(text: $q, prompt: "歌名、歌手")
         .onSubmit(of: .search) { search() }
         .disabled(applying)
         .overlay { if applying { ProgressView("正在写入").padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
@@ -479,7 +475,6 @@ struct MusicScrapeResults: View {
                 Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 8) {
                     Text(source).foregroundStyle(.green)
-                    if let d = diff { Text(d <= 3 ? "时长吻合" : "时长差 \(Int(d.rounded())) 秒").foregroundStyle(d <= 8 ? Color.secondary : Color.orange) }
                     if done { Label("已写入", systemImage: "checkmark.circle.fill").foregroundStyle(.pink) }
                 }
                 .font(.subheadline)
