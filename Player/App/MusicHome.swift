@@ -111,6 +111,8 @@ struct MusicHomeSections: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
     @State private var flowId: String?
+    /// 收藏卡片里的 专辑 / 歌手 / 歌单 / 文件夹：切到音乐页对应的标签
+    var openTab: ((Int) -> Void)? = nil
 
     var body: some View {
         let all = store.musicTracks
@@ -215,6 +217,24 @@ struct MusicHomeSections: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    if let openTab {
+                        ForEach([(0, "专辑", "square.stack.fill", "\(store.albums.count) 张"),
+                                 (1, "歌手", "music.mic", "\(store.artists.count) 位"),
+                                 (4, "歌单", "music.note.list", "\(user.playlists.count) 个"),
+                                 (3, "文件夹", "folder.fill", "\(store.folders.count) 个")], id: \.0) { t in
+                            Button { openTab(t.0) } label: {
+                                tile(title: t.1, sub: t.3) {
+                                    ZStack {
+                                        Color.primary.opacity(0.1)
+                                        Image(systemName: t.2).font(.system(size: 32)).foregroundStyle(Color.pink)
+                                    }
+                                    .frame(width: 92, height: 92)
+                                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                     ForEach(user.playlists) { p in
                         NavigationLink(value: MusicRoute.playlist(p.id)) {
                             tile(title: p.name, sub: "\(p.tracks.count) 首") {

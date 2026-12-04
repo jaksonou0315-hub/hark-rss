@@ -75,7 +75,7 @@ struct MusicHomeView: View {
                             Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
                         }
                         switch tab == 5 && !q.isEmpty ? 2 : tab {
-                        case 5: MusicHomeSections()
+                        case 5: MusicHomeSections(openTab: { t in withAnimation { tab = t } })
                         case 0: albumGrid(filtered(store.albums))
                         case 1: artistList
                         case 2: songList
