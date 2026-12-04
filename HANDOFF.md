@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.98（build 185），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.99（build 186），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -78,3 +78,6 @@
 ## 音乐标签与页面重做（1.22.98，未真机验证）
 - MusicTags.swift：MusicTagReader.read(provider, file) 用 Range 读开头 256 KB 解析 ID3v2 / FLAC，必要时补读（上限 8 MB）；其他容器走 AVURLAsset。MusicStore.tagPass 在 scan 之后自动跑（跳过 115 和 Emby），并发 3；readTags(folder) 为手动强制重读。applyTags(id, FileTags, artOverrides:, persist:)。MusicTrack 新增 year / albumArtist / coverManual，albumKey 改用 albumArtistName。
 - MusicPages.swift：MusicAlbumView、MusicArtistView、MusicArtistSongsView、MusicArtistAlbumsView、NowPlayingView、CoverTint（封面平均色）、MusicCardRow、SystemVolumeSlider（MPVolumeView）、RoutePickerButton（AVRoutePickerView）。MusicRoute 新增 artistSongs / artistAlbums。LyricsPane 改用 primary 色以适配浅色播放页。
+
+## 音乐主页（1.22.99，未真机验证）
+- MusicHome.swift：MusicKindChips、MusicHomeSections（MusicHomeView 的 tab 5「主页」，默认）、MusicCoverFlow（visualEffect 3D）、MusicChartSection（ChartPeriod/ChartKind，读 MusicUserData.playLog / plays）、MusicRecentAlbumsView（MusicRoute.recentAlbums）。MusicStore.recentAlbums() 按 MusicTrack.added，再按 tracks 下标。

@@ -76,6 +76,8 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     var albumArtist: String?
     /// 手动选的封面，读标签时不覆盖
     var coverManual: Bool?
+    /// 第一次扫到的时间（最近添加专辑）
+    var added: Date?
 
     /// 专辑归在谁名下：专辑艺人优先
     var albumArtistName: String { (albumArtist?.isEmpty == false ? albumArtist : nil) ?? artist }
@@ -278,6 +280,16 @@ final class MusicStore: ObservableObject {
     var artists: [MusicArtist] {
         build().artists.map { MusicArtist(name: $0.key, albums: $0.value) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
+    /// 最近添加的专辑在前（旧数据没有时间，按扫描顺序）
+    func recentAlbums() -> [MusicAlbum] {
+        var pos: [String: Int] = [:]
+        for (i, t) in tracks.enumerated() { pos[t.id] = i }
+        func key(_ a: MusicAlbum) -> (Double, Int) {
+            (a.tracks.compactMap { $0.added?.timeIntervalSince1970 }.max() ?? 0, a.tracks.compactMap { pos[$0.id] }.max() ?? 0)
+        }
+        return albums.map { ($0, key($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+
     func album(_ id: String) -> MusicAlbum? {
         for k in MusicKind.allCases { if let a = build(k).albums.first(where: { $0.id == id }) { return a } }
         return nil
@@ -344,8 +356,10 @@ final class MusicStore: ObservableObject {
             }
             // keep tags this device already read from the files
             let old = Dictionary(tracks.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let now = Date()
             let merged = found.map { t -> MusicTrack in
-                guard let o = old[t.id], o.tagged else { return t }
+                guard let o = old[t.id] else { var n = t; n.added = now; return n }
+                guard o.tagged else { var n = t; n.added = o.added; return n }
                 var m = o; m.file = t.file; m.lyrics = t.lyrics
                 if m.cover == nil { m.cover = t.cover }
                 return m

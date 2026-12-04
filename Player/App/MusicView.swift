@@ -32,7 +32,7 @@ struct MusicHomeView: View {
     @State private var onlineCovers = MusicOnline.coversOn
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
-    @State private var tab = 0
+    @State private var tab = 5
     @State private var q = ""
     @State private var kind: MusicKind = .music
     @State private var showAPI = false
@@ -53,24 +53,10 @@ struct MusicHomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         let kinds = store.kindsPresent
-                        if kinds.count > 1 {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(kinds) { k in
-                                        Button { kind = k } label: {
-                                            Label(k.title, systemImage: k.icon).font(.subheadline.weight(.medium))
-                                                .padding(.horizontal, 12).padding(.vertical, 7)
-                                                .background(kind == k ? Color.pink.opacity(0.85) : Color(white: 0.16), in: Capsule())
-                                                .foregroundStyle(.white)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                        }
+                        if kinds.count > 1 { MusicKindChips(kinds: kinds, kind: $kind) }
                         if kind == .music || !kinds.contains(kind) {
                         Picker("", selection: $tab) {
-                            Text("专辑").tag(0); Text("歌手").tag(1); Text("歌曲").tag(2); Text("歌单").tag(4); Text("文件夹").tag(3)
+                            Text("主页").tag(5); Text("专辑").tag(0); Text("歌手").tag(1); Text("歌曲").tag(2); Text("歌单").tag(4); Text("文件夹").tag(3)
                         }
                         .pickerStyle(.segmented)
                         if let s = store.scanning {
@@ -78,7 +64,8 @@ struct MusicHomeView: View {
                         } else if let r = store.lastResult {
                             Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
                         }
-                        switch tab {
+                        switch tab == 5 && !q.isEmpty ? 2 : tab {
+                        case 5: MusicHomeSections()
                         case 0: albumGrid(filtered(store.albums))
                         case 1: artistList
                         case 2: songList
@@ -126,6 +113,7 @@ struct MusicHomeView: View {
             case .book(let id): MusicBookView(albumId: id)
             case .artistSongs(let n): MusicArtistSongsView(name: n)
             case .artistAlbums(let n): MusicArtistAlbumsView(name: n)
+            case .recentAlbums: MusicRecentAlbumsView()
             default: MusicListView(route: r)
             }
         }
@@ -237,6 +225,7 @@ enum MusicRoute: Hashable {
     /// 歌手页 › 查看全部
     case artistSongs(String)
     case artistAlbums(String)
+    case recentAlbums
 }
 
 struct TrackRow: View {

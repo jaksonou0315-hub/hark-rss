@@ -4,6 +4,11 @@ import CryptoKit
 
 // MARK: - 音乐第二期：收藏 / 最近播放 / 歌单（多设备同步）、歌词、离线缓存
 
+struct MusicPlayMark: Codable, Hashable {
+    var id: String
+    var at: Date
+}
+
 struct MusicPlaylist: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
@@ -31,17 +36,19 @@ final class MusicUserData: ObservableObject {
     private static var file: URL { MusicStore.dir.appendingPathComponent("music-user.json") }
     /// 本机播放次数（只存本机，不参与多设备同步），给歌手页「常听」用
     @Published private(set) var plays: [String: Int] = [:]
-    private struct Saved: Codable { var favorites: [String]; var recent: [String]; var playlists: [MusicPlaylist]; var updatedAt: Date; var plays: [String: Int]? = nil }
+    /// 本机每次播放的时间（听歌排行按本周 / 本月统计用，只存本机，保留一年）
+    @Published private(set) var playLog: [MusicPlayMark] = []
+    private struct Saved: Codable { var favorites: [String]; var recent: [String]; var playlists: [MusicPlaylist]; var updatedAt: Date; var plays: [String: Int]? = nil; var playLog: [MusicPlayMark]? = nil }
 
     private init() {
         if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            favorites = s.favorites; recent = s.recent; playlists = s.playlists; updatedAt = s.updatedAt; plays = s.plays ?? [:]
+            favorites = s.favorites; recent = s.recent; playlists = s.playlists; updatedAt = s.updatedAt; plays = s.plays ?? [:]; playLog = s.playLog ?? []
         }
     }
 
     private func changed(sync: Bool = true) {
         updatedAt = Date()
-        let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt, plays: plays)
+        let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt, plays: plays, playLog: playLog)
         if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
         if sync { LibrarySync.shared.noteMusicChange() }
     }
@@ -59,6 +66,12 @@ final class MusicUserData: ObservableObject {
         recent.insert(id, at: 0)
         if recent.count > 200 { recent.removeLast(recent.count - 200) }
         plays[id, default: 0] += 1
+        playLog.append(MusicPlayMark(id: id, at: Date()))
+        let cut = Date().addingTimeInterval(-366 * 86400)
+        if playLog.count > 30000 || (playLog.first?.at ?? Date()) < cut {
+            playLog.removeAll { $0.at < cut }
+            if playLog.count > 30000 { playLog.removeFirst(playLog.count - 30000) }
+        }
         changed()
     }
     func clearRecent() { recent = []; changed() }
@@ -121,7 +134,7 @@ final class MusicUserData: ObservableObject {
         }
         playlists = lists
         updatedAt = r.updatedAt
-        let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt, plays: plays)
+        let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt, plays: plays, playLog: playLog)
         if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
     }
 }
