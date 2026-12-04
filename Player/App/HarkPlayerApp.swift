@@ -69,7 +69,8 @@ struct RootView: View {
         .onChange(of: router.request?.id) { _, v in if v != nil { MusicPlayer.shared.stopForVideo() } }   // 看视频时音乐暂停
         .minimizingTabBar()
         .modifier(MusicAccessory(active: music.active))
-        .sheet(isPresented: $music.showNowPlaying) { NowPlayingView() }
+        .modifier(MusicDeleteHost())
+        .sheet(isPresented: $music.showNowPlaying) { NowPlayingView().modifier(MusicDeleteHost()) }
 
         .fullScreenCover(item: $router.request) { r in
             PlayerEntry(request: r)

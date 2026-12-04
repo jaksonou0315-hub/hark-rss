@@ -568,6 +568,30 @@ enum MusicOnline {
         return nil
     }
 
+    /// 刮削页「手动搜索」用：LRCLIB 搜索的多条结果
+    static func lrclibSearch(_ term: String, limit: Int) async -> [MusicLyricHit] {
+        guard !term.trimmed.isEmpty, let u = url("https://lrclib.net/api/search", ["q": term]),
+              let arr = await json(u) as? [[String: Any]] else { return [] }
+        var out: [MusicLyricHit] = []
+        for o in arr {
+            let synced = (o["syncedLyrics"] as? String).flatMap { $0.trimmed.isEmpty ? nil : $0 }
+            guard let text = synced ?? (o["plainLyrics"] as? String).flatMap({ $0.trimmed.isEmpty ? nil : $0 }) else { continue }
+            out.append(MusicLyricHit(id: "lrclib-\(o["id"] as? Int ?? out.count)", title: o["trackName"] as? String ?? "",
+                                     artist: o["artistName"] as? String ?? "", album: o["albumName"] as? String ?? "",
+                                     duration: o["duration"] as? Double, text: text, synced: synced != nil, source: "LRCLIB"))
+            if out.count >= limit { break }
+        }
+        return out
+    }
+
+    /// 自定义歌词接口只回一份歌词
+    static func customLyricsHit(title: String, artist: String, album: String, duration: Double?) async -> MusicLyricHit? {
+        guard !customLyricsURL.isEmpty,
+              let t = await customLyrics(title: title, artist: artist, album: album, duration: duration), !t.trimmed.isEmpty else { return nil }
+        return MusicLyricHit(id: "custom", title: title, artist: artist, album: "", duration: nil, text: t,
+                             synced: t.contains("[0") || t.contains("[1"), source: "歌词 API 服务")
+    }
+
     struct CoverHit: Identifiable, Hashable {
         var id: String { url.absoluteString }
         var url: URL
@@ -666,4 +690,17 @@ final class MusicResume: ObservableObject {
             if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
         }
     }
+}
+
+
+struct MusicLyricHit: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var artist: String
+    var album: String
+    var duration: Double?
+    var text: String
+    var synced: Bool
+    var source: String
+    var lines: Int { text.split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count }
 }

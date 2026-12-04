@@ -100,6 +100,7 @@ struct MusicCardRow: View {
     var track: MusicTrack
     var number: Int?
     var showAlbum = false
+    var select: MusicSelect? = nil
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var offline = MusicOffline.shared
@@ -113,9 +114,11 @@ struct MusicCardRow: View {
 
     var body: some View {
         let now = player.current?.id == track.id
+        let sel = select?.on == true
         HStack(spacing: 12) {
-            Button(action: action) {
+            Button { if sel { select?.toggle() } else { action() } } label: {
                 HStack(spacing: 12) {
+                    if sel { MusicCheck(on: select?.picked == true) }
                     MusicCover(cover: track.cover, size: 50, corner: 8)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
@@ -143,12 +146,14 @@ struct MusicCardRow: View {
             }
             .buttonStyle(.plain)
             if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
-            Menu { TrackMenu(tracks: [track]) } label: {
-                Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 34, height: 40)
+            if !sel {
+                Menu { TrackMenu(tracks: [track], onSelect: select?.begin) } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 34, height: 40)
+                }
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
-        .contextMenu { TrackMenu(tracks: [track]) }
+        .contextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 }
 
@@ -180,7 +185,15 @@ struct MusicAlbumView: View {
     @ObservedObject private var job = MusicScrapeJob.shared
     @State private var pickCover = false
     @State private var tint: UIColor?
+    @State private var selecting = false
+    @State private var picked: Set<String> = []
+    @ObservedObject private var del = MusicDeleteCenter.shared
     private var aid: String { job.moved[albumId] ?? albumId }
+    private func sel(_ t: MusicTrack) -> MusicSelect {
+        MusicSelect(on: selecting, picked: picked.contains(t.id),
+                    toggle: { if picked.contains(t.id) { picked.remove(t.id) } else { picked.insert(t.id) } },
+                    begin: { picked = [t.id]; selecting = true })
+    }
 
     var body: some View {
         let bg = CoverTint.dark(tint)
@@ -227,7 +240,7 @@ struct MusicAlbumView: View {
                                 Text("碟 \(t.disc ?? 1)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
                             }
-                            MusicCardRow(track: t, number: t.track ?? (i + 1)) { player.play(a.tracks, start: i) }
+                            MusicCardRow(track: t, number: t.track ?? (i + 1), select: sel(t)) { player.play(a.tracks, start: i) }
                             if i < a.tracks.count - 1 { Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 76) }
                         }
                     }
@@ -250,6 +263,7 @@ struct MusicAlbumView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         TrackMenu(tracks: a.tracks)
+                        Button { picked = []; selecting = true } label: { Label("多选删除源文件…", systemImage: "checkmark.circle") }
                         Button { pickCover = true } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
                         if job.albumId == a.id {
                             Button(role: .destructive) { job.cancel() } label: { Label("停止刮削", systemImage: "stop.circle") }
@@ -259,6 +273,15 @@ struct MusicAlbumView: View {
                         }
                     } label: { Image(systemName: "ellipsis") }
                 }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecting, let a = store.album(aid) {
+                MusicSelectBar(count: picked.count, busy: del.busy,
+                               disabledReason: store.scanning != nil ? "正在扫描或读取标签，完成后才能删除" : nil,
+                               onCancel: { selecting = false; picked = [] },
+                               onAll: { picked = Set(a.tracks.map(\.id)) },
+                               onDelete: { MusicDeleteCenter.shared.request(a.tracks.filter { picked.contains($0.id) }) { selecting = false; picked = [] } })
             }
         }
         .overlay(alignment: .bottom) {
@@ -308,6 +331,23 @@ struct MusicArtistView: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
     @State private var tint: UIColor?
+    /// 多选：歌曲存歌曲 id，专辑存 "album:" + 专辑 id
+    @State private var selecting = false
+    @State private var picked: Set<String> = []
+    @ObservedObject private var del = MusicDeleteCenter.shared
+    private func flip(_ k: String) { if picked.contains(k) { picked.remove(k) } else { picked.insert(k) } }
+    private func sel(_ t: MusicTrack) -> MusicSelect {
+        MusicSelect(on: selecting, picked: picked.contains(t.id), toggle: { flip(t.id) }, begin: { picked = [t.id]; selecting = true })
+    }
+    private func pickedTracks(_ albums: [MusicAlbum]) -> [MusicTrack] {
+        var seen = Set<String>()
+        var out: [MusicTrack] = []
+        for a in albums {
+            let whole = picked.contains("album:" + a.id)
+            for t in a.tracks where (whole || picked.contains(t.id)) && seen.insert(t.id).inserted { out.append(t) }
+        }
+        return out
+    }
 
     var body: some View {
         let albums = MusicArtistData.albums(name)
@@ -364,7 +404,7 @@ struct MusicArtistView: View {
                     header(songs.played ? "常听歌曲" : "歌曲", MusicRoute.artistSongs(name))
                     VStack(spacing: 0) {
                         ForEach(Array(top.enumerated()), id: \.element.id) { i, t in
-                            MusicCardRow(track: t, number: i + 1, showAlbum: true) { player.play(songs.list, start: i) }
+                            MusicCardRow(track: t, number: i + 1, showAlbum: true, select: sel(t)) { player.play(songs.list, start: i) }
                             if i < top.count - 1 { Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 76) }
                         }
                     }
@@ -378,15 +418,22 @@ struct MusicArtistView: View {
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: 14) {
                             ForEach(albums) { a in
-                                NavigationLink(value: MusicRoute.album(a.id)) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        MusicCover(cover: a.cover, size: 168, corner: 14)
-                                        Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                        Text(a.year.map { String($0) } ?? "\(a.tracks.count) 首").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    .frame(width: 168)
+                                let tile = VStack(alignment: .leading, spacing: 4) {
+                                    MusicCover(cover: a.cover, size: 168, corner: 14)
+                                        .overlay(alignment: .topTrailing) {
+                                            if selecting { MusicCheck(on: picked.contains("album:" + a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
+                                        }
+                                    Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Text(a.year.map { String($0) } ?? "\(a.tracks.count) 首").font(.caption).foregroundStyle(.secondary)
                                 }
-                                .buttonStyle(.plain)
+                                .frame(width: 168)
+                                if selecting {
+                                    Button { flip("album:" + a.id) } label: { tile }.buttonStyle(.plain)
+                                } else {
+                                    NavigationLink(value: MusicRoute.album(a.id)) { tile }
+                                        .buttonStyle(.plain)
+                                        .contextMenu { TrackMenu(tracks: a.tracks, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
+                                }
                             }
                         }
                         .padding(.horizontal, 16)
@@ -404,8 +451,20 @@ struct MusicArtistView: View {
         .toolbar {
             if !all.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu { TrackMenu(tracks: all) } label: { Image(systemName: "ellipsis") }
+                    Menu {
+                        TrackMenu(tracks: all)
+                        Button { picked = []; selecting = true } label: { Label("多选删除源文件…", systemImage: "checkmark.circle") }
+                    } label: { Image(systemName: "ellipsis") }
                 }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecting {
+                MusicSelectBar(count: pickedTracks(albums).count, busy: del.busy,
+                               disabledReason: store.scanning != nil ? "正在扫描或读取标签，完成后才能删除" : nil,
+                               onCancel: { selecting = false; picked = [] },
+                               onAll: { picked = Set(albums.map { "album:" + $0.id }) },
+                               onDelete: { MusicDeleteCenter.shared.request(pickedTracks(albums)) { selecting = false; picked = [] } })
             }
         }
         .task(id: latest?.cover) { tint = await CoverTint.color(latest?.cover) }
@@ -427,6 +486,9 @@ struct MusicArtistSongsView: View {
     var name: String
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
+    @State private var selecting = false
+    @State private var picked: Set<String> = []
+    @ObservedObject private var del = MusicDeleteCenter.shared
 
     var body: some View {
         let songs = MusicArtistData.songs(MusicArtistData.albums(name))
@@ -441,13 +503,34 @@ struct MusicArtistSongsView: View {
             }
             Section {
                 ForEach(Array(songs.list.enumerated()), id: \.element.id) { i, t in
-                    TrackRow(track: t, showCover: true) { player.play(songs.list, start: i) }
+                    TrackRow(track: t, showCover: true,
+                             select: MusicSelect(on: selecting, picked: picked.contains(t.id),
+                                                 toggle: { if picked.contains(t.id) { picked.remove(t.id) } else { picked.insert(t.id) } },
+                                                 begin: { picked = [t.id]; selecting = true })) { player.play(songs.list, start: i) }
                 }
             } header: {
                 if songs.played { Text("按播放次数") }
             }
         }
         .navigationTitle(name)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    TrackMenu(tracks: songs.list)
+                    Button { picked = []; selecting = true } label: { Label("多选删除源文件…", systemImage: "checkmark.circle") }
+                } label: { Image(systemName: "ellipsis") }
+                .disabled(songs.list.isEmpty)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecting {
+                MusicSelectBar(count: picked.count, busy: del.busy,
+                               disabledReason: store.scanning != nil ? "正在扫描或读取标签，完成后才能删除" : nil,
+                               onCancel: { selecting = false; picked = [] },
+                               onAll: { picked = Set(songs.list.map(\.id)) },
+                               onDelete: { MusicDeleteCenter.shared.request(songs.list.filter { picked.contains($0.id) }) { selecting = false; picked = [] } })
+            }
+        }
     }
 }
 
@@ -650,6 +733,7 @@ struct NowPlayingView: View {
                     .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
                     .toolbar { ToolbarItem(placement: .topBarLeading) { Button { goto = nil } label: { Image(systemName: "chevron.down") } } }
             }
+            .modifier(MusicDeleteHost())
         }
         .sheet(item: $scrape) { MusicScrapeSheet(track: $0) }
         .sheet(isPresented: $showQueue) {
@@ -663,6 +747,7 @@ struct NowPlayingView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showQueue = false } } }
             }
+            .modifier(MusicDeleteHost())
             .presentationDetents([.medium, .large])
         }
     }

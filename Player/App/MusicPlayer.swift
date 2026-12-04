@@ -617,6 +617,14 @@ final class MusicPlayer: ObservableObject {
         }
     }
     @Published var lyricsNote: String?
+    /// 刮削页选中的歌词：存缓存，正在放这首就立刻换上
+    func setLyrics(_ trackId: String, _ text: String) {
+        Lyrics.store(trackId, text)
+        guard current?.id == trackId else { return }
+        lyricsFor = trackId
+        lyricsNote = nil
+        lyrics = Lyrics.parse(text)
+    }
 
     /// 当前该亮的那一行
     func lyricIndex(at t: Double) -> Int? {

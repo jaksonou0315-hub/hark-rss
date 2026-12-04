@@ -132,3 +132,78 @@ struct MusicCheck: View {
             .foregroundStyle(on ? Color.pink : Color.secondary)
     }
 }
+
+// MARK: - 长按「删除歌曲」/ 专辑页、歌手页多选删除：共用一个确认弹窗（挂在根视图和播放页上）
+
+@MainActor
+final class MusicDeleteCenter: ObservableObject {
+    static let shared = MusicDeleteCenter()
+    @Published var ask = false
+    @Published private(set) var groups: [MusicDeleteGroup] = []
+    @Published private(set) var busy = false
+    @Published var result: String?
+    private var done: (() -> Void)?
+
+    func request(_ ts: [MusicTrack], done: (() -> Void)? = nil) {
+        let ts = ts.filter { !RadioStore.isRadio($0) }
+        guard !busy, !ts.isEmpty else { return }
+        if MusicStore.shared.scanning != nil { result = "正在扫描或读取标签，完成后才能删除。"; return }
+        groups = MusicStore.shared.deleteGroups(ts)
+        self.done = done
+        ask = true
+    }
+
+    var title: String {
+        let n = groups.filter { $0.kind != .unsupported }.reduce(0) { $0 + $1.tracks.count }
+        return n == 0 ? "选中的歌都不能删除" : "删除 \(n) 首歌的源文件？"
+    }
+    var canDelete: Bool { groups.contains { $0.kind != .unsupported } }
+
+    func run() {
+        let ts = groups.filter { $0.kind != .unsupported }.flatMap(\.tracks)
+        let skipped: [(title: String, why: String)] = groups.filter { $0.kind == .unsupported }.flatMap(\.tracks).map { ($0.title, "这个文件源暂不支持删除") }
+        guard !ts.isEmpty else { return }
+        busy = true
+        Task {
+            let failed = await MusicStore.shared.deleteSourceFiles(ts) + skipped
+            let ok = ts.count - failed.count + skipped.count
+            var lines = ["已删除 \(ok) 首" + (failed.isEmpty ? "。" : "，失败 \(failed.count) 首：")]
+            lines += failed.prefix(30).map { "\($0.0)：\($0.1)" }
+            if failed.count > 30 { lines.append("……还有 \(failed.count - 30) 首") }
+            busy = false
+            done?(); done = nil
+            result = lines.joined(separator: "\n")
+        }
+    }
+    func cancel() { done = nil }
+}
+
+struct MusicDeleteHost: ViewModifier {
+    @ObservedObject private var c = MusicDeleteCenter.shared
+    func body(content: Content) -> some View {
+        content
+            .alert(c.title, isPresented: $c.ask) {
+                if c.canDelete { Button("删除", role: .destructive) { c.run() } }
+                Button("取消", role: .cancel) { c.cancel() }
+            } message: { Text(MusicStore.deleteMessage(c.groups)) }
+            .alert("删除结果", isPresented: Binding(get: { c.result != nil && !c.ask }, set: { if !$0 { c.result = nil } })) {
+                Button("好", role: .cancel) {}
+            } message: { Text(c.result ?? "") }
+            .overlay(alignment: .top) {
+                if c.busy {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在删除源文件…").font(.footnote) }
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Color.black.opacity(0.8), in: Capsule()).padding(.top, 6)
+                }
+            }
+    }
+}
+
+/// 列表行的多选状态（没有就是普通行）
+struct MusicSelect {
+    var on: Bool
+    var picked: Bool
+    var toggle: () -> Void
+    /// 长按菜单里的「多选」：进入多选并选中这一行
+    var begin: () -> Void
+}

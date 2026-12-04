@@ -50,12 +50,12 @@ enum MusicScrape {
         return try? JSONSerialization.jsonObject(with: d)
     }
 
-    static func itunes(_ term: String) async -> [MusicSongHit] {
+    static func itunes(_ term: String, limit: Int = 15) async -> [MusicSongHit] {
         var out: [MusicSongHit] = []
         for country in ["cn", "us"] {
             var c = URLComponents(string: "https://itunes.apple.com/search")!
             c.queryItems = [.init(name: "term", value: term), .init(name: "entity", value: "song"),
-                            .init(name: "limit", value: "15"), .init(name: "country", value: country)]
+                            .init(name: "limit", value: String(limit)), .init(name: "country", value: country)]
             guard let u = c.url, let o = await json(u) as? [String: Any], let rs = o["results"] as? [[String: Any]] else { continue }
             for x in rs {
                 guard let title = x["trackName"] as? String else { continue }
@@ -78,14 +78,14 @@ enum MusicScrape {
         String(s.map { "+-&|!(){}[]^\"~*?:\\/".contains($0) ? " " : $0 }).trimmed
     }
 
-    static func musicBrainz(title: String, artist: String, album: String) async -> [MusicSongHit] {
+    static func musicBrainz(title: String, artist: String, album: String, limit: Int = 10) async -> [MusicSongHit] {
         let t = q(title)
         guard !t.isEmpty else { return [] }
         var query = "recording:\"\(t)\""
         let a = q(artist)
         if !a.isEmpty, a != "未知歌手" { query += " AND artist:\"\(a)\"" }
         var c = URLComponents(string: "https://musicbrainz.org/ws/2/recording")!
-        c.queryItems = [.init(name: "query", value: query), .init(name: "fmt", value: "json"), .init(name: "limit", value: "10")]
+        c.queryItems = [.init(name: "query", value: query), .init(name: "fmt", value: "json"), .init(name: "limit", value: String(min(limit, 100)))]
         guard let u = c.url else { return [] }
         await MusicBrainzGate.shared.wait()
         guard let o = await json(u) as? [String: Any], let recs = o["recordings"] as? [[String: Any]] else { return [] }
@@ -157,9 +157,10 @@ enum MusicScrape {
     }
 
     /// Apple Music + MusicBrainz，按分数排好
-    static func search(term: String, title: String, artist: String, album: String, duration: Double?) async -> [MusicSongHit] {
-        async let a = itunes(term.trimmed.isEmpty ? title : term)
-        async let b = musicBrainz(title: title, artist: artist, album: album)
+    static func search(term: String, title: String, artist: String, album: String, duration: Double?,
+                       limit: Int = 15, mbTitle: String? = nil, mbArtist: String? = nil) async -> [MusicSongHit] {
+        async let a = itunes(term.trimmed.isEmpty ? title : term, limit: limit)
+        async let b = musicBrainz(title: mbTitle ?? title, artist: mbArtist ?? artist, album: album, limit: limit)
         let all = await a + b
         return all.map { score($0, title: title, artist: artist, album: album, duration: duration) }
             .sorted { $0.score != $1.score ? $0.score > $1.score : ($0.diff ?? 99) < ($1.diff ?? 99) }
@@ -169,12 +170,23 @@ enum MusicScrape {
 extension MusicStore {
     /// 写入刮削结果。wholeAlbum：同文件夹同专辑的其他歌一起改专辑名、专辑艺人、年份和封面。
     /// withCover = false 时不动封面（整张专辑刮削时封面最后统一处理）。
-    func applyScrape(_ id: String, _ h: MusicSongHit, wholeAlbum: Bool, withCover: Bool = true) async -> Bool {
+    func applyScrape(_ id: String, _ h: MusicSongHit, wholeAlbum: Bool, withCover: Bool = true, meta: Bool = true) async -> Bool {
         var coverName: String?
         if withCover, let u = h.art { coverName = await Self.downloadArt(u, key: h.id + ":" + h.album) }
         guard let i = tracks.firstIndex(where: { $0.id == id }) else { return false }
         var all = tracks
         let old = all[i]
+        // 只换封面：不动歌名、歌手、专辑
+        if !meta {
+            guard let c = coverName else { return false }
+            for j in all.indices where j == i || (wholeAlbum && all[j].folderId == old.folderId && all[j].albumKey == old.albumKey) {
+                all[j].cover = c; all[j].coverManual = true
+            }
+            tracks = all
+            save()
+            MusicPlayer.shared.refreshInfo(all.filter { $0.cover == c })
+            return true
+        }
         func fillAlbum(_ t: inout MusicTrack) {
             if !h.album.isEmpty { t.album = h.album }
             if !h.albumArtist.isEmpty { t.albumArtist = h.albumArtist }
@@ -281,107 +293,245 @@ final class MusicScrapeJob: ObservableObject {
     }
 }
 
+/// 刮削元数据（播放页 …）：第一页选刮削内容 + 自动刮削 / 手动搜索；第二页是各来源的结果，底部搜索框
 struct MusicScrapeSheet: View {
     var track: MusicTrack
     @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var artist = ""
-    @State private var hits: [MusicSongHit] = []
-    @State private var loading = false
-    @State private var searched = false
-    @State private var wholeAlbum = true
-    @State private var applying = false
-    @State private var failed = false
+    @AppStorage("music.scrape.meta") private var wantMeta = true
+    @AppStorage("music.scrape.cover") private var wantCover = true
+    @AppStorage("music.scrape.lyrics") private var wantLyrics = false
+    @AppStorage("music.scrape.limit") private var limit = 20
+    @AppStorage("music.scrape.wholeAlbum") private var wholeAlbum = true
+    @State private var manual = false
+    @State private var autoRunning = false
+    @State private var note: String?
+    @State private var changed = false
 
-    private var unsure: Bool { searched && !hits.isEmpty && !hits.contains(where: MusicScrape.confident) }
+    private var nothing: Bool { !wantMeta && !wantCover && !wantLyrics }
+    private var cur: MusicTrack { MusicStore.shared.tracks.first { $0.id == track.id } ?? track }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    TextField("歌名", text: $title).submitLabel(.search).onSubmit { search() }
-                    TextField("歌手", text: $artist).submitLabel(.search).onSubmit { search() }
-                    Button("搜索") { search() }.disabled(title.trimmed.isEmpty || loading)
-                    Toggle("同专辑的其他歌一起改专辑、年份和封面", isOn: $wholeAlbum)
-                } header: {
-                    Text("现在：\(track.title) · \(track.artist)" + (track.album.isEmpty ? "" : " · \(track.album)")
-                         + (track.duration.map { " · " + MusicScrape.clock($0) } ?? ""))
-                } footer: {
-                    Text("只在你点了才查。来源 Apple Music 和 MusicBrainz（封面来自 Cover Art Archive），按歌名、歌手、专辑和时长打分排序。选中一条会覆盖歌名、歌手、专辑、年份、曲序和封面，以后重新读标签也不会改回去。")
+                    HStack(spacing: 14) {
+                        MusicCover(cover: cur.cover, size: 70, corner: 10)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(cur.title).font(.headline).lineLimit(1)
+                            Text(cur.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            if let d = cur.duration { Text(MusicScrape.clock(d)).font(.subheadline).foregroundStyle(.tertiary) }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                Section("刮削内容") {
+                    Toggle("元数据（标题、艺术家、专辑）", isOn: $wantMeta)
+                    Toggle("封面", isOn: $wantCover)
+                    Toggle("歌词", isOn: $wantLyrics)
+                    if wantMeta || wantCover {
+                        Toggle("同专辑的其他歌一起改专辑、年份和封面", isOn: $wholeAlbum)
+                    }
                 }
                 Section {
-                    if loading {
-                        HStack { Spacer(); ProgressView(); Spacer() }
-                    } else if searched && hits.isEmpty {
-                        Text("没有找到，换个关键词试试").foregroundStyle(.secondary)
+                    Button { runAuto() } label: {
+                        HStack {
+                            Label("自动刮削", systemImage: "wand.and.stars")
+                            if autoRunning { Spacer(); ProgressView() }
+                        }
                     }
-                    if unsure {
-                        Label("时长都对不上，结果不确定，请自己确认是不是同一首", systemImage: "exclamationmark.triangle")
-                            .font(.footnote).foregroundStyle(.orange)
-                    }
-                    ForEach(hits) { h in
-                        Button { apply(h) } label: { row(h) }.buttonStyle(.plain)
-                    }
+                    .disabled(nothing || autoRunning)
+                    Button { manual = true } label: { Label("手动搜索", systemImage: "magnifyingglass") }
+                        .disabled(nothing || autoRunning)
+                    Picker(selection: $limit) {
+                        ForEach([5, 10, 20, 30, 50], id: \.self) { Text("\($0)").tag($0) }
+                    } label: { Label("每个源结果上限", systemImage: "list.number") }
+                } footer: {
+                    if let note { Text(note) }
+                    else { Text("只在你点了才查。元数据和封面来自 Apple Music、MusicBrainz（封面 Cover Art Archive），歌词来自 LRCLIB 和你设置的歌词 API。自动刮削只采用时长和名字都对得上的结果。") }
                 }
             }
             .navigationTitle("刮削元数据")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
-            .disabled(applying)
-            .overlay { if applying { ProgressView("正在写入").padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
-            .alert("写入失败，这首歌已不在音乐库里", isPresented: $failed) { Button("好", role: .cancel) {} }
-            .task {
-                guard !searched, title.isEmpty else { return }
-                title = track.title
-                artist = track.artist == "未知歌手" ? "" : track.artist
-                search()
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(changed ? "完成" : "取消") { dismiss() } } }
+            .navigationDestination(isPresented: $manual) {
+                MusicScrapeResults(track: cur, meta: wantMeta, cover: wantCover, lyrics: wantLyrics,
+                                   limit: limit, wholeAlbum: wholeAlbum, changed: $changed) { dismiss() }
             }
         }
     }
 
-    private func row(_ h: MusicSongHit) -> some View {
-        HStack(spacing: 12) {
-            AsyncImage(url: h.art.flatMap { URL(string: $0.absoluteString.replacingOccurrences(of: "600x600bb", with: "100x100bb").replacingOccurrences(of: "front-500", with: "front-250")) }) { img in
-                img.resizable().scaledToFill()
-            } placeholder: { Color(white: 0.2) }
-            .frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(h.title).lineLimit(1)
-                Text([h.artist, h.album].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(([h.source] + [h.year.map { "\($0) 年" }, h.track.map { "第 \($0) 首" }, h.duration.map { MusicScrape.clock($0) }].compactMap { $0 })
-                        .joined(separator: " · "))
-                        .foregroundStyle(.tertiary)
-                    if let d = h.diff {
-                        Text(d <= 3 ? "时长吻合" : "时长差 \(Int(d.rounded())) 秒").foregroundStyle(d <= 8 ? .green : .orange)
-                    }
+    private func runAuto() {
+        let t = cur
+        autoRunning = true
+        note = nil
+        Task {
+            var done: [String] = [], miss: [String] = []
+            if wantMeta || wantCover {
+                let hits = await MusicScrape.search(term: [t.title, t.artist == "未知歌手" ? "" : t.artist].joined(separator: " "),
+                                                    title: t.title, artist: t.artist, album: t.album, duration: t.duration, limit: limit)
+                if let best = hits.first(where: MusicScrape.confident) {
+                    let ok = await MusicStore.shared.applyScrape(t.id, best, wholeAlbum: wholeAlbum, withCover: wantCover, meta: wantMeta)
+                    if ok {
+                        if wantMeta { done.append("元数据") }
+                        if wantCover { done.append(best.art == nil ? "（没有封面）" : "封面") }
+                    } else { miss.append(wantMeta ? "元数据" : "封面") }
+                } else {
+                    if wantMeta { miss.append("元数据") }
+                    if wantCover { miss.append("封面") }
                 }
-                .font(.caption2)
             }
-            Spacer()
+            if wantLyrics {
+                if let text = await MusicOnline.lyrics(t), !text.trimmed.isEmpty {
+                    MusicPlayer.shared.setLyrics(t.id, text); done.append("歌词")
+                } else { miss.append("歌词") }
+            }
+            if !done.isEmpty { changed = true }
+            var parts: [String] = []
+            if !done.isEmpty { parts.append("已写入：" + done.joined(separator: "、")) }
+            if !miss.isEmpty { parts.append("没找到对得上的：" + miss.joined(separator: "、") + "，可以用手动搜索自己挑") }
+            note = parts.joined(separator: "。") + "。"
+            autoRunning = false
         }
+    }
+}
+
+/// 手动搜索结果：歌词（LRCLIB / 歌词 API）在前，元数据（Apple Music / MusicBrainz）按分数排
+struct MusicScrapeResults: View {
+    var track: MusicTrack
+    var meta: Bool
+    var cover: Bool
+    var lyrics: Bool
+    var limit: Int
+    var wholeAlbum: Bool
+    @Binding var changed: Bool
+    var close: () -> Void
+    @Environment(\.dismiss) private var back
+    @State private var q = ""
+    @State private var lyricHits: [MusicLyricHit] = []
+    @State private var hits: [MusicSongHit] = []
+    @State private var loading = false
+    @State private var searched = false
+    @State private var applying = false
+    @State private var applied: Set<String> = []
+    @State private var failed = false
+
+    var body: some View {
+        List {
+            if loading {
+                HStack { Spacer(); ProgressView(); Spacer() }
+            } else if searched && hits.isEmpty && lyricHits.isEmpty {
+                Text("没有找到，换个关键词试试").foregroundStyle(.secondary)
+            }
+            if !loading, (meta || cover), !hits.isEmpty, !hits.contains(where: MusicScrape.confident) {
+                Label("时长都对不上，结果不确定，请自己确认是不是同一首", systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
+            ForEach(lyricHits) { h in
+                Button { MusicPlayer.shared.setLyrics(track.id, h.text); applied.insert(h.id); changed = true } label: {
+                    row(art: nil, title: h.title.isEmpty ? track.title : h.title,
+                        sub: ([h.artist, h.album].filter { !$0.isEmpty } + ["找到\(h.synced ? "逐行" : "")歌词，共 \(h.lines) 行"]).joined(separator: " · "),
+                        source: h.source, time: h.duration.map(MusicScrape.clock), done: applied.contains(h.id))
+                }
+                .buttonStyle(.plain)
+            }
+            ForEach(hits) { h in
+                Button { apply(h) } label: {
+                    row(art: h.art, title: h.title, sub: [h.artist, h.album].filter { !$0.isEmpty }.joined(separator: " · "),
+                        source: h.source, time: h.duration.map(MusicScrape.clock), done: applied.contains(h.id), diff: h.diff)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .navigationTitle("刮削元数据")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button(changed ? "完成" : "取消") { close() } }
+            ToolbarItem(placement: .confirmationAction) { Button("返回") { back() } }
+        }
+        .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "歌名、歌手")
+        .onSubmit(of: .search) { search() }
+        .disabled(applying)
+        .overlay { if applying { ProgressView("正在写入").padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
+        .alert("写入失败（没有封面，或这首歌已不在音乐库里）", isPresented: $failed) { Button("好", role: .cancel) {} }
+        .task {
+            guard !searched, q.isEmpty else { return }
+            let a = track.artist == "未知歌手" ? "" : track.artist
+            q = [a, track.title].filter { !$0.isEmpty }.joined(separator: " - ")
+            search()
+        }
+    }
+
+    private func row(art: URL?, title: String, sub: String, source: String, time: String?, done: Bool, diff: Double? = nil) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Group {
+                if let art {
+                    AsyncImage(url: URL(string: art.absoluteString.replacingOccurrences(of: "600x600bb", with: "100x100bb").replacingOccurrences(of: "front-500", with: "front-250"))) { img in
+                        img.resizable().scaledToFill()
+                    } placeholder: { Color(white: 0.2) }
+                } else {
+                    ZStack { Color(white: 0.2); Image(systemName: "music.note").foregroundStyle(.secondary) }
+                }
+            }
+            .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline).lineLimit(1)
+                Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 8) {
+                    Text(source).foregroundStyle(.green)
+                    if let d = diff { Text(d <= 3 ? "时长吻合" : "时长差 \(Int(d.rounded())) 秒").foregroundStyle(d <= 8 ? Color.secondary : Color.orange) }
+                    if done { Label("已写入", systemImage: "checkmark.circle.fill").foregroundStyle(.pink) }
+                }
+                .font(.subheadline)
+            }
+            Spacer(minLength: 4)
+            if let time { Text(time).font(.subheadline).monospacedDigit().foregroundStyle(.secondary) }
+        }
+        .padding(.vertical, 4)
         .contentShape(Rectangle())
     }
 
     private func search() {
-        let t = title.trimmed, a = artist.trimmed
-        guard !t.isEmpty else { return }
+        let term = q.trimmed
+        guard !term.isEmpty else { return }
         loading = true
+        // 搜索词没改就按本地歌名 / 歌手查 MusicBrainz，改了就整句当歌名
+        let a = track.artist == "未知歌手" ? "" : track.artist
+        let untouched = term == [a, track.title].filter { !$0.isEmpty }.joined(separator: " - ")
+        let plain = term.replacingOccurrences(of: " - ", with: " ")
+        let wantLy = lyrics, wantMd = meta || cover, lim = limit, t = track
+        let ctitle = untouched ? t.title : plain, cartist = untouched ? a : ""
         Task {
-            let r = await MusicScrape.search(term: [t, a].filter { !$0.isEmpty }.joined(separator: " "), title: t, artist: a,
-                                             album: track.album, duration: track.duration)
-            hits = Array(r.prefix(30))
+            async let ly = Self.lyricsFound(wantLy, plain, lim, ctitle, cartist, t)
+            async let md = Self.metaFound(wantMd, plain, lim, ctitle, cartist, t)
+            let l = await ly, m = await md
+            lyricHits = l
+            hits = cover && !meta ? m.filter { $0.art != nil } : m
             loading = false
             searched = true
         }
     }
 
+    private static func lyricsFound(_ on: Bool, _ term: String, _ limit: Int, _ title: String, _ artist: String, _ t: MusicTrack) async -> [MusicLyricHit] {
+        guard on else { return [] }
+        async let a = MusicOnline.lrclibSearch(term, limit: limit)
+        async let b = MusicOnline.customLyricsHit(title: title, artist: artist, album: t.album, duration: t.duration)
+        let x = await a, y = await b
+        return x + (y.map { [$0] } ?? [])
+    }
+
+    private static func metaFound(_ on: Bool, _ term: String, _ limit: Int, _ title: String, _ artist: String, _ t: MusicTrack) async -> [MusicSongHit] {
+        guard on else { return [] }
+        return await MusicScrape.search(term: term, title: t.title, artist: t.artist, album: t.album, duration: t.duration,
+                                        limit: limit, mbTitle: title, mbArtist: artist)
+    }
+
     private func apply(_ h: MusicSongHit) {
         applying = true
         Task {
-            let ok = await MusicStore.shared.applyScrape(track.id, h, wholeAlbum: wholeAlbum)
+            let ok = await MusicStore.shared.applyScrape(track.id, h, wholeAlbum: wholeAlbum, withCover: cover, meta: meta)
             applying = false
-            if ok { dismiss() } else { failed = true }
+            if ok { applied.insert(h.id); changed = true } else { failed = true }
         }
     }
 }

@@ -224,6 +224,7 @@ struct MusicHomeView: View {
                     Button { toggle(a.id) } label: { tile }.buttonStyle(.plain)
                 } else {
                     NavigationLink(value: MusicRoute.album(a.id)) { tile }.buttonStyle(.plain)
+                        .contextMenu { TrackMenu(tracks: a.tracks, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil) }
                 }
             }
         }
@@ -274,10 +275,9 @@ struct MusicHomeView: View {
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(list.prefix(3000).enumerated()), id: \.element.id) { i, t in
-                HStack(spacing: 10) {
-                    if selecting { MusicCheck(on: picked.contains(t.id)).onTapGesture { toggle(t.id) } }
-                    TrackRow(track: t, showCover: true) { if selecting { toggle(t.id) } else { player.play(list, start: i) } }
-                }
+                TrackRow(track: t, showCover: true,
+                         select: MusicSelect(on: selecting, picked: picked.contains(t.id), toggle: { toggle(t.id) },
+                                             begin: { picked = [t.id]; selecting = true })) { player.play(list, start: i) }
                 Divider().padding(.leading, 64)
             }
         }
@@ -354,13 +354,15 @@ struct TrackRow: View {
     var track: MusicTrack
     var showCover = false
     var number: Int? = nil
+    var select: MusicSelect? = nil
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var offline = MusicOffline.shared
 
     var body: some View {
-        Button(action: action) {
+        Button { if let select, select.on { select.toggle() } else { action() } } label: {
             HStack(spacing: 12) {
+                if let select, select.on { MusicCheck(on: select.picked) }
                 if showCover {
                     MusicCover(cover: track.cover, size: 48, corner: 6)
                 } else {
@@ -387,13 +389,15 @@ struct TrackRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contextMenu { TrackMenu(tracks: [track]) }
+        .contextMenu { if select?.on != true { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 }
 
 /// 长按歌曲 / 专辑：下一首播放、收藏、加入歌单、缓存
 struct TrackMenu: View {
     var tracks: [MusicTrack]
+    /// 有就显示「多选」
+    var onSelect: (() -> Void)? = nil
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var offline = MusicOffline.shared
 
@@ -414,6 +418,14 @@ struct TrackMenu: View {
             Button(role: .destructive) { tracks.forEach { offline.remove($0) } } label: { Label("删除本机缓存", systemImage: "trash") }
         } else {
             Button { offline.download(tracks) } label: { Label(tracks.count == 1 ? "缓存到本机" : "全部缓存到本机", systemImage: "arrow.down.circle") }
+        }
+        if let onSelect {
+            Button(action: onSelect) { Label("多选", systemImage: "checkmark.circle") }
+        }
+        if !tracks.isEmpty, !tracks.contains(where: RadioStore.isRadio) {
+            Button(role: .destructive) { MusicDeleteCenter.shared.request(tracks) } label: {
+                Label(tracks.count == 1 ? "删除歌曲（源文件）…" : "删除这 \(tracks.count) 首歌曲（源文件）…", systemImage: "trash")
+            }
         }
     }
 }
