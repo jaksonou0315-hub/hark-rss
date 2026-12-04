@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.99（build 186），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.0（build 187），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -81,3 +81,6 @@
 
 ## 音乐主页（1.22.99，未真机验证）
 - MusicHome.swift：MusicKindChips、MusicHomeSections（MusicHomeView 的 tab 5「主页」，默认）、MusicCoverFlow（visualEffect 3D）、MusicChartSection（ChartPeriod/ChartKind，读 MusicUserData.playLog / plays）、MusicRecentAlbumsView（MusicRoute.recentAlbums）。MusicStore.recentAlbums() 按 MusicTrack.added，再按 tracks 下标。
+
+## 电台（1.23.0，未真机验证）
+- MusicRadio.swift：RadioStore（radio.json：stations/subs/homeId，sid 固定 UUID 标记电台 MusicTrack，id "radio:<uuid>"），MusicRadioSection、RadioManageView（MusicRoute.radioManage）。MusicKindChips 多了 radio 绑定。

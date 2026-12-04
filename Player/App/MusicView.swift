@@ -35,6 +35,7 @@ struct MusicHomeView: View {
     @State private var tab = 5
     @State private var q = ""
     @State private var kind: MusicKind = .music
+    @State private var radio = false
     @State private var showAPI = false
 
     private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
@@ -43,7 +44,7 @@ struct MusicHomeView: View {
         Group {
             if !store.loaded {
                 ProgressView("正在读取音乐库").frame(maxWidth: .infinity).padding(.top, 80)
-            } else if store.tracks.isEmpty && store.folders.isEmpty {
+            } else if store.tracks.isEmpty && store.folders.isEmpty && !radio {
                 ContentUnavailableView {
                     Label("音乐库是空的", systemImage: "music.note.list")
                 } description: {
@@ -53,8 +54,10 @@ struct MusicHomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         let kinds = store.kindsPresent
-                        if kinds.count > 1 { MusicKindChips(kinds: kinds, kind: $kind) }
-                        if kind == .music || !kinds.contains(kind) {
+                        MusicKindChips(kinds: kinds, kind: $kind, radio: $radio)
+                        if radio {
+                            MusicRadioSection()
+                        } else if kind == .music || !kinds.contains(kind) {
                         Picker("", selection: $tab) {
                             Text("主页").tag(5); Text("专辑").tag(0); Text("歌手").tag(1); Text("歌曲").tag(2); Text("歌单").tag(4); Text("文件夹").tag(3)
                         }
@@ -114,6 +117,7 @@ struct MusicHomeView: View {
             case .artistSongs(let n): MusicArtistSongsView(name: n)
             case .artistAlbums(let n): MusicArtistAlbumsView(name: n)
             case .recentAlbums: MusicRecentAlbumsView()
+            case .radioManage: RadioManageView()
             default: MusicListView(route: r)
             }
         }
@@ -226,6 +230,7 @@ enum MusicRoute: Hashable {
     case artistSongs(String)
     case artistAlbums(String)
     case recentAlbums
+    case radioManage
 }
 
 struct TrackRow: View {

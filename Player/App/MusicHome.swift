@@ -6,26 +6,34 @@ import SwiftUI
 struct MusicKindChips: View {
     var kinds: [MusicKind]
     @Binding var kind: MusicKind
+    /// 「电台」不是文件夹类型，单独一个标签
+    @Binding var radio: Bool
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                ForEach(kinds) { k in
-                    Button { withAnimation(.snappy) { kind = k } } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: k.icon).font(.body.weight(.semibold))
-                            if kind == k { Text(k.title).font(.subheadline.weight(.semibold)) }
-                        }
-                        .padding(.horizontal, kind == k ? 16 : 14).frame(height: 44)
-                        .foregroundStyle(kind == k ? Color.white : Color.primary)
-                        .background(kind == k ? Color.pink.opacity(0.9) : Color.primary.opacity(0.08), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(k.title)
+                if let first = kinds.first { chip(first.title, first.icon, on: !radio && kind == first) { radio = false; kind = first } }
+                chip("电台", "dot.radiowaves.left.and.right", on: radio) { radio = true }
+                ForEach(kinds.dropFirst()) { k in
+                    chip(k.title, k.icon, on: !radio && kind == k) { radio = false; kind = k }
                 }
             }
             .padding(.vertical, 2)
         }
+    }
+
+    private func chip(_ title: String, _ icon: String, on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button { withAnimation(.snappy) { act() } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.body.weight(.semibold))
+                if on { Text(title).font(.subheadline.weight(.semibold)) }
+            }
+            .padding(.horizontal, on ? 16 : 14).frame(height: 44)
+            .foregroundStyle(on ? Color.white : Color.primary)
+            .background(on ? Color.pink.opacity(0.9) : Color.primary.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 }
 

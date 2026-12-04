@@ -291,6 +291,7 @@ final class MusicPlayer: ObservableObject {
         quality = ""
         duration = current?.duration ?? 0
         pendingSeek = nil
+        if let tr = current, RadioStore.isRadio(tr) { loadRadio(tr, token: t); return }
         guard let tr = current, let s = SourceStore.shared.source(tr.sourceId) else { playing = false; error = "文件源已删除"; return }
         if MusicStore.shared.kind(of: tr).spoken { pendingSeek = MusicResume.shared.position(tr.id) }
         loading = true
@@ -313,6 +314,19 @@ final class MusicPlayer: ObservableObject {
                 self.error = "无法播放：\(error.localizedDescription)"
             }
         }
+    }
+
+    /// 电台：直接放直播地址（系统放不了的自动换 MPV），不记播放次数、不找歌词
+    private func loadRadio(_ tr: MusicTrack, token t: UUID) {
+        guard let u = URL(string: tr.file.path) else { playing = false; error = "电台地址无效"; return }
+        loading = true
+        playing = true
+        lyrics = []; lyricsFor = tr.id
+        activateSession()
+        updateNowPlaying()
+        startTimer()
+        let media = PlayableMedia(url: u, title: tr.title, resumeKey: "")
+        if Self.vlcOnly.contains(tr.file.ext) { startMPV(media) } else { startAV(media, track: tr) }
     }
 
     /// 缓存到本机的优先，否则向网盘要播放地址。
@@ -472,7 +486,7 @@ final class MusicPlayer: ObservableObject {
 
     /// 同名 .lrc → Emby / Jellyfin 服务器歌词 → 文件内嵌歌词；读到的存本地。
     private func loadLyrics(_ tr: MusicTrack, asset: AVURLAsset?) {
-        guard lyricsFor != tr.id else { return }
+        guard lyricsFor != tr.id, !RadioStore.isRadio(tr) else { return }
         lyricsFor = tr.id
         lyrics = []
         if let c = Lyrics.cached(tr.id) { lyrics = Lyrics.parse(c); return }
