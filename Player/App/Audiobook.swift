@@ -910,7 +910,7 @@ final class TranscriptJob: ObservableObject {
         return t.isEmpty ? fallback : String(t.prefix(120))
     }
 
-    /// 文本版写到 Documents/文字稿/<书名>/<章节名>.txt，文件 App 里能看到
+    /// LRC 版写到 Documents/文字稿/<书名>/<章节名>.lrc，文件 App 里能看到
     static func exportText(_ t: MusicTrack, _ lines: [Line]) {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let dir = docs.appendingPathComponent("文字稿").appendingPathComponent(safeName(t.album, "未知书名"))
@@ -918,8 +918,16 @@ final class TranscriptJob: ObservableObject {
         var name = safeName(t.title, t.file.baseName)
         if let n = t.track, n > 0, !name.hasPrefix(String(n)) { name = String(format: "%03d ", n) + name }
         if let d = t.disc, d > 1 { name = "第\(d)季 " + name }
-        let body = lines.map { "[\(MusicTime.text(max($0.at, 0.1)))] \($0.text)" }.joined(separator: "\n")
-        try? (body + "\n").write(to: dir.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
+        // LRC：[mm:ss.xx]一句，每段 50 秒；分钟超过 99 也照写
+        func stamp(_ x: Double) -> String {
+            let cs = Int((max(0, x) * 100).rounded())
+            return String(format: "[%02d:%02d.%02d]", cs / 6000, (cs / 100) % 60, cs % 100)
+        }
+        var head = ["[ti:\(t.title)]", "[al:\(t.album)]"]
+        if !t.artist.isEmpty { head.append("[ar:\(t.artist)]") }
+        head.append("[by:Hark 影音 语音识别]")
+        let body = lines.map { stamp($0.at) + $0.text.replacingOccurrences(of: "\n", with: " ") }
+        try? ((head + body).joined(separator: "\n") + "\n").write(to: dir.appendingPathComponent(name + ".lrc"), atomically: true, encoding: .utf8)
     }
 
     func cancel() { task?.cancel(); task = nil; running = false; status = "已停止" }
