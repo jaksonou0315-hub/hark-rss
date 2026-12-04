@@ -481,6 +481,10 @@ struct AudiobookNowPlayingView: View {
     @State private var edit: MusicAlbum?
     @State private var goto: MusicGoto?
     @State private var markNote: String?
+    @ObservedObject private var job = TranscriptJob.shared
+    /// 播放页中间显示文字稿（代替封面）
+    @State private var inlineText = false
+    @State private var savedLines: [TranscriptJob.Line] = []
 
     /// 前景白色，背景是这本书封面的毛玻璃
     private let ink = Color.white
@@ -513,6 +517,37 @@ struct AudiobookNowPlayingView: View {
             }
             .padding(.top, 10)
 
+            // 文字稿生成中：顶部一个小胶囊，点一下在封面和文字稿之间切换
+            if let t, job.running, job.trackId == t.id {
+                Button { withAnimation(.easeInOut(duration: 0.25)) { inlineText.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "waveform").font(.caption)
+                        Text("文字稿 · 正在识别 \(Int(job.progress * 100))%").font(.caption.weight(.medium)).monospacedDigit()
+                        ProgressView().controlSize(.mini).tint(.white)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Capsule().fill(Color.white.opacity(0.16)))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+            }
+
+            if inlineText, let t {
+                // 小封面 + 书名
+                HStack(spacing: 12) {
+                    MusicCover(cover: t.cover ?? book?.cover, size: 46, corner: 4)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(book?.title ?? t.album).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if let book, book.artist != "未知歌手" { Text(book.artist).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { inlineText = false } }
+                .padding(.top, 14)
+                inlinePanel(t)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
             HStack(spacing: 12) {
                 Text("正在收听").font(.footnote).tracking(2).foregroundStyle(.white.opacity(0.7))
                 Rectangle().fill(Color.white.opacity(0.3)).frame(height: 1)
@@ -557,6 +592,8 @@ struct AudiobookNowPlayingView: View {
                 .minimumScaleFactor(0.7)
             if let book, book.artist != "未知歌手" {
                 Text(book.artist).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 4)
+            }
+
             }
 
             // 章节名 + 上一章 / 下一章
@@ -619,7 +656,9 @@ struct AudiobookNowPlayingView: View {
                 Spacer(minLength: 4)
                 Button { showToc = true } label: { bottomItem(Image(systemName: "list.bullet"), "目录") }
                 Spacer(minLength: 4)
-                Button { showTranscript = true } label: { bottomItem(Image(systemName: "text.quote"), "文字稿") }
+                Button { withAnimation(.easeInOut(duration: 0.25)) { inlineText.toggle() } } label: {
+                    bottomItem(Image(systemName: "text.quote"), "文字稿").foregroundStyle(inlineText ? Color.red : ink)
+                }
                     .disabled(t == nil)
             }
             .padding(.top, 12)
@@ -648,6 +687,7 @@ struct AudiobookNowPlayingView: View {
         .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showToc) { if let book { BookTocSheet(book: book) } }
         .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t) } }
+        .task(id: (t?.id ?? "") + (job.running ? "r" : "d")) { savedLines = t.flatMap { TranscriptJob.saved($0.id) } ?? [] }
         .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book) } }
         .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
         .sheet(item: $goto) { g in
@@ -668,6 +708,74 @@ struct AudiobookNowPlayingView: View {
         let q = player.queue
         guard !q.isEmpty else { return nil }
         return MusicAlbum(id: key, title: t.album, artist: t.albumArtistName, cover: t.cover, tracks: q, year: t.year)
+    }
+
+    /// 播放页中间的文字稿：生成中显示进度，生成好显示全文，点一句跳到那里
+    @ViewBuilder private func inlinePanel(_ t: MusicTrack) -> some View {
+        let mine = job.trackId == t.id
+        let lines = mine && !job.lines.isEmpty ? job.lines : savedLines
+        if mine && job.running && lines.isEmpty {
+            VStack(spacing: 10) {
+                Spacer(minLength: 0)
+                Image(systemName: "waveform").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
+                Text("正在生成文字稿").font(.title3)
+                Text("正在识别 \(Int(job.progress * 100))%").font(.footnote).monospacedDigit().foregroundStyle(.white.opacity(0.75))
+                ProgressView(value: job.progress).tint(.white).frame(maxWidth: 200)
+                Text("生成好就显示在这里。生成时请让 Hark 影音留在前台。").font(.caption).foregroundStyle(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 12) {
+                    Button("查看详情") { showTranscript = true }.font(.footnote.weight(.medium))
+                        .padding(.horizontal, 14).padding(.vertical, 7).background(Capsule().fill(Color.white.opacity(0.16)))
+                    Button("停止") { job.cancel() }.font(.footnote.weight(.medium))
+                        .padding(.horizontal, 14).padding(.vertical, 7).background(Capsule().fill(Color.white.opacity(0.16)))
+                }
+                .padding(.top, 4)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity)
+        } else if lines.isEmpty {
+            VStack(spacing: 10) {
+                Spacer(minLength: 0)
+                Image(systemName: "text.quote").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
+                Text("这一章还没有文字稿").font(.title3)
+                if mine, !job.status.isEmpty, !job.running { Text(job.status).font(.caption).foregroundStyle(.orange).multilineTextAlignment(.center) }
+                Button { job.start(t) } label: { Label("生成文字稿", systemImage: "waveform.and.mic").font(.footnote.weight(.medium)) }
+                    .padding(.horizontal, 14).padding(.vertical, 7).background(Capsule().fill(Color.white.opacity(0.16)))
+                    .disabled(job.running)
+                if job.running, !mine { Text("另一章正在生成，等它完成").font(.caption).foregroundStyle(.white.opacity(0.6)) }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            let curAt = player.current?.id == t.id ? player.elapsed : -1
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        if mine && job.running {
+                            Text("还在识别 \(Int(job.progress * 100))%，后面的内容稍后出现").font(.caption).foregroundStyle(.white.opacity(0.6))
+                        }
+                        ForEach(lines, id: \.self) { l in
+                            let now = curAt >= l.at && curAt < l.at + 50
+                            Button { player.seek(l.at) } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(MusicTime.text(max(l.at, 0.1))).font(.caption2).monospacedDigit().foregroundStyle(.white.opacity(0.55))
+                                    Text(l.text).font(.body).foregroundStyle(now ? Color.white : .white.opacity(0.55))
+                                        .multilineTextAlignment(.leading)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .id(l.at)
+                        }
+                    }
+                    .padding(.vertical, 12)
+                }
+                .scrollIndicators(.hidden)
+                .onChange(of: Int(curAt / 50)) { _, _ in
+                    if let l = lines.last(where: { $0.at <= curAt }) { withAnimation { proxy.scrollTo(l.at, anchor: .center) } }
+                }
+                .onAppear { if let l = lines.last(where: { $0.at <= curAt }) { proxy.scrollTo(l.at, anchor: .center) } }
+            }
+        }
     }
 
     private func bottomItem(_ big: String, _ small: String) -> some View {
