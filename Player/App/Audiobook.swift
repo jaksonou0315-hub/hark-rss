@@ -488,7 +488,7 @@ struct AudiobookNowPlayingView: View {
 
     var body: some View {
         let t = player.current
-        let book = t.flatMap { store.album($0.albumKey) }
+        let book = bookFor(t)
         let idx = t.flatMap { tr in book?.tracks.firstIndex { $0.id == tr.id } } ?? player.index
         let total = book?.tracks.count ?? player.queue.count
         let st = book.map { BookStats.listened($0) }
@@ -527,7 +527,7 @@ struct AudiobookNowPlayingView: View {
                     .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("当前章节").font(.footnote).tracking(1).foregroundStyle(.white.opacity(0.7))
-                    Text("\(idx + 1)").font(.system(size: 52, weight: .regular, design: .serif))
+                    Text("\(idx + 1)").font(.system(size: 40, weight: .regular, design: .serif))
                         .minimumScaleFactor(0.4).lineLimit(1)
                     Text("/ \(total)").font(.title3).foregroundStyle(.white.opacity(0.7))
                     GeometryReader { g in
@@ -587,17 +587,17 @@ struct AudiobookNowPlayingView: View {
             // 控制
             HStack {
                 Spacer()
-                Button { player.seek(max(0, player.elapsed - 15)) } label: { Image(systemName: "gobackward.15").font(.system(size: 30)) }
+                Button { player.seek(max(0, player.elapsed - 15)) } label: { Image(systemName: "gobackward.15").font(.system(size: 26)) }
                 Spacer()
                 Button { player.toggle() } label: {
                     ZStack {
-                        Circle().fill(ink).frame(width: 78, height: 78)
+                        Circle().fill(ink).frame(width: 62, height: 62)
                         if player.loading { ProgressView().tint(paper) }
-                        else { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 30)).foregroundStyle(paper) }
+                        else { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 24)).foregroundStyle(paper) }
                     }
                 }
                 Spacer()
-                Button { player.seek(min(player.duration, player.elapsed + 30)) } label: { Image(systemName: "goforward.30").font(.system(size: 30)) }
+                Button { player.seek(min(player.duration, player.elapsed + 30)) } label: { Image(systemName: "goforward.30").font(.system(size: 26)) }
                 Spacer()
             }
             .padding(.top, 12)
@@ -658,6 +658,16 @@ struct AudiobookNowPlayingView: View {
             }
             .modifier(MusicDeleteHost())
         }
+    }
+
+    /// 找这一章所在的书：先用曲库里这首现在的分组（读标签 / 合并季之后 key 会变），找不到就用播放队列拼一本，保证全书进度和剩余时间总能显示
+    private func bookFor(_ t: MusicTrack?) -> MusicAlbum? {
+        guard let t else { return nil }
+        let key = store.tracks.first(where: { $0.id == t.id })?.albumKey ?? t.albumKey
+        if let a = store.album(key) ?? store.album(t.albumKey) { return a }
+        let q = player.queue
+        guard !q.isEmpty else { return nil }
+        return MusicAlbum(id: key, title: t.album, artist: t.albumArtistName, cover: t.cover, tracks: q, year: t.year)
     }
 
     private func bottomItem(_ big: String, _ small: String) -> some View {
