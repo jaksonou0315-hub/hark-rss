@@ -21,19 +21,63 @@ enum MusicTagReader {
     static let headBytes = 256 * 1024
     static let maxBytes = 8 * 1024 * 1024
 
-    /// 扫描用：封面在后台先缩成 600px，主线程只写小文件
-    static func readSmallArt(_ p: SourceProvider, _ f: RemoteFile) async -> FileTags? {
-        var tags = await read(p, f)
+    /// 扫描用：封面在后台先缩成 600px，主线程只写小文件。wantArt = false（文件夹里已有封面图）时不取内嵌封面。
+    static func readSmallArt(_ p: SourceProvider, _ f: RemoteFile, wantArt: Bool = true) async -> FileTags? {
+        guard let m = try? await p.playable(f) else { return nil }
+        var tags = await read(m, ext: f.ext, size: f.size, wantArt: wantArt)
+        if !wantArt { tags?.art = nil }
         if let a = tags?.art { tags?.art = autoreleasepool { MusicStore.shrinkArt(a) } }
         return tags
     }
 
     static func read(_ p: SourceProvider, _ f: RemoteFile) async -> FileTags? {
         guard let m = try? await p.playable(f) else { return nil }
-        return await read(m, ext: f.ext)
+        return await read(m, ext: f.ext, size: f.size)
     }
 
-    static func read(_ m: PlayableMedia, ext: String) async -> FileTags? {
+    /// 先用 TagLib（只喂文件头 / 尾部 / moov 的字节）读，读不到再用原来的 Swift 解析和系统读取兜底
+    static func read(_ m: PlayableMedia, ext: String, size: Int64 = 0, wantArt: Bool = true) async -> FileTags? {
+        if let buf = await TagBytes.gather(m, ext: ext, size: Int(size), wantArt: wantArt),
+           let t = taglib(buf, ext: ext, wantArt: wantArt), !t.isEmpty {
+            return t
+        }
+        return await readLegacy(m, ext: ext)
+    }
+
+    /// TagLib 读出来的时长只在这些格式上可信（其余要整首文件才算得准）
+    static let trustedDuration: Set<String> = ["flac", "m4a", "m4b", "mp4", "alac", "aac", "ape", "wv", "dsf", "dff", "tta"]
+
+    static func taglib(_ buf: [UInt8], ext: String, wantArt: Bool) -> FileTags? {
+        let props = trustedDuration.contains(ext)
+        guard let r = autoreleasepool(invoking: { HKTagLib.readData(Data(buf), ext: ext, wantArt: wantArt, readProperties: props) }) else { return nil }
+        var t = FileTags()
+        t.title = fixLegacy(r.title)
+        t.artist = fixLegacy(r.artist)
+        t.album = fixLegacy(r.album)
+        t.albumArtist = fixLegacy(r.albumArtist)
+        t.track = r.track > 0 ? r.track : nil
+        t.disc = r.disc > 0 ? r.disc : nil
+        t.year = (1900...2100).contains(r.year) ? r.year : nil
+        if props, r.duration > 0 { t.duration = r.duration }
+        t.art = r.art
+        return t
+    }
+
+    /// TagLib 把 GBK / Big5 的老标签当 Latin-1 读成乱码（每个字符都在 U+00FF 以内）；还原字节后按 GB18030、Big5 转，转出汉字才采用
+    static func fixLegacy(_ s: String?) -> String? {
+        guard let s, !s.isEmpty else { return s }
+        let scalars = s.unicodeScalars
+        guard scalars.allSatisfy({ $0.value <= 0xFF }), scalars.contains(where: { $0.value >= 0x80 }) else { return s }
+        let d = Data(scalars.map { UInt8($0.value) })
+        func hasHan(_ x: String) -> Bool { x.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) } }
+        if let u = String(data: d, encoding: .utf8), hasHan(u) { return u }
+        if let g = String(data: d, encoding: gb18030), hasHan(g) { return g }
+        if let b = String(data: d, encoding: big5), hasHan(b) { return b }
+        return s
+    }
+
+    /// 原来的读法（Swift 解析 ID3v2 / FLAC，m4a 等交给系统）
+    static func readLegacy(_ m: PlayableMedia, ext: String) async -> FileTags? {
         guard var d = await fetch(m, from: 0, count: headBytes), d.count >= 10 else { return nil }
         var tags: FileTags?
         var flacAt = 0
@@ -81,7 +125,8 @@ enum MusicTagReader {
         r.setValue("bytes=\(from)-\(from + count - 1)", forHTTPHeaderField: "Range")
         guard let (bytes, resp) = try? await HTTP.session.bytes(for: r) else { return nil }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard code == 206 || (code == 200 && from == 0) else { return nil }
+        // 服务器不支持 Range（回 200 整首）就立即停，不下载整首
+        guard code == 206 else { return nil }
         var out: [UInt8] = []
         out.reserveCapacity(min(count, maxBytes))
         do {
@@ -328,5 +373,160 @@ enum MusicTagReader {
         }
         if let d = (try? await asset.load(.duration))?.seconds, d.isFinite, d > 0 { t.duration = d }
         return t.isEmpty ? nil : t
+    }
+}
+
+// MARK: - 给 TagLib 的字节
+
+/// 只用 HTTP Range 取标签所在的那几段字节，拼成 TagLib 能解析的小缓冲区；从不下载整首。
+/// - MP3 / FLAC：文件头 256KB，按 ID3v2 头里的大小和 FLAC 元数据块按需往后补（上限 8MB；不要封面时 ID3 只取 1MB）
+/// - M4A / MP4：顺着顶层 atom 找 moov（moov 在尾部就按偏移直接取尾部），拼成 ftyp + moov
+/// - APE / WavPack / MPC / TTA / 没有 ID3v2 的 MP3：再取尾部 256KB（APEv2 / ID3v1 在文件尾）
+/// - DSF：取文件头里元数据偏移处的 ID3v2，拼到 92 字节的文件头后面
+enum TagBytes {
+    static let head = 256 * 1024
+    static let tail = 256 * 1024
+    static let maxTag = 8 * 1024 * 1024
+    static let maxMoov = 16 * 1024 * 1024
+
+    static func gather(_ m: PlayableMedia, ext: String, size: Int, wantArt: Bool) async -> [UInt8]? {
+        guard var d = await MusicTagReader.fetch(m, from: 0, count: head), d.count >= 12 else { return nil }
+        let complete = d.count < head          // 整个文件都在里面了
+        if !complete, d.count >= 8, ascii(d, 4, 4) == "ftyp" { return await mp4(m, d, size: size) }
+        if !complete, ascii(d, 0, 4) == "DSD " { return await dsf(m, d) }
+        var end = 0                            // 标签 / 元数据结束的位置
+        var hasID3 = false
+        if ascii(d, 0, 3) == "ID3" {
+            hasID3 = true
+            let full = MusicTagReader.syncsafe(d, 6) + 10 + ((d[5] & 0x10) != 0 ? 10 : 0)
+            let want = min(full, wantArt ? maxTag : 1024 * 1024)
+            if !complete, want > d.count, let more = await MusicTagReader.fetch(m, from: d.count, count: want - d.count) { d += more }
+            end = full
+        }
+        // FLAC（前面可能还有一段 ID3）
+        if ext == "flac", !complete, end + 4 > d.count, end < maxTag, let more = await MusicTagReader.fetch(m, from: d.count, count: end + 4 - d.count) { d += more }
+        if end + 4 <= d.count, ascii(d, end, 4) == "fLaC" {
+            return await flac(m, &d, start: end, wantArt: wantArt, complete: complete)
+        }
+        if complete { return d }
+        var out = Array(d.prefix(max(min(end, d.count), 64 * 1024)))
+        let tailTags: Set<String> = ["ape", "wv", "mpc", "tta"]
+        if size > out.count + tail, tailTags.contains(ext) || (ext == "mp3" && !hasID3) {
+            if let t = await MusicTagReader.fetch(m, from: size - tail, count: tail) { out += t }
+        }
+        return out
+    }
+
+    /// FLAC：逐个读元数据块头，缺多少补多少；不要封面时把 PICTURE 块整个去掉（不下载它）
+    private static func flac(_ m: PlayableMedia, _ d: inout [UInt8], start: Int, wantArt: Bool, complete: Bool) async -> [UInt8]? {
+        var out = Array(d[0..<start]) + Array("fLaC".utf8)
+        var pos = start + 4
+        var blocks = 0
+        while blocks < 64 {
+            if pos + 4 > d.count {
+                guard !complete, let h = await MusicTagReader.fetch(m, from: d.count, count: pos + 4 - d.count + 16 * 1024) else { break }
+                d += h
+                if pos + 4 > d.count { break }
+            }
+            let hdr = d[pos], len = MusicTagReader.be24(d, pos + 1), last = hdr & 0x80 != 0, type = hdr & 0x7F
+            let end = pos + 4 + len
+            guard end <= maxTag else { break }
+            if type == 6 && !wantArt {
+                // 跳过封面块：之后的块从封面后面接着取
+                if last { break }
+                if end > d.count {
+                    guard !complete, let more = await MusicTagReader.fetch(m, from: end, count: 16 * 1024) else { break }
+                    d = Array(d.prefix(min(d.count, end))) + Array(repeating: 0, count: max(0, end - d.count)) + more
+                }
+                pos = end; blocks += 1; continue
+            }
+            if end > d.count {
+                guard !complete, let more = await MusicTagReader.fetch(m, from: d.count, count: end - d.count) else { break }
+                d += more
+                if end > d.count { break }
+            }
+            out += d[pos..<end]
+            blocks += 1
+            pos = end
+            if last { break }
+        }
+        guard out.count > start + 4 + 4 else { return nil }
+        markLast(&out, from: start + 4)
+        return out
+    }
+
+    /// 把最后一个块标成 last（中途截断或去掉封面块时）
+    private static func markLast(_ out: inout [UInt8], from fl: Int) {
+        // 从 fLaC 后面逐块走到最后一块
+        var pos = fl, lastStart = -1
+        while pos + 4 <= out.count {
+            lastStart = pos
+            out[pos] &= 0x7F
+            pos += 4 + MusicTagReader.be24(out, pos + 1)
+        }
+        if lastStart >= 0 { out[lastStart] |= 0x80 }
+    }
+    /// MP4：顶层 atom 依次是 ftyp / (free) / mdat / moov ……；只取 ftyp 和 moov 两个 atom 拼起来
+    private static func mp4(_ m: PlayableMedia, _ d: [UInt8], size: Int) async -> [UInt8]? {
+        var ftyp: [UInt8] = []
+        var pos = 0
+        for _ in 0..<32 {
+            var h: [UInt8]
+            if pos + 16 <= d.count { h = Array(d[pos..<(pos + 16)]) }
+            else {
+                if size > 0, pos + 8 > size { return nil }
+                guard let x = await MusicTagReader.fetch(m, from: pos, count: 16), x.count >= 8 else { return nil }
+                h = x
+            }
+            var len = MusicTagReader.be32(h, 0)
+            let type = ascii(h, 4, 4)
+            if len == 1, h.count >= 16 { len = Int(MusicTagReader.be32(h, 8)) << 32 | MusicTagReader.be32(h, 12) }
+            if len == 0 { len = size > 0 ? size - pos : 0 }
+            guard len >= 8 else { return nil }
+            if type == "ftyp" || type == "moov" {
+                guard len <= maxMoov else { return nil }
+                var atom: [UInt8]
+                if pos + len <= d.count { atom = Array(d[pos..<(pos + len)]) }
+                else {
+                    var have = pos < d.count ? Array(d[pos...]) : []
+                    guard let more = await MusicTagReader.fetch(m, from: pos + have.count, count: len - have.count) else { return nil }
+                    have += more
+                    atom = have
+                }
+                if type == "ftyp" { ftyp = atom } else { return ftyp + atom }
+            }
+            pos += len
+            if size > 0, pos >= size { return nil }
+        }
+        return nil
+    }
+
+    /// DSF：头 28 字节 + fmt 52 字节 + data 块头 12 字节；元数据（ID3v2）在文件尾，偏移写在头里
+    private static func dsf(_ m: PlayableMedia, _ d: [UInt8]) async -> [UInt8]? {
+        guard d.count >= 92, ascii(d, 28, 4) == "fmt ", ascii(d, 80, 4) == "data" else { return nil }
+        let meta = le64(d, 20)
+        guard meta > 92 else { return nil }
+        guard let h = await MusicTagReader.fetch(m, from: meta, count: 10), h.count == 10, ascii(h, 0, 3) == "ID3" else { return nil }
+        let full = MusicTagReader.syncsafe(h, 6) + 10
+        guard full <= maxTag, let tag = await MusicTagReader.fetch(m, from: meta, count: full) else { return nil }
+        var out = Array(d[0..<92]) + tag
+        putLE64(&out, 12, out.count)       // 文件总长
+        putLE64(&out, 20, 92)              // 元数据偏移
+        putLE64(&out, 84, 12)              // data 块只剩块头
+        return out
+    }
+
+    static func ascii(_ b: [UInt8], _ i: Int, _ n: Int) -> String {
+        guard i >= 0, i + n <= b.count else { return "" }
+        return String(bytes: b[i..<(i + n)], encoding: .ascii) ?? ""
+    }
+    static func le64(_ b: [UInt8], _ i: Int) -> Int {
+        guard i + 8 <= b.count else { return 0 }
+        var v = 0
+        for k in (0..<8).reversed() { v = v << 8 | Int(b[i + k]) }
+        return v
+    }
+    static func putLE64(_ b: inout [UInt8], _ i: Int, _ v: Int) {
+        for k in 0..<8 { b[i + k] = UInt8((v >> (8 * k)) & 0xFF) }
     }
 }

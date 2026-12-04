@@ -1,0 +1,24 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// TagLib（CXXTagLib，MPL-1.1 / LGPL-2.1 双许可，按 MPL 使用）读出的一首歌的标签。
+@interface HKTagResult : NSObject
+@property (nonatomic, copy, nullable) NSString *title;
+@property (nonatomic, copy, nullable) NSString *artist;
+@property (nonatomic, copy, nullable) NSString *album;
+@property (nonatomic, copy, nullable) NSString *albumArtist;
+@property (nonatomic) NSInteger track;
+@property (nonatomic) NSInteger disc;
+@property (nonatomic) NSInteger year;
+/// 秒；0 = 没读到
+@property (nonatomic) double duration;
+@property (nonatomic, copy, nullable) NSData *art;
+@end
+
+@interface HKTagLib : NSObject
+/// data：文件头（必要时拼上尾部 / moov）的字节，不是整首；ext 决定用哪种解析器
++ (nullable HKTagResult *)readData:(NSData *)data ext:(NSString *)ext wantArt:(BOOL)wantArt readProperties:(BOOL)readProperties;
+@end
+
+NS_ASSUME_NONNULL_END

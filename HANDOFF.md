@@ -1,9 +1,9 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.1（build 188），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.2（build 189），未真机验证。
 
 ## 目录
-- `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
+- `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
 - `Player/App/` — 全部 Swift 源码。
 - `Player/ci/arx.py` — CI 用：强制链接 MPVKit 静态库（去掉重复的 vulkan.o）。
 - `.github/workflows/build-player.yml` — 推送 `Player/**` 即在 GitHub Actions (macOS) 构建，产物 `HarkPlayer-unsigned-ipa`（未签名 IPA）。
@@ -84,3 +84,21 @@
 
 ## 电台（1.23.0，未真机验证）
 - MusicRadio.swift：RadioStore（radio.json：stations/subs/homeId，sid 固定 UUID 标记电台 MusicTrack，id "radio:<uuid>"），MusicRadioSection、RadioManageView（MusicRoute.radioManage）。MusicKindChips 多了 radio 绑定。
+
+## 音乐标签改用 TagLib（1.23.2，未编译、未真机验证）
+- 用户要求接入 SFBAudioEngine 读标签。实际只引入了它读标签用的那一个依赖 **CXXTagLib 2.3.2**（sbooth 打包的 TagLib 2.x），没引入整个 SFBAudioEngine：SFBAudioEngine 的元数据就是 TagLib，整包会额外静态带进 mpg123 / libsndfile / lame / libtta-cpp / Musepack（LGPL）和 ogg / flac / opus / vorbis 等二进制库，LGPL 部分静态链接不合规，且 ogg/flac/opus 可能和 MPVKit / VLCKit 里的同名符号冲突。MobileVLCKit 3.6.0 是动态库（两级命名空间），和我们静态链接的 TagLib 不冲突（已下载 iOS 二进制确认是 dylib）。
+- **许可**：TagLib 是 LGPL-2.1 / MPL-1.1 双许可，我们按 **MPL-1.1** 使用（文件级 copyleft，允许静态链接；未修改 TagLib 源码，源码公开在 github.com/sbooth/CXXTagLib）。如果以后发布，要在「关于」里列出 TagLib 及其 MPL-1.1 许可文本。SFBAudioEngine 本身 MIT，但没用到它的代码。
+- 代码：`TagLibBridge.h/.mm`（ObjC++ 包装，按扩展名选 TagLib 的解析器，从内存 ByteVectorStream 读），`HarkPlayer-Bridging-Header.h`（project.yml 里 SWIFT_OBJC_BRIDGING_HEADER），`MusicTags.swift` 的 `TagBytes`（只用 Range 取字节）和 `MusicTagReader.taglib / fixLegacy`。
+- 取字节：文件头 256KB；ID3v2 按头里的大小补齐（上限 8MB，不要封面时只取 1MB）；FLAC 逐块读元数据，不要封面时整块跳过 PICTURE；M4A/MP4 顺着顶层 atom 找 moov，在尾部就按偏移取，拼成 ftyp+moov；APE/WV/MPC/TTA 和没 ID3v2 的 MP3 再取尾部 256KB（APEv2 / ID3v1）；DSF 取尾部 ID3v2 拼到 92 字节文件头后。服务器回 200（不支持 Range）立即放弃，不整首下载。TagLib 读不到再走原来的 Swift 解析 / 系统读取。
+- 时长只在 FLAC / M4A / APE / WV / DSF / DFF / TTA 上采用 TagLib 的（MP3、OGG 只有部分字节算不准）。
+- GBK / Big5 老标签：TagLib 按 Latin-1 读出的乱码（全部 ≤ U+00FF），还原字节后试 UTF-8 → GB18030 → Big5，转出汉字才采用。
+- 封面：歌曲同名图片（115 除外）> 文件夹 cover/folder/front… 图 > 内嵌封面；文件夹已有图的歌读标签时不取内嵌封面。（以前是内嵌封面覆盖文件夹图，按用户这次的要求改了。）
+- 读标签：低优先级（.utility），同时 2 首，每 400 首或 15 秒批量写回；115 仍然不批量读，Emby/Jellyfin 用服务器元数据；启动不扫描。
+- 待核查（CI）：TagLib 2.3.2 各 File 构造函数 `(IOStream*, bool)`、`complexProperties("PICTURE")`、`PropertyMap::find`、`Variant::toByteVector`；ObjC++ 用 `<taglib/xxx.h>` 文本包含是否找得到头文件；DSF 拼接后 TagLib 是否认。
+
+### 评估：用 SFBAudioEngine 播放 APE / DSD 是否优于 MPV（只写结论，没改播放）
+- SFBAudioEngine 能解 APE（Monkey's Audio SDK）、WavPack、TTA、MPC，DSD 可转 PCM 或 DoP，输出走 AVAudioEngine，原生支持无缝衔接和精确跳转。
+- 但它的 InputSource 只有本地文件 / 内存 / 字节缓冲，没有 HTTP；网盘流播要自己写支持 Range 的 InputSource（还要处理缓冲、断线、各网盘的签名链接过期），工作量大，且 115 每次 Range 都是一次请求，风控更危险。
+- 引入播放部分就必须带上 mpg123 / libsndfile 等 LGPL 库，需要改成动态 framework 才合规，包体积 +10–15MB。
+- 现在 MPV 纯音频实例已经能直接播网盘上的 APE / DSF / DFF / WV 并支持无缝，FFmpeg 的 APE、DSD 解码质量没有已知问题。
+- 结论：**暂不换**。只有在真机发现 MPV 路线对 APE / DSD 有具体问题（跳转不准、无缝有缝、耗电明显）时，再考虑对「已离线缓存到本机的文件」用 SFBAudioEngine 播放，网盘流播继续用 MPV。

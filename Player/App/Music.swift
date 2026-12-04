@@ -399,12 +399,16 @@ final class MusicStore: ObservableObject {
             let lrcs = Self.lyricFiles(files)
             var cover: String?
             if let c = Self.coverFile(files) { cover = await saveCover(p, c) }
+            // 和歌曲同名的图片（「01 歌名.jpg」）优先当这首的封面；115 不额外取图
+            let sameName: [String: RemoteFile] = slow ? [:] : Dictionary(files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }
+                .map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
             for a in audio {
                 var t = Self.parse(a, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
                 t.id = s.id.uuidString + ":" + a.id
                 t.sourceId = s.id
                 t.folderId = folder.id
                 t.cover = cover
+                if let img = sameName[a.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c }
                 t.lyrics = lrcs[a.baseName.lowercased()]
                 out.append(t)
             }
@@ -504,7 +508,7 @@ final class MusicStore: ObservableObject {
         var all = tracks
         var pos: [String: Int] = [:]
         for (i, t) in all.enumerated() where t.folderId == folder { pos[t.id] = i }
-        for (id, g) in batch { if let i = pos[id] { Self.merge(&all[i], g, artOverrides: true) } }
+        for (id, g) in batch { if let i = pos[id] { Self.merge(&all[i], g, artOverrides: false) } }   // 文件夹里的封面图优先
         // 同专辑没读到封面的歌用读到的封面
         var covers: [String: String] = [:]
         for t in all where t.folderId == folder { if let c = t.cover, covers[t.albumKey] == nil { covers[t.albumKey] = c } }
@@ -527,7 +531,7 @@ final class MusicStore: ObservableObject {
         lastResult = n > 0 ? "「\(folder.title)」读到 \(n) 首的标签" : "「\(folder.title)」没读到标签"
     }
 
-    /// 同时读 3 首；返回读到标签的首数
+    /// 同时读 2 首（低优先级）；返回读到标签的首数
     private func tagPass(_ folder: MusicFolder, provider p: SourceProvider, force: Bool) async -> Int {
         let todo = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) }
         guard !todo.isEmpty else { return 0 }
@@ -537,8 +541,9 @@ final class MusicStore: ObservableObject {
         let fid = folder.id
         await withTaskGroup(of: (String, FileTags?).self) { g in
             var it = todo.makeIterator()
-            for _ in 0..<3 {
-                if let t = it.next() { let f = t.file; let id = t.id; g.addTask { (id, await MusicTagReader.readSmallArt(p, f)) } }
+            // 低优先级、同时 2 首；文件夹里已有封面图的歌不取内嵌封面
+            for _ in 0..<2 {
+                if let t = it.next() { let f = t.file; let id = t.id; let art = t.cover == nil; g.addTask(priority: .utility) { (id, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
             }
             while let (id, tags) = await g.next() {
                 done += 1
@@ -548,7 +553,7 @@ final class MusicStore: ObservableObject {
                 if pending.count >= 400 || (!pending.isEmpty && Date().timeIntervalSince(lastCommit) > 15) {
                     commitTags(pending, folder: fid); pending = []; lastCommit = Date()
                 }
-                if let t = it.next() { let f = t.file; let nid = t.id; g.addTask { (nid, await MusicTagReader.readSmallArt(p, f)) } }
+                if let t = it.next() { let f = t.file; let nid = t.id; let art = t.cover == nil; g.addTask(priority: .utility) { (nid, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
             }
         }
         commitTags(pending, folder: fid)

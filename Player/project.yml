@@ -14,11 +14,15 @@ packages:
   MPVKit:
     url: https://github.com/mpvkit/MPVKit
     exactVersion: 1.1.0-n9.0.2
+  # TagLib（SFBAudioEngine 读标签用的同一个包），只用来读音乐标签。MPL-1.1 / LGPL-2.1 双许可，按 MPL-1.1 静态链接
+  CXXTagLib:
+    url: https://github.com/sbooth/CXXTagLib
+    exactVersion: 2.3.2
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.23.1"
-    CURRENT_PROJECT_VERSION: "188"
+    MARKETING_VERSION: "1.23.2"
+    CURRENT_PROJECT_VERSION: "189"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
@@ -36,6 +40,8 @@ targets:
         embed: true
       - package: MPVKit
         product: MPVKit
+      - package: CXXTagLib
+        product: taglib
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ouyanghong.harkplayer
@@ -43,6 +49,8 @@ targets:
         # into the app so libmpv binds to FFmpeg 9 instead (set by CI as MPV_FORCE_LOAD).
         OTHER_LDFLAGS: "$(inherited) $(MPV_FORCE_LOAD)"
         GENERATE_INFOPLIST_FILE: YES
+        SWIFT_OBJC_BRIDGING_HEADER: App/HarkPlayer-Bridging-Header.h
+        CLANG_CXX_LANGUAGE_STANDARD: "c++17"
         INFOPLIST_FILE: Support/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: "Hark 影音"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
