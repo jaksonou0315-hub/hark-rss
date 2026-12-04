@@ -124,6 +124,8 @@ struct MusicHomeView: View {
             case .album(let id): MusicAlbumView(albumId: id)
             case .artist(let n): MusicArtistView(name: n)
             case .book(let id): MusicBookView(albumId: id)
+            case .artistSongs(let n): MusicArtistSongsView(name: n)
+            case .artistAlbums(let n): MusicArtistAlbumsView(name: n)
             default: MusicListView(route: r)
             }
         }
@@ -232,6 +234,9 @@ enum MusicRoute: Hashable {
     case playlist(UUID)
     /// 有声书 / 播客 / 环境音的一本
     case book(String)
+    /// 歌手页 › 查看全部
+    case artistSongs(String)
+    case artistAlbums(String)
 }
 
 struct TrackRow: View {
@@ -495,122 +500,6 @@ enum MusicTime {
     }
 }
 
-struct MusicAlbumView: View {
-    var albumId: String
-    @ObservedObject private var store = MusicStore.shared
-    @ObservedObject private var player = MusicPlayer.shared
-    @State private var pickCover = false
-
-    var body: some View {
-        ScrollView {
-            if let a = store.album(albumId) {
-                VStack(spacing: 14) {
-                    MusicCover(cover: a.cover, size: Device.isPad ? 300 : 240, corner: 12).shadow(radius: 12)
-                    VStack(spacing: 4) {
-                        Text(a.title.isEmpty ? "未知专辑" : a.title).font(.title3.bold()).multilineTextAlignment(.center)
-                        NavigationLink(value: MusicRoute.artist(a.artist)) { Text(a.artist).foregroundStyle(.pink) }
-                        Text("\(a.tracks.count) 首").font(.caption).foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 12) {
-                        Button { player.play(a.tracks) } label: { Label("播放", systemImage: "play.fill").frame(maxWidth: .infinity) }
-                        Button { player.play(a.tracks, shuffled: true) } label: { Label("随机", systemImage: "shuffle").frame(maxWidth: .infinity) }
-                    }
-                    .buttonStyle(.bordered).controlSize(.large)
-                    let multiDisc = Set(a.tracks.map { $0.disc ?? 1 }).count > 1
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
-                            if multiDisc, i == 0 || (a.tracks[i - 1].disc ?? 1) != (t.disc ?? 1) {
-                                Text("碟 \(t.disc ?? 1)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, i == 0 ? 4 : 18).padding(.bottom, 6)
-                            }
-                            TrackRow(track: t, number: t.track ?? (i + 1)) { player.play(a.tracks, start: i) }
-                            Divider().padding(.leading, 40)
-                        }
-                    }
-                }
-                .padding(16)
-                .padding(.bottom, 90)
-            } else {
-                ContentUnavailableView("专辑不存在", systemImage: "music.note")
-            }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let a = store.album(albumId) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        TrackMenu(tracks: a.tracks)
-                        Button { pickCover = true } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                }
-            }
-        }
-        .sheet(isPresented: $pickCover) {
-            if let a = store.album(albumId) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
-        }
-        .task(id: albumId) {
-            // 没封面就自动找一次（名字对得上才用）
-            guard MusicOnline.coversOn || MusicOnline.hasCustomCover, let a = store.album(albumId), a.cover == nil, !a.title.isEmpty,
-                  !store.coverTried.contains(a.id) else { return }
-            store.coverTried.insert(a.id)
-            if MusicOnline.hasCustomCover, let d = await MusicOnline.customCover(album: a.title, artist: a.artist),
-               store.setAlbumCover(a.id, data: d, manual: false) { return }
-            guard MusicOnline.coversOn else { return }
-            if let u = await MusicOnline.autoCover(album: a.title, artist: a.artist) {
-                _ = await store.setAlbumCover(a.id, from: u, manual: false)
-            }
-        }
-    }
-}
-
-struct MusicArtistView: View {
-    var name: String
-    @ObservedObject private var store = MusicStore.shared
-    @ObservedObject private var player = MusicPlayer.shared
-    @ObservedObject private var user = MusicUserData.shared
-    private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
-
-    var body: some View {
-        let albums = store.artists.first { $0.name == name }?.albums ?? []
-        // 本机播放次数最多的 5 首（没听过就不显示）
-        let top = Array(albums.flatMap(\.tracks).filter { (user.plays[$0.id] ?? 0) > 0 }
-            .sorted { (user.plays[$0.id] ?? 0) > (user.plays[$1.id] ?? 0) }.prefix(5))
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Button { player.play(albums.flatMap(\.tracks), shuffled: true) } label: {
-                    Label("随机播放这位歌手", systemImage: "shuffle").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered).controlSize(.large)
-                if !top.isEmpty {
-                    Text("常听").font(.headline)
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(top.enumerated()), id: \.element.id) { i, t in
-                            TrackRow(track: t, showCover: true) { player.play(top, start: i) }
-                            Divider().padding(.leading, 64)
-                        }
-                    }
-                    Text("专辑").font(.headline)
-                }
-                LazyVGrid(columns: cols, spacing: 18) {
-                    ForEach(albums) { a in
-                        NavigationLink(value: MusicRoute.album(a.id)) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                MusicCover(cover: a.cover)
-                                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                Text("\(a.tracks.count) 首").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(16)
-            .padding(.bottom, 90)
-        }
-        .navigationTitle(name)
-    }
-}
-
 struct MiniPlayerBar: View {
     /// 放在系统标签栏附件里：背景由系统画
     var embedded = false
@@ -659,100 +548,6 @@ private struct MiniBarBackground: ViewModifier {
     }
 }
 
-struct NowPlayingView: View {
-    @ObservedObject private var player = MusicPlayer.shared
-    @Environment(\.dismiss) private var dismiss
-    @State private var scrub: Double?
-    @State private var showQueue = false
-    @State private var showLyrics = false
-    @ObservedObject private var user = MusicUserData.shared
-
-    var body: some View {
-        VStack(spacing: 22) {
-            Capsule().fill(.secondary).frame(width: 40, height: 5).padding(.top, 8)
-            if let t = player.current {
-                if showLyrics {
-                    LyricsPane().frame(maxHeight: .infinity)
-                } else {
-                    Spacer(minLength: 0)
-                    MusicCover(cover: t.cover, size: min(Device.windowSize.width - 64, 380), corner: 14).shadow(radius: 20)
-                        .onTapGesture { showLyrics = true }
-                }
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(t.title).font(.title3.bold()).lineLimit(2)
-                        Text([t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
-                        if let e = player.error { Text(e).font(.footnote).foregroundStyle(.red) }
-                    }
-                    Spacer()
-                    Button { user.toggleFavorite(t.id) } label: {
-                        Image(systemName: user.isFavorite(t.id) ? "heart.fill" : "heart").font(.title2)
-                            .foregroundStyle(user.isFavorite(t.id) ? Color.pink : Color.white)
-                    }
-                    Menu { TrackMenu(tracks: [t]) } label: { Image(systemName: "ellipsis.circle").font(.title2).foregroundStyle(.white) }
-                }
-                .padding(.horizontal, 28)
-                VStack(spacing: 4) {
-                    Slider(value: Binding(get: { scrub ?? player.elapsed }, set: { scrub = $0 }),
-                           in: 0...max(player.duration, 1)) { editing in
-                        if !editing, let s = scrub { player.seek(s); scrub = nil }
-                    }
-                    HStack {
-                        Text(MusicTime.text(scrub ?? player.elapsed))
-                        Spacer()
-                        Text([player.quality, player.engine].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
-                        Spacer()
-                        Text(MusicTime.text(player.duration))
-                    }
-                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 28)
-                HStack(spacing: 36) {
-                    Button { player.cycleMode() } label: { Image(systemName: player.mode.icon).font(.title3) }
-                        .accessibilityLabel(player.mode.title)
-                    Button { player.previous() } label: { Image(systemName: "backward.fill").font(.title) }
-                    Button { player.toggle() } label: {
-                        Image(systemName: player.playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 64))
-                    }
-                    Button { player.next() } label: { Image(systemName: "forward.fill").font(.title) }
-                    Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title3) }
-                }
-                .foregroundStyle(.white)
-                HStack(spacing: 28) {
-                    Text(player.mode.title)
-                    Button { withAnimation { showLyrics.toggle() } } label: {
-                        Label("歌词", systemImage: showLyrics ? "quote.bubble.fill" : "quote.bubble")
-                    }
-                    .foregroundStyle(showLyrics ? Color.pink : Color.secondary)
-                }
-                .font(.caption).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            } else {
-                Spacer()
-                Text("没有在播放").foregroundStyle(.secondary)
-                Spacer()
-            }
-        }
-        .padding(.bottom, 20)
-        .presentationDragIndicator(.hidden)
-        .sheet(isPresented: $showQueue) {
-            NavigationStack {
-                List {
-                    ForEach(Array(player.queue.enumerated()), id: \.offset) { i, t in
-                        TrackRow(track: t, showCover: true) { player.jump(to: i) }
-                    }
-                }
-                .navigationTitle("播放队列")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showQueue = false } } }
-            }
-            .presentationDetents([.medium, .large])
-        }
-    }
-}
-
-
 /// 歌词：当前句高亮并居中，点一句跳到那里
 struct LyricsPane: View {
     @ObservedObject private var player = MusicPlayer.shared
@@ -789,7 +584,7 @@ struct LyricsPane: View {
                                         Text(tr).font(.subheadline.weight(.medium))
                                     }
                                 }
-                                    .foregroundStyle(l.id == cur ? Color.white : Color.white.opacity(cur == nil && l.time == nil ? 0.85 : 0.4))
+                                    .foregroundStyle(l.id == cur ? Color.primary : Color.primary.opacity(cur == nil && l.time == nil ? 0.85 : 0.4))
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                                     .onTapGesture { if let t = l.time { player.seek(t) } }
@@ -820,7 +615,7 @@ struct KaraokeLine: View {
         TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
             let t = MusicPlayer.shared.liveTime(ctx.date)
             words.reduce(Text("")) { acc, w in
-                acc + Text(w.text).foregroundColor(w.time <= t ? .white : .white.opacity(0.45))
+                acc + Text(w.text).foregroundColor(w.time <= t ? Color.primary : Color.primary.opacity(0.45))
             }
         }
     }

@@ -274,6 +274,9 @@ struct MusicSourcesList: View {
             }
             .contextMenu {
                 Button { Task { await store.scan(f) } ; toast("正在重新扫描 \(f.title)") } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+                if s.kind != .pan115 {
+                    Button { Task { await store.readTags(f) } ; toast("正在读取 \(f.title) 的标签") } label: { Label("重新读取标签", systemImage: "tag") }
+                }
                 MusicKindPicker(folder: f)
                 Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("从音乐库移除", systemImage: "trash") }
             }

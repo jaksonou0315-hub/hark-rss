@@ -71,8 +71,15 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     var tagged = false
     /// 同名 .lrc
     var lyrics: RemoteFile?
+    /// 标签里的年份 / 专辑艺人
+    var year: Int?
+    var albumArtist: String?
+    /// 手动选的封面，读标签时不覆盖
+    var coverManual: Bool?
 
-    var albumKey: String { (artist + "\u{1}" + album).lowercased() }
+    /// 专辑归在谁名下：专辑艺人优先
+    var albumArtistName: String { (albumArtist?.isEmpty == false ? albumArtist : nil) ?? artist }
+    var albumKey: String { (albumArtistName + "\u{1}" + album).lowercased() }
 }
 
 struct MusicAlbum: Identifiable, Hashable {
@@ -81,6 +88,9 @@ struct MusicAlbum: Identifiable, Hashable {
     var artist: String
     var cover: String?
     var tracks: [MusicTrack]
+    var year: Int? = nil
+    /// 总时长（秒，只算知道时长的歌）
+    var duration: Double { tracks.compactMap(\.duration).reduce(0, +) }
 }
 
 struct MusicArtist: Identifiable {
@@ -252,7 +262,8 @@ final class MusicStore: ObservableObject {
                 ($0.disc ?? 1) != ($1.disc ?? 1) ? ($0.disc ?? 1) < ($1.disc ?? 1)
                     : $0.file.name.localizedStandardCompare($1.file.name) == .orderedAscending
             }
-            return MusicAlbum(id: k, title: f.album, artist: f.artist, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted)
+            return MusicAlbum(id: k, title: f.album, artist: f.albumArtistName, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted,
+                              year: ts.compactMap(\.year).min())
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let artists = Dictionary(grouping: albums, by: \.artist)
         let c = (mine, albums, artists)
@@ -344,6 +355,11 @@ final class MusicStore: ObservableObject {
             if let i = folders.firstIndex(where: { $0.id == folder.id }) { folders[i].scannedAt = Date() }
             save()
             lastResult = "「\(folder.title)」找到 \(merged.count) 首"
+            // 读文件自带的标签（115 风控，不读；播放时再读）
+            if s.kind != .pan115, !(p is EmbyProvider) {
+                let n = await tagPass(folder, provider: p, force: false)
+                lastResult = "「\(folder.title)」找到 \(merged.count) 首" + (n > 0 ? "，读到 \(n) 首的标签" : "")
+            }
         } catch {
             lastResult = "扫描失败：\(error.localizedDescription)"
         }
@@ -369,7 +385,7 @@ final class MusicStore: ObservableObject {
             var cover: String?
             if let c = Self.coverFile(files) { cover = await saveCover(p, c) }
             for a in audio {
-                var t = Self.parse(a, names: names, rootName: folder.dir?.name ?? s.name)
+                var t = Self.parse(a, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
                 t.id = s.id.uuidString + ":" + a.id
                 t.sourceId = s.id
                 t.folderId = folder.id
@@ -412,19 +428,35 @@ final class MusicStore: ObservableObject {
 
     /// Tags read from the file while playing (title / artist / album / artwork).
     func applyTags(_ id: String, title: String?, artist: String?, album: String?, duration: Double?, artwork: Data?) {
+        var t = FileTags()
+        t.title = title; t.artist = artist; t.album = album; t.duration = duration; t.art = artwork
+        applyTags(id, t, artOverrides: false, persist: true)
+    }
+
+    /// artOverrides：标签里的封面替换文件夹里猜的图（手动选的封面不动）
+    func applyTags(_ id: String, _ g: FileTags, artOverrides: Bool, persist: Bool) {
         guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
         var t = tracks[i]
         let oldKey = t.albumKey
-        if let v = title?.trimmed, !v.isEmpty { t.title = v }
-        if let v = artist?.trimmed, !v.isEmpty { t.artist = v }
-        if let v = album?.trimmed, !v.isEmpty { t.album = v }
-        if let d = duration, d > 0 { t.duration = d }
-        if t.cover == nil, let a = artwork, let img = UIImage(data: a) {
+        if let v = g.title?.trimmed, !v.isEmpty { t.title = v }
+        if let v = g.artist?.trimmed, !v.isEmpty { t.artist = v }
+        if let v = g.album?.trimmed, !v.isEmpty { t.album = v }
+        if let v = g.albumArtist?.trimmed, !v.isEmpty { t.albumArtist = v }
+        if let v = g.track, v > 0 { t.track = v }
+        if let v = g.disc, v > 0 { t.disc = v }
+        if let v = g.year { t.year = v }
+        if let d = g.duration, d > 0 { t.duration = d }
+        if let a = g.art, t.coverManual != true, t.cover == nil || artOverrides {
             let name = Hash.md5("art:" + t.albumKey) + ".jpg"
-            let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
-            if let jpg = small.jpegData(compressionQuality: 0.85) {
-                try? jpg.write(to: Self.coverDir.appendingPathComponent(name))
+            let url = Self.coverDir.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path) {
                 t.cover = name
+            } else if let img = UIImage(data: a) {
+                let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
+                if let jpg = small.jpegData(compressionQuality: 0.85) {
+                    try? jpg.write(to: url)
+                    t.cover = name
+                }
             }
         }
         t.tagged = true
@@ -433,11 +465,70 @@ final class MusicStore: ObservableObject {
         // the rest of the album follows the album / artist the tags gave, and gets the artwork too
         if t.albumKey != oldKey || t.cover != nil {
             for j in tracks.indices where j != i && tracks[j].albumKey == oldKey && tracks[j].folderId == t.folderId && !tracks[j].tagged {
-                if t.albumKey != oldKey { tracks[j].album = t.album; tracks[j].artist = t.artist }
+                if t.albumKey != oldKey { tracks[j].album = t.album; tracks[j].artist = t.artist; tracks[j].albumArtist = t.albumArtist }
                 if tracks[j].cover == nil { tracks[j].cover = t.cover }
             }
         }
+        if persist { save() }
+    }
+
+    /// 手动「重新读取标签」
+    func readTags(_ folder: MusicFolder) async {
+        guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return }
+        guard let s = SourceStore.shared.source(folder.sourceId) else { lastResult = "文件源已删除"; return }
+        guard s.kind != .pan115 else { lastResult = "115 容易风控，不批量读标签；播放时会读这首的标签"; return }
+        let p = SourceStore.shared.provider(for: s)
+        guard !(p is EmbyProvider) else { lastResult = "Emby / Jellyfin 的标签由服务器提供"; return }
+        scanning = folder.title
+        defer { scanning = nil }
+        let n = await tagPass(folder, provider: p, force: true)
+        lastResult = n > 0 ? "「\(folder.title)」读到 \(n) 首的标签" : "「\(folder.title)」没读到标签"
+    }
+
+    /// 同时读 3 首；返回读到标签的首数
+    private func tagPass(_ folder: MusicFolder, provider p: SourceProvider, force: Bool) async -> Int {
+        let todo = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) }
+        guard !todo.isEmpty else { return 0 }
+        var done = 0, got = 0
+        await withTaskGroup(of: (String, FileTags?).self) { g in
+            var it = todo.makeIterator()
+            for _ in 0..<3 {
+                if let t = it.next() { let f = t.file; let id = t.id; g.addTask { (id, await MusicTagReader.read(p, f)) } }
+            }
+            while let (id, tags) = await g.next() {
+                done += 1
+                if let tags, !tags.isEmpty { applyTags(id, tags, artOverrides: true, persist: false); got += 1 }
+                if done % 5 == 0 || done == todo.count { scanning = "\(folder.title)（读取标签 \(done)/\(todo.count)）" }
+                if let t = it.next() { let f = t.file; let nid = t.id; g.addTask { (nid, await MusicTagReader.read(p, f)) } }
+            }
+        }
+        inferAlbumArtists(folder.id)
         save()
+        return got
+    }
+
+    /// 没写专辑艺人的专辑：同一专辑里一半以上的歌是同一位歌手，就把专辑归给他（合唱曲不再拆出新专辑）
+    private func inferAlbumArtists(_ folderId: UUID) {
+        var all = tracks
+        let idx = all.indices.filter { all[$0].folderId == folderId && (all[$0].albumArtist ?? "").isEmpty }
+        let byAlbum = Dictionary(grouping: idx) { all[$0].album.lowercased() }
+        var changed = false
+        for (_, ids) in byAlbum where ids.count > 1 {
+            var count: [String: Int] = [:]
+            for j in ids {
+                for a in all[j].artist.components(separatedBy: CharacterSet(charactersIn: "/&、,，;；")).map({ $0.trimmed }) where !a.isEmpty {
+                    count[a, default: 0] += 1
+                }
+            }
+            guard let top = count.max(by: { $0.value < $1.value }), top.value * 2 >= ids.count else { continue }
+            let shared = ids.lazy.compactMap { all[$0].cover }.first
+            for j in ids {
+                all[j].albumArtist = top.key
+                if all[j].cover == nil { all[j].cover = shared }
+            }
+            changed = true
+        }
+        if changed { tracks = all }
     }
 
     /// 在线封面：下载后存本机，整张专辑都用它（manual = 手动选的，会替换已有封面）
@@ -455,6 +546,7 @@ final class MusicStore: ObservableObject {
         var changed = false
         for j in tracks.indices where tracks[j].albumKey == key && (manual || tracks[j].cover == nil) {
             tracks[j].cover = name; changed = true
+            if manual { tracks[j].coverManual = true }
         }
         if changed { save() }
         return changed
@@ -469,6 +561,13 @@ final class MusicStore: ObservableObject {
     private static let discRe = try! NSRegularExpression(pattern: #"^(cd|disc|disk|碟)\s*(\d{1,2})$"#, options: [.caseInsensitive])
     private static let trackRe = try! NSRegularExpression(pattern: #"^(\d{1,3})\s*[\.\-_、．\s]\s*(.+)$"#)
     private static let yearRe = try! NSRegularExpression(pattern: #"^\s*[\[\(]?\d{4}[\]\)]?\s*[\.\-_ ]\s*"#)
+    /// 「2.继续爱」前面的序号
+    private static let indexRe = try! NSRegularExpression(pattern: #"^\s*\d{1,3}\s*[\.、．_\-]\s*(?=\S)"#)
+    /// 「继续爱（2004-07-19)」末尾的日期 / 年份
+    private static let dateTailRe = try! NSRegularExpression(pattern: #"\s*[\(（\[【]\s*((?:19|20)\d{2})(?:[\-./年]\d{1,2}(?:[\-./月]\d{1,2}日?)?)?\s*[\)）\]】]\s*$"#)
+    /// 只是分类用的文件夹名，不当歌手
+    private static let genericDirs: Set<String> = ["专辑", "专辑列表", "全部专辑", "单曲", "合集", "精选", "ep", "eps", "single", "singles", "album", "albums",
+                                                    "music", "音乐", "歌曲", "无损", "无损音乐", "flac", "mp3", "ape", "wav", "hi-res", "hires", "cd", "dsd", "live", "现场"]
 
     static func clean(_ s: String) -> String {
         var t = s
@@ -483,20 +582,31 @@ final class MusicStore: ObservableObject {
         return (1..<m.numberOfRanges).map { i in Range(m.range(at: i), in: s).map { String(s[$0]) } ?? "" }
     }
 
-    static func parse(_ f: RemoteFile, names: [String], rootName: String) -> MusicTrack {
+    static func parse(_ f: RemoteFile, names: [String], rootName: String, rootDir: String? = nil) -> MusicTrack {
         var dirs = names
         var disc: Int?
         if let last = dirs.last, let g = groups(discRe, last.trimmed) { disc = Int(g[1]); dirs.removeLast() }
         var artist: String?
         var album: String
+        var year: Int?
+        dirs = dirs.filter { !genericDirs.contains($0.trimmed.lowercased()) }
         if let a = dirs.last {
-            let c = clean(a)
+            var c = clean(a)
+            c = indexRe.stringByReplacingMatches(in: c, range: NSRange(c.startIndex..., in: c), withTemplate: "")
+            if let g = groups(dateTailRe, c) {
+                year = Int(g[0])
+                c = dateTailRe.stringByReplacingMatches(in: c, range: NSRange(c.startIndex..., in: c), withTemplate: "").trimmed
+            }
             if let r = c.range(of: " - ") {
                 artist = String(c[..<r.lowerBound]).trimmed
                 album = String(c[r.upperBound...]).trimmed
             } else {
                 album = c
                 if dirs.count >= 2 { artist = clean(dirs[dirs.count - 2]) }
+                // 音乐库文件夹本身就是歌手名（何炅/专辑/继续爱）
+                else if let r = rootDir?.trimmed, !r.isEmpty, !genericDirs.contains(r.lowercased()), clean(r) != album {
+                    artist = clean(r)
+                }
             }
         } else {
             album = clean(rootName)
@@ -511,8 +621,10 @@ final class MusicStore: ObservableObject {
                 title = right
             }
         }
-        return MusicTrack(id: f.id, sourceId: UUID(), folderId: UUID(), file: f, title: title, artist: artist ?? "未知歌手", album: album,
-                          track: track, disc: disc)
+        var t = MusicTrack(id: f.id, sourceId: UUID(), folderId: UUID(), file: f, title: title, artist: artist ?? "未知歌手", album: album,
+                           track: track, disc: disc)
+        t.year = year
+        return t
     }
 
     static func track(emby f: RemoteFile, source s: MediaSource, folder: MusicFolder) -> MusicTrack {

@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.97（build 184），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.22.98（build 185），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2。
@@ -74,3 +74,7 @@
 - MusicResume（MusicExtras.swift）：有声书/播客每集进度，Music/resume.json；MusicPlayer.load 设 pendingSeek，tick 的 defer resumeTick 在加载好后跳转，每 5 秒、暂停、切歌时保存。applyKind：有声书/播客强制顺序、环境音单曲循环，musicMode 暂存原模式且期间不写 UserDefaults。
 - 界面：MusicKinds.swift（MusicAddMenu、MusicKindPicker、MusicBookView、MusicAPISettingsView、MusicSourcesList）；文件源 tab 用 @AppStorage("sources.section") 切影视/音乐。
 - 自定义接口：MusicOnline.customLyricsURL/customCoverURL/customAuth，fill() 替换占位符或追加 title/artist/album/duration 查询参数；MusicOnline.lyrics() 先自定义再 LRCLIB；setAlbumCover(data:) 新增同步版本。
+
+## 音乐标签与页面重做（1.22.98，未真机验证）
+- MusicTags.swift：MusicTagReader.read(provider, file) 用 Range 读开头 256 KB 解析 ID3v2 / FLAC，必要时补读（上限 8 MB）；其他容器走 AVURLAsset。MusicStore.tagPass 在 scan 之后自动跑（跳过 115 和 Emby），并发 3；readTags(folder) 为手动强制重读。applyTags(id, FileTags, artOverrides:, persist:)。MusicTrack 新增 year / albumArtist / coverManual，albumKey 改用 albumArtistName。
+- MusicPages.swift：MusicAlbumView、MusicArtistView、MusicArtistSongsView、MusicArtistAlbumsView、NowPlayingView、CoverTint（封面平均色）、MusicCardRow、SystemVolumeSlider（MPVolumeView）、RoutePickerButton（AVRoutePickerView）。MusicRoute 新增 artistSongs / artistAlbums。LyricsPane 改用 primary 色以适配浅色播放页。
