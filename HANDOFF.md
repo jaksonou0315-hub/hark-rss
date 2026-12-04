@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.3（build 190），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.4（build 191），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -102,3 +102,13 @@
 - 引入播放部分就必须带上 mpg123 / libsndfile 等 LGPL 库，需要改成动态 framework 才合规，包体积 +10–15MB。
 - 现在 MPV 纯音频实例已经能直接播网盘上的 APE / DSF / DFF / WV 并支持无缝，FFmpeg 的 APE、DSD 解码质量没有已知问题。
 - 结论：**暂不换**。只有在真机发现 MPV 路线对 APE / DSD 有具体问题（跳转不准、无缝有缝、耗电明显）时，再考虑对「已离线缓存到本机的文件」用 SFBAudioEngine 播放，网盘流播继续用 MPV。
+
+## 音乐：多选删除源文件（1.23.4，未真机验证）
+- 入口：音乐页右上「…」›「多选删除源文件…」，只在「音乐」类型的 专辑 / 歌曲 / 文件夹 视图、且没在搜索时出现。底部操作条：取消 / 全选 / 删除源文件（N 首）。扫描或读标签时不能删。
+- 二次确认弹窗按来源列出：数量 + 回收站 / 永久删除 / 不支持跳过。
+- 接口（RemoteDelete.swift，SourceProvider 新增 deleteKind / deleteMany）：
+  - 115：POST webapi.115.com/rb/delete（fid[i]，ignore_warn=1）= 进回收站；每批 100、批次间隔 3 秒，一批失败就停。代码在 Providers.swift 的 Pan115Provider 里（要用私有 headers）。
+  - 阿里云盘 openFile/recyclebin/trash（需写入权限）、百度 filemanager delete、123 file/trash（同 OpenList）、OneDrive DELETE、Dropbox delete_v2、Box DELETE、Yandex permanently=false、pCloud deletefile：都进回收站。
+  - 本机、WebDAV、CloudDrive2：永久删除。夸克、光鸭、SMB、Emby/Jellyfin：不支持。
+- 成功后（MusicDelete.swift purgeDeleted）：移出曲库、删离线副本、歌词缓存、没人用的封面；MusicUserData.forget 去掉收藏/最近/歌单/播放次数并触发多设备同步。播放队列里的先 MusicPlayer.drop。网盘上同名 .lrc 不删。
+- 115 rb/delete、123 file/trash、百度 filemanager 都按公开资料实现，未实测返回格式。

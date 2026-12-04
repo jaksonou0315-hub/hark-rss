@@ -10,10 +10,24 @@ protocol SourceProvider: AnyObject {
     func fetchData(_ file: RemoteFile) async throws -> Data
     /// Delete a file on the drive (详情页长按版本 › 删除).
     func deleteRemote(_ file: RemoteFile) async throws
+    /// 音乐多选删除用：这个源删文件是进回收站、永久删除，还是不支持
+    var deleteKind: RemoteDelete { get }
+    /// 批量删除，返回失败的 文件 id → 原因（空 = 全部成功）
+    func deleteMany(_ files: [RemoteFile]) async -> [String: String]
 }
 
 extension SourceProvider {
     func deleteRemote(_ file: RemoteFile) async throws { throw AppError.message("这个文件源暂不支持在 App 里删除文件") }
+    var deleteKind: RemoteDelete { .unsupported }
+    /// 默认：逐个调 deleteRemote
+    func deleteMany(_ files: [RemoteFile]) async -> [String: String] {
+        if deleteKind == .unsupported { return RemoteDelete.failAll(files, "这个文件源暂不支持在 App 里删除文件") }
+        var fail: [String: String] = [:]
+        for f in files {
+            do { try await deleteRemote(f) } catch { fail[f.id] = error.localizedDescription }
+        }
+        return fail
+    }
     func fetchData(_ file: RemoteFile) async throws -> Data {
         let p = try await playable(file)
         if p.url.isFileURL { return try Data(contentsOf: p.url) }
@@ -654,6 +668,31 @@ final class Pan115Provider: SourceProvider {
             if data.isEmpty || offset >= count || offset > 50000 { break }
         }
         return Providers.sortFiles(out)
+    }
+
+    /// 115 网页的删除 = 移入回收站（rb/delete），不会永久删除。
+    /// 防风控：每次最多 100 个，批次间隔 3 秒；有一批失败就停下，不再继续请求。
+    var deleteKind: RemoteDelete { .trash("移入 115 回收站") }
+    func deleteMany(_ files: [RemoteFile]) async -> [String: String] {
+        guard !cookie.isEmpty else { return RemoteDelete.failAll(files, "请先扫码登录 115") }
+        var fail: [String: String] = [:]
+        let chunks = RemoteDelete.chunks(files, 100)
+        for (n, c) in chunks.enumerated() {
+            if n > 0 { try? await Task.sleep(nanoseconds: 3_000_000_000) }
+            var form = ["ignore_warn": "1"]
+            for (i, f) in c.enumerated() { form["fid[\(i)]"] = f.id }
+            var msg: String?
+            do {
+                let o = try await HTTP.json(HTTP.request(URL(string: "https://webapi.115.com/rb/delete")!, method: "POST", headers: headers, form: form))
+                if (o["state"] as? Bool) != true { msg = o.str("error") ?? o.str("msg") ?? "115 删除失败，cookie 可能已失效" }
+            } catch { msg = error.localizedDescription }
+            if let msg {
+                for f in c { fail[f.id] = msg }
+                for rest in chunks.dropFirst(n + 1) { for f in rest { fail[f.id] = "前一批删除失败，为防 115 风控已停止" } }
+                break
+            }
+        }
+        return fail
     }
 
     func playable(_ file: RemoteFile) async throws -> PlayableMedia {

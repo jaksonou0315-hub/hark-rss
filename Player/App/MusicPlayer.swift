@@ -173,6 +173,35 @@ final class MusicPlayer: ObservableObject {
         dropPreload()
     }
 
+    /// 源文件要删了：从队列里拿掉。正在放的那首先切到后面还在的歌，没有就停下。
+    func drop(_ ids: Set<String>) {
+        guard queue.contains(where: { ids.contains($0.id) }) else { return }
+        let cur = current
+        let curGone = cur.map { ids.contains($0.id) } ?? false
+        var nextKeep: String?
+        if curGone { nextKeep = queue[(index + 1)...].first { !ids.contains($0.id) }?.id ?? queue.first { !ids.contains($0.id) }?.id }
+        let kept = queue.filter { !ids.contains($0.id) }
+        history = []
+        guard curGone else {
+            queue = kept
+            index = kept.firstIndex { $0.id == cur?.id } ?? 0
+            dropPreload()
+            return
+        }
+        stopEngines()
+        playing = false
+        elapsed = 0
+        queue = kept
+        if kept.isEmpty {
+            index = 0
+            duration = 0
+            updateNowPlaying()
+            return
+        }
+        index = nextKeep.flatMap { id in kept.firstIndex { $0.id == id } } ?? 0
+        load()
+    }
+
     /// 队列变了：已经排进去的下一首作废，重新排
     private func dropPreload() {
         preloadTask?.cancel(); preloadTask = nil

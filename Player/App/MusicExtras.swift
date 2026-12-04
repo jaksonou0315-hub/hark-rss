@@ -108,6 +108,20 @@ final class MusicUserData: ObservableObject {
         changed()
     }
     func deletePlaylist(_ pid: UUID) { playlists.removeAll { $0.id == pid }; changed() }
+    /// 源文件删了：从收藏、最近播放、歌单、播放次数里去掉（会同步到其他设备）
+    func forget(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        var dirty = false
+        if favorites.contains(where: ids.contains) { favorites.removeAll { ids.contains($0) }; dirty = true }
+        if recent.contains(where: ids.contains) { recent.removeAll { ids.contains($0) }; dirty = true }
+        for i in playlists.indices where playlists[i].tracks.contains(where: ids.contains) {
+            playlists[i].tracks.removeAll { ids.contains($0) }
+            playlists[i].updatedAt = Date()
+            dirty = true
+        }
+        for id in ids where plays[id] != nil { plays[id] = nil; dirty = true }
+        if dirty { changed() }
+    }
 
     /// Tracks this device knows, in the list's order (a track on a drive not added here is skipped).
     func resolve(_ ids: [String]) -> [MusicTrack] {

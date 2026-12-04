@@ -37,6 +37,13 @@ struct MusicHomeView: View {
     @State private var kind: MusicKind = .music
     @State private var radio = false
     @State private var showAPI = false
+    /// 多选删除源文件：歌曲存歌曲 id，专辑存专辑 id，文件夹存文件夹 uuid
+    @State private var selecting = false
+    @State private var picked: Set<String> = []
+    @State private var deleteGroups: [MusicDeleteGroup] = []
+    @State private var askDelete = false
+    @State private var deleting = false
+    @State private var deleteResult: String?
 
     private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
 
@@ -88,6 +95,33 @@ struct MusicHomeView: View {
             }
         }
         // 选到哪个分类，顶部标题就是哪个
+        .safeAreaInset(edge: .bottom) {
+            if selecting {
+                MusicSelectBar(count: pickedTracks.count, busy: deleting,
+                               disabledReason: store.scanning != nil ? "正在扫描或读取标签，完成后才能删除" : nil,
+                               onCancel: { endSelect() },
+                               onAll: { picked = Set(selectableKeys) },
+                               onDelete: {
+                                   deleteGroups = store.deleteGroups(pickedTracks)
+                                   askDelete = true
+                               })
+            }
+        }
+        .alert(deleteTitle, isPresented: $askDelete) {
+            if deleteGroups.contains(where: { $0.kind != .unsupported }) {
+                Button("删除", role: .destructive) { runDelete() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(MusicStore.deleteMessage(deleteGroups))
+        }
+        .alert("删除结果", isPresented: Binding(get: { deleteResult != nil }, set: { if !$0 { deleteResult = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(deleteResult ?? "")
+        }
+        .onChange(of: tab) { _, _ in if !deleting { picked = [] } }
+        .onChange(of: radio) { _, r in if r && !deleting { endSelect() } }
         .navigationTitle(radio ? "电台" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))
         .toolbar(.visible, for: .navigationBar)
         .searchable(text: $q, prompt: "歌名、歌手、专辑")
@@ -106,6 +140,11 @@ struct MusicHomeView: View {
                         Label("自动找专辑封面（iTunes）", systemImage: "photo")
                     }
                     Button { showAPI = true } label: { Label("自定义歌词 / 封面接口", systemImage: "link") }
+                    if canSelect {
+                        Button(role: .destructive) { picked = []; selecting = true } label: {
+                            Label("多选删除源文件…", systemImage: "checkmark.circle")
+                        }
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
@@ -125,19 +164,68 @@ struct MusicHomeView: View {
     }
 
     private func match(_ s: String) -> Bool { store.matches(s, q) }
+
+    // MARK: 多选删除源文件
+
+    /// 只在「音乐」类型的 专辑 / 歌曲 / 文件夹 视图里能多选
+    private var canSelect: Bool { !radio && (kind == .music || !store.kindsPresent.contains(kind)) && [0, 2, 3].contains(tab) && q.isEmpty }
+    private var selectableKeys: [String] {
+        switch tab {
+        case 0: return store.albums.map(\.id)
+        case 3: return store.folders.map(\.id.uuidString)
+        default: return store.musicTracks.prefix(3000).map(\.id)
+        }
+    }
+    private var pickedTracks: [MusicTrack] {
+        guard !picked.isEmpty else { return [] }
+        switch tab {
+        case 0: return store.albums.filter { picked.contains($0.id) }.flatMap(\.tracks)
+        case 3:
+            let ids = Set(picked.compactMap(UUID.init(uuidString:)))
+            return store.tracks.filter { ids.contains($0.folderId) }
+        default: return store.tracks.filter { picked.contains($0.id) }
+        }
+    }
+    private var deleteTitle: String {
+        let n = deleteGroups.filter { $0.kind != .unsupported }.reduce(0) { $0 + $1.tracks.count }
+        return n == 0 ? "选中的歌都不能删除" : "删除 \(n) 首歌的源文件？"
+    }
+    private func toggle(_ k: String) { if picked.contains(k) { picked.remove(k) } else { picked.insert(k) } }
+    private func endSelect() { selecting = false; picked = [] }
+    private func runDelete() {
+        let ts = deleteGroups.filter { $0.kind != .unsupported }.flatMap(\.tracks)
+        let skipped: [(title: String, why: String)] = deleteGroups.filter { $0.kind == .unsupported }.flatMap(\.tracks).map { ($0.title, "这个文件源暂不支持删除") }
+        guard !ts.isEmpty else { return }
+        deleting = true
+        Task {
+            let failed = await store.deleteSourceFiles(ts) + skipped
+            let ok = ts.count - failed.count + skipped.count
+            var lines = ["已删除 \(ok) 首" + (failed.isEmpty ? "。" : "，失败 \(failed.count) 首：")]
+            lines += failed.prefix(30).map { "\($0.0)：\($0.1)" }
+            if failed.count > 30 { lines.append("……还有 \(failed.count - 30) 首") }
+            deleting = false
+            endSelect()
+            deleteResult = lines.joined(separator: "\n")
+        }
+    }
     private func filtered(_ a: [MusicAlbum]) -> [MusicAlbum] { q.isEmpty ? a : a.filter { match($0.title) || match($0.artist) } }
 
     @ViewBuilder private func albumGrid(_ albums: [MusicAlbum]) -> some View {
         LazyVGrid(columns: cols, spacing: 18) {
             ForEach(albums) { a in
-                NavigationLink(value: MusicRoute.album(a.id)) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        MusicCover(cover: a.cover)
-                        Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                        Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
+                let tile = VStack(alignment: .leading, spacing: 4) {
+                    MusicCover(cover: a.cover)
+                        .overlay(alignment: .topTrailing) {
+                            if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
+                        }
+                    Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                .buttonStyle(.plain)
+                if selecting {
+                    Button { toggle(a.id) } label: { tile }.buttonStyle(.plain)
+                } else {
+                    NavigationLink(value: MusicRoute.album(a.id)) { tile }.buttonStyle(.plain)
+                }
             }
         }
     }
@@ -187,7 +275,10 @@ struct MusicHomeView: View {
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(list.prefix(3000).enumerated()), id: \.element.id) { i, t in
-                TrackRow(track: t, showCover: true) { player.play(list, start: i) }
+                HStack(spacing: 10) {
+                    if selecting { MusicCheck(on: picked.contains(t.id)).onTapGesture { toggle(t.id) } }
+                    TrackRow(track: t, showCover: true) { if selecting { toggle(t.id) } else { player.play(list, start: i) } }
+                }
                 Divider().padding(.leading, 64)
             }
         }
@@ -204,14 +295,20 @@ struct MusicHomeView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if selecting {
+                        MusicCheck(on: picked.contains(f.id.uuidString))
+                    } else {
                     Menu {
                         Button { Task { await store.scan(f) } } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
                         MusicKindPicker(folder: f)
                         Button(role: .destructive) { store.removeFolder(f) } label: { Label("从音乐库移除", systemImage: "trash") }
                     } label: { Image(systemName: "ellipsis").frame(width: 36, height: 36) }
+                    }
                 }
                 .padding(12)
                 .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 12))
+                .contentShape(Rectangle())
+                .onTapGesture { if selecting { toggle(f.id.uuidString) } }
             }
             OfflineCacheRow()
             Text("在「文件源」里长按文件夹 ›「添加到音乐库」可以继续添加。重新扫描 115 时每个文件夹间隔约 1 秒。")

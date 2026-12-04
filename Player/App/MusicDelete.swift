@@ -1,0 +1,120 @@
+import SwiftUI
+
+// MARK: - 音乐多选 › 删除源文件
+// 115 / 阿里云盘 / 百度 / 123 / OneDrive / Dropbox / Box / Yandex / pCloud 只进回收站；
+// 本机、WebDAV、CloudDrive2 是永久删除；夸克、光鸭、SMB、Emby / Jellyfin 不删，弹窗里会写明跳过。
+
+struct MusicDeleteGroup: Identifiable {
+    var id: UUID
+    var name: String
+    var kind: RemoteDelete
+    var tracks: [MusicTrack]
+}
+
+extension MusicStore {
+    func deleteGroups(_ ts: [MusicTrack]) -> [MusicDeleteGroup] {
+        Dictionary(grouping: ts, by: \.sourceId).map { sid, list in
+            guard let s = SourceStore.shared.source(sid) else {
+                return MusicDeleteGroup(id: sid, name: "已移除的文件源", kind: .unsupported, tracks: list)
+            }
+            return MusicDeleteGroup(id: sid, name: s.name.isEmpty ? s.kind.title : s.name,
+                                    kind: SourceStore.shared.provider(for: s).deleteKind, tracks: list)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    static func deleteMessage(_ gs: [MusicDeleteGroup]) -> String {
+        var lines = gs.map { "\($0.name)：\($0.tracks.count) 首，\($0.kind.note)" }
+        if gs.contains(where: { $0.kind != .unsupported }) {
+            lines.append("")
+            lines.append("删除成功的歌会从音乐库、收藏和歌单里移除，并清掉本机缓存、封面和歌词缓存。网盘上的同名 .lrc 不会删。")
+        }
+        if gs.contains(where: { $0.kind == .trash("移入 115 回收站") }) {
+            lines.append("115 每 100 首一批，批次间隔 3 秒，防止风控。")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// 返回失败的（歌名，原因）
+    func deleteSourceFiles(_ ts: [MusicTrack]) async -> [(title: String, why: String)] {
+        let gs = deleteGroups(ts)
+        // 正在播放 / 排在队列里的先拿掉
+        MusicPlayer.shared.drop(Set(gs.filter { $0.kind != .unsupported }.flatMap(\.tracks).map(\.id)))
+        var failed: [(title: String, why: String)] = []
+        var gone = Set<String>()
+        for g in gs {
+            guard g.kind != .unsupported, let s = SourceStore.shared.source(g.id) else {
+                failed += g.tracks.map { (title: $0.title, why: "\(g.name) 暂不支持删除") }
+                continue
+            }
+            let fail = await SourceStore.shared.provider(for: s).deleteMany(g.tracks.map(\.file))
+            for t in g.tracks {
+                if let w = fail[t.file.id] { failed.append((t.title, w)) } else { gone.insert(t.id) }
+            }
+            purgeDeleted(gone)          // 每个来源删完就更新，别的来源失败也不影响
+        }
+        return failed
+    }
+
+    /// 源文件已删：移出曲库，清本机缓存、歌词缓存和没人再用的封面，收藏 / 歌单同步去掉
+    func purgeDeleted(_ ids: Set<String>) {
+        let removed = tracks.filter { ids.contains($0.id) }
+        guard !removed.isEmpty else { return }
+        let kept = tracks.filter { !ids.contains($0.id) }
+        let stillUsed = Set(kept.compactMap(\.cover))
+        for t in removed {
+            MusicOffline.shared.remove(t)
+            try? FileManager.default.removeItem(at: Lyrics.cacheURL(t.id))
+            if let c = t.cover, !c.hasPrefix("http"), !stillUsed.contains(c) {
+                try? FileManager.default.removeItem(at: Self.coverDir.appendingPathComponent(c))
+            }
+        }
+        tracks = kept
+        MusicUserData.shared.forget(ids)
+        save()
+    }
+}
+
+/// 多选时底部的操作条
+struct MusicSelectBar: View {
+    var count: Int
+    var busy: Bool
+    var disabledReason: String?
+    var onCancel: () -> Void
+    var onAll: () -> Void
+    var onDelete: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if let r = disabledReason { Text(r).font(.caption).foregroundStyle(.secondary) }
+            HStack(spacing: 12) {
+                Button("取消", action: onCancel)
+                Button("全选", action: onAll)
+                Spacer()
+                if busy {
+                    ProgressView().controlSize(.small)
+                    Text("正在删除…").font(.subheadline)
+                } else {
+                    Button(role: .destructive, action: onDelete) {
+                        Label(count == 0 ? "删除源文件" : "删除源文件（\(count) 首）", systemImage: "trash")
+                    }
+                    .disabled(count == 0 || disabledReason != nil)
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 12).padding(.bottom, 6)
+        .disabled(busy)
+    }
+}
+
+/// 选择状态下的勾
+struct MusicCheck: View {
+    var on: Bool
+    var body: some View {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+            .font(.title3)
+            .foregroundStyle(on ? Color.pink : Color.secondary)
+    }
+}
