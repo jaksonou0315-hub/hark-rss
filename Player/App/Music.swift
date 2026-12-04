@@ -671,9 +671,43 @@ final class MusicStore: ObservableObject {
         lastResult = n > 0 ? "「\(folder.title)」读到 \(n) 首的标签" : "「\(folder.title)」没读到标签"
     }
 
+    /// 有声书首页「继续读取标签」/ 下拉：这个类型的所有文件夹里还没读过标签的文件接着读（115、Emby 跳过）
+    func continueTags(_ kind: MusicKind) async {
+        guard scanning == nil else { lastResult = "正在扫描或读取标签，稍后再试"; return }
+        var total = 0, skipped115 = false
+        for f in folders where f.k == kind {
+            guard let s = SourceStore.shared.source(f.sourceId) else { continue }
+            if s.kind == .pan115 { skipped115 = true; continue }
+            let p = SourceStore.shared.provider(for: s)
+            if p is EmbyProvider { continue }
+            guard tracks.contains(where: { $0.folderId == f.id && !$0.tagged }) else { continue }
+            scanning = f.title
+            total += await tagPass(f, provider: p, force: false)
+            scanning = nil
+        }
+        lastResult = (total > 0 ? "读到 \(total) 个文件的标签" : "没有需要读取标签的文件") + (skipped115 ? "（115 不批量读）" : "")
+    }
+
+    /// 播放页「读取标签」：只读这本书的文件
+    func readTags(book: MusicAlbum) async {
+        guard scanning == nil else { lastResult = "正在扫描或读取标签，稍后再试"; return }
+        let ids = Set(book.tracks.map(\.id))
+        var total = 0
+        for fid in Set(book.tracks.map(\.folderId)) {
+            guard let f = folders.first(where: { $0.id == fid }), let s = SourceStore.shared.source(f.sourceId) else { continue }
+            guard s.kind != .pan115 else { lastResult = "115 容易风控，不批量读标签"; continue }
+            let p = SourceStore.shared.provider(for: s)
+            if p is EmbyProvider { continue }
+            scanning = book.title
+            total += await tagPass(f, provider: p, force: true, only: ids)
+            scanning = nil
+        }
+        lastResult = total > 0 ? "《\(book.title)》读到 \(total) 个文件的标签" : "《\(book.title)》没读到标签"
+    }
+
     /// 同时读 2 首（低优先级）；返回读到标签的首数
-    private func tagPass(_ folder: MusicFolder, provider p: SourceProvider, force: Bool) async -> Int {
-        let need = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) }
+    private func tagPass(_ folder: MusicFolder, provider p: SourceProvider, force: Bool, only: Set<String>? = nil) async -> Int {
+        let need = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) && (only?.contains($0.id) ?? true) }
         // CUE 分轨共用一个整轨文件：每个文件只读一次，结果给同文件的所有分轨
         var sibs: [String: [String]] = [:]
         var todo: [MusicTrack] = []
@@ -792,11 +826,27 @@ final class MusicStore: ObservableObject {
 
     /// 有声书 / 播客：音乐库文件夹下的第一层子文件夹是一本书，再往下的「第一季 / 第二季 / 1 / 2」只是分卷，不拆成几本
     static func bookify(_ t: inout MusicTrack, names: [String], rootName: String, rootDir: String?) {
+        // 音乐库直接加的是这本书的文件夹（下面就是 Season 1 / 第一季 / 1 …）：书名用库文件夹名
+        if names.isEmpty || isVolumeDir(names[0]) {
+            t.album = clean(rootName)
+            t.albumArtist = "未知歌手"
+            t.disc = names.first.flatMap { volumeNumber($0) }
+            return
+        }
         let book = Self.parse(t.file, names: Array(names.prefix(1)), rootName: rootName, rootDir: rootDir)
         t.album = book.album
         t.albumArtist = book.artist
         t.year = book.year ?? t.year
         t.disc = names.count > 1 ? volumeNumber(names[1]) : nil
+    }
+
+    /// 「Season 1」「S02」「第一季」「第2部」「卷三」「上部」「1」「CD2」这类分卷文件夹
+    static func isVolumeDir(_ name: String) -> Bool {
+        let s = name.trimmed.lowercased()
+        if s.range(of: #"^\d{1,3}$"#, options: .regularExpression) != nil { return true }
+        if s.range(of: #"^(season|s|vol|volume|part|cd|disc|disk)[\s._-]*\d{1,3}$"#, options: .regularExpression) != nil { return true }
+        if s.range(of: #"^第?[\d一二两三四五六七八九十]{1,3}\s*[季部卷册篇辑期]"#, options: .regularExpression) != nil { return true }
+        return ["上", "中", "下", "上部", "中部", "下部", "上册", "下册", "上卷", "下卷"].contains(s)
     }
 
     /// 「第二季」「S02」「2」「卷三」→ 2 / 2 / 2 / 3；认不出返回 nil

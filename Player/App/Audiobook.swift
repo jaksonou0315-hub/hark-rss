@@ -482,8 +482,9 @@ struct AudiobookNowPlayingView: View {
     @State private var goto: MusicGoto?
     @State private var markNote: String?
 
-    private let paper = Color(red: 0.96, green: 0.94, blue: 0.91)
-    private let ink = Color(red: 0.12, green: 0.12, blue: 0.12)
+    /// 前景白色，背景是这本书封面的毛玻璃
+    private let ink = Color.white
+    private let paper = Color.black
 
     var body: some View {
         let t = player.current
@@ -491,146 +492,160 @@ struct AudiobookNowPlayingView: View {
         let idx = t.flatMap { tr in book?.tracks.firstIndex { $0.id == tr.id } } ?? player.index
         let total = book?.tracks.count ?? player.queue.count
         let st = book.map { BookStats.listened($0) }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                // 顶栏
-                HStack(spacing: 22) {
-                    Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title2.weight(.medium)) }
-                    Spacer()
-                    RoutePickerButton(tint: UIColor(ink)).frame(width: 34, height: 34)
-                    if let book {
-                        let fav = book.tracks.allSatisfy { user.isFavorite($0.id) }
-                        Button { for x in book.tracks where user.isFavorite(x.id) == fav { user.toggleFavorite(x.id) } } label: {
-                            Image(systemName: fav ? "heart.fill" : "heart").font(.title2).foregroundStyle(fav ? Color.red : ink)
-                        }
+        let win = Device.windowSize
+        // 一屏放下：封面边长按屏幕高度算，剩下的控件高度大约 600pt
+        let side = max(130, min(win.width * 0.56, win.height - 610, 360))
+        let dur = max(player.duration, 1)
+        let cur = scrub ?? player.elapsed
+        VStack(alignment: .leading, spacing: 0) {
+            // 顶栏
+            HStack(spacing: 22) {
+                Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title2.weight(.medium)) }
+                Spacer()
+                RoutePickerButton(tint: .white).frame(width: 34, height: 34)
+                if let book {
+                    let fav = book.tracks.allSatisfy { user.isFavorite($0.id) }
+                    Button { for x in book.tracks where user.isFavorite(x.id) == fav { user.toggleFavorite(x.id) } } label: {
+                        Image(systemName: fav ? "heart.fill" : "heart").font(.title2).foregroundStyle(fav ? Color.red : ink)
                     }
-                    Menu { moreMenu(book) } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 34, height: 34) }
                 }
-                .padding(.top, 14)
-
-                HStack(spacing: 12) {
-                    Text("正在收听").font(.footnote).tracking(2).foregroundStyle(.secondary)
-                    Rectangle().fill(Color.secondary.opacity(0.3)).frame(height: 1)
-                }
-                .padding(.top, 26)
-
-                // 封面 + 当前章节
-                HStack(alignment: .top, spacing: 20) {
-                    MusicCover(cover: t?.cover ?? book?.cover, size: min(Device.windowSize.width * 0.58, 340), corner: 4)
-                        .shadow(color: .black.opacity(0.2), radius: 14, y: 8)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("当前章节").font(.footnote).tracking(1).foregroundStyle(.secondary)
-                        Text("\(idx + 1)").font(.system(size: 64, weight: .regular, design: .serif))
-                            .minimumScaleFactor(0.5).lineLimit(1)
-                        Text("/ \(total)").font(.title3).foregroundStyle(.secondary)
-                        GeometryReader { g in
-                            let f = total > 0 ? Double(idx) / Double(max(1, total - 1)) : 0
-                            ZStack(alignment: .top) {
-                                Rectangle().fill(Color.secondary.opacity(0.3)).frame(width: 1)
-                                Circle().fill(Color.red.opacity(0.75)).frame(width: 7, height: 7).offset(y: g.size.height * f - 3)
-                            }
-                            .frame(width: 8)
-                        }
-                        .frame(height: 90)
-                        .padding(.vertical, 6)
-                        if let st {
-                            Text("全书 \(Int(st.fraction * 100))%").font(.subheadline).foregroundStyle(.secondary)
-                            if st.remaining > 0 { Text("剩约 " + BookStats.hours(st.remaining)).font(.subheadline).foregroundStyle(.secondary) }
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.top, 20)
-
-                Text(book?.title ?? t?.album ?? "").font(.system(size: 30, weight: .medium)).tracking(3)
-                    .lineLimit(2).padding(.top, 36)
-                if let book, book.artist != "未知歌手" {
-                    Text(book.artist).font(.body).padding(.top, 10)
-                }
-                if let n = t?.artist, n != book?.artist, n != "未知歌手" {
-                    Text(n).font(.subheadline).foregroundStyle(.secondary).padding(.top, 4)
-                }
-
-                // 章节名 + 上一章 / 下一章
-                HStack(spacing: 14) {
-                    Text("\(idx + 1)").font(.title2.weight(.semibold))
-                    Rectangle().fill(Color.secondary.opacity(0.4)).frame(width: 1, height: 20)
-                    Text(t?.title ?? "").font(.title3.weight(.medium)).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Button { player.previous() } label: { Image(systemName: "backward.end.fill").font(.title3) }
-                    Button { player.next() } label: { Image(systemName: "forward.end.fill").font(.title3) }.padding(.leading, 20)
-                }
-                .padding(.top, 34)
-
-                // 进度
-                let dur = max(player.duration, 1)
-                Slider(value: Binding(get: { min(scrub ?? player.elapsed, dur) }, set: { scrub = $0 }), in: 0...dur,
-                       onEditingChanged: { e in if !e, let s = scrub { player.seek(s); scrub = nil } })
-                .tint(ink)
-                .padding(.top, 18)
-                let cur = scrub ?? player.elapsed
-                HStack {
-                    Text(MusicTime.text(cur))
-                    Spacer()
-                    Text("本章还剩约 \(max(0, Int((player.duration - cur) / 60 / Double(player.bookRate)))) 分钟")
-                    Spacer()
-                    Text("-" + MusicTime.text(max(0, player.duration - cur)))
-                }
-                .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-
-                // 控制
-                HStack {
-                    Spacer()
-                    Button { player.seek(max(0, player.elapsed - 15)) } label: { Image(systemName: "gobackward.15").font(.system(size: 34)) }
-                    Spacer()
-                    Button { player.toggle() } label: {
-                        ZStack {
-                            Circle().fill(ink).frame(width: 92, height: 92)
-                            if player.loading { ProgressView().tint(paper) }
-                            else { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 36)).foregroundStyle(paper) }
-                        }
-                    }
-                    Spacer()
-                    Button { player.seek(min(player.duration, player.elapsed + 30)) } label: { Image(systemName: "goforward.30").font(.system(size: 34)) }
-                    Spacer()
-                }
-                .padding(.top, 26)
-
-                if let e = player.error { Text(e).font(.footnote).foregroundStyle(.red).padding(.top, 8) }
-                if let m = markNote { Text(m).font(.footnote).foregroundStyle(.secondary).padding(.top, 8) }
-
-                Rectangle().fill(Color.secondary.opacity(0.3)).frame(height: 1).padding(.top, 26)
-
-                // 语速 / 定时 / 书签 / 目录 / 文字稿
-                HStack {
-                    Menu { rateMenu } label: { bottomItem(String(format: "%g×", Double(player.bookRate)), "语速") }
-                    Spacer()
-                    Menu { sleepMenu } label: { bottomItem(Image(systemName: "moon.zzz"), sleepText) }
-                    Spacer()
-                    Menu { bookmarkMenu(t) } label: { bottomItem(Image(systemName: "bookmark"), "书签") }
-                    Spacer()
-                    Button { showToc = true } label: { bottomItem(Image(systemName: "list.bullet"), "目录") }
-                    Spacer()
-                    Button { showTranscript = true } label: { bottomItem(Image(systemName: "text.quote"), "文字稿") }
-                        .disabled(t == nil)
-                }
-                .padding(.top, 18)
-
-                HStack(spacing: 10) {
-                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                    SystemVolumeSlider(tint: UIColor(ink)).frame(height: 30)
-                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
-                }
-                .padding(.top, 20)
+                Menu { moreMenu(book) } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 34, height: 34) }
             }
-            .padding(.horizontal, 28)
-            .padding(.bottom, 30)
+            .padding(.top, 10)
+
+            HStack(spacing: 12) {
+                Text("正在收听").font(.footnote).tracking(2).foregroundStyle(.white.opacity(0.7))
+                Rectangle().fill(Color.white.opacity(0.3)).frame(height: 1)
+            }
+            .padding(.top, 14)
+
+            Spacer(minLength: 10)
+
+            // 封面和右边「当前章节 … 剩约 x 分钟」上下居中对齐
+            HStack(alignment: .center, spacing: 20) {
+                MusicCover(cover: t?.cover ?? book?.cover, size: side, corner: 6)
+                    .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("当前章节").font(.footnote).tracking(1).foregroundStyle(.white.opacity(0.7))
+                    Text("\(idx + 1)").font(.system(size: 52, weight: .regular, design: .serif))
+                        .minimumScaleFactor(0.4).lineLimit(1)
+                    Text("/ \(total)").font(.title3).foregroundStyle(.white.opacity(0.7))
+                    GeometryReader { g in
+                        let f = total > 1 ? Double(idx) / Double(total - 1) : 0
+                        ZStack(alignment: .top) {
+                            Rectangle().fill(Color.white.opacity(0.35)).frame(width: 1)
+                            Circle().fill(Color.red.opacity(0.85)).frame(width: 7, height: 7).offset(y: g.size.height * f - 3)
+                        }
+                        .frame(width: 8)
+                    }
+                    .frame(height: max(30, side * 0.28))
+                    .padding(.vertical, 4)
+                    if let st {
+                        Text("全书 \(Int(st.fraction * 100))%").font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                        if st.remaining > 0 {
+                            Text("剩约 " + BookStats.hours(st.remaining)).font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(2).minimumScaleFactor(0.8)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            Spacer(minLength: 10)
+
+            Text(book?.title ?? t?.album ?? "").font(.system(size: 26, weight: .medium)).tracking(2).lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if let book, book.artist != "未知歌手" {
+                Text(book.artist).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 4)
+            }
+
+            // 章节名 + 上一章 / 下一章
+            HStack(spacing: 14) {
+                Text("\(idx + 1)").font(.title3.weight(.semibold))
+                Rectangle().fill(Color.white.opacity(0.4)).frame(width: 1, height: 18)
+                Text(t?.title ?? "").font(.body.weight(.medium)).lineLimit(1)
+                Spacer(minLength: 8)
+                Button { player.previous() } label: { Image(systemName: "backward.end.fill").font(.title3) }
+                Button { player.next() } label: { Image(systemName: "forward.end.fill").font(.title3) }.padding(.leading, 18)
+            }
+            .padding(.top, 18)
+
+            // 进度
+            Slider(value: Binding(get: { min(scrub ?? player.elapsed, dur) }, set: { scrub = $0 }), in: 0...dur,
+                   onEditingChanged: { e in if !e, let s = scrub { player.seek(s); scrub = nil } })
+                .tint(.white)
+                .padding(.top, 10)
+            HStack {
+                Text(MusicTime.text(cur))
+                Spacer()
+                Text("本章还剩约 \(max(0, Int((player.duration - cur) / 60 / Double(player.bookRate)))) 分钟")
+                Spacer()
+                Text("-" + MusicTime.text(max(0, player.duration - cur)))
+            }
+            .font(.caption).monospacedDigit().foregroundStyle(.white.opacity(0.7))
+
+            // 控制
+            HStack {
+                Spacer()
+                Button { player.seek(max(0, player.elapsed - 15)) } label: { Image(systemName: "gobackward.15").font(.system(size: 30)) }
+                Spacer()
+                Button { player.toggle() } label: {
+                    ZStack {
+                        Circle().fill(ink).frame(width: 78, height: 78)
+                        if player.loading { ProgressView().tint(paper) }
+                        else { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 30)).foregroundStyle(paper) }
+                    }
+                }
+                Spacer()
+                Button { player.seek(min(player.duration, player.elapsed + 30)) } label: { Image(systemName: "goforward.30").font(.system(size: 30)) }
+                Spacer()
+            }
+            .padding(.top, 12)
+
+            if let e = player.error { Text(e).font(.footnote).foregroundStyle(.red).lineLimit(2).padding(.top, 4) }
+            else if let m = store.scanning.map({ "正在读取 \($0)" }) ?? markNote ?? store.lastResult {
+                Text(m).font(.footnote).foregroundStyle(.white.opacity(0.7)).lineLimit(1).padding(.top, 4)
+            }
+
+            Rectangle().fill(Color.white.opacity(0.3)).frame(height: 1).padding(.top, 12)
+
+            // 语速 / 定时 / 书签 / 目录 / 文字稿
+            HStack {
+                Menu { rateMenu } label: { bottomItem(String(format: "%g×", Double(player.bookRate)), "语速") }
+                Spacer(minLength: 4)
+                Menu { sleepMenu } label: { bottomItem(Image(systemName: "moon.zzz"), sleepText) }
+                Spacer(minLength: 4)
+                Menu { bookmarkMenu(t) } label: { bottomItem(Image(systemName: "bookmark"), "书签") }
+                Spacer(minLength: 4)
+                Button { showToc = true } label: { bottomItem(Image(systemName: "list.bullet"), "目录") }
+                Spacer(minLength: 4)
+                Button { showTranscript = true } label: { bottomItem(Image(systemName: "text.quote"), "文字稿") }
+                    .disabled(t == nil)
+            }
+            .padding(.top, 12)
+
+            HStack(spacing: 10) {
+                Image(systemName: "speaker.fill").foregroundStyle(.white.opacity(0.7))
+                SystemVolumeSlider(tint: .white).frame(height: 30)
+                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.white.opacity(0.7))
+            }
+            .padding(.top, 10)
+            .padding(.bottom, 8)
         }
-        .scrollIndicators(.hidden)
+        .padding(.horizontal, 26)
         .foregroundStyle(ink)
         .buttonStyle(.plain)
-        .background(paper.ignoresSafeArea())
-        .environment(\.colorScheme, .light)
+        .background {
+            // 当前这本书封面的毛玻璃（静态一张，不在滚动视图里）
+            ZStack {
+                MusicCoverFill(cover: t?.cover ?? book?.cover)
+                    .blur(radius: 50, opaque: true)
+                    .scaleEffect(1.4)
+                Color.black.opacity(0.38)
+            }
+            .ignoresSafeArea()
+        }
+        .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showToc) { if let book { BookTocSheet(book: book) } }
         .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t) } }
         .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book) } }
@@ -699,6 +714,8 @@ struct AudiobookNowPlayingView: View {
             Button { edit = book } label: { Label("编辑标签", systemImage: "pencil") }
             Button { goto = MusicGoto(route: .book(book.id)) } label: { Label("前往这本书", systemImage: "book") }
             Button { showInfo = true } label: { Label("这本书信息", systemImage: "info.circle") }
+            Button { markNote = nil; Task { await store.readTags(book: book) } } label: { Label("读取标签", systemImage: "tag") }
+                .disabled(store.scanning != nil)
         }
         Menu { sleepMenu } label: { Label("睡眠定时" + (sleepText == "定时" ? "" : "（\(sleepText)）"), systemImage: "moon.zzz") }
         Menu { rateMenu } label: { Label(String(format: "播放速度（%g 倍）", Double(player.bookRate)), systemImage: "gauge.with.dots.needle.50percent") }

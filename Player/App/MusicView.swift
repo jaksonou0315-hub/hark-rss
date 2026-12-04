@@ -103,6 +103,7 @@ struct MusicHomeView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, player.current == nil ? 30 : 100)
                 }
+                .modifier(BookTagRefresh(on: !radio && kind == .audiobook && store.kindsPresent.contains(.audiobook)))
             }
         }
         // 选到哪个分类，顶部标题就是哪个
@@ -139,6 +140,10 @@ struct MusicHomeView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if !radio && kind == .audiobook && store.kindsPresent.contains(.audiobook) {
+                        Button { Task { await store.continueTags(.audiobook) } } label: { Label("继续读取标签", systemImage: "tag") }
+                            .disabled(store.scanning != nil)
+                    }
                     Button { Task { await store.rescanAll() } } label: { Label("重新扫描全部音乐文件夹", systemImage: "arrow.clockwise") }
                         .disabled(store.scanning != nil || store.folders.isEmpty)
                     if !store.musicTracks.isEmpty {
@@ -822,5 +827,13 @@ struct CoverPickerView: View {
                 loading = false
             }
         }
+    }
+}
+
+/// 有声书首页下拉 = 继续读取标签（其他类型不加下拉）
+struct BookTagRefresh: ViewModifier {
+    var on: Bool
+    func body(content: Content) -> some View {
+        if on { content.refreshable { await MusicStore.shared.continueTags(.audiobook) } } else { content }
     }
 }
