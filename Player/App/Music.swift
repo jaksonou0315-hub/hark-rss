@@ -123,7 +123,16 @@ final class MusicStore: ObservableObject {
     @Published var folders: [MusicFolder] = [] { didSet { cache = [:]; kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }) } }
     @Published var tracks: [MusicTrack] = [] { didSet { cache = [:]; rebuildPinyin() } }
     private var kindMap: [UUID: MusicKind] = [:]
-    func kind(of t: MusicTrack) -> MusicKind { kindMap[t.folderId] ?? .music }
+    func kind(of t: MusicTrack) -> MusicKind {
+        let k = kindMap[t.folderId] ?? .music
+        // 有声书里单本「标记为音乐」
+        if k != .music, BookPrefs.shared.asMusic.contains(t.albumKey) { return .music }
+        return k
+    }
+    /// 书的设置变了（标记为音乐 / 从 App 移除）：重新分组
+    func regroup() { cache = [:]; objectWillChange.send() }
+    /// 改了书名 / 作者后旧 id → 新 id（打开着的页面跟过去）
+    @Published var renamedBooks: [String: String] = [:]
     /// 音乐库里出现过的类型（音乐总在第一个）
     var kindsPresent: [MusicKind] {
         let ks = Set(folders.map(\.k))
@@ -263,7 +272,8 @@ final class MusicStore: ObservableObject {
 
     private func build(_ kind: MusicKind = .music) -> (tracks: [MusicTrack], albums: [MusicAlbum], artists: [String: [MusicAlbum]]) {
         if let c = cache[kind] { return c }
-        let mine = tracks.filter { (kindMap[$0.folderId] ?? .music) == kind }
+        let hidden = BookPrefs.shared.hiddenKeys
+        let mine = tracks.filter { kind(of: $0) == kind && (hidden.isEmpty || !hidden.contains($0.albumKey)) }
         var groups: [String: [MusicTrack]] = [:]
         var order: [String] = []
         for t in mine {
@@ -348,6 +358,40 @@ final class MusicStore: ObservableObject {
     private var removedFolders: Set<UUID> = []
     private func stopped(_ id: UUID) -> Bool { removedFolders.contains(id) || !folders.contains { $0.id == id } }
 
+    /// 有声书「编辑标签」：书名 / 作者 / 演播 / 年份，之后读标签不覆盖。返回新的书 id
+    @discardableResult
+    func editBook(_ id: String, title: String, author: String, narrator: String, year: Int?) -> String {
+        var all = tracks
+        var newKey = id
+        for j in all.indices where all[j].albumKey == id {
+            all[j].album = title
+            all[j].albumArtist = author
+            if !narrator.isEmpty { all[j].artist = narrator }
+            all[j].year = year
+            all[j].metaManual = true
+            newKey = all[j].albumKey
+        }
+        tracks = all
+        save()
+        if newKey != id {
+            BookPrefs.shared.move(id, to: newKey)
+            MusicResume.shared.moveBook(id, to: newKey)
+            renamedBooks[id] = newKey
+            for (k, v) in renamedBooks where v == id { renamedBooks[k] = newKey }
+        }
+        MusicPlayer.shared.refreshInfo(all.filter { $0.albumKey == newKey })
+        return newKey
+    }
+
+    /// 「删除文件」：只从 App 里移除这本书（网盘上的文件不动；重新扫描也不再出现，可在书架菜单里恢复）
+    func removeBookFromApp(_ id: String) {
+        let ids = Set(tracks.filter { $0.albumKey == id }.map(\.id))
+        MusicPlayer.shared.drop(ids)
+        for t in tracks where ids.contains(t.id) { MusicOffline.shared.remove(t) }
+        BookPrefs.shared.update(id) { $0.hidden = true }
+        regroup()
+    }
+
     func removeFolder(_ f: MusicFolder) {
         removedFolders.insert(f.id)
         folders.removeAll { $0.id == f.id }
@@ -396,6 +440,7 @@ final class MusicStore: ObservableObject {
                 }
                 guard o.tagged else { var n = t; n.added = o.added; return n }
                 var m = o; m.file = t.file; m.lyrics = t.lyrics
+                if folder.k.spoken, o.metaManual != true { m.album = t.album; m.albumArtist = t.albumArtist; m.disc = t.disc }
                 if m.cover == nil { m.cover = t.cover }
                 return m
             }
@@ -454,6 +499,7 @@ final class MusicStore: ObservableObject {
                     t.cueStart = ct.start
                     t.cueEnd = end
                     if let end { t.duration = max(0, end - ct.start) }
+                    if folder.k.spoken { Self.bookify(&t, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name) }
                     cueTracks.append(t)
                 }
                 audio.removeAll { used.contains($0.id) }
@@ -472,6 +518,7 @@ final class MusicStore: ObservableObject {
                 t.cover = cover
                 if let img = sameName[a.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c }
                 t.lyrics = lrcs[a.baseName.lowercased()]
+                if folder.k.spoken { Self.bookify(&t, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name) }
                 out.append(t)
             }
             for var t in cueTracks {
@@ -593,7 +640,14 @@ final class MusicStore: ObservableObject {
         var all = tracks
         var pos: [String: Int] = [:]
         for (i, t) in all.enumerated() where t.folderId == folder { pos[t.id] = i }
-        for (id, g) in batch { if let i = pos[id] { Self.merge(&all[i], g, artOverrides: false) } }   // 文件夹里的封面图优先
+        let spoken = (folders.first { $0.id == folder }?.k ?? .music).spoken
+        for (id, g) in batch {
+            guard let i = pos[id] else { continue }
+            let keep = (all[i].album, all[i].albumArtist, all[i].disc)
+            Self.merge(&all[i], g, artOverrides: false)
+            // 有声书 / 播客：标签里的专辑名不拆书，仍按文件夹归成一本
+            if spoken { all[i].album = keep.0; all[i].albumArtist = keep.1; all[i].disc = keep.2 }
+        }   // 文件夹里的封面图优先
         // 同专辑没读到封面的歌用读到的封面
         var covers: [String: String] = [:]
         for t in all where t.folderId == folder { if let c = t.cover, covers[t.albumKey] == nil { covers[t.albumKey] = c } }
@@ -734,6 +788,32 @@ final class MusicStore: ObservableObject {
     private static func groups(_ re: NSRegularExpression, _ s: String) -> [String]? {
         guard let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
         return (1..<m.numberOfRanges).map { i in Range(m.range(at: i), in: s).map { String(s[$0]) } ?? "" }
+    }
+
+    /// 有声书 / 播客：音乐库文件夹下的第一层子文件夹是一本书，再往下的「第一季 / 第二季 / 1 / 2」只是分卷，不拆成几本
+    static func bookify(_ t: inout MusicTrack, names: [String], rootName: String, rootDir: String?) {
+        let book = Self.parse(t.file, names: Array(names.prefix(1)), rootName: rootName, rootDir: rootDir)
+        t.album = book.album
+        t.albumArtist = book.artist
+        t.year = book.year ?? t.year
+        t.disc = names.count > 1 ? volumeNumber(names[1]) : nil
+    }
+
+    /// 「第二季」「S02」「2」「卷三」→ 2 / 2 / 2 / 3；认不出返回 nil
+    static func volumeNumber(_ name: String) -> Int? {
+        let s = name.trimmed
+        if let r = s.range(of: #"\d{1,3}"#, options: .regularExpression), let n = Int(s[r]) { return n }
+        let map: [Character: Int] = ["一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10]
+        var v = 0, cur = 0, found = false
+        for ch in s {
+            guard let d = map[ch] else { if found { break } else { continue } }
+            found = true
+            if d == 10 { v += max(cur, 1) * 10; cur = 0 } else { cur = d }
+        }
+        if s.contains("上") && !found { return 1 }
+        if s.contains("中") && !found { return 2 }
+        if s.contains("下") && !found { return 3 }
+        return found ? v + cur : nil
     }
 
     static func parse(_ f: RemoteFile, names: [String], rootName: String, rootDir: String? = nil) -> MusicTrack {

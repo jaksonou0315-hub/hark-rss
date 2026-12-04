@@ -672,6 +672,11 @@ final class MusicResume: ObservableObject {
         persist()
     }
     func reset(_ ids: [String]) { for i in ids { items[i] = nil }; persist() }
+    /// 书改名后，「最近听到哪一集」跟着换 key
+    func moveBook(_ old: String, to new: String) {
+        if let v = last.removeValue(forKey: old) { last[new] = v; persist() }
+    }
+    func lastPlayed(_ ids: [String]) -> Date? { ids.compactMap { items[$0]?.at }.max() }
     func markDone(_ ts: [MusicTrack]) {
         for t in ts {
             let d = max(1, t.duration ?? items[t.id]?.dur ?? 1)

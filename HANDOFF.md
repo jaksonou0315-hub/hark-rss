@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.15（build 202），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.16（build 203），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -154,4 +154,10 @@
 - TrackMenu 新参数 onSelect（显示「多选」），末尾加「删除歌曲（源文件）…」（电台不显示）。TrackRow / MusicCardRow 新参数 select。
 - 多选：MusicAlbumView、MusicArtistView（歌曲行 + 专辑方块，"album:"+id）、MusicArtistSongsView、音乐页歌曲列表和专辑网格。
 - MusicScrapeSheet 重写：开关存 UserDefaults `music.scrape.*`；自动刮削只用 confident 结果；MusicScrapeResults 列 LRCLIB 搜索（`MusicOnline.lrclibSearch`）、自定义歌词 API（`customLyricsHit`）、Apple Music / MusicBrainz（limit 可调）。applyScrape 新参数 `meta:`（false 时只换封面）。`MusicPlayer.setLyrics` 写歌词缓存并即时替换。
+- 未编译、未真机验证。
+
+## 1.23.16：有声书
+- Audiobook.swift：BookPrefs（Music/books.json：intro/outro/pinned/archived/hidden/asMusic + 书签 marks）、BookStats、BookMenu、BookEditSheet（MusicStore.editBook，改 key 时迁移 BookPrefs / MusicResume.last，renamedBooks 让打开的页面跟过去）、BookCoverPhotoPicker、BookInfoSheet、AudiobookHome（MusicHomeView 在 kind == .audiobook 且没搜索时用）、MusicNowPlayingRoot（有声书/播客 → AudiobookNowPlayingView）、BookTocSheet、TranscriptJob/TranscriptSheet。
+- MusicPlayer：bookRate（只对有声书/播客生效，AV defaultRate / MPV speed / VLC rate）、睡眠定时 sleepAt / sleepChapterEnd（本章完：upcomingIndex 返回 nil 不预载，next(auto:) 后暂停）、片头 pendingSeek=intro、片尾 outroTick。
+- MusicStore：kind(of:) 看 BookPrefs.asMusic；build 过滤 hiddenKeys；bookify / volumeNumber：有声书第一层子文件夹 = 一本书，季文件夹 → disc；commitTags 和重扫保留书的归组。旧库需要重新扫描一次才会合并。
 - 未编译、未真机验证。

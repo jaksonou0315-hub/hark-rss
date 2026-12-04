@@ -64,10 +64,14 @@ struct MusicBookView: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var resume = MusicResume.shared
+    @State private var edit: MusicAlbum?
+    @State private var pickPhoto = false
+    @State private var onlineCover = false
+    private var bid: String { store.renamedBooks[albumId] ?? albumId }
 
     var body: some View {
         ScrollView {
-            if let a = store.album(albumId) {
+            if let a = store.album(bid) {
                 let k = a.tracks.first.map { store.kind(of: $0) } ?? .audiobook
                 VStack(spacing: 14) {
                     MusicCover(cover: a.cover, size: Device.isPad ? 260 : 200, corner: 12).shadow(radius: 12)
@@ -104,15 +108,19 @@ struct MusicBookView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let a = store.album(albumId), a.tracks.first.map({ store.kind(of: $0).spoken }) == true {
+            if let a = store.album(bid) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button { resume.markDone(a.tracks) } label: { Label("全部标记为已听完", systemImage: "checkmark.circle") }
-                        Button(role: .destructive) { resume.reset(a.tracks.map(\.id)) } label: { Label("清除收听进度", systemImage: "arrow.counterclockwise") }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                        BookMenu(book: a, onEdit: { edit = a }, onCover: { pickPhoto = true }, onOnlineCover: { onlineCover = true })
+                    } label: { Image(systemName: "ellipsis") }
                 }
             }
         }
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
+        .sheet(isPresented: $onlineCover) {
+            if let a = store.album(bid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
+        }
+        .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: bid))
     }
 
     private func row(_ t: MusicTrack, i: Int, spoken: Bool, play: @escaping () -> Void) -> some View {

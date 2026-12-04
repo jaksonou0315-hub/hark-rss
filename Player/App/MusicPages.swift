@@ -265,6 +265,9 @@ struct MusicAlbumView: View {
                         TrackMenu(tracks: a.tracks)
                         Button { picked = []; selecting = true } label: { Label("多选删除源文件…", systemImage: "checkmark.circle") }
                         Button { pickCover = true } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
+                        if BookPrefs.shared.asMusic.contains(a.id) {
+                            Button { BookPrefs.shared.update(a.id) { $0.asMusic = false } } label: { Label("改回有声书", systemImage: "book") }
+                        }
                         if job.albumId == a.id {
                             Button(role: .destructive) { job.cancel() } label: { Label("停止刮削", systemImage: "stop.circle") }
                         } else {

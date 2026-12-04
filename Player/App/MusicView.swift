@@ -93,7 +93,11 @@ struct MusicHomeView: View {
                             if let s = store.scanning {
                                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
                             }
-                            bookGrid(filtered(store.books(kind)), kind: kind)
+                            if kind == .audiobook && q.isEmpty {
+                                AudiobookHome(books: store.books(.audiobook))
+                            } else {
+                                bookGrid(filtered(store.books(kind)), kind: kind)
+                            }
                         }
                     }
                     .padding(.horizontal, 16)

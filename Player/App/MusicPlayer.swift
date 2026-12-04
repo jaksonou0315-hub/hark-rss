@@ -50,6 +50,13 @@ final class MusicPlayer: ObservableObject {
     var current: MusicTrack? { queue.indices.contains(index) ? queue[index] : nil }
 
     @Published private(set) var lyrics: [LyricLine] = []
+    /// 有声书 / 播客的语速（音乐始终 1 倍）
+    @Published private(set) var bookRate: Float = {
+        let v = UserDefaults.standard.float(forKey: "music.bookRate"); return v > 0 ? v : 1
+    }()
+    /// 睡眠定时：到点暂停；chapterEnd = 本章 / 这首放完就停
+    @Published private(set) var sleepAt: Date?
+    @Published private(set) var sleepChapterEnd = false
     @Published private(set) var lyricsLoading = false
     private var lyricsFor: String?
 
@@ -144,7 +151,7 @@ final class MusicPlayer: ObservableObject {
         if let ps = pendingSeek {
             guard duration > 0 else { return }
             pendingSeek = nil
-            if ps < duration - 5 { seek(ps) }
+            if ps > 0, ps < duration - 5 { seek(ps) }
             return
         }
         if playing, Date().timeIntervalSince(lastResumeSave) > 5 { saveResume() }
@@ -235,6 +242,9 @@ final class MusicPlayer: ObservableObject {
 
     func next(auto: Bool = false) {
         guard !queue.isEmpty else { return }
+        let stopAfter = auto && sleepChapterEnd
+        if stopAfter { sleepChapterEnd = false; sleepAt = nil }
+        defer { if stopAfter { pause() } }
         if pendingSeek == nil { saveResume() }
         if auto && mode == .repeatOne { load(); return }
         history.append(index)
@@ -262,6 +272,50 @@ final class MusicPlayer: ObservableObject {
         load()
     }
 
+    /// 现在实际用的速度
+    private var effRate: Float { current.map { MusicStore.shared.kind(of: $0).spoken } == true ? bookRate : 1 }
+
+    func setBookRate(_ r: Float) {
+        bookRate = r
+        UserDefaults.standard.set(r, forKey: "music.bookRate")
+        applyRate()
+        updateNowPlaying()
+    }
+
+    private func applyRate() {
+        let r = effRate
+        if let av {
+            av.defaultRate = r
+            if playing { av.rate = r }
+        }
+        if mpvActive { mpv?.set("speed", String(format: "%.2f", r)) }
+        if let vlc { vlc.rate = r }
+    }
+
+    /// minutes = nil 关闭；chapterEnd = 本章放完停
+    func setSleep(minutes: Int?, chapterEnd: Bool = false) {
+        sleepChapterEnd = chapterEnd
+        sleepAt = minutes.map { Date().addingTimeInterval(Double($0) * 60) }
+        if chapterEnd {
+            // 已排好的下一首撤掉，放完这一首走 next(auto:) 停下
+            dropPreload()
+        }
+    }
+
+    private func sleepTick() {
+        if let d = sleepAt, Date() >= d { sleepAt = nil; pause() }
+    }
+
+    /// 有声书：每本书设置的跳过片尾
+    private func outroTick() {
+        guard let tr = current, playing, !loading, duration > 30, MusicStore.shared.kind(of: tr).spoken else { return }
+        let out = BookPrefs.shared.get(tr.albumKey).outro
+        guard out > 0, duration > out + 10, elapsed >= duration - out else { return }
+        MusicResume.shared.save(tr, pos: duration, dur: duration)
+        pendingSeek = -1          // 不再保存这首的位置
+        next(auto: true)
+    }
+
     func cycleMode() {
         let all = Mode.allCases
         mode = all[(all.firstIndex(of: mode)! + 1) % all.count]
@@ -285,8 +339,10 @@ final class MusicPlayer: ObservableObject {
         guard current != nil else { return }
         if av == nil && vlc == nil && !mpvActive { load(); return }
         activateSession()
+        av?.defaultRate = effRate
         av?.play()
         vlc?.play()
+        if vlc != nil { vlc?.rate = effRate }
         if mpvActive { mpv?.setFlag("pause", false); startTimer() }
         playing = true
         updateNowPlaying()
@@ -341,7 +397,12 @@ final class MusicPlayer: ObservableObject {
         softVolume = -1
         if let tr = current, RadioStore.isRadio(tr) { loadRadio(tr, token: t); return }
         guard let tr = current, let s = SourceStore.shared.source(tr.sourceId) else { playing = false; error = "文件源已删除"; return }
-        if MusicStore.shared.kind(of: tr).spoken { pendingSeek = MusicResume.shared.position(tr.id) }
+        if MusicStore.shared.kind(of: tr).spoken {
+            pendingSeek = MusicResume.shared.position(tr.id)
+            // 从头开始的章节：跳过片头
+            let intro = BookPrefs.shared.get(tr.albumKey).intro
+            if pendingSeek == nil, intro > 0 { pendingSeek = intro }
+        }
         loading = true
         playing = true
         activateSession()
@@ -397,6 +458,7 @@ final class MusicPlayer: ObservableObject {
         if let e = cueEndAt { item.forwardPlaybackEndTime = CMTime(seconds: e, preferredTimescale: 600) }
         let player = AVQueuePlayer(items: [item])
         player.automaticallyWaitsToMinimizeStalling = true
+        player.defaultRate = effRate
         // CUE 分轨到终点先停住：下一轨是同一文件的接着放（不重新加载），否则正常切
         player.actionAtItemEnd = track.isCue ? .pause : .advance
         av = player
@@ -488,7 +550,7 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func upcomingIndex() -> Int? {
-        if mode == .repeatOne || queue.isEmpty { return nil }
+        if mode == .repeatOne || queue.isEmpty || sleepChapterEnd { return nil }
         if mode == .shuffle {
             guard queue.count > 1 else { return nil }
             var n = index
@@ -708,6 +770,7 @@ final class MusicPlayer: ObservableObject {
         c.set("end", cueEndAt.map { String(format: "%.3f", $0) } ?? "none")
         c.set("replaygain", MusicAudioPrefs.rgMode.mpv)
         c.set("volume", "100")
+        c.set("speed", String(format: "%.2f", effRate))
         softVolume = -1
         c.setFlag("pause", !playing)
         c.command(["loadfile", Self.mpvPath(m), "replace"])
@@ -814,7 +877,7 @@ final class MusicPlayer: ObservableObject {
         v.media = media
         vlc = v
         vlcStarted = false
-        if playing { v.play() }
+        if playing { v.play(); v.rate = effRate }
         if let tr = current { loadLyrics(tr, asset: nil) }
     }
 
@@ -867,7 +930,7 @@ final class MusicPlayer: ObservableObject {
 
     private func tick() {
         elapsedAt = Date()
-        defer { resumeTick() }
+        defer { resumeTick(); sleepTick(); outroTick() }
         if let av, let item = av.currentItem {
             let e = item.currentTime().seconds
             if e.isFinite { elapsed = max(0, e - cueOffset) }
@@ -929,7 +992,7 @@ final class MusicPlayer: ObservableObject {
             MPMediaItemPropertyTitle: t.title,
             MPMediaItemPropertyArtist: t.artist,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
-            MPNowPlayingInfoPropertyPlaybackRate: playing && !loading ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: playing && !loading ? Double(effRate) : 0.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         if !t.album.isEmpty { info[MPMediaItemPropertyAlbumTitle] = t.album }

@@ -1,0 +1,931 @@
+import SwiftUI
+import PhotosUI
+import Speech
+import AVFoundation
+
+// MARK: - 有声书（1.23.16）
+// 书的设置（跳过片头片尾、在首页显示、归档、标记为音乐、从 App 移除）、书签都只存本机：Music/books.json
+// 有声书首页：继续收听 / 新增有声书 / 书架。播放页单独一套（AudiobookNowPlayingView）。
+// 文字稿：iPhone 本机语音识别（Speech 框架，能离线就离线），需要先把这一章缓存到本机。
+
+@MainActor
+final class BookPrefs: ObservableObject {
+    static let shared = BookPrefs()
+    struct Book: Codable, Equatable {
+        var intro: Double = 0
+        var outro: Double = 0
+        var pinned = false
+        var archived = false
+        var hidden = false
+        var asMusic = false
+    }
+    private struct Saved: Codable { var books: [String: Book]; var marks: [String: [Double]] }
+    @Published private(set) var books: [String: Book] = [:] { didSet { rebuildSets() } }
+    /// 书签：章节 id → 秒
+    @Published private(set) var marks: [String: [Double]] = [:]
+    private(set) var asMusic: Set<String> = []
+    private(set) var hiddenKeys: Set<String> = []
+
+    private nonisolated static var file: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Music/books.json")
+    }
+
+    private init() {
+        if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
+            books = s.books; marks = s.marks
+        }
+        rebuildSets()
+    }
+
+    private func rebuildSets() {
+        asMusic = Set(books.filter { $0.value.asMusic }.map(\.key))
+        hiddenKeys = Set(books.filter { $0.value.hidden }.map(\.key))
+    }
+
+    func get(_ id: String) -> Book { books[id] ?? Book() }
+
+    func update(_ id: String, _ f: (inout Book) -> Void) {
+        var b = get(id)
+        let wasGroup = (b.asMusic, b.hidden)
+        f(&b)
+        books[id] = b == Book() ? nil : b
+        persist()
+        if wasGroup != (b.asMusic, b.hidden) { MusicStore.shared.regroup() }
+    }
+
+    func move(_ old: String, to new: String) {
+        guard let b = books.removeValue(forKey: old) else { return }
+        books[new] = b
+        persist()
+    }
+
+    func restoreHidden() {
+        for k in hiddenKeys { books[k]?.hidden = false }
+        books = books.filter { $0.value != Book() }
+        persist()
+        MusicStore.shared.regroup()
+    }
+
+    func addMark(_ trackId: String, _ sec: Double) {
+        var m = marks[trackId] ?? []
+        guard !m.contains(where: { abs($0 - sec) < 2 }) else { return }
+        m.append(sec); m.sort()
+        marks[trackId] = m
+        persist()
+    }
+    func removeMark(_ trackId: String, _ sec: Double) {
+        marks[trackId]?.removeAll { $0 == sec }
+        if marks[trackId]?.isEmpty == true { marks[trackId] = nil }
+        persist()
+    }
+
+    private func persist() {
+        let s = Saved(books: books, marks: marks)
+        let url = Self.file
+        Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
+        }
+    }
+}
+
+/// 全书进度（按时长算；没时长按章数）
+enum BookStats {
+    @MainActor static func listened(_ a: MusicAlbum) -> (fraction: Double, remaining: Double, done: Int) {
+        let r = MusicResume.shared
+        var total = 0.0, heard = 0.0, done = 0
+        for t in a.tracks {
+            let d = t.duration ?? r.items[t.id]?.dur ?? 0
+            total += d
+            if r.finished(t.id) { heard += d; done += 1 }
+            else if let p = r.items[t.id]?.pos { heard += min(p, d) }
+        }
+        if total <= 0 { return (a.tracks.isEmpty ? 0 : Double(done) / Double(a.tracks.count), 0, done) }
+        return (min(1, heard / total), max(0, total - heard), done)
+    }
+
+    /// 继续收听要放的那一章（没听过就第一章）
+    @MainActor static func resumeIndex(_ a: MusicAlbum) -> Int {
+        BookProgress.resumeIndex(a) ?? 0
+    }
+
+    static func hours(_ s: Double) -> String {
+        let m = Int(s / 60)
+        return m >= 60 ? "\(m / 60) 小时 \(m % 60) 分钟" : "\(m) 分钟"
+    }
+}
+
+// MARK: - 书的「…」菜单
+
+struct BookMenu: View {
+    var book: MusicAlbum
+    var onEdit: () -> Void
+    var onCover: () -> Void
+    var onOnlineCover: (() -> Void)? = nil
+    @ObservedObject private var prefs = BookPrefs.shared
+    @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var offline = MusicOffline.shared
+    @ObservedObject private var resume = MusicResume.shared
+
+    private let skips: [Double] = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120]
+
+    var body: some View {
+        let p = prefs.get(book.id)
+        let allDone = !book.tracks.isEmpty && book.tracks.allSatisfy { resume.finished($0.id) }
+        let fav = !book.tracks.isEmpty && book.tracks.allSatisfy { user.isFavorite($0.id) }
+        let cached = !book.tracks.isEmpty && book.tracks.allSatisfy { offline.isCached($0) }
+        Section {
+            ShareLink(item: shareText) { Label("分享", systemImage: "square.and.arrow.up") }
+            Menu {
+                Picker(selection: Binding(get: { p.intro }, set: { v in prefs.update(book.id) { $0.intro = v } })) {
+                    ForEach(skips, id: \.self) { Text($0 == 0 ? "不跳过" : "\(Int($0)) 秒").tag($0) }
+                } label: { Label("跳过片头" + (p.intro > 0 ? "（\(Int(p.intro)) 秒）" : ""), systemImage: "forward.end") }
+                .pickerStyle(.menu)
+                Picker(selection: Binding(get: { p.outro }, set: { v in prefs.update(book.id) { $0.outro = v } })) {
+                    ForEach(skips, id: \.self) { Text($0 == 0 ? "不跳过" : "\(Int($0)) 秒").tag($0) }
+                } label: { Label("跳过片尾" + (p.outro > 0 ? "（\(Int(p.outro)) 秒）" : ""), systemImage: "backward.end") }
+                .pickerStyle(.menu)
+            } label: { Label("跳过片头片尾", systemImage: "forward.end") }
+        }
+        Section {
+            Button { MusicPlayer.shared.play(book.tracks, start: BookStats.resumeIndex(book)) } label: { Label("继续", systemImage: "play.fill") }
+            if allDone {
+                Button { resume.reset(book.tracks.map(\.id)) } label: { Label("标记为未听完", systemImage: "circle") }
+            } else {
+                Button { resume.markDone(book.tracks) } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
+            }
+            Button { for t in book.tracks where user.isFavorite(t.id) == fav { user.toggleFavorite(t.id) } } label: {
+                fav ? Label("取消收藏", systemImage: "heart.slash") : Label("收藏", systemImage: "heart")
+            }
+            Menu {
+                Button { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: book.tracks.map(\.id)) } label: { Label("新建歌单并加入", systemImage: "plus") }
+                ForEach(user.playlists) { pl in Button(pl.name) { user.add(book.tracks.map(\.id), to: pl.id) } }
+            } label: { Label("添加到歌单", systemImage: "text.badge.plus") }
+            Button { offline.download(book.tracks) } label: {
+                Label(cached ? "已全部离线" : "始终保持离线（全部缓存到本机）", systemImage: cached ? "checkmark.circle.fill" : "arrow.down.circle")
+            }
+            .disabled(cached)
+            Button { prefs.update(book.id) { $0.pinned.toggle() } } label: {
+                Label(p.pinned ? "不在首页显示" : "在首页显示", systemImage: p.pinned ? "house.slash" : "house")
+            }
+            Button { prefs.update(book.id) { $0.archived.toggle() } } label: {
+                Label(p.archived ? "取消归档" : "归档", systemImage: p.archived ? "tray.and.arrow.up" : "archivebox")
+            }
+            Button { prefs.update(book.id) { $0.asMusic = true } } label: { Label("标记为音乐", systemImage: "music.note") }
+        }
+        Section {
+            Button(action: onEdit) { Label("编辑标签", systemImage: "pencil") }
+            Button(action: onCover) { Label("更换图片（相册）", systemImage: "photo") }
+            if let onOnlineCover { Button(action: onOnlineCover) { Label("在线找封面", systemImage: "photo.on.rectangle") } }
+        }
+        Section {
+            Button(role: .destructive) { book.tracks.forEach { offline.remove($0) } } label: { Label("删除所有缓存", systemImage: "trash") }
+            Button(role: .destructive) { resume.reset(book.tracks.map(\.id)) } label: { Label("清除收听位置", systemImage: "arrow.counterclockwise") }
+            Menu {
+                Button(role: .destructive) { MusicStore.shared.removeBookFromApp(book.id) } label: {
+                    Label("删除文件（只从 App 移除）", systemImage: "minus.circle")
+                }
+                Button(role: .destructive) { MusicDeleteCenter.shared.request(book.tracks) } label: {
+                    Label("删除源文件（网盘上也删）…", systemImage: "trash")
+                }
+            } label: { Label("删除", systemImage: "trash") }
+        }
+    }
+
+    private var shareText: String {
+        "《\(book.title)》" + (book.artist == "未知歌手" ? "" : " \(book.artist)") + " · \(book.tracks.count) 章"
+    }
+}
+
+/// 编辑标签：书名 / 作者 / 演播 / 年份
+struct BookEditSheet: View {
+    var book: MusicAlbum
+    var done: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var author = ""
+    @State private var narrator = ""
+    @State private var year = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("书名", text: $title)
+                    TextField("作者", text: $author)
+                    TextField("演播（不填就不改）", text: $narrator)
+                    TextField("年份", text: $year).keyboardType(.numberPad)
+                } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
+            }
+            .navigationTitle("编辑标签")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        let id = MusicStore.shared.editBook(book.id, title: title.trimmed.isEmpty ? book.title : title.trimmed,
+                                                            author: author.trimmed, narrator: narrator.trimmed, year: Int(year.trimmed))
+                        done(id)
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear {
+                title = book.title
+                author = book.artist == "未知歌手" ? "" : book.artist
+                let ns = Set(book.tracks.map(\.artist)).subtracting(["未知歌手", book.artist])
+                narrator = ns.count == 1 ? ns.first! : ""
+                year = book.year.map(String.init) ?? ""
+            }
+        }
+    }
+}
+
+/// 从相册换书的封面
+struct BookCoverPhotoPicker: ViewModifier {
+    @Binding var isPresented: Bool
+    var bookId: String
+    @State private var item: PhotosPickerItem?
+    func body(content: Content) -> some View {
+        content
+            .photosPicker(isPresented: $isPresented, selection: $item, matching: .images)
+            .onChange(of: item) { _, it in
+                guard let it else { return }
+                Task {
+                    if let d = try? await it.loadTransferable(type: Data.self) {
+                        _ = MusicStore.shared.setAlbumCover(bookId, data: d, manual: true)
+                        MusicPlayer.shared.refreshInfo(MusicStore.shared.tracks.filter { $0.albumKey == bookId })
+                    }
+                    item = nil
+                }
+            }
+    }
+}
+
+/// 这本书的信息
+struct BookInfoSheet: View {
+    var book: MusicAlbum
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        let st = BookStats.listened(book)
+        let total = book.tracks.compactMap(\.duration).reduce(0, +)
+        let narr = Set(book.tracks.map(\.artist)).subtracting(["未知歌手"]).sorted().joined(separator: "、")
+        let src = book.tracks.first.map { MusicMeta.sourceName($0) } ?? ""
+        let fmts = Set(book.tracks.map { $0.file.ext.uppercased() }).sorted().joined(separator: "、")
+        let vols = Set(book.tracks.compactMap(\.disc)).count
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 14) {
+                        MusicCover(cover: book.cover, size: 90, corner: 8)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(book.title).font(.headline)
+                            if book.artist != "未知歌手" { Text(book.artist).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+                Section {
+                    if !narr.isEmpty { LabeledContent("演播", value: narr) }
+                    if let y = book.year { LabeledContent("年份", value: String(y)) }
+                    LabeledContent("章节", value: "\(book.tracks.count) 章" + (vols > 1 ? "，分 \(vols) 季 / 卷" : ""))
+                    if total > 0 { LabeledContent("总时长", value: BookStats.hours(total)) }
+                    LabeledContent("已听", value: "\(Int(st.fraction * 100))%，听完 \(st.done) 章")
+                    if st.remaining > 0 { LabeledContent("剩余", value: "约 " + BookStats.hours(st.remaining)) }
+                    if !src.isEmpty { LabeledContent("来源", value: src) }
+                    if !fmts.isEmpty { LabeledContent("格式", value: fmts) }
+                }
+            }
+            .navigationTitle("这本书信息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        }
+    }
+}
+
+// MARK: - 有声书首页：继续收听 / 新增有声书 / 书架
+
+struct AudiobookHome: View {
+    var books: [MusicAlbum]
+    @ObservedObject private var prefs = BookPrefs.shared
+    @ObservedObject private var resume = MusicResume.shared
+    @ObservedObject private var player = MusicPlayer.shared
+    @AppStorage("book.shelfSort") private var sort = 0
+    @State private var showArchived = false
+    @State private var edit: MusicAlbum?
+    @State private var coverFor: String?
+    @State private var pickPhoto = false
+
+    private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
+
+    var body: some View {
+        let live = books.filter { !prefs.get($0.id).archived }
+        let cont = live.filter { b in
+            let p = prefs.get(b.id)
+            let started = b.tracks.contains { resume.items[$0.id] != nil }
+            let done = b.tracks.allSatisfy { resume.finished($0.id) }
+            return p.pinned || (started && !done)
+        }
+        .sorted { (resume.lastPlayed($0.tracks.map(\.id)) ?? .distantPast) > (resume.lastPlayed($1.tracks.map(\.id)) ?? .distantPast) }
+        let newest = books.filter { $0.tracks.contains { $0.added != nil } }
+            .sorted { ($0.tracks.compactMap(\.added).max() ?? .distantPast) > ($1.tracks.compactMap(\.added).max() ?? .distantPast) }
+            .prefix(12)
+        VStack(alignment: .leading, spacing: 22) {
+            if !cont.isEmpty {
+                Text("继续收听").font(.title2.bold())
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(cont) { b in continueCard(b) }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+            if !newest.isEmpty {
+                Text("新增有声书").font(.title2.bold())
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(Array(newest)) { b in
+                            NavigationLink(value: MusicRoute.book(b.id)) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    MusicCover(cover: b.cover, size: 130, corner: 10)
+                                    Text(b.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Text("\(b.tracks.count) 章").font(.caption).foregroundStyle(.secondary)
+                                }
+                                .frame(width: 130)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu { menu(b) }
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+            HStack {
+                Text(showArchived ? "已归档" : "书架").font(.title2.bold())
+                Spacer()
+                Menu {
+                    Picker("排序", selection: $sort) {
+                        Text("最近收听").tag(0)
+                        Text("最近添加").tag(1)
+                        Text("书名").tag(2)
+                    }
+                    Button { showArchived.toggle() } label: {
+                        Label(showArchived ? "回到书架" : "查看已归档", systemImage: "archivebox")
+                    }
+                    if !prefs.hiddenKeys.isEmpty {
+                        Button { prefs.restoreHidden() } label: { Label("恢复从 App 移除的书（\(prefs.hiddenKeys.count)）", systemImage: "arrow.uturn.backward") }
+                    }
+                } label: { Image(systemName: "line.3.horizontal").font(.title3) }
+            }
+            let shelf = sorted(books.filter { prefs.get($0.id).archived == showArchived })
+            if shelf.isEmpty {
+                Text(showArchived ? "没有归档的书" : "书架是空的").font(.footnote).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: cols, spacing: 18) {
+                ForEach(shelf) { b in shelfCard(b) }
+            }
+        }
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
+        .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: coverFor ?? ""))
+    }
+
+    private func sorted(_ bs: [MusicAlbum]) -> [MusicAlbum] {
+        switch sort {
+        case 1: return bs.sorted { ($0.tracks.compactMap(\.added).max() ?? .distantPast) > ($1.tracks.compactMap(\.added).max() ?? .distantPast) }
+        case 2: return bs.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        default: return bs.sorted { (resume.lastPlayed($0.tracks.map(\.id)) ?? .distantPast) > (resume.lastPlayed($1.tracks.map(\.id)) ?? .distantPast) }
+        }
+    }
+
+    @ViewBuilder private func menu(_ b: MusicAlbum) -> some View {
+        BookMenu(book: b, onEdit: { edit = b }, onCover: { coverFor = b.id; pickPhoto = true })
+    }
+
+    private func continueCard(_ b: MusicAlbum) -> some View {
+        let i = BookStats.resumeIndex(b)
+        let st = BookStats.listened(b)
+        return VStack(alignment: .leading, spacing: 4) {
+            ZStack(alignment: .bottomTrailing) {
+                NavigationLink(value: MusicRoute.book(b.id)) { MusicCover(cover: b.cover, size: 160, corner: 12) }
+                Button { player.play(b.tracks, start: i) } label: {
+                    Image(systemName: "play.circle.fill").font(.system(size: 34)).symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.45)).padding(8)
+                }
+            }
+            NavigationLink(value: MusicRoute.book(b.id)) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(b.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text("第 \(i + 1) 章，共 \(b.tracks.count) 章").font(.caption).foregroundStyle(.secondary)
+                    Text("全书 \(Int(st.fraction * 100))%").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(width: 160)
+        .buttonStyle(.plain)
+        .contextMenu { menu(b) }
+    }
+
+    private func shelfCard(_ b: MusicAlbum) -> some View {
+        let st = BookStats.listened(b)
+        let now = player.current.map { $0.albumKey == b.id } ?? false
+        return NavigationLink(value: MusicRoute.book(b.id)) {
+            VStack(alignment: .leading, spacing: 5) {
+                MusicCover(cover: b.cover)
+                    .overlay {
+                        if now {
+                            ZStack {
+                                Color.black.opacity(0.35)
+                                VStack(spacing: 4) {
+                                    Image(systemName: "waveform").font(.title)
+                                    Text("正在播放").font(.subheadline.weight(.semibold))
+                                }
+                                .foregroundStyle(.white)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                ProgressView(value: st.fraction).tint(.green)
+                Text(b.title).font(.subheadline.weight(.medium)).lineLimit(1).foregroundStyle(now ? Color.green : .primary)
+                Text((b.artist == "未知歌手" ? "" : b.artist + " · ") + "已听完 \(st.done)/\(b.tracks.count)")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
+        .contextMenu { menu(b) }
+    }
+}
+
+// MARK: - 有声书播放页
+
+/// 放有声书 / 播客时用有声书播放页，其他用音乐播放页
+struct MusicNowPlayingRoot: View {
+    @ObservedObject private var player = MusicPlayer.shared
+    var body: some View {
+        if let t = player.current, MusicStore.shared.kind(of: t) == .audiobook || MusicStore.shared.kind(of: t) == .podcast {
+            AudiobookNowPlayingView()
+        } else {
+            NowPlayingView()
+        }
+    }
+}
+
+struct AudiobookNowPlayingView: View {
+    @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var prefs = BookPrefs.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var scrub: Double?
+    @State private var showToc = false
+    @State private var showTranscript = false
+    @State private var showInfo = false
+    @State private var edit: MusicAlbum?
+    @State private var goto: MusicGoto?
+    @State private var markNote: String?
+
+    private let paper = Color(red: 0.96, green: 0.94, blue: 0.91)
+    private let ink = Color(red: 0.12, green: 0.12, blue: 0.12)
+
+    var body: some View {
+        let t = player.current
+        let book = t.flatMap { store.album($0.albumKey) }
+        let idx = t.flatMap { tr in book?.tracks.firstIndex { $0.id == tr.id } } ?? player.index
+        let total = book?.tracks.count ?? player.queue.count
+        let st = book.map { BookStats.listened($0) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                // 顶栏
+                HStack(spacing: 22) {
+                    Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title2.weight(.medium)) }
+                    Spacer()
+                    RoutePickerButton(tint: UIColor(ink)).frame(width: 34, height: 34)
+                    if let book {
+                        let fav = book.tracks.allSatisfy { user.isFavorite($0.id) }
+                        Button { for x in book.tracks where user.isFavorite(x.id) == fav { user.toggleFavorite(x.id) } } label: {
+                            Image(systemName: fav ? "heart.fill" : "heart").font(.title2).foregroundStyle(fav ? Color.red : ink)
+                        }
+                    }
+                    Menu { moreMenu(book) } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 34, height: 34) }
+                }
+                .padding(.top, 14)
+
+                HStack(spacing: 12) {
+                    Text("正在收听").font(.footnote).tracking(2).foregroundStyle(.secondary)
+                    Rectangle().fill(Color.secondary.opacity(0.3)).frame(height: 1)
+                }
+                .padding(.top, 26)
+
+                // 封面 + 当前章节
+                HStack(alignment: .top, spacing: 20) {
+                    MusicCover(cover: t?.cover ?? book?.cover, size: min(Device.windowSize.width * 0.58, 340), corner: 4)
+                        .shadow(color: .black.opacity(0.2), radius: 14, y: 8)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("当前章节").font(.footnote).tracking(1).foregroundStyle(.secondary)
+                        Text("\(idx + 1)").font(.system(size: 64, weight: .regular, design: .serif))
+                            .minimumScaleFactor(0.5).lineLimit(1)
+                        Text("/ \(total)").font(.title3).foregroundStyle(.secondary)
+                        GeometryReader { g in
+                            let f = total > 0 ? Double(idx) / Double(max(1, total - 1)) : 0
+                            ZStack(alignment: .top) {
+                                Rectangle().fill(Color.secondary.opacity(0.3)).frame(width: 1)
+                                Circle().fill(Color.red.opacity(0.75)).frame(width: 7, height: 7).offset(y: g.size.height * f - 3)
+                            }
+                            .frame(width: 8)
+                        }
+                        .frame(height: 90)
+                        .padding(.vertical, 6)
+                        if let st {
+                            Text("全书 \(Int(st.fraction * 100))%").font(.subheadline).foregroundStyle(.secondary)
+                            if st.remaining > 0 { Text("剩约 " + BookStats.hours(st.remaining)).font(.subheadline).foregroundStyle(.secondary) }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 20)
+
+                Text(book?.title ?? t?.album ?? "").font(.system(size: 30, weight: .medium)).tracking(3)
+                    .lineLimit(2).padding(.top, 36)
+                if let book, book.artist != "未知歌手" {
+                    Text(book.artist).font(.body).padding(.top, 10)
+                }
+                if let n = t?.artist, n != book?.artist, n != "未知歌手" {
+                    Text(n).font(.subheadline).foregroundStyle(.secondary).padding(.top, 4)
+                }
+
+                // 章节名 + 上一章 / 下一章
+                HStack(spacing: 14) {
+                    Text("\(idx + 1)").font(.title2.weight(.semibold))
+                    Rectangle().fill(Color.secondary.opacity(0.4)).frame(width: 1, height: 20)
+                    Text(t?.title ?? "").font(.title3.weight(.medium)).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Button { player.previous() } label: { Image(systemName: "backward.end.fill").font(.title3) }
+                    Button { player.next() } label: { Image(systemName: "forward.end.fill").font(.title3) }.padding(.leading, 20)
+                }
+                .padding(.top, 34)
+
+                // 进度
+                let dur = max(player.duration, 1)
+                Slider(value: Binding(get: { min(scrub ?? player.elapsed, dur) }, set: { scrub = $0 }), in: 0...dur,
+                       onEditingChanged: { e in if !e, let s = scrub { player.seek(s); scrub = nil } })
+                .tint(ink)
+                .padding(.top, 18)
+                let cur = scrub ?? player.elapsed
+                HStack {
+                    Text(MusicTime.text(cur))
+                    Spacer()
+                    Text("本章还剩约 \(max(0, Int((player.duration - cur) / 60 / Double(player.bookRate)))) 分钟")
+                    Spacer()
+                    Text("-" + MusicTime.text(max(0, player.duration - cur)))
+                }
+                .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+
+                // 控制
+                HStack {
+                    Spacer()
+                    Button { player.seek(max(0, player.elapsed - 15)) } label: { Image(systemName: "gobackward.15").font(.system(size: 34)) }
+                    Spacer()
+                    Button { player.toggle() } label: {
+                        ZStack {
+                            Circle().fill(ink).frame(width: 92, height: 92)
+                            if player.loading { ProgressView().tint(paper) }
+                            else { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 36)).foregroundStyle(paper) }
+                        }
+                    }
+                    Spacer()
+                    Button { player.seek(min(player.duration, player.elapsed + 30)) } label: { Image(systemName: "goforward.30").font(.system(size: 34)) }
+                    Spacer()
+                }
+                .padding(.top, 26)
+
+                if let e = player.error { Text(e).font(.footnote).foregroundStyle(.red).padding(.top, 8) }
+                if let m = markNote { Text(m).font(.footnote).foregroundStyle(.secondary).padding(.top, 8) }
+
+                Rectangle().fill(Color.secondary.opacity(0.3)).frame(height: 1).padding(.top, 26)
+
+                // 语速 / 定时 / 书签 / 目录 / 文字稿
+                HStack {
+                    Menu { rateMenu } label: { bottomItem(String(format: "%g×", Double(player.bookRate)), "语速") }
+                    Spacer()
+                    Menu { sleepMenu } label: { bottomItem(Image(systemName: "moon.zzz"), sleepText) }
+                    Spacer()
+                    Menu { bookmarkMenu(t) } label: { bottomItem(Image(systemName: "bookmark"), "书签") }
+                    Spacer()
+                    Button { showToc = true } label: { bottomItem(Image(systemName: "list.bullet"), "目录") }
+                    Spacer()
+                    Button { showTranscript = true } label: { bottomItem(Image(systemName: "text.quote"), "文字稿") }
+                        .disabled(t == nil)
+                }
+                .padding(.top, 18)
+
+                HStack(spacing: 10) {
+                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                    SystemVolumeSlider(tint: UIColor(ink)).frame(height: 30)
+                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                }
+                .padding(.top, 20)
+            }
+            .padding(.horizontal, 28)
+            .padding(.bottom, 30)
+        }
+        .scrollIndicators(.hidden)
+        .foregroundStyle(ink)
+        .buttonStyle(.plain)
+        .background(paper.ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+        .sheet(isPresented: $showToc) { if let book { BookTocSheet(book: book) } }
+        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t) } }
+        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book) } }
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
+        .sheet(item: $goto) { g in
+            NavigationStack {
+                MusicRouteView(route: g.route)
+                    .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { Button { goto = nil } label: { Image(systemName: "chevron.down") } } }
+            }
+            .modifier(MusicDeleteHost())
+        }
+    }
+
+    private func bottomItem(_ big: String, _ small: String) -> some View {
+        HStack(spacing: 6) { Text(big).font(.title3.weight(.medium)); Text(small).font(.subheadline) }
+    }
+    private func bottomItem(_ img: Image, _ small: String) -> some View {
+        HStack(spacing: 6) { img.font(.title3); Text(small).font(.subheadline).lineLimit(1) }
+    }
+
+    private var sleepText: String {
+        if player.sleepChapterEnd { return "本章完" }
+        if let d = player.sleepAt { return "\(max(1, Int(d.timeIntervalSinceNow / 60) + 1)) 分" }
+        return "定时"
+    }
+
+    @ViewBuilder private var rateMenu: some View {
+        Picker("播放速度", selection: Binding(get: { player.bookRate }, set: { player.setBookRate($0) })) {
+            ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] as [Float], id: \.self) { r in
+                Text(String(format: "%g 倍", Double(r))).tag(r)
+            }
+        }
+    }
+
+    @ViewBuilder private var sleepMenu: some View {
+        Button { player.setSleep(minutes: nil) } label: { Label("关闭", systemImage: player.sleepAt == nil && !player.sleepChapterEnd ? "checkmark" : "moon") }
+        Button { player.setSleep(minutes: nil, chapterEnd: true) } label: { Label("本章结束", systemImage: player.sleepChapterEnd ? "checkmark" : "text.badge.checkmark") }
+        ForEach([5, 10, 15, 30, 45, 60, 90], id: \.self) { m in
+            Button("\(m) 分钟") { player.setSleep(minutes: m) }
+        }
+    }
+
+    @ViewBuilder private func bookmarkMenu(_ t: MusicTrack?) -> some View {
+        if let t {
+            Button {
+                prefs.addMark(t.id, player.elapsed)
+                markNote = "已在 \(MusicTime.text(player.elapsed)) 加了书签"
+            } label: { Label("在当前位置加书签", systemImage: "bookmark.fill") }
+            let ms = prefs.marks[t.id] ?? []
+            if !ms.isEmpty {
+                Section("本章书签") {
+                    ForEach(ms, id: \.self) { s in
+                        Button { player.seek(s) } label: { Label(MusicTime.text(s), systemImage: "bookmark") }
+                    }
+                }
+                Menu("删除书签") {
+                    ForEach(ms, id: \.self) { s in Button(MusicTime.text(s), role: .destructive) { prefs.removeMark(t.id, s) } }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func moreMenu(_ book: MusicAlbum?) -> some View {
+        if let book {
+            Button { edit = book } label: { Label("编辑标签", systemImage: "pencil") }
+            Button { goto = MusicGoto(route: .book(book.id)) } label: { Label("前往这本书", systemImage: "book") }
+            Button { showInfo = true } label: { Label("这本书信息", systemImage: "info.circle") }
+        }
+        Menu { sleepMenu } label: { Label("睡眠定时" + (sleepText == "定时" ? "" : "（\(sleepText)）"), systemImage: "moon.zzz") }
+        Menu { rateMenu } label: { Label(String(format: "播放速度（%g 倍）", Double(player.bookRate)), systemImage: "gauge.with.dots.needle.50percent") }
+    }
+}
+
+/// 目录
+struct BookTocSheet: View {
+    var book: MusicAlbum
+    @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var resume = MusicResume.shared
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                List {
+                    ForEach(Array(book.tracks.enumerated()), id: \.element.id) { i, t in
+                        let vol = t.disc
+                        if Set(book.tracks.compactMap(\.disc)).count > 1, i == 0 || book.tracks[i - 1].disc != vol {
+                            Text(vol.map { "第 \($0) 季 / 卷" } ?? "其他").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        Button {
+                            if player.queue.map(\.id) == book.tracks.map(\.id) { player.jump(to: i) } else { player.play(book.tracks, start: i) }
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Text("\(i + 1)").monospacedDigit().foregroundStyle(.secondary).frame(width: 34, alignment: .leading)
+                                Text(t.title).lineLimit(2).foregroundStyle(player.current?.id == t.id ? Color.red : (resume.finished(t.id) ? .secondary : .primary))
+                                Spacer()
+                                if resume.finished(t.id) { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                                else if let d = t.duration { Text(MusicTime.text(d)).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                        .id(t.id)
+                    }
+                }
+                .onAppear { if let id = player.current?.id { proxy.scrollTo(id, anchor: .center) } }
+            }
+            .navigationTitle("目录")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        }
+    }
+}
+
+// MARK: - 文字稿（iPhone 本机语音识别）
+
+@MainActor
+final class TranscriptJob: ObservableObject {
+    static let shared = TranscriptJob()
+    struct Line: Codable, Hashable { var at: Double; var text: String }
+    @Published private(set) var trackId: String?
+    @Published private(set) var progress: Double = 0
+    @Published private(set) var status = ""
+    @Published private(set) var lines: [Line] = []
+    @Published private(set) var running = false
+    private var task: Task<Void, Never>?
+
+    nonisolated static func file(_ id: String) -> URL {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Music/transcripts")
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d.appendingPathComponent(Hash.md5(id) + ".json")
+    }
+    static func saved(_ id: String) -> [Line]? {
+        guard let d = try? Data(contentsOf: file(id)) else { return nil }
+        return try? JSONDecoder().decode([Line].self, from: d)
+    }
+
+    func cancel() { task?.cancel(); task = nil; running = false; status = "已停止" }
+
+    func start(_ t: MusicTrack) {
+        guard task == nil else { return }
+        trackId = t.id
+        lines = []
+        progress = 0
+        status = "准备中"
+        running = true
+        task = Task { [weak self] in
+            await self?.run(t)
+            self?.task = nil
+            self?.running = false
+        }
+    }
+
+    private func run(_ t: MusicTrack) async {
+        let auth = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
+        }
+        guard auth == .authorized else { status = "没有语音识别权限，请到 设置 › Hark 影音 打开「语音识别」"; return }
+        let lang = Self.guessLocale(t)
+        guard let rec = SFSpeechRecognizer(locale: Locale(identifier: lang)) else { status = "这台 iPhone 不支持 \(lang) 语音识别"; return }
+        // 先缓存到本机
+        let off = MusicOffline.shared
+        if off.localURL(t) == nil {
+            status = "正在把这一章缓存到本机…"
+            off.download([t])
+            while off.localURL(t) == nil {
+                if Task.isCancelled { return }
+                if !off.downloading.contains(t.id) { status = off.lastError ?? "缓存失败"; return }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+        guard let url = off.localURL(t) else { status = "缓存失败"; return }
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first else {
+            status = "这个格式 iPhone 系统读不了（\(t.file.ext.uppercased())），没法生成文字稿"; return
+        }
+        let fileDur = (try? await asset.load(.duration))?.seconds ?? 0
+        let start = t.cueStart ?? 0
+        let end = t.cueEnd ?? (fileDur.isFinite && fileDur > 0 ? fileDur : (t.duration ?? 0) + start)
+        guard end > start else { status = "读不到时长"; return }
+        let onDevice = rec.supportsOnDeviceRecognition
+        status = onDevice ? "本机识别中（不上传）" : "识别中（这台机器不支持离线识别，会用 Apple 的服务器）"
+        // 每 50 秒一段，顺序识别
+        var at = start
+        var out: [Line] = []
+        while at < end {
+            if Task.isCancelled { return }
+            let len = min(50, end - at)
+            let text = await Self.recognize(asset: asset, track: track, from: at, length: len, rec: rec, onDevice: onDevice)
+            if let text, !text.trimmed.isEmpty {
+                out.append(Line(at: at - start, text: text.trimmed))
+                lines = out
+            }
+            at += len
+            progress = (at - start) / (end - start)
+        }
+        if let d = try? JSONEncoder().encode(out) { try? d.write(to: Self.file(t.id), options: .atomic) }
+        status = out.isEmpty ? "没识别出文字" : "完成"
+    }
+
+    private static func recognize(asset: AVURLAsset, track: AVAssetTrack, from: Double, length: Double,
+                                  rec: SFSpeechRecognizer, onDevice: Bool) async -> String? {
+        guard let reader = try? AVAssetReader(asset: asset) else { return nil }
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 600), duration: CMTime(seconds: length, preferredTimescale: 600))
+        let out = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+        ])
+        guard reader.canAdd(out) else { return nil }
+        reader.add(out)
+        guard reader.startReading() else { return nil }
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.shouldReportPartialResults = false
+        req.requiresOnDeviceRecognition = onDevice
+        req.addsPunctuation = true
+        req.taskHint = .dictation
+        while let sb = out.copyNextSampleBuffer() { req.appendAudioSampleBuffer(sb) }
+        req.endAudio()
+        return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
+            var done = false
+            let task = rec.recognitionTask(with: req) { r, e in
+                guard !done else { return }
+                if let r, r.isFinal { done = true; c.resume(returning: r.bestTranscription.formattedString) }
+                else if e != nil { done = true; c.resume(returning: nil) }
+            }
+            _ = task
+        }
+    }
+
+    /// 简单判断：书名 / 章节名里有中文就用普通话，否则用系统语言
+    private static func guessLocale(_ t: MusicTrack) -> String {
+        let s = t.title + t.album
+        if s.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) { return "zh-CN" }
+        return Locale.current.identifier
+    }
+}
+
+struct TranscriptSheet: View {
+    var track: MusicTrack
+    @ObservedObject private var job = TranscriptJob.shared
+    @ObservedObject private var player = MusicPlayer.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var saved: [TranscriptJob.Line]?
+
+    var body: some View {
+        let mine = job.trackId == track.id
+        let lines = mine && !job.lines.isEmpty ? job.lines : (saved ?? [])
+        let curAt = player.current?.id == track.id ? player.elapsed : -1
+        NavigationStack {
+            List {
+                if mine && job.running {
+                    Section {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(job.status).font(.footnote)
+                            ProgressView(value: job.progress)
+                        }
+                        Button("停止", role: .destructive) { job.cancel() }
+                    }
+                } else if lines.isEmpty {
+                    Section {
+                        Text("用 iPhone 自带的语音识别把这一章转成文字。会先把这一章缓存到本机，支持离线识别的机型不会上传。一小时的章节大约要几分钟。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        if mine, !job.status.isEmpty { Text(job.status).font(.footnote).foregroundStyle(.orange) }
+                        Button { job.start(track) } label: { Label("生成文字稿", systemImage: "waveform.and.mic") }
+                            .disabled(job.running)
+                        if job.running, !mine { Text("另一章正在生成，等它完成").font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
+                ForEach(lines, id: \.self) { l in
+                    let now = curAt >= l.at && curAt < l.at + 50
+                    Button { if player.current?.id == track.id { player.seek(l.at) } } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(MusicTime.text(max(l.at, 0.1))).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                            Text(l.text).foregroundStyle(now ? Color.red : .primary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .navigationTitle("文字稿")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                if !lines.isEmpty, !(mine && job.running) {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Menu {
+                            ShareLink(item: lines.map { "[\(MusicTime.text(max($0.at, 0.1)))] \($0.text)" }.joined(separator: "\n")) {
+                                Label("分享文字稿", systemImage: "square.and.arrow.up")
+                            }
+                            Button { UIPasteboard.general.string = lines.map(\.text).joined(separator: "\n") } label: { Label("复制全文", systemImage: "doc.on.doc") }
+                            Button { saved = nil; job.start(track) } label: { Label("重新生成", systemImage: "arrow.clockwise") }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                    }
+                }
+            }
+            .task { saved = TranscriptJob.saved(track.id) }
+        }
+    }
+}
