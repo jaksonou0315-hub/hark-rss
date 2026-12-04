@@ -112,7 +112,7 @@ final class MusicUserData: ObservableObject {
     /// The newer side wins as a whole; entries that can't sync (Emby / Jellyfin, share links) stay on this device.
     func importState(_ r: MusicUserState, _ inKey: (String) -> String?, _ out: (String) -> String?) {
         guard r.updatedAt > updatedAt else { return }
-        let localOnly = { (ids: [String]) in ids.filter { out($0) == nil } }
+        func localOnly(_ ids: [String]) -> [String] { ids.filter { out($0) == nil } }
         favorites = r.favorites.compactMap(inKey) + localOnly(favorites)
         recent = Array((r.recent.compactMap(inKey) + localOnly(recent)).prefix(200))
         var lists = r.playlists.map { p -> MusicPlaylist in var p = p; p.tracks = p.tracks.compactMap(inKey); return p }
