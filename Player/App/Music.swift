@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import CryptoKit
+import ImageIO
 
 // MARK: - 音乐库
 // 用户在文件源里长按文件夹 ›「添加到音乐库」，只扫这些文件夹里的音频文件（不自动扫描，115 每次列目录间隔 1.2 秒）。
@@ -447,11 +448,30 @@ final class MusicStore: ObservableObject {
         applyTags(id, t, artOverrides: false, persist: true)
     }
 
-    /// artOverrides：标签里的封面替换文件夹里猜的图（手动选的封面不动）
+    /// artOverrides：标签里的封面替换文件夹里猜的图（手动选的封面不动）。单首（播放时）用。
     func applyTags(_ id: String, _ g: FileTags, artOverrides: Bool, persist: Bool) {
         guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
         var t = tracks[i]
         let oldKey = t.albumKey
+        var g = g
+        if let a = g.art { g.art = Self.shrinkArt(a) }
+        Self.merge(&t, g, artOverrides: artOverrides)
+        guard t != tracks[i] else { return }
+        var all = tracks
+        all[i] = t
+        // the rest of the album follows the album / artist the tags gave, and gets the artwork too
+        if t.albumKey != oldKey || t.cover != nil {
+            for j in all.indices where j != i && all[j].folderId == t.folderId && !all[j].tagged && all[j].albumKey == oldKey {
+                if t.albumKey != oldKey { all[j].album = t.album; all[j].artist = t.artist; all[j].albumArtist = t.albumArtist }
+                if all[j].cover == nil { all[j].cover = t.cover }
+            }
+        }
+        tracks = all
+        if persist { save() }
+    }
+
+    /// 把标签写进一首歌（不碰 tracks 数组）。g.art 要先用 shrinkArt 缩好。
+    private static func merge(_ t: inout MusicTrack, _ g: FileTags, artOverrides: Bool) {
         if let v = g.title?.trimmed, !v.isEmpty { t.title = v }
         if let v = g.artist?.trimmed, !v.isEmpty { t.artist = v }
         if let v = g.album?.trimmed, !v.isEmpty { t.album = v }
@@ -460,30 +480,38 @@ final class MusicStore: ObservableObject {
         if let v = g.disc, v > 0 { t.disc = v }
         if let v = g.year { t.year = v }
         if let d = g.duration, d > 0 { t.duration = d }
-        if let a = g.art, t.coverManual != true, t.cover == nil || artOverrides {
+        if let jpg = g.art, t.coverManual != true, t.cover == nil || artOverrides {
             let name = Hash.md5("art:" + t.albumKey) + ".jpg"
-            let url = Self.coverDir.appendingPathComponent(name)
-            if FileManager.default.fileExists(atPath: url.path) {
-                t.cover = name
-            } else if let img = UIImage(data: a) {
-                let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
-                if let jpg = small.jpegData(compressionQuality: 0.85) {
-                    try? jpg.write(to: url)
-                    t.cover = name
-                }
-            }
+            let url = coverDir.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil { t.cover = name }
         }
         t.tagged = true
-        guard t != tracks[i] else { return }
-        tracks[i] = t
-        // the rest of the album follows the album / artist the tags gave, and gets the artwork too
-        if t.albumKey != oldKey || t.cover != nil {
-            for j in tracks.indices where j != i && tracks[j].albumKey == oldKey && tracks[j].folderId == t.folderId && !tracks[j].tagged {
-                if t.albumKey != oldKey { tracks[j].album = t.album; tracks[j].artist = t.artist; tracks[j].albumArtist = t.albumArtist }
-                if tracks[j].cover == nil { tracks[j].cover = t.cover }
-            }
+    }
+
+    /// 封面缩到 600px 的 JPEG（ImageIO 直接出缩略图，不解整张大图），后台线程调用
+    nonisolated static func shrinkArt(_ d: Data) -> Data? {
+        guard let src = CGImageSourceCreateWithData(d as CFData, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: 600,
+                                     kCGImageSourceCreateThumbnailWithTransform: true]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg).jpegData(compressionQuality: 0.85)
+    }
+
+    /// 读标签批量写回：一次替换整个数组，界面只刷新一次（以前每首都刷新，八千首会卡死）
+    private func commitTags(_ batch: [(String, FileTags)], folder: UUID) {
+        guard !batch.isEmpty else { return }
+        var all = tracks
+        var pos: [String: Int] = [:]
+        for (i, t) in all.enumerated() where t.folderId == folder { pos[t.id] = i }
+        for (id, g) in batch { if let i = pos[id] { Self.merge(&all[i], g, artOverrides: true) } }
+        // 同专辑没读到封面的歌用读到的封面
+        var covers: [String: String] = [:]
+        for t in all where t.folderId == folder { if let c = t.cover, covers[t.albumKey] == nil { covers[t.albumKey] = c } }
+        for i in all.indices where all[i].folderId == folder && all[i].cover == nil {
+            if let c = covers[all[i].albumKey] { all[i].cover = c }
         }
-        if persist { save() }
+        tracks = all
     }
 
     /// 手动「重新读取标签」
@@ -504,18 +532,26 @@ final class MusicStore: ObservableObject {
         let todo = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) }
         guard !todo.isEmpty else { return 0 }
         var done = 0, got = 0
+        var pending: [(String, FileTags)] = []
+        var lastCommit = Date()
+        let fid = folder.id
         await withTaskGroup(of: (String, FileTags?).self) { g in
             var it = todo.makeIterator()
             for _ in 0..<3 {
-                if let t = it.next() { let f = t.file; let id = t.id; g.addTask { (id, await MusicTagReader.read(p, f)) } }
+                if let t = it.next() { let f = t.file; let id = t.id; g.addTask { (id, await MusicTagReader.readSmallArt(p, f)) } }
             }
             while let (id, tags) = await g.next() {
                 done += 1
-                if let tags, !tags.isEmpty { applyTags(id, tags, artOverrides: true, persist: false); got += 1 }
-                if done % 5 == 0 || done == todo.count { scanning = "\(folder.title)（读取标签 \(done)/\(todo.count)）" }
-                if let t = it.next() { let f = t.file; let nid = t.id; g.addTask { (nid, await MusicTagReader.read(p, f)) } }
+                if let tags, !tags.isEmpty { pending.append((id, tags)); got += 1 }
+                if done % 10 == 0 || done == todo.count { scanning = "\(folder.title)（读取标签 \(done)/\(todo.count)）" }
+                // 每 400 首或 15 秒写回一次
+                if pending.count >= 400 || (!pending.isEmpty && Date().timeIntervalSince(lastCommit) > 15) {
+                    commitTags(pending, folder: fid); pending = []; lastCommit = Date()
+                }
+                if let t = it.next() { let f = t.file; let nid = t.id; g.addTask { (nid, await MusicTagReader.readSmallArt(p, f)) } }
             }
         }
+        commitTags(pending, folder: fid)
         inferAlbumArtists(folder.id)
         save()
         return got

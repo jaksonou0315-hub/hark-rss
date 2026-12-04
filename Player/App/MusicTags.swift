@@ -21,6 +21,13 @@ enum MusicTagReader {
     static let headBytes = 256 * 1024
     static let maxBytes = 8 * 1024 * 1024
 
+    /// 扫描用：封面在后台先缩成 600px，主线程只写小文件
+    static func readSmallArt(_ p: SourceProvider, _ f: RemoteFile) async -> FileTags? {
+        var tags = await read(p, f)
+        if let a = tags?.art { tags?.art = autoreleasepool { MusicStore.shrinkArt(a) } }
+        return tags
+    }
+
     static func read(_ p: SourceProvider, _ f: RemoteFile) async -> FileTags? {
         guard let m = try? await p.playable(f) else { return nil }
         return await read(m, ext: f.ext)
