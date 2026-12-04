@@ -92,6 +92,8 @@ struct MusicHomeView: View {
                         } else {
                             if let s = store.scanning {
                                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
+                            } else if let r = store.lastResult {
+                                Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
                             }
                             if kind == .audiobook && q.isEmpty {
                                 AudiobookHome(books: store.books(.audiobook))
@@ -103,7 +105,7 @@ struct MusicHomeView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, player.current == nil ? 30 : 100)
                 }
-                .modifier(BookTagRefresh(on: !radio && kind == .audiobook && store.kindsPresent.contains(.audiobook)))
+                .modifier(BookTagRefresh(on: bookPage))
             }
         }
         // 选到哪个分类，顶部标题就是哪个
@@ -140,10 +142,18 @@ struct MusicHomeView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    if !radio && kind == .audiobook && store.kindsPresent.contains(.audiobook) {
+                    if bookPage {
+                        // 有声书页：只放有声书用得上的
                         Button { Task { await store.continueTags(.audiobook) } } label: { Label("继续读取标签", systemImage: "tag") }
                             .disabled(store.scanning != nil)
-                    }
+                        Button { Task { await store.rescan(kind: .audiobook) } } label: { Label("重新扫描有声书文件夹", systemImage: "arrow.clockwise") }
+                            .disabled(store.scanning != nil)
+                        Picker(selection: Binding(get: { player.bookRate }, set: { player.setBookRate($0) })) {
+                            ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] as [Float], id: \.self) { Text(String(format: "%g 倍", Double($0))).tag($0) }
+                        } label: { Label("默认播放速度", systemImage: "gauge.with.dots.needle.50percent") }
+                            .pickerStyle(.menu)
+                        Button { showAPI = true } label: { Label("自定义封面接口", systemImage: "link") }
+                    } else {
                     Button { Task { await store.rescanAll() } } label: { Label("重新扫描全部音乐文件夹", systemImage: "arrow.clockwise") }
                         .disabled(store.scanning != nil || store.folders.isEmpty)
                     if !store.musicTracks.isEmpty {
@@ -164,6 +174,7 @@ struct MusicHomeView: View {
                             Label("多选删除源文件…", systemImage: "checkmark.circle")
                         }
                     }
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
@@ -172,6 +183,7 @@ struct MusicHomeView: View {
     }
 
     private func match(_ s: String) -> Bool { store.matches(s, q) }
+    private var bookPage: Bool { !radio && kind == .audiobook && store.kindsPresent.contains(.audiobook) }
 
     // MARK: 多选删除源文件
 

@@ -403,6 +403,11 @@ final class MusicStore: ObservableObject {
         for f in folders { await scan(f) }
     }
 
+    /// 只重扫某一类（有声书页用）
+    func rescan(kind: MusicKind) async {
+        for f in folders where f.k == kind { await scan(f) }
+    }
+
     // MARK: scanning
 
     func scan(_ folder: MusicFolder) async {
