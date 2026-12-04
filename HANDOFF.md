@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.7（build 194），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.8（build 195），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -129,3 +129,6 @@
 
 ## 1.23.7：音乐首页 Cover Flow（未真机验证）
 - MusicHome.swift MusicCoverFlow：LazyHStack 负间距叠放，visualEffect 按离中心距离做偏移 + 62° 旋转 + 缩放，zIndex 按离当前项的序号差；倒影是翻转后裁剪的封面加渐变遮罩；只有中间那张是 NavigationLink。
+
+## 1.23.8：专辑 / 歌手页毛玻璃背景（未真机验证）
+- MusicPages.swift MusicFrost + CoverBlur：onScrollGeometryChange 取滚动量，80–340pt 之间把预模糊封面（96px、sigma 5、压暗 35%）淡入；不用实时 material。

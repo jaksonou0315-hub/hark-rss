@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreImage
 import AVKit
 import MediaPlayer
 
@@ -6,6 +7,60 @@ import MediaPlayer
 
 /// 封面主色：专辑页、歌手页、播放页的背景
 @MainActor
+/// 专辑页 / 歌手页：往下滑时背景渐渐变成封面的毛玻璃。
+/// 毛玻璃是预先模糊好的小图（不在滚动时实时模糊，省电不发热），只随滚动改透明度。
+struct MusicFrost: ViewModifier {
+    var cover: String?
+    var bg: Color
+    @State private var frost: CGFloat = 0
+    @State private var img: UIImage?
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { g in g.contentOffset.y + g.contentInsets.top } action: { _, y in
+                let v = max(0, min(1, (y - 80) / 260))
+                if abs(v - frost) > 0.02 || v == 0 || v == 1 { frost = v }
+            }
+            .background {
+                ZStack {
+                    bg
+                    if let img {
+                        Image(uiImage: img).resizable().scaledToFill()
+                            .overlay(Color.black.opacity(0.35))
+                            .opacity(frost)
+                    }
+                }
+                .ignoresSafeArea()
+            }
+            .task(id: cover) { img = await CoverBlur.image(cover) }
+    }
+}
+
+enum CoverBlur {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static func image(_ cover: String?) async -> UIImage? {
+        guard let c = cover, !c.isEmpty else { return nil }
+        if let v = cache.object(forKey: c as NSString) { return v }
+        var src = MusicCoverCache.image(c)
+        if src == nil, c.hasPrefix("http"), let u = URL(string: c) { src = await MusicCoverCache.load(u) }
+        guard let cg = src?.cgImage else { return nil }
+        let out = await Task.detached(priority: .utility) { CoverBlur.make(cg) }.value
+        if let out { cache.setObject(out, forKey: c as NSString) }
+        return out
+    }
+
+    /// 缩到 96px 再高斯模糊，放大显示时就是毛玻璃
+    nonisolated static func make(_ cg: CGImage) -> UIImage? {
+        let ci = CIImage(cgImage: cg)
+        let scale = 96 / max(ci.extent.width, ci.extent.height, 1)
+        let small = ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let b = small.clampedToExtent().applyingGaussianBlur(sigma: 5).cropped(to: small.extent)
+        guard let out = CIContext(options: [.useSoftwareRenderer: false]).createCGImage(b, from: small.extent) else { return nil }
+        return UIImage(cgImage: out)
+    }
+}
+
 enum CoverTint {
     private static var cache: [String: UIColor] = [:]
 
@@ -241,7 +296,7 @@ struct MusicAlbumView: View {
             }
         }
         .ignoresSafeArea(edges: .top)
-        .background(bg.ignoresSafeArea())
+        .modifier(MusicFrost(cover: store.album(aid)?.cover, bg: bg))
         .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -397,7 +452,7 @@ struct MusicArtistView: View {
             .padding(.bottom, 120)
         }
         .ignoresSafeArea(edges: .top)
-        .background(bg.ignoresSafeArea())
+        .modifier(MusicFrost(cover: MusicArtistData.albums(name).first?.cover, bg: bg))
         .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
