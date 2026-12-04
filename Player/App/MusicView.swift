@@ -87,7 +87,8 @@ struct MusicHomeView: View {
                 }
             }
         }
-        .navigationTitle("音乐")
+        // 选到哪个分类，顶部标题就是哪个
+        .navigationTitle(radio ? "电台" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))
         .toolbar(.visible, for: .navigationBar)
         .searchable(text: $q, prompt: "歌名、歌手、专辑")
         .toolbar {

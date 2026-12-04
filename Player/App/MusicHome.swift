@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - 音乐主页（1.22.99）：封面轮播、继续听、收藏、听歌排行、常听艺术家、最近添加专辑
 
@@ -8,17 +9,42 @@ struct MusicKindChips: View {
     @Binding var kind: MusicKind
     /// 「电台」不是文件夹类型，单独一个标签
     @Binding var radio: Bool
+    /// 用户拖动排好的顺序（"music,radio,audiobook…"），存本机
+    @AppStorage("musicChipOrder") private var orderRaw = ""
+    @State private var dragging: String?
+
+    /// 现有的标签按用户的顺序排；没排过的接在后面（默认：第一个类型、电台、其余类型）
+    private var keys: [String] {
+        var present = kinds.map(\.rawValue)
+        present.insert("radio", at: min(1, present.count))
+        let saved = orderRaw.split(separator: ",").map(String.init)
+        return saved.filter { present.contains($0) } + present.filter { !saved.contains($0) }
+    }
 
     var body: some View {
+        let ks = keys
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                if let first = kinds.first { chip(first.title, first.icon, on: !radio && kind == first) { radio = false; kind = first } }
-                chip("电台", "dot.radiowaves.left.and.right", on: radio) { radio = true }
-                ForEach(kinds.dropFirst()) { k in
-                    chip(k.title, k.icon, on: !radio && kind == k) { radio = false; kind = k }
+                ForEach(ks, id: \.self) { key in
+                    chipFor(key)
+                        .opacity(dragging == key ? 0.5 : 1)
+                        // 长按拖动换位置
+                        .onDrag {
+                            dragging = key
+                            return NSItemProvider(object: key as NSString)
+                        }
+                        .onDrop(of: [.text], delegate: ChipDrop(key: key, keys: ks, dragging: $dragging) { orderRaw = $0.joined(separator: ",") })
                 }
             }
             .padding(.vertical, 2)
+        }
+    }
+
+    @ViewBuilder private func chipFor(_ key: String) -> some View {
+        if key == "radio" {
+            chip("电台", "dot.radiowaves.left.and.right", on: radio) { radio = true }
+        } else if let k = MusicKind(rawValue: key) {
+            chip(k.title, k.icon, on: !radio && kind == k) { radio = false; kind = k }
         }
     }
 
@@ -35,6 +61,23 @@ struct MusicKindChips: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
     }
+}
+
+/// 拖到别的标签上时就地换位置
+private struct ChipDrop: DropDelegate {
+    let key: String
+    let keys: [String]
+    @Binding var dragging: String?
+    let save: ([String]) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let d = dragging, d != key, let from = keys.firstIndex(of: d), let to = keys.firstIndex(of: key) else { return }
+        var k = keys
+        k.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        withAnimation(.snappy) { save(k) }
+    }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool { dragging = nil; return true }
 }
 
 private struct HomeHeader<Dest: Hashable>: View {
