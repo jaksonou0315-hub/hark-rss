@@ -120,8 +120,33 @@ struct MusicArtist: Identifiable {
 final class MusicStore: ObservableObject {
     static let shared = MusicStore()
 
-    @Published var folders: [MusicFolder] = [] { didSet { cache = [:]; kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }) } }
-    @Published var tracks: [MusicTrack] = [] { didSet { cache = [:]; rebuildPinyin() } }
+    @Published var folders: [MusicFolder] = [] { didSet { cache = [:]; owners = nil; kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }) } }
+    @Published var tracks: [MusicTrack] = [] { didSet { cache = [:]; owners = nil; rebuildPinyin() } }
+    /// 1.23.24：文件夹套文件夹（例如整个网盘加成「音乐」，里面的「有声书」又单独加成有声书）时，
+    /// 同一个文件只算在最里层那个文件夹，类型跟最里层走，不会两边都出现
+    private var owners: [String: UUID]?
+    private static func depth(_ f: MusicFolder) -> Int {
+        guard let d = f.dir else { return 0 }
+        let n = d.path.split(separator: "/").count
+        return n > 0 ? n : 1
+    }
+    private func ownerMap() -> [String: UUID] {
+        if let o = owners { return o }
+        let dep = Dictionary(folders.map { ($0.id, Self.depth($0)) }, uniquingKeysWith: { a, _ in a })
+        var o: [String: UUID] = [:]
+        var best: [String: Int] = [:]
+        for t in tracks {
+            let d = dep[t.folderId] ?? 0
+            if let b = best[t.id], b >= d { continue }
+            best[t.id] = d; o[t.id] = t.folderId
+        }
+        owners = o
+        return o
+    }
+    /// 这个文件夹下面又单独加进音乐库的子文件夹（扫描时跳过，交给它自己）
+    private func childFolderDirIds(of folder: MusicFolder) -> Set<String> {
+        Set(folders.filter { $0.id != folder.id && $0.sourceId == folder.sourceId }.compactMap { $0.dir?.id })
+    }
     private var kindMap: [UUID: MusicKind] = [:]
     func kind(of t: MusicTrack) -> MusicKind {
         let k = kindMap[t.folderId] ?? .music
@@ -277,7 +302,8 @@ final class MusicStore: ObservableObject {
     private func build(_ kind: MusicKind = .music) -> (tracks: [MusicTrack], albums: [MusicAlbum], artists: [String: [MusicAlbum]]) {
         if let c = cache[kind] { return c }
         let hidden = BookPrefs.shared.hiddenKeys
-        let mine = tracks.filter { self.kind(of: $0) == kind && (hidden.isEmpty || !hidden.contains($0.albumKey)) }
+        let own = ownerMap()
+        let mine = tracks.filter { own[$0.id] == $0.folderId && self.kind(of: $0) == kind && (hidden.isEmpty || !hidden.contains($0.albumKey)) }
         var groups: [String: [MusicTrack]] = [:]
         var order: [String] = []
         for t in mine {
@@ -487,6 +513,7 @@ final class MusicStore: ObservableObject {
         // (dir, folder names below the music folder)
         var queue: [(RemoteFile?, [String])] = [(folder.dir, [])]
         var listed = 0
+        let skipDirs = childFolderDirIds(of: folder)
         while !queue.isEmpty, listed < 20000, !stopped(folder.id) {
             let (dir, names) = queue.removeFirst()
             if slow && listed > 0 { try? await Task.sleep(nanoseconds: 1_200_000_000) }      // 115 风控
@@ -494,7 +521,7 @@ final class MusicStore: ObservableObject {
             do { files = try await p.list(dir) } catch { if listed == 0 { throw error }; continue }
             listed += 1
             if listed % 5 == 0 { scanning = "\(folder.title)（已看 \(listed) 个文件夹，\(out.count) 首）" }
-            for f in files where f.isDir && !f.name.hasPrefix(".") { queue.append((f, names + [f.name])) }
+            for f in files where f.isDir && !f.name.hasPrefix(".") && !skipDirs.contains(f.id) { queue.append((f, names + [f.name])) }
             var audio = files.filter(\.isAudio)
             guard !audio.isEmpty else { continue }
             // CUE 整轨：读同目录的 .cue，拆成虚拟分轨，原整轨文件不再单独列出

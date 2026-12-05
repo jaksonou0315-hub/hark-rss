@@ -170,3 +170,4 @@
 - KindMarkButton（Audiobook.swift）：TrackMenu（音乐长按单曲/专辑、专辑页右上角）、BookMenu（有声书长按书、书页右上角）、有声书单集长按都有。
 - 有声书单集长按「编辑标签」：TrackEditSheet → MusicStore.editTrack（标题/演播，metaManual）。
 - Book 自定义 init(from:) 用 decodeIfPresent，旧 books.json 不丢设置。
+- 互串修复：MusicStore.ownerMap() 同一 track id 出现在多个文件夹时只算最深的那个（dir.path 层数，「全部」= 0）；crawl 跳过已单独加入音乐库的子文件夹（childFolderDirIds）。旧数据靠 ownerMap 立即生效，父文件夹重扫后重复记录消失。
