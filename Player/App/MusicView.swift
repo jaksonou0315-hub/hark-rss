@@ -448,6 +448,10 @@ struct TrackMenu: View {
         if let onSelect {
             Button(action: onSelect) { Label("多选", systemImage: "checkmark.circle") }
         }
+        // 整张专辑换到有声书 / 音乐（单曲长按也是整张一起移）
+        if let t = tracks.first, !RadioStore.isRadio(t), Set(tracks.map(\.albumKey)).count == 1 {
+            KindMarkButton(track: t)
+        }
         if !tracks.isEmpty, !tracks.contains(where: RadioStore.isRadio) {
             Button(role: .destructive) { MusicDeleteCenter.shared.request(tracks) } label: {
                 Label(tracks.count == 1 ? "删除歌曲（源文件）…" : "删除这 \(tracks.count) 首歌曲（源文件）…", systemImage: "trash")

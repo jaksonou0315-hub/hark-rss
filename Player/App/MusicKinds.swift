@@ -65,6 +65,7 @@ struct MusicBookView: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var resume = MusicResume.shared
     @State private var edit: MusicAlbum?
+    @State private var editTrack: MusicTrack?
     @State private var pickPhoto = false
     @State private var onlineCover = false
     private var bid: String { store.renamedBooks[albumId] ?? albumId }
@@ -117,6 +118,7 @@ struct MusicBookView: View {
             }
         }
         .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
+        .sheet(item: $editTrack) { t in TrackEditSheet(track: t) }
         .sheet(isPresented: $onlineCover) {
             if let a = store.album(bid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
         }
@@ -151,6 +153,7 @@ struct MusicBookView: View {
             if spoken {
                 Button { resume.markDone([t]) } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
                 Button { resume.reset([t.id]) } label: { Label("标记为未听", systemImage: "circle") }
+                Button { editTrack = t } label: { Label("编辑标签", systemImage: "pencil") }
             }
             TrackMenu(tracks: [t])
         }

@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.23（build 210），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.24（build 211），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -164,3 +164,9 @@
 
 ## 1.23.17
 - MusicStore.continueTags(kind) / readTags(book:)，tagPass 加 only 参数；BookTagRefresh（有声书首页下拉）；bookify 识别库文件夹本身就是书（isVolumeDir）。AudiobookNowPlayingView 去掉 ScrollView，封面边长按屏高算，背景 MusicCoverFill blur。未编译、未真机验证。
+
+## 1.23.24 音乐 ⇄ 有声书标记（未真机验证）
+- BookPrefs.Book 加 asBook；MusicStore.kind(of:)：有声书文件夹里 asMusic → 音乐；音乐文件夹里 asBook → 有声书。按 albumKey 整张/整本移动。
+- KindMarkButton（Audiobook.swift）：TrackMenu（音乐长按单曲/专辑、专辑页右上角）、BookMenu（有声书长按书、书页右上角）、有声书单集长按都有。
+- 有声书单集长按「编辑标签」：TrackEditSheet → MusicStore.editTrack（标题/演播，metaManual）。
+- Book 自定义 init(from:) 用 decodeIfPresent，旧 books.json 不丢设置。

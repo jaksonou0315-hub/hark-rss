@@ -127,8 +127,12 @@ final class MusicStore: ObservableObject {
         let k = kindMap[t.folderId] ?? .music
         // 有声书里单本「标记为音乐」
         if k != .music, BookPrefs.shared.asMusic.contains(t.albumKey) { return .music }
+        // 音乐里单张专辑「标记为有声书」
+        if k == .music, BookPrefs.shared.asBook.contains(t.albumKey) { return .audiobook }
         return k
     }
+    /// 文件夹本身的类型（不算单本 / 单张的标记）
+    func folderKind(of t: MusicTrack) -> MusicKind { kindMap[t.folderId] ?? .music }
     /// 书的设置变了（标记为音乐 / 从 App 移除）：重新分组
     func regroup() { cache = [:]; objectWillChange.send() }
     /// 改了书名 / 作者后旧 id → 新 id（打开着的页面跟过去）
@@ -381,6 +385,18 @@ final class MusicStore: ObservableObject {
         }
         MusicPlayer.shared.refreshInfo(all.filter { $0.albumKey == newKey })
         return newKey
+    }
+
+    /// 有声书单集「编辑标签」：标题 / 演播，之后读标签不覆盖
+    func editTrack(_ id: String, title: String, narrator: String) {
+        guard let j = tracks.firstIndex(where: { $0.id == id }) else { return }
+        var t = tracks[j]
+        t.title = title
+        if !narrator.isEmpty { t.artist = narrator }
+        t.metaManual = true
+        tracks[j] = t
+        save()
+        MusicPlayer.shared.refreshInfo([t])
     }
 
     /// 「删除文件」：只从 App 里移除这本书（网盘上的文件不动；重新扫描也不再出现，可在书架菜单里恢复）

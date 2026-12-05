@@ -18,12 +18,15 @@ final class BookPrefs: ObservableObject {
         var archived = false
         var hidden = false
         var asMusic = false
+        /// 音乐里单张专辑「标记为有声书」（1.23.24）
+        var asBook = false
     }
     private struct Saved: Codable { var books: [String: Book]; var marks: [String: [Double]] }
     @Published private(set) var books: [String: Book] = [:] { didSet { rebuildSets() } }
     /// 书签：章节 id → 秒
     @Published private(set) var marks: [String: [Double]] = [:]
     private(set) var asMusic: Set<String> = []
+    private(set) var asBook: Set<String> = []
     private(set) var hiddenKeys: Set<String> = []
 
     private nonisolated static var file: URL {
@@ -39,6 +42,7 @@ final class BookPrefs: ObservableObject {
 
     private func rebuildSets() {
         asMusic = Set(books.filter { $0.value.asMusic }.map(\.key))
+        asBook = Set(books.filter { $0.value.asBook }.map(\.key))
         hiddenKeys = Set(books.filter { $0.value.hidden }.map(\.key))
     }
 
@@ -46,11 +50,11 @@ final class BookPrefs: ObservableObject {
 
     func update(_ id: String, _ f: (inout Book) -> Void) {
         var b = get(id)
-        let wasGroup = (b.asMusic, b.hidden)
+        let wasGroup = (b.asMusic, b.asBook, b.hidden)
         f(&b)
         books[id] = b == Book() ? nil : b
         persist()
-        if wasGroup != (b.asMusic, b.hidden) { MusicStore.shared.regroup() }
+        if wasGroup != (b.asMusic, b.asBook, b.hidden) { MusicStore.shared.regroup() }
     }
 
     func move(_ old: String, to new: String) {
@@ -171,7 +175,7 @@ struct BookMenu: View {
             Button { prefs.update(book.id) { $0.archived.toggle() } } label: {
                 Label(p.archived ? "取消归档" : "归档", systemImage: p.archived ? "tray.and.arrow.up" : "archivebox")
             }
-            Button { prefs.update(book.id) { $0.asMusic = true } } label: { Label("标记为音乐", systemImage: "music.note") }
+            if let t = book.tracks.first { KindMarkButton(track: t) }
         }
         Section {
             Button(action: onEdit) { Label("编辑标签", systemImage: "pencil") }
@@ -1090,6 +1094,81 @@ struct TranscriptSheet: View {
                 }
             }
             .task { saved = TranscriptJob.saved(track.id) }
+        }
+    }
+}
+
+
+// MARK: - 1.23.24 音乐 ⇄ 有声书 标记、单集编辑标签
+
+/// 旧的 books.json 没有 asBook 等字段：缺了就用默认值，不能整份读失败
+extension BookPrefs.Book {
+    private enum K: String, CodingKey { case intro, outro, pinned, archived, hidden, asMusic, asBook }
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: K.self)
+        intro = try c.decodeIfPresent(Double.self, forKey: .intro) ?? 0
+        outro = try c.decodeIfPresent(Double.self, forKey: .outro) ?? 0
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+        hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
+        asMusic = try c.decodeIfPresent(Bool.self, forKey: .asMusic) ?? false
+        asBook = try c.decodeIfPresent(Bool.self, forKey: .asBook) ?? false
+    }
+}
+
+/// 整张专辑 / 整本书换到另一边：在音乐里显示「标记为有声书」，在有声书里显示「标记为音乐」
+struct KindMarkButton: View {
+    var track: MusicTrack
+    @ObservedObject private var prefs = BookPrefs.shared
+
+    var body: some View {
+        let store = MusicStore.shared
+        let key = track.albumKey
+        let folderMusic = store.folderKind(of: track) == .music
+        if store.kind(of: track) == .music {
+            Button {
+                prefs.update(key) { $0.asMusic = false; $0.asBook = folderMusic }
+            } label: { Label("标记为有声书（移到有声书）", systemImage: "book") }
+        } else {
+            Button {
+                prefs.update(key) { $0.asBook = false; $0.asMusic = !folderMusic }
+            } label: { Label("标记为音乐（移到音乐）", systemImage: "music.note") }
+        }
+    }
+}
+
+/// 有声书单集「编辑标签」：标题 / 演播，只改 App 里的信息
+struct TrackEditSheet: View {
+    var track: MusicTrack
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var narrator = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("标题", text: $title)
+                    TextField("演播", text: $narrator)
+                } header: { Text(track.file.name) } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
+            }
+            .navigationTitle("编辑标签")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        MusicStore.shared.editTrack(track.id, title: title.trimmed.isEmpty ? track.title : title.trimmed,
+                                                    narrator: narrator.trimmed)
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear {
+                title = track.title
+                narrator = track.artist == "未知歌手" ? "" : track.artist
+            }
         }
     }
 }
