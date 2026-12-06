@@ -383,7 +383,7 @@ struct MusicCoverFlow: View {
         if a.id == current {
             NavigationLink(value: MusicRoute.album(a.id)) { art }
                 .buttonStyle(.plain)
-                .contextMenu { TrackMenu(tracks: a.tracks) }
+                .contextMenu { MusicAlbumMenu(album: a) }
         } else {
             Button { withAnimation(.easeInOut(duration: 0.35)) { current = a.id } } label: { art }
                 .buttonStyle(.plain)

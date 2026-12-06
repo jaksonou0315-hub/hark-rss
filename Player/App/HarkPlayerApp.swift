@@ -70,7 +70,8 @@ struct RootView: View {
         .minimizingTabBar()
         .modifier(MusicAccessory(active: music.active))
         .modifier(MusicDeleteHost())
-        .sheet(isPresented: $music.showNowPlaying) { MusicNowPlayingRoot().modifier(MusicDeleteHost()) }
+        .modifier(MusicEditHost())
+        .sheet(isPresented: $music.showNowPlaying) { MusicNowPlayingRoot().modifier(MusicDeleteHost()).modifier(MusicEditHost()) }
 
         .fullScreenCover(item: $router.request) { r in
             PlayerEntry(request: r)

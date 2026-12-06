@@ -504,7 +504,6 @@ struct AudiobookNowPlayingView: View {
         // 一屏放下：封面边长按屏幕高度算，剩下的控件高度大约 600pt
         let side = max(130, min(win.width * 0.56, win.height - 610, 360))
         let dur = max(player.duration, 1)
-        let cur = scrub ?? player.elapsed
         VStack(alignment: .leading, spacing: 0) {
             // 顶栏
             HStack(spacing: 22) {
@@ -612,7 +611,9 @@ struct AudiobookNowPlayingView: View {
             .padding(.top, 18)
 
             // 进度
-            Slider(value: Binding(get: { min(scrub ?? player.elapsed, dur) }, set: { scrub = $0 }), in: 0...dur,
+            MusicClockView { e in
+            let cur = scrub ?? e
+            Slider(value: Binding(get: { min(scrub ?? MusicClock.shared.elapsed, dur) }, set: { scrub = $0 }), in: 0...dur,
                    onEditingChanged: { e in if !e, let s = scrub { player.seek(s); scrub = nil } })
                 .tint(.white)
                 .padding(.top, 10)
@@ -624,6 +625,7 @@ struct AudiobookNowPlayingView: View {
                 Text("-" + MusicTime.text(max(0, player.duration - cur)))
             }
             .font(.caption).monospacedDigit().foregroundStyle(.white.opacity(0.7))
+            }
 
             // 控制
             HStack {
@@ -701,6 +703,7 @@ struct AudiobookNowPlayingView: View {
                     .toolbar { ToolbarItem(placement: .topBarLeading) { Button { goto = nil } label: { Image(systemName: "chevron.down") } } }
             }
             .modifier(MusicDeleteHost())
+            .modifier(MusicEditHost())
         }
     }
 
@@ -751,34 +754,8 @@ struct AudiobookNowPlayingView: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            let curAt = player.current?.id == t.id ? player.elapsed : -1
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if mine && job.running {
-                            Text("还在识别 \(Int(job.progress * 100))%，后面的内容稍后出现").font(.caption).foregroundStyle(.white.opacity(0.6))
-                        }
-                        ForEach(lines, id: \.self) { l in
-                            let now = curAt >= l.at && curAt < l.at + 50
-                            Button { player.seek(l.at) } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(MusicTime.text(max(l.at, 0.1))).font(.caption2).monospacedDigit().foregroundStyle(.white.opacity(0.55))
-                                    Text(l.text).font(.body).foregroundStyle(now ? Color.white : .white.opacity(0.55))
-                                        .multilineTextAlignment(.leading)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .id(l.at)
-                        }
-                    }
-                    .padding(.vertical, 12)
-                }
-                .scrollIndicators(.hidden)
-                .onChange(of: Int(curAt / 50)) { _, _ in
-                    if let l = lines.last(where: { $0.at <= curAt }) { withAnimation { proxy.scrollTo(l.at, anchor: .center) } }
-                }
-                .onAppear { if let l = lines.last(where: { $0.at <= curAt }) { proxy.scrollTo(l.at, anchor: .center) } }
-            }
+            TranscriptFollowView(lines: lines, trackId: t.id,
+                                 note: mine && job.running ? "还在识别 \(Int(job.progress * 100))%，后面的内容稍后出现" : nil)
         }
     }
 
@@ -979,27 +956,69 @@ final class TranscriptJob: ObservableObject {
         guard end > start else { status = "读不到时长"; return }
         let onDevice = rec.supportsOnDeviceRecognition
         status = onDevice ? "本机识别中（不上传）" : "识别中（这台机器不支持离线识别，会用 Apple 的服务器）"
-        // 每 50 秒一段，顺序识别
+        // 1.23.28：每 30 秒一段顺序识别，按识别结果里每个词的时间拆成一句一句（以前 50 秒一整段，而且识别卡住会停在那里）
         var at = start
         var out: [Line] = []
+        var failed = 0
         while at < end {
             if Task.isCancelled { return }
-            let len = min(50, end - at)
-            let text = await Self.recognize(asset: asset, track: track, from: at, length: len, rec: rec, onDevice: onDevice)
-            if let text, !text.trimmed.isEmpty {
-                out.append(Line(at: at - start, text: text.trimmed))
-                lines = out
+            let len = min(30, end - at)
+            var segs = await Self.recognize(asset: asset, track: track, from: at, length: len, rec: rec, onDevice: onDevice)
+            if segs == nil, !Task.isCancelled {
+                // 失败重试一次
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                segs = await Self.recognize(asset: asset, track: track, from: at, length: len, rec: rec, onDevice: onDevice)
+            }
+            if let segs {
+                let ss = Self.sentences(segs, offset: at - start)
+                if !ss.isEmpty { out += ss; lines = out }
+            } else {
+                failed += 1
             }
             at += len
             progress = (at - start) / (end - start)
+            status = (onDevice ? "本机识别中" : "识别中") + "（\(Int(progress * 100))%，已识别 \(out.count) 句）"
         }
         if let d = try? JSONEncoder().encode(out) { try? d.write(to: Self.file(t.id), options: .atomic) }
         if !out.isEmpty { Self.exportText(t, out) }
-        status = out.isEmpty ? "没识别出文字" : "完成，已存到 文件 App › Hark 影音 › 文字稿 › \(Self.safeName(t.album, "未知书名"))"
+        status = out.isEmpty ? "没识别出文字" : "完成，共 \(out.count) 句" + (failed > 0 ? "（有 \(failed) 段没识别出来）" : "") + "，已存到 文件 App › Hark 影音 › 文字稿 › \(Self.safeName(t.album, "未知书名"))"
     }
 
+    struct Seg { var at: Double; var dur: Double; var text: String }
+
+    /// 词 → 句：遇到句号问号感叹号断句；逗号处句子够长也断；两个词之间停顿超过 0.7 秒也断；一句最长 40 字
+    nonisolated static func sentences(_ segs: [Seg], offset: Double) -> [Line] {
+        var out: [Line] = []
+        var buf = ""
+        var startAt: Double?
+        var lastEnd: Double = 0
+        let hard: Set<Character> = ["。", "！", "？", "!", "?", "…", "；", ";", "."]
+        let soft: Set<Character> = ["，", ",", "、", "：", ":"]
+        func flush() {
+            let t = buf.trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty, let a = startAt { out.append(Line(at: max(0, offset + a), text: t)) }
+            buf = ""; startAt = nil
+        }
+        for s in segs {
+            let w = s.text
+            guard !w.isEmpty else { continue }
+            if startAt != nil, s.at - lastEnd > 0.7, buf.count >= 4 { flush() }
+            if startAt == nil { startAt = s.at }
+            let latin = w.unicodeScalars.first.map { $0.isASCII } ?? false
+            if latin, let l = buf.last, l.isLetter || l.isNumber { buf += " " }
+            buf += w
+            lastEnd = s.at + s.dur
+            if let c = w.last {
+                if hard.contains(c) || (soft.contains(c) && buf.count >= 16) || buf.count >= 40 { flush() }
+            }
+        }
+        flush()
+        return out
+    }
+
+    /// 识别一段：返回带时间的词（失败或超时返回 nil，没有说话返回空数组）
     private static func recognize(asset: AVURLAsset, track: AVAssetTrack, from: Double, length: Double,
-                                  rec: SFSpeechRecognizer, onDevice: Bool) async -> String? {
+                                  rec: SFSpeechRecognizer, onDevice: Bool) async -> [Seg]? {
         guard let reader = try? AVAssetReader(asset: asset) else { return nil }
         reader.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 600), duration: CMTime(seconds: length, preferredTimescale: 600))
         let out = AVAssetReaderTrackOutput(track: track, outputSettings: [
@@ -1016,14 +1035,31 @@ final class TranscriptJob: ObservableObject {
         req.taskHint = .dictation
         while let sb = out.copyNextSampleBuffer() { req.appendAudioSampleBuffer(sb) }
         req.endAudio()
-        return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
-            var done = false
+        final class Once: @unchecked Sendable {
+            private let lock = NSLock()
+            private var done = false
+            func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
+        }
+        let once = Once()
+        return await withCheckedContinuation { (c: CheckedContinuation<[Seg]?, Never>) in
             let task = rec.recognitionTask(with: req) { r, e in
-                guard !done else { return }
-                if let r, r.isFinal { done = true; c.resume(returning: r.bestTranscription.formattedString) }
-                else if e != nil { done = true; c.resume(returning: nil) }
+                if let r, r.isFinal {
+                    guard once.claim() else { return }
+                    let segs = r.bestTranscription.segments.map { Seg(at: $0.timestamp, dur: $0.duration, text: $0.substring) }
+                    c.resume(returning: segs)
+                } else if let e {
+                    guard once.claim() else { return }
+                    // 「没检测到说话」不算失败
+                    let ns = e as NSError
+                    c.resume(returning: ns.code == 1110 || ns.code == 203 ? [] : nil)
+                }
             }
-            _ = task
+            // 超时：识别没回应就放弃这一段，不再卡住整章
+            DispatchQueue.global().asyncAfter(deadline: .now() + 90) {
+                guard once.claim() else { return }
+                task.cancel()
+                c.resume(returning: nil)
+            }
         }
     }
 
@@ -1045,7 +1081,6 @@ struct TranscriptSheet: View {
     var body: some View {
         let mine = job.trackId == track.id
         let lines = mine && !job.lines.isEmpty ? job.lines : (saved ?? [])
-        let curAt = player.current?.id == track.id ? player.elapsed : -1
         NavigationStack {
             List {
                 if mine && job.running {
@@ -1066,12 +1101,15 @@ struct TranscriptSheet: View {
                         if job.running, !mine { Text("另一章正在生成，等它完成").font(.footnote).foregroundStyle(.secondary) }
                     }
                 }
-                ForEach(lines, id: \.self) { l in
-                    let now = curAt >= l.at && curAt < l.at + 50
+                ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
+                    let nextAt = i + 1 < lines.count ? lines[i + 1].at : Double.infinity
                     Button { if player.current?.id == track.id { player.seek(l.at) } } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(MusicTime.text(max(l.at, 0.1))).font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                            Text(l.text).foregroundStyle(now ? Color.red : .primary)
+                        MusicClockView { e in
+                            let now = player.current?.id == track.id && e + 0.15 >= l.at && e + 0.15 < nextAt
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(MusicTime.text(max(l.at, 0.1))).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                                Text(l.text).foregroundStyle(now ? Color.red : .primary)
+                            }
                         }
                     }
                     .buttonStyle(.plain)
@@ -1169,6 +1207,64 @@ struct TrackEditSheet: View {
                 title = track.title
                 narrator = track.artist == "未知歌手" ? "" : track.artist
             }
+        }
+    }
+}
+
+
+// MARK: - 1.23.28 文字稿逐句跟随（像歌词：说到哪句亮哪句）
+/// 只有这个视图观察播放进度，外面带菜单的页面不跟着重绘
+struct TranscriptFollowView: View {
+    var lines: [TranscriptJob.Line]
+    var trackId: String
+    var note: String? = nil
+    var light = true
+    @ObservedObject private var clock = MusicClock.shared
+    @State private var touchedAt: Date = .distantPast
+
+    private func currentIndex(_ at: Double) -> Int? {
+        guard at >= 0, !lines.isEmpty else { return nil }
+        var lo = 0, hi = lines.count - 1, ans: Int? = nil
+        while lo <= hi {
+            let m = (lo + hi) / 2
+            if lines[m].at <= at + 0.15 { ans = m; lo = m + 1 } else { hi = m - 1 }
+        }
+        return ans
+    }
+
+    var body: some View {
+        let playing = MusicPlayer.shared.current?.id == trackId
+        let cur = playing ? currentIndex(clock.elapsed) : nil
+        let base: Color = light ? .white : .primary
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    if let note { Text(note).font(.caption).foregroundStyle(base.opacity(0.6)) }
+                    ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
+                        let on = i == cur
+                        Button { if playing { MusicPlayer.shared.seek(l.at) } } label: {
+                            Text(l.text)
+                                .font(.system(size: on ? 23 : 20, weight: on ? .bold : .semibold))
+                                .foregroundStyle(on ? base : base.opacity(cur == nil ? 0.75 : 0.35))
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(i)
+                        .animation(.easeOut(duration: 0.25), value: on)
+                    }
+                }
+                .padding(.vertical, 40)
+            }
+            .scrollIndicators(.hidden)
+            .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in touchedAt = Date() })
+            .onChange(of: cur) { _, c in
+                // 手动滑动后 3 秒内不自动跟随
+                guard let c, Date().timeIntervalSince(touchedAt) > 3 else { return }
+                withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(c, anchor: .center) }
+            }
+            .onAppear { if let c = cur { proxy.scrollTo(c, anchor: .center) } }
         }
     }
 }

@@ -39,7 +39,13 @@ final class MusicPlayer: ObservableObject {
     @Published private(set) var quality = ""
     @Published private(set) var playing = false
     @Published private(set) var loading = false
-    @Published private(set) var elapsed: Double = 0
+    /// 1.23.28 锁定：播放进度每 0.1–0.5 秒变一次，不能放在 MusicPlayer 的 @Published 里——
+    /// 否则所有观察 MusicPlayer 的页面每秒重绘好几次，长按菜单会自己上下乱跳。
+    /// 进度放在 MusicClock，只有显示时间的小视图（MusicClockView）观察它。
+    var elapsed: Double {
+        get { MusicClock.shared.elapsed }
+        set { if MusicClock.shared.elapsed != newValue { MusicClock.shared.elapsed = newValue } }
+    }
     @Published private(set) var duration: Double = 0
     @Published private(set) var engine = ""          // 系统解码 / VLC 解码
     @Published var error: String?
@@ -144,7 +150,7 @@ final class MusicPlayer: ObservableObject {
     private func saveResume() {
         guard let tr = current, !loading, elapsed > 0, MusicStore.shared.kind(of: tr).spoken else { return }
         lastResumeSave = Date()
-        MusicResume.shared.save(tr, pos: elapsed, dur: duration)
+        MusicResume.shared.save(tr, pos: elapsed, dur: duration, quiet: true)
     }
     private func resumeTick() {
         guard let tr = current, MusicStore.shared.kind(of: tr).spoken, !loading else { return }

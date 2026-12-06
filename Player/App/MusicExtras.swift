@@ -645,9 +645,11 @@ final class MusicResume: ObservableObject {
     static let shared = MusicResume()
     struct Entry: Codable { var pos: Double; var dur: Double; var at: Date }
     private struct Saved: Codable { var items: [String: Entry]; var last: [String: String] }
-    @Published private(set) var items: [String: Entry] = [:]
+    /// 1.23.28：不用 @Published。播放中每 5 秒的定时保存不通知界面（否则书架、书页每 5 秒重绘，长按菜单会乱跳），
+    /// 只有换集、标记已听完、清除位置这类变化才通知
+    private(set) var items: [String: Entry] = [:]
     /// 专辑（书）→ 最近听的那一集
-    @Published private(set) var last: [String: String] = [:]
+    private(set) var last: [String: String] = [:]
     private var saveTask: Task<Void, Never>?
     private nonisolated static var file: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Music/resume.json")
@@ -665,19 +667,26 @@ final class MusicResume: ObservableObject {
     }
     func progress(_ id: String) -> Double? { items[id].flatMap { $0.dur > 0 ? min(1, $0.pos / $0.dur) : nil } }
 
-    func save(_ t: MusicTrack, pos: Double, dur: Double) {
+    func save(_ t: MusicTrack, pos: Double, dur: Double, quiet: Bool = false) {
         guard pos.isFinite, pos >= 0 else { return }
-        items[t.id] = Entry(pos: pos, dur: dur.isFinite ? dur : 0, at: Date())
+        let wasDone = finished(t.id)
+        let newEntry = Entry(pos: pos, dur: dur.isFinite ? dur : 0, at: Date())
+        // 换了一集、或者刚好听完 / 不再算听完：要让界面知道
+        let visible = !quiet || last[t.albumKey] != t.id || items[t.id] == nil
+            || wasDone != (newEntry.dur > 0 && newEntry.dur - newEntry.pos < 20)
+        if visible { objectWillChange.send() }
+        items[t.id] = newEntry
         last[t.albumKey] = t.id
         persist()
     }
-    func reset(_ ids: [String]) { for i in ids { items[i] = nil }; persist() }
+    func reset(_ ids: [String]) { objectWillChange.send(); for i in ids { items[i] = nil }; persist() }
     /// 书改名后，「最近听到哪一集」跟着换 key
     func moveBook(_ old: String, to new: String) {
-        if let v = last.removeValue(forKey: old) { last[new] = v; persist() }
+        if let v = last.removeValue(forKey: old) { objectWillChange.send(); last[new] = v; persist() }
     }
     func lastPlayed(_ ids: [String]) -> Date? { ids.compactMap { items[$0]?.at }.max() }
     func markDone(_ ts: [MusicTrack]) {
+        objectWillChange.send()
         for t in ts {
             let d = max(1, t.duration ?? items[t.id]?.dur ?? 1)
             items[t.id] = Entry(pos: d, dur: d, at: Date())

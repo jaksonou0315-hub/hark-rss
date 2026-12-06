@@ -494,7 +494,7 @@ struct MusicArtistView: View {
                 } else {
                     NavigationLink(value: MusicRoute.album(a.id)) { tile }
                         .buttonStyle(.plain)
-                        .contextMenu { TrackMenu(tracks: a.tracks, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
+                        .contextMenu { MusicAlbumMenu(album: a, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
                 }
             }
         }
@@ -686,8 +686,9 @@ struct NowPlayingView: View {
                     Text(e).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28)
                 }
                 scrubber.padding(.horizontal, 28).padding(.top, 22)
+                MusicClockView { e in
                 HStack {
-                    Text(MusicTime.text(scrub ?? player.elapsed))
+                    Text(MusicTime.text(scrub ?? e))
                     Spacer()
                     if !player.quality.isEmpty {
                         Text(player.quality).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
@@ -695,9 +696,10 @@ struct NowPlayingView: View {
                             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.35)))
                     }
                     Spacer()
-                    Text("-" + MusicTime.text(max(0, player.duration - (scrub ?? player.elapsed))))
+                    Text("-" + MusicTime.text(max(0, player.duration - (scrub ?? e))))
                 }
                 .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                }
                 .padding(.horizontal, 28).padding(.top, 10)
                 // 播放控制
                 HStack {
@@ -795,6 +797,7 @@ struct NowPlayingView: View {
                     .toolbar { ToolbarItem(placement: .topBarLeading) { Button { goto = nil } label: { Image(systemName: "chevron.down") } } }
             }
             .modifier(MusicDeleteHost())
+            .modifier(MusicEditHost())
         }
         .sheet(item: $scrape) { MusicScrapeSheet(track: $0) }
         .sheet(isPresented: $showQueue) {
@@ -809,6 +812,7 @@ struct NowPlayingView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showQueue = false } } }
             }
             .modifier(MusicDeleteHost())
+            .modifier(MusicEditHost())
             .presentationDetents([.medium, .large])
         }
     }
@@ -817,9 +821,10 @@ struct NowPlayingView: View {
 
     /// 粗进度条：按住拖动，松手跳转
     private var scrubber: some View {
+        MusicClockView { e in
         GeometryReader { g in
             let dur = max(player.duration, 1)
-            let frac = min(1, max(0, (scrub ?? player.elapsed) / dur))
+            let frac = min(1, max(0, (scrub ?? e) / dur))
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.18))
                 Capsule().fill(Color.primary.opacity(0.8)).frame(width: max(8, g.size.width * frac))
@@ -836,5 +841,6 @@ struct NowPlayingView: View {
             .animation(.easeOut(duration: 0.15), value: scrub == nil)
         }
         .frame(height: 24)
+        }
     }
 }

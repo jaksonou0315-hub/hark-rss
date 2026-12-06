@@ -251,7 +251,7 @@ struct MusicHomeView: View {
                     Button { toggle(a.id) } label: { tile }.buttonStyle(.plain)
                 } else {
                     NavigationLink(value: MusicRoute.album(a.id)) { tile }.buttonStyle(.plain)
-                        .contextMenu { TrackMenu(tracks: a.tracks, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil) }
+                        .contextMenu { MusicAlbumMenu(album: a, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil) }
                 }
             }
         }
@@ -433,6 +433,10 @@ struct TrackMenu: View {
             Button { MusicPlayer.shared.playNext(t) } label: { Label("下一首播放", systemImage: "text.insert") }
             Button { user.toggleFavorite(t.id) } label: {
                 user.isFavorite(t.id) ? Label("取消收藏", systemImage: "heart.slash") : Label("收藏", systemImage: "heart")
+            }
+            if !RadioStore.isRadio(t) {
+                Button { MusicEditCenter.shared.show(.track(t)) } label: { Label("编辑标签", systemImage: "pencil") }
+                Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削音乐（在线匹配）", systemImage: "wand.and.stars") }
             }
         }
         Menu {
@@ -676,9 +680,11 @@ struct MiniPlayerBar: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 10).padding(.vertical, embedded ? 2 : 8)
             .overlay(alignment: .bottom) {
-                GeometryReader { g in
-                    Capsule().fill(Color.pink.opacity(0.8))
-                        .frame(width: g.size.width * min(1, player.elapsed / max(player.duration, 1)), height: 2)
+                MusicClockView { e in
+                    GeometryReader { g in
+                        Capsule().fill(Color.pink.opacity(0.8))
+                            .frame(width: g.size.width * min(1, e / max(player.duration, 1)), height: 2)
+                    }
                 }
                 .frame(height: 2)
                 .padding(.horizontal, embedded ? 14 : 18)
@@ -708,12 +714,13 @@ struct LyricsPane: View {
     var big = false
     var onActivity: (() -> Void)? = nil
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var clock = MusicClock.shared
     /// 手动滑动后 3 秒内不自动跟随
     @State private var touchedAt: Date = .distantPast
     @State private var scrolling = false
 
     var body: some View {
-        let cur = player.lyricIndex(at: player.elapsed)
+        let cur = player.lyricIndex(at: clock.elapsed)
         let order = Dictionary(player.lyrics.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
         let curPos = cur.flatMap { order[$0] }
         Group {
