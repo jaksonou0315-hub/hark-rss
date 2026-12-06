@@ -303,9 +303,9 @@ enum Groupings {
         var name: String { switch self { case .marvel: "漫威"; case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通"; case .short: "短剧漫剧" } }
         var subs: [DisneySub] {
             switch self {
-            case .disney: [.movie, .animeMovie, .tv, .anime]; case .nick: [.movie, .animeMovie, .tv, .anime]; case .cn: [.movie, .animeMovie, .tv, .anime]
+            // 1.23.40（用户要求）：漫威、迪斯尼、尼克、CN 统一为 电影 / 动画电影 / 动画 / 电视剧
+            case .disney, .nick, .cn, .marvel: [.movie, .animeMovie, .anime, .tv]
             case .short: [.short, .ai, .manga]
-            case .marvel: [.movie, .animeMovie, .tv]
             }
         }
         func subName(_ s: DisneySub) -> String { s.name }      // 1.23.39：迪斯尼的「动漫」也叫「动画」
@@ -324,7 +324,6 @@ enum Groupings {
         if st == .disney { return disneySub(i) }
         if let s = studioDict(st)[i.id].flatMap(DisneySub.init(rawValue:)), st.subs.contains(s) { return s }
         if st == .short { return autoShortSub(i) }
-        if st == .marvel { return i.isTV ? .tv : (isAnimation(i) ? .animeMovie : .movie) }   // 漫威没有动画标签，动画剧归电视剧
         // 动画 = animated series only; animated films go to 动画电影 (user, 2026-11-28)
         if isAnimation(i) { return i.isTV ? .anime : .animeMovie }
         return i.isTV ? .tv : .movie
