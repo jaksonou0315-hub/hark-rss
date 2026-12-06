@@ -642,18 +642,19 @@ struct NowPlayingView: View {
 
     var body: some View {
         // 歌词全屏固定深色：上面是封面大图，往下融进主色
-        let light = CoverTint.isLight(tint) && !showLyrics
+        // 1.23.32：背景改成放大封面的毛玻璃，统一用浅色字
+        let light = false
         let fg: Color = light ? .black : .white
         let fgUI: UIColor = light ? .black : .white
         VStack(spacing: 0) {
             Capsule().fill(Color.primary.opacity(0.25)).frame(width: 40, height: 5).padding(.top, 8)
             if let t = player.current {
                 if showLyrics {
-                    // 1.23.31：上面留出封面大图，歌词只在下半部分，不挡封面
-                    Color.clear.frame(height: Device.windowSize.height * 0.3)
+                    // 1.23.32：上面整块留给封面大图，歌词从封面下面开始；点封面区域显示/收起播放控制
+                    Color.clear.frame(height: Device.windowSize.height * (chrome ? 0.3 : 0.46))
                         .contentShape(Rectangle())
                         .onTapGesture { withAnimation { chrome.toggle() } }
-                    LyricsPane(big: true, onActivity: { poke() }).frame(maxHeight: .infinity)
+                    LyricsPane(big: true, onActivity: nil).frame(maxHeight: .infinity)
                 } else {
                     Spacer(minLength: 12)
                     MusicCover(cover: t.cover, size: min(Device.windowSize.width - 56, 400), corner: 12)
@@ -781,7 +782,7 @@ struct NowPlayingView: View {
                     ZStack(alignment: .top) {
                         LinearGradient(colors: [CoverTint.vivid(tint), CoverTint.vividDeep(tint)], startPoint: .top, endPoint: .bottom)
                         MusicCoverFill(cover: player.current?.cover)
-                            .frame(width: g.size.width, height: g.size.height * 0.5)
+                            .frame(width: g.size.width, height: g.size.height * 0.52)
                             .clipped()
                             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55),
                                                          .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
@@ -789,12 +790,24 @@ struct NowPlayingView: View {
                 }
                 .ignoresSafeArea()
             } else {
-                LinearGradient(colors: CoverTint.player(tint), startPoint: .top, endPoint: .bottom)
+                // 1.23.32：放大封面 + 毛玻璃（整页静态，不在滚动视图里）
+                GeometryReader { g in
+                    ZStack {
+                        LinearGradient(colors: [CoverTint.vivid(tint), CoverTint.vividDeep(tint)], startPoint: .top, endPoint: .bottom)
+                        MusicCoverFill(cover: player.current?.cover)
+                            .frame(width: g.size.width * 1.6, height: g.size.height * 1.2)
+                            .blur(radius: 50, opaque: true)
+                            .frame(width: g.size.width, height: g.size.height)
+                            .clipped()
+                        Color.black.opacity(0.32)
+                    }
+                }
+                .ignoresSafeArea()
             }
         }
         .animation(.easeInOut(duration: 0.3), value: chrome)
-        // 1.23.31：歌词页不再自己收起控制区；点封面区域才在「整页歌词」和「带控制区」之间切换
-        .onChange(of: showLyrics) { _, _ in chrome = true }
+        // 1.23.32：点歌词按钮 / 封面 → 直接整页歌词（不带播放器）；歌词页里点上面封面区域才把播放控制叫出来
+        .onChange(of: showLyrics) { _, v in chrome = !v }
         .task(id: player.current?.cover) { tint = await CoverTint.color(player.current?.cover) }
         .sheet(item: $goto) { g in
             NavigationStack {
