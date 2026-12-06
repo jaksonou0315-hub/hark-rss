@@ -308,8 +308,9 @@ struct MusicAlbumView: View {
 
 enum MusicArtistData {
     /// 新专辑在前（没年份的放后面）
-    @MainActor static func albums(_ name: String) -> [MusicAlbum] {
-        (MusicStore.shared.artists.first { $0.name == name }?.albums ?? []).sorted {
+    @MainActor static func albums(_ raw: String) -> [MusicAlbum] {
+        let name = ArtistAlias.canon(raw)
+        return (MusicStore.shared.artists.first { $0.name == name }?.albums ?? []).sorted {
             switch ($0.year, $1.year) {
             case let (x?, y?) where x != y: return x > y
             case (_?, nil): return true
@@ -358,7 +359,11 @@ struct MusicArtistView: View {
     @Namespace private var tabNS
     @State private var songLimit = 30
 
+    @ObservedObject private var alias = ArtistAlias.shared
+    @State private var merging = false
+
     var body: some View {
+        let name = ArtistAlias.canon(self.name)
         let albums = MusicArtistData.albums(name)
         let all = albums.flatMap(\.tracks)
         let songs = MusicArtistData.songs(albums)
@@ -454,14 +459,23 @@ struct MusicArtistView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            if !all.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        TrackMenu(tracks: all, onSelect: { picked = []; selecting = true })
-                    } label: { Image(systemName: "ellipsis") }
-                }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if !all.isEmpty { TrackMenu(tracks: all, onSelect: { picked = []; selecting = true }) }
+                    // 1.23.49 中英文名合并
+                    Section {
+                        Button { merging = true } label: { Label("合并到其他歌手…", systemImage: "person.2") }
+                        let al = alias.aliases(of: name)
+                        if !al.isEmpty {
+                            Button(role: .destructive) { alias.split(name) } label: {
+                                Label("拆开合并（\(al.joined(separator: "、"))）", systemImage: "person.2.slash")
+                            }
+                        }
+                    }
+                } label: { Image(systemName: "ellipsis") }
             }
         }
+        .sheet(isPresented: $merging) { ArtistMergeSheet(name: name) }
         .safeAreaInset(edge: .bottom) {
             if selecting {
                 MusicSelectBar(count: pickedTracks(albums).count, busy: del.busy,

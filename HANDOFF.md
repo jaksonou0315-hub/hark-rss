@@ -284,3 +284,6 @@
 - Groupings.category = 手动 ?? FolderRules.category ?? auto；disneySub / studioSub / blSub 也先看文件夹规则。Library 两处 TMDB.search 的 tv 用 FolderRules.forcedTV。
 - SourcesView FolderView：trailing() = 胶囊 + 星；文件和子文件夹在收藏里显示实心星（继承）；音乐文件夹里的继承星点了只提示。
 - FavoriteSourcesView 收 .showSourcesSection 切分段并回根。DriveFolderPicker 的 PickKind 改为 .video(FolderRule) / .music。
+
+## 1.23.49 歌手别名（未真机验证，未出包）
+- MusicArtistAlias.swift：ArtistAlias（music.artistAlias 别名小写→主名；manual/block/looked 列表）。build() 里 music 专辑 artist 用 canon；mvs(artist:) 按全部别名；MusicArtistData.albums 和 MusicArtistView 用 canon；歌手页 ⋯ 合并/拆开（ArtistMergeSheet）。tracks didSet 触发 scheduleAuto（20 秒防抖）。

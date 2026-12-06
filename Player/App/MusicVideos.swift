@@ -41,7 +41,9 @@ extension MusicStore {
     func mvs(artist name: String) -> [MusicTrack] {
         let n = name.trimmed.lowercased()
         guard !n.isEmpty else { return [] }
-        return mvs.filter { Self.artistNames($0.artist).contains(n) }
+        // 1.23.49：主名和别名都算（周杰伦 = Jay Chou）
+        let all = ArtistAlias.shared.names(of: ArtistAlias.canon(name.trimmed))
+        return mvs.filter { !Self.artistNames($0.artist).isDisjoint(with: all) || Self.artistNames($0.artist).contains(n) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
     static func artistNames(_ s: String) -> Set<String> {

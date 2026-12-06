@@ -155,7 +155,7 @@ final class MusicStore: ObservableObject {
     static let shared = MusicStore()
 
     @Published var folders: [MusicFolder] = [] { didSet { cache = [:]; owners = nil; kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }); MusicDirs.set(folders) } }
-    @Published var tracks: [MusicTrack] = [] { didSet { cache = [:]; owners = nil; rebuildPinyin() } }
+    @Published var tracks: [MusicTrack] = [] { didSet { cache = [:]; owners = nil; rebuildPinyin(); ArtistAlias.shared.scheduleAuto() } }
     /// 1.23.24：文件夹套文件夹（例如整个网盘加成「音乐」，里面的「有声书」又单独加成有声书）时，
     /// 同一个文件只算在最里层那个文件夹，类型跟最里层走，不会两边都出现
     private var owners: [String: UUID]?
@@ -372,7 +372,7 @@ final class MusicStore: ObservableObject {
                 ($0.disc ?? 1) != ($1.disc ?? 1) ? ($0.disc ?? 1) < ($1.disc ?? 1)
                     : $0.file.name.localizedStandardCompare($1.file.name) == .orderedAscending
             }
-            return MusicAlbum(id: k, title: f.albumTitle, artist: f.albumArtistName, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted,
+            return MusicAlbum(id: k, title: f.albumTitle, artist: kind == .music ? ArtistAlias.canon(f.albumArtistName) : f.albumArtistName, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted,
                               year: ts.compactMap(\.year).min())
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let artists = Dictionary(grouping: albums, by: \.artist)
