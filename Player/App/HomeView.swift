@@ -770,10 +770,10 @@ struct HomeView: View {
                             banners
                             continueRow
                             wideRow("最近更新", shelves.recent)
+                            brandRow
                             shelfRow("电影", shelves.movies)
                             shelfRow("动画电影", shelves.animeMovies)
                             shelfRow("电视剧", shelves.shows)
-                            brandRow
                             shelfRow("短剧漫剧", shelves.shortDramas, route: .short)
                             shelfRow("动画", shelves.anime)
                             shelfRow("综艺", shelves.variety)
@@ -1274,7 +1274,7 @@ extension View {
 
 struct WideTile: View {
     let item: LibraryItem
-    var width: CGFloat = Device.isPad ? 280 : 200
+    var width: CGFloat = Device.isPad ? 240 : 168      // 1.23.43 稍小（用户）
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             EpisodeThumb(still: nil, backdrop: item.backdrop, poster: item.poster, title: item.title)
