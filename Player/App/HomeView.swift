@@ -43,6 +43,7 @@ enum ShelfRoute: Hashable {
     case short
     case collection(String, [String])     // TMDB movie collection: name, item ids
     case music
+    case brand(Groupings.Studio)          // 1.23.41 品牌专属页
 }
 
 struct ContinueEntry: Identifiable {
@@ -63,11 +64,14 @@ enum Groupings {
     /// 首页分类。用户长按 / 详情页 ⋯ 手动指定的分类优先，其次自动判断。
     enum Category: String, CaseIterable {
         case movie, animeMovie, tv, marvel, disney, nick, cn, shortDrama, anime, variety, doc, concert, bl, other
+        // 1.23.41 品牌
+        case muppets, snoopy, netflix, hbo, dc, dreamworks, ghibli
         var name: String {
             switch self {
             case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动画"
             case .variety: "综艺"; case .doc: "纪录片"; case .bl: "BL"; case .other: "其他"
             case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .marvel: "漫威"; case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通"
+            case .muppets: "布偶"; case .snoopy: "史努比"; case .netflix: "Netflix"; case .hbo: "HBO"; case .dc: "DC"; case .dreamworks: "梦工厂"; case .ghibli: "吉卜力"
             }
         }
         var icon: String {
@@ -75,6 +79,7 @@ enum Groupings {
             case .movie: "film"; case .animeMovie: "sparkles.tv"; case .tv: "tv"; case .anime: "sparkles"
             case .variety: "music.mic"; case .doc: "globe.asia.australia"; case .bl: "heart"; case .other: "square.grid.2x2"
             case .shortDrama: "iphone"; case .concert: "music.note"; case .marvel: "bolt.shield"; case .disney: "wand.and.stars"; case .nick: "star.bubble"; case .cn: "tortoise"
+            case .muppets: "theatermasks"; case .snoopy: "pawprint"; case .netflix: "play.tv"; case .hbo: "tv.and.mediabox"; case .dc: "shield.lefthalf.filled"; case .dreamworks: "moon.stars"; case .ghibli: "wind"
             }
         }
     }
@@ -111,12 +116,8 @@ enum Groupings {
             guard let c = it.collectionId else { continue }
             total[c, default: 0] += 1
             let s: Category?
-            if let o = categoryOverride(it.id), [.marvel, .disney, .nick, .cn].contains(o) { s = o }
-            else if autoMarvel(it) { s = .marvel }
-            else if autoDisney(it) { s = .disney }
-            else if autoNick(it) { s = .nick }
-            else if autoCN(it) { s = .cn }
-            else { s = nil }
+            if let o = categoryOverride(it.id), Studio.brands.contains(where: { $0.category == o }) { s = o }
+            else { s = autoBrand(it)?.category }
             if let s { votes[c, default: [:]][s, default: 0] += 1 }
         }
         var m: [Int: Category] = [:]
@@ -299,12 +300,53 @@ enum Groupings {
 
     enum Studio: String {
         case disney, nick, cn, short, marvel
-        var category: Category { switch self { case .marvel: .marvel; case .disney: .disney; case .nick: .nick; case .cn: .cn; case .short: .shortDrama } }
-        var name: String { switch self { case .marvel: "漫威"; case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通"; case .short: "短剧漫剧" } }
+        case muppets, snoopy, netflix, hbo, dc, dreamworks, ghibli      // 1.23.41
+        /// 首页品牌 logo 一排的顺序（用户定）
+        static let brands: [Studio] = [.disney, .muppets, .snoopy, .marvel, .nick, .cn, .netflix, .hbo, .dc, .dreamworks, .ghibli]
+        init?(category c: Category) {
+            switch c {
+            case .marvel: self = .marvel; case .disney: self = .disney; case .nick: self = .nick; case .cn: self = .cn; case .shortDrama: self = .short
+            case .muppets: self = .muppets; case .snoopy: self = .snoopy; case .netflix: self = .netflix; case .hbo: self = .hbo
+            case .dc: self = .dc; case .dreamworks: self = .dreamworks; case .ghibli: self = .ghibli
+            default: return nil
+            }
+        }
+        var category: Category {
+            switch self {
+            case .marvel: .marvel; case .disney: .disney; case .nick: .nick; case .cn: .cn; case .short: .shortDrama
+            case .muppets: .muppets; case .snoopy: .snoopy; case .netflix: .netflix; case .hbo: .hbo; case .dc: .dc; case .dreamworks: .dreamworks; case .ghibli: .ghibli
+            }
+        }
+        var name: String { category.name }
+        var logo: String {
+            switch self {
+            case .short: ""
+            case .marvel: "logo-marvel"; case .disney: "logo-disney"; case .nick: "logo-nick"; case .cn: "logo-cn"
+            case .muppets: "logo-muppets"; case .snoopy: "logo-snoopy"; case .netflix: "logo-netflix"; case .hbo: "logo-hbo"
+            case .dc: "logo-dc"; case .dreamworks: "logo-dreamworks"; case .ghibli: "logo-ghibli"
+            }
+        }
+        /// 专属页顶部渐变色
+        var tint: Color {
+            switch self {
+            case .disney: Color(red: 0.07, green: 0.18, blue: 0.45)
+            case .muppets: Color(red: 0.20, green: 0.45, blue: 0.18)
+            case .snoopy: Color(red: 0.85, green: 0.62, blue: 0.10)
+            case .marvel: Color(red: 0.70, green: 0.08, blue: 0.10)
+            case .nick: Color(red: 0.95, green: 0.45, blue: 0.05)
+            case .cn: Color(red: 0.25, green: 0.25, blue: 0.25)
+            case .netflix: Color(red: 0.55, green: 0.03, blue: 0.05)
+            case .hbo: Color(red: 0.30, green: 0.18, blue: 0.55)
+            case .dc: Color(red: 0.05, green: 0.30, blue: 0.70)
+            case .dreamworks: Color(red: 0.15, green: 0.35, blue: 0.65)
+            case .ghibli: Color(red: 0.20, green: 0.50, blue: 0.62)
+            case .short: Color(red: 0.45, green: 0.20, blue: 0.40)
+            }
+        }
         var subs: [DisneySub] {
             switch self {
             // 1.23.40（用户要求）：漫威、迪斯尼、尼克、CN 统一为 电影 / 动画电影 / 动画 / 电视剧
-            case .disney, .nick, .cn, .marvel: [.movie, .animeMovie, .anime, .tv]
+            case .disney, .nick, .cn, .marvel, .muppets, .snoopy, .netflix, .hbo, .dc, .dreamworks, .ghibli: [.movie, .animeMovie, .anime, .tv]
             case .short: [.short, .ai, .manga]
             }
         }
@@ -385,8 +427,8 @@ enum Groupings {
         "walt disney pictures", "walt disney animation", "walt disney productions", "walt disney television", "walt disney feature",
         "disney television animation", "disneytoon", "disney channel", "disney junior", "disney xd", "disney jr",
         "disney pictures", "disney animation", "disney+ original", "pixar",
-        // 1.23.34
-        "muppets studio", "disneynature", "touchstone pictures", "hollywood pictures", "walt disney studios",
+        // 1.23.34（1.23.41 起 Muppets Studio 归「布偶」）
+        "disneynature", "touchstone pictures", "hollywood pictures", "walt disney studios",
     ]
     /// 布偶（Muppets）系列：连 1979、1981 年 ITC / Henson 出品的老片也算迪斯尼（用户要求）；Fraggle Rock、芝麻街不算
     private static let muppetRegex = try! NSRegularExpression(pattern: "muppet", options: [.caseInsensitive])
@@ -399,11 +441,74 @@ enum Groupings {
         // 中文名「布偶…」+ Jim Henson 出品
         return text.contains("布偶") && nets.contains { $0.contains("jim henson") || $0.contains("henson associates") }
     }
+
+    // MARK: 1.23.41 新品牌：布偶、史努比、Netflix、HBO、DC、梦工厂、吉卜力
+    private static func pathMatches(_ i: LibraryItem, _ re: NSRegularExpression) -> Bool {
+        for f in i.files.prefix(3) {
+            let s = f.file.path.contains("/") ? f.file.path : f.file.name
+            if re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
+        }
+        return false
+    }
+    private static let muppetPathRegex = try! NSRegularExpression(pattern: "布偶|muppet", options: [.caseInsensitive])
+    private static func autoMuppets(_ i: LibraryItem) -> Bool {
+        let ns = nets(i)
+        let text = [i.title, i.originalTitle ?? "", i.collectionName ?? ""].joined(separator: " ")
+        if notMuppetRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil { return false }
+        if ns.contains(where: { $0.contains("muppets studio") || $0.contains("muppet") }) { return true }
+        if (i.keywords ?? []).contains(where: { $0 == "muppet" || $0 == "muppets" || $0 == "the muppets" }) { return true }
+        if isMuppets(i, ns) { return true }
+        return pathMatches(i, muppetPathRegex) && !pathMatches(i, notMuppetRegex)
+    }
+    private static let snoopyStudios = ["peanuts worldwide", "lee mendelson", "united feature syndicate", "united features syndicate"]
+    private static let snoopyRegex = try! NSRegularExpression(pattern: "snoopy|史努比|花生漫画|花生漫畫|charlie brown|查理·?布朗", options: [.caseInsensitive])
+    private static func autoSnoopy(_ i: LibraryItem) -> Bool {
+        if nets(i).contains(where: { k in snoopyStudios.contains { k.contains($0) } }) { return true }
+        if (i.keywords ?? []).contains(where: { $0 == "peanuts" || $0 == "snoopy" || $0 == "charlie brown" }) { return true }
+        let text = [i.title, i.originalTitle ?? "", i.collectionName ?? ""].joined(separator: " ")
+        if snoopyRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil { return true }
+        return pathMatches(i, snoopyRegex)
+    }
+    private static let dcStudios = ["dc entertainment", "dc films", "dc studios", "dc comics"]
+    /// 路径里单独的 DC（大写、前后不是字母数字，不会误中 DCP、DCI 等）
+    private static let dcPathRegex = try! NSRegularExpression(pattern: "(^|[^A-Za-z0-9])DC([^A-Za-z0-9]|$)", options: [])
+    private static func autoDC(_ i: LibraryItem) -> Bool {
+        if nets(i).contains(where: { k in dcStudios.contains { k.contains($0) } }) { return true }
+        return pathMatches(i, dcPathRegex)
+    }
+    private static func autoNetflix(_ i: LibraryItem) -> Bool { nets(i).contains { $0.contains("netflix") } }
+    private static func autoHBO(_ i: LibraryItem) -> Bool {
+        nets(i).contains { $0.contains("hbo") || $0 == "net:max" || $0.contains("home box office") }
+    }
+    private static let dreamworksRegex = try! NSRegularExpression(pattern: "梦工厂|夢工廠|dreamworks", options: [.caseInsensitive])
+    private static func autoDreamWorks(_ i: LibraryItem) -> Bool {
+        if nets(i).contains(where: { $0.contains("dreamworks animation") || $0.contains("dreamworks pictures") || $0.contains("dreamworks skg") }) { return true }
+        return pathMatches(i, dreamworksRegex)
+    }
+    private static let ghibliRegex = try! NSRegularExpression(pattern: "吉卜力|ghibli", options: [.caseInsensitive])
+    private static func autoGhibli(_ i: LibraryItem) -> Bool {
+        if nets(i).contains(where: { $0.contains("studio ghibli") }) { return true }
+        return pathMatches(i, ghibliRegex)
+    }
+    /// 一部片只归一个品牌：具体 IP（布偶、史努比、漫威、DC）> 频道（尼克、CN）> 片厂（迪斯尼、梦工厂、吉卜力）> 平台（Netflix、HBO）
+    static func autoBrand(_ i: LibraryItem) -> Studio? {
+        if autoMuppets(i) { return .muppets }
+        if autoSnoopy(i) { return .snoopy }
+        if autoMarvel(i) { return .marvel }
+        if autoDC(i) { return .dc }
+        if autoNick(i) { return .nick }
+        if autoCN(i) { return .cn }
+        if autoDisney(i) { return .disney }
+        if autoDreamWorks(i) { return .dreamworks }
+        if autoGhibli(i) { return .ghibli }
+        if autoNetflix(i) { return .netflix }
+        if autoHBO(i) { return .hbo }
+        return nil
+    }
     private static let disneyRegex = try! NSRegularExpression(pattern: "迪斯尼|迪士尼|皮克斯|disney|pixar", options: [.caseInsensitive])
     private static func autoDisney(_ i: LibraryItem) -> Bool {
         let ns = nets(i)
         if ns.contains(where: { k in disneyStudios.contains { k.contains($0) } }) { return true }
-        if isMuppets(i, ns) { return true }
         for f in i.files.prefix(3) {          // a 「迪士尼」/「Pixar」 folder in the drive path
             let s = f.file.path.contains("/") ? f.file.path : f.file.name
             if disneyRegex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
@@ -426,10 +531,7 @@ enum Groupings {
         if !ignoreBL && autoBL(i) { return .bl }
         if matches(i, shortRegex) || (i.keywords ?? []).contains(where: { k in shortKeywords.contains(k) || (k.hasPrefix("net:") && shortPlatforms.contains { k.contains($0) }) }) { return .shortDrama }
         if !ignoreBL, let c = collectionCategory(i) { return c }
-        if !ignoreBL && autoMarvel(i) { return .marvel }
-        if !ignoreBL && autoDisney(i) { return .disney }
-        if !ignoreBL && autoNick(i) { return .nick }
-        if !ignoreBL && autoCN(i) { return .cn }
+        if !ignoreBL, let b = autoBrand(i) { return b.category }
         if matches(i, concertRegex) || (i.keywords ?? []).contains(where: { concertKeywords.contains($0) }) { return .concert }
         if i.tmdbId == nil { return .other }
         let anim = isAnimation(i)
@@ -565,10 +667,8 @@ struct HomeShelves {
     var animeMovies: [LibraryItem] = []
     var anime: [LibraryItem] = []
     var bl: [LibraryItem] = []
-    var marvel: [LibraryItem] = []
-    var disney: [LibraryItem] = []
-    var nick: [LibraryItem] = []
-    var cn: [LibraryItem] = []
+    /// 1.23.41 品牌入口：每个品牌的条目（最近添加在前）
+    var brands: [Groupings.Studio: [LibraryItem]] = [:]
     var shortDramas: [LibraryItem] = []
     var concerts: [LibraryItem] = []
     var docs: [LibraryItem] = []
@@ -593,10 +693,7 @@ struct HomeShelves {
         h.variety = by[.variety] ?? []
         h.docs = by[.doc] ?? []
         h.bl = by[.bl] ?? []
-        h.marvel = by[.marvel] ?? []
-        h.disney = by[.disney] ?? []
-        h.nick = by[.nick] ?? []
-        h.cn = by[.cn] ?? []
+        for b in Groupings.Studio.brands { if let xs = by[b.category], !xs.isEmpty { h.brands[b] = xs } }
         h.shortDramas = by[.shortDrama] ?? []
         h.concerts = by[.concert] ?? []
         h.other = by[.other] ?? []
@@ -676,10 +773,7 @@ struct HomeView: View {
                             shelfRow("电影", shelves.movies)
                             shelfRow("动画电影", shelves.animeMovies)
                             shelfRow("电视剧", shelves.shows)
-                            shelfRow("漫威", shelves.marvel, route: .marvel)
-                            shelfRow("迪斯尼", shelves.disney, route: .disney)
-                            shelfRow("尼克频道", shelves.nick, route: .nick)
-                            shelfRow("CN卡通", shelves.cn, route: .cn)
+                            brandRow
                             shelfRow("短剧漫剧", shelves.shortDramas, route: .short)
                             shelfRow("动画", shelves.anime)
                             shelfRow("综艺", shelves.variety)
@@ -724,6 +818,7 @@ struct HomeView: View {
                 case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
                 case .short: ItemGridView(title: "短剧漫剧", ids: [], disney: true, studio: .short)
                 case .music: MusicHomeView()
+                case .brand(let b): BrandPageView(studio: b)
                 }
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
@@ -863,6 +958,23 @@ struct HomeView: View {
         }
     }
 
+    /// 1.23.41 品牌入口：一排可横滑的 logo，没内容的品牌不显示
+    @ViewBuilder private var brandRow: some View {
+        let list = Groupings.Studio.brands.filter { shelves.brands[$0] != nil }
+        if !list.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(list, id: \.self) { b in
+                        Button { path.append(ShelfRoute.brand(b)) } label: { BrandLogoCard(studio: b) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(b.name)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
     /// 1.23.40「最近更新」：横版剧照卡片，下面片名和「年份 · 类型」（按用户参考图）
     @ViewBuilder private func wideRow(_ title: String, _ items: [LibraryItem]) -> some View {
         if !items.isEmpty {
@@ -965,12 +1077,15 @@ struct HomeView: View {
 
 struct HeroCarousel: View {
     let items: [LibraryItem]
+    /// 首页顶到状态栏下；品牌页放在 logo 下面，不顶上去
+    var underStatusBar = true
     @State private var page = 0
     @State private var logos: [String: URL] = [:]
     @State private var metas: [String: TMDBDetails] = [:]
     /// Poster-shaped hero (≈2:3 like VidHub), never more than ~2/3 of the screen; runs up under the status bar.
     private var safeTop: CGFloat {
-        (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 0
+        guard underStatusBar else { return 0 }
+        return (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 0
     }
     private var heroH: CGFloat {
         // VidHub: poster fills the width and its bottom (dots) sits at ≈1.47 × width from the screen top
@@ -1149,11 +1264,8 @@ extension View {
             .lockedContextMenu {
                 Group {
                     if Groupings.isBL(item) { BLSubMenuItems(item: item) }
-                    if Groupings.category(item) == .marvel { DisneySubMenuItems(item: item, studio: .marvel) }
-                    if Groupings.isDisney(item) { DisneySubMenuItems(item: item) }
-                    if Groupings.isNick(item) { DisneySubMenuItems(item: item, studio: .nick) }
-                    if Groupings.isCN(item) { DisneySubMenuItems(item: item, studio: .cn) }
-                    if Groupings.category(item) == .shortDrama { DisneySubMenuItems(item: item, studio: .short) }
+                    // 1.23.41：所属品牌（11 个之一）或短剧漫剧的子分类
+                    if let st = Groupings.Studio(category: Groupings.category(item)) { DisneySubMenuItems(item: item, studio: st) }
                     CategoryMenuItems(item: item, flat: true)
                 }
             }
@@ -1868,6 +1980,7 @@ struct LibrarySearchView: View {
                 case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
                 case .short: ItemGridView(title: "短剧漫剧", ids: [], disney: true, studio: .short)
                 case .music: MusicHomeView()
+                case .brand(let b): BrandPageView(studio: b)
                 }
             }
         }
