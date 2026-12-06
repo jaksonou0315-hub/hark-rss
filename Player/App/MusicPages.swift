@@ -50,6 +50,18 @@ enum CoverTint {
         return Color(hue: v.h, saturation: min(v.s, 0.55), brightness: 0.26)
     }
 
+    /// 歌手页 / 歌词页：比 dark 更鲜艳的主色，白字仍看得清（1.23.25）
+    static func vivid(_ c: UIColor?) -> Color {
+        guard c != nil else { return Color(white: 0.14) }
+        let v = hsb(c)
+        return Color(hue: v.h, saturation: min(v.s * 1.15, 0.62), brightness: 0.42)
+    }
+    static func vividDeep(_ c: UIColor?) -> Color {
+        guard c != nil else { return Color(white: 0.06) }
+        let v = hsb(c)
+        return Color(hue: v.h, saturation: min(v.s * 1.15, 0.62), brightness: 0.18)
+    }
+
     /// 播放页：亮封面用浅色背景、深色字
     static func isLight(_ c: UIColor?) -> Bool { c != nil && hsb(c).b > 0.58 }
 
@@ -349,96 +361,88 @@ struct MusicArtistView: View {
         return out
     }
 
+    /// 1.23.25 仿 Apple Music：热门歌曲 / 专辑 / 单曲·EP 三个分段
+    @State private var tab = 0
+    @State private var songLimit = 30
+
     var body: some View {
         let albums = MusicArtistData.albums(name)
         let all = albums.flatMap(\.tracks)
         let songs = MusicArtistData.songs(albums)
-        let top = Array(songs.list.prefix(6))
+        // 6 首及以下算单曲 / EP，其余算专辑
+        let full = albums.filter { $0.tracks.count > 6 }
+        let small = albums.filter { $0.tracks.count <= 6 }
+        let tabs: [(Int, String)] = [(0, songs.played ? "常听歌曲" : "热门歌曲")]
+            + (full.isEmpty ? [] : [(1, "专辑")]) + (small.isEmpty ? [] : [(2, "单曲 / EP")])
+        let cur = tabs.contains { $0.0 == tab } ? tab : 0
         let latest = albums.first
-        let bg = CoverTint.dark(tint)
+        let bg = CoverTint.vivid(tint)
         let w = Device.windowSize.width
+        let heroH = min(w * 1.05, 560)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                // 顶部大图：慢慢融进主色
                 MusicCoverFill(cover: latest?.cover)
-                    .frame(width: w, height: min(w * 0.95, 520))
+                    .frame(width: w, height: heroH)
                     .clipped()
-                    .overlay(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0.4), .init(color: bg, location: 1)],
-                                            startPoint: .top, endPoint: .bottom))
-                    .overlay(alignment: .bottom) {
-                        Text(name).font(.system(size: 40, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
-                            .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.bottom, 8)
-                    }
-                HStack(spacing: 12) {
-                    Button { player.play(all) } label: {
-                        Label("播放", systemImage: "play.fill").font(.headline).foregroundStyle(.black)
-                            .frame(maxWidth: .infinity).frame(height: 54).background(Color.white, in: Capsule())
-                    }
-                    Button { player.play(all, shuffled: true) } label: {
-                        Label("随机播放", systemImage: "shuffle").font(.headline).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity).frame(height: 54).background(Color.white.opacity(0.14), in: Capsule())
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(all.isEmpty)
-                .padding(.horizontal, 16).padding(.top, 16)
-
-                if let a = latest {
-                    NavigationLink(value: MusicRoute.album(a.id)) {
-                        HStack(spacing: 16) {
-                            MusicCover(cover: a.cover, size: 116, corner: 14)
-                            VStack(alignment: .leading, spacing: 4) {
-                                if let y = a.year { Text(String(y)).font(.subheadline).foregroundStyle(.secondary) }
-                                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.headline).lineLimit(2)
-                                Text("\(a.tracks.count) 首歌曲").font(.subheadline).foregroundStyle(.secondary)
+                    .overlay(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0.45), .init(color: bg.opacity(0.75), location: 0.8),
+                                                    .init(color: bg, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .overlay(alignment: .bottomLeading) {
+                        HStack(alignment: .bottom, spacing: 12) {
+                            Text(name).font(.system(size: 38, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
+                            Spacer(minLength: 8)
+                            Button { player.play(all, shuffled: true) } label: {
+                                Image(systemName: "shuffle").font(.headline).frame(width: 46, height: 46)
+                                    .background(Color.white.opacity(0.18), in: Circle())
                             }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(14)
-                        .modifier(CardBackground())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 16).padding(.top, 22)
-                }
-
-                if !top.isEmpty {
-                    header(songs.played ? "常听歌曲" : "歌曲", MusicRoute.artistSongs(name))
-                    VStack(spacing: 0) {
-                        ForEach(Array(top.enumerated()), id: \.element.id) { i, t in
-                            MusicCardRow(track: t, number: i + 1, showAlbum: true, select: sel(t)) { player.play(songs.list, start: i) }
-                            if i < top.count - 1 { Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 76) }
-                        }
-                    }
-                    .padding(.vertical, 6)
-                    .modifier(CardBackground())
-                    .padding(.horizontal, 16)
-                }
-
-                if !albums.isEmpty {
-                    header("专辑", MusicRoute.artistAlbums(name))
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 14) {
-                            ForEach(albums) { a in
-                                let tile = VStack(alignment: .leading, spacing: 4) {
-                                    MusicCover(cover: a.cover, size: 168, corner: 14)
-                                        .overlay(alignment: .topTrailing) {
-                                            if selecting { MusicCheck(on: picked.contains("album:" + a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
-                                        }
-                                    Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                    Text(a.year.map { String($0) } ?? "\(a.tracks.count) 首").font(.caption).foregroundStyle(.secondary)
-                                }
-                                .frame(width: 168)
-                                if selecting {
-                                    Button { flip("album:" + a.id) } label: { tile }.buttonStyle(.plain)
-                                } else {
-                                    NavigationLink(value: MusicRoute.album(a.id)) { tile }
-                                        .buttonStyle(.plain)
-                                        .contextMenu { TrackMenu(tracks: a.tracks, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
-                                }
+                            Button { player.play(all) } label: {
+                                Image(systemName: "play.fill").font(.title3).foregroundStyle(bg).frame(width: 52, height: 52)
+                                    .background(Color.white, in: Circle())
                             }
                         }
-                        .padding(.horizontal, 16)
+                        .buttonStyle(.plain)
+                        .disabled(all.isEmpty)
+                        .padding(.horizontal, 20).padding(.bottom, 14)
                     }
-                    .scrollIndicators(.hidden)
+
+                // 分段胶囊
+                if tabs.count > 1 {
+                    HStack(spacing: 4) {
+                        ForEach(tabs.indices, id: \.self) { i in
+                            let t = tabs[i]
+                            Button { withAnimation(.snappy) { tab = t.0 } } label: {
+                                Text(t.1).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    .padding(.horizontal, 14).frame(height: 36)
+                                    .frame(maxWidth: .infinity)
+                                    .background(cur == t.0 ? Color.white.opacity(0.26) : .clear, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(4)
+                    .background(Color.white.opacity(0.1), in: Capsule())
+                    .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+                    .padding(.horizontal, 16).padding(.top, 14)
+                }
+
+                switch cur {
+                case 1: albumGrid(full)
+                case 2: albumGrid(small)
+                default:
+                    let list = Array(songs.list.prefix(songLimit))
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                            MusicCardRow(track: t, number: nil, showAlbum: true, select: sel(t)) { player.play(songs.list, start: i) }
+                        }
+                        if songs.list.count > songLimit {
+                            Button { songLimit += 50 } label: {
+                                Text("显示更多（共 \(songs.list.count) 首）").font(.subheadline.weight(.medium))
+                                    .frame(maxWidth: .infinity).frame(height: 44)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 4).padding(.top, 10)
                 }
             }
             .padding(.bottom, 120)
@@ -468,6 +472,31 @@ struct MusicArtistView: View {
             }
         }
         .task(id: latest?.cover) { tint = await CoverTint.color(latest?.cover) }
+    }
+
+    /// 专辑 / 单曲·EP：两列封面
+    private func albumGrid(_ list: [MusicAlbum]) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], alignment: .leading, spacing: 18) {
+            ForEach(list) { a in
+                let tile = VStack(alignment: .leading, spacing: 4) {
+                    MusicCover(cover: a.cover, corner: 10)
+                        .overlay(alignment: .topTrailing) {
+                            if selecting { MusicCheck(on: picked.contains("album:" + a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
+                        }
+                    Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text([a.year.map { String($0) }, "\(a.tracks.count) 首"].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if selecting {
+                    Button { flip("album:" + a.id) } label: { tile }.buttonStyle(.plain)
+                } else {
+                    NavigationLink(value: MusicRoute.album(a.id)) { tile }
+                        .buttonStyle(.plain)
+                        .contextMenu { TrackMenu(tracks: a.tracks, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 18)
     }
 
     private func header(_ title: String, _ route: MusicRoute) -> some View {
@@ -598,16 +627,20 @@ struct NowPlayingView: View {
     @State private var tint: UIColor?
     @State private var goto: MusicGoto?
     @State private var scrape: MusicTrack?
+    /// 歌词全屏时控制区是否显示（停 4 秒自动收起，点一下再出来）
+    @State private var chrome = true
+    @State private var chromeTick = 0
 
     var body: some View {
-        let light = CoverTint.isLight(tint)
+        // 歌词全屏固定深色：上面是封面大图，往下融进主色
+        let light = CoverTint.isLight(tint) && !showLyrics
         let fg: Color = light ? .black : .white
         let fgUI: UIColor = light ? .black : .white
         VStack(spacing: 0) {
             Capsule().fill(Color.primary.opacity(0.25)).frame(width: 40, height: 5).padding(.top, 8)
             if let t = player.current {
                 if showLyrics {
-                    LyricsPane().frame(maxHeight: .infinity)
+                    LyricsPane(big: true, onActivity: { poke() }).frame(maxHeight: .infinity)
                 } else {
                     Spacer(minLength: 12)
                     MusicCover(cover: t.cover, size: min(Device.windowSize.width - 56, 400), corner: 12)
@@ -615,6 +648,8 @@ struct NowPlayingView: View {
                         .onTapGesture { withAnimation { showLyrics = true } }
                     Spacer(minLength: 12)
                 }
+                if !showLyrics || chrome {
+                VStack(spacing: 0) {
                 // 歌名、收藏、菜单
                 HStack(alignment: .center, spacing: 14) {
                     Text(t.title).font(.title2.bold()).lineLimit(1)
@@ -714,6 +749,9 @@ struct NowPlayingView: View {
                 }
                 .font(.footnote).foregroundStyle(.secondary)
                 .padding(.top, 10)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             } else {
                 Spacer()
                 Text("没有在播放").foregroundStyle(.secondary)
@@ -724,7 +762,28 @@ struct NowPlayingView: View {
         .environment(\.colorScheme, light ? .light : .dark)
         .presentationDragIndicator(.hidden)
         .presentationBackground {
-            LinearGradient(colors: CoverTint.player(tint), startPoint: .top, endPoint: .bottom)
+            if showLyrics {
+                GeometryReader { g in
+                    ZStack(alignment: .top) {
+                        LinearGradient(colors: [CoverTint.vivid(tint), CoverTint.vividDeep(tint)], startPoint: .top, endPoint: .bottom)
+                        MusicCoverFill(cover: player.current?.cover)
+                            .frame(width: g.size.width, height: g.size.height * 0.5)
+                            .clipped()
+                            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55),
+                                                         .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                    }
+                }
+                .ignoresSafeArea()
+            } else {
+                LinearGradient(colors: CoverTint.player(tint), startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: chrome)
+        .onChange(of: showLyrics) { _, _ in poke() }
+        .task(id: chromeTick) {
+            guard showLyrics else { return }
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled, showLyrics, scrub == nil { chrome = false }
         }
         .task(id: player.current?.cover) { tint = await CoverTint.color(player.current?.cover) }
         .sheet(item: $goto) { g in
@@ -751,6 +810,8 @@ struct NowPlayingView: View {
             .presentationDetents([.medium, .large])
         }
     }
+
+    private func poke() { chrome = true; chromeTick += 1 }
 
     /// 粗进度条：按住拖动，松手跳转
     private var scrubber: some View {

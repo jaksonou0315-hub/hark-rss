@@ -702,13 +702,19 @@ private struct MiniBarBackground: ViewModifier {
 }
 
 /// 歌词：当前句高亮并居中，点一句跳到那里
+/// big = 播放页歌词全屏（1.23.25 仿 Apple Music：大字左对齐，离当前句越远越淡越糊，手动滑动时不糊）
 struct LyricsPane: View {
+    var big = false
+    var onActivity: (() -> Void)? = nil
     @ObservedObject private var player = MusicPlayer.shared
     /// 手动滑动后 3 秒内不自动跟随
     @State private var touchedAt: Date = .distantPast
+    @State private var scrolling = false
 
     var body: some View {
         let cur = player.lyricIndex(at: player.elapsed)
+        let order = Dictionary(player.lyrics.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        let curPos = cur.flatMap { order[$0] }
         Group {
             if player.lyrics.isEmpty {
                 VStack(spacing: 8) {
@@ -723,43 +729,71 @@ struct LyricsPane: View {
                     }
                     Spacer()
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { onActivity?() }
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 18) {
+                        LazyVStack(alignment: .leading, spacing: big ? 26 : 18) {
                             ForEach(player.lyrics) { l in
+                                let isCur = l.id == cur
+                                let dist = curPos.flatMap { c in order[l.id].map { abs($0 - c) } } ?? 0
                                 VStack(alignment: .leading, spacing: 4) {
-                                    if l.id == cur, let w = l.words {
-                                        KaraokeLine(words: w).font(.title3.weight(.bold))
+                                    if isCur, let w = l.words {
+                                        KaraokeLine(words: w)
                                     } else {
                                         Text(l.text)
-                                            .font(.title3.weight(l.id == cur ? .bold : .semibold))
                                     }
                                     if let tr = l.translation {
-                                        Text(tr).font(.subheadline.weight(.medium))
+                                        Text(tr).font(big ? .title3.weight(.semibold) : .subheadline.weight(.medium))
                                     }
                                 }
-                                    .foregroundStyle(l.id == cur ? Color.primary : Color.primary.opacity(cur == nil && l.time == nil ? 0.85 : 0.4))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { if let t = l.time { player.seek(t) } }
-                                    .id(l.id)
+                                .font(big ? .system(size: 30, weight: .bold) : .title3.weight(isCur ? .bold : .semibold))
+                                .foregroundStyle(Color.primary.opacity(alpha(isCur: isCur, dist: dist, synced: cur != nil || l.time != nil)))
+                                .blur(radius: blurRadius(isCur: isCur, dist: dist, synced: cur != nil))
+                                .scaleEffect(big && isCur ? 1.02 : 1, anchor: .leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .onTapGesture { if let t = l.time { player.seek(t) }; onActivity?() }
+                                .id(l.id)
                             }
                         }
                         .padding(.horizontal, 28)
-                        .padding(.vertical, 120)
+                        .padding(.vertical, big ? 220 : 120)
+                        .background(Color.clear.contentShape(Rectangle()).onTapGesture { onActivity?() })
                     }
                     .scrollIndicators(.hidden)
-                    .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .top, endPoint: .bottom))
-                    .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in touchedAt = Date() })
+                    .mask(LinearGradient(stops: big
+                                         ? [.init(color: .clear, location: 0), .init(color: .black, location: 0.3), .init(color: .black, location: 0.85), .init(color: .clear, location: 1)]
+                                         : [.init(color: .clear, location: 0), .init(color: .black, location: 0.33), .init(color: .black, location: 0.67), .init(color: .clear, location: 1)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .simultaneousGesture(DragGesture(minimumDistance: 8)
+                        .onChanged { _ in touchedAt = Date(); if !scrolling { scrolling = true; onActivity?() } }
+                        .onEnded { _ in touchedAt = Date() })
+                    .task(id: touchedAt) {
+                        guard scrolling else { return }
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        if !Task.isCancelled { withAnimation(.easeOut(duration: 0.4)) { scrolling = false } }
+                    }
+                    .animation(.easeInOut(duration: 0.35), value: cur)
                     .onChange(of: cur) { _, v in
                         guard let v, Date().timeIntervalSince(touchedAt) > 3 else { return }
-                        withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(v, anchor: .center) }
+                        withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(v, anchor: big ? UnitPoint(x: 0.5, y: 0.42) : .center) }
                     }
-                    .onAppear { if let cur { proxy.scrollTo(cur, anchor: .center) } }
+                    .onAppear { if let cur { proxy.scrollTo(cur, anchor: big ? UnitPoint(x: 0.5, y: 0.42) : .center) } }
                 }
             }
         }
+    }
+    private func alpha(isCur: Bool, dist: Int, synced: Bool) -> Double {
+        if isCur { return 1 }
+        if !synced { return 0.85 }
+        return big ? max(0.18, 0.5 - Double(dist) * 0.06) : 0.4
+    }
+
+    private func blurRadius(isCur: Bool, dist: Int, synced: Bool) -> CGFloat {
+        guard big, !scrolling, synced, !isCur else { return 0 }
+        return CGFloat(min(dist, 4)) * 0.7
     }
 }
 
