@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.36（build 223），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.37（build 224），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -225,3 +225,6 @@
 ## 1.23.36 播客 + 漫威（未真机验证）
 - 播客：PodcastStore（Music/podcasts.json，sid 5A1D…B0D0），iTunes Search API 搜索，RSSParser 解析，MusicKindChips 加 podcast 标签，MusicRoute.podcast，MusicPlayer.loadPodcast；kind(of:) 对播客返回 .podcast（记进度、倍速）。MusicKind.folderKinds 去掉播客。
 - 漫威：Groupings.Category.marvel / Studio.marvel / autoMarvel，logo-marvel 资源，排在迪斯尼前。
+
+## 1.23.37 CN卡通电视剧子分类（未真机验证，未出包）
+- Studio.cn.subs 加 .tv；studioSub 去掉 CN 专用分支，走通用规则（动画剧→动画，真人剧→电视剧）。

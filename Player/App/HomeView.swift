@@ -303,7 +303,7 @@ enum Groupings {
         var name: String { switch self { case .marvel: "漫威"; case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通"; case .short: "短剧漫剧" } }
         var subs: [DisneySub] {
             switch self {
-            case .disney: [.movie, .animeMovie, .tv, .anime]; case .nick: [.movie, .animeMovie, .tv, .anime]; case .cn: [.movie, .animeMovie, .anime]
+            case .disney: [.movie, .animeMovie, .tv, .anime]; case .nick: [.movie, .animeMovie, .tv, .anime]; case .cn: [.movie, .animeMovie, .tv, .anime]
             case .short: [.short, .ai, .manga]
             case .marvel: [.movie, .animeMovie, .tv]
             }
@@ -327,7 +327,6 @@ enum Groupings {
         if st == .marvel { return i.isTV ? .tv : (isAnimation(i) ? .animeMovie : .movie) }   // 漫威没有动画标签，动画剧归电视剧
         // 动画 = animated series only; animated films go to 动画电影 (user, 2026-11-28)
         if isAnimation(i) { return i.isTV ? .anime : .animeMovie }
-        if st == .cn { return i.isTV ? .anime : .movie }      // CN卡通 has no 电视剧 tab
         return i.isTV ? .tv : .movie
     }
     @MainActor static func setStudioSub(_ ids: [String], _ c: DisneySub?, _ st: Studio) {

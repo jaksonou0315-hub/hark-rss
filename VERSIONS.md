@@ -215,3 +215,4 @@
 - 1.23.34 (221, 12-06): 迪斯尼/尼克/CN 分类补全：后台补拉缺 net: 的 TMDB 制作公司/频道/合集（LibraryStore.backfillStudios，3 并发，发热暂停，studios.failed，标记 #net1）；Emby/Jellyfin Studios → meta["studios"] 当 net:；迪斯尼名单加 muppets studio/disneynature/touchstone/hollywood pictures/walt disney studios，布偶系列（含 1979/1981 老片）归迪斯尼，Fraggle/芝麻街除外；CN 加 williams street；TMDB 合集过半归某厂牌则整合集归它（Groupings.refreshCollections）。手动分类仍最优先。未真机验证，未出包。
 - 1.23.35 (222, 12-06): 移除音乐库文件夹 / 删除文件源时，歌一起移出曲库并清本机缓存、歌词缓存、没人用的封面，收藏/歌单/最近播放去掉，正在播放的队列拿掉；外层文件夹里的同一文件也去掉；启动时清理文件源已不存在的音乐文件夹和孤立的歌（钥匙串读成功才清）。未真机验证。
 - 1.23.36 (223, 12-06): 音乐页电台后面加「播客」：搜索 Apple 播客目录或粘贴 RSS 订阅，单集在线播放、记进度、按顺序播（MusicPodcast.swift）；网盘播客不再显示、添加文件夹不再有播客选项。影视首页迪斯尼上面加「漫威」（logo，子分类 电影/动画电影/电视剧；Marvel Studios/Entertainment/Animation/Television 出品或路径含漫威/Marvel，优先于迪斯尼）。未真机验证。
+- 1.23.37 (224, 12-06): CN卡通 加「电视剧」子分类（电影/动画电影/电视剧/动画，和尼克一致），CN 真人剧（非动画）自动归电视剧，长按子分类菜单可选。只提交未出包，未真机验证。
