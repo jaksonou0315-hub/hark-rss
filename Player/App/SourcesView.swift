@@ -206,7 +206,7 @@ struct FolderView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { favs.toggle(target.source, target.dir); toast = favs.contains(target.source, target.dir) ? "已收藏，正在扫描到媒体库" : "已取消收藏，并从媒体库移除" } label: {
+                    Button { toast = favs.toggle(target.source, target.dir) } label: {
                         favs.contains(target.source, target.dir) ? Label("取消收藏此文件夹", systemImage: "star.slash") : Label("收藏此文件夹", systemImage: "star")
                     }
                     if let d = target.dir {
@@ -283,8 +283,7 @@ struct FolderView: View {
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             if inherited { favs.removeSub(target.source, f); toast = "已移除收藏，这个文件夹的影片已从媒体库移除"; return }
-            favs.toggle(target.source, f)
-            toast = favs.contains(target.source, f) ? "已收藏，正在扫描到媒体库" : "已取消收藏，并从媒体库移除"
+            toast = favs.toggle(target.source, f)
         } label: {
             Image(systemName: on ? "star.fill" : "star")
                 .font(grid ? .subheadline.weight(.semibold) : .body)
@@ -300,7 +299,7 @@ struct FolderView: View {
     private func favButton(_ f: RemoteFile) -> some View {
         Button {
             if favs.isInherited(target.source, f) { favs.removeSub(target.source, f); toast = "已移除收藏，这个文件夹的影片已从媒体库移除"; return }
-            favs.toggle(target.source, f); toast = favs.contains(target.source, f) ? "已收藏，正在扫描到媒体库" : "已取消收藏，并从媒体库移除"
+            toast = favs.toggle(target.source, f)
         } label: {
             favs.contains(target.source, f) || favs.isInherited(target.source, f) ? Label("取消收藏", systemImage: "star.slash") : Label("收藏", systemImage: "star")
         }

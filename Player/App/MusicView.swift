@@ -625,7 +625,7 @@ struct MusicListView: View {
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
-            if playlist != nil { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+            if playlist != nil { ToolbarItem(placement: .topBarTrailing) { ZhEditButton() } }
         }
         .alert("重命名歌单", isPresented: $renaming) {
             TextField("歌单名", text: $name)

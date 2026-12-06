@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.39（build 226），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.40（build 227），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -237,3 +237,7 @@
 
 ## 1.23.39 详情页（未真机验证）
 - TMDB 详情落盘 + TMDB.cachedDetails / detailsId；PosterTone.prime/applyCached（Caches/poster-tone）；LogoImage；MediaEngine.mediaInfo()（MPV）→ MediaInfoStore.record；115 不 VLC 探测。Emby MediaStreams 写媒体信息还没做。
+
+## 1.23.40 音乐收藏归类与中文（未真机验证）
+- FolderFavorites.musicKind：文件夹名含「有声书/有声小说/audiobook」→有声书，含「音乐/music」（排除音乐剧/musical）→音乐。toggle 对这些文件夹改为加/移 MusicStore，返回提示文字；contains 查 MusicStore。FavoriteSourcesView .task 调 migrateMusic 迁移旧收藏。同步来的收藏跳过这类文件夹。
+- Info.plist：CFBundleDevelopmentRegion/CFBundleLocalizations=zh-Hans；project.yml developmentLanguage zh-Hans。ZhEditButton 替换全部 EditButton。

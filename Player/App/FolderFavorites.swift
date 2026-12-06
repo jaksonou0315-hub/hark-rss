@@ -23,9 +23,29 @@ final class FolderFavorites: ObservableObject {
     }
     private func fid(_ s: MediaSource, _ d: RemoteFile?) -> String { s.id.uuidString + ":" + (d?.id ?? "__root__") }
 
-    func contains(_ s: MediaSource, _ d: RemoteFile?) -> Bool { items.contains { $0.id == fid(s, d) } }
-    func toggle(_ s: MediaSource, _ d: RemoteFile?) {
-        if contains(s, d) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d) }
+    /// 1.23.40：名字是「音乐」「有声书」的文件夹，收藏时放进音乐库（文件源 › 音乐），不进影视媒体库
+    nonisolated static func musicKind(_ name: String?) -> MusicKind? {
+        guard let raw = name?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let n = raw.lowercased()
+        if n.contains("有声书") || n.contains("有声小说") || n.contains("audiobook") || n.contains("audio book") { return .audiobook }
+        if n.contains("音乐剧") || n.contains("musical") { return nil }
+        if n.contains("音乐") || n.contains("music") { return .music }
+        return nil
+    }
+    func contains(_ s: MediaSource, _ d: RemoteFile?) -> Bool {
+        if let d, Self.musicKind(d.name) != nil { return MusicStore.shared.contains(s, d) }
+        return items.contains { $0.id == fid(s, d) }
+    }
+    /// 返回提示文字
+    @discardableResult
+    func toggle(_ s: MediaSource, _ d: RemoteFile?) -> String {
+        if let d, let k = Self.musicKind(d.name) {
+            if items.contains(where: { $0.id == fid(s, d) }) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d); save() }
+            let ms = MusicStore.shared
+            if let f = ms.folders.first(where: { $0.sourceId == s.id && $0.dir?.id == d.id }) { ms.removeFolder(f); return "已从音乐库移除" }
+            return ms.addFolder(source: s, dir: d, kind: k) + "，在 文件源 › 音乐"
+        }
+        if items.contains(where: { $0.id == fid(s, d) }) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d); save(); return "已取消收藏，并从媒体库移除" }
         else {
             restoreSub(fid(s, d))
             items.append(FavoriteFolder(sourceId: s.id, dir: d, title: d?.name ?? s.name))
@@ -35,11 +55,20 @@ final class FolderFavorites: ObservableObject {
             }
         }
         save()
+        return "已收藏，正在扫描到媒体库"
+    }
+    /// 以前收藏到影视里的「音乐」「有声书」文件夹，挪到音乐库，并从影视媒体库移除
+    func migrateMusic(_ store: SourceStore) {
+        for f in items {
+            guard let d = f.dir, let k = Self.musicKind(d.name), let s = store.source(f.sourceId) else { continue }
+            if !MusicStore.shared.contains(s, d) { MusicStore.shared.addFolder(source: s, dir: d, kind: k) }
+            remove(f)
+        }
     }
     /// 多设备同步: favourites another device made on this drive (no scan: their films come with the snapshot).
     func adoptSynced(_ favs: [FavoriteFolder]) {
         let have = Set(items.map(\.id))
-        let add = favs.filter { !have.contains($0.id) }
+        let add = favs.filter { !have.contains($0.id) && Self.musicKind($0.dir?.name) == nil }
         guard !add.isEmpty else { return }
         items += add
         save()
@@ -194,7 +223,8 @@ struct FavoriteSourcesView: View {
                 case .added: AddedSourcesView(editing: $editing)
                 }
             }
-            .toolbar { if section == 0 && !favs.items.isEmpty { ToolbarItem(placement: .topBarTrailing) { EditButton() } } }
+            .toolbar { if section == 0 && !favs.items.isEmpty { ToolbarItem(placement: .topBarTrailing) { ZhEditButton() } } }
+            .task { favs.migrateMusic(store) }
             .sheet(item: $editing) { SourceEditor(source: $0) }
             .onReceive(NotificationCenter.default.publisher(for: .openSourceManager)) { _ in
                 if path.isEmpty { path.append(SourceRoute.manage) }
@@ -450,5 +480,15 @@ struct FavoriteFilesSearchView: View {
         }
         indexing = nil
         refresh()
+    }
+}
+
+/// 中文的「编辑 / 完成」（系统 EditButton 在没有中文本地化时显示 Edit）
+struct ZhEditButton: View {
+    @Environment(\.editMode) private var mode
+    var body: some View {
+        let on = mode?.wrappedValue.isEditing == true
+        Button(on ? "完成" : "编辑") { withAnimation { mode?.wrappedValue = on ? .inactive : .active } }
+            .fontWeight(on ? .semibold : .regular)
     }
 }

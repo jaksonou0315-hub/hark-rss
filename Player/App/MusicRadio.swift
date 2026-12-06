@@ -404,7 +404,7 @@ struct RadioManageView: View {
                     }
                 } label: { Image(systemName: "plus") }
             }
-            ToolbarItem(placement: .topBarTrailing) { EditButton() }
+            ToolbarItem(placement: .topBarTrailing) { ZhEditButton() }
         }
         .alert("添加电台", isPresented: $adding) {
             TextField("台名（可不填）", text: $name)

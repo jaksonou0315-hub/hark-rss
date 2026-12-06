@@ -1,6 +1,7 @@
 name: HarkPlayer
 options:
   projectFormat: xcode16_0
+  developmentLanguage: zh-Hans
   bundleIdPrefix: com.ouyanghong
   deploymentTarget:
     iOS: "18.0"
@@ -21,8 +22,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.23.39"
-    CURRENT_PROJECT_VERSION: "226"
+    MARKETING_VERSION: "1.23.40"
+    CURRENT_PROJECT_VERSION: "227"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
