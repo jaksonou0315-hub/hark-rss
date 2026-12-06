@@ -19,6 +19,12 @@ struct FileTags {
     var rgAlbum: Double?
     var rgTrackPeak: Double?
     var rgAlbumPeak: Double?
+    /// 1.23.33：合辑标记、MusicBrainz 专辑 ID
+    var compilation: Bool?
+    var mbAlbumId: String?
+    /// 1.23.33：老标签按哪种编码还原的（gb / big5），以及还原前的原始字节（同文件夹统一编码时重试用）
+    var legacyEnc: String?
+    var legacyRaw: [String: Data] = [:]
     var isEmpty: Bool { title == nil && artist == nil && album == nil && art == nil && track == nil && rgTrack == nil && rgAlbum == nil }
 }
 
@@ -56,10 +62,12 @@ enum MusicTagReader {
         let props = trustedDuration.contains(ext)
         guard let r = autoreleasepool(invoking: { HKTagLib.read(Data(buf), ext: ext, wantArt: wantArt, readProperties: props) }) else { return nil }
         var t = FileTags()
-        t.title = fixLegacy(r.title)
-        t.artist = fixLegacy(r.artist)
-        t.album = fixLegacy(r.album)
-        t.albumArtist = fixLegacy(r.albumArtist)
+        t.title = legacy(r.title, "title", &t)
+        t.artist = legacy(r.artist, "artist", &t)
+        t.album = legacy(r.album, "album", &t)
+        t.albumArtist = legacy(r.albumArtist, "albumArtist", &t)
+        if r.compilation { t.compilation = true }
+        if let m = r.mbAlbumId?.trimmingCharacters(in: .whitespaces), !m.isEmpty { t.mbAlbumId = m.lowercased() }
         t.track = r.track > 0 ? r.track : nil
         t.disc = r.disc > 0 ? r.disc : nil
         t.year = (1900...2100).contains(r.year) ? r.year : nil
@@ -70,6 +78,33 @@ enum MusicTagReader {
         if r.trackPeak > 0 { t.rgTrackPeak = r.trackPeak }
         if r.albumPeak > 0 { t.rgAlbumPeak = r.albumPeak }
         return t
+    }
+
+    /// 同 fixLegacy，另外记下用了哪种编码和原始字节
+    static func legacy(_ s: String?, _ field: String, _ t: inout FileTags) -> String? {
+        guard let s, !s.isEmpty else { return s }
+        let scalars = s.unicodeScalars
+        guard scalars.allSatisfy({ $0.value <= 0xFF }), scalars.contains(where: { $0.value >= 0x80 }) else { return s }
+        let d = Data(scalars.map { UInt8($0.value) })
+        if let u = String(data: d, encoding: .utf8), hasHan(u) { return u }
+        t.legacyRaw[field] = d
+        if let g = String(data: d, encoding: gb18030), hasHan(g) { t.legacyEnc = t.legacyEnc ?? "gb"; return g }
+        if let b = String(data: d, encoding: big5), hasHan(b) { t.legacyEnc = t.legacyEnc ?? "big5"; return b }
+        return s
+    }
+
+    static func hasHan(_ x: String) -> Bool { x.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) } }
+
+    /// 1.23.33：同一文件夹里多数文件判定的编码（gb / big5），其余老标签按它重新还原
+    static func redecode(_ t: inout FileTags, as enc: String) {
+        guard t.legacyEnc != enc, !t.legacyRaw.isEmpty else { return }
+        let e = enc == "gb" ? gb18030 : big5
+        func dec(_ f: String) -> String? { t.legacyRaw[f].flatMap { String(data: $0, encoding: e) }.flatMap { hasHan($0) ? $0 : nil } }
+        if let v = dec("title") { t.title = v }
+        if let v = dec("artist") { t.artist = v }
+        if let v = dec("album") { t.album = v }
+        if let v = dec("albumArtist") { t.albumArtist = v }
+        t.legacyEnc = enc
     }
 
     /// TagLib 把 GBK / Big5 的老标签当 Latin-1 读成乱码（每个字符都在 U+00FF 以内）；还原字节后按 GB18030、Big5 转，转出汉字才采用

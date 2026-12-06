@@ -63,6 +63,24 @@ final class BookPrefs: ObservableObject {
         persist()
     }
 
+    /// 1.23.33：专辑重新归并后，旧 key 上的设置迁到新 key（多张并成一张时开关取「任一开着」）
+    func migrate(_ map: [String: String]) {
+        var bs = books
+        var touched = false
+        for (o, n) in map where o != n {
+            guard let b = bs.removeValue(forKey: o) else { continue }
+            var t = bs[n] ?? Book()
+            t.intro = max(t.intro, b.intro); t.outro = max(t.outro, b.outro)
+            t.pinned = t.pinned || b.pinned; t.archived = t.archived || b.archived
+            t.hidden = t.hidden || b.hidden; t.asMusic = t.asMusic || b.asMusic; t.asBook = t.asBook || b.asBook
+            bs[n] = t
+            touched = true
+        }
+        guard touched else { return }
+        books = bs
+        persist()
+    }
+
     func restoreHidden() {
         for k in hiddenKeys { books[k]?.hidden = false }
         books = books.filter { $0.value != Book() }

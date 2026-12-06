@@ -21,6 +21,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) double albumGain;
 @property (nonatomic) double trackPeak;
 @property (nonatomic) double albumPeak;
+/// 合辑标记（ID3 TCMP / Vorbis COMPILATION / MP4 cpil）
+@property (nonatomic) BOOL compilation;
+/// MUSICBRAINZ_ALBUMID
+@property (nonatomic, copy, nullable) NSString *mbAlbumId;
 @end
 
 @interface HKTagLib : NSObject

@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.32（build 219），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.33（build 220），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -203,3 +203,11 @@
 
 ## 1.23.32（未真机验证）
 - NowPlayingView：showLyrics 时 chrome=false；顶部留 46%（有控制区时 30%）给封面；普通模式背景放大封面毛玻璃。
+
+## 1.23.33 专辑归并（未真机验证）
+- MusicGrouping.swift：`MusicGrouping.compute` 只算「音乐」类型文件夹的歌；结果写进 MusicTrack.groupKey/groupArtist/groupTitle/groupAuto。`albumKey` = groupKey ?? legacyAlbumKey（旧公式），所以有声书 / 未归并的歌行为不变。
+- `MusicStore.applyGrouping(before:)` 在：启动读盘后、扫描合并后、commitTags 后、editBook / editMusicTrack 后调用；旧 key→新 key 迁移 BookPrefs（migrate，开关取 OR）和 MusicResume.moveBook。
+- 子文件夹：crawl 时写 `t.dir = dirKey(names)`（去掉末层 CD1/Disc）。旧数据没有 dir，按「音乐库文件夹 + 专辑名」归并，重扫一次后精确。
+- 手动合并：MusicView 专辑多选 → MusicSelectBar「合并为一张」→ `mergeAlbums`，按 groupAuto 记在 UserDefaults `music.albumMerge`。
+- 老编码：FileTags.legacyEnc / legacyRaw，commitTags 按文件夹多数编码 `redecode`。
+- inferAlbumArtists 已不再调用（被 compute 的专辑艺人规则取代）。

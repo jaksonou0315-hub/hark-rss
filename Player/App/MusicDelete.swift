@@ -97,6 +97,9 @@ struct MusicSelectBar: View {
     var onCancel: () -> Void
     var onAll: () -> Void
     var onDelete: () -> Void
+    /// 1.23.33：专辑多选时「合并为一张」（选了 2 张以上才可点）
+    var mergeCount: Int = 0
+    var onMerge: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 6) {
@@ -109,6 +112,10 @@ struct MusicSelectBar: View {
                     ProgressView().controlSize(.small)
                     Text("正在删除…").font(.subheadline)
                 } else {
+                    if let onMerge {
+                        Button(action: onMerge) { Label("合并为一张", systemImage: "square.stack.3d.down.right") }
+                            .disabled(mergeCount < 2 || disabledReason != nil)
+                    }
                     Button(role: .destructive, action: onDelete) {
                         Label(count == 0 ? "删除源文件" : "删除源文件（\(count) 首）", systemImage: "trash")
                     }

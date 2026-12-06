@@ -211,3 +211,4 @@
 - 1.23.30 (217, 12-06): 补全分类：TMDB 取不到详情的片子不再过期重查（enrich.failed 永久），进详情页时 enrichOnDetail 再取一次、每部只一次；新增自动扫描（AutoScan.swift，设置›媒体库，关闭/30分钟–24小时，影视 scanNewOnly + 音乐文件夹逐个扫，跳过 115，启动 10 分钟内不扫，只在前台）；有声书播放页点封面切到文字稿，进度显示一位小数+已识别句数；有声书书架 iPhone 每行 4 本（iPad 6）；音乐歌词页进入即收起控制区成完整歌词界面。未真机验证。
 - 1.23.31 (218, 12-06): 歌词页上方留 30% 给封面、歌词不遮封面，控制区不再自动收起（点封面区切换）；所有「刮削音乐（在线匹配）」改为「刮削元数据」，播放页菜单去掉重复项；歌手页分段条换成玻璃条（glass + matchedGeometry）。未真机验证。
 - 1.23.32 (219, 12-06): 点歌词直接整页歌词（不带播放器，点上方封面区才叫出控制）；整页歌词从封面下方（46%）开始，不挡封面；音乐播放页背景改为放大封面毛玻璃（blur 50 + 黑 32%），字统一浅色。未真机验证。
+- 1.23.33 (220, 12-06): 专辑归并（MusicGrouping.swift）：同文件夹（含 CD1/Disc 子文件夹）专辑名归一相同即合并、合辑标记/歌手分散→群星、专辑艺人补齐、专辑名归一（空格/全半角/碟号后缀/繁简）、MusicBrainz 专辑 ID 分组、同文件夹老编码（GBK/Big5）统一重试、专辑多选「合并为一张」（UserDefaults music.albumMerge）、启动时对已有歌曲重算并迁移 BookPrefs/收听位置到新 key。TagLib 桥接新增 compilation / mbAlbumId。MusicTrack 新增 compilation/mbAlbumId/dir/groupKey/groupArtist/groupTitle/groupAuto（可选，旧数据兼容）。未真机验证。

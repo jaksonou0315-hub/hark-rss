@@ -70,7 +70,10 @@ extension MusicStore {
         if !album.isEmpty { t.album = album }
         t.track = track
         t.metaManual = true
+        let old = t.albumKey
+        t.clearGroup()
         tracks[j] = t
+        applyGrouping(before: [id: old])
         save()
         MusicPlayer.shared.refreshInfo([t])
     }

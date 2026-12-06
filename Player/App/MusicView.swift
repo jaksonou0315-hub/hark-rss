@@ -124,7 +124,9 @@ struct MusicHomeView: View {
                                onDelete: {
                                    deleteGroups = store.deleteGroups(pickedTracks)
                                    askDelete = true
-                               })
+                               },
+                               mergeCount: tab == 0 ? picked.count : 0,
+                               onMerge: tab == 0 ? { store.mergeAlbums(Array(picked)); endSelect() } : nil)
             }
         }
         .alert(deleteTitle, isPresented: $askDelete) {

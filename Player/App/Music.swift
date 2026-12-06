@@ -89,14 +89,29 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     var rgAlbum: Double?
     var rgTrackPeak: Double?
     var rgAlbumPeak: Double?
+    /// 1.23.33 专辑归并（MusicGrouping）：合辑标记、MusicBrainz 专辑 ID、所在子文件夹（相对音乐库文件夹，CD1/Disc 2 这层已去掉）
+    var compilation: Bool?
+    var mbAlbumId: String?
+    var dir: String?
+    /// 归并结果：专辑 key、专辑艺人、专辑显示名；groupAuto = 手动合并前的自动 key（手动合并按它记）
+    var groupKey: String?
+    var groupArtist: String?
+    var groupTitle: String?
+    var groupAuto: String?
 
     var isCue: Bool { cueStart != nil }
     /// 离线缓存按文件算：同一个整轨文件的分轨共用一份
     var offlineId: String { isCue ? sourceId.uuidString + ":" + file.id : id }
 
     /// 专辑归在谁名下：专辑艺人优先
-    var albumArtistName: String { (albumArtist?.isEmpty == false ? albumArtist : nil) ?? artist }
-    var albumKey: String { (albumArtistName + "\u{1}" + album).lowercased() }
+    var albumArtistName: String { groupArtist ?? rawAlbumArtistName }
+    var rawAlbumArtistName: String { (albumArtist?.isEmpty == false ? albumArtist : nil) ?? artist }
+    var albumKey: String { groupKey ?? legacyAlbumKey }
+    /// 1.23.32 之前的 key：专辑艺人（缺则歌手）+ 专辑名
+    var legacyAlbumKey: String { (rawAlbumArtistName + "\u{1}" + album).lowercased() }
+    /// 专辑页显示的专辑名（归并后同一张专辑统一）
+    var albumTitle: String { groupTitle ?? album }
+    mutating func clearGroup() { groupKey = nil; groupArtist = nil; groupTitle = nil; groupAuto = nil }
 }
 
 struct MusicAlbum: Identifiable, Hashable {
@@ -248,7 +263,9 @@ final class MusicStore: ObservableObject {
                 if me.mvs.isEmpty { me.mvs = r.mvs }
                 me.loaded = true
                 MusicOffline.shared.refreshIds()
-                if r.migrated { me.save() }
+                // 1.23.33：已导入的歌按新规则重算专辑分组（不重扫网盘），旧 key 上的设置迁到新 key
+                let regrouped = me.applyGrouping()
+                if r.migrated || regrouped { me.save() }
             }
         }
     }
@@ -329,7 +346,7 @@ final class MusicStore: ObservableObject {
                 ($0.disc ?? 1) != ($1.disc ?? 1) ? ($0.disc ?? 1) < ($1.disc ?? 1)
                     : $0.file.name.localizedStandardCompare($1.file.name) == .orderedAscending
             }
-            return MusicAlbum(id: k, title: f.album, artist: f.albumArtistName, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted,
+            return MusicAlbum(id: k, title: f.albumTitle, artist: f.albumArtistName, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted,
                               year: ts.compactMap(\.year).min())
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let artists = Dictionary(grouping: albums, by: \.artist)
@@ -403,23 +420,27 @@ final class MusicStore: ObservableObject {
     func editBook(_ id: String, title: String, author: String, narrator: String, year: Int?) -> String {
         var all = tracks
         var newKey = id
+        var members: [String] = []
         for j in all.indices where all[j].albumKey == id {
             all[j].album = title
             all[j].albumArtist = author
             if !narrator.isEmpty { all[j].artist = narrator }
             all[j].year = year
             all[j].metaManual = true
+            all[j].clearGroup()
+            members.append(all[j].id)
             newKey = all[j].albumKey
         }
         tracks = all
+        // 1.23.33：音乐专辑按新规则重新归并，设置从旧 key 迁过去
+        applyGrouping(before: Dictionary(members.map { ($0, id) }, uniquingKeysWith: { a, _ in a }))
+        if let m = members.first, let t = tracks.first(where: { $0.id == m }) { newKey = t.albumKey }
         save()
         if newKey != id {
-            BookPrefs.shared.move(id, to: newKey)
-            MusicResume.shared.moveBook(id, to: newKey)
             renamedBooks[id] = newKey
             for (k, v) in renamedBooks where v == id { renamedBooks[k] = newKey }
         }
-        MusicPlayer.shared.refreshInfo(all.filter { $0.albumKey == newKey })
+        MusicPlayer.shared.refreshInfo(tracks.filter { $0.albumKey == newKey })
         return newKey
     }
 
@@ -500,13 +521,14 @@ final class MusicStore: ObservableObject {
                     return n
                 }
                 guard o.tagged else { var n = t; n.added = o.added; return n }
-                var m = o; m.file = t.file; m.lyrics = t.lyrics
+                var m = o; m.file = t.file; m.lyrics = t.lyrics; m.dir = t.dir
                 if folder.k.spoken, o.metaManual != true { m.album = t.album; m.albumArtist = t.albumArtist; m.disc = t.disc }
                 if m.cover == nil { m.cover = t.cover }
                 return m
             }
             tracks.removeAll { $0.folderId == folder.id }
             tracks.append(contentsOf: merged)
+            applyGrouping()
             // MV：读过标签的保留标签里的歌名 / 歌手
             let oldMV = Dictionary(mvs.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let mergedMV = foundMV.map { t -> MusicTrack in
@@ -579,6 +601,7 @@ final class MusicStore: ObservableObject {
                     guard let a = MusicCue.match(ct.file, cue: cue, audio: audio) else { continue }
                     used.insert(a.id)
                     var t = Self.parse(a, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
+                    t.dir = Self.dirKey(names)
                     t.id = s.id.uuidString + ":" + a.id + "#" + String(format: "%02d", ct.number)
                     t.sourceId = s.id
                     t.folderId = folder.id
@@ -605,6 +628,7 @@ final class MusicStore: ObservableObject {
                 .map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
             for a in audio {
                 var t = Self.parse(a, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
+                t.dir = Self.dirKey(names)
                 t.id = s.id.uuidString + ":" + a.id
                 t.sourceId = s.id
                 t.folderId = folder.id
@@ -709,6 +733,8 @@ final class MusicStore: ObservableObject {
         if let v = g.disc, v > 0 { t.disc = v }
         if let v = g.year { t.year = v }
         if let d = g.duration, d > 0 { t.duration = d }
+        if let v = g.compilation { t.compilation = v }
+        if let v = g.mbAlbumId { t.mbAlbumId = v }
         if let jpg = g.art, t.coverManual != true, t.cover == nil || artOverrides {
             let name = Hash.md5("art:" + t.albumKey) + ".jpg"
             let url = coverDir.appendingPathComponent(name)
@@ -734,13 +760,23 @@ final class MusicStore: ObservableObject {
         var pos: [String: Int] = [:]
         for (i, t) in all.enumerated() where t.folderId == folder { pos[t.id] = i }
         let spoken = (folders.first { $0.id == folder }?.k ?? .music).spoken
-        for (id, g) in batch {
+        // 1.23.33：同文件夹里多数文件判定的老编码（GBK / Big5），其余老标签也按它重试
+        var encCount = folderEnc[folder] ?? [:]
+        for (_, g) in batch { if let e = g.legacyEnc { encCount[e, default: 0] += 1 } }
+        folderEnc[folder] = encCount
+        let major = encCount.max { $0.value < $1.value }?.key
+        for (id, g0) in batch {
             guard let i = pos[id] else { continue }
+            var g = g0
+            if let major { MusicTagReader.redecode(&g, as: major) }
             let keep = (all[i].album, all[i].albumArtist, all[i].disc)
             Self.merge(&all[i], g, artOverrides: false)
             // 有声书 / 播客：标签里的专辑名不拆书，仍按文件夹归成一本
             if spoken { all[i].album = keep.0; all[i].albumArtist = keep.1; all[i].disc = keep.2 }
         }   // 文件夹里的封面图优先
+        tracks = all
+        applyGrouping()
+        all = tracks
         // 同专辑没读到封面的歌用读到的封面
         var covers: [String: String] = [:]
         for t in all where t.folderId == folder { if let c = t.cover, covers[t.albumKey] == nil { covers[t.albumKey] = c } }
@@ -858,12 +894,15 @@ final class MusicStore: ObservableObject {
         }
         guard !stopped(fid) else { lastResult = "「\(folder.title)」已移除，读取标签已停止"; return got }
         commitTags(pending, folder: fid)
-        inferAlbumArtists(folder.id)
+        folderEnc[fid] = nil
         save()
         return got
     }
 
     /// 没写专辑艺人的专辑：同一专辑里一半以上的歌是同一位歌手，就把专辑归给他（合唱曲不再拆出新专辑）
+    /// 读标签时每个文件夹各种老编码出现的次数
+    private var folderEnc: [UUID: [String: Int]] = [:]
+
     private func inferAlbumArtists(_ folderId: UUID) {
         var all = tracks
         let idx = all.indices.filter { all[$0].folderId == folderId && (all[$0].albumArtist ?? "").isEmpty }
@@ -931,6 +970,13 @@ final class MusicStore: ObservableObject {
         t = yearRe.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "")
         t = t.replacingOccurrences(of: "_", with: " ").trimmed
         return t.isEmpty ? s : t
+    }
+
+    /// 歌所在子文件夹（相对音乐库文件夹）；最后一层是 CD1 / Disc 2 / 碟1 时算到上一层，同一张专辑的各碟归在一起
+    static func dirKey(_ names: [String]) -> String {
+        var d = names
+        if let last = d.last, groups(discRe, last.trimmed) != nil { d.removeLast() }
+        return "/" + d.joined(separator: "/")
     }
 
     private static func groups(_ re: NSRegularExpression, _ s: String) -> [String]? {

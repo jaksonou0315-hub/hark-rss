@@ -93,6 +93,9 @@ static TagLib::File *HKOpen(TagLib::IOStream *s, NSString *ext, bool rp) {
         auto aa = p.find("ALBUMARTIST");
         if (aa != p.end() && !aa->second.isEmpty()) r.albumArtist = HKStr(aa->second.front());
         r.disc = HKInt(p, "DISCNUMBER");
+        r.compilation = HKInt(p, "COMPILATION") > 0;
+        auto mb = p.find("MUSICBRAINZ_ALBUMID");
+        if (mb != p.end() && !mb->second.isEmpty()) r.mbAlbumId = HKStr(mb->second.front());
         if (r.track == 0) r.track = HKInt(p, "TRACKNUMBER");
         double g = 0;
         if (HKGain(p, "REPLAYGAIN_TRACK_GAIN", &g)) { r.hasTrackGain = YES; r.trackGain = g; }
