@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - 1.23.41 品牌入口（用户 2026-12-06 13:30 确认的设计）
 // 首页「最近更新」下面一排可横滑的品牌 logo；点进去是品牌专属页：
-// 顶端只有品牌 logo，下面 8 张大海报轮播（该品牌最近添加），再下面「电影」「动画电影」「动画」「电视剧」四排，空的不显示。
+// 导航栏标题位置是品牌 logo（1.23.42），下面 8 张大海报轮播（该品牌最近添加），再下面「电影」「动画电影」「动画」「电视剧」四排，空的不显示。
 
 /// 首页那排 logo 里的一张卡片
 struct BrandLogoCard: View {
@@ -43,13 +43,10 @@ struct BrandPageView: View {
                 .allowsHitTesting(false)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
-                    Image(studio.logo).resizable().scaledToFit()
-                        .frame(maxWidth: 240, maxHeight: 64)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 4)
-                        .accessibilityLabel(studio.name)
                     if !hero.isEmpty {
-                        HeroCarousel(items: hero, underStatusBar: false)
+                        HeroCarousel(items: hero)          // 和首页一样顶到最上面
+                    } else {
+                        Color.clear.frame(height: 100)
                     }
                     ForEach(groups) { g in row(g) }
                     if groups.isEmpty {
@@ -60,8 +57,18 @@ struct BrandPageView: View {
                 .padding(.bottom, 120)
             }
             .scrollIndicators(.hidden)
+            .ignoresSafeArea(edges: .top)
         }
         .navigationBarTitleDisplayMode(.inline)
+        // 1.23.42：logo 放在导航栏标题位置（和「短剧漫剧」标题同一行，用户 13:46 截图）
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Image(studio.logo).resizable().scaledToFit()
+                    .frame(maxWidth: 150, maxHeight: 30)
+                    .shadow(color: .black.opacity(0.35), radius: 4)
+                    .accessibilityLabel(studio.name)
+            }
+        }
         .toolbarBackground(.hidden, for: .navigationBar)
         .onAppear { rebuild() }
         .onReceive(library.$items.debounce(for: .seconds(1.5), scheduler: RunLoop.main)) { _ in rebuild() }

@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.41（build 228），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.42（build 229），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -247,3 +247,6 @@
 ## 1.23.41 最近更新横版卡片（未真机验证）
 - HomeView.wideRow + WideTile：backdrop 优先（EpisodeThumb，没有就海报模糊垫底），宽 200（iPad 280），标题下「年份 · 类型」。
 - 品牌入口（Brands.swift + HomeView）：Category / Studio 新增 muppets、snoopy、netflix、hbo、dc、dreamworks、ghibli；Studio.brands 为首页顺序；Groupings.autoBrand 按 布偶>史努比>漫威>DC>尼克>CN>迪斯尼>梦工厂>吉卜力>Netflix>HBO 判断；合集投票改用 autoBrand。HomeShelves.brands 取代 marvel/disney/nick/cn 四个数组；ShelfRoute.brand → BrandPageView。HeroCarousel 新参数 underStatusBar。新 logo 资源 logo-muppets/snoopy/netflix/hbo/dc/dreamworks/ghibli（Wikimedia，HBO/梦工厂/吉卜力已转白色）。
+
+## 1.23.42（未真机验证）
+- BrandPageView：logo 改为 ToolbarItem(.principal)，HeroCarousel 恢复 underStatusBar，ScrollView ignoresSafeArea(top)。
