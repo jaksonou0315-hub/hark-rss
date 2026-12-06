@@ -79,27 +79,11 @@ extension MusicStore {
     }
 }
 
-/// 专辑长按菜单
+/// 专辑长按菜单（顺序见 TrackMenu）
 struct MusicAlbumMenu: View {
     var album: MusicAlbum
     var onSelect: (() -> Void)? = nil
-    var body: some View {
-        let ts = album.tracks
-        Section {
-            Button { MusicPlayer.shared.play(ts) } label: { Label("播放", systemImage: "play.fill") }
-            Button { MusicPlayer.shared.play(ts, shuffled: true) } label: { Label("随机播放", systemImage: "shuffle") }
-        }
-        if !ts.contains(where: RadioStore.isRadio) {
-            Section {
-                Button { MusicEditCenter.shared.show(.album(album)) } label: { Label("编辑标签", systemImage: "pencil") }
-                Button { MusicScrapeJob.shared.run(album) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
-                    .disabled(MusicScrapeJob.shared.albumId != nil)
-                Button { MusicEditCenter.shared.pickCover(album.id) } label: { Label("更换封面（相册）", systemImage: "photo") }
-                Button { MusicEditCenter.shared.show(.onlineCover(album)) } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
-            }
-        }
-        TrackMenu(tracks: ts, onSelect: onSelect)
-    }
+    var body: some View { TrackMenu(tracks: album.tracks, onSelect: onSelect, album: album) }
 }
 
 /// 专辑编辑标签：专辑名 / 专辑艺人 / 年份

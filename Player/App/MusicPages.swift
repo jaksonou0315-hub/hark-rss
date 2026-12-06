@@ -274,15 +274,7 @@ struct MusicAlbumView: View {
             if let a = store.album(aid) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        TrackMenu(tracks: a.tracks)
-                        Button { picked = []; selecting = true } label: { Label("多选删除源文件…", systemImage: "checkmark.circle") }
-                        Button { pickCover = true } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
-                        if job.albumId == a.id {
-                            Button(role: .destructive) { job.cancel() } label: { Label("停止刮削", systemImage: "stop.circle") }
-                        } else {
-                            Button { job.run(a) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
-                                .disabled(job.albumId != nil)
-                        }
+                        MusicAlbumMenu(album: a, onSelect: { picked = []; selecting = true })
                     } label: { Image(systemName: "ellipsis") }
                 }
             }
@@ -465,8 +457,7 @@ struct MusicArtistView: View {
             if !all.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        TrackMenu(tracks: all)
-                        Button { picked = []; selecting = true } label: { Label("多选删除源文件…", systemImage: "checkmark.circle") }
+                        TrackMenu(tracks: all, onSelect: { picked = []; selecting = true })
                     } label: { Image(systemName: "ellipsis") }
                 }
             }
@@ -554,8 +545,7 @@ struct MusicArtistSongsView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    TrackMenu(tracks: songs.list)
-                    Button { picked = []; selecting = true } label: { Label("多选删除源文件…", systemImage: "checkmark.circle") }
+                    TrackMenu(tracks: songs.list, onSelect: { picked = []; selecting = true })
                 } label: { Image(systemName: "ellipsis") }
                 .disabled(songs.list.isEmpty)
             }
@@ -673,17 +663,7 @@ struct NowPlayingView: View {
                             .foregroundStyle(user.isFavorite(t.id) ? Color.pink : fg)
                     }
                     Menu {
-                        TrackMenu(tracks: [t])
-                        Divider()
-                        if MusicStore.shared.kind(of: t) == .music {
-                            if !t.albumArtistName.isEmpty {
-                                Button { goto = MusicGoto(route: .artist(t.albumArtistName)) } label: { Label("前往艺术家", systemImage: "music.mic") }
-                            }
-                            Button { goto = MusicGoto(route: .album(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
-                        } else {
-                            Button { goto = MusicGoto(route: .book(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
-                        }
-                        Button { player.searchLyricsOnline() } label: { Label("在线搜索歌词", systemImage: "text.magnifyingglass") }
+                        TrackMenu(tracks: [t], onGoto: { goto = MusicGoto(route: $0) }, onLyrics: { player.searchLyricsOnline() })
                     } label: {
                         Image(systemName: "ellipsis").font(.title2.weight(.semibold)).foregroundStyle(fg).frame(width: 36, height: 36)
                     }

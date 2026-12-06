@@ -151,11 +151,12 @@ struct MusicBookView: View {
         .buttonStyle(.plain)
         .lockedContextMenu {
             if spoken {
-                Button { resume.markDone([t]) } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
-                Button { resume.reset([t.id]) } label: { Label("标记为未听", systemImage: "circle") }
-                Button { editTrack = t } label: { Label("编辑标签", systemImage: "pencil") }
+                Section {
+                    Button { resume.markDone([t]) } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
+                    Button { resume.reset([t.id]) } label: { Label("标记为未听", systemImage: "circle") }
+                }
             }
-            TrackMenu(tracks: [t])
+            TrackMenu(tracks: [t], onEdit: spoken ? { editTrack = t } : nil)
         }
     }
 }

@@ -429,46 +429,111 @@ struct TrackRow: View {
     }
 }
 
-/// 长按歌曲 / 专辑：下一首播放、收藏、加入歌单、缓存
+/// 长按歌曲 / 专辑、各页 ⋯ 共用的菜单。1.23.47 起所有音乐菜单按同一顺序分组（用户 2026-12-07 要求「排列规则一点」）：
+/// ① 播放　② 收藏 · 歌单 · 缓存　③ 前往（播放页）　④ 信息：编辑标签 / 刮削 / 封面　⑤ 整理：多选 / 移到有声书　⑥ 删除（红色，永远最后）
 struct TrackMenu: View {
     var tracks: [MusicTrack]
     /// 有就显示「多选」
     var onSelect: (() -> Void)? = nil
+    /// 整张专辑的菜单：播放 / 随机播放、专辑级的编辑和封面
+    var album: MusicAlbum? = nil
+    /// 播放页：前往艺术家 / 专辑、在线搜索歌词
+    var onGoto: ((MusicRoute) -> Void)? = nil
+    var onLyrics: (() -> Void)? = nil
+    /// 有声书单集用自己的「编辑标签」
+    var onEdit: (() -> Void)? = nil
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var offline = MusicOffline.shared
 
+    private var isRadio: Bool { tracks.contains(where: RadioStore.isRadio) }
+    private var single: MusicTrack? { tracks.count == 1 ? tracks.first : nil }
+
     var body: some View {
-        if tracks.count == 1, let t = tracks.first {
-            Button { MusicPlayer.shared.playNext(t) } label: { Label("下一首播放", systemImage: "text.insert") }
-            Button { user.toggleFavorite(t.id) } label: {
-                user.isFavorite(t.id) ? Label("取消收藏", systemImage: "heart.slash") : Label("收藏", systemImage: "heart")
+        // ① 播放
+        Section {
+            if album != nil || (tracks.count > 1) {
+                Button { MusicPlayer.shared.play(tracks) } label: { Label("播放", systemImage: "play.fill") }
+                Button { MusicPlayer.shared.play(tracks, shuffled: true) } label: { Label("随机播放", systemImage: "shuffle") }
             }
-            if !RadioStore.isRadio(t) {
-                Button { MusicEditCenter.shared.show(.track(t)) } label: { Label("编辑标签", systemImage: "pencil") }
-                Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
+            if let t = single {
+                Button { MusicPlayer.shared.playNext(t) } label: { Label("下一首播放", systemImage: "text.insert") }
             }
         }
-        Menu {
-            Button { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: tracks.map(\.id)) } label: { Label("新建歌单并加入", systemImage: "plus") }
-            ForEach(user.playlists) { p in
-                Button(p.name) { user.add(tracks.map(\.id), to: p.id) }
+        // ② 收藏 · 歌单 · 缓存
+        Section {
+            if let t = single {
+                Button { user.toggleFavorite(t.id) } label: {
+                    user.isFavorite(t.id) ? Label("取消收藏", systemImage: "heart.slash") : Label("收藏", systemImage: "heart")
+                }
             }
-        } label: { Label("加入歌单", systemImage: "text.badge.plus") }
-        if tracks.allSatisfy({ offline.isCached($0) }) {
-            Button(role: .destructive) { tracks.forEach { offline.remove($0) } } label: { Label("删除本机缓存", systemImage: "trash") }
-        } else {
-            Button { offline.download(tracks) } label: { Label(tracks.count == 1 ? "缓存到本机" : "全部缓存到本机", systemImage: "arrow.down.circle") }
+            Menu {
+                Button { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: tracks.map(\.id)) } label: { Label("新建歌单并加入", systemImage: "plus") }
+                ForEach(user.playlists) { p in
+                    Button(p.name) { user.add(tracks.map(\.id), to: p.id) }
+                }
+            } label: { Label("加入歌单", systemImage: "text.badge.plus") }
+            if !tracks.isEmpty, !tracks.allSatisfy({ offline.isCached($0) }) {
+                Button { offline.download(tracks) } label: { Label(tracks.count == 1 ? "缓存到本机" : "全部缓存到本机", systemImage: "arrow.down.circle") }
+            }
         }
-        if let onSelect {
-            Button(action: onSelect) { Label("多选", systemImage: "checkmark.circle") }
+        // ③ 前往（播放页）
+        if let t = single, onGoto != nil || onLyrics != nil {
+            Section {
+                if let onGoto {
+                    if MusicStore.shared.kind(of: t) == .music {
+                        if !t.albumArtistName.isEmpty {
+                            Button { onGoto(.artist(t.albumArtistName)) } label: { Label("前往艺术家", systemImage: "music.mic") }
+                        }
+                        Button { onGoto(.album(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
+                    } else {
+                        Button { onGoto(.book(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
+                    }
+                }
+                if let onLyrics { Button(action: onLyrics) { Label("在线搜索歌词", systemImage: "text.magnifyingglass") } }
+            }
         }
-        // 整张专辑换到有声书 / 音乐（单曲长按也是整张一起移）
-        if let t = tracks.first, !RadioStore.isRadio(t), Set(tracks.map(\.albumKey)).count == 1 {
-            KindMarkButton(track: t)
+        // ④ 信息：编辑标签 / 刮削 / 封面
+        if !isRadio {
+            Section {
+                if let album {
+                    Button { MusicEditCenter.shared.show(.album(album)) } label: { Label("编辑专辑标签", systemImage: "pencil") }
+                    if MusicScrapeJob.shared.albumId == album.id {
+                        Button(role: .destructive) { MusicScrapeJob.shared.cancel() } label: { Label("停止刮削", systemImage: "stop.circle") }
+                    } else {
+                        Button { MusicScrapeJob.shared.run(album) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
+                            .disabled(MusicScrapeJob.shared.albumId != nil)
+                    }
+                    Button { MusicEditCenter.shared.pickCover(album.id) } label: { Label("更换封面（相册）", systemImage: "photo") }
+                    Button { MusicEditCenter.shared.show(.onlineCover(album)) } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
+                } else if let t = single {
+                    if let onEdit {
+                        Button(action: onEdit) { Label("编辑标签", systemImage: "pencil") }
+                    } else {
+                        Button { MusicEditCenter.shared.show(.track(t)) } label: { Label("编辑标签", systemImage: "pencil") }
+                        Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
+                    }
+                }
+            }
         }
-        if !tracks.isEmpty, !tracks.contains(where: RadioStore.isRadio) {
-            Button(role: .destructive) { MusicDeleteCenter.shared.request(tracks) } label: {
-                Label(tracks.count == 1 ? "删除歌曲（源文件）…" : "删除这 \(tracks.count) 首歌曲（源文件）…", systemImage: "trash")
+        // ⑤ 整理
+        Section {
+            if let onSelect {
+                Button(action: onSelect) { Label("多选删除源文件…", systemImage: "checkmark.circle") }
+            }
+            // 整张专辑换到有声书 / 音乐（单曲长按也是整张一起移）
+            if let t = tracks.first, !isRadio, Set(tracks.map(\.albumKey)).count == 1 {
+                KindMarkButton(track: t)
+            }
+        }
+        // ⑥ 删除（永远最后）
+        Section {
+            if !tracks.isEmpty, tracks.allSatisfy({ offline.isCached($0) }) {
+                Button(role: .destructive) { tracks.forEach { offline.remove($0) } } label: { Label("删除本机缓存", systemImage: "arrow.down.circle.dotted") }
+            }
+            if !tracks.isEmpty, !isRadio {
+                Button(role: .destructive) { MusicDeleteCenter.shared.request(tracks) } label: {
+                    Label(tracks.count == 1 ? "删除歌曲（源文件）…" : "删除这 \(tracks.count) 首歌曲（源文件）…", systemImage: "trash")
+                }
             }
         }
     }
