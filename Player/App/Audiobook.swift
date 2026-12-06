@@ -319,7 +319,8 @@ struct AudiobookHome: View {
     @State private var coverFor: String?
     @State private var pickPhoto = false
 
-    private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
+    /// 1.23.30：书架 iPhone 每行 4 本（iPad 6 本）
+    private let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: Device.isPad ? 6 : 4)
 
     var body: some View {
         let live = books.filter { !prefs.get($0.id).archived }
@@ -439,8 +440,8 @@ struct AudiobookHome: View {
                             ZStack {
                                 Color.black.opacity(0.35)
                                 VStack(spacing: 4) {
-                                    Image(systemName: "waveform").font(.title)
-                                    Text("正在播放").font(.subheadline.weight(.semibold))
+                                    Image(systemName: "waveform").font(.title3)
+                                    Text("正在播放").font(.caption2.weight(.semibold))
                                 }
                                 .foregroundStyle(.white)
                             }
@@ -448,9 +449,9 @@ struct AudiobookHome: View {
                         }
                     }
                 ProgressView(value: st.fraction).tint(.green)
-                Text(b.title).font(.subheadline.weight(.medium)).lineLimit(1).foregroundStyle(now ? Color.green : .primary)
-                Text((b.artist == "未知歌手" ? "" : b.artist + " · ") + "已听完 \(st.done)/\(b.tracks.count)")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(b.title).font(.caption.weight(.medium)).lineLimit(1).foregroundStyle(now ? Color.green : .primary)
+                Text("已听完 \(st.done)/\(b.tracks.count)")
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .buttonStyle(.plain)
@@ -525,7 +526,7 @@ struct AudiobookNowPlayingView: View {
                 Button { withAnimation(.easeInOut(duration: 0.25)) { inlineText.toggle() } } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "waveform").font(.caption)
-                        Text("文字稿 · 正在识别 \(Int(job.progress * 100))%").font(.caption.weight(.medium)).monospacedDigit()
+                        Text("文字稿 · " + job.progressText).font(.caption.weight(.medium)).monospacedDigit()
                         ProgressView().controlSize(.mini).tint(.white)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -563,6 +564,8 @@ struct AudiobookNowPlayingView: View {
             HStack(alignment: .center, spacing: 20) {
                 MusicCover(cover: t?.cover ?? book?.cover, size: side, corner: 6)
                     .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                    // 1.23.30：点封面切到文字稿
+                    .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { inlineText = true } }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("当前章节").font(.footnote).tracking(1).foregroundStyle(.white.opacity(0.7))
                     Text("\(idx + 1)").font(.system(size: 40, weight: .regular, design: .serif))
@@ -726,7 +729,7 @@ struct AudiobookNowPlayingView: View {
                 Spacer(minLength: 0)
                 Image(systemName: "waveform").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
                 Text("正在生成文字稿").font(.title3)
-                Text("正在识别 \(Int(job.progress * 100))%").font(.footnote).monospacedDigit().foregroundStyle(.white.opacity(0.75))
+                Text(job.progressText).font(.footnote).monospacedDigit().foregroundStyle(.white.opacity(0.75))
                 ProgressView(value: job.progress).tint(.white).frame(maxWidth: 200)
                 Text("生成好就显示在这里。生成时请让 Hark 影音留在前台。").font(.caption).foregroundStyle(.white.opacity(0.6))
                     .multilineTextAlignment(.center)
@@ -872,6 +875,10 @@ final class TranscriptJob: ObservableObject {
     @Published private(set) var lines: [Line] = []
     @Published private(set) var running = false
     private var task: Task<Void, Never>?
+    /// 长章节（十几个小时）1% 要好几分钟，显示一位小数和已识别句数
+    var progressText: String {
+        String(format: "正在识别 %.1f%%", progress * 100) + (lines.isEmpty ? "" : "，已识别 \(lines.count) 句")
+    }
 
     nonisolated static func file(_ id: String) -> URL {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Music/transcripts")

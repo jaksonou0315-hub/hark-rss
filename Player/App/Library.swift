@@ -316,9 +316,9 @@ final class LibraryStore: ObservableObject {
         defer { enriching = false; enrichLeft = 0 }
         let srcs = SourceStore.shared.sources
         let prefetchOff = Set(srcs.filter { $0.extra["prefetch"] == "0" }.map(\.id))
-        // 1.23.29：TMDB 查不到详情的片子记下来，7 天内不再每次启动重查（以前每次开 App 都「补全分类 剩余 100 多」）
+        // 1.23.29/30：TMDB 查不到详情的片子记下来，以后启动不再批量重查（以前每次开 App 都「补全分类 剩余 100 多」）；
+        // 进入这部片的详情页时再查一次，只查这一次（enrichOnDetail）
         var failed = (UserDefaults.standard.dictionary(forKey: "enrich.failed") as? [String: Date]) ?? [:]
-        failed = failed.filter { Date().timeIntervalSince($0.value) < 7 * 86400 }
         let todo = items.filter { it in
             failed[it.id] == nil && (it.tmdbId ?? 0) > 0 && (it.certification == nil || it.genres == nil || it.keywords == nil || !(it.keywords ?? []).contains("#v4")
                 || (!it.isTV && Groupings.isBL(it) && !(it.keywords ?? []).contains("#v5")))   // BL films: fetch runtime once for 微电影
@@ -334,14 +334,7 @@ final class LibraryStore: ObservableObject {
             var xs = items
             for i in xs.indices {
                 guard let d = pending[xs[i].id] else { continue }
-                // TMDB 没有类型的片子也写成空数组，算「已补全」，不再每次启动重查
-                xs[i].genres = d.genres.isEmpty ? (xs[i].genres ?? []) : d.genres
-                xs[i].certification = d.certification ?? ""
-                xs[i].countries = d.countries
-                // runtime kept as "rt:<分钟>" (BL 微电影 = 50 分钟以内的电影)
-                xs[i].keywords = d.keywords + (d.runtime.map { ["rt:\($0)"] } ?? [])
-                xs[i].collectionId = d.collectionId; xs[i].collectionName = d.collectionName; xs[i].collectionPoster = d.collectionPoster
-                xs[i].regions = d.regionCodes; xs[i].lang = d.lang
+                Self.applyDetails(d, to: &xs[i])
             }
             pending = [:]; lastFlush = Date()
             items = xs
@@ -375,6 +368,37 @@ final class LibraryStore: ObservableObject {
         UserDefaults.standard.set(failed, forKey: "enrich.failed")
         TMDBCache.shared.flush()
         Task { await enrichDouban() }
+    }
+
+    /// 把 TMDB 详情里的分类信息写进条目。类型有就写，没有就写空数组（算已补全，不再重查）
+    static func applyDetails(_ d: TMDBDetails, to it: inout LibraryItem) {
+        it.genres = d.genres.isEmpty ? (it.genres ?? []) : d.genres
+        it.certification = d.certification ?? ""
+        it.countries = d.countries
+        // runtime kept as "rt:<分钟>" (BL 微电影 = 50 分钟以内的电影)
+        it.keywords = d.keywords + (d.runtime.map { ["rt:\($0)"] } ?? [])
+        it.collectionId = d.collectionId; it.collectionName = d.collectionName; it.collectionPoster = d.collectionPoster
+        it.regions = d.regionCodes; it.lang = d.lang
+    }
+
+    /// 1.23.30：批量补全时没取到详情的片子，进详情页时再取一次（每部只取这一次）
+    func enrichOnDetail(_ id: String) async {
+        let failed = (UserDefaults.standard.dictionary(forKey: "enrich.failed") as? [String: Date]) ?? [:]
+        guard failed[id] != nil else { return }
+        var tried = Set(UserDefaults.standard.stringArray(forKey: "enrich.detailTried") ?? [])
+        guard !tried.contains(id), let it = items.first(where: { $0.id == id }), let tid = it.tmdbId, tid > 0 else { return }
+        tried.insert(id)
+        UserDefaults.standard.set(Array(tried), forKey: "enrich.detailTried")
+        guard let d = await TMDB.details(id: tid, tv: it.isTV) else { return }
+        guard let j = items.firstIndex(where: { $0.id == id }) else { return }
+        var x = items[j]
+        Self.applyDetails(d, to: &x)
+        items[j] = x
+        var f = failed; f[id] = nil
+        UserDefaults.standard.set(f, forKey: "enrich.failed")
+        save()
+        Groupings.invalidateCaches()
+        NotificationCenter.default.post(name: .categoryChanged, object: nil)
     }
 
     private var doubanRunning = false

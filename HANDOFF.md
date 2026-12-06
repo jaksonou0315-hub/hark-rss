@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.29（build 216），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.30（build 217），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -192,3 +192,8 @@
 
 ## 1.23.29 补全分类不再每次重跑（未真机验证）
 - Library.enrich：genres 空也写 []；详情取不到的记 enrich.failed（7 天）。
+
+## 1.23.30（未真机验证）
+- AutoScan.swift：自动扫描（UserDefaults autoscan.minutes / autoscan.last），不含 115。用户 12-06 明确要求，属于「启动不自动扫描」规则的例外：启动 10 分钟内仍不扫。
+- Library.enrichOnDetail：详情页进入时对 enrich.failed 里的片子取一次详情（enrich.detailTried 记录）。
+- 书架 4 列；有声书封面点按→文字稿；歌词页进入即隐藏控制区。

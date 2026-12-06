@@ -182,6 +182,7 @@ struct DetailView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .tabBar)
         .foregroundStyle(.white)
+        .task(id: "enrich|" + itemId) { await library.enrichOnDetail(itemId) }
         .task(id: "\(itemId)|\(item?.poster?.absoluteString ?? "")") {
             if season == nil { season = item?.seasons.first }
             guard let item else { return }

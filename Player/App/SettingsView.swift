@@ -97,6 +97,7 @@ struct SettingsView: View {
                 Section("媒体库") {
                     LabeledContent("影片数量", value: "\(library.items.count)")
                     LabeledContent("视频文件", value: "\(library.items.reduce(0) { $0 + $1.files.count })")
+                    AutoScanPicker()
                     Toggle("115 低频扫描（降低风控）", isOn: $low115)
                     Button("完整重新扫描") { Task { await library.scan(force: true, manual: true) } }
                     NavigationLink("扫描诊断") { ScanDiagnosticsView() }

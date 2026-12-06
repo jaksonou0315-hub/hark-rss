@@ -783,7 +783,8 @@ struct NowPlayingView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: chrome)
-        .onChange(of: showLyrics) { _, _ in poke() }
+        // 1.23.30：进歌词页直接是完整歌词界面（上面封面、下面整页歌词），控制区先收起，点一下歌词再出来
+        .onChange(of: showLyrics) { _, v in if v { chrome = false } else { chrome = true } }
         .task(id: chromeTick) {
             guard showLyrics else { return }
             try? await Task.sleep(nanoseconds: 4_000_000_000)
