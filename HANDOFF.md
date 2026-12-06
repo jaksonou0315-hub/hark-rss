@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.28（build 215），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.29（build 216），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -189,3 +189,6 @@
 - **锁定规则**：带 contextMenu / Menu 的页面不能观察每秒变化的东西。播放进度在 MusicClock（MusicClock.swift），MusicPlayer.elapsed 只是转发；要显示进度用 MusicClockView 包住那一小块。MusicResume.items/last 不再 @Published，定时保存 quiet。
 - MusicEdit.swift：MusicEditCenter/MusicEditHost（挂在 App 根、播放页 sheet 和几个嵌套 sheet 上）、MusicAlbumMenu、MusicAlbumEditSheet（复用 editBook）、MusicTrackEditSheet（editMusicTrack）。TrackMenu 单曲加编辑标签 / 刮削音乐。
 - 文字稿：TranscriptJob.recognize 返回词段（timestamp），sentences() 按标点/停顿/40 字拆句；30 秒一段；90 秒超时；失败重试一次。TranscriptFollowView 逐句高亮跟随。
+
+## 1.23.29 补全分类不再每次重跑（未真机验证）
+- Library.enrich：genres 空也写 []；详情取不到的记 enrich.failed（7 天）。

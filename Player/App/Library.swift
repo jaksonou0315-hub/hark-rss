@@ -316,8 +316,11 @@ final class LibraryStore: ObservableObject {
         defer { enriching = false; enrichLeft = 0 }
         let srcs = SourceStore.shared.sources
         let prefetchOff = Set(srcs.filter { $0.extra["prefetch"] == "0" }.map(\.id))
+        // 1.23.29：TMDB 查不到详情的片子记下来，7 天内不再每次启动重查（以前每次开 App 都「补全分类 剩余 100 多」）
+        var failed = (UserDefaults.standard.dictionary(forKey: "enrich.failed") as? [String: Date]) ?? [:]
+        failed = failed.filter { Date().timeIntervalSince($0.value) < 7 * 86400 }
         let todo = items.filter { it in
-            (it.tmdbId ?? 0) > 0 && (it.certification == nil || it.genres == nil || it.keywords == nil || !(it.keywords ?? []).contains("#v4")
+            failed[it.id] == nil && (it.tmdbId ?? 0) > 0 && (it.certification == nil || it.genres == nil || it.keywords == nil || !(it.keywords ?? []).contains("#v4")
                 || (!it.isTV && Groupings.isBL(it) && !(it.keywords ?? []).contains("#v5")))   // BL films: fetch runtime once for 微电影
                 && !(it.files.allSatisfy { prefetchOff.contains($0.sourceId) })
         }
@@ -331,7 +334,8 @@ final class LibraryStore: ObservableObject {
             var xs = items
             for i in xs.indices {
                 guard let d = pending[xs[i].id] else { continue }
-                if !d.genres.isEmpty { xs[i].genres = d.genres }
+                // TMDB 没有类型的片子也写成空数组，算「已补全」，不再每次启动重查
+                xs[i].genres = d.genres.isEmpty ? (xs[i].genres ?? []) : d.genres
                 xs[i].certification = d.certification ?? ""
                 xs[i].countries = d.countries
                 // runtime kept as "rt:<分钟>" (BL 微电影 = 50 分钟以内的电影)
@@ -360,12 +364,15 @@ final class LibraryStore: ObservableObject {
                 for await r in g { out.append(r) }
                 return out
             }
-            for (k, d) in got { if let d { pending[k] = d; changed += 1 } }
+            // 同一批有成功的才把失败的记下来（整批失败多半是没网，下次再试）
+            let netOK = got.contains { $0.1 != nil }
+            for (k, d) in got { if let d { pending[k] = d; changed += 1 } else if netOK { failed[k] = Date() } }
             enrichLeft = todo.count - idx
             if pending.count >= 150 || Date().timeIntervalSince(lastFlush) > 10 { flush(); save() }
         }
         flush()
         if changed > 0 { save() }
+        UserDefaults.standard.set(failed, forKey: "enrich.failed")
         TMDBCache.shared.flush()
         Task { await enrichDouban() }
     }
