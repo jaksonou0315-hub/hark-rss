@@ -9,6 +9,8 @@ struct MusicKindChips: View {
     @Binding var kind: MusicKind
     /// 「电台」不是文件夹类型，单独一个标签
     @Binding var radio: Bool
+    /// 1.23.36 在线播客，排在电台后面
+    @Binding var podcast: Bool
     /// 用户拖动排好的顺序（"music,radio,audiobook…"），存本机
     @AppStorage("musicChipOrder") private var orderRaw = ""
     @State private var dragging: String?
@@ -17,6 +19,7 @@ struct MusicKindChips: View {
     private var keys: [String] {
         var present = kinds.map(\.rawValue)
         present.insert("radio", at: min(1, present.count))
+        present.insert("podcast", at: min(2, present.count))
         let saved = orderRaw.split(separator: ",").map(String.init)
         return saved.filter { present.contains($0) } + present.filter { !saved.contains($0) }
     }
@@ -42,9 +45,11 @@ struct MusicKindChips: View {
 
     @ViewBuilder private func chipFor(_ key: String) -> some View {
         if key == "radio" {
-            chip("电台", "dot.radiowaves.left.and.right", on: radio) { radio = true }
+            chip("电台", "dot.radiowaves.left.and.right", on: radio) { podcast = false; radio = true }
+        } else if key == "podcast" {
+            chip("播客", MusicKind.podcast.icon, on: podcast) { radio = false; podcast = true }
         } else if let k = MusicKind(rawValue: key) {
-            chip(k.title, k.icon, on: !radio && kind == k) { radio = false; kind = k }
+            chip(k.title, k.icon, on: !radio && !podcast && kind == k) { radio = false; podcast = false; kind = k }
         }
     }
 

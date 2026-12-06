@@ -41,6 +41,7 @@ struct MusicHomeView: View {
     @State private var q = ""
     @State private var kind: MusicKind = .music
     @State private var radio = false
+    @State private var podcast = false
     @State private var showAPI = false
     /// 多选删除源文件：歌曲存歌曲 id，专辑存专辑 id，文件夹存文件夹 uuid
     @State private var selecting = false
@@ -56,19 +57,21 @@ struct MusicHomeView: View {
         Group {
             if !store.loaded {
                 ProgressView("正在读取音乐库").frame(maxWidth: .infinity).padding(.top, 80)
-            } else if store.tracks.isEmpty && store.folders.isEmpty && !radio {
+            } else if store.tracks.isEmpty && store.folders.isEmpty && !radio && !podcast {
                 ContentUnavailableView {
                     Label("音乐库是空的", systemImage: "music.note.list")
                 } description: {
-                    Text("在「文件源」里长按存放音乐的文件夹，选「添加到音乐库」，再选目录里的内容（音乐、有声书、播客、环境音）。所有网盘、WebDAV、SMB、Emby 和 Jellyfin 都可以。")
+                    Text("在「文件源」里长按存放音乐的文件夹，选「添加到音乐库」，再选目录里的内容（音乐、有声书、环境音）。所有网盘、WebDAV、SMB、Emby 和 Jellyfin 都可以。")
                 }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         let kinds = store.kindsPresent
-                        MusicKindChips(kinds: kinds, kind: $kind, radio: $radio)
+                        MusicKindChips(kinds: kinds, kind: $kind, radio: $radio, podcast: $podcast)
                         if radio {
                             MusicRadioSection()
+                        } else if podcast {
+                            MusicPodcastSection()
                         } else if kind == .music || !kinds.contains(kind) {
                         // 顶部分段标签已去掉（1.23.12），入口在主页「收藏」卡片里；子页面左上角回主页
                         if tab != 5 {
@@ -144,7 +147,8 @@ struct MusicHomeView: View {
         }
         .onChange(of: tab) { _, _ in if !deleting { picked = [] } }
         .onChange(of: radio) { _, r in if r && !deleting { endSelect() } }
-        .navigationTitle(radio ? "电台" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))
+        .onChange(of: podcast) { _, r in if r && !deleting { endSelect() } }
+        .navigationTitle(radio ? "电台" : podcast ? "播客" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))
         .toolbar(.visible, for: .navigationBar)
         .modifier(MusicPageMark())
         .toolbar {
@@ -191,12 +195,12 @@ struct MusicHomeView: View {
     }
 
     private func match(_ s: String) -> Bool { store.matches(s, q) }
-    private var bookPage: Bool { !radio && kind == .audiobook && store.kindsPresent.contains(.audiobook) }
+    private var bookPage: Bool { !radio && !podcast && kind == .audiobook && store.kindsPresent.contains(.audiobook) }
 
     // MARK: 多选删除源文件
 
     /// 只在「音乐」类型的 专辑 / 歌曲 / 文件夹 视图里能多选
-    private var canSelect: Bool { !radio && (kind == .music || !store.kindsPresent.contains(kind)) && [0, 2, 3].contains(tab) && q.isEmpty }
+    private var canSelect: Bool { !radio && !podcast && (kind == .music || !store.kindsPresent.contains(kind)) && [0, 2, 3].contains(tab) && q.isEmpty }
     private var selectableKeys: [String] {
         switch tab {
         case 0: return store.albums.map(\.id)
@@ -358,6 +362,7 @@ struct MusicRouteView: View {
         case .artistAlbums(let n): MusicArtistAlbumsView(name: n)
         case .recentAlbums: MusicRecentAlbumsView()
         case .radioManage: RadioManageView()
+        case .podcast(let id): PodcastShowView(id: id)
         default: MusicListView(route: route)
         }
         }
@@ -377,6 +382,8 @@ enum MusicRoute: Hashable {
     case artistAlbums(String)
     case recentAlbums
     case radioManage
+    /// 1.23.36 在线播客的一个节目
+    case podcast(UUID)
 }
 
 struct TrackRow: View {

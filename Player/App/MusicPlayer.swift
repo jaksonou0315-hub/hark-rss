@@ -402,6 +402,7 @@ final class MusicPlayer: ObservableObject {
         cueEndAt = current?.cueEnd
         softVolume = -1
         if let tr = current, RadioStore.isRadio(tr) { loadRadio(tr, token: t); return }
+        if let tr = current, PodcastStore.isPodcast(tr) { loadPodcast(tr); return }
         guard let tr = current, let s = SourceStore.shared.source(tr.sourceId) else { playing = false; error = "文件源已删除"; return }
         if MusicStore.shared.kind(of: tr).spoken {
             pendingSeek = MusicResume.shared.position(tr.id)
@@ -434,6 +435,21 @@ final class MusicPlayer: ObservableObject {
     /// 电台：直接放直播地址（系统放不了的自动换 MPV），不记播放次数、不找歌词
     private func loadRadio(_ tr: MusicTrack, token t: UUID) {
         guard let u = URL(string: tr.file.path) else { playing = false; error = "电台地址无效"; return }
+        loading = true
+        playing = true
+        lyrics = []; lyricsFor = tr.id
+        activateSession()
+        updateNowPlaying()
+        startTimer()
+        let media = PlayableMedia(url: u, title: tr.title, resumeKey: "")
+        cueOffset = 0; cueEndAt = nil
+        if Self.vlcOnly.contains(tr.file.ext) { startMPV(media) } else { startAV(media, track: tr) }
+    }
+
+    /// 1.23.36 播客单集：直接放 RSS 里的音频地址，接着上次听到的位置
+    private func loadPodcast(_ tr: MusicTrack) {
+        guard let u = URL(string: tr.file.path) else { playing = false; error = "单集地址无效"; return }
+        pendingSeek = MusicResume.shared.position(tr.id)
         loading = true
         playing = true
         lyrics = []; lyricsFor = tr.id
@@ -637,7 +653,7 @@ final class MusicPlayer: ObservableObject {
 
     /// 同名 .lrc → Emby / Jellyfin 服务器歌词 → 文件内嵌歌词；读到的存本地。
     private func loadLyrics(_ tr: MusicTrack, asset: AVURLAsset?) {
-        guard lyricsFor != tr.id, !RadioStore.isRadio(tr) else { return }
+        guard lyricsFor != tr.id, !RadioStore.isRadio(tr), !PodcastStore.isPodcast(tr) else { return }
         lyricsFor = tr.id
         lyrics = []
         lyricsNote = nil
@@ -670,7 +686,7 @@ final class MusicPlayer: ObservableObject {
 
     /// 用户点了才在线找歌词（自定义接口 → LRCLIB），找到就替换现在的
     func searchLyricsOnline() {
-        guard let tr = current, !RadioStore.isRadio(tr), !lyricsLoading else { return }
+        guard let tr = current, !RadioStore.isRadio(tr), !PodcastStore.isPodcast(tr), !lyricsLoading else { return }
         let id = tr.id
         lyricsLoading = true
         lyricsNote = nil

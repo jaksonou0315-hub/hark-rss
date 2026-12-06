@@ -16,7 +16,7 @@ struct MusicAddMenu: View {
         let cur = MusicStore.shared.folderKind(source, dir)
         Menu {
             Section("目录里的内容") {
-                ForEach(MusicKind.allCases) { k in
+                ForEach(MusicKind.folderKinds) { k in
                     Button { done(MusicStore.shared.addFolder(source: source, dir: dir, kind: k)) } label: {
                         Label(k.title, systemImage: cur == k ? "checkmark" : k.icon)
                     }
@@ -31,7 +31,7 @@ struct MusicKindPicker: View {
     var folder: MusicFolder
     var body: some View {
         Menu {
-            ForEach(MusicKind.allCases) { k in
+            ForEach(MusicKind.folderKinds) { k in
                 Button { MusicStore.shared.setKind(folder, k) } label: {
                     Label(k.title, systemImage: folder.k == k ? "checkmark" : k.icon)
                 }
@@ -242,7 +242,7 @@ struct MusicSourcesList: View {
             VStack(spacing: 14) {
                 Image(systemName: "music.note.list").font(.system(size: 46)).foregroundStyle(.secondary)
                 Text("还没有音乐文件夹").font(.headline)
-                Text("进入已添加的网盘，在存放音乐、有声书、播客或环境音的文件夹上长按，选「添加到音乐库」，再选目录里的内容。")
+                Text("进入已添加的网盘，在存放音乐、有声书或环境音的文件夹上长按，选「添加到音乐库」，再选目录里的内容。")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

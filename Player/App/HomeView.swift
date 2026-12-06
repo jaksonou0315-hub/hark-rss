@@ -36,6 +36,7 @@ enum ShelfRoute: Hashable {
     case items(String, [String])          // title, item ids
     case buckets(String, [Bucket])
     case bl
+    case marvel
     case disney
     case nick
     case cn
@@ -61,19 +62,19 @@ enum Groupings {
 
     /// 首页分类。用户长按 / 详情页 ⋯ 手动指定的分类优先，其次自动判断。
     enum Category: String, CaseIterable {
-        case movie, animeMovie, tv, disney, nick, cn, shortDrama, anime, variety, doc, concert, bl, other
+        case movie, animeMovie, tv, marvel, disney, nick, cn, shortDrama, anime, variety, doc, concert, bl, other
         var name: String {
             switch self {
             case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动画"
             case .variety: "综艺"; case .doc: "纪录片"; case .bl: "BL"; case .other: "其他"
-            case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通"
+            case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .marvel: "漫威"; case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通"
             }
         }
         var icon: String {
             switch self {
             case .movie: "film"; case .animeMovie: "sparkles.tv"; case .tv: "tv"; case .anime: "sparkles"
             case .variety: "music.mic"; case .doc: "globe.asia.australia"; case .bl: "heart"; case .other: "square.grid.2x2"
-            case .shortDrama: "iphone"; case .concert: "music.note"; case .disney: "wand.and.stars"; case .nick: "star.bubble"; case .cn: "tortoise"
+            case .shortDrama: "iphone"; case .concert: "music.note"; case .marvel: "bolt.shield"; case .disney: "wand.and.stars"; case .nick: "star.bubble"; case .cn: "tortoise"
             }
         }
     }
@@ -110,7 +111,8 @@ enum Groupings {
             guard let c = it.collectionId else { continue }
             total[c, default: 0] += 1
             let s: Category?
-            if let o = categoryOverride(it.id), [.disney, .nick, .cn].contains(o) { s = o }
+            if let o = categoryOverride(it.id), [.marvel, .disney, .nick, .cn].contains(o) { s = o }
+            else if autoMarvel(it) { s = .marvel }
             else if autoDisney(it) { s = .disney }
             else if autoNick(it) { s = .nick }
             else if autoCN(it) { s = .cn }
@@ -296,13 +298,14 @@ enum Groupings {
     // MARK: Nickelodeon / CN卡通 — same page as 迪斯尼 (ItemGridView disney mode), each with its own sub-tabs
 
     enum Studio: String {
-        case disney, nick, cn, short
-        var category: Category { switch self { case .disney: .disney; case .nick: .nick; case .cn: .cn; case .short: .shortDrama } }
-        var name: String { switch self { case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通"; case .short: "短剧漫剧" } }
+        case disney, nick, cn, short, marvel
+        var category: Category { switch self { case .marvel: .marvel; case .disney: .disney; case .nick: .nick; case .cn: .cn; case .short: .shortDrama } }
+        var name: String { switch self { case .marvel: "漫威"; case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通"; case .short: "短剧漫剧" } }
         var subs: [DisneySub] {
             switch self {
             case .disney: [.movie, .animeMovie, .tv, .anime]; case .nick: [.movie, .animeMovie, .tv, .anime]; case .cn: [.movie, .animeMovie, .anime]
             case .short: [.short, .ai, .manga]
+            case .marvel: [.movie, .animeMovie, .tv]
             }
         }
         func subName(_ s: DisneySub) -> String { self != .disney && s == .anime ? "动画" : s.name }
@@ -321,6 +324,7 @@ enum Groupings {
         if st == .disney { return disneySub(i) }
         if let s = studioDict(st)[i.id].flatMap(DisneySub.init(rawValue:)), st.subs.contains(s) { return s }
         if st == .short { return autoShortSub(i) }
+        if st == .marvel { return i.isTV ? .tv : (isAnimation(i) ? .animeMovie : .movie) }   // 漫威没有动画标签，动画剧归电视剧
         // 动画 = animated series only; animated films go to 动画电影 (user, 2026-11-28)
         if isAnimation(i) { return i.isTV ? .anime : .animeMovie }
         if st == .cn { return i.isTV ? .anime : .movie }      // CN卡通 has no 电视剧 tab
@@ -371,6 +375,10 @@ enum Groupings {
         return false
     }
     private static func autoNick(_ i: LibraryItem) -> Bool { autoStudio(i, nickStudios, nickRegex) }
+    /// 1.23.36 漫威：Marvel Studios / Entertainment / Animation / Television 出品（含索尼蜘蛛侠、福斯 X 战警等），或网盘路径里有「漫威 / Marvel」
+    private static let marvelStudios: [String] = ["marvel studios", "marvel entertainment", "marvel enterprises", "marvel animation", "marvel television", "marvel knights", "marvel productions"]
+    private static let marvelRegex = try! NSRegularExpression(pattern: "漫威|marvel", options: [.caseInsensitive])
+    private static func autoMarvel(_ i: LibraryItem) -> Bool { autoStudio(i, marvelStudios, marvelRegex) }
     private static func autoCN(_ i: LibraryItem) -> Bool { autoStudio(i, cnStudios, cnRegex) }
 
     /// TMDB production companies / networks (stored as "net:<name>" keywords). Disney+ alone is not enough:
@@ -420,6 +428,7 @@ enum Groupings {
         if !ignoreBL && autoBL(i) { return .bl }
         if matches(i, shortRegex) || (i.keywords ?? []).contains(where: { k in shortKeywords.contains(k) || (k.hasPrefix("net:") && shortPlatforms.contains { k.contains($0) }) }) { return .shortDrama }
         if !ignoreBL, let c = collectionCategory(i) { return c }
+        if !ignoreBL && autoMarvel(i) { return .marvel }
         if !ignoreBL && autoDisney(i) { return .disney }
         if !ignoreBL && autoNick(i) { return .nick }
         if !ignoreBL && autoCN(i) { return .cn }
@@ -544,6 +553,7 @@ struct HomeShelves {
     var animeMovies: [LibraryItem] = []
     var anime: [LibraryItem] = []
     var bl: [LibraryItem] = []
+    var marvel: [LibraryItem] = []
     var disney: [LibraryItem] = []
     var nick: [LibraryItem] = []
     var cn: [LibraryItem] = []
@@ -571,6 +581,7 @@ struct HomeShelves {
         h.variety = by[.variety] ?? []
         h.docs = by[.doc] ?? []
         h.bl = by[.bl] ?? []
+        h.marvel = by[.marvel] ?? []
         h.disney = by[.disney] ?? []
         h.nick = by[.nick] ?? []
         h.cn = by[.cn] ?? []
@@ -653,6 +664,7 @@ struct HomeView: View {
                             shelfRow("电影", shelves.movies)
                             shelfRow("动画电影", shelves.animeMovies)
                             shelfRow("电视剧", shelves.shows)
+                            shelfRow("漫威", shelves.marvel, route: .marvel)
                             shelfRow("迪斯尼", shelves.disney, route: .disney)
                             shelfRow("尼克频道", shelves.nick, route: .nick)
                             shelfRow("CN卡通", shelves.cn, route: .cn)
@@ -694,6 +706,7 @@ struct HomeView: View {
                 case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
+                case .marvel: ItemGridView(title: "漫威", ids: [], disney: true, studio: .marvel)
                 case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
                 case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
                 case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
@@ -777,7 +790,7 @@ struct HomeView: View {
 
     // MARK: rows
 
-    private static let shelfLogos: [String: (String, CGFloat)] = ["迪斯尼": ("logo-disney", 30), "尼克频道": ("logo-nick", 22), "CN卡通": ("logo-cn", 34)]
+    private static let shelfLogos: [String: (String, CGFloat)] = ["漫威": ("logo-marvel", 26), "迪斯尼": ("logo-disney", 30), "尼克频道": ("logo-nick", 22), "CN卡通": ("logo-cn", 34)]
     private func header(_ title: String, count: Int, route: ShelfRoute) -> some View {
         HStack {
             // 迪斯尼 / 尼克频道 / CN卡通: the studio's logo instead of the name (user, 2026-11-29)
@@ -1123,6 +1136,7 @@ extension View {
             .contextMenu {
                 Group {
                     if Groupings.isBL(item) { BLSubMenuItems(item: item) }
+                    if Groupings.category(item) == .marvel { DisneySubMenuItems(item: item, studio: .marvel) }
                     if Groupings.isDisney(item) { DisneySubMenuItems(item: item) }
                     if Groupings.isNick(item) { DisneySubMenuItems(item: item, studio: .nick) }
                     if Groupings.isCN(item) { DisneySubMenuItems(item: item, studio: .cn) }
@@ -1806,6 +1820,7 @@ struct LibrarySearchView: View {
                 case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
+                case .marvel: ItemGridView(title: "漫威", ids: [], disney: true, studio: .marvel)
                 case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
                 case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
                 case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)

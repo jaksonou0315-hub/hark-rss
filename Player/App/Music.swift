@@ -43,6 +43,8 @@ enum MusicKind: String, Codable, CaseIterable, Identifiable {
     }
     /// 记播放进度、按顺序播
     var spoken: Bool { self == .audiobook || self == .podcast }
+    /// 添加网盘文件夹时可选的类型（1.23.36 起没有播客）
+    static var folderKinds: [MusicKind] { allCases.filter { $0 != .podcast } }
 }
 
 struct MusicFolder: Codable, Identifiable, Hashable {
@@ -168,6 +170,7 @@ final class MusicStore: ObservableObject {
     }
     private var kindMap: [UUID: MusicKind] = [:]
     func kind(of t: MusicTrack) -> MusicKind {
+        if PodcastStore.isPodcast(t) { return .podcast }
         let k = kindMap[t.folderId] ?? .music
         // 有声书里单本「标记为音乐」
         if k != .music, BookPrefs.shared.asMusic.contains(t.albumKey) { return .music }
@@ -184,7 +187,8 @@ final class MusicStore: ObservableObject {
     /// 音乐库里出现过的类型（音乐总在第一个）
     var kindsPresent: [MusicKind] {
         let ks = Set(folders.map(\.k))
-        return MusicKind.allCases.filter { $0 == .music || ks.contains($0) }
+        // 1.23.36：网盘播客不再显示（播客改成在线订阅，单独一个标签）
+        return MusicKind.folderKinds.filter { $0 == .music || ks.contains($0) }
     }
     /// 歌名 / 歌手 / 专辑 → 拼音搜索键，后台算好
     private var pinyin: [String: String] = [:]
