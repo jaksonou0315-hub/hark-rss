@@ -58,6 +58,57 @@ final class LibraryStore: ObservableObject {
     static let shared = LibraryStore()
     @Published var folders: [LibraryFolder] = []
     @Published var items: [LibraryItem] = [] { didSet { indexDirty = true; scheduleCollections() } }
+    /// 1.23.47：「待确认匹配」里的条目数
+    @Published private(set) var pendingCount = PendingMatches.shared.count
+    func refreshPending() {
+        let n = PendingMatches.shared.count
+        if pendingCount != n { pendingCount = n }
+    }
+    /// 同一文件夹里已匹配条目的 动画数 / 总数（30 秒重算一次）
+    private var siblingStats: [String: (anime: Int, total: Int)] = [:]
+    private var siblingAt = Date.distantPast
+
+    /// 条目所在文件夹（去掉季文件夹）和它的上一级，带来源 id。
+    nonisolated static func folderKeys(_ it: LibraryItem) -> (own: String, parent: String)? {
+        guard let f = it.files.first else { return nil }
+        var comps = f.file.path.split(separator: "/").map(String.init)
+        if let last = comps.last, last.range(of: #"(?i)^(season\s*\d+|s\d{1,2}|specials?)$|第[0-9一二三四五六七八九十]+季"#, options: .regularExpression) != nil {
+            comps.removeLast()
+        }
+        let src = f.sourceId.uuidString + ":"
+        return (src + comps.joined(separator: "/"), src + comps.dropLast().joined(separator: "/"))
+    }
+
+    /// 匹配线索：路径关键词 → 同文件夹里已匹配条目的投票；再带上本地季 / 集数。
+    func matchHint(_ it: LibraryItem) -> MatchHint {
+        var h = MatchHint()
+        for f in it.files {
+            if let s = f.season, let e = f.episode { h.seasons[s] = max(h.seasons[s] ?? 0, e) }
+        }
+        if !it.isTV { h.seasons = [:] }
+        h.anime = MatchHint.fromPaths(it.files.prefix(3).map { $0.file.path + "/" + $0.file.name })
+        if h.anime == nil, let keys = Self.folderKeys(it) {
+            if Date().timeIntervalSince(siblingAt) > 30 {
+                var st: [String: (anime: Int, total: Int)] = [:]
+                for x in items where (x.tmdbId ?? 0) > 0 {
+                    guard let k = Self.folderKeys(x) else { continue }
+                    let a = (x.genres ?? []).contains("动画") ? 1 : 0
+                    for key in Set([k.own, k.parent]) {
+                        let v = st[key] ?? (0, 0)
+                        st[key] = (v.anime + a, v.total + 1)
+                    }
+                }
+                siblingStats = st; siblingAt = Date()
+            }
+            for key in [keys.own, keys.parent] {
+                guard let v = siblingStats[key], v.total >= 4 else { continue }
+                let r = Double(v.anime) / Double(v.total)
+                if r >= 0.7 { h.anime = true } else if r <= 0.15 { h.anime = false }
+                break
+            }
+        }
+        return h
+    }
     /// 1.23.34：片库变化后 3 秒重算「合集归厂牌」
     private var collTask: Task<Void, Never>?
     private func scheduleCollections() {
@@ -901,6 +952,7 @@ final class LibraryStore: ObservableObject {
         if m?.kind != "tv" { sn = nil; ep = nil }
         overrides[itemId] = Override(match: m, season: sn, episode: ep)
         ScrapeFailures.shared.clear(.match(itemId))
+        PendingMatches.shared.clear(itemId); refreshPending()
         ScanLog.log(.match, m.map { "手动改为 TMDB \($0.kind) \($0.id)「\($0.title)」\($0.poster == nil ? " ⚠︎无海报" : "")" } ?? "手动改为使用原文件数据")
         guard let j = items.firstIndex(where: { $0.id == itemId }) else { return }
         var it = items[j]
@@ -1084,7 +1136,13 @@ final class LibraryStore: ObservableObject {
                 progress = "正在匹配海报：\(it.title)"
                 var m: TMDBMatch?
                 if let tid = it.files.lazy.compactMap({ TMDB.idInPath($0.file.path + "/" + $0.file.name) }).first { m = await TMDB.byId(tid, tv: it.isTV) }
-                if m == nil { m = await TMDB.search(title: it.title, year: it.year, tv: it.isTV) }
+                if m == nil {
+                    switch await TMDB.search(title: it.title, year: it.year, tv: it.isTV, hint: matchHint(it)) {
+                    case .match(let x): m = x
+                    case .pending(let cs): PendingMatches.shared.set(it.id, cs); refreshPending()
+                    case .none: break
+                    }
+                }
                 if let m { await applyMatch(it.id, m); overrides[it.id] = nil }
             } else if it.isTV, it.files.contains(where: { $0.episodeTitle == nil && $0.episode != nil }) {
                 await fillEpisodes(it.id)
@@ -1317,7 +1375,8 @@ final class LibraryStore: ObservableObject {
                     await AppActivity.shared.waitUntilActive()     // pause (not drop) metadata work while in background
                     inMatch.insert(id)
                     if !crawlActive { progress = "正在匹配海报：\(next.title)" }
-                    g.addTask { (id, await Self.lookup(next, manual: manual)) }
+                    let hint = matchHint(next)
+                    g.addTask { (id, await Self.lookup(next, manual: manual, hint: hint)) }
                     running += 1
                 }
                 if running == 0 {
@@ -1328,6 +1387,8 @@ final class LibraryStore: ObservableObject {
                 guard let (id, result) = await g.next() else { continue }
                 running -= 1
                 inMatch.remove(id)
+                if let item = result, (item.tmdbId ?? 0) > 0 { PendingMatches.shared.clear(id) }
+                refreshPending()
                 if let item = result, Self.matchComplete(item) { ScrapeFailures.shared.clear(.match(id)) }
                 else if overrides[id]?.match == nil { ScrapeFailures.shared.fail(.match(id)) }
                 if let item = result { applyLookup(id, item) } else { reveal(id) }
@@ -1340,7 +1401,7 @@ final class LibraryStore: ObservableObject {
 
     /// Network part of matching (off the main actor): TMDB match if needed, then every missing season in parallel.
     /// nil = no match found (item is shown as-is).
-    nonisolated private static func lookup(_ next: LibraryItem, manual: Override?) async -> LibraryItem? {
+    nonisolated private static func lookup(_ next: LibraryItem, manual: Override?, hint: MatchHint = MatchHint()) async -> LibraryItem? {
         var item = next
         let t0 = Date()
         let label = "「\(next.title)\(next.year.map { " (\($0))" } ?? "")」\(next.isTV ? "剧集" : "电影")"
@@ -1366,7 +1427,20 @@ final class LibraryStore: ObservableObject {
                 ScanLog.fail(.match, "\(label) 路径里的 tmdbid 查不到，改用搜索")
                 how = "搜索"
             }
-            if found == nil { found = await TMDB.search(title: p.title, year: p.year, tv: item.isTV) }
+            var pendingCands: [TMDBMatch] = []
+            if found == nil {
+                switch await TMDB.search(title: p.title, year: p.year, tv: item.isTV, hint: hint) {
+                case .match(let m): found = m
+                case .pending(let cs): pendingCands = cs
+                case .none: break
+                }
+            }
+            if found == nil, !pendingCands.isEmpty, manual?.match == nil {
+                var named: [TMDBMatch] = []
+                for c in pendingCands { named.append(await ZhNames.localized(c)) }
+                PendingMatches.shared.set(next.id, named)
+                ScanLog.log(.match, "\(label) 没把握，放进「待确认匹配」：" + named.map { "\($0.title)\($0.year.map { " (\($0))" } ?? "")" }.joined(separator: " / "))
+            }
             if let f = found, manual?.match == nil { found = await ZhNames.localized(f) }     // 中文名缓存 (manual matches kept as chosen)
             if found == nil, manual?.match == nil, let local = await LocalNFO.load(item) {
                 ScanLog.log(.match, "\(label) → 本地 NFO/图片「\(local.title)」")

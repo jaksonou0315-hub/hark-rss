@@ -208,17 +208,115 @@ enum TMDB {
 
     /// One search per show/movie, cached on disk by normalized title + year (rescans and relaunches don't hit TMDB again).
     static func search(title: String, year: Int?, tv: Bool) async -> TMDBMatch? {
-        let key = TMDBCache.searchKey(title, year, tv)
-        if let hit = TMDBCache.shared.match(key) { return hit }
-        var m: TMDBMatch? = nil
-        for q in queryVariants(title) {
-            m = await searchOne(title: q, year: year, tv: tv)
-            if m == nil, year != nil { m = await searchOne(title: q, year: nil, tv: tv) }
-            if m == nil { m = await searchOne(title: q, year: year, tv: !tv) }
-            if m != nil { break }
+        await search(title: title, year: year, tv: tv, hint: MatchHint()).match
+    }
+
+    /// 1.23.47：候选打分 + 剧集结构核对 + 豆瓣 / Bangumi 换词。没把握的返回 .pending（前 3 个候选）。
+    static func search(title: String, year: Int?, tv: Bool, hint: MatchHint) async -> MatchOutcome {
+        let key = "v2|" + TMDBCache.searchKey(title, year, tv) + hint.tag
+        if let hit = TMDBCache.shared.match(key) { return .match(hit) }
+        var queries = queryVariants(title)
+        if queries.isEmpty { queries = [title] }
+        var pool: [Int: MatchCandidate] = [:]          // key: id * 2 + (tv ? 1 : 0)
+        func add(_ cs: [MatchCandidate], fallback: Bool) {
+            for var c in cs {
+                // 兜底搜索（去掉年份 / 换类型）：年份差 2 年以上不要
+                if fallback, let y = year, let my = c.match.year, abs(my - y) >= 2 { continue }
+                c.fallback = fallback
+                let k = c.match.id * 2 + (c.match.kind == "tv" ? 1 : 0)
+                if pool[k] == nil { pool[k] = c }
+            }
         }
-        if let m { TMDBCache.shared.setMatch(key, m) }
-        return m
+        func best(_ y: Int?) -> Int {
+            pool.values.map { MatchScore.score($0, queries: queries, year: y, tv: tv, hint: hint) }.max() ?? Int.min
+        }
+        var effYear = year
+        for q in queries {
+            add(await candidates(q, year: year, tv: tv), fallback: false)
+            if best(effYear) >= MatchScore.accept { break }
+            if year != nil { add(await candidates(q, year: nil, tv: tv), fallback: true) }
+            add(await candidates(q, year: year, tv: !tv), fallback: true)
+            if best(effYear) >= MatchScore.accept { break }
+        }
+        // 豆瓣：中文名搜不准时，拿豆瓣的原名 / 英文名和年份再搜一次
+        if best(effYear) < MatchScore.accept, let d = await Douban.suggest(title, year: year, tv: tv) {
+            if effYear == nil { effYear = d.year }
+            for alt in [d.sub, d.title] where !alt.isEmpty && !queries.contains(alt) {
+                queries.append(alt)
+                add(await candidates(alt, year: effYear, tv: tv), fallback: false)
+                if best(effYear) >= MatchScore.accept { break }
+            }
+        }
+        // Bangumi：像动画的，用它的原名（多是日文）再搜
+        let looksAnime = hint.anime == true || pool.values.contains { $0.match.genreIds.contains(16) && MatchScore.titleScore(queries, $0.match) >= 30 }
+        if best(effYear) < MatchScore.accept, looksAnime, let b = await Bangumi.best(title, year: effYear) {
+            if effYear == nil { effYear = b.year }
+            for alt in [b.name, b.nameCN] where !alt.isEmpty && !queries.contains(alt) {
+                queries.append(alt)
+                add(await candidates(alt, year: effYear, tv: tv), fallback: false)
+                if alt == b.name { add(await candidates(alt, year: effYear, tv: !tv), fallback: true) }
+                if best(effYear) >= MatchScore.accept { break }
+            }
+        }
+        guard !pool.isEmpty else { return .none }
+        var scored = pool.values.map { c -> MatchCandidate in
+            var c = c; c.score = MatchScore.score(c, queries: queries, year: effYear, tv: tv, hint: hint); return c
+        }.sorted { $0.score > $1.score }
+        // 剧集：用本地季 / 集数核对前 3 个剧集候选
+        if !hint.seasons.isEmpty {
+            var changed = false
+            for i in scored.indices.prefix(3) where scored[i].match.kind == "tv" && scored[i].score >= MatchScore.pending {
+                if let st = await tvStructure(scored[i].match.id) {
+                    scored[i].score += MatchScore.structureScore(st, local: hint.seasons); changed = true
+                }
+            }
+            if changed { scored.sort { $0.score > $1.score } }
+        }
+        let top = scored[0]
+        if top.score >= MatchScore.accept {
+            TMDBCache.shared.setMatch(key, top.match)
+            return .match(top.match)
+        }
+        if top.score >= MatchScore.pending {
+            return .pending(scored.filter { $0.score >= MatchScore.pending - 10 }.prefix(3).map(\.match))
+        }
+        return .none
+    }
+
+    /// 剧集每季的集数（不含特别篇以外的空季），内存缓存。
+    private static let structLock = NSLock()
+    nonisolated(unsafe) private static var structCache: [Int: [Int: Int]] = [:]
+    static func tvStructure(_ id: Int) async -> [Int: Int]? {
+        structLock.lock(); let c = structCache[id]; structLock.unlock()
+        if let c { return c }
+        guard let r = request("/tv/\(id)", [:]), let o = try? await HTTP.json(r) else { return nil }
+        var out: [Int: Int] = [:]
+        for s in o.arr("seasons") {
+            if let n = s.int("season_number"), let e = s.int("episode_count"), e > 0 { out[n] = e }
+        }
+        structLock.lock(); structCache[id] = out; structLock.unlock()
+        return out
+    }
+
+    /// 前 10 个结果（带热度），失败重试和 searchOne 一样。
+    private static func candidates(_ title: String, year: Int?, tv: Bool) async -> [MatchCandidate] {
+        var q = ["query": title, "include_adult": "false"]
+        if let year { q[tv ? "first_air_date_year" : "year"] = String(year) }
+        guard let r = request(tv ? "/search/tv" : "/search/movie", q) else { return [] }
+        for attempt in 0..<4 {
+            do {
+                let o = try await HTTP.json(r)
+                return o.arr("results").prefix(10).map {
+                    MatchCandidate(match: match($0, kind: tv ? "tv" : "movie"),
+                                   popularity: ($0["popularity"] as? NSNumber)?.doubleValue ?? 0, fallback: false)
+                }.filter { $0.match.id > 0 }
+            } catch let e as HTTPStatusError where e.code == 429 || e.code >= 500 {
+                try? await Task.sleep(for: .seconds(min(10, Double(e.retryAfter ?? (attempt + 1) * 2))))
+            } catch {
+                try? await Task.sleep(for: .seconds(Double(attempt + 1)))
+            }
+        }
+        return []
     }
 
     /// "X医生：外科医生大门未知子-Doctor-X S01" → full, CJK part, Latin part, each side of ：/-, minus season tags.

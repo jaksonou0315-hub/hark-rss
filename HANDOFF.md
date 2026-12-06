@@ -265,3 +265,11 @@
 - Library.keyInfo/titleKey/canMerge：mergeDuplicateShows 按簇合并，canMerge 不通过就各自成条；buildItems 的 matchedByFile 继承也要 canMerge。已经被合并的老条目要等该文件夹重建（详情页下拉重新扫描 / 全盘重新扫描）才会拆开。
 - 同名无年份的动画剧与真人剧（键都是 tv:片名）仍会在 buildItems 分到同一组，未处理。
 - BrowseTarget.music；FolderFavorites.toggle/contains(music:)；根目录收藏不再 addRoot；MusicDirs（Music.swift，folders didSet 更新）在 ScanScheduler 两处跳过音乐库文件夹。
+
+## 1.23.47（未真机验证）
+- MatchScore.swift：MatchHint（anime 线索、本地季→最大集号）、MatchScore（accept 50 / pending 28；titleScore、score、structureScore）、MatchOutcome、PendingMatches（UserDefaults lib.pendingMatches）、Bangumi（api.bgm.tv legacy search）。
+- Metadata.swift：TMDB.search(title:year:tv:hint:) → MatchOutcome；旧签名保留（空 hint）。candidates() 取前 10 + popularity；tvStructure() 取 /tv/{id} 分季集数（内存缓存）。缓存键前缀 v2|，含 hint.tag。
+- Douban.suggest()：subject_suggest 取中文名 / sub_title / 年份。
+- Library.swift：matchHint()（路径关键词 → 同文件夹投票，siblingStats 30 秒重算）、folderKeys()、pendingCount/refreshPending；lookup 带 hint，pending 写入 PendingMatches；applyMatch 清除 pending。
+- PendingMatchView.swift：首页 ⋯ 「待确认匹配（N）」。
+- 已匹配错的旧条目不会自动重配，需在编辑信息里改或重扫后重新匹配。

@@ -816,6 +816,7 @@ struct HomeView: View {
     @EnvironmentObject var router: PlaybackRouter
     @ObservedObject private var marks = ItemMarks.shared
     @State private var showFolders = false
+    @State private var showPending = false
     @State private var resumeTick = 0
     @State private var contDirty = false
     @State private var path = NavigationPath()
@@ -904,6 +905,7 @@ struct HomeView: View {
                 }
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
+            .sheet(isPresented: $showPending) { PendingMatchView().environmentObject(library) }
             // progress only feeds the 继续观看 row: refresh that row alone, and not at all while the player is up
             .onReceive(NotificationCenter.default.publisher(for: .resumeChanged).throttle(for: .seconds(3), scheduler: RunLoop.main, latest: true)) { _ in
                 resumeTick += 1
@@ -952,6 +954,9 @@ struct HomeView: View {
                 Button { Task { await library.scanNewOnly() } } label: { Label("只扫新增文件（不含 115）", systemImage: "plus.magnifyingglass") }
                 Button { Task { await library.scan(force: true, manual: true) } } label: { Label("全盘重新扫描", systemImage: "arrow.clockwise") }
                 Button { showFolders = true } label: { Label("管理媒体库文件夹", systemImage: "folder.badge.gearshape") }
+                if library.pendingCount > 0 {
+                    Button { showPending = true } label: { Label("待确认匹配（\(library.pendingCount)）", systemImage: "questionmark.circle") }
+                }
             } label: {
                 Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
             }
