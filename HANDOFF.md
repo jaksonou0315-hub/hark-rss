@@ -273,3 +273,4 @@
 - Library.swift：matchHint()（路径关键词 → 同文件夹投票，siblingStats 30 秒重算）、folderKeys()、pendingCount/refreshPending；lookup 带 hint，pending 写入 PendingMatches；applyMatch 清除 pending。
 - PendingMatchView.swift：首页 ⋯ 「待确认匹配（N）」。
 - 已匹配错的旧条目不会自动重配，需在编辑信息里改或重扫后重新匹配。
+- 音乐封面（同 1.23.47）：MusicTrack.coverFolder 标记文件夹猜的封面；merge 时标签封面可替换它；tagPass 对它也取内嵌封面；MusicStore.dropMixedFolderCovers 在 commitTags 和启动时清掉同一子文件夹里被 ≥2 个专辑共用的猜测封面。

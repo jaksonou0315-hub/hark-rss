@@ -94,6 +94,8 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     var albumArtist: String?
     /// 手动选的封面，读标签时不覆盖
     var coverManual: Bool?
+    /// 1.23.47：封面是文件夹里的 cover.jpg / 唯一一张图猜的；标签里有封面就换成标签的
+    var coverFolder: Bool?
     /// 第一次扫到的时间（最近添加专辑）
     var added: Date?
     /// 手动刮削过：之后读标签不再覆盖歌名 / 歌手 / 专辑 / 年份 / 曲序
@@ -285,7 +287,11 @@ final class MusicStore: ObservableObject {
                 me.purgeOrphans()
                 // 1.23.33：已导入的歌按新规则重算专辑分组（不重扫网盘），旧 key 上的设置迁到新 key
                 let regrouped = me.applyGrouping()
-                if r.migrated || regrouped { me.save() }
+                // 1.23.47：散装文件夹里被同一张图「乱套」的封面清掉，重新读取标签后换成歌曲自带封面
+                var all = me.tracks
+                let fixed = MusicStore.dropMixedFolderCovers(&all)
+                if fixed > 0 { me.tracks = all }
+                if r.migrated || regrouped || fixed > 0 { me.save() }
             }
         }
     }
@@ -686,13 +692,15 @@ final class MusicStore: ObservableObject {
                 t.sourceId = s.id
                 t.folderId = folder.id
                 t.cover = cover
-                if let img = sameName[a.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c }
+                t.coverFolder = cover != nil ? true : nil
+                if let img = sameName[a.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c; t.coverFolder = nil }
                 t.lyrics = lrcs[a.baseName.lowercased()]
                 if folder.k.spoken { Self.bookify(&t, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name) }
                 out.append(t)
             }
             for var t in cueTracks {
                 t.cover = cover
+                t.coverFolder = cover != nil ? true : nil
                 out.append(t)
             }
         }
@@ -765,10 +773,10 @@ final class MusicStore: ObservableObject {
         if let v = g.rgAlbumPeak { t.rgAlbumPeak = v }
         if t.isCue {
             // 分轨的歌名 / 曲序来自 CUE；整轨文件的标签只取封面
-            if let jpg = g.art, t.coverManual != true, t.cover == nil {
+            if let jpg = g.art, t.coverManual != true, t.cover == nil || t.coverFolder == true {
                 let name = Hash.md5("art:" + t.albumKey) + ".jpg"
                 let url = coverDir.appendingPathComponent(name)
-                if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil { t.cover = name }
+                if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil { t.cover = name; t.coverFolder = nil }
             }
             t.tagged = true
             return
@@ -788,12 +796,33 @@ final class MusicStore: ObservableObject {
         if let d = g.duration, d > 0 { t.duration = d }
         if let v = g.compilation { t.compilation = v }
         if let v = g.mbAlbumId { t.mbAlbumId = v }
-        if let jpg = g.art, t.coverManual != true, t.cover == nil || artOverrides {
+        if let jpg = g.art, t.coverManual != true, t.cover == nil || artOverrides || t.coverFolder == true {
             let name = Hash.md5("art:" + t.albumKey) + ".jpg"
             let url = coverDir.appendingPathComponent(name)
-            if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil { t.cover = name }
+            if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil { t.cover = name; t.coverFolder = nil }
         }
         t.tagged = true
+    }
+
+    /// 1.23.47：一个子文件夹里放着好几张专辑（散装单曲），文件夹那张图不是它们的封面：
+    /// 去掉这些歌上「文件夹猜的封面」（标签封面、同名图、手动封面不动）。返回改了几首。
+    @discardableResult
+    static func dropMixedFolderCovers(_ all: inout [MusicTrack], folder: UUID? = nil) -> Int {
+        var groups: [String: [Int]] = [:]
+        for i in all.indices where (folder == nil || all[i].folderId == folder) && all[i].coverManual != true {
+            guard let c = all[i].cover, !c.hasPrefix("http") else { continue }
+            groups[all[i].folderId.uuidString + "|" + (all[i].dir ?? "") + "|" + c, default: []].append(i)
+        }
+        var n = 0
+        for (_, ids) in groups where ids.count > 1 {
+            // 同一张图被不同专辑共用 = 文件夹猜的（标签封面按专辑起名，不会跨专辑共用）
+            guard Set(ids.map { all[$0].albumKey }).count >= 2 else { continue }
+            for j in ids where all[j].coverFolder == true || folder == nil {
+                if all[j].cover == Hash.md5("art:" + all[j].albumKey) + ".jpg" { continue }
+                all[j].cover = nil; all[j].coverFolder = true; n += 1
+            }
+        }
+        return n
     }
 
     /// 封面缩到 600px 的 JPEG（ImageIO 直接出缩略图，不解整张大图），后台线程调用
@@ -830,6 +859,7 @@ final class MusicStore: ObservableObject {
         tracks = all
         applyGrouping()
         all = tracks
+        Self.dropMixedFolderCovers(&all, folder: folder)
         // 同专辑没读到封面的歌用读到的封面
         var covers: [String: String] = [:]
         for t in all where t.folderId == folder { if let c = t.cover, covers[t.albumKey] == nil { covers[t.albumKey] = c } }
@@ -928,7 +958,7 @@ final class MusicStore: ObservableObject {
             var it = todo.makeIterator()
             // 低优先级、同时 2 首；文件夹里已有封面图的歌不取内嵌封面
             for _ in 0..<2 {
-                if let t = it.next() { let f = t.file; let id = t.id; let art = t.cover == nil; g.addTask(priority: .utility) { (id, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
+                if let t = it.next() { let f = t.file; let id = t.id; let art = t.cover == nil || t.coverFolder == true; g.addTask(priority: .utility) { (id, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
             }
             while let (id, tags) = await g.next() {
                 if stopped(fid) { g.cancelAll(); break }
@@ -942,7 +972,7 @@ final class MusicStore: ObservableObject {
                 if (pending.count >= 400 || (!pending.isEmpty && Date().timeIntervalSince(lastCommit) > 15)) && !MenuGate.isOpen {
                     commitTags(pending, folder: fid); pending = []; lastCommit = Date()
                 }
-                if let t = it.next() { let f = t.file; let nid = t.id; let art = t.cover == nil; g.addTask(priority: .utility) { (nid, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
+                if let t = it.next() { let f = t.file; let nid = t.id; let art = t.cover == nil || t.coverFolder == true; g.addTask(priority: .utility) { (nid, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
             }
         }
         guard !stopped(fid) else { lastResult = "「\(folder.title)」已移除，读取标签已停止"; return got }
