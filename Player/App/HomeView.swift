@@ -98,6 +98,41 @@ enum Groupings {
     static func invalidateCaches() {
         memoLock.lock(); catCache = nil; blCache = nil; disneyCache = nil; studioCache = [:]; autoMemo = [:]; memoLock.unlock()
     }
+
+    // MARK: 1.23.34 合集归厂牌：同一个 TMDB 合集里过半（按库里有的片算）归某厂牌时，整个合集都归它
+    nonisolated(unsafe) private static var collStudio: [Int: Category] = [:]
+    nonisolated(unsafe) private static var collVersion = 0
+    /// 全库变化后（防抖）调用；结果有变才清缓存、通知首页
+    @MainActor static func refreshCollections(_ items: [LibraryItem]) {
+        var votes: [Int: [Category: Int]] = [:]
+        var total: [Int: Int] = [:]
+        for it in items {
+            guard let c = it.collectionId else { continue }
+            total[c, default: 0] += 1
+            let s: Category?
+            if let o = categoryOverride(it.id), [.disney, .nick, .cn].contains(o) { s = o }
+            else if autoDisney(it) { s = .disney }
+            else if autoNick(it) { s = .nick }
+            else if autoCN(it) { s = .cn }
+            else { s = nil }
+            if let s { votes[c, default: [:]][s, default: 0] += 1 }
+        }
+        var m: [Int: Category] = [:]
+        for (c, v) in votes {
+            guard let best = v.max(by: { $0.value < $1.value }), best.value * 2 > (total[c] ?? 0) else { continue }
+            m[c] = best.key
+        }
+        memoLock.lock()
+        let same = m == collStudio
+        if !same { collStudio = m; collVersion += 1; autoMemo = [:] }
+        memoLock.unlock()
+        if !same { NotificationCenter.default.post(name: .categoryChanged, object: nil) }
+    }
+    private static func collectionCategory(_ i: LibraryItem) -> Category? {
+        guard let c = i.collectionId else { return nil }
+        memoLock.lock(); defer { memoLock.unlock() }
+        return collStudio[c]
+    }
     static func categoryOverride(_ id: String) -> Category? {
         catDict()[id].flatMap(Category.init(rawValue:))
     }
@@ -317,10 +352,18 @@ enum Groupings {
     /// TMDB companies / networks, or the studio's name in the drive path.
     private static let nickStudios: [String] = ["nickelodeon", "nick jr", "nicktoons", "nick at nite", "nick studios", "teennick"]
     private static let nickRegex = try! NSRegularExpression(pattern: "nickelodeon|尼克儿童|尼克国际|nicktoons|nick ?jr", options: [.caseInsensitive])
-    private static let cnStudios: [String] = ["cartoon network", "cartoonito", "adult swim"]
+    private static let cnStudios: [String] = ["cartoon network", "cartoonito", "adult swim", "williams street"]
     private static let cnRegex = try! NSRegularExpression(pattern: "cartoon ?network|卡通频道|卡通網絡|卡通网络", options: [.caseInsensitive])
+    /// 制作公司 / 播出频道：TMDB 详情里的 net: 关键词，加上 Emby / Jellyfin 服务器给的 Studios（1.23.34）
+    static func nets(_ i: LibraryItem) -> [String] {
+        var out = (i.keywords ?? []).filter { $0.hasPrefix("net:") }
+        for f in i.files.prefix(3) {
+            if let s = f.file.meta["studios"] { out += s.split(separator: "|").map { "net:" + $0.lowercased() } }
+        }
+        return out
+    }
     private static func autoStudio(_ i: LibraryItem, _ names: [String], _ re: NSRegularExpression) -> Bool {
-        if (i.keywords ?? []).contains(where: { k in k.hasPrefix("net:") && names.contains { k.contains($0) } }) { return true }
+        if nets(i).contains(where: { k in names.contains { k.contains($0) } }) { return true }
         for f in i.files.prefix(3) {
             let s = f.file.path.contains("/") ? f.file.path : f.file.name
             if re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
@@ -336,10 +379,25 @@ enum Groupings {
         "walt disney pictures", "walt disney animation", "walt disney productions", "walt disney television", "walt disney feature",
         "disney television animation", "disneytoon", "disney channel", "disney junior", "disney xd", "disney jr",
         "disney pictures", "disney animation", "disney+ original", "pixar",
+        // 1.23.34
+        "muppets studio", "disneynature", "touchstone pictures", "hollywood pictures", "walt disney studios",
     ]
+    /// 布偶（Muppets）系列：连 1979、1981 年 ITC / Henson 出品的老片也算迪斯尼（用户要求）；Fraggle Rock、芝麻街不算
+    private static let muppetRegex = try! NSRegularExpression(pattern: "muppet", options: [.caseInsensitive])
+    private static let notMuppetRegex = try! NSRegularExpression(pattern: "fraggle|sesame|芝麻街|摩登原始|布偶奇谭", options: [.caseInsensitive])
+    private static func isMuppets(_ i: LibraryItem, _ nets: [String]) -> Bool {
+        let text = [i.title, i.originalTitle ?? "", i.collectionName ?? ""].joined(separator: " ")
+        let r = NSRange(text.startIndex..., in: text)
+        if notMuppetRegex.firstMatch(in: text, range: r) != nil { return false }
+        if muppetRegex.firstMatch(in: text, range: r) != nil { return true }
+        // 中文名「布偶…」+ Jim Henson 出品
+        return text.contains("布偶") && nets.contains { $0.contains("jim henson") || $0.contains("henson associates") }
+    }
     private static let disneyRegex = try! NSRegularExpression(pattern: "迪斯尼|迪士尼|皮克斯|disney|pixar", options: [.caseInsensitive])
     private static func autoDisney(_ i: LibraryItem) -> Bool {
-        if (i.keywords ?? []).contains(where: { k in k.hasPrefix("net:") && disneyStudios.contains { k.contains($0) } }) { return true }
+        let ns = nets(i)
+        if ns.contains(where: { k in disneyStudios.contains { k.contains($0) } }) { return true }
+        if isMuppets(i, ns) { return true }
         for f in i.files.prefix(3) {          // a 「迪士尼」/「Pixar」 folder in the drive path
             let s = f.file.path.contains("/") ? f.file.path : f.file.name
             if disneyRegex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
@@ -349,7 +407,7 @@ enum Groupings {
 
     static func autoCategory(_ i: LibraryItem, ignoreBL: Bool = false) -> Category {
         // Regex-heavy, so memoise per item; the signature changes whenever the inputs do.
-        let sig = "\(ignoreBL)|\(i.title)|\(i.originalTitle ?? "")|\(i.tmdbId ?? 0)|\(i.kind)|\(i.keywords?.count ?? -1)|\(i.genres?.joined() ?? "")|\(i.files.count)|\(i.files.first?.id ?? "")|\(i.dbGenres?.joined() ?? "-")"
+        let sig = "\(ignoreBL)|\(i.title)|\(i.originalTitle ?? "")|\(i.tmdbId ?? 0)|\(i.kind)|\(i.keywords?.count ?? -1)|\(i.genres?.joined() ?? "")|\(i.files.count)|\(i.files.first?.id ?? "")|\(i.dbGenres?.joined() ?? "-")|\(i.collectionId ?? 0)|\(collVersion)|\(i.files.first?.file.meta["studios"] ?? "")"
         let key = (ignoreBL ? "b:" : "a:") + i.id
         memoLock.lock(); let hit = autoMemo[key]; memoLock.unlock()
         if let hit, hit.0 == sig { return hit.1 }
@@ -361,6 +419,7 @@ enum Groupings {
         // BL folders keep their own short dramas; every other 短剧/漫剧/AI 剧 (红果、ReelShort…) lives only in 短剧漫剧
         if !ignoreBL && autoBL(i) { return .bl }
         if matches(i, shortRegex) || (i.keywords ?? []).contains(where: { k in shortKeywords.contains(k) || (k.hasPrefix("net:") && shortPlatforms.contains { k.contains($0) }) }) { return .shortDrama }
+        if !ignoreBL, let c = collectionCategory(i) { return c }
         if !ignoreBL && autoDisney(i) { return .disney }
         if !ignoreBL && autoNick(i) { return .nick }
         if !ignoreBL && autoCN(i) { return .cn }

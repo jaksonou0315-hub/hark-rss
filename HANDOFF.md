@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.33（build 220），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.34（build 221），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -211,3 +211,10 @@
 - 手动合并：MusicView 专辑多选 → MusicSelectBar「合并为一张」→ `mergeAlbums`，按 groupAuto 记在 UserDefaults `music.albumMerge`。
 - 老编码：FileTags.legacyEnc / legacyRaw，commitTags 按文件夹多数编码 `redecode`。
 - inferAlbumArtists 已不再调用（被 compute 的专辑艺人规则取代）。
+
+## 1.23.34 厂牌分类补全（未真机验证，未出包）
+- `TMDB.studios(id:tv:)`（Metadata.swift extension）只取 networks / production_companies / belongs_to_collection，不走缓存。
+- `LibraryStore.backfillStudios()`：enrich() 结束后触发；目标 = tmdbId>0 且无 net: 且无 #net1；失败记 UserDefaults `studios.failed`。只请求 TMDB。
+- Emby：列表请求加 `Studios` 字段，存 `RemoteFile.meta["studios"]`（| 分隔）；`Groupings.nets(i)` 合并 keywords 与 studios。旧 Emby 条目需重扫该源才有 studios。
+- `Groupings.refreshCollections`：items 变化 3 秒防抖；合集内（库里有的）过半归 迪斯尼/尼克/CN → 整个合集归它（在 autoDisney 之前判断，BL/短剧之后）。
+- 布偶：title/originalTitle/collectionName 含 muppet，或中文「布偶」+ Jim Henson 出品 → 迪斯尼；fraggle/sesame/芝麻街排除。

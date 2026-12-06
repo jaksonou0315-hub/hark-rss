@@ -353,6 +353,16 @@ extension TMDB {
     private static func cached(_ k: String) -> TMDBDetails? { cacheLock.lock(); defer { cacheLock.unlock() }; return cache[k] }
     private static func store(_ k: String, _ d: TMDBDetails) { cacheLock.lock(); cache[k] = d; cacheLock.unlock() }
 
+    /// 1.23.34：只取制作公司 / 播出频道 / 所属合集（分类用），不走缓存、不带 append_to_response
+    struct Studios { var nets: [String]; var collectionId: Int?; var collectionName: String?; var collectionPoster: URL? }
+    static func studios(id: Int, tv: Bool) async -> Studios? {
+        guard id > 0, let r = request("/\(tv ? "tv" : "movie")/\(id)", [:]), let o = try? await HTTP.json(r) else { return nil }
+        let nets = (o.arr("networks") + o.arr("production_companies")).compactMap { $0.str("name").map { "net:" + $0.lowercased() } }
+        let c = o.dict("belongs_to_collection")
+        return Studios(nets: nets, collectionId: c?.int("id"), collectionName: c?.str("name"),
+                       collectionPoster: c?.str("poster_path").flatMap { URL(string: imageBase + "w500" + $0) })
+    }
+
     static func details(id: Int, tv: Bool) async -> TMDBDetails? {
         guard id > 0 else { return nil }
         let key = "\(tv ? "tv" : "movie")-\(id)"

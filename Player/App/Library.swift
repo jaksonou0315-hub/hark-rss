@@ -57,7 +57,18 @@ struct LibraryItem: Codable, Identifiable, Hashable {
 final class LibraryStore: ObservableObject {
     static let shared = LibraryStore()
     @Published var folders: [LibraryFolder] = []
-    @Published var items: [LibraryItem] = [] { didSet { indexDirty = true } }
+    @Published var items: [LibraryItem] = [] { didSet { indexDirty = true; scheduleCollections() } }
+    /// 1.23.34：片库变化后 3 秒重算「合集归厂牌」
+    private var collTask: Task<Void, Never>?
+    private func scheduleCollections() {
+        collTask?.cancel()
+        collTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if Task.isCancelled { return }
+            Groupings.refreshCollections(self.items)
+        }
+    }
+    private var backfillingStudios = false
     /// id → position, rebuilt lazily after `items` changes: cards / player look an item up without scanning the whole list.
     private var indexDirty = true
     private var indexCache: [String: Int] = [:]
@@ -368,6 +379,7 @@ final class LibraryStore: ObservableObject {
         UserDefaults.standard.set(failed, forKey: "enrich.failed")
         TMDBCache.shared.flush()
         Task { await enrichDouban() }
+        Task { await backfillStudios() }
     }
 
     /// 把 TMDB 详情里的分类信息写进条目。类型有就写，没有就写空数组（算已补全，不再重查）
@@ -379,6 +391,62 @@ final class LibraryStore: ObservableObject {
         it.keywords = d.keywords + (d.runtime.map { ["rt:\($0)"] } ?? [])
         it.collectionId = d.collectionId; it.collectionName = d.collectionName; it.collectionPoster = d.collectionPoster
         it.regions = d.regionCodes; it.lang = d.lang
+    }
+
+    /// 1.23.34：已匹配 TMDB、但没有制作公司 / 播出频道（net: 关键词）的片子，后台慢慢补拉（只请求 TMDB，不碰网盘）。
+    /// 同时 3 个；手机发热（serious 及以上）时暂停；拉不到的记在 studios.failed，不反复重试。拉完清分类缓存。
+    func backfillStudios() async {
+        guard !backfillingStudios else { return }
+        backfillingStudios = true
+        defer { backfillingStudios = false }
+        var failed = Set(UserDefaults.standard.stringArray(forKey: "studios.failed") ?? [])
+        let todo = items.filter { it in
+            (it.tmdbId ?? 0) > 0 && !failed.contains(it.id)
+                && !(it.keywords ?? []).contains { $0.hasPrefix("net:") || $0 == "#net1" }
+        }.map { ($0.id, $0.tmdbId ?? 0, $0.isTV) }
+        guard !todo.isEmpty else { return }
+        var pending: [String: TMDB.Studios] = [:]
+        var lastFlush = Date()
+        var changed = false
+        func flush() {
+            guard !pending.isEmpty else { return }
+            var xs = items
+            for i in xs.indices {
+                guard let d = pending[xs[i].id] else { continue }
+                let kept = (xs[i].keywords ?? []).filter { !$0.hasPrefix("net:") && $0 != "#net1" }
+                xs[i].keywords = kept + d.nets + ["#net1"]
+                if xs[i].collectionId == nil, let c = d.collectionId {
+                    xs[i].collectionId = c; xs[i].collectionName = d.collectionName; xs[i].collectionPoster = d.collectionPoster
+                }
+            }
+            pending = [:]; lastFlush = Date()
+            items = xs
+            changed = true
+            Groupings.invalidateCaches()
+            NotificationCenter.default.post(name: .categoryChanged, object: nil)
+        }
+        var idx = 0
+        while idx < todo.count {
+            await AppActivity.shared.waitUntilActive()
+            while ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+            }
+            let chunk = Array(todo[idx..<min(idx + 3, todo.count)])
+            idx += chunk.count
+            let got = await withTaskGroup(of: (String, TMDB.Studios?).self) { g -> [(String, TMDB.Studios?)] in
+                for (key, id, tv) in chunk { g.addTask(priority: .utility) { (key, await TMDB.studios(id: id, tv: tv)) } }
+                var out: [(String, TMDB.Studios?)] = []
+                for await r in g { out.append(r) }
+                return out
+            }
+            let netOK = got.contains { $0.1 != nil }
+            for (k, d) in got { if let d { pending[k] = d } else if netOK { failed.insert(k) } }
+            if pending.count >= 100 || Date().timeIntervalSince(lastFlush) > 15 { flush(); save() }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        flush()
+        if changed { save() }
+        UserDefaults.standard.set(Array(failed), forKey: "studios.failed")
     }
 
     /// 1.23.30：批量补全时没取到详情的片子，进详情页时再取一次（每部只取这一次）
