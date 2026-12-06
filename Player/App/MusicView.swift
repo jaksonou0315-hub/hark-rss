@@ -436,7 +436,7 @@ struct TrackMenu: View {
             }
             if !RadioStore.isRadio(t) {
                 Button { MusicEditCenter.shared.show(.track(t)) } label: { Label("编辑标签", systemImage: "pencil") }
-                Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削音乐（在线匹配）", systemImage: "wand.and.stars") }
+                Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
             }
         }
         Menu {
@@ -767,7 +767,7 @@ struct LyricsPane: View {
                             }
                         }
                         .padding(.horizontal, 28)
-                        .padding(.vertical, big ? 220 : 120)
+                        .padding(.vertical, big ? 90 : 120)
                         .background(Color.clear.contentShape(Rectangle()).onTapGesture { onActivity?() })
                     }
                     .scrollIndicators(.hidden)

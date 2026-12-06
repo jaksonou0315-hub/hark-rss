@@ -280,7 +280,7 @@ struct MusicAlbumView: View {
                         if job.albumId == a.id {
                             Button(role: .destructive) { job.cancel() } label: { Label("停止刮削", systemImage: "stop.circle") }
                         } else {
-                            Button { job.run(a) } label: { Label("刮削整张专辑（在线匹配）", systemImage: "wand.and.stars") }
+                            Button { job.run(a) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
                                 .disabled(job.albumId != nil)
                         }
                     } label: { Image(systemName: "ellipsis") }
@@ -363,6 +363,7 @@ struct MusicArtistView: View {
 
     /// 1.23.25 仿 Apple Music：热门歌曲 / 专辑 / 单曲·EP 三个分段
     @State private var tab = 0
+    @Namespace private var tabNS
     @State private var songLimit = 30
 
     var body: some View {
@@ -415,14 +416,20 @@ struct MusicArtistView: View {
                                 Text(t.1).font(.subheadline.weight(.semibold)).lineLimit(1)
                                     .padding(.horizontal, 14).frame(height: 36)
                                     .frame(maxWidth: .infinity)
-                                    .background(cur == t.0 ? Color.white.opacity(0.26) : .clear, in: Capsule())
+                                    .background {
+                                        if cur == t.0 {
+                                            Capsule().fill(Color.white.opacity(0.24))
+                                                .matchedGeometryEffect(id: "artistTab", in: tabNS)
+                                        }
+                                    }
+                                    .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
                         }
                     }
                     .padding(4)
-                    .background(Color.white.opacity(0.1), in: Capsule())
-                    .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+                    // 1.23.30：苹果玻璃条（iOS 26 Liquid Glass，旧系统毛玻璃）
+                    .glass(in: Capsule(), interactive: true)
                     .padding(.horizontal, 16).padding(.top, 14)
                 }
 
@@ -642,6 +649,10 @@ struct NowPlayingView: View {
             Capsule().fill(Color.primary.opacity(0.25)).frame(width: 40, height: 5).padding(.top, 8)
             if let t = player.current {
                 if showLyrics {
+                    // 1.23.31：上面留出封面大图，歌词只在下半部分，不挡封面
+                    Color.clear.frame(height: Device.windowSize.height * 0.3)
+                        .contentShape(Rectangle())
+                        .onTapGesture { withAnimation { chrome.toggle() } }
                     LyricsPane(big: true, onActivity: { poke() }).frame(maxHeight: .infinity)
                 } else {
                     Spacer(minLength: 12)
@@ -671,7 +682,6 @@ struct NowPlayingView: View {
                         } else {
                             Button { goto = MusicGoto(route: .book(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
                         }
-                        Button { scrape = t } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
                         Button { player.searchLyricsOnline() } label: { Label("在线搜索歌词", systemImage: "text.magnifyingglass") }
                     } label: {
                         Image(systemName: "ellipsis").font(.title2.weight(.semibold)).foregroundStyle(fg).frame(width: 36, height: 36)
@@ -783,13 +793,8 @@ struct NowPlayingView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: chrome)
-        // 1.23.30：进歌词页直接是完整歌词界面（上面封面、下面整页歌词），控制区先收起，点一下歌词再出来
-        .onChange(of: showLyrics) { _, v in if v { chrome = false } else { chrome = true } }
-        .task(id: chromeTick) {
-            guard showLyrics else { return }
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if !Task.isCancelled, showLyrics, scrub == nil { chrome = false }
-        }
+        // 1.23.31：歌词页不再自己收起控制区；点封面区域才在「整页歌词」和「带控制区」之间切换
+        .onChange(of: showLyrics) { _, _ in chrome = true }
         .task(id: player.current?.cover) { tint = await CoverTint.color(player.current?.cover) }
         .sheet(item: $goto) { g in
             NavigationStack {

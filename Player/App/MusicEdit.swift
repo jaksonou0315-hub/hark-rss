@@ -89,7 +89,7 @@ struct MusicAlbumMenu: View {
         if !ts.contains(where: RadioStore.isRadio) {
             Section {
                 Button { MusicEditCenter.shared.show(.album(album)) } label: { Label("编辑标签", systemImage: "pencil") }
-                Button { MusicScrapeJob.shared.run(album) } label: { Label("刮削整张专辑（在线匹配）", systemImage: "wand.and.stars") }
+                Button { MusicScrapeJob.shared.run(album) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
                     .disabled(MusicScrapeJob.shared.albumId != nil)
                 Button { MusicEditCenter.shared.pickCover(album.id) } label: { Label("更换封面（相册）", systemImage: "photo") }
                 Button { MusicEditCenter.shared.show(.onlineCover(album)) } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
@@ -157,7 +157,7 @@ struct MusicTrackEditSheet: View {
                     TextField("曲序", text: $number).keyboardType(.numberPad)
                 } header: { Text(track.file.name) } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
                 Section {
-                    Button { MusicEditCenter.shared.show(.scrape(track)); dismiss() } label: { Label("改用在线刮削", systemImage: "wand.and.stars") }
+                    Button { MusicEditCenter.shared.show(.scrape(track)); dismiss() } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
                 }
             }
             .navigationTitle("编辑标签")
