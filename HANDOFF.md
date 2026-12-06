@@ -256,3 +256,4 @@
 
 ## 1.23.44（未真机验证）
 - Category/Studio 新增 disneyplus；autoBrand：CN 之后先判 Disney+ 真人剧（isTV 且非动画），再迪斯尼；平台段 Disney+ 在 Netflix 前。资源 logo-disneyplus。
+- 电视剧地区：Groupings.TVRegion / tvRegion / setTVRegion（lib.tvregion）、region(_:title:)、TVRegionMenuItems。豆瓣制片国家与 Emby ProductionLocations 目前没存，未接入。

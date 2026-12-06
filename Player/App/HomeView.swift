@@ -157,7 +157,76 @@ enum Groupings {
     /// BL 子分类：电影 / 电视剧 / 短剧 / 动画 / 综艺
     // MARK: region sub-tabs
 
-    enum Region { case cn, hk, tw, jp, kr, th, west, sea, other }
+    enum Region: String { case cn, hk, tw, jp, kr, th, west, sea, other, us, gb }
+
+    // MARK: 1.23.44 主页「电视剧」地区：国产 / 港台 / 美剧 / 英剧 / 日剧 / 韩剧 / 泰剧 / 其他
+    enum TVRegion: String, CaseIterable {
+        case cn, gat, us, gb, jp, kr, th, other
+        var name: String {
+            switch self { case .cn: "国产"; case .gat: "港台"; case .us: "美剧"; case .gb: "英剧"; case .jp: "日剧"; case .kr: "韩剧"; case .th: "泰剧"; case .other: "其他" }
+        }
+        var region: Region {
+            switch self { case .cn: .cn; case .gat: .hk; case .us: .us; case .gb: .gb; case .jp: .jp; case .kr: .kr; case .th: .th; case .other: .other }
+        }
+    }
+    private static let tvRegionKey = "lib.tvregion"
+    nonisolated(unsafe) private static var tvRegionCache: [String: String]?
+    static func tvRegionOverride(_ id: String) -> TVRegion? {
+        memoLock.lock()
+        if tvRegionCache == nil { tvRegionCache = (UserDefaults.standard.dictionary(forKey: tvRegionKey) as? [String: String]) ?? [:] }
+        let v = tvRegionCache?[id]
+        memoLock.unlock()
+        return v.flatMap(TVRegion.init(rawValue:))
+    }
+    @MainActor static func setTVRegion(_ ids: [String], _ r: TVRegion?) {
+        var d = (UserDefaults.standard.dictionary(forKey: tvRegionKey) as? [String: String]) ?? [:]
+        for id in ids { d[id] = r?.rawValue }
+        UserDefaults.standard.set(d, forKey: tvRegionKey)
+        memoLock.lock(); tvRegionCache = d; memoLock.unlock()
+        NotificationCenter.default.post(name: .categoryChanged, object: nil)
+    }
+    private static let tvPathRegex: [(TVRegion, NSRegularExpression)] = [
+        (.cn, try! NSRegularExpression(pattern: "国产剧|國產劇|大陆剧|大陸劇|内地剧|内地劇")),
+        (.gat, try! NSRegularExpression(pattern: "港剧|港劇|台剧|台劇|港台剧|TVB")),
+        (.us, try! NSRegularExpression(pattern: "美剧|美劇")),
+        (.gb, try! NSRegularExpression(pattern: "英剧|英劇")),
+        (.jp, try! NSRegularExpression(pattern: "日剧|日劇")),
+        (.kr, try! NSRegularExpression(pattern: "韩剧|韓劇")),
+        (.th, try! NSRegularExpression(pattern: "泰剧|泰劇")),
+    ]
+    /// 手动 > TMDB origin_country（多国取第一个）> 原始语言 > 路径关键词
+    static func tvRegion(_ i: LibraryItem) -> TVRegion {
+        if let o = tvRegionOverride(i.id) { return o }
+        if let c = i.regions?.first {
+            switch c {
+            case "CN": return .cn
+            case "HK", "TW", "MO": return .gat
+            case "US": return .us
+            case "GB": return .gb
+            case "JP": return .jp
+            case "KR": return .kr
+            case "TH": return .th
+            default: return .other
+            }
+        }
+        switch i.lang ?? "" {
+        case "zh": return .cn
+        case "cn", "yue": return .gat
+        case "ja": return .jp
+        case "ko": return .kr
+        case "th": return .th
+        default: break
+        }
+        for f in i.files.prefix(3) {
+            let s = f.file.path.contains("/") ? f.file.path : f.file.name
+            for (r, re) in tvPathRegex where re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return r }
+        }
+        return .other
+    }
+    /// 子标签用的地区：主页「电视剧」走 tvRegion，其他页面照旧
+    static func region(_ i: LibraryItem, title: String) -> Region {
+        title == "电视剧" ? tvRegion(i).region : region(i)
+    }
     private static let westCodes: Set<String> = ["US", "GB", "CA", "AU", "NZ", "IE", "FR", "DE", "IT", "ES", "PT", "NL", "BE", "LU", "CH", "AT",
         "SE", "NO", "DK", "FI", "IS", "PL", "CZ", "SK", "HU", "RO", "BG", "GR", "HR", "SI", "RS", "UA", "RU", "EE", "LV", "LT", "MT", "CY", "BY"]
     private static let seaCodes: Set<String> = ["TH", "VN", "PH", "MY", "SG", "ID", "MM", "KH", "LA", "BN", "TL"]
@@ -193,8 +262,7 @@ enum Groupings {
         case "动画电影":
             return [("华语电影", [.cn, .hk, .tw]), ("日韩电影", [.jp, .kr]), ("欧美电影", [.west]), ("其他", [.th, .sea, .other])]
         case "电视剧":
-            return [("大陆剧", [.cn]), ("港剧", [.hk]), ("台剧", [.tw]), ("韩剧", [.kr]), ("日剧", [.jp]),
-                    ("欧美剧", [.west]), ("东南亚剧", [.th, .sea]), ("其他", [.other])]
+            return TVRegion.allCases.map { r -> (String, Set<Region>) in (r.name, Set([r.region])) }
         case "动画":
             return [("华语动漫", [.cn, .hk, .tw]), ("日韩动漫", [.jp, .kr]), ("欧美动漫", [.west]), ("其他动漫", [.th, .sea, .other])]
         case "综艺":
@@ -1257,6 +1325,24 @@ struct DisneySubMenuItems: View {
     }
 }
 
+/// 1.23.44 主页「电视剧」的地区，长按可手动改
+struct TVRegionMenuItems: View {
+    let item: LibraryItem
+    var body: some View {
+        let cur = Groupings.tvRegion(item)
+        Section("地区（当前：\(cur.name)）") {
+            ForEach(Groupings.TVRegion.allCases, id: \.self) { r in
+                Button { Groupings.setTVRegion([item.id], r) } label: {
+                    if r == cur { Label(r.name, systemImage: "checkmark") } else { Text(r.name) }
+                }
+            }
+            if Groupings.tvRegionOverride(item.id) != nil {
+                Button("恢复自动判断") { Groupings.setTVRegion([item.id], nil) }
+            }
+        }
+    }
+}
+
 struct BLSubMenuItems: View {
     let item: LibraryItem
     var body: some View {
@@ -1280,6 +1366,7 @@ extension View {
                     if Groupings.isBL(item) { BLSubMenuItems(item: item) }
                     // 1.23.41：所属品牌（11 个之一）或短剧漫剧的子分类
                     if let st = Groupings.Studio(category: Groupings.category(item)) { DisneySubMenuItems(item: item, studio: st) }
+                    if Groupings.category(item) == .tv { TVRegionMenuItems(item: item) }
                     CategoryMenuItems(item: item, flat: true)
                 }
             }
@@ -1463,7 +1550,7 @@ struct ItemGridView: View {
                 base = base.filter { Groupings.category($0) == cat }
             }
             if let t = regionTab, let set = Groupings.regionTabs(title)?.first(where: { $0.0 == t })?.1 {
-                xs = base.filter { set.contains(Groupings.region($0)) }
+                xs = base.filter { set.contains(Groupings.region($0, title: title)) }
             } else { xs = base }
         }
         if sortByYear && sort == 0 { return xs.sorted { ($0.year ?? 9999, $0.title) < ($1.year ?? 9999, $1.title) } }
@@ -1662,7 +1749,7 @@ struct ItemGridView: View {
         if bl { return Groupings.BLSub.allCases.map { c in (c.name, xs.filter { Groupings.blSub($0) == c }) }.filter { !$0.1.isEmpty } }
         if disney { return studio.subs.map { c in (studio.subName(c), xs.filter { Groupings.studioSub($0, studio) == c }) }.filter { !$0.1.isEmpty } }
         let defs = Groupings.regionTabs(title) ?? []
-        return defs.map { d in (d.0, xs.filter { d.1.contains(Groupings.region($0)) }) }.filter { !$0.1.isEmpty }
+        return defs.map { d in (d.0, xs.filter { d.1.contains(Groupings.region($0, title: title)) }) }.filter { !$0.1.isEmpty }
     }
     private var subTabName: String? {
         if bl { return blTab?.name }
@@ -1759,9 +1846,9 @@ struct ItemGridView: View {
     private var regionTabs: some View {
         let byId = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let base = ids.compactMap { byId[$0] }
-        let regs = base.map(Groupings.region)
+        let regs = base.map { Groupings.region($0, title: title) }
         let defs = Groupings.regionTabs(title) ?? []
-        let tabs: [(String?, String, Int)] = [(nil, "全部", base.count)] + defs.map { d in (d.0, d.0, regs.filter { d.1.contains($0) }.count) }
+        let tabs: [(String?, String, Int)] = [(nil, "全部", base.count)] + defs.map { d in (d.0, d.0, regs.filter { d.1.contains($0) }.count) }.filter { $0.2 > 0 }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(tabs, id: \.1) { t in
