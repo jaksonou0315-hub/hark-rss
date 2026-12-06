@@ -372,8 +372,9 @@ final class LibraryStore: ObservableObject {
             let netOK = got.contains { $0.1 != nil }
             for (k, d) in got { if let d { pending[k] = d; changed += 1 } else if netOK { failed[k] = Date() } }
             enrichLeft = todo.count - idx
-            if pending.count >= 150 || Date().timeIntervalSince(lastFlush) > 10 { flush(); save() }
+            if (pending.count >= 150 || Date().timeIntervalSince(lastFlush) > 10) && !MenuGate.isOpen { flush(); save() }
         }
+        await MenuGate.waitClosed()
         flush()
         if changed > 0 { save() }
         UserDefaults.standard.set(failed, forKey: "enrich.failed")
@@ -424,7 +425,7 @@ final class LibraryStore: ObservableObject {
             items = xs
             changed = true
             Groupings.invalidateCaches()
-            NotificationCenter.default.post(name: .categoryChanged, object: nil)
+            MenuGate.post(.categoryChanged)
         }
         var idx = 0
         while idx < todo.count {
@@ -442,9 +443,10 @@ final class LibraryStore: ObservableObject {
             }
             let netOK = got.contains { $0.1 != nil }
             for (k, d) in got { if let d { pending[k] = d } else if netOK { failed.insert(k) } }
-            if pending.count >= 100 || Date().timeIntervalSince(lastFlush) > 15 { flush(); save() }
+            if (pending.count >= 100 || Date().timeIntervalSince(lastFlush) > 15) && !MenuGate.isOpen { flush(); save() }
             try? await Task.sleep(nanoseconds: 300_000_000)
         }
+        await MenuGate.waitClosed()
         flush()
         if changed { save() }
         UserDefaults.standard.set(Array(failed), forKey: "studios.failed")
@@ -467,7 +469,7 @@ final class LibraryStore: ObservableObject {
         UserDefaults.standard.set(f, forKey: "enrich.failed")
         save()
         Groupings.invalidateCaches()
-        NotificationCenter.default.post(name: .categoryChanged, object: nil)
+        MenuGate.post(.categoryChanged)
     }
 
     private var doubanRunning = false
@@ -492,7 +494,7 @@ final class LibraryStore: ObservableObject {
             items = xs
             save()
             Groupings.invalidateCaches()
-            NotificationCenter.default.post(name: .categoryChanged, object: nil)
+            MenuGate.post(.categoryChanged)
         }
         var fails = 0
         for it in todo {
@@ -502,12 +504,13 @@ final class LibraryStore: ObservableObject {
             case .notFound: pending[it.id] = DoubanInfo(id: "", rating: nil, intro: nil); fails = 0
             case .failed:
                 fails += 1
-                if fails >= 5 { flush(); return }
+                if fails >= 5 { await MenuGate.waitClosed(); flush(); return }
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
-            if pending.count >= 20 || Date().timeIntervalSince(lastFlush) > 5 { flush() }
+            if (pending.count >= 20 || Date().timeIntervalSince(lastFlush) > 5) && !MenuGate.isOpen { flush() }
             try? await Task.sleep(nanoseconds: 600_000_000)
         }
+        await MenuGate.waitClosed()
         flush()
     }
 
@@ -624,6 +627,7 @@ final class LibraryStore: ObservableObject {
                 let current = self.items + Array(self.staged.values)
                 // grouping + name parsing for thousands of files: off the main thread
                 let (built, _) = await Task.detached(priority: .utility) { Self.buildItems(f, current: current) }.value
+                await MenuGate.waitClosed()                          // 长按菜单开着时先不重排
                 guard !Task.isCancelled else { return }
                 self.publish(built, keepMissing: true)
             }
@@ -1235,7 +1239,7 @@ final class LibraryStore: ObservableObject {
                 if let item = result, Self.matchComplete(item) { ScrapeFailures.shared.clear(.match(id)) }
                 else if overrides[id]?.match == nil { ScrapeFailures.shared.fail(.match(id)) }
                 if let item = result { applyLookup(id, item) } else { reveal(id) }
-                if Date().timeIntervalSince(metaFlushAt) > 4 { flushMeta() }
+                if Date().timeIntervalSince(metaFlushAt) > 4 && !MenuGate.isOpen { flushMeta() }
                 await Thermal.breathe()
             }
         }

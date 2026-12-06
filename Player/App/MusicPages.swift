@@ -165,7 +165,7 @@ struct MusicCardRow: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
-        .contextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
+        .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 }
 
@@ -501,7 +501,7 @@ struct MusicArtistView: View {
                 } else {
                     NavigationLink(value: MusicRoute.album(a.id)) { tile }
                         .buttonStyle(.plain)
-                        .contextMenu { MusicAlbumMenu(album: a, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
+                        .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
                 }
             }
         }

@@ -509,7 +509,7 @@ struct DetailView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .contextMenu {
+                        .lockedContextMenu {
                             Button(marks.watched.contains(ep.id) ? "标为未看" : "标为已看") { marks.toggle(\.watched, ep.id) }
                         }
                     }
@@ -539,7 +539,7 @@ struct DetailView: View {
                         Text(ep.file.name + (ep.file.sizeText.isEmpty ? "" : " · " + ep.file.sizeText))
                             .font(.caption).foregroundStyle(.white.opacity(0.65)).textSelection(.enabled)
                     }
-                    .contextMenu {
+                    .lockedContextMenu {
                         Button { UIPasteboard.general.string = g.drive + "\n" + g.path + "/" + ep.file.name } label: { Label("复制路径", systemImage: "doc.on.doc") }
                     }
                 }
@@ -580,7 +580,7 @@ struct DetailView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .contextMenu {
+                        .lockedContextMenu {
                             Button { editVersion = f.id; showEdit = true } label: { Label("编辑这个版本的信息", systemImage: "square.and.pencil") }
                             Button(role: .destructive) { deleteVersion = f } label: { Label("删除这个版本", systemImage: "trash") }
                         }
@@ -680,7 +680,7 @@ struct DetailView: View {
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .contextMenu {
+                    .lockedContextMenu {
                         Button { UIPasteboard.general.string = g.drive + "\n" + g.path } label: { Label("复制路径", systemImage: "doc.on.doc") }
                         Button { UIPasteboard.general.string = g.files.map(\.file.name).joined(separator: "\n") } label: { Label("复制文件名", systemImage: "doc.on.doc") }
                     }

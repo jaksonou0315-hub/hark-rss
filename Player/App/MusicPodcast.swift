@@ -332,7 +332,7 @@ struct MusicPodcastSection: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .contextMenu {
+                        .lockedContextMenu {
                             Button { Task { try? await store.refresh(s.id) } } label: { Label("刷新", systemImage: "arrow.clockwise") }
                             Button(role: .destructive) { store.unsubscribe(s.id) } label: { Label("取消订阅", systemImage: "trash") }
                         }
@@ -417,7 +417,7 @@ struct PodcastEpisodeRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contextMenu {
+        .lockedContextMenu {
             if let d = episode.duration {
                 Button {
                     MusicResume.shared.save(PodcastStore.shared.track(episode, show: show), pos: d, dur: d)

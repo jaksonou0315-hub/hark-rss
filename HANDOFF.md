@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.37（build 224），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.38（build 225），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -229,3 +229,7 @@
 ## 1.23.37 CN卡通电视剧子分类（未真机验证，未出包）
 - Studio.cn.subs 加 .tv；studioSub 去掉 CN 专用分支，走通用规则（动画剧→动画，真人剧→电视剧）。
 - 1.23.37 另含：百合/LGBTQ 归 BL（autoBL 扩充 blKeywords、blServerTags、lilyFolderRegex；TMDB.studios 带 append keywords，backfillStudios 以 #kw1 标记重补一次；Emby 列表 Fields 加 Genres,Tags 存 meta["genres"]，旧条目需重扫该源）。
+
+## 1.23.38 长按菜单锁（未真机验证）
+- MenuGate.swift（合并了 HomeView 里原来的首页 MenuGate）：opened/closed 计数 + 40 秒保险解锁；after/post 排队；waitClosed 给后台任务用；busy/pending/flushSoon 兼容首页。
+- 新代码一律用 .lockedContextMenu，不要直接写 .contextMenu。

@@ -50,7 +50,7 @@ struct SourcesView: View {
                                 .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
                             }
                             .buttonStyle(.plain)
-                            .contextMenu {
+                            .lockedContextMenu {
                                 if s.kind != .local {
                                     Button { editing = s } label: { Label("编辑", systemImage: "pencil") }
                                     Button(role: .destructive) { store.remove(s) } label: { Label("删除", systemImage: "trash") }
@@ -311,7 +311,7 @@ struct FolderView: View {
         if f.isDir && smart {
             Button { openSmart(f) } label: { label().contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-                .contextMenu {
+                .lockedContextMenu {
                     favButton(f)
                     folderActions(f)
                     Button { pushDir = f } label: { Label("打开文件夹", systemImage: "folder") }
@@ -321,7 +321,7 @@ struct FolderView: View {
         } else if f.isDir {
             NavigationLink(value: BrowseTarget(source: target.source, dir: f)) { label() }
                 .buttonStyle(.plain)
-                .contextMenu {
+                .lockedContextMenu {
                     favButton(f)
                     folderActions(f)
                     Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
@@ -337,7 +337,7 @@ struct FolderView: View {
                 }
             } label: { label() }
             .buttonStyle(.plain)
-            .contextMenu {
+            .lockedContextMenu {
                 if f.isVideo {
                     Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
                 }

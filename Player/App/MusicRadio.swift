@@ -281,7 +281,7 @@ struct MusicRadioSection: View {
             }
         }
         .buttonStyle(.plain)
-        .contextMenu { RadioStationMenu(station: s) }
+        .lockedContextMenu { RadioStationMenu(station: s) }
     }
 }
 

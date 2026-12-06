@@ -149,7 +149,7 @@ struct MusicBookView: View {
             .padding(.vertical, 10).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contextMenu {
+        .lockedContextMenu {
             if spoken {
                 Button { resume.markDone([t]) } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
                 Button { resume.reset([t.id]) } label: { Label("标记为未听", systemImage: "circle") }
@@ -283,7 +283,7 @@ struct MusicSourcesList: View {
             .swipeActions {
                 Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("移除", systemImage: "trash") }
             }
-            .contextMenu {
+            .lockedContextMenu {
                 Button { Task { await store.scan(f) } ; toast("正在重新扫描 \(f.title)") } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
                 if s.kind != .pan115 {
                     Button { Task { await store.readTags(f) } ; toast("正在读取 \(f.title) 的标签") } label: { Label("重新读取标签", systemImage: "tag") }

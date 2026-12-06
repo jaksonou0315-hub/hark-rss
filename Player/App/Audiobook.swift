@@ -376,7 +376,7 @@ struct AudiobookHome: View {
                                 .frame(width: 130)
                             }
                             .buttonStyle(.plain)
-                            .contextMenu { menu(b) }
+                            .lockedContextMenu { menu(b) }
                         }
                     }
                 }
@@ -444,7 +444,7 @@ struct AudiobookHome: View {
         }
         .frame(width: 160)
         .buttonStyle(.plain)
-        .contextMenu { menu(b) }
+        .lockedContextMenu { menu(b) }
     }
 
     private func shelfCard(_ b: MusicAlbum) -> some View {
@@ -473,7 +473,7 @@ struct AudiobookHome: View {
             }
         }
         .buttonStyle(.plain)
-        .contextMenu { menu(b) }
+        .lockedContextMenu { menu(b) }
     }
 }
 

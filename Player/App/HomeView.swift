@@ -128,7 +128,7 @@ enum Groupings {
         let same = m == collStudio
         if !same { collStudio = m; collVersion += 1; autoMemo = [:] }
         memoLock.unlock()
-        if !same { NotificationCenter.default.post(name: .categoryChanged, object: nil) }
+        if !same { MenuGate.post(.categoryChanged) }
     }
     private static func collectionCategory(_ i: LibraryItem) -> Category? {
         guard let c = i.collectionId else { return nil }
@@ -836,7 +836,7 @@ struct HomeView: View {
                         ForEach(list) { e in
                             Button { play(e.file, e.item) } label: { ContinueCard(entry: e) }
                                 .buttonStyle(.plain)
-                                .contextMenu {
+                                .lockedContextMenu {
                                     Button("从头播放") { Resume.clear(e.file.id); ItemMarks.shared.watched.remove(e.file.id); play(e.file, e.item) }
                                     Button("从继续观看中移除", role: .destructive) { Resume.clear(e.file.id); ItemMarks.shared.watched.remove(e.file.id) }
                                 }
@@ -1065,22 +1065,6 @@ extension Notification.Name {
     static let menuGateFlush = Notification.Name("home.menuGateFlush")
 }
 
-/// Holds home shelf rebuilds while a tile's long-press menu is up and through its dismiss animation.
-@MainActor enum MenuGate {
-    static var openedAt: Date?
-    static var closedAt = Date.distantPast
-    static var pending = false
-    static var busy: Bool {
-        if let o = openedAt, Date().timeIntervalSince(o) < 20 { return true }   // 20 s safety cap
-        return Date().timeIntervalSince(closedAt) < 0.5
-    }
-    static func open() { openedAt = Date() }
-    static func close() { openedAt = nil; closedAt = Date(); flushSoon() }
-    static func flushSoon() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { NotificationCenter.default.post(name: .menuGateFlush, object: nil) }
-    }
-}
-
 /// 「移到分类」菜单：长按海报，或详情页 ⋯
 struct CategoryMenuItems: View {
     let item: LibraryItem
@@ -1146,7 +1130,7 @@ extension View {
     func categoryMenu(_ item: LibraryItem) -> some View {
         // Lift in place (no custom preview, which iOS centres on screen); preview shape = the tile itself.
         self.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .contextMenu {
+            .lockedContextMenu {
                 Group {
                     if Groupings.isBL(item) { BLSubMenuItems(item: item) }
                     if Groupings.category(item) == .marvel { DisneySubMenuItems(item: item, studio: .marvel) }
@@ -1156,8 +1140,6 @@ extension View {
                     if Groupings.category(item) == .shortDrama { DisneySubMenuItems(item: item, studio: .short) }
                     CategoryMenuItems(item: item, flat: true)
                 }
-                .onAppear { MenuGate.open() }
-                .onDisappear { MenuGate.close() }
             }
     }
 }
@@ -1392,7 +1374,7 @@ struct ItemGridView: View {
                             .buttonStyle(.plain)
                         } else {
                             NavigationLink(value: it) { PosterTile(item: it, width: 104) }.buttonStyle(.plain)
-                                .contextMenu {
+                                .lockedContextMenu {
                                     Button { selecting = true; selected = [it.id] } label: { Label("多选", systemImage: "checkmark.circle") }
                                     if bl { BLSubMenuItems(item: it) }
                                     if disney { DisneySubMenuItems(item: it, studio: studio) }
@@ -1467,7 +1449,11 @@ struct ItemGridView: View {
         .onReceive(LibraryStore.shared.$items.dropFirst().debounce(for: .seconds(2), scheduler: RunLoop.main)) { xs in
             // while picking films to move, keep the wall still: a library publish (sync / enrich) rebuilt the
             // grid and threw the scroll back to the top. The fresh pool is applied when 选择 ends.
-            if selecting { stalePool = xs } else { pool = xs; recompute() }
+            // 长按菜单开着时同样先不动（1.23.38），菜单关掉后由 menuGateFlush 补上
+            if selecting || MenuGate.busy { stalePool = xs } else { pool = xs; recompute() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .menuGateFlush)) { _ in
+            if !selecting, !MenuGate.busy, let p = stalePool { pool = p; stalePool = nil; recompute() }
         }
         .onChange(of: tick) { _, _ in recompute() }
         .onChange(of: blTab) { _, _ in recompute() }
@@ -1545,7 +1531,7 @@ struct ItemGridView: View {
                         LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(g.1.prefix(30)) { it in
                                 NavigationLink(value: it) { PosterTile(item: it) }.buttonStyle(.plain)
-                                    .contextMenu {
+                                    .lockedContextMenu {
                                         if bl { BLSubMenuItems(item: it) }
                                         if disney { DisneySubMenuItems(item: it, studio: studio) }
                                         CategoryMenuItems(item: it, flat: true)

@@ -257,7 +257,7 @@ struct MusicHomeView: View {
                     Button { toggle(a.id) } label: { tile }.buttonStyle(.plain)
                 } else {
                     NavigationLink(value: MusicRoute.album(a.id)) { tile }.buttonStyle(.plain)
-                        .contextMenu { MusicAlbumMenu(album: a, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil) }
+                        .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil) }
                 }
             }
         }
@@ -425,7 +425,7 @@ struct TrackRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contextMenu { if select?.on != true { TrackMenu(tracks: [track], onSelect: select?.begin) } }
+        .lockedContextMenu { if select?.on != true { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 }
 

@@ -924,7 +924,7 @@ final class MusicStore: ObservableObject {
                 }
                 if done % 10 == 0 || done == todo.count { scanning = "\(folder.title)（读取标签 \(done)/\(todo.count)）" }
                 // 每 400 首或 15 秒写回一次
-                if pending.count >= 400 || (!pending.isEmpty && Date().timeIntervalSince(lastCommit) > 15) {
+                if (pending.count >= 400 || (!pending.isEmpty && Date().timeIntervalSince(lastCommit) > 15)) && !MenuGate.isOpen {
                     commitTags(pending, folder: fid); pending = []; lastCommit = Date()
                 }
                 if let t = it.next() { let f = t.file; let nid = t.id; let art = t.cover == nil; g.addTask(priority: .utility) { (nid, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }

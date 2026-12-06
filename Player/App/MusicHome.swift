@@ -205,7 +205,7 @@ struct MusicHomeSections: View {
                             .homeCard(18)
                         }
                         .buttonStyle(.plain)
-                        .contextMenu { TrackMenu(tracks: [t]) }
+                        .lockedContextMenu { TrackMenu(tracks: [t]) }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -388,7 +388,7 @@ struct MusicCoverFlow: View {
         if a.id == current {
             NavigationLink(value: MusicRoute.album(a.id)) { art }
                 .buttonStyle(.plain)
-                .contextMenu { MusicAlbumMenu(album: a) }
+                .lockedContextMenu { MusicAlbumMenu(album: a) }
         } else {
             Button { withAnimation(.easeInOut(duration: 0.35)) { current = a.id } } label: { art }
                 .buttonStyle(.plain)

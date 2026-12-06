@@ -154,7 +154,7 @@ struct FavoriteSourcesView: View {
                                 .swipeActions {
                                     Button(role: .destructive) { favs.remove(f) } label: { Label("取消收藏", systemImage: "star.slash") }
                                 }
-                                .contextMenu {
+                                .lockedContextMenu {
                                     Button {
                                         toast = "正在重新扫描 \(f.title)…"
                                         Task { await library.rescanDir(source: s, dir: f.dir); toast = "已重新扫描 \(f.title)" }
@@ -270,7 +270,7 @@ struct AddedSourcesView: View {
                         Button { editing = s } label: { Label("修改", systemImage: "pencil") }.tint(.blue)
                     }
                 }
-                .contextMenu {
+                .lockedContextMenu {
                     if s.kind != .local {
                         Button { editing = s } label: { Label("修改", systemImage: "pencil") }
                         Button(role: .destructive) { FolderFavorites.shared.purge(source: s.id); store.remove(s) } label: { Label("删除", systemImage: "trash") }
