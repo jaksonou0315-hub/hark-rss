@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.34（build 221），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.35（build 222），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -218,3 +218,6 @@
 - Emby：列表请求加 `Studios` 字段，存 `RemoteFile.meta["studios"]`（| 分隔）；`Groupings.nets(i)` 合并 keywords 与 studios。旧 Emby 条目需重扫该源才有 studios。
 - `Groupings.refreshCollections`：items 变化 3 秒防抖；合集内（库里有的）过半归 迪斯尼/尼克/CN → 整个合集归它（在 autoDisney 之前判断，BL/短剧之后）。
 - 布偶：title/originalTitle/collectionName 含 muppet，或中文「布偶」+ Jim Henson 出品 → 迪斯尼；fraggle/sesame/芝麻街排除。
+
+## 1.23.35 移除音乐连带清理（未真机验证）
+- MusicStore.removeFolders / removeSource（SourceStore.remove 调用）/ purgeOrphans（启动时，SourceStore.restored 为 true 才执行）。都走 purgeDeleted 清缓存、封面、歌词、收藏。

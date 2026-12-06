@@ -263,6 +263,7 @@ final class MusicStore: ObservableObject {
                 if me.mvs.isEmpty { me.mvs = r.mvs }
                 me.loaded = true
                 MusicOffline.shared.refreshIds()
+                me.purgeOrphans()
                 // 1.23.33：已导入的歌按新规则重算专辑分组（不重扫网盘），旧 key 上的设置迁到新 key
                 let regrouped = me.applyGrouping()
                 if r.migrated || regrouped { me.save() }
@@ -465,12 +466,45 @@ final class MusicStore: ObservableObject {
         regroup()
     }
 
+    /// 1.23.35：移除音乐库文件夹时，歌一起移出曲库，并清本机缓存、歌词缓存、没人再用的封面，收藏 / 歌单 / 最近播放同步去掉。
+    /// 同一个文件同时在外层文件夹里（文件夹套文件夹）也一起移除。
     func removeFolder(_ f: MusicFolder) {
-        removedFolders.insert(f.id)
-        folders.removeAll { $0.id == f.id }
-        tracks.removeAll { $0.folderId == f.id }
-        mvs.removeAll { $0.folderId == f.id }
+        removeFolders([f])
+    }
+
+    func removeFolders(_ fs: [MusicFolder]) {
+        guard !fs.isEmpty else { return }
+        let ids = Set(fs.map(\.id))
+        removedFolders.formUnion(ids)
+        let files = Set(tracks.filter { ids.contains($0.folderId) }.map { $0.sourceId.uuidString + ":" + $0.file.id })
+        let gone = Set(tracks.filter { ids.contains($0.folderId) || files.contains($0.sourceId.uuidString + ":" + $0.file.id) }.map(\.id))
+        let goneMV = mvs.filter { ids.contains($0.folderId) }
+        folders.removeAll { ids.contains($0.id) }
+        MusicPlayer.shared.drop(gone.union(goneMV.map(\.id)))
+        for t in goneMV {
+            MusicOffline.shared.remove(t)
+            if let c = t.cover, !c.hasPrefix("http") { try? FileManager.default.removeItem(at: Self.coverDir.appendingPathComponent(c)) }
+        }
+        mvs.removeAll { ids.contains($0.folderId) }
+        purgeDeleted(gone)      // 写盘在里面
         save()
+    }
+
+    /// 文件源被删掉：它的音乐库文件夹一起移除
+    func removeSource(_ id: UUID) {
+        removeFolders(folders.filter { $0.sourceId == id })
+    }
+
+    /// 启动时：文件源已经不在的音乐库文件夹清掉（以前删文件源不会连带删音乐）
+    private func purgeOrphans() {
+        guard SourceStore.shared.restored else { return }
+        let live = Set(SourceStore.shared.sources.map(\.id))
+        let orphans = folders.filter { !live.contains($0.sourceId) }
+        if !orphans.isEmpty { removeFolders(orphans) }
+        // 文件夹已不在、却还留在曲库里的歌
+        let fids = Set(folders.map(\.id))
+        let stray = Set(tracks.filter { !fids.contains($0.folderId) && !RadioStore.isRadio($0) }.map(\.id))
+        if !stray.isEmpty { purgeDeleted(stray) }
     }
 
     func rescanAll() async {

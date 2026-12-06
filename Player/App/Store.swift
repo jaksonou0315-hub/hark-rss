@@ -5,11 +5,14 @@ import SwiftUI
 final class SourceStore: ObservableObject {
     static let shared = SourceStore()
     @Published private(set) var sources: [MediaSource] = []
+    /// 钥匙串里的文件源读成功了（读失败时不能据此清理别的数据）
+    private(set) var restored = false
     private var providers: [UUID: SourceProvider] = [:]
 
     private init() {
         if let d = Keychain.getData("sources"), let s = try? JSONDecoder().decode([MediaSource].self, from: d) {
             sources = s
+            restored = true
         }
         if !sources.contains(where: { $0.kind == .local }) {
             sources.insert(MediaSource(kind: .local, name: "本机文件"), at: 0)
@@ -43,6 +46,7 @@ final class SourceStore: ObservableObject {
         ScanCenter.shared.cancel(s.id)             // stop queued scan jobs, drop snapshots
         LibraryStore.shared.removeSource(s.id)     // cascade: its library folders and items
         FolderFavorites.shared.purge(source: s.id)
+        MusicStore.shared.removeSource(s.id)       // 1.23.35：音乐库里这个源的歌、缓存一起移除
     }
 
     /// Drop the cached provider so the next call rebuilds it from stored credentials (token refresh path).
