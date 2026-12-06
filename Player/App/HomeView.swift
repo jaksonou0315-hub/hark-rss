@@ -414,7 +414,7 @@ enum Groupings {
 
     static func autoCategory(_ i: LibraryItem, ignoreBL: Bool = false) -> Category {
         // Regex-heavy, so memoise per item; the signature changes whenever the inputs do.
-        let sig = "\(ignoreBL)|\(i.title)|\(i.originalTitle ?? "")|\(i.tmdbId ?? 0)|\(i.kind)|\(i.keywords?.count ?? -1)|\(i.genres?.joined() ?? "")|\(i.files.count)|\(i.files.first?.id ?? "")|\(i.dbGenres?.joined() ?? "-")|\(i.collectionId ?? 0)|\(collVersion)|\(i.files.first?.file.meta["studios"] ?? "")"
+        let sig = "\(ignoreBL)|\(i.title)|\(i.originalTitle ?? "")|\(i.tmdbId ?? 0)|\(i.kind)|\(i.keywords?.count ?? -1)|\(i.genres?.joined() ?? "")|\(i.files.count)|\(i.files.first?.id ?? "")|\(i.dbGenres?.joined() ?? "-")|\(i.collectionId ?? 0)|\(collVersion)|\(i.files.first?.file.meta["studios"] ?? "")|\(i.files.first?.file.meta["genres"] ?? "")"
         let key = (ignoreBL ? "b:" : "a:") + i.id
         memoLock.lock(); let hit = autoMemo[key]; memoLock.unlock()
         if let hit, hit.0 == sig { return hit.1 }
@@ -451,8 +451,19 @@ enum Groupings {
         "boys' love", "boys love", "boy's love", "boys' love (bl)", "bl", "bl drama", "bl series", "bl manga", "bl anime",
         "yaoi", "shounen ai", "shounen-ai", "shōnen-ai", "danmei", "gay romance", "gay love", "gay couple",
         "gay relationship", "gay lead character", "gay theme", "gay kiss", "male homosexuality", "homosexual relationship",
+        // 1.23.37：百合和泛 LGBTQ 也归 BL（用户要求）。整词匹配，不做子串，避免误伤
+        "girls' love", "girls love", "girl's love", "gl", "gl drama", "gl series", "yuri", "shoujo ai", "shoujo-ai", "shōjo-ai",
+        "lesbian", "lesbian relationship", "lesbian romance", "lesbian love", "lesbian couple", "lesbian lead character", "female homosexuality",
+        "lgbt", "lgbtq", "lgbtq+", "lgbt interest", "lgbt-interest", "lgbtq interest", "queer", "queer cinema", "queer love", "queer romance",
+        "gay", "gay interest", "bisexual", "bisexuality", "transgender", "trans woman", "trans man", "transgender woman",
+        "transgender man", "non-binary", "nonbinary", "coming out", "same-sex marriage", "same sex marriage", "same-sex relationship",
+        "homosexuality", "homosexual", "lgbt pride", "gay pride", "pride parade",
     ]
-    private static let blRegex = try! NSRegularExpression(pattern: "(^|[^A-Za-z])BL([^A-Za-z]|$)|耽美|boys'? ?love|yaoi|腐剧", options: [.caseInsensitive])
+    /// Emby / Jellyfin 的 Genres / Tags（小写整词）
+    private static let blServerTags: Set<String> = ["lgbt", "lgbtq", "lgbtq+", "gay & lesbian", "gay and lesbian", "queer", "bl", "gl", "boys' love", "girls' love", "yuri", "yaoi", "同性", "耽美", "百合"]
+    private static let blRegex = try! NSRegularExpression(pattern: "(^|[^A-Za-z])(BL|GL)([^A-Za-z]|$)|耽美|boys'? ?love|girls'? ?love|yaoi|(^|[^A-Za-z])yuri([^A-Za-z]|$)|(^|[^A-Za-z])lgbtq?\\+?([^A-Za-z]|$)|(^|[^A-Za-z])queer([^A-Za-z]|$)|腐剧|百合剧|百合劇|百合片|百合电影|百合短剧|同性|同志|拉拉|跨性别|跨性別", options: [.caseInsensitive])
+    /// 「百合」单独出现时只看文件夹名（整段就是百合，或以百合开头 / 结尾，如「百合」「百合合集」「泰国百合」），不看文件名，避免误伤片名里的百合（如《百合花》）
+    private static let lilyFolderRegex = try! NSRegularExpression(pattern: "^(.{0,6}百合|百合.{0,4})$", options: [])
     private static let concertKeywords: Set<String> = ["concert", "concert film", "live concert", "concert tour", "live performance", "music concert"]
     private static let shortKeywords: Set<String> = ["short drama", "vertical drama", "micro drama", "mini drama", "vertical series"]
     /// TMDB networks / production companies of short-drama apps (matched as substrings, lowercased)
@@ -471,16 +482,19 @@ enum Groupings {
     }
     private static func autoBL(_ i: LibraryItem) -> Bool {
         let kw = i.keywords ?? []
-        if kw.contains(where: { blKeywords.contains($0) || $0.contains("boys' love") || $0.contains("boys’ love") || $0.contains("yaoi") }) { return true }
-        // Douban genre 「同性」, unless TMDB says it's only girls' love
-        if i.dbGenres?.contains("同性") == true {
-            let gl = kw.contains { $0.contains("girls' love") || $0 == "lesbian" || $0 == "lesbian relationship" || $0.contains("yuri") }
-            if !gl { return true }
-        }
-        // file / folder names (path-based drives keep folder names in the path)
+        if kw.contains(where: { blKeywords.contains($0) || $0.contains("boys' love") || $0.contains("boys’ love") || $0.contains("girls' love") || $0.contains("girls’ love") || $0.contains("yaoi") || $0.contains("lesbian") || $0.contains("lgbt") }) { return true }
+        // 豆瓣「同性」：1.23.37 起百合也算，一律归 BL
+        if i.dbGenres?.contains("同性") == true { return true }
         for f in i.files.prefix(3) {
+            // Emby / Jellyfin 服务器的类型 / 标签
+            if let g = f.file.meta["genres"], g.lowercased().split(separator: "|").contains(where: { blServerTags.contains(String($0).trimmingCharacters(in: .whitespaces)) }) { return true }
+            // file / folder names (path-based drives keep folder names in the path)
             let s = f.file.path.contains("/") ? f.file.path : f.file.name
             if blRegex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
+            for comp in s.split(separator: "/").dropLast() {
+                let c = String(comp)
+                if lilyFolderRegex.firstMatch(in: c, range: NSRange(c.startIndex..., in: c)) != nil { return true }
+            }
         }
         return false
     }

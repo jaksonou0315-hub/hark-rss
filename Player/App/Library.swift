@@ -402,7 +402,7 @@ final class LibraryStore: ObservableObject {
         var failed = Set(UserDefaults.standard.stringArray(forKey: "studios.failed") ?? [])
         let todo = items.filter { it in
             (it.tmdbId ?? 0) > 0 && !failed.contains(it.id)
-                && !(it.keywords ?? []).contains { $0.hasPrefix("net:") || $0 == "#net1" }
+                && !(it.keywords ?? []).contains("#kw1")   // 1.23.37：补拉时一并拉 TMDB 关键词（百合 / LGBTQ 归 BL）
         }.map { ($0.id, $0.tmdbId ?? 0, $0.isTV) }
         guard !todo.isEmpty else { return }
         var pending: [String: TMDB.Studios] = [:]
@@ -413,8 +413,9 @@ final class LibraryStore: ObservableObject {
             var xs = items
             for i in xs.indices {
                 guard let d = pending[xs[i].id] else { continue }
-                let kept = (xs[i].keywords ?? []).filter { !$0.hasPrefix("net:") && $0 != "#net1" }
-                xs[i].keywords = kept + d.nets + ["#net1"]
+                let kept = (xs[i].keywords ?? []).filter { !$0.hasPrefix("net:") && $0 != "#net1" && $0 != "#kw1" }
+                let newKw = d.keywords.filter { !kept.contains($0) }
+                xs[i].keywords = kept + newKw + d.nets + ["#net1", "#kw1"]
                 if xs[i].collectionId == nil, let c = d.collectionId {
                     xs[i].collectionId = c; xs[i].collectionName = d.collectionName; xs[i].collectionPoster = d.collectionPoster
                 }

@@ -228,3 +228,4 @@
 
 ## 1.23.37 CN卡通电视剧子分类（未真机验证，未出包）
 - Studio.cn.subs 加 .tv；studioSub 去掉 CN 专用分支，走通用规则（动画剧→动画，真人剧→电视剧）。
+- 1.23.37 另含：百合/LGBTQ 归 BL（autoBL 扩充 blKeywords、blServerTags、lilyFolderRegex；TMDB.studios 带 append keywords，backfillStudios 以 #kw1 标记重补一次；Emby 列表 Fields 加 Genres,Tags 存 meta["genres"]，旧条目需重扫该源）。

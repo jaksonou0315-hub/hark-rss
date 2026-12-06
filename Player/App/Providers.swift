@@ -292,6 +292,13 @@ final class DAVParser: NSObject, XMLParserDelegate {
 
 final class EmbyProvider: SourceProvider {
     /// 1.23.34：服务器的 Studios（制作公司 / 电视台），存成「|」分隔，分类时当 net: 关键词用
+    /// 1.23.37：服务器上的 Genres + Tags（用来判断 BL / 百合 / LGBTQ）
+    static func genreTags(_ it: [String: Any]) -> String? {
+        let g = (it["Genres"] as? [String]) ?? []
+        let t = (it["Tags"] as? [String]) ?? []
+        let all = (g + t).filter { !$0.isEmpty }
+        return all.isEmpty ? nil : all.joined(separator: "|")
+    }
     static func studioNames(_ it: [String: Any]) -> String? {
         let names = ((it["Studios"] as? [[String: Any]]) ?? []).compactMap { $0["Name"] as? String }.filter { !$0.isEmpty }
         return names.isEmpty ? nil : names.joined(separator: "|")
@@ -351,7 +358,7 @@ final class EmbyProvider: SourceProvider {
         if source.token.isEmpty { source = try await EmbyProvider.login(source); await SourceStore.shared.updateCredentials(source) }
         let o: [String: Any]
         if let dir {
-            o = try await get("/Users/\(source.userId)/Items?ParentId=\(dir.id)&Fields=Overview,ProductionYear,MediaSources,Path,Studios&SortBy=SortName&SortOrder=Ascending&EnableImageTypes=Primary,Backdrop")
+            o = try await get("/Users/\(source.userId)/Items?ParentId=\(dir.id)&Fields=Overview,ProductionYear,MediaSources,Path,Studios,Genres,Tags&SortBy=SortName&SortOrder=Ascending&EnableImageTypes=Primary,Backdrop")
         } else {
             o = try await get("/Users/\(source.userId)/Views")
         }
@@ -371,6 +378,7 @@ final class EmbyProvider: SourceProvider {
             if let ticks = it.int64("RunTimeTicks") { f.meta["runtime"] = String(ticks / 10_000_000) }
             if let path = it.str("Path") { f.meta["filePath"] = path }
             if let st = EmbyProvider.studioNames(it) { f.meta["studios"] = st }
+            if let g = EmbyProvider.genreTags(it) { f.meta["genres"] = g }
             return f
         }
     }
@@ -382,7 +390,7 @@ final class EmbyProvider: SourceProvider {
         var start = 0
         let parent = dir.map { "&ParentId=\($0.id)" } ?? ""
         while out.count < 50000 {
-            let o = try await get("/Users/\(source.userId)/Items?Recursive=true&IncludeItemTypes=Movie,Episode,Video\(parent)&Fields=Overview,ProductionYear,Path,ParentId,Studios&SortBy=SortName&StartIndex=\(start)&Limit=500&EnableImageTypes=Primary")
+            let o = try await get("/Users/\(source.userId)/Items?Recursive=true&IncludeItemTypes=Movie,Episode,Video\(parent)&Fields=Overview,ProductionYear,Path,ParentId,Studios,Genres,Tags&SortBy=SortName&StartIndex=\(start)&Limit=500&EnableImageTypes=Primary")
             let items = o.arr("Items")
             for it in items {
                 let id = it.str("Id") ?? ""
@@ -399,6 +407,7 @@ final class EmbyProvider: SourceProvider {
                 if let ticks = it.int64("RunTimeTicks") { f.meta["runtime"] = String(ticks / 10_000_000) }
                 if let path = it.str("Path") { f.meta["filePath"] = path }
                 if let st = EmbyProvider.studioNames(it) { f.meta["studios"] = st }
+                if let g = EmbyProvider.genreTags(it) { f.meta["genres"] = g }
                 out.append(f)
             }
             start += items.count
