@@ -233,3 +233,4 @@
 ## 1.23.38 长按菜单锁（未真机验证）
 - MenuGate.swift（合并了 HomeView 里原来的首页 MenuGate）：opened/closed 计数 + 40 秒保险解锁；after/post 排队；waitClosed 给后台任务用；busy/pending/flushSoon 兼容首页。
 - 新代码一律用 .lockedContextMenu，不要直接写 .contextMenu。
+- 1.23.38 另含边扫边出现：publish 不再 staging（ready 恒 true）；publisher 4/8/15 秒；visibleIds（PosterTile onAppear）优先匹配；rescanDir 期间 liveMergeDir 每 5 秒原地合并（只增改，删除仍在扫完后）。全量 buildItems 仍在后台线程每次重建，没做到按文件夹增量。

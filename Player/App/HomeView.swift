@@ -1163,12 +1163,22 @@ struct PosterTile: View {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(.white).shadow(radius: 2).padding(6)
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    // 1.23.38 边扫边出现：还没匹配到海报的先标「匹配中」
+                    if item.tmdbId == nil, item.poster == nil, LibraryStore.shared.matching {
+                        Text("匹配中").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(Color.black.opacity(0.55), in: Capsule()).padding(6)
+                    }
+                }
             Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
             Text(item.isTV ? "共\(max(1, item.seasons.count))季" : (item.year.map { String($0) } ?? "电影"))
                 .font(.caption).foregroundStyle(.white.opacity(0.6))
         }
         .frame(width: width)
         .contentShape(Rectangle())        // taps land on this tile only
+        .onAppear { LibraryStore.shared.markVisible(item.id, true) }      // 1.23.38 屏幕上的先匹配
+        .onDisappear { LibraryStore.shared.markVisible(item.id, false) }
     }
 }
 

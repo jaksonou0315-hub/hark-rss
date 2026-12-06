@@ -577,7 +577,8 @@ final class LibraryStore: ObservableObject {
     private func publish(_ built: [LibraryItem], keepMissing: Bool) {
         var visible: [LibraryItem] = []
         for it in built {
-            let ready = it.tmdbId != nil || it.poster != nil || knownIds.contains(it.id) || (matchTried.contains(it.id) && !inMatch.contains(it.id)) || matchGaveUp(it)
+            // 1.23.38：读到即显示（用户要求边扫边出现）。未匹配的先用解析出的片名 + 占位海报，matchLoop 匹配后原地替换
+            let ready = true
             if ready { visible.append(it); staged[it.id] = nil }
             else {
                 if staged[it.id] == nil { stagedOrder.append(it.id) }
@@ -617,8 +618,10 @@ final class LibraryStore: ObservableObject {
         let publisher = Task { @MainActor [weak self] in
             var lastSig = -1
             while !Task.isCancelled {
-                // a full rebuild of every file each time: not more often than every 15 s (was 3 s)
-                try? await Task.sleep(for: .seconds(15))
+                // 1.23.38：约 4 秒一次（大库 / 发热时放慢）；重建在后台线程，主线程只做按原顺序合并
+                let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+                let big = (self?.scanFound ?? 0) > 40_000
+                try? await Task.sleep(for: .seconds(hot ? 15 : big ? 8 : 4))
                 guard let self, !Task.isCancelled else { return }
                 let sig = self.scanFound &* 31 &+ self.foldersLeft
                 if sig == lastSig { continue }                      // nothing new was read
@@ -953,6 +956,28 @@ final class LibraryStore: ObservableObject {
         } }
     }
 
+    private func liveMergeDir(source: MediaSource, dir: RemoteFile?, name: String) async {
+        let all = await ScanCenter.shared.snapshotFound(folders.filter { $0.sourceId == source.id })
+        let dirPath = dir?.path ?? ""
+        let f = dir == nil ? all : all.filter { x in
+            (!dirPath.isEmpty && x.file.path.hasPrefix(dirPath)) || x.parents.contains(name) || x.folder.dir.id == dir?.id
+        }
+        guard !f.isEmpty else { return }
+        let current = items
+        var (built, _) = await Task.detached(priority: .utility) { Self.buildItems(f, current: current) }.value
+        built = keepOtherSourceFiles(built, source: source.id)
+        let byId = Dictionary(built.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        await MenuGate.waitClosed()
+        var next = items
+        var seen = Set<String>()
+        for i in next.indices { if let b = byId[next[i].id] { next[i] = b; seen.insert(b.id) } }     // 原地替换，不重排
+        let fresh = built.filter { !seen.contains($0.id) }
+        guard !fresh.isEmpty || !seen.isEmpty else { return }
+        next.insert(contentsOf: fresh, at: 0)
+        items = next
+        refreshCounts()
+    }
+
     /// 长按「重新扫描」 on a drive folder: relist it and everything under it now, rebuild, match what's new.
     func rescanDir(source: MediaSource, dir: RemoteFile?, newOnly: Bool = false) async {
         guard !source.kind.isMediaServer else { await scan(force: true); return }
@@ -964,7 +989,17 @@ final class LibraryStore: ObservableObject {
         let center = ScanCenter.shared
         center.newOnly = newOnly
         let run = CrawlRunHandle.make(center: center, source: source, db: center.db(source.id), gate: center.gate(source), force: !newOnly) { [weak self] m in self?.progress = m; self?.dirScan = "\(newOnly ? "只扫新增" : "重新扫描")「\(name)」"; self?.live.line = m }
+        // 1.23.38：边扫边出现，每 5 秒把已读到的合并进片库（只增改，不删；删除在扫完后统一处理）
+        let livePub = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+                try? await Task.sleep(for: .seconds(hot ? 15 : 5))
+                guard let self, !Task.isCancelled else { return }
+                await self.liveMergeDir(source: source, dir: dir, name: name)
+            }
+        }
         await run(dir)
+        livePub.cancel()
         center.newOnly = false
         center.db(source.id).flush()
         let before = Set(items.map(\.id))
@@ -1198,9 +1233,14 @@ final class LibraryStore: ObservableObject {
     }
     /// 4 lookups in flight at once (one at a time took 1–3 s per title from China); results are applied on the main actor.
     private static let matchWidth = 4
+    /// 当前屏幕上的海报（PosterTile 出现 / 消失时登记），匹配时优先；不发布，不触发重绘
+    private(set) var visibleIds = Set<String>()
+    func markVisible(_ id: String, _ on: Bool) { if on { visibleIds.insert(id) } else { visibleIds.remove(id) } }
     private func nextToMatch() -> LibraryItem? {
         guard MetaPrefs.autoFetch else { return nil }         // 设置 › 元数据和封面 › 自动下载元数据
         if let s = stagedOrder.lazy.compactMap({ self.staged[$0] }).first(where: { !self.matchTried.contains($0.id) && !self.matchGaveUp($0) }) { return s }
+        // 1.23.38：屏幕上正显示的先匹配
+        if !visibleIds.isEmpty, let v = items.first(where: { visibleIds.contains($0.id) && needsMatch($0) && !matchTried.contains($0.id) && !matchGaveUp($0) }) { return v }
         return items.first(where: { needsMatch($0) && !matchTried.contains($0.id) && !matchGaveUp($0) })
     }
     /// 刮削失败账本: 3 automatic misses in a row → automatic matching skips it (a manual match always goes through).
