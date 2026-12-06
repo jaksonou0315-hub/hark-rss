@@ -23,14 +23,19 @@ enum MenuGate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { NotificationCenter.default.post(name: .menuGateFlush, object: nil) }
     }
 
+    /// 给 MenuFreeze 的 ==（非主线程隔离）读：菜单开着时菜单内容不重算
+    nonisolated(unsafe) static var frozen = false
+
     static func opened() {
         openCount += 1
+        frozen = true
         // 保险：万一系统没回调关闭，40 秒后自动解锁，不让片库一直不更新
         watchdog?.cancel()
         watchdog = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 40_000_000_000)
             guard !Task.isCancelled, openCount > 0 else { return }
             openCount = 0
+            frozen = false
             closedAt = Date()
             drain(); flushSoon()
         }
@@ -38,7 +43,7 @@ enum MenuGate {
 
     static func closed() {
         openCount = max(0, openCount - 1)
-        if openCount == 0 { closedAt = Date(); watchdog?.cancel(); watchdog = nil; drain(); flushSoon() }
+        if openCount == 0 { frozen = false; closedAt = Date(); watchdog?.cancel(); watchdog = nil; drain(); flushSoon() }
     }
 
     /// 菜单开着就排队（同一个 key 只留最后一次），关了马上执行
@@ -70,9 +75,18 @@ extension View {
     /// 和 .contextMenu 一样，只是菜单打开期间锁住后台刷新
     func lockedContextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some View {
         contextMenu {
-            Group { menuItems() }
+            // 1.23.40：菜单开着时，海报格子因为片库更新被重绘，也不重建菜单内容（否则菜单会滚回顶部、闪一下）
+            MenuFreeze(content: Group { menuItems() }
                 .onAppear { MenuGate.opened() }
-                .onDisappear { MenuGate.closed() }
+                .onDisappear { MenuGate.closed() })
+                .equatable()
         }
     }
+}
+
+/// 菜单打开期间 == 永远为真，SwiftUI 就不会重算菜单内容
+struct MenuFreeze<C: View>: View, Equatable {
+    let content: C
+    nonisolated static func == (a: Self, b: Self) -> Bool { MenuGate.frozen }
+    var body: some View { content }
 }

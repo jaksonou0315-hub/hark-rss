@@ -1076,7 +1076,7 @@ struct CategoryMenuItems: View {
         let manual = Groupings.categoryOverride(item.id) != nil
         if flat {
             Section("移到分类（当前：\(cur.name)）") { items(cur: cur, manual: manual) }
-                .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
+                .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in if !MenuGate.isOpen { tick += 1 } }
         } else {
             Menu { items(cur: cur, manual: manual) } label: { Label("移到分类（当前：\(cur.name)）", systemImage: "folder.badge.gearshape") }
                 .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
