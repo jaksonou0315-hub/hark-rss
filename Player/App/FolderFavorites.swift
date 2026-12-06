@@ -27,7 +27,7 @@ final class FolderFavorites: ObservableObject {
     nonisolated static func musicKind(_ name: String?) -> MusicKind? {
         guard let raw = name?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
         let n = raw.lowercased()
-        if n.contains("有声书") || n.contains("有声小说") || n.contains("audiobook") || n.contains("audio book") { return .audiobook }
+        if n.contains("有声书") || n.contains("有声小说") || n.contains("广播剧") || n.contains("audio drama") || n.contains("audiobook") || n.contains("audio book") { return .audiobook }
         if n.contains("音乐剧") || n.contains("musical") { return nil }
         if n.contains("音乐") || n.contains("music") { return .music }
         return nil

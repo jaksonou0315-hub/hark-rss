@@ -239,5 +239,5 @@
 - TMDB 详情落盘 + TMDB.cachedDetails / detailsId；PosterTone.prime/applyCached（Caches/poster-tone）；LogoImage；MediaEngine.mediaInfo()（MPV）→ MediaInfoStore.record；115 不 VLC 探测。Emby MediaStreams 写媒体信息还没做。
 
 ## 1.23.40 音乐收藏归类与中文（未真机验证）
-- FolderFavorites.musicKind：文件夹名含「有声书/有声小说/audiobook」→有声书，含「音乐/music」（排除音乐剧/musical）→音乐。toggle 对这些文件夹改为加/移 MusicStore，返回提示文字；contains 查 MusicStore。FavoriteSourcesView .task 调 migrateMusic 迁移旧收藏。同步来的收藏跳过这类文件夹。
+- FolderFavorites.musicKind：文件夹名含「有声书/有声小说/广播剧/audiobook」→有声书，含「音乐/music」（排除音乐剧/musical）→音乐。toggle 对这些文件夹改为加/移 MusicStore，返回提示文字；contains 查 MusicStore。FavoriteSourcesView .task 调 migrateMusic 迁移旧收藏。同步来的收藏跳过这类文件夹。
 - Info.plist：CFBundleDevelopmentRegion/CFBundleLocalizations=zh-Hans；project.yml developmentLanguage zh-Hans。ZhEditButton 替换全部 EditButton。
