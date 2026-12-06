@@ -66,12 +66,13 @@ enum Groupings {
         case movie, animeMovie, tv, marvel, disney, nick, cn, shortDrama, anime, variety, doc, concert, bl, other
         // 1.23.41 品牌
         case muppets, snoopy, netflix, hbo, dc, dreamworks, ghibli
+        case disneyplus     // 1.23.44
         var name: String {
             switch self {
             case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动画"
             case .variety: "综艺"; case .doc: "纪录片"; case .bl: "BL"; case .other: "其他"
             case .shortDrama: "短剧漫剧"; case .concert: "演唱会"; case .marvel: "漫威"; case .disney: "迪斯尼"; case .nick: "尼克频道"; case .cn: "CN卡通"
-            case .muppets: "布偶"; case .snoopy: "史努比"; case .netflix: "Netflix"; case .hbo: "HBO"; case .dc: "DC"; case .dreamworks: "梦工厂"; case .ghibli: "吉卜力"
+            case .muppets: "布偶"; case .snoopy: "史努比"; case .netflix: "Netflix"; case .hbo: "HBO"; case .dc: "DC"; case .dreamworks: "梦工厂"; case .ghibli: "吉卜力"; case .disneyplus: "Disney+"
             }
         }
         var icon: String {
@@ -79,7 +80,7 @@ enum Groupings {
             case .movie: "film"; case .animeMovie: "sparkles.tv"; case .tv: "tv"; case .anime: "sparkles"
             case .variety: "music.mic"; case .doc: "globe.asia.australia"; case .bl: "heart"; case .other: "square.grid.2x2"
             case .shortDrama: "iphone"; case .concert: "music.note"; case .marvel: "bolt.shield"; case .disney: "wand.and.stars"; case .nick: "star.bubble"; case .cn: "tortoise"
-            case .muppets: "theatermasks"; case .snoopy: "pawprint"; case .netflix: "play.tv"; case .hbo: "tv.and.mediabox"; case .dc: "shield.lefthalf.filled"; case .dreamworks: "moon.stars"; case .ghibli: "wind"
+            case .muppets: "theatermasks"; case .snoopy: "pawprint"; case .netflix: "play.tv"; case .hbo: "tv.and.mediabox"; case .dc: "shield.lefthalf.filled"; case .dreamworks: "moon.stars"; case .ghibli: "wind"; case .disneyplus: "plus.rectangle"
             }
         }
     }
@@ -301,20 +302,21 @@ enum Groupings {
     enum Studio: String {
         case disney, nick, cn, short, marvel
         case muppets, snoopy, netflix, hbo, dc, dreamworks, ghibli      // 1.23.41
+        case disneyplus                                                 // 1.23.44
         /// 首页品牌 logo 一排的顺序（用户定）
-        static let brands: [Studio] = [.disney, .muppets, .snoopy, .marvel, .nick, .cn, .netflix, .hbo, .dc, .dreamworks, .ghibli]
+        static let brands: [Studio] = [.disney, .disneyplus, .muppets, .snoopy, .marvel, .nick, .cn, .netflix, .hbo, .dc, .dreamworks, .ghibli]
         init?(category c: Category) {
             switch c {
             case .marvel: self = .marvel; case .disney: self = .disney; case .nick: self = .nick; case .cn: self = .cn; case .shortDrama: self = .short
             case .muppets: self = .muppets; case .snoopy: self = .snoopy; case .netflix: self = .netflix; case .hbo: self = .hbo
-            case .dc: self = .dc; case .dreamworks: self = .dreamworks; case .ghibli: self = .ghibli
+            case .dc: self = .dc; case .dreamworks: self = .dreamworks; case .ghibli: self = .ghibli; case .disneyplus: self = .disneyplus
             default: return nil
             }
         }
         var category: Category {
             switch self {
             case .marvel: .marvel; case .disney: .disney; case .nick: .nick; case .cn: .cn; case .short: .shortDrama
-            case .muppets: .muppets; case .snoopy: .snoopy; case .netflix: .netflix; case .hbo: .hbo; case .dc: .dc; case .dreamworks: .dreamworks; case .ghibli: .ghibli
+            case .muppets: .muppets; case .snoopy: .snoopy; case .netflix: .netflix; case .hbo: .hbo; case .dc: .dc; case .dreamworks: .dreamworks; case .ghibli: .ghibli; case .disneyplus: .disneyplus
             }
         }
         var name: String { category.name }
@@ -323,7 +325,7 @@ enum Groupings {
             case .short: ""
             case .marvel: "logo-marvel"; case .disney: "logo-disney"; case .nick: "logo-nick"; case .cn: "logo-cn"
             case .muppets: "logo-muppets"; case .snoopy: "logo-snoopy"; case .netflix: "logo-netflix"; case .hbo: "logo-hbo"
-            case .dc: "logo-dc"; case .dreamworks: "logo-dreamworks"; case .ghibli: "logo-ghibli"
+            case .dc: "logo-dc"; case .dreamworks: "logo-dreamworks"; case .ghibli: "logo-ghibli"; case .disneyplus: "logo-disneyplus"
             }
         }
         /// 专属页顶部渐变色
@@ -341,12 +343,13 @@ enum Groupings {
             case .dreamworks: Color(red: 0.15, green: 0.35, blue: 0.65)
             case .ghibli: Color(red: 0.20, green: 0.50, blue: 0.62)
             case .short: Color(red: 0.45, green: 0.20, blue: 0.40)
+            case .disneyplus: Color(red: 0.04, green: 0.22, blue: 0.40)
             }
         }
         var subs: [DisneySub] {
             switch self {
             // 1.23.40（用户要求）：漫威、迪斯尼、尼克、CN 统一为 电影 / 动画电影 / 动画 / 电视剧
-            case .disney, .nick, .cn, .marvel, .muppets, .snoopy, .netflix, .hbo, .dc, .dreamworks, .ghibli: [.movie, .animeMovie, .anime, .tv]
+            case .disney, .nick, .cn, .marvel, .muppets, .snoopy, .netflix, .hbo, .dc, .dreamworks, .ghibli, .disneyplus: [.movie, .animeMovie, .anime, .tv]
             case .short: [.short, .ai, .manga]
             }
         }
@@ -490,6 +493,14 @@ enum Groupings {
         if nets(i).contains(where: { $0.contains("studio ghibli") }) { return true }
         return pathMatches(i, ghibliRegex)
     }
+    /// 1.23.44 Disney+：Disney+ / Hulu / FX 的剧（公司 Hulu Originals、FX Productions），路径 Disney+ / Disney Plus / Hulu
+    private static let disneyPlusRegex = try! NSRegularExpression(pattern: "disney ?\\+|disney ?plus|(^|[^A-Za-z])hulu([^A-Za-z]|$)", options: [.caseInsensitive])
+    private static func autoDisneyPlus(_ i: LibraryItem) -> Bool {
+        let ns = nets(i)
+        if ns.contains(where: { $0 == "net:disney+" || $0.contains("disney plus") || $0.hasPrefix("net:hulu") || $0.contains("hulu originals")
+            || $0 == "net:fx" || $0 == "net:fxx" || $0.contains("fx on hulu") || $0.contains("fx productions") || $0.contains("fx networks") }) { return true }
+        return pathMatches(i, disneyPlusRegex)
+    }
     /// 一部片只归一个品牌：具体 IP（布偶、史努比、漫威、DC）> 频道（尼克、CN）> 片厂（迪斯尼、梦工厂、吉卜力）> 平台（Netflix、HBO）
     static func autoBrand(_ i: LibraryItem) -> Studio? {
         if autoMuppets(i) { return .muppets }
@@ -498,9 +509,12 @@ enum Groupings {
         if autoDC(i) { return .dc }
         if autoNick(i) { return .nick }
         if autoCN(i) { return .cn }
+        // Disney+ 真人剧（曼达洛人等）不算片厂迪斯尼；迪斯尼只留片厂自己的电影 / 动画
+        if i.isTV, !isAnimation(i), autoDisneyPlus(i) { return .disneyplus }
         if autoDisney(i) { return .disney }
         if autoDreamWorks(i) { return .dreamworks }
         if autoGhibli(i) { return .ghibli }
+        if autoDisneyPlus(i) { return .disneyplus }
         if autoNetflix(i) { return .netflix }
         if autoHBO(i) { return .hbo }
         return nil
