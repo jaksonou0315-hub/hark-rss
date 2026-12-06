@@ -1137,7 +1137,7 @@ final class LibraryStore: ObservableObject {
                 var m: TMDBMatch?
                 if let tid = it.files.lazy.compactMap({ TMDB.idInPath($0.file.path + "/" + $0.file.name) }).first { m = await TMDB.byId(tid, tv: it.isTV) }
                 if m == nil {
-                    switch await TMDB.search(title: it.title, year: it.year, tv: it.isTV, hint: matchHint(it)) {
+                    switch await TMDB.search(title: it.title, year: it.year, tv: FolderRules.forcedTV(it) ?? it.isTV, hint: matchHint(it)) {
                     case .match(let x): m = x
                     case .pending(let cs): PendingMatches.shared.set(it.id, cs); refreshPending()
                     case .none: break
@@ -1429,7 +1429,7 @@ final class LibraryStore: ObservableObject {
             }
             var pendingCands: [TMDBMatch] = []
             if found == nil {
-                switch await TMDB.search(title: p.title, year: p.year, tv: item.isTV, hint: hint) {
+                switch await TMDB.search(title: p.title, year: p.year, tv: FolderRules.forcedTV(item) ?? item.isTV, hint: hint) {
                 case .match(let m): found = m
                 case .pending(let cs): pendingCands = cs
                 case .none: break

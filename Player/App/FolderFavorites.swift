@@ -246,6 +246,10 @@ struct FavoriteSourcesView: View {
             .toolbar { if section == 0 && !favs.items.isEmpty { ToolbarItem(placement: .topBarTrailing) { ZhEditButton() } } }
             .task { favs.migrateMusic(store) }
             .sheet(item: $editing) { SourceEditor(source: $0) }
+            .onReceive(NotificationCenter.default.publisher(for: .showSourcesSection)) { n in
+                // 1.23.48：星标旁选了类型 → 回到文件源首页对应分段（影视 / 音乐）
+                if let sec = n.object as? Int { section = sec; path = NavigationPath() }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .openSourceManager)) { _ in
                 if path.isEmpty { path.append(SourceRoute.manage) }
             }

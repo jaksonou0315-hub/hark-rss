@@ -6,11 +6,14 @@ import SwiftUI
 // 完成时按差异写入：影视 → FolderFavorites（收藏并加入媒体库），其余 → MusicStore 音乐库。
 
 enum PickKind: Hashable {
-    case video
+    /// 影视：类型 + 归属（1.23.48，和星标旁的胶囊同一套）
+    case video(FolderRule)
     case music(MusicKind)
-    var title: String { if case .music(let k) = self { return k.title }; return "影视" }
-    var icon: String { if case .music(let k) = self { return k.icon }; return "film" }
-    static var all: [PickKind] { [.video] + MusicKind.folderKinds.map { .music($0) } }
+    static let auto = PickKind.video(FolderRule())
+    var title: String { if case .music(let k) = self { return k.title }; if case .video(let r) = self { return r.isEmpty ? "影视" : r.label }; return "" }
+    var icon: String { if case .music(let k) = self { return k.icon }; if case .video(let r) = self { return r.isEmpty ? "film" : r.icon }; return "film" }
+    var isVideo: Bool { if case .video = self { return true }; return false }
+    var rule: FolderRule { if case .video(let r) = self { return r }; return FolderRule() }
 }
 
 struct PickedDir: Identifiable, Hashable {
@@ -31,7 +34,10 @@ final class DrivePickModel: ObservableObject {
         self.defaultMusic = defaultMusic
         var list: [PickedDir] = []
         for f in FolderFavorites.shared.items where f.sourceId == source.id {
-            if let d = f.dir { list.append(PickedDir(dir: d, kind: .video)) }
+            if let d = f.dir {
+                let r = FolderFavorites.shared.coverPath(source, d).flatMap { FolderRules.own(source.id, $0) } ?? FolderRule()
+                list.append(PickedDir(dir: d, kind: .video(r)))
+            }
         }
         for f in MusicStore.shared.folders where f.sourceId == source.id {
             if let d = f.dir, !list.contains(where: { $0.id == d.id }) { list.append(PickedDir(dir: d, kind: .music(f.k))) }
@@ -44,7 +50,7 @@ final class DrivePickModel: ObservableObject {
     func kind(_ d: RemoteFile) -> PickKind? { picked.first { $0.id == d.id }?.kind }
     func toggle(_ d: RemoteFile) {
         if let i = picked.firstIndex(where: { $0.id == d.id }) { picked.remove(at: i); return }
-        let k: PickKind = FolderFavorites.musicKind(d.name).map { .music($0) } ?? (defaultMusic ? .music(.music) : .video)
+        let k: PickKind = FolderFavorites.musicKind(d.name).map { .music($0) } ?? (defaultMusic ? .music(.music) : .auto)
         picked.append(PickedDir(dir: d, kind: k))
     }
     func setKind(_ d: RemoteFile, _ k: PickKind) {
@@ -59,14 +65,18 @@ final class DrivePickModel: ObservableObject {
         var added = 0, removed = 0
         func unset(_ p: PickedDir) {
             switch p.kind {
-            case .video: FolderFavorites.shared.setVideo(source, p.dir, on: false)
+            case .video:
+                if let path = FolderFavorites.shared.coverPath(source, p.dir) { FolderRules.set(source.id, path, nil) }
+                FolderFavorites.shared.setVideo(source, p.dir, on: false)
             case .music:
                 if let f = MusicStore.shared.folders.first(where: { $0.sourceId == source.id && $0.dir?.id == p.dir.id }) { MusicStore.shared.removeFolder(f) }
             }
         }
         func set(_ p: PickedDir) {
             switch p.kind {
-            case .video: FolderFavorites.shared.setVideo(source, p.dir, on: true)
+            case .video(let r):
+                FolderFavorites.shared.setVideo(source, p.dir, on: true)
+                if let path = FolderFavorites.shared.coverPath(source, p.dir) { FolderRules.set(source.id, path, r.isEmpty ? nil : r) }
             case .music(let k): _ = MusicStore.shared.addFolder(source: source, dir: p.dir, kind: k)
             }
         }
@@ -74,7 +84,7 @@ final class DrivePickModel: ObservableObject {
             guard let new = now[id] else { unset(old); removed += 1; continue }
             if new.kind == old.kind { continue }
             // 影视 ⇄ 音乐 要先从原来那边拿掉；音乐类型之间 addFolder 会直接改类型
-            if case .music = old.kind, case .music = new.kind {} else { unset(old) }
+            if old.kind.isVideo != new.kind.isVideo { unset(old) }
             set(new); added += 1
         }
         for p in picked where original[p.id] == nil { set(p); added += 1 }
@@ -193,12 +203,34 @@ private struct PickerDirList: View {
                     Spacer(minLength: 6)
                     if on, let k = model.kind(d) {
                         Menu {
-                            Section("目录里的内容") {
-                                ForEach(PickKind.all, id: \.self) { pk in
-                                    Button { model.setKind(d, pk) } label: {
-                                        Label(pk.title, systemImage: pk == k ? "checkmark" : pk.icon)
+                            Section("影视类型") {
+                                Button { model.setKind(d, .video(FolderRule(type: nil, brand: k.rule.brand))) } label: {
+                                    Label("自动识别", systemImage: k.isVideo && k.rule.type == nil ? "checkmark" : "wand.and.rays")
+                                }
+                                ForEach(FolderVideoType.allCases) { t in
+                                    Button { model.setKind(d, .video(FolderRule(type: t, brand: k.rule.brand))) } label: {
+                                        Label(t.name, systemImage: k.isVideo && k.rule.type == t ? "checkmark" : t.icon)
                                     }
                                 }
+                            }
+                            Section("音频（放进音乐库）") {
+                                ForEach(MusicKind.allCases) { mk in
+                                    Button { model.setKind(d, .music(mk)) } label: {
+                                        Label(mk.title, systemImage: k == .music(mk) ? "checkmark" : mk.icon)
+                                    }
+                                }
+                            }
+                            if k.isVideo {
+                                Menu {
+                                    Button { model.setKind(d, .video(FolderRule(type: k.rule.type, brand: nil))) } label: {
+                                        Label("无", systemImage: k.rule.brand == nil ? "checkmark" : "circle")
+                                    }
+                                    ForEach(FolderRules.brands, id: \.self) { b in
+                                        Button { model.setKind(d, .video(FolderRule(type: k.rule.type, brand: b))) } label: {
+                                            Label(b.name, systemImage: k.rule.brand == b ? "checkmark" : b.icon)
+                                        }
+                                    }
+                                } label: { Label("归属：\(k.rule.brand?.name ?? "无")", systemImage: "tag") }
                             }
                         } label: {
                             HStack(spacing: 3) {

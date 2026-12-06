@@ -159,7 +159,7 @@ struct FolderView: View {
                                     if let y = f.year { Text(String(y)).font(.caption2).foregroundStyle(.secondary) }
                                 }
                             }
-                            .overlay(alignment: .topTrailing) { if f.isDir { starButton(f, grid: true) } }
+                            .overlay(alignment: .topTrailing) { trailing(f, grid: true) }
                         }
                     }
                     .padding()
@@ -188,10 +188,10 @@ struct FolderView: View {
                                 }
                                 if opening == f.id { Spacer(); ProgressView() }
                             }
-                            .padding(.trailing, f.isDir ? 40 : 0)
+                            .padding(.trailing, trailingWidth(f))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: .trailing) { if f.isDir { starButton(f, grid: false) } }
+                        .overlay(alignment: .trailing) { trailing(f, grid: false) }
                         .listRowBackground(Color.clear)
                     }
                 }
@@ -277,14 +277,48 @@ struct FolderView: View {
         }
     }
 
+    // MARK: 1.23.48 星标继承 + 类型胶囊
+    /// 当前文件夹在收藏里（影视收藏或其子目录、音乐库文件夹或其子目录）→ 里面的子文件夹和文件都显示实心星
+    private var hereCovered: Bool { target.music || favs.coverPath(target.source, target.dir) != nil }
+    private func directFav(_ f: RemoteFile) -> Bool { f.isDir && favs.contains(target.source, f, music: target.music) }
+    private func inheritedStar(_ f: RemoteFile) -> Bool {
+        if f.isDir { favs.cover(target.source, parent: target.dir, kids: [f]) }
+        if directFav(f) { return false }
+        if !f.isDir { return hereCovered }
+        return target.music ? true : favs.isInherited(target.source, f)
+    }
+    /// 星标旁的类型胶囊：直接收藏的文件夹，或影视收藏里的子文件夹（可单独改，继承的显示灰色）
+    private func showsChip(_ f: RemoteFile) -> Bool {
+        guard f.isDir, !target.source.kind.isMediaServer else { return false }
+        return directFav(f) || (!target.music && favs.isInherited(target.source, f))
+    }
+    private func trailingWidth(_ f: RemoteFile) -> CGFloat {
+        (f.isDir || inheritedStar(f) ? 40 : 0) + (showsChip(f) ? 96 : 0)
+    }
+    @ViewBuilder private func trailing(_ f: RemoteFile, grid: Bool) -> some View {
+        HStack(spacing: 0) {
+            if showsChip(f) {
+                FolderTypeChip(source: target.source, dir: f, path: favs.coverPath(target.source, f), compact: grid) { msg, section in
+                    toast = msg
+                    NotificationCenter.default.post(name: .showSourcesSection, object: section)
+                }
+                .frame(maxWidth: grid ? 44 : 96, alignment: .trailing)
+            }
+            if f.isDir || inheritedStar(f) { starButton(f, grid: grid) }
+        }
+    }
+
     /// Always-visible star on folder rows/tiles: one tap to 收藏 / 取消收藏.
     private func starButton(_ f: RemoteFile, grid: Bool) -> some View {
-        favs.cover(target.source, parent: target.dir, kids: [f])
-        let inherited = !target.music && favs.isInherited(target.source, f)
-        let on = favs.contains(target.source, f, music: target.music) || inherited
+        let inherited = inheritedStar(f)
+        let on = directFav(f) || inherited
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            if inherited { favs.removeSub(target.source, f); toast = "已移除收藏，这个文件夹的影片已从媒体库移除"; return }
+            if inherited {
+                if !f.isDir { toast = "在已收藏的文件夹里，要移除请取消上一级的收藏"; return }
+                if target.music { toast = "在音乐库的文件夹里，要移除请取消上一级的收藏"; return }
+                favs.removeSub(target.source, f); toast = "已移除收藏，这个文件夹的影片已从媒体库移除"; return
+            }
             toast = favs.toggle(target.source, f, music: target.music)
         } label: {
             Image(systemName: on ? "star.fill" : "star")

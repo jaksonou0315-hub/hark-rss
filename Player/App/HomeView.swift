@@ -297,7 +297,7 @@ enum Groupings {
         default: return i.isTV ? .tv : .movie
         }
     }
-    static func blSub(_ i: LibraryItem) -> BLSub { blSubOverride(i.id) ?? autoBLSub(i) }
+    static func blSub(_ i: LibraryItem) -> BLSub { blSubOverride(i.id) ?? FolderRules.blSub(i) ?? autoBLSub(i) }
     /// TMDB has no 短片 genre, so besides the name / Douban genre also: TMDB keyword "short film" or runtime ≤ 50 min.
     private static func isMicroFilm(_ i: LibraryItem, _ hay: String) -> Bool {
         if hay.contains("微电影") || hay.contains("短片") || hay.localizedCaseInsensitiveContains("short film") { return true }
@@ -350,6 +350,7 @@ enum Groupings {
     }
     static func disneySub(_ i: LibraryItem) -> DisneySub {
         if let s = disneyDict()[i.id].flatMap(DisneySub.init(rawValue:)), Studio.disney.subs.contains(s) { return s }
+        if let s = FolderRules.studioSub(i) { return s }
         return autoDisneySub(i)
     }
     @MainActor static func setDisneySub(_ ids: [String], _ c: DisneySub?) {
@@ -437,6 +438,7 @@ enum Groupings {
         if st == .disney { return disneySub(i) }
         if let s = studioDict(st)[i.id].flatMap(DisneySub.init(rawValue:)), st.subs.contains(s) { return s }
         if st == .short { return autoShortSub(i) }
+        if let s = FolderRules.studioSub(i), st.subs.contains(s) { return s }
         // 动画 = animated series only; animated films go to 动画电影 (user, 2026-11-28)
         if isAnimation(i) { return i.isTV ? .anime : .animeMovie }
         return i.isTV ? .tv : .movie
@@ -627,7 +629,7 @@ enum Groupings {
         if isDoc(i) { return .doc }
         return .movie
     }
-    static func category(_ i: LibraryItem) -> Category { categoryOverride(i.id) ?? autoCategory(i) }
+    static func category(_ i: LibraryItem) -> Category { categoryOverride(i.id) ?? FolderRules.category(i) ?? autoCategory(i) }
     static func isBL(_ i: LibraryItem) -> Bool { category(i) == .bl }
 
     private static let blKeywords: Set<String> = [

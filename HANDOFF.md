@@ -277,3 +277,10 @@
 - 长按菜单（同 1.23.47）：lockedContextMenu 外层再包一层 MenuFreeze(.equatable)，菜单开着时整个格子不重绘，UIKit 菜单不再被更新而滚回顶部。**锁定（用户 2026-12-07 要求）：MenuGate.swift / lockedContextMenu 机制不要改，新长按菜单一律用 .lockedContextMenu。**
 - 音乐菜单（同 1.23.47）：TrackMenu 分 6 组固定顺序，MusicAlbumMenu 只是 TrackMenu(album:)；新增菜单项按这个顺序放。
 - 选择目录（同 1.23.47）：DriveFolderPicker.swift；SourceEditor.save 对还没选过目录的网盘弹出；AddedSourcesView 长按/左滑「选择目录」；FolderFavorites.setVideo 直接设影视收藏。未真机验证。
+- 1.23.47 已出包（CI 47679888345，5995708）。
+
+## 1.23.48 文件夹类型（未真机验证，未出包）
+- FolderTypes.swift：FolderVideoType、FolderRule（type + brand，UserDefaults lib.folderRules，键 来源uuid:名字路径，路径与 dirPath / coverPath 一致，子文件夹继承）、FolderRules（category / studioSub / blSub / forcedTV / set+rematch）、FolderTypeChip。
+- Groupings.category = 手动 ?? FolderRules.category ?? auto；disneySub / studioSub / blSub 也先看文件夹规则。Library 两处 TMDB.search 的 tv 用 FolderRules.forcedTV。
+- SourcesView FolderView：trailing() = 胶囊 + 星；文件和子文件夹在收藏里显示实心星（继承）；音乐文件夹里的继承星点了只提示。
+- FavoriteSourcesView 收 .showSourcesSection 切分段并回根。DriveFolderPicker 的 PickKind 改为 .video(FolderRule) / .music。
