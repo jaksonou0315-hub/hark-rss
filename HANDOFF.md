@@ -274,3 +274,4 @@
 - PendingMatchView.swift：首页 ⋯ 「待确认匹配（N）」。
 - 已匹配错的旧条目不会自动重配，需在编辑信息里改或重扫后重新匹配。
 - 音乐封面（同 1.23.47）：MusicTrack.coverFolder 标记文件夹猜的封面；merge 时标签封面可替换它；tagPass 对它也取内嵌封面；MusicStore.dropMixedFolderCovers 在 commitTags 和启动时清掉同一子文件夹里被 ≥2 个专辑共用的猜测封面。
+- 长按菜单（同 1.23.47）：lockedContextMenu 外层再包一层 MenuFreeze(.equatable)，菜单开着时整个格子不重绘，UIKit 菜单不再被更新而滚回顶部。**锁定（用户 2026-12-07 要求）：MenuGate.swift / lockedContextMenu 机制不要改，新长按菜单一律用 .lockedContextMenu。**
