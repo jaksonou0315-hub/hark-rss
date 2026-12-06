@@ -33,11 +33,39 @@ final class MediaInfoStore: ObservableObject {
     }
 
     func info(_ f: LibraryFile) -> MediaInfo { infos[f.id] ?? Self.guess(f) }
+
+    /// 播放器读到的（MPV）：文件名里有而播放器没给的（如 Atmos）保留
+    func record(_ fileId: String, _ live: MediaInfo) {
+        var m = live
+        let old = infos[fileId]
+        if m.size == 0 { m.size = old?.size ?? 0 }
+        if m.container.isEmpty { m.container = old?.container ?? "" }
+        if m.audios.isEmpty { m.audios = old?.audios ?? [] }
+        if let hint = old?.audios.first?.spatial, !hint.isEmpty, let i = m.audios.indices.first, m.audios[i].spatial.isEmpty,
+           ["EAC3", "TrueHD"].contains(m.audios[i].codec) { m.audios[i].spatial = hint }
+        infos[fileId] = m
+        persist()
+    }
+    /// 补上文件名里的信息（大小 / 容器 / Atmos）后写回
+    func recordMerged(_ f: LibraryFile, _ live: MediaInfo) {
+        var g = Self.guess(f)
+        if !live.resolution.isEmpty { g.resolution = live.resolution }
+        if !live.codec.isEmpty { g.codec = live.codec }
+        if !live.colorRange.isEmpty { g.colorRange = live.colorRange }
+        if !live.fps.isEmpty { g.fps = live.fps }
+        if !live.audios.isEmpty { g.audios = live.audios }
+        if !live.subs.isEmpty { g.subs = live.subs + g.subs.filter(\.external) }
+        g.probed = true
+        infos[f.id] = g
+        persist()
+    }
     func isProbing(_ id: String) -> Bool { running.contains(id) }
 
     func probe(_ f: LibraryFile) async {
         if infos[f.id]?.probed == true || running.contains(f.id) { return }
         guard let src = SourceStore.shared.source(f.sourceId) else { return }
+        // 1.23.39：115 不为媒体信息主动读文件（风控），只用文件名和播放时读到的
+        if src.kind == .pan115 { return }
         running.insert(f.id); objectWillChange.send()
         defer { running.remove(f.id); objectWillChange.send() }
         let provider = SourceStore.shared.provider(for: src)
@@ -65,7 +93,10 @@ final class MediaInfoStore: ObservableObject {
         else if n.contains("x264") || n.contains("h264") || n.contains("h.264") || n.contains("avc") { m.codec = "H.264" }
         else if n.contains("av1") { m.codec = "AV1" }
         if n.contains("2160p") || n.contains("4k") || n.contains("uhd") { m.resolution = "4K" }
-        else if n.contains("1080p") { m.resolution = "1080p" } else if n.contains("720p") { m.resolution = "720p" }
+        else if n.contains("1080p") || n.contains("1080i") { m.resolution = "1080p" } else if n.contains("720p") { m.resolution = "720p" }
+        else if n.contains("480p") { m.resolution = "480p" }
+        if n.contains("10bit") || n.contains("10-bit") { m.codec += m.codec.isEmpty ? "" : " 10bit" }
+        if n.contains("remux") { m.container += " (Remux)" }
         var a = MediaInfo.Audio(codec: "", channels: "", language: "", title: "", spatial: "")
         if n.contains("truehd") { a.codec = "TrueHD" }
         else if n.contains("ddp") || n.contains("eac3") || n.contains("e-ac-3") || n.contains("dd+") { a.codec = "EAC3" }
@@ -199,7 +230,15 @@ final class VLCProbe: NSObject, VLCMediaDelegate {
 
 struct MediaInfoCards: View {
     let file: LibraryFile
+    var runtimeMin: Int? = nil          // TMDB 片长，用来估算码率
     @ObservedObject private var store = MediaInfoStore.shared
+
+    private func bitrate(_ m: MediaInfo) -> String {
+        guard m.size > 0, let rt = runtimeMin, rt > 0 else { return "" }
+        let mbps = Double(m.size) * 8 / Double(rt * 60) / 1_000_000
+        guard mbps >= 0.3 else { return "" }
+        return (mbps >= 10 ? "\(Int(mbps.rounded())) Mbps" : String(format: "%.1f Mbps", mbps)) + "（估算）"
+    }
 
     var body: some View {
         let m = store.info(file)
@@ -218,11 +257,11 @@ struct MediaInfoCards: View {
                         row("编码", m.codec)
                         row("分辨率", m.resolution)
                         row("帧率", m.fps)
+                        row("码率", bitrate(m))
                         row("容器", m.container)
                     }
-                    if m.audios.isEmpty {
-                        card("音频", "music.note") { row("编码", "") }
-                    } else {
+                    // 1.23.39：没有音频 / 字幕信息就不显示空卡
+                    if !m.audios.isEmpty {
                         card(m.audios.count > 1 ? "音频（\(m.audios.count) 条音轨）" : "音频", "music.note") {
                             ForEach(Array(m.audios.enumerated()), id: \.offset) { i, a in
                                 if m.audios.count > 1 {
@@ -236,6 +275,7 @@ struct MediaInfoCards: View {
                             }
                         }
                     }
+                    if !m.subs.isEmpty || store.isProbing(file.id) {
                     card(m.subs.isEmpty ? "字幕" : "字幕（\(m.subs.count)）", "captions.bubble") {
                         if m.subs.isEmpty {
                             Text(m.probed ? "没有字幕" : "读取中…").font(.subheadline).foregroundStyle(.white.opacity(0.6))
@@ -252,6 +292,7 @@ struct MediaInfoCards: View {
                             }
                         }
                     }
+                    }
                 }
                 .padding(.horizontal, 20)
             }
@@ -267,7 +308,7 @@ struct MediaInfoCards: View {
         }
         .padding(16)
         .frame(width: 270, alignment: .topLeading)
-        .frame(minHeight: 190, alignment: .topLeading)
+        .frame(minHeight: 120, alignment: .topLeading)
         .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 

@@ -467,7 +467,13 @@ final class PlayerController: NSObject, ObservableObject {
         return InfoPill(video: video.isEmpty ? "视频" : video, videoSub: bits.joined(separator: "  "), audio: audio, audioSub: audioSub)
     }
 
+    private var mediaInfoSaved = false
     private func refreshTracks() {
+        // 1.23.39：播放时把真实的媒体信息写回缓存（详情页 › 媒体信息），每个文件一次
+        if !mediaInfoSaved, let fid = request.fileId, let m = engine.mediaInfo() {
+            mediaInfoSaved = true
+            MediaInfoStore.shared.record(fid, m)
+        }
         let subs = engine.subtitleTracks
         if subs != subtitleTracks { subtitleTracks = subs }
         let auds = engine.audioTracks

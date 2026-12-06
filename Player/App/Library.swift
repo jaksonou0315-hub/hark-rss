@@ -289,6 +289,24 @@ final class LibraryStore: ObservableObject {
         let urls = list.sorted { $0.added > $1.added }
             .filter { !$0.files.allSatisfy { off.contains($0.sourceId) } }.compactMap(\.poster)   // backdrops load on demand (w1280 for every film was heavy)
         guard !urls.isEmpty else { return }
+        // 1.23.39：最新的 200 部顺便预存详情页要用的底色 / 模糊背景、TMDB 详情和标题图（后台、低优先、发热时停）
+        let warm = list.sorted { $0.added > $1.added }.prefix(200).map { ($0.poster, TMDB.detailsId($0), $0.isTV) }
+        Task.detached(priority: .background) {
+            for (p, id, tv) in warm {
+                await Thermal.breathe()
+                if Task.isCancelled { return }
+                if let p, PosterCache.onDisk(p) { await PosterTone.prime(p) }
+                if let id {
+                    let fresh = await MainActor.run { TMDB.cachedDetails(id: id, tv: tv) == nil }
+                    if fresh {
+                        if let d = await TMDB.details(id: id, tv: tv), let logo = d.logo, !PosterCache.onDisk(logo) {
+                            _ = await PosterCache.fetch(logo, attempts: 1, background: true)
+                        }
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                    }
+                }
+            }
+        }
         Task.detached(priority: .background) {
             // 刮削失败账本: posters that failed 3 automatic downloads in a row are skipped until a manual rescan / cache clear
             let missing = urls.filter { !PosterCache.onDisk($0) && !ScrapeFailures.shared.blocked(.image($0)) }

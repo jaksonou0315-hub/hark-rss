@@ -251,13 +251,13 @@ enum Groupings {
         NotificationCenter.default.post(name: .categoryChanged, object: nil)
     }
 
-    // MARK: 迪斯尼 (Disney / Pixar productions) with sub-tabs 电影 / 电视剧 / 动漫
+    // MARK: 迪斯尼 (Disney / Pixar productions) with sub-tabs 电影 / 电视剧 / 动画
 
     enum DisneySub: String, CaseIterable {
         case movie, animeMovie, tv, anime, short, ai, manga
         var name: String {
             switch self {
-            case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动漫"
+            case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动画"
             case .short: "短剧"; case .ai: "AI剧"; case .manga: "漫剧"
             }
         }
@@ -308,7 +308,7 @@ enum Groupings {
             case .marvel: [.movie, .animeMovie, .tv]
             }
         }
-        func subName(_ s: DisneySub) -> String { self != .disney && s == .anime ? "动画" : s.name }
+        func subName(_ s: DisneySub) -> String { s.name }      // 1.23.39：迪斯尼的「动漫」也叫「动画」
         fileprivate var subKey: String { "lib.\(rawValue)sub" }
     }
     nonisolated(unsafe) private static var studioCache: [String: [String: String]] = [:]

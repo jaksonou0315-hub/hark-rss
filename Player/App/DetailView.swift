@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import CoreImage
+import CryptoKit
 
 // MARK: - Local marks (favorite / watchlist / watched)
 
@@ -53,32 +54,97 @@ final class PosterTone: ObservableObject {
         return UIImage(cgImage: cg)
     }
 
-    func load(_ url: URL?) async {
-        guard let url, url != loaded else { return }
-        loaded = url
-        guard let (data, _) = try? await PosterCache.session.data(from: url), let img = UIImage(data: data) else { return }
-        image = img
-        if let b = Self.blurCache.object(forKey: url as NSURL) { blurred = b }
-        else {
-            let b = await Task.detached(priority: .utility) { Self.makeBlurred(img) }.value
-            if let b { Self.blurCache.setObject(b, forKey: url as NSURL); withAnimation(.easeOut(duration: 0.35)) { blurred = b } }
-        }
-        // average of the bottom third, which is what the background continues from
-        guard let ci = CIImage(image: img) else { return }
+    // MARK: 1.23.39 主色 + 模糊背景预算并落盘：进详情时同步读出来直接用，不再先灰后渐变
+    nonisolated(unsafe) private static let bgCtx = CIContext(options: [.workingColorSpace: NSNull()])
+    private static var toneMem: [URL: (UIImage, Color)] = [:]
+    nonisolated private static let toneDir: URL = {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("poster-tone", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    nonisolated private static func toneBase(_ u: URL) -> URL {
+        let h = SHA256.hash(data: Data(u.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined().prefix(32)
+        return toneDir.appendingPathComponent(String(h))
+    }
+    nonisolated static func hasTone(_ u: URL) -> Bool {
+        FileManager.default.fileExists(atPath: toneBase(u).appendingPathExtension("rgb").path)
+    }
+    /// average of the bottom third (what the background continues from), muted so text stays readable
+    nonisolated static func avgColor(_ img: UIImage) -> (Double, Double, Double)? {
+        guard let ci = CIImage(image: img) else { return nil }
         let e = ci.extent
         let region = CGRect(x: e.minX, y: e.minY, width: e.width, height: e.height / 3)
         guard let f = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: ci, kCIInputExtentKey: CIVector(cgRect: region)]),
-              let out = f.outputImage else { return }
+              let out = f.outputImage else { return nil }
         var px = [UInt8](repeating: 0, count: 4)
-        Self.ctx.render(out, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
-        // mute it so text stays readable
+        bgCtx.render(out, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
         var r = Double(px[0]) / 255, g = Double(px[1]) / 255, b = Double(px[2]) / 255
         let lum = 0.299 * r + 0.587 * g + 0.114 * b
         let k = 0.55
         r = r * k + lum * (1 - k); g = g * k + lum * (1 - k); b = b * k + lum * (1 - k)
         let dim = 0.62
-        r *= dim; g *= dim; b *= dim
-        withAnimation(.easeOut(duration: 0.4)) { color = Color(red: r, green: g, blue: b); isLight = false }
+        return (r * dim, g * dim, b * dim)
+    }
+    nonisolated private static func writeTone(_ u: URL, _ blurred: UIImage, _ c: (Double, Double, Double)) {
+        let base = toneBase(u)
+        if let j = blurred.jpegData(compressionQuality: 0.8) { try? j.write(to: base.appendingPathExtension("jpg"), options: .atomic) }
+        try? "\(c.0),\(c.1),\(c.2)".data(using: .utf8)?.write(to: base.appendingPathExtension("rgb"), options: .atomic)
+    }
+    nonisolated private static func readTone(_ u: URL) -> (UIImage, (Double, Double, Double))? {
+        let base = toneBase(u)
+        guard let s = try? String(contentsOf: base.appendingPathExtension("rgb"), encoding: .utf8) else { return nil }
+        let v = s.split(separator: ",").compactMap { Double($0) }
+        guard v.count == 3, let img = UIImage(contentsOfFile: base.appendingPathExtension("jpg").path) else { return nil }
+        return (img, (v[0], v[1], v[2]))
+    }
+    /// 预存海报时调用（后台、低优先）
+    nonisolated static func prime(_ u: URL) async {
+        guard !hasTone(u) else { return }
+        var img = PosterCache.readDisk(u)
+        if img == nil { img = await PosterCache.fetch(u, attempts: 1, background: true) }
+        guard let img, let b = makeBlurred(img), let c = avgColor(img) else { return }
+        writeTone(u, b, c)
+    }
+    /// 同步读缓存直接套用（不带动画）。有缓存返回 true。
+    @discardableResult
+    func applyCached(_ url: URL?) -> Bool {
+        guard let url else { return false }
+        var hit: (UIImage, Color)? = Self.toneMem[url]
+        if hit == nil, let (img, c) = Self.readTone(url) {
+            hit = (img, Color(red: c.0, green: c.1, blue: c.2))
+            Self.toneMem[url] = hit
+        }
+        guard let (b, c) = hit else { return false }
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) {
+            blurred = b; color = c; isLight = false
+            if image == nil { image = PosterCache.shared.cached(url) }
+        }
+        return true
+    }
+    /// 高清海报只换主图，不重算底色（原来会再渐变一次）
+    func loadHiImage(_ url: URL) async {
+        guard let (data, _) = try? await PosterCache.session.data(from: url), let img = UIImage(data: data) else { return }
+        image = img
+    }
+
+    func load(_ url: URL?) async {
+        guard let url, url != loaded else { return }
+        let cached = applyCached(url)
+        loaded = url
+        guard let (data, _) = try? await PosterCache.session.data(from: url), let img = UIImage(data: data) else { return }
+        image = img
+        if cached { return }
+        let b: UIImage?
+        if let c = Self.blurCache.object(forKey: url as NSURL) { b = c }
+        else { b = await Task.detached(priority: .utility) { Self.makeBlurred(img) }.value }
+        let c = await Task.detached(priority: .utility) { Self.avgColor(img) }.value
+        if let b { Self.blurCache.setObject(b, forKey: url as NSURL); withAnimation(.easeOut(duration: 0.35)) { blurred = b } }
+        if let c { withAnimation(.easeOut(duration: 0.4)) { color = Color(red: c.0, green: c.1, blue: c.2); isLight = false } }
+        if let b, let c {
+            Self.toneMem[url] = (b, Color(red: c.0, green: c.1, blue: c.2))
+            Task.detached(priority: .utility) { Self.writeTone(url, b, c) }
+        }
     }
 }
 
@@ -128,7 +194,7 @@ struct DetailView: View {
                                 actionRow(item)
                                 overview(item)
                                 if item.isTV { episodes(item) } else if item.files.count > 1 { versions(item) }
-                                if let f = firstPlayable(item) { MediaInfoCards(file: f) }
+                                if let f = firstPlayable(item) { MediaInfoCards(file: f, runtimeMin: item.isTV ? nil : details?.runtime) }
                                 cast
                                 genres
                                 recent(item)
@@ -183,20 +249,37 @@ struct DetailView: View {
         .toolbar(.hidden, for: .tabBar)
         .foregroundStyle(.white)
         .task(id: "enrich|" + itemId) { await library.enrichOnDetail(itemId) }
+        .onAppear {
+            // 1.23.39：先同步套用缓存的底色 / 模糊背景 / 详情，进来就是最终样子
+            guard let item else { return }
+            tone.applyCached(item.poster)
+            if details == nil, let id = TMDB.detailsId(item) {
+                details = TMDB.cachedDetails(id: id, tv: item.isTV) ?? ((item.tmdbId ?? 0) > 0 ? nil : TMDB.cachedDetails(id: id, tv: !item.isTV))
+            }
+        }
         .task(id: "\(itemId)|\(item?.poster?.absoluteString ?? "")") {
             if season == nil { season = item?.seasons.first }
             guard let item else { return }
             let poster = item.poster
             Task { await tone.load(poster) }
-            if let id = item.tmdbId {
-                let d = await TMDB.details(id: id, tv: item.isTV)
-                withAnimation { details = d }
+            // 1.23.39：本地 NFO（tmdbId 为负）或没匹配时，用文件名里的 tmdbid；拉不到换类型再试，网络失败 3 秒后再试一次
+            if let id = TMDB.detailsId(item) {
+                let had = details != nil
+                var d = await TMDB.details(id: id, tv: item.isTV)
+                if d == nil, (item.tmdbId ?? 0) <= 0 { d = await TMDB.details(id: id, tv: !item.isTV) }     // 只对文件名里的 id 换类型试
+                if d == nil {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    d = await TMDB.details(id: id, tv: item.isTV)
+                }
+                guard let d else { return }
+                if had { details = d } else { withAnimation { details = d } }
                 // 中文名缓存: cast names TMDB left in Latin letters
-                if let cast = d?.cast {
+                let cast = d.cast
+                if !cast.isEmpty {
                     let zh = await ZhNames.localizeCast(cast)
                     if zh != cast { details?.cast = zh }
                 }
-                if let hi = d?.posterHi, hi != item.poster { await tone.load(hi) }
+                if let hi = d.posterHi, hi != item.poster { await tone.loadHiImage(hi) }
             }
         }
         .confirmationDialog("选择播放版本", isPresented: $askVersion, titleVisibility: .visible) {
@@ -260,15 +343,17 @@ struct DetailView: View {
             )
 
             VStack(spacing: 10) {
-                if let logo = details?.logo, MetaPrefs.showLogo(tv: item.isTV) {
-                    AsyncImage(url: logo) { ph in
-                        if let i = ph.image { i.resizable().scaledToFit() } else { titleText(item) }
+                // 1.23.39：标题区固定高度（标题图 / 文字都一样高），换成标题图时下面的内容不跳
+                Group {
+                    if let logo = details?.logo, MetaPrefs.showLogo(tv: item.isTV) {
+                        LogoImage(url: logo)
+                            .frame(maxWidth: width * 0.62, maxHeight: 110)
+                            .shadow(color: .black.opacity(0.35), radius: 6)
+                    } else {
+                        titleText(item)
                     }
-                    .frame(maxWidth: width * 0.62, maxHeight: 120)
-                    .shadow(color: .black.opacity(0.35), radius: 6)
-                } else {
-                    titleText(item)
                 }
+                .frame(height: 110)
                 metaLine(item)
                 if let sub = countLine(item) {
                     Text(sub).font(.subheadline).foregroundStyle(.white.opacity(0.85))
@@ -724,15 +809,19 @@ struct DetailView: View {
         if let g = details?.genres, !g.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("风格").font(.title2.bold())
-                HStack(spacing: 10) {
-                    ForEach(g, id: \.self) { x in
-                        Text(x).font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 20).padding(.vertical, 10)
-                            .background(.white.opacity(0.14), in: Capsule())
+                // 1.23.39：胶囊按文字宽度，不换行；放不下就横向滑动（原来两字标签被挤成竖排）
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(g, id: \.self) { x in
+                            Text(x).font(.subheadline.weight(.medium))
+                                .lineLimit(1).fixedSize()
+                                .padding(.horizontal, 20).padding(.vertical, 10)
+                                .background(.white.opacity(0.14), in: Capsule())
+                        }
                     }
+                    .padding(.horizontal, 20)
                 }
             }
-            .padding(.horizontal, 20)
         }
     }
 
@@ -975,5 +1064,24 @@ struct AllEpisodesSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
         .preferredColorScheme(.dark)
+    }
+}
+
+
+/// 1.23.39：详情页标题图。先同步读内存 / 磁盘缓存，没有再下载（存进海报缓存）；加载中留空，不先显示文字再换。
+struct LogoImage: View {
+    let url: URL
+    @State private var img: UIImage?
+    init(url: URL) {
+        self.url = url
+        _img = State(initialValue: PosterCache.shared.cached(url) ?? PosterCache.readDisk(url))
+    }
+    var body: some View {
+        Group {
+            if let img { Image(uiImage: img).resizable().scaledToFit() } else { Color.clear }
+        }
+        .task(id: url) {
+            if img == nil, let i = await PosterCache.shared.load(url) { img = i }
+        }
     }
 }

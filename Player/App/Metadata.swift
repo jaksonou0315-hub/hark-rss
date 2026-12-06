@@ -320,9 +320,9 @@ enum TMDB {
 
 // MARK: - Rich details for the detail page
 
-struct TMDBCast: Hashable { var name: String; var role: String; var photo: URL?; var id: Int? = nil }
+struct TMDBCast: Hashable, Codable { var name: String; var role: String; var photo: URL?; var id: Int? = nil }
 
-struct TMDBDetails {
+struct TMDBDetails: Codable {
     var title: String
     var date: String?          // yyyy/M/d
     var countries: [String]
@@ -350,8 +350,41 @@ struct TMDBDetails {
 extension TMDB {
     nonisolated(unsafe) private static var cache: [String: TMDBDetails] = [:]
     private static let cacheLock = NSLock()
-    private static func cached(_ k: String) -> TMDBDetails? { cacheLock.lock(); defer { cacheLock.unlock() }; return cache[k] }
-    private static func store(_ k: String, _ d: TMDBDetails) { cacheLock.lock(); cache[k] = d; cacheLock.unlock() }
+    // 1.23.39：详情落盘（原来只在内存，重开 App 就要重拉；拉失败的片子详情一直缺）。30 天内有效。
+    private static let detailsDir: URL = {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("tmdb-details", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    private static func detailsFile(_ k: String) -> URL {
+        detailsDir.appendingPathComponent("\(k)-\(AppSettings.shared.tmdbLanguage).json")
+    }
+    private static func cached(_ k: String) -> TMDBDetails? {
+        cacheLock.lock()
+        if let c = cache[k] { cacheLock.unlock(); return c }
+        cacheLock.unlock()
+        let f = detailsFile(k)
+        guard let attr = try? FileManager.default.attributesOfItem(atPath: f.path), let mod = attr[.modificationDate] as? Date,
+              Date().timeIntervalSince(mod) < 30 * 86400,
+              let data = try? Data(contentsOf: f), let d = try? JSONDecoder().decode(TMDBDetails.self, from: data) else { return nil }
+        cacheLock.lock(); cache[k] = d; cacheLock.unlock()
+        return d
+    }
+    private static func store(_ k: String, _ d: TMDBDetails) {
+        cacheLock.lock(); cache[k] = d; cacheLock.unlock()
+        let f = detailsFile(k)
+        DispatchQueue.global(qos: .utility).async { if let data = try? JSONEncoder().encode(d) { try? data.write(to: f, options: .atomic) } }
+    }
+    /// 只读缓存（内存 / 磁盘），不联网：详情页进来时同步用，避免先空后跳
+    static func cachedDetails(id: Int, tv: Bool) -> TMDBDetails? {
+        guard id > 0 else { return nil }
+        return cached("\(tv ? "tv" : "movie")-\(id)")
+    }
+    /// 详情页要用的 TMDB id：条目自己的；本地 NFO（负数）或没有时，用文件名 / 路径里的 tmdbid
+    static func detailsId(_ item: LibraryItem) -> Int? {
+        if let t = item.tmdbId, t > 0 { return t }
+        return item.files.lazy.compactMap { TMDB.idInPath($0.file.path + "/" + $0.file.name) }.first
+    }
 
     /// 1.23.34：只取制作公司 / 播出频道 / 所属合集（分类用），不走缓存、不带 append_to_response
     struct Studios { var nets: [String]; var keywords: [String] = []; var collectionId: Int?; var collectionName: String?; var collectionPoster: URL? }

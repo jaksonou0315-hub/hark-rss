@@ -8,6 +8,8 @@ enum EngineState { case opening, buffering, playing, paused, ended, error }
 
 @MainActor
 protocol MediaEngine: AnyObject {
+    /// 1.23.39：播放时读到的真实媒体信息（MPV track-list / video-params），写回详情页的媒体信息
+    func mediaInfo() -> MediaInfo?
     var view: UIView { get }
     var name: String { get }
     func open(_ p: PlayableMedia)
@@ -46,6 +48,7 @@ extension MediaEngine {
     func setSubPosition(_ p: Double) -> Bool { false }
     /// The current decoded video frame for 画中画, or nil (then the view is copied). Called off the main thread.
     func pipFrame() -> CGImage? { nil }
+    func mediaInfo() -> MediaInfo? { nil }
 }
 
 enum EngineKind: String, CaseIterable { case auto, mpv, vlc
@@ -561,6 +564,47 @@ final class MPVEngine: MediaEngine {
             out.append(T(type: type, id: Int32(id), name: name, codec: codec.lowercased(), dv: dv))
         }
         return out
+    }
+    func mediaInfo() -> MediaInfo? {
+        let w = core.int("video-params/w") ?? 0, h = core.int("video-params/h") ?? 0
+        guard w > 0, h > 0 else { return nil }
+        var m = MediaInfo()
+        let tag = w >= 3200 || h >= 2000 ? " (4K)" : h >= 1000 || w >= 1900 ? " (1080p)" : h >= 700 ? " (720p)" : ""
+        m.resolution = "\(w)×\(h)" + tag
+        let gamma = (core.string("video-params/gamma") ?? "").lowercased()
+        let n = Int(core.int("track-list/count") ?? 0)
+        var dv = false
+        func codecName(_ c: String) -> String {
+            let map = ["hevc": "H.265", "h264": "H.264", "av1": "AV1", "vp9": "VP9", "mpeg2video": "MPEG-2", "vc1": "VC-1",
+                       "truehd": "TrueHD", "eac3": "EAC3", "ac3": "AC3", "dts": "DTS", "aac": "AAC", "flac": "FLAC", "opus": "Opus",
+                       "mp3": "MP3", "subrip": "SRT", "ass": "ASS", "hdmv_pgs_subtitle": "PGS", "dvd_subtitle": "VobSub", "mov_text": "TX3G", "webvtt": "WebVTT"]
+            return map[c.lowercased()] ?? c.uppercased()
+        }
+        for i in 0..<n {
+            let b = "track-list/\(i)/"
+            guard let type = core.string(b + "type") else { continue }
+            let codec = core.string(b + "codec") ?? ""
+            let lang = core.string(b + "lang") ?? ""
+            let title = core.string(b + "title") ?? ""
+            switch type {
+            case "video":
+                if core.flag(b + "albumart") { continue }
+                if m.codec.isEmpty { m.codec = codecName(codec) }
+                if (core.int(b + "dolby-vision-profile") ?? 0) > 0 { dv = true }
+                if let f = core.double(b + "demux-fps"), f > 0, m.fps.isEmpty { m.fps = String(format: "%.3g fps", f) }
+            case "audio":
+                let ch = core.int(b + "demux-channel-count") ?? 0
+                let layout = ch == 8 ? "7.1" : ch == 6 ? "5.1" : ch == 2 ? "立体声" : ch == 1 ? "单声道" : ch > 0 ? "\(ch) 声道" : ""
+                let sp = title.lowercased().contains("atmos") ? "Atmos" : title.lowercased().contains("dts:x") ? "DTS:X" : ""
+                m.audios.append(.init(codec: codecName(codec), channels: layout, language: lang, title: title, spatial: sp))
+            case "sub":
+                m.subs.append(.init(language: lang, title: title, codec: codecName(codec), external: core.flag(b + "external")))
+            default: break
+            }
+        }
+        m.colorRange = dv ? "杜比视界" : gamma == "pq" ? "HDR10" : gamma == "hlg" ? "HLG" : "SDR"
+        m.probed = true
+        return m
     }
     var subtitleTracks: [TrackInfo] {
         let s = tracks().filter { $0.type == "sub" }

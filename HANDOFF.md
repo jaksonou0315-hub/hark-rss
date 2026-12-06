@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.38（build 225），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.39（build 226），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -234,3 +234,6 @@
 - MenuGate.swift（合并了 HomeView 里原来的首页 MenuGate）：opened/closed 计数 + 40 秒保险解锁；after/post 排队；waitClosed 给后台任务用；busy/pending/flushSoon 兼容首页。
 - 新代码一律用 .lockedContextMenu，不要直接写 .contextMenu。
 - 1.23.38 另含边扫边出现：publish 不再 staging（ready 恒 true）；publisher 4/8/15 秒；visibleIds（PosterTile onAppear）优先匹配；rescanDir 期间 liveMergeDir 每 5 秒原地合并（只增改，删除仍在扫完后）。全量 buildItems 仍在后台线程每次重建，没做到按文件夹增量。
+
+## 1.23.39 详情页（未真机验证）
+- TMDB 详情落盘 + TMDB.cachedDetails / detailsId；PosterTone.prime/applyCached（Caches/poster-tone）；LogoImage；MediaEngine.mediaInfo()（MPV）→ MediaInfoStore.record；115 不 VLC 探测。Emby MediaStreams 写媒体信息还没做。
