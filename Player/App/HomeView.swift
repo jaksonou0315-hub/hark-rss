@@ -1043,9 +1043,15 @@ struct HomeView: View {
     /// 1.23.41 品牌入口：一排可横滑的 logo，没内容的品牌不显示
     @ViewBuilder private var brandRow: some View {
         let list = Groupings.Studio.brands.filter { shelves.brands[$0] != nil }
-        if !list.isEmpty {
+        if !list.isEmpty || !shelves.shortDramas.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
+                    // 1.23.45：最前面的「短剧」入口 → 现有「短剧漫剧」分类页
+                    if !shelves.shortDramas.isEmpty {
+                        Button { path.append(ShelfRoute.short) } label: { ShortDramaLogoCard() }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("短剧")
+                    }
                     ForEach(list, id: \.self) { b in
                         Button { path.append(ShelfRoute.brand(b)) } label: { BrandLogoCard(studio: b) }
                             .buttonStyle(.plain)

@@ -20,6 +20,68 @@ struct BrandLogoCard: View {
     }
 }
 
+/// 1.23.45「短剧」入口：红果、河马、麦芽、九州四家斜切拼在一起，每家只露一段。
+/// 取不到可用的官方 logo 素材，按用户要求用各家品牌色 + 文字字标。
+struct ShortDramaLogoCard: View {
+    private struct Part { let name: String; let color: Color }
+    private let parts: [Part] = [
+        Part(name: "红果", color: Color(red: 0.91, green: 0.19, blue: 0.18)),
+        Part(name: "河马", color: Color(red: 0.16, green: 0.62, blue: 0.93)),
+        Part(name: "麦芽", color: Color(red: 0.96, green: 0.65, blue: 0.14)),
+        Part(name: "九州", color: Color(red: 0.42, green: 0.27, blue: 0.85)),
+    ]
+    var body: some View {
+        let w: CGFloat = 136, h: CGFloat = 76
+        ZStack {
+            ForEach(parts.indices, id: \.self) { k in
+                let band = DiagonalBand(index: k, count: parts.count, slant: 22)
+                ZStack {
+                    parts[k].color
+                    Text(parts[k].name)
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .rotationEffect(.degrees(-16))
+                        .offset(x: DiagonalBand.centerX(index: k, count: parts.count, width: w) - w / 2)
+                }
+                .clipShape(band)
+                .overlay(band.stroke(Color.white.opacity(0.85), lineWidth: 1.2))
+            }
+            Text("短剧").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Color.black.opacity(0.45), in: Capsule())
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(6)
+        }
+        .frame(width: w, height: h)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+/// 斜条：把宽度平均分成 count 段，顶边比底边向右错开 slant
+struct DiagonalBand: Shape {
+    let index: Int
+    let count: Int
+    let slant: CGFloat
+    static func centerX(index: Int, count: Int, width: CGFloat) -> CGFloat {
+        width / CGFloat(count) * (CGFloat(index) + 0.5)
+    }
+    func path(in r: CGRect) -> Path {
+        let seg = r.width / CGFloat(count)
+        func x(_ i: Int) -> CGFloat { r.minX + seg * CGFloat(i) }
+        let l = index == 0 ? r.minX - slant : x(index)
+        let rt = index == count - 1 ? r.maxX + slant : x(index + 1)
+        var p = Path()
+        p.move(to: CGPoint(x: l + slant / 2, y: r.minY))
+        p.addLine(to: CGPoint(x: rt + slant / 2, y: r.minY))
+        p.addLine(to: CGPoint(x: rt - slant / 2, y: r.maxY))
+        p.addLine(to: CGPoint(x: l - slant / 2, y: r.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
 /// 品牌专属页
 struct BrandPageView: View {
     let studio: Groupings.Studio
