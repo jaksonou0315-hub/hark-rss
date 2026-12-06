@@ -1,0 +1,124 @@
+import Foundation
+import SwiftUI
+
+// MARK: - MV（1.23.26）
+// 「音乐」类型文件夹里的视频文件都当 MV：单独放 MV 的文件夹、和歌混放的文件夹都会收。
+// 歌手 / 歌名：MP4、M4V、MOV 先读文件标签（115 不读），其余按「歌手 - 歌名」文件名和所在文件夹推断。
+// 播放用影视的视频播放器。
+
+extension MusicStore {
+    /// 「周杰伦 - 晴天 (Official MV) [1080P]」→ 歌手 周杰伦，歌名 晴天
+    static func parseMV(_ f: RemoteFile, names: [String], rootName: String, rootDir: String?) -> MusicTrack {
+        var t = parse(f, names: names, rootName: rootName, rootDir: rootDir)
+        var title = f.baseName.trimmed
+        title = mvJunk.stringByReplacingMatches(in: title, range: NSRange(title.startIndex..., in: title), withTemplate: "").trimmed
+        title = title.replacingOccurrences(of: "_", with: " ").trimmed
+        // 文件名里的「歌手 - 歌名」优先于文件夹
+        for sep in [" - ", " – ", " — "] {
+            if let r = title.range(of: sep) {
+                let left = String(title[..<r.lowerBound]).trimmed, right = String(title[r.upperBound...]).trimmed
+                if !left.isEmpty, !right.isEmpty, left.count <= 40 {
+                    t.artist = left
+                    title = right
+                }
+                break
+            }
+        }
+        // 开头的编号「01. 」
+        if let r = title.range(of: #"^\d{1,3}\s*[\.、．_\s]\s*(?=\S)"#, options: .regularExpression) { title.removeSubrange(r) }
+        t.title = title.isEmpty ? f.baseName : title
+        t.album = "MV"
+        t.track = nil
+        t.disc = nil
+        t.cover = nil
+        return t
+    }
+    private static let mvJunk = try! NSRegularExpression(
+        pattern: #"\s*[\[\(【（][^\]\)】）]*(mv|m/v|official|video|官方|高清|超清|蓝光|1080|720|2160|4k|8k|hd|hevc|x26[45]|h26[45]|60fps|live|现场)[^\]\)】）]*[\]\)】）]"#,
+        options: [.caseInsensitive])
+
+    /// 这位歌手的 MV：名字相同，或合唱名单里有他（「A & B」「A、B」「A feat. B」）
+    func mvs(artist name: String) -> [MusicTrack] {
+        let n = name.trimmed.lowercased()
+        guard !n.isEmpty else { return [] }
+        return mvs.filter { Self.artistNames($0.artist).contains(n) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+    static func artistNames(_ s: String) -> Set<String> {
+        let low = s.lowercased()
+        var parts = [low]
+        let seps = [" & ", "&", "、", ",", "，", "/", " x ", " feat. ", " feat ", " ft. ", "+"]
+        var cur = [low]
+        for sep in seps { cur = cur.flatMap { $0.components(separatedBy: sep) } }
+        parts += cur
+        return Set(parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+    }
+
+    /// 所有 MV，按歌手再按歌名
+    var allMVs: [MusicTrack] {
+        mvs.sorted {
+            $0.artist != $1.artist ? $0.artist.localizedStandardCompare($1.artist) == .orderedAscending
+                : $0.title.localizedStandardCompare($1.title) == .orderedAscending
+        }
+    }
+
+    /// 用视频播放器放：先停音乐
+    func playMV(_ t: MusicTrack) {
+        guard let src = SourceStore.shared.source(t.sourceId) else { lastResult = "文件源已删除，放不了这个 MV"; return }
+        MusicPlayer.shared.pause()
+        PlaybackRouter.shared.play(PlayRequest(source: src, file: t.file, siblings: [], title: "\(t.artist) - \(t.title)"))
+    }
+}
+
+/// MV 格子：16:9，有同名图片就用图片，没有就是渐变 + 播放符号
+struct MusicMVTile: View {
+    var mv: MusicTrack
+    var showArtist = true
+
+    var body: some View {
+        Button { MusicStore.shared.playMV(mv) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Color.clear
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay {
+                        if mv.cover != nil {
+                            MusicCoverFill(cover: mv.cover)
+                        } else {
+                            ZStack {
+                                LinearGradient(colors: [Color(white: 0.28), Color(white: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                Image(systemName: "music.note.tv").font(.system(size: 30)).foregroundStyle(.white.opacity(0.35))
+                            }
+                        }
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        Image(systemName: "play.fill").font(.caption.weight(.bold)).foregroundStyle(.white)
+                            .padding(7).background(Color.black.opacity(0.45), in: Circle()).padding(8)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Text(mv.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                if showArtist {
+                    Text(mv.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 两列 MV 网格
+struct MusicMVGrid: View {
+    var list: [MusicTrack]
+    var showArtist = true
+
+    var body: some View {
+        if list.isEmpty {
+            Text("还没有 MV。把放 MV 的文件夹按「音乐」加进音乐库，或重新扫描已经加过的音乐文件夹，里面的视频文件就会出现在这里。")
+                .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 20)
+        } else {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], alignment: .leading, spacing: 18) {
+                ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist) }
+            }
+        }
+    }
+}

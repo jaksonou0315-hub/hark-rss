@@ -77,7 +77,7 @@ struct MusicHomeView: View {
                                     Label("主页", systemImage: "chevron.left").font(.subheadline.weight(.semibold))
                                 }
                                 .buttonStyle(.plain).foregroundStyle(Color.pink)
-                                Text([0: "专辑", 1: "歌手", 2: "歌曲", 4: "歌单", 3: "文件夹"][tab] ?? "").font(.title3.bold())
+                                Text([0: "专辑", 1: "歌手", 2: "歌曲", 4: "歌单", 3: "文件夹", 6: "MV"][tab] ?? "").font(.title3.bold())
                                 Spacer()
                             }
                         }
@@ -92,6 +92,7 @@ struct MusicHomeView: View {
                         case 1: artistList
                         case 2: songList
                         case 4: MusicPlaylistsSection()
+                        case 6: MusicMVGrid(list: store.allMVs)
                         default: folderList
                         }
                         } else {

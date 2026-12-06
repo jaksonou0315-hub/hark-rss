@@ -372,8 +372,9 @@ struct MusicArtistView: View {
         // 6 首及以下算单曲 / EP，其余算专辑
         let full = albums.filter { $0.tracks.count > 6 }
         let small = albums.filter { $0.tracks.count <= 6 }
+        let videos = store.mvs(artist: name)
         let tabs: [(Int, String)] = [(0, songs.played ? "常听歌曲" : "热门歌曲")]
-            + (full.isEmpty ? [] : [(1, "专辑")]) + (small.isEmpty ? [] : [(2, "单曲 / EP")])
+            + (full.isEmpty ? [] : [(1, "专辑")]) + (small.isEmpty ? [] : [(2, "单曲 / EP")]) + (videos.isEmpty ? [] : [(3, "音乐视频")])
         let cur = tabs.contains { $0.0 == tab } ? tab : 0
         let latest = albums.first
         let bg = CoverTint.vivid(tint)
@@ -428,6 +429,7 @@ struct MusicArtistView: View {
                 switch cur {
                 case 1: albumGrid(full)
                 case 2: albumGrid(small)
+                case 3: MusicMVGrid(list: videos, showArtist: false).padding(.horizontal, 16).padding(.top, 14)
                 default:
                     let list = Array(songs.list.prefix(songLimit))
                     LazyVStack(spacing: 0) {

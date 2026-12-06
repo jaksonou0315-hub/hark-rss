@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.25（build 212），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.26（build 213），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -175,3 +175,8 @@
 ## 1.23.25 歌手页 / 歌词全屏（未真机验证）
 - MusicArtistView 重写：CoverTint.vivid 背景，hero 用最新专辑封面（没有歌手照片来源），tabs = 热门/常听歌曲、专辑(>6 首)、单曲/EP(≤6 首)，歌曲列表 30 首起、「显示更多」+50。
 - NowPlayingView：showLyrics 时 presentationBackground 换成封面大图（上半屏，渐隐）+ vivid 渐变，强制深色；chrome/chromeTick 控制控制区 4 秒收起。LyricsPane(big:onActivity:)：大字、距离淡化 + blur（最多 2.8），手动滑动 3 秒内不糊不跟随。
+
+## 1.23.26 MV（未真机验证）
+- MusicVideos.swift：parseMV（文件名「歌手 - 歌名」优先，去掉 [MV]/(Official Video)/1080P 等括号）、mvs(artist:)（合唱名单拆分匹配）、allMVs、playMV（PlaybackRouter，先暂停 MusicPlayer）、MusicMVTile / MusicMVGrid。
+- Music.swift：@Published mvs 存 Music/mvs.json；crawl 返回 (tracks, mvs)，只在 kind == .music 的文件夹收视频（跳过 iso/strm/vob）；scan 合并保留已读标签；mvTagPass 只读 mp4/m4v/mov 的歌名/歌手/年份/时长；removeFolder 同时删 MV。Emby/Jellyfin 暂不收 MV。
+- 入口：歌手页分段「音乐视频」(tab 3)；音乐主页收藏卡片「MV」(MusicView tab 6)。

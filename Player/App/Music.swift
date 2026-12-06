@@ -199,6 +199,9 @@ final class MusicStore: ObservableObject {
     }
     @Published var scanning: String?
     @Published var lastResult: String?
+    /// 1.23.26：音乐库文件夹里的视频文件当 MV，单独存，不进歌曲 / 专辑 / 歌手的统计
+    @Published var mvs: [MusicTrack] = []
+    nonisolated static var mvFile: URL { dir.appendingPathComponent("mvs.json") }
 
     private var cache: [MusicKind: (tracks: [MusicTrack], albums: [MusicAlbum], artists: [String: [MusicAlbum]])] = [:]
     private var saveTask: Task<Void, Never>?
@@ -238,6 +241,7 @@ final class MusicStore: ObservableObject {
                 if me.folders.isEmpty { me.folders = r.folders }
                 if me.tracks.isEmpty { me.tracks = r.tracks }
                 me.savedSig = r.sig
+                if me.mvs.isEmpty { me.mvs = r.mvs }
                 me.loaded = true
                 MusicOffline.shared.refreshIds()
                 if r.migrated { me.save() }
@@ -245,11 +249,12 @@ final class MusicStore: ObservableObject {
         }
     }
 
-    private nonisolated static func readAll() -> (folders: [MusicFolder], tracks: [MusicTrack], sig: [UUID: UInt64], migrated: Bool) {
+    private nonisolated static func readAll() -> (folders: [MusicFolder], tracks: [MusicTrack], sig: [UUID: UInt64], migrated: Bool, mvs: [MusicTrack]) {
         let dec = JSONDecoder()
+        let mvs = (try? Data(contentsOf: mvFile)).flatMap { try? dec.decode([MusicTrack].self, from: $0) } ?? []
         if let d = try? Data(contentsOf: legacyFile), let s = try? dec.decode(Saved.self, from: d) {
             try? FileManager.default.removeItem(at: legacyFile)
-            return (s.folders, s.tracks, [:], true)
+            return (s.folders, s.tracks, [:], true, mvs)
         }
         let folders = (try? Data(contentsOf: foldersFile)).flatMap { try? dec.decode([MusicFolder].self, from: $0) } ?? []
         var tracks: [MusicTrack] = []
@@ -264,19 +269,20 @@ final class MusicStore: ObservableObject {
                 sig[id] = SyncDrive.fnv(d)
             }
         }
-        return (folders, tracks, sig, false)
+        return (folders, tracks, sig, false, mvs)
     }
 
     /// 按来源分文件写，只重写内容变了的来源
     func save() {
         guard loaded else { return }
         saveTask?.cancel()
-        let folders = self.folders, tracks = self.tracks, old = savedSig
+        let folders = self.folders, tracks = self.tracks, old = savedSig, mvs = self.mvs
         saveTask = Task.detached(priority: .utility) {
             try? await Task.sleep(nanoseconds: 800_000_000)
             if Task.isCancelled { return }
             let enc = JSONEncoder()
             if let d = try? enc.encode(folders) { try? d.write(to: MusicStore.foldersFile, options: .atomic) }
+            if let d = try? enc.encode(mvs) { try? d.write(to: MusicStore.mvFile, options: .atomic) }
             let groups = Dictionary(grouping: tracks, by: \.sourceId)
             var sig: [UUID: UInt64] = [:]
             for (id, ts) in groups {
@@ -438,6 +444,7 @@ final class MusicStore: ObservableObject {
         removedFolders.insert(f.id)
         folders.removeAll { $0.id == f.id }
         tracks.removeAll { $0.folderId == f.id }
+        mvs.removeAll { $0.folderId == f.id }
         save()
     }
 
@@ -460,10 +467,13 @@ final class MusicStore: ObservableObject {
         defer { scanning = nil }
         do {
             let found: [MusicTrack]
+            var foundMV: [MusicTrack] = []
             if let e = p as? EmbyProvider {
                 found = try await e.allAudio(under: folder.dir).map { Self.track(emby: $0, source: s, folder: folder) }
             } else {
-                found = try await crawl(p, source: s, folder: folder)
+                let r = try await crawl(p, source: s, folder: folder)
+                found = r.0
+                foundMV = r.1
             }
             guard !stopped(folder.id) else { lastResult = "「\(folder.title)」已移除，扫描已停止"; return }
             // keep tags this device already read from the files
@@ -493,23 +503,38 @@ final class MusicStore: ObservableObject {
             }
             tracks.removeAll { $0.folderId == folder.id }
             tracks.append(contentsOf: merged)
+            // MV：读过标签的保留标签里的歌名 / 歌手
+            let oldMV = Dictionary(mvs.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let mergedMV = foundMV.map { t -> MusicTrack in
+                guard let o = oldMV[t.id] else { var n = t; n.added = now; return n }
+                guard o.tagged else { var n = t; n.added = o.added; return n }
+                var m = o; m.file = t.file
+                if m.cover == nil { m.cover = t.cover }
+                return m
+            }
+            mvs.removeAll { $0.folderId == folder.id }
+            mvs.append(contentsOf: mergedMV)
             if let i = folders.firstIndex(where: { $0.id == folder.id }) { folders[i].scannedAt = Date() }
             save()
-            lastResult = "「\(folder.title)」找到 \(merged.count) 首"
+            let mvText = mergedMV.isEmpty ? "" : "、\(mergedMV.count) 个 MV"
+            lastResult = "「\(folder.title)」找到 \(merged.count) 首" + mvText
             // 读文件自带的标签（115 风控，不读；播放时再读）
             if s.kind != .pan115, !(p is EmbyProvider) {
                 let n = await tagPass(folder, provider: p, force: false)
                 guard !stopped(folder.id) else { return }
-                lastResult = "「\(folder.title)」找到 \(merged.count) 首" + (n > 0 ? "，读到 \(n) 首的标签" : "")
+                await mvTagPass(folder, provider: p)
+                guard !stopped(folder.id) else { return }
+                lastResult = "「\(folder.title)」找到 \(merged.count) 首" + mvText + (n > 0 ? "，读到 \(n) 首的标签" : "")
             }
         } catch {
             lastResult = "扫描失败：\(error.localizedDescription)"
         }
     }
 
-    private func crawl(_ p: SourceProvider, source s: MediaSource, folder: MusicFolder) async throws -> [MusicTrack] {
+    private func crawl(_ p: SourceProvider, source s: MediaSource, folder: MusicFolder) async throws -> ([MusicTrack], [MusicTrack]) {
         let slow = s.kind == .pan115
         var out: [MusicTrack] = []
+        var mvOut: [MusicTrack] = []
         // (dir, folder names below the music folder)
         var queue: [(RemoteFile?, [String])] = [(folder.dir, [])]
         var listed = 0
@@ -522,6 +547,22 @@ final class MusicStore: ObservableObject {
             listed += 1
             if listed % 5 == 0 { scanning = "\(folder.title)（已看 \(listed) 个文件夹，\(out.count) 首）" }
             for f in files where f.isDir && !f.name.hasPrefix(".") && !skipDirs.contains(f.id) { queue.append((f, names + [f.name])) }
+            // MV：只在「音乐」类型的文件夹里收视频（单独的 MV 文件夹、和歌混放的都算）
+            if folder.k == .music {
+                let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) }
+                if !vids.isEmpty {
+                    let imgs: [String: RemoteFile] = slow ? [:] : Dictionary(files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }
+                        .map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+                    for v in vids {
+                        var t = Self.parseMV(v, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
+                        t.id = s.id.uuidString + ":" + v.id
+                        t.sourceId = s.id
+                        t.folderId = folder.id
+                        if let img = imgs[v.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c }
+                        mvOut.append(t)
+                    }
+                }
+            }
             var audio = files.filter(\.isAudio)
             guard !audio.isEmpty else { continue }
             // CUE 整轨：读同目录的 .cue，拆成虚拟分轨，原整轨文件不再单独列出
@@ -574,7 +615,7 @@ final class MusicStore: ObservableObject {
                 out.append(t)
             }
         }
-        return out
+        return (out, mvOut)
     }
 
     static func lyricFiles(_ files: [RemoteFile]) -> [String: RemoteFile] {
@@ -754,6 +795,27 @@ final class MusicStore: ObservableObject {
     }
 
     /// 同时读 2 首（低优先级）；返回读到标签的首数
+    /// MV 的标签：只读 MP4 / M4V / MOV 里的歌名和歌手（MKV 等按文件名），一个一个读，不取封面
+    private func mvTagPass(_ folder: MusicFolder, provider p: SourceProvider) async {
+        let need = mvs.filter { $0.folderId == folder.id && !$0.tagged && ["mp4", "m4v", "mov"].contains($0.file.ext) }
+        guard !need.isEmpty else { return }
+        var done = 0
+        for t in need {
+            if stopped(folder.id) { return }
+            done += 1
+            if done % 5 == 0 { scanning = "\(folder.title)（读取 MV 标签 \(done)/\(need.count)）" }
+            let f = t.file
+            let g = await MusicTagReader.readSmallArt(p, f, wantArt: false)
+            guard let i = mvs.firstIndex(where: { $0.id == t.id }) else { continue }
+            mvs[i].tagged = true
+            if let v = g?.title?.trimmed, !v.isEmpty { mvs[i].title = v }
+            if let v = g?.artist?.trimmed, !v.isEmpty { mvs[i].artist = v }
+            if let v = g?.year { mvs[i].year = v }
+            if let v = g?.duration, v > 0 { mvs[i].duration = v }
+        }
+        save()
+    }
+
     private func tagPass(_ folder: MusicFolder, provider p: SourceProvider, force: Bool, only: Set<String>? = nil) async -> Int {
         let need = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) && (only?.contains($0.id) ?? true) }
         // CUE 分轨共用一个整轨文件：每个文件只读一次，结果给同文件的所有分轨

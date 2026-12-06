@@ -113,6 +113,16 @@ struct MusicHomeSections: View {
     @State private var flowId: String?
     /// 收藏卡片里的 专辑 / 歌手 / 歌单 / 文件夹：切到音乐页对应的标签
     var openTab: ((Int) -> Void)? = nil
+    /// 主页「收藏」卡片里的入口（有 MV 才显示 MV）
+    private var entryTiles: [(Int, String, String, String)] {
+        var out: [(Int, String, String, String)] = [(0, "专辑", "square.stack.fill", "\(store.albums.count) 张"),
+                                                    (1, "歌手", "music.mic", "\(store.artists.count) 位"),
+                                                    (2, "歌曲", "music.note", "\(store.musicTracks.count) 首"),
+                                                    (4, "歌单", "music.note.list", "\(user.playlists.count) 个")]
+        if !store.mvs.isEmpty { out.append((6, "MV", "music.note.tv", "\(store.mvs.count) 个")) }
+        out.append((3, "文件夹", "folder.fill", "\(store.folders.count) 个"))
+        return out
+    }
 
     var body: some View {
         let all = store.musicTracks
@@ -218,11 +228,7 @@ struct MusicHomeSections: View {
                     }
                     .buttonStyle(.plain)
                     if let openTab {
-                        ForEach([(0, "专辑", "square.stack.fill", "\(store.albums.count) 张"),
-                                 (1, "歌手", "music.mic", "\(store.artists.count) 位"),
-                                 (2, "歌曲", "music.note", "\(store.musicTracks.count) 首"),
-                                 (4, "歌单", "music.note.list", "\(user.playlists.count) 个"),
-                                 (3, "文件夹", "folder.fill", "\(store.folders.count) 个")], id: \.0) { t in
+                        ForEach(entryTiles, id: \.0) { t in
                             Button { openTab(t.0) } label: {
                                 tile(title: t.1, sub: t.3) {
                                     ZStack {
