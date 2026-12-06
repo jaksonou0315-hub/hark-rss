@@ -672,7 +672,7 @@ struct HomeView: View {
                             HeroCarousel(items: shelves.hero)
                             banners
                             continueRow
-                            shelfRow("最近添加", shelves.recent)
+                            wideRow("最近更新", shelves.recent)
                             shelfRow("电影", shelves.movies)
                             shelfRow("动画电影", shelves.animeMovies)
                             shelfRow("电视剧", shelves.shows)
@@ -855,6 +855,23 @@ struct HomeView: View {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(items.prefix(30)) { it in
                             NavigationLink(value: it) { PosterTile(item: it) }.buttonStyle(.plain).categoryMenu(it)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+        }
+    }
+
+    /// 1.23.40「最近更新」：横版剧照卡片，下面片名和「年份 · 类型」（按用户参考图）
+    @ViewBuilder private func wideRow(_ title: String, _ items: [LibraryItem]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                header(title, count: items.count, route: .items(title, items.map(\.id)))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(items.prefix(30)) { it in
+                            NavigationLink(value: it) { WideTile(item: it) }.buttonStyle(.plain).categoryMenu(it)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -1140,6 +1157,23 @@ extension View {
                     CategoryMenuItems(item: item, flat: true)
                 }
             }
+    }
+}
+
+struct WideTile: View {
+    let item: LibraryItem
+    var width: CGFloat = Device.isPad ? 280 : 200
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            EpisodeThumb(still: nil, backdrop: item.backdrop, poster: item.poster, title: item.title)
+                .frame(width: width, height: width * 0.5625)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Text(item.title).font(.subheadline.weight(.medium)).lineLimit(1).padding(.top, 4)
+            let sub = [item.year.map(String.init), (item.genres ?? item.dbGenres)?.first].compactMap { $0 }.joined(separator: " · ")
+            Text(sub.isEmpty ? " " : sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(width: width, alignment: .leading)
     }
 }
 

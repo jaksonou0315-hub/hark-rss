@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.40（build 227），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.41（build 228），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -243,3 +243,6 @@
 - Info.plist：CFBundleDevelopmentRegion/CFBundleLocalizations=zh-Hans；project.yml developmentLanguage zh-Hans。ZhEditButton 替换全部 EditButton。
 - MenuFreeze（MenuGate.swift）：lockedContextMenu 的内容包在 Equatable 里，MenuGate.frozen 为真时 == 返回 true，海报格子重绘时菜单不重建。CategoryMenuItems(flat) 菜单开着时不响应 categoryChanged。
 - Studio.subs：disney/nick/cn/marvel 都是 [.movie, .animeMovie, .anime, .tv]；漫威自动子分类改走通用规则（动画剧→动画）。
+
+## 1.23.41 最近更新横版卡片（未真机验证）
+- HomeView.wideRow + WideTile：backdrop 优先（EpisodeThumb，没有就海报模糊垫底），宽 200（iPad 280），标题下「年份 · 类型」。
