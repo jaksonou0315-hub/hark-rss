@@ -378,6 +378,9 @@ struct SourceEditor: View {
     @State private var smsCode = ""
     @State private var verificationId = ""
     @State private var showWebLogin = false
+    /// 1.23.47 新网盘保存后先选目录
+    @State private var pickDirs = false
+    @AppStorage("sources.section") private var sourcesSection = 0
     @State private var showAdvanced = false
 
     private func binding(_ key: String) -> Binding<String> {
@@ -565,6 +568,9 @@ struct SourceEditor: View {
             .sheet(isPresented: $showWebLogin) {
                 OAuthLoginSheet(source: source) { updated in source = updated; message = "登录成功" }
             }
+            .sheet(isPresented: $pickDirs, onDismiss: { dismiss() }) {
+                DriveFolderPicker(source: store.source(source.id) ?? source, defaultMusic: sourcesSection == 1)
+            }
             .sheet(isPresented: $showLogin) {
                 QRLoginView(source: source) { updated in source = updated; store.upsert(updated) }
             }
@@ -626,6 +632,13 @@ struct SourceEditor: View {
         if source.kind != .local, source.extra["autoScan"] == "1", source.isLoggedIn,
            isNew || !LibraryStore.shared.folders.contains(where: { $0.sourceId == source.id }) {
             LibraryStore.shared.addRoot(source: source)
+        }
+        // 1.23.47：网盘还没有选过任何目录 → 先选目录（参考用户录屏），选完再关
+        let picked = FolderFavorites.shared.items.contains { $0.sourceId == source.id && $0.dir != nil }
+            || MusicStore.shared.folders.contains { $0.sourceId == source.id }
+        if !source.kind.isMediaServer, source.kind != .local, source.isLoggedIn, !picked {
+            pickDirs = true
+            return
         }
         dismiss()
     }

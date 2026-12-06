@@ -123,6 +123,19 @@ final class FolderFavorites: ObservableObject {
         saveRemoved()
     }
 
+    /// 1.23.47 选择目录：直接设为影视收藏 / 取消（不走名字判断音乐）
+    func setVideo(_ s: MediaSource, _ d: RemoteFile, on: Bool) {
+        let k = fid(s, d)
+        if on {
+            guard !items.contains(where: { $0.id == k }) else { return }
+            restoreSub(k)
+            items.append(FavoriteFolder(sourceId: s.id, dir: d, title: d.name))
+            save()
+            if !s.kind.isMediaServer { LibraryStore.shared.addFolder(source: s, dir: d) }
+        } else if items.contains(where: { $0.id == k }) {
+            items.removeAll { $0.id == k }; unlink(s.id, d); save()
+        }
+    }
     func move(from: IndexSet, to: Int) { items.move(fromOffsets: from, toOffset: to); save() }
     func purge(source: UUID) { items.removeAll { $0.sourceId == source }; save() }
 }
@@ -285,6 +298,8 @@ struct AddSourceListView: View {
 struct AddedSourcesView: View {
     @Binding var editing: MediaSource?
     @EnvironmentObject var store: SourceStore
+    @State private var picking: MediaSource?
+    @AppStorage("sources.section") private var section = 0
     var body: some View {
         let list = store.sources.filter { !$0.kind.isMediaServer }
         List {
@@ -305,10 +320,12 @@ struct AddedSourcesView: View {
                     if s.kind != .local {
                         Button(role: .destructive) { FolderFavorites.shared.purge(source: s.id); store.remove(s) } label: { Label("删除", systemImage: "trash") }
                         Button { editing = s } label: { Label("修改", systemImage: "pencil") }.tint(.blue)
+                        Button { picking = s } label: { Label("选择目录", systemImage: "checklist") }.tint(.orange)
                     }
                 }
                 .lockedContextMenu {
                     if s.kind != .local {
+                        Button { picking = s } label: { Label("选择目录", systemImage: "checklist") }
                         Button { editing = s } label: { Label("修改", systemImage: "pencil") }
                         Button(role: .destructive) { FolderFavorites.shared.purge(source: s.id); store.remove(s) } label: { Label("删除", systemImage: "trash") }
                     }
@@ -316,6 +333,7 @@ struct AddedSourcesView: View {
             }
         }
         .navigationTitle("已添加的网盘")
+        .sheet(item: $picking) { DriveFolderPicker(source: $0, defaultMusic: section == 1) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink(value: SourceRoute.addList) { Image(systemName: "plus") }

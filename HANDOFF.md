@@ -276,3 +276,4 @@
 - 音乐封面（同 1.23.47）：MusicTrack.coverFolder 标记文件夹猜的封面；merge 时标签封面可替换它；tagPass 对它也取内嵌封面；MusicStore.dropMixedFolderCovers 在 commitTags 和启动时清掉同一子文件夹里被 ≥2 个专辑共用的猜测封面。
 - 长按菜单（同 1.23.47）：lockedContextMenu 外层再包一层 MenuFreeze(.equatable)，菜单开着时整个格子不重绘，UIKit 菜单不再被更新而滚回顶部。**锁定（用户 2026-12-07 要求）：MenuGate.swift / lockedContextMenu 机制不要改，新长按菜单一律用 .lockedContextMenu。**
 - 音乐菜单（同 1.23.47）：TrackMenu 分 6 组固定顺序，MusicAlbumMenu 只是 TrackMenu(album:)；新增菜单项按这个顺序放。
+- 选择目录（同 1.23.47）：DriveFolderPicker.swift；SourceEditor.save 对还没选过目录的网盘弹出；AddedSourcesView 长按/左滑「选择目录」；FolderFavorites.setVideo 直接设影视收藏。未真机验证。
