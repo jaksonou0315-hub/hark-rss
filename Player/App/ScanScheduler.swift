@@ -541,7 +541,7 @@ final class ScanCenter: ObservableObject {
             }
             for f in kids {
                 if f.isDir {
-                    if depth < ScanRules.maxDepth, !ScanRules.skipDir(f.name), !ScanRules.isDiscDir(f.name) {
+                    if depth < ScanRules.maxDepth, !ScanRules.skipDir(f.name), !ScanRules.isDiscDir(f.name), !MusicDirs.contains(src.id, f.id) {
                         stack.append((f.id, [f.name] + parents, depth + 1, Array(([kids] + anc).prefix(2))))
                     }
                 } else if f.isVideo, !ScanRules.skipFile(f) {
@@ -777,7 +777,7 @@ private final class CrawlRun {
                 enqueue(dir: c, depth: job.depth + 1, type: .backgroundDelta, discLevel: c.name.lowercased() == "bdmv" ? 1 : 2)
                 continue
             }
-            guard job.depth + 1 <= ScanRules.maxDepth, !ScanRules.skipDir(c.name) else { continue }
+            guard job.depth + 1 <= ScanRules.maxDepth, !ScanRules.skipDir(c.name), !MusicDirs.contains(source.id, c.id) else { continue }   // 1.23.46 音乐库文件夹不进影视扫描
             enqueue(dir: c, depth: job.depth + 1, type: .backgroundDelta)
         }
     }

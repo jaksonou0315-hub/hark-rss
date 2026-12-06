@@ -47,6 +47,21 @@ enum MusicKind: String, Codable, CaseIterable, Identifiable {
     static var folderKinds: [MusicKind] { allCases.filter { $0 != .podcast } }
 }
 
+/// 1.23.46：音乐库里的文件夹（来源 + 文件夹 id），影视扫描遇到就跳过，避免把音乐目录当影视扫
+enum MusicDirs {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var ids = Set<String>()
+    static func set(_ fs: [MusicFolder]) {
+        // 整盘加进音乐库的不算（不能让整个网盘都跳过影视）
+        let s = Set(fs.compactMap { f in f.dir.map { f.sourceId.uuidString + ":" + $0.id } })
+        lock.lock(); ids = s; lock.unlock()
+    }
+    static func contains(_ source: UUID, _ dirId: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return ids.contains(source.uuidString + ":" + dirId)
+    }
+}
+
 struct MusicFolder: Codable, Identifiable, Hashable {
     var id = UUID()
     var sourceId: UUID
@@ -137,7 +152,7 @@ struct MusicArtist: Identifiable {
 final class MusicStore: ObservableObject {
     static let shared = MusicStore()
 
-    @Published var folders: [MusicFolder] = [] { didSet { cache = [:]; owners = nil; kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }) } }
+    @Published var folders: [MusicFolder] = [] { didSet { cache = [:]; owners = nil; kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }); MusicDirs.set(folders) } }
     @Published var tracks: [MusicTrack] = [] { didSet { cache = [:]; owners = nil; rebuildPinyin() } }
     /// 1.23.24：文件夹套文件夹（例如整个网盘加成「音乐」，里面的「有声书」又单独加成有声书）时，
     /// 同一个文件只算在最里层那个文件夹，类型跟最里层走，不会两边都出现

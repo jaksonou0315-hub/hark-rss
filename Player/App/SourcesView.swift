@@ -4,6 +4,8 @@ import CoreImage.CIFilterBuiltins
 struct BrowseTarget: Hashable {
     var source: MediaSource
     var dir: RemoteFile?
+    /// 1.23.46：从「文件源 › 音乐」进来的：收藏 = 加进音乐库，不进影视媒体库
+    var music: Bool = false
 }
 
 enum SourcesMode { case all, files, servers
@@ -206,10 +208,10 @@ struct FolderView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { toast = favs.toggle(target.source, target.dir) } label: {
-                        favs.contains(target.source, target.dir) ? Label("取消收藏此文件夹", systemImage: "star.slash") : Label("收藏此文件夹", systemImage: "star")
+                    Button { toast = favs.toggle(target.source, target.dir, music: target.music) } label: {
+                        favs.contains(target.source, target.dir, music: target.music) ? Label("取消收藏此文件夹", systemImage: "star.slash") : Label("收藏此文件夹", systemImage: "star")
                     }
-                    if let d = target.dir {
+                    if let d = target.dir, !target.music {
                         Button { library.addFolder(source: target.source, dir: d); toast = "已添加到媒体库，正在扫描" } label: { Label("将此文件夹添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
                     }
                     MusicAddMenu(source: target.source, dir: target.dir, title: "将此文件夹添加到音乐库") { toast = $0 }
@@ -220,7 +222,7 @@ struct FolderView: View {
         .task { await load() }
         .task(id: files.count) { await rebuildSmartMap() }
         .onReceive(library.$items.debounce(for: .seconds(3), scheduler: RunLoop.main)) { _ in Task { await rebuildSmartMap() } }
-        .navigationDestination(item: $pushDir) { d in FolderView(target: BrowseTarget(source: target.source, dir: d)) }
+        .navigationDestination(item: $pushDir) { d in FolderView(target: BrowseTarget(source: target.source, dir: d, music: target.music || MusicDirs.contains(target.source.id, d.id))) }
         .sheet(item: $editItem) { EditInfoView(item: $0).environmentObject(library) }
         .confirmationDialog("选择要编辑匹配的影片", isPresented: $showPick, titleVisibility: .visible) {
             ForEach(pickList.prefix(15)) { it in Button(it.year.map { "\(it.title) (\($0))" } ?? it.title) { editItem = it } }
@@ -278,12 +280,12 @@ struct FolderView: View {
     /// Always-visible star on folder rows/tiles: one tap to 收藏 / 取消收藏.
     private func starButton(_ f: RemoteFile, grid: Bool) -> some View {
         favs.cover(target.source, parent: target.dir, kids: [f])
-        let inherited = favs.isInherited(target.source, f)
-        let on = favs.contains(target.source, f) || inherited
+        let inherited = !target.music && favs.isInherited(target.source, f)
+        let on = favs.contains(target.source, f, music: target.music) || inherited
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             if inherited { favs.removeSub(target.source, f); toast = "已移除收藏，这个文件夹的影片已从媒体库移除"; return }
-            toast = favs.toggle(target.source, f)
+            toast = favs.toggle(target.source, f, music: target.music)
         } label: {
             Image(systemName: on ? "star.fill" : "star")
                 .font(grid ? .subheadline.weight(.semibold) : .body)
@@ -298,10 +300,10 @@ struct FolderView: View {
 
     private func favButton(_ f: RemoteFile) -> some View {
         Button {
-            if favs.isInherited(target.source, f) { favs.removeSub(target.source, f); toast = "已移除收藏，这个文件夹的影片已从媒体库移除"; return }
-            toast = favs.toggle(target.source, f)
+            if !target.music, favs.isInherited(target.source, f) { favs.removeSub(target.source, f); toast = "已移除收藏，这个文件夹的影片已从媒体库移除"; return }
+            toast = favs.toggle(target.source, f, music: target.music)
         } label: {
-            favs.contains(target.source, f) || favs.isInherited(target.source, f) ? Label("取消收藏", systemImage: "star.slash") : Label("收藏", systemImage: "star")
+            favs.contains(target.source, f, music: target.music) || (!target.music && favs.isInherited(target.source, f)) ? Label("取消收藏", systemImage: "star.slash") : Label("收藏", systemImage: "star")
         }
     }
 
@@ -314,16 +316,20 @@ struct FolderView: View {
                     favButton(f)
                     folderActions(f)
                     Button { pushDir = f } label: { Label("打开文件夹", systemImage: "folder") }
-                    Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+                    if !target.music {
+                        Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+                    }
                     MusicAddMenu(source: target.source, dir: f) { toast = $0 }
                 }
         } else if f.isDir {
-            NavigationLink(value: BrowseTarget(source: target.source, dir: f)) { label() }
+            NavigationLink(value: BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id))) { label() }
                 .buttonStyle(.plain)
                 .lockedContextMenu {
                     favButton(f)
                     folderActions(f)
-                    Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+                    if !target.music {
+                        Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+                    }
                     MusicAddMenu(source: target.source, dir: f) { toast = $0 }
                 }
         } else {

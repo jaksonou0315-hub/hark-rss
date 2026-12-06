@@ -267,7 +267,7 @@ struct MusicSourcesList: View {
 
     @ViewBuilder private func folderRow(_ f: MusicFolder) -> some View {
         if let s = sources.source(f.sourceId) {
-            NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) {
+            NavigationLink(value: BrowseTarget(source: s, dir: f.dir, music: true)) {
                 HStack(spacing: 14) {
                     Image(systemName: f.k.icon).font(.title3).foregroundStyle(s.kind.tint)
                         .frame(width: 46, height: 46)

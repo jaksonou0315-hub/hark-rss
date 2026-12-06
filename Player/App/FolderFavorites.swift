@@ -32,13 +32,20 @@ final class FolderFavorites: ObservableObject {
         if n.contains("音乐") || n.contains("music") { return .music }
         return nil
     }
-    func contains(_ s: MediaSource, _ d: RemoteFile?) -> Bool {
+    func contains(_ s: MediaSource, _ d: RemoteFile?, music: Bool = false) -> Bool {
+        if music || MusicStore.shared.contains(s, d) && d != nil { return MusicStore.shared.contains(s, d) }
         if let d, Self.musicKind(d.name) != nil { return MusicStore.shared.contains(s, d) }
         return items.contains { $0.id == fid(s, d) }
     }
     /// 返回提示文字
     @discardableResult
-    func toggle(_ s: MediaSource, _ d: RemoteFile?) -> String {
+    func toggle(_ s: MediaSource, _ d: RemoteFile?, music: Bool = false) -> String {
+        // 1.23.46：在音乐里浏览时、或这个文件夹已经在音乐库里，收藏只作用于音乐库，不加进影视媒体库
+        if music || (d != nil && MusicStore.shared.contains(s, d)) {
+            let ms = MusicStore.shared
+            if let f = ms.folders.first(where: { $0.sourceId == s.id && $0.dir?.id == d?.id }) { ms.removeFolder(f); return "已从音乐库移除" }
+            return ms.addFolder(source: s, dir: d, kind: d.flatMap { Self.musicKind($0.name) } ?? .music) + "，在 文件源 › 音乐"
+        }
         if let d, let k = Self.musicKind(d.name) {
             if items.contains(where: { $0.id == fid(s, d) }) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d); save() }
             let ms = MusicStore.shared
@@ -50,11 +57,11 @@ final class FolderFavorites: ObservableObject {
             restoreSub(fid(s, d))
             items.append(FavoriteFolder(sourceId: s.id, dir: d, title: d?.name ?? s.name))
             // A new favourite also goes into the media library and gets scanned right away (only the new folder).
-            if !s.kind.isMediaServer {
-                if let d { LibraryStore.shared.addFolder(source: s, dir: d) } else { LibraryStore.shared.addRoot(source: s) }
-            }
+            // 1.23.46：收藏整个网盘（根目录）不再自动把全盘加进影视媒体库并扫描（之前误触会扫全盘）
+            if !s.kind.isMediaServer, let d { LibraryStore.shared.addFolder(source: s, dir: d) }
         }
         save()
+        if d == nil { return "已收藏这个网盘（整盘不会自动加进影视媒体库扫描）" }
         return "已收藏，正在扫描到媒体库"
     }
     /// 以前收藏到影视里的「音乐」「有声书」文件夹，挪到音乐库，并从影视媒体库移除

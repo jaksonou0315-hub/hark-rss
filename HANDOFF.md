@@ -260,3 +260,8 @@
 
 ## 1.23.45（未真机验证）
 - Brands.swift ShortDramaLogoCard + DiagonalBand；HomeView.brandRow 最前加入口 → ShelfRoute.short。
+
+## 1.23.46（未真机验证）
+- Library.keyInfo/titleKey/canMerge：mergeDuplicateShows 按簇合并，canMerge 不通过就各自成条；buildItems 的 matchedByFile 继承也要 canMerge。已经被合并的老条目要等该文件夹重建（详情页下拉重新扫描 / 全盘重新扫描）才会拆开。
+- 同名无年份的动画剧与真人剧（键都是 tv:片名）仍会在 buildItems 分到同一组，未处理。
+- BrowseTarget.music；FolderFavorites.toggle/contains(music:)；根目录收藏不再 addRoot；MusicDirs（Music.swift，folders didSet 更新）在 ScanScheduler 两处跳过音乐库文件夹。

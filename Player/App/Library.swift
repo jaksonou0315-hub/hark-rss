@@ -168,22 +168,54 @@ final class LibraryStore: ObservableObject {
         return key
     }
 
+    /// 1.23.46：从条目 id（扫描分组键）读出文件本身的类型和年份："tv:片名:2015"、"movie:片名:2003:p上"
+    nonisolated static func keyInfo(_ id: String) -> (kind: String?, year: Int?) {
+        var parts = id.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard let head = parts.first, head == "tv" || head == "movie" else { return (nil, nil) }
+        if parts.count > 2, parts.last?.hasPrefix("p") == true, Int(parts.last!) == nil { parts.removeLast() }
+        let y = parts.count > 2 ? Int(parts.last!) : nil
+        return (head, y.flatMap { (1900...2100).contains($0) ? $0 : nil })
+    }
+    nonisolated static func titleKey(_ id: String) -> String {
+        var parts = id.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count > 1 else { return id }
+        parts.removeFirst()
+        if parts.count > 1, parts.last?.hasPrefix("p") == true, Int(parts.last!) == nil { parts.removeLast() }
+        if parts.count > 1, Int(parts.last!) != nil { parts.removeLast() }
+        return parts.joined(separator: ":")
+    }
+    /// 同一个 TMDB id 的两个条目能不能合成一页。电影/剧集不混；年份差两年以上的不合
+    /// （剧集例外：季不重叠，说明是同一部剧按季分了文件夹）
+    nonisolated static func canMerge(_ a: LibraryItem, _ b: LibraryItem) -> Bool {
+        let x = keyInfo(a.id), y = keyInfo(b.id)
+        if let k1 = x.kind, let k2 = y.kind, k1 != k2 { return false }
+        // 电影：两边都没写年份、片名也不一样的，多半是乱名字搜到了同一部（「其他」里的片），不合
+        if x.kind == "movie", y.kind == "movie", x.year == nil || y.year == nil, titleKey(a.id) != titleKey(b.id) { return false }
+        if let y1 = x.year, let y2 = y.year, abs(y1 - y2) > 1 {
+            guard a.isTV && b.isTV else { return false }
+            let s1 = Set(a.files.compactMap(\.season)), s2 = Set(b.files.compactMap(\.season))
+            return !s1.isEmpty && !s2.isEmpty && s1.isDisjoint(with: s2)
+        }
+        return true
+    }
+
     private func mergeDuplicateShows() {
-        var first: [Int: Int] = [:]
+        var first: [Int: [Int]] = [:]
         var drop = IndexSet()
         var merged = items
         // same TMDB id = same show / film, whatever the file names say (films get more versions)
+        // 1.23.46：同名不同年 / 电影和剧集 搜到同一个 TMDB id 时不再合并（之前「其他」里的片匹配后被并进别的条目，看起来像消失了）
         for (i, it) in merged.enumerated() {
             guard let t0 = it.tmdbId else { continue }
             if !it.isTV && !MetaPrefs.mergeVersions { continue }      // 设置 › 系列与版本 › 电影多版本合并
             let t = it.isTV ? t0 : -t0
-            if let k = first[t] {
+            if let k = first[t]?.first(where: { Self.canMerge(merged[$0], it) }) {
                 let have = Set(merged[k].files.map(\.id))
                 merged[k].files += it.files.filter { !have.contains($0.id) }
                 merged[k].added = max(merged[k].added, it.added)
                 mergedInto[it.id] = merged[k].id
                 drop.insert(i)
-            } else { first[t] = i }
+            } else { first[t, default: []].append(i) }
         }
         guard !drop.isEmpty else { return }
         merged.remove(atOffsets: drop)
@@ -792,7 +824,9 @@ final class LibraryStore: ObservableObject {
             let isTV = g.parsed.isEpisode
             var item = LibraryItem(id: key, kind: isTV ? "tv" : "movie", title: g.parsed.title, year: g.parsed.year,
                                    overview: g.serverOverview, poster: g.serverPoster, files: g.files)
-            if let prev = old[key] ?? g.files.lazy.compactMap({ matchedByFile[$0.id] }).first.flatMap({ old[$0] }) {
+            // 1.23.46：借用别的条目的匹配时，类型和年份要对得上（否则被错误合并过的片会继承别人的海报和信息）
+            let probe = LibraryItem(id: key, kind: isTV ? "tv" : "movie", title: g.parsed.title, year: g.parsed.year, files: g.files)
+            if let prev = old[key] ?? g.files.lazy.compactMap({ matchedByFile[$0.id] }).compactMap({ old[$0] }).first(where: { Self.canMerge($0, probe) || $0.id.hasPrefix("split:") }) {
                 let prevIds = Set(prev.files.map(\.id))
                 let fresh = g.files.filter { !prevIds.contains($0.id) }.count
                 item.added = fresh > 0 ? Date() : prev.added      // new episodes move the show to the front of 最近添加
