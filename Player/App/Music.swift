@@ -132,13 +132,17 @@ final class MusicStore: ObservableObject {
     }
     private func ownerMap() -> [String: UUID] {
         if let o = owners { return o }
+        // 1.23.27：有的网盘 path 不是完整路径，按层级判断会判错。改成：同一个文件出现在几个文件夹里时，
+        // 归文件少的那个（里层文件夹一定比外层少）；一样多再看层级
         let dep = Dictionary(folders.map { ($0.id, Self.depth($0)) }, uniquingKeysWith: { a, _ in a })
+        var size: [UUID: Int] = [:]
+        for t in tracks { size[t.folderId, default: 0] += 1 }
         var o: [String: UUID] = [:]
-        var best: [String: Int] = [:]
+        var best: [String: (Int, Int)] = [:]
         for t in tracks {
-            let d = dep[t.folderId] ?? 0
-            if let b = best[t.id], b >= d { continue }
-            best[t.id] = d; o[t.id] = t.folderId
+            let n = size[t.folderId] ?? 0, d = dep[t.folderId] ?? 0
+            if let b = best[t.id], b.0 < n || (b.0 == n && b.1 >= d) { continue }
+            best[t.id] = (n, d); o[t.id] = t.folderId
         }
         owners = o
         return o
@@ -943,7 +947,10 @@ final class MusicStore: ObservableObject {
             t.disc = names.first.flatMap { volumeNumber($0) }
             return
         }
-        let book = Self.parse(t.file, names: Array(names.prefix(1)), rootName: rootName, rootDir: rootDir)
+        // 作者只从文件夹名推断：文件名「歌名 - 歌手」会把每首拆成一本（1.23.27）
+        var plain = t.file
+        plain.name = "x." + t.file.ext
+        let book = Self.parse(plain, names: Array(names.prefix(1)), rootName: rootName, rootDir: rootDir)
         t.album = book.album
         t.albumArtist = book.artist
         t.year = book.year ?? t.year

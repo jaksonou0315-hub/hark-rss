@@ -1,6 +1,6 @@
 # Hark 影音 (HarkPlayer) — 交接说明
 
-一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.26（build 213），未真机验证。
+一个类似 Infuse 的 iOS 视频播放器（中文界面），用户自签侧载安装。当前版本 1.23.27（build 214），未真机验证。
 
 ## 目录
 - `Player/project.yml` — XcodeGen 工程定义（iOS 18.0 起，SwiftUI）。依赖：MobileVLCKit、MPVKit、AMSMB2、CXXTagLib（TagLib，读音乐标签）。
@@ -180,3 +180,7 @@
 - MusicVideos.swift：parseMV（文件名「歌手 - 歌名」优先，去掉 [MV]/(Official Video)/1080P 等括号）、mvs(artist:)（合唱名单拆分匹配）、allMVs、playMV（PlaybackRouter，先暂停 MusicPlayer）、MusicMVTile / MusicMVGrid。
 - Music.swift：@Published mvs 存 Music/mvs.json；crawl 返回 (tracks, mvs)，只在 kind == .music 的文件夹收视频（跳过 iso/strm/vob）；scan 合并保留已读标签；mvTagPass 只读 mp4/m4v/mov 的歌名/歌手/年份/时长；removeFolder 同时删 MV。Emby/Jellyfin 暂不收 MV。
 - 入口：歌手页分段「音乐视频」(tab 3)；音乐主页收藏卡片「MV」(MusicView tab 6)。
+
+## 1.23.27 音乐/有声书归属修正（未真机验证）
+- ownerMap：同一文件在多个音乐库文件夹里时归文件数最少的（里层），一样多再比层级。
+- bookify：书的作者只从文件夹名推断（用去掉文件名的 plain 副本调 parse）。
