@@ -319,7 +319,7 @@ struct MusicHomeSections: View {
                     ForEach(list) { a in
                         NavigationLink(value: MusicRoute.album(a.id)) {
                             VStack(alignment: .leading, spacing: 4) {
-                                MusicCover(cover: a.cover, size: 150, corner: 14)
+                                MusicCover(cover: a.cover, size: 150, corner: 14, gen: (a.title, a.artist))
                                 Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
@@ -377,9 +377,9 @@ struct MusicCoverFlow: View {
 
     @ViewBuilder private func item(_ a: MusicAlbum, side: CGFloat, refl: CGFloat) -> some View {
         let art = VStack(spacing: 2) {
-            MusicCover(cover: a.cover, size: side, corner: 6)
+            MusicCover(cover: a.cover, size: side, corner: 6, gen: (a.title, a.artist))
             // 倒影
-            MusicCover(cover: a.cover, size: side, corner: 6)
+            MusicCover(cover: a.cover, size: side, corner: 6, gen: (a.title, a.artist))
                 .scaleEffect(x: 1, y: -1)
                 .frame(width: side, height: refl, alignment: .top)
                 .clipped()
@@ -621,7 +621,7 @@ struct MusicRecentAlbumsView: View {
                 ForEach(store.recentAlbums()) { a in
                     NavigationLink(value: MusicRoute.album(a.id)) {
                         VStack(alignment: .leading, spacing: 4) {
-                            MusicCover(cover: a.cover)
+                            MusicCover(cover: a.cover, gen: (a.title, a.artist))
                             Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                             Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }

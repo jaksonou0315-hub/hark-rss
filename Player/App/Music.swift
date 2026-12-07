@@ -396,7 +396,7 @@ final class MusicStore: ObservableObject {
                 ($0.disc ?? 1) != ($1.disc ?? 1) ? ($0.disc ?? 1) < ($1.disc ?? 1)
                     : $0.file.name.localizedStandardCompare($1.file.name) == .orderedAscending
             }
-            return MusicAlbum(id: k, title: f.albumTitle, artist: kind == .music ? ArtistAlias.canon(f.albumArtistName) : f.albumArtistName, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted,
+            return MusicAlbum(id: k, title: f.albumTitle, artist: kind == .music ? ArtistAlias.canon(MusicCoverSearch.cleanArtist(f.albumArtistName)) : f.albumArtistName, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted,
                               year: ts.compactMap(\.year).min())
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let artists = Dictionary(grouping: albums, by: \.artist)

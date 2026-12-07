@@ -191,7 +191,7 @@ final class MusicRegions: ObservableObject {
             let store = MusicStore.shared
             // 主线程只做快照（别名表、专辑 key 是主线程的东西）
             let ins: [RegionInput] = store.musicTracks.map { t in
-                RegionInput(id: t.id, artist: ArtistAlias.canon(t.albumArtistName).lowercased(), albumKey: t.albumKey,
+                RegionInput(id: t.id, artist: ArtistAlias.canon(MusicCoverSearch.cleanArtist(t.albumArtistName)).lowercased(), albumKey: t.albumKey,
                             names: [t.albumArtistName, t.artist], album: t.albumTitle, title: t.title, genre: t.genre,
                             path: (t.file.path.contains("/") ? (t.file.path as NSString).deletingLastPathComponent : "") + "/" + (t.dir ?? ""))
             }
@@ -309,15 +309,15 @@ struct MusicRegionRow: View {
     @ObservedObject private var store = MusicStore.shared
 
     var body: some View {
-        let counts = counts()
-        let list = MusicRegion.allCases.filter { (counts[$0] ?? 0) > 0 }
+        let cnt = regionCounts()
+        let list = MusicRegion.allCases.filter { (cnt[$0] ?? 0) > 0 }
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 Text("地区").font(.title2.bold()).padding(.top, 26).padding(.bottom, 10)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
                         ForEach(list, id: \.self) { r in
-                            NavigationLink(value: MusicRoute.region(r.rawValue)) { card(r, count: counts[r] ?? 0) }
+                            NavigationLink(value: MusicRoute.region(r.rawValue)) { card(r, count: cnt[r] ?? 0) }
                                 .buttonStyle(.plain)
                         }
                     }
@@ -328,7 +328,7 @@ struct MusicRegionRow: View {
         }
     }
 
-    private func counts() -> [MusicRegion: Int] {
+    private func regionCounts() -> [MusicRegion: Int] {
         var c: [MusicRegion: Int] = [:]
         for t in store.musicTracks { if let r = regions.byTrack[t.id].flatMap(RegionTag.init(code:)) { c[r.region, default: 0] += 1 } }
         return c
@@ -399,7 +399,7 @@ struct MusicRegionView: View {
                         ForEach(albums) { a in
                             NavigationLink(value: MusicRoute.album(a.id)) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    MusicCover(cover: a.cover)
+                                    MusicCover(cover: a.cover, gen: (a.title, a.artist))
                                     Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                     Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }

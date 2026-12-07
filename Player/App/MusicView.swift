@@ -6,6 +6,8 @@ struct MusicCover: View {
     var cover: String?
     var size: CGFloat? = nil
     var corner: CGFloat = 8
+    /// 1.23.62：没有封面时画生成封面（专辑名 + 歌手），nil = 原来的音符
+    var gen: (String, String)? = nil
     @State private var remote: UIImage?
 
     var body: some View {
@@ -16,6 +18,8 @@ struct MusicCover: View {
             .overlay {
                 if let img = MusicCoverCache.image(cover) ?? remote {
                     Image(uiImage: img).resizable().scaledToFill()
+                } else if let gen {
+                    GenCoverArt(title: gen.0, artist: gen.1)
                 } else {
                     ZStack {
                         LinearGradient(colors: [Color(white: 0.22), Color(white: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -265,7 +269,7 @@ struct MusicHomeView: View {
 
     @ViewBuilder private func albumTile(_ a: MusicAlbum) -> some View {
         let tile = VStack(alignment: .leading, spacing: 4) {
-            MusicCover(cover: a.cover)
+            MusicCover(cover: a.cover, gen: (a.title, a.artist))
                 .overlay(alignment: .topTrailing) {
                     if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
                 }
@@ -310,7 +314,7 @@ struct MusicHomeView: View {
             ForEach(books) { a in
                 NavigationLink(value: MusicRoute.book(a.id)) {
                     VStack(alignment: .leading, spacing: 4) {
-                        MusicCover(cover: a.cover)
+                        MusicCover(cover: a.cover, gen: (a.title, a.artist))
                         Text(a.title.isEmpty ? "未命名" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                         Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -922,81 +926,6 @@ struct KaraokeLine: View {
             let t = MusicPlayer.shared.liveTime(ctx.date)
             words.reduce(Text("")) { acc, w in
                 acc + Text(w.text).foregroundColor(w.time <= t ? Color.primary : Color.primary.opacity(0.45))
-            }
-        }
-    }
-}
-
-/// 手动选封面：iTunes 搜索结果
-struct CoverPickerView: View {
-    var albumKey: String
-    var album: String
-    var artist: String
-    @Environment(\.dismiss) private var dismiss
-    @State private var hits: [MusicOnline.CoverHit] = []
-    @State private var loading = true
-    @State private var saving: URL?
-    @State private var failed = false
-    /// 自定义封面接口的结果
-    @State private var custom: Data?
-    private let cols = [GridItem(.adaptive(minimum: 140), spacing: 14)]
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                if loading {
-                    ProgressView().padding(.top, 80)
-                } else if hits.isEmpty && custom == nil {
-                    ContentUnavailableView("没找到封面", systemImage: "photo", description: Text("自定义接口和 iTunes 上都没有找到「\(album)」。"))
-                } else {
-                    LazyVGrid(columns: cols, spacing: 16) {
-                        if let d = custom, let img = UIImage(data: d) {
-                            Button {
-                                if MusicStore.shared.setAlbumCover(albumKey, data: d, manual: true) { dismiss() } else { failed = true }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Image(uiImage: img).resizable().scaledToFill()
-                                        .frame(minWidth: 0, maxWidth: .infinity).aspectRatio(1, contentMode: .fit).clipped()
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    Text("自定义接口").font(.caption.weight(.medium)).lineLimit(1)
-                                    Text(album).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(saving != nil)
-                        }
-                        ForEach(hits) { h in
-                            Button {
-                                saving = h.url
-                                Task {
-                                    let ok = await MusicStore.shared.setAlbumCover(albumKey, from: h.url, manual: true)
-                                    saving = nil
-                                    if ok { dismiss() } else { failed = true }
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    AsyncImage(url: h.url) { img in img.resizable().scaledToFill() } placeholder: { Color(white: 0.15) }
-                                        .aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 8))
-                                        .overlay { if saving == h.url { ProgressView() } }
-                                    Text(h.album).font(.caption.weight(.medium)).lineLimit(2)
-                                    Text(h.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(saving != nil)
-                        }
-                    }
-                    .padding(16)
-                }
-            }
-            .navigationTitle("选择封面")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
-            .alert("封面下载失败", isPresented: $failed) { Button("好", role: .cancel) {} }
-            .task {
-                if MusicOnline.hasCustomCover { custom = await MusicOnline.customCover(album: album, artist: artist) }
-                hits = await MusicOnline.coverCandidates(album: album, artist: artist)
-                loading = false
             }
         }
     }

@@ -343,3 +343,5 @@
 - 按歌手（ArtistAlias.canon 小写）投票：流派标签 > 路径 > 文字（歌手名 3 票，专辑/歌名 1 票；有假名即 J-Pop）> music.artistGenre（ArtistAlias.artistId 查询时顺带存的 primaryGenreName，不额外联网）> 拉丁默认欧美 / 其他。专辑过半流派标签、单曲流派标签可覆盖歌手（歌手手动设过则不覆盖）。
 - MusicTrack.genre（新字段，旧数据需「重新读取标签」才有）；FileTags.genre；TagLibBridge genre。
 - UI：MusicHomeSections 插入 MusicRegionRow（在听歌排行前）；MusicRoute.region → MusicRegionView；TrackMenu 专辑组、歌手页 ⋯ 加 RegionPickMenu。
+- 同包另含封面匹配（MusicCoverSearch.swift，取代 MusicView 里旧 CoverPickerView）：cleanArtist（「X - Y」Y 像专辑名取 X，MusicStore.build 的专辑歌手和地区分类也用它）、cleanAlbum、wanted/artistOK（别名+简繁），自定义接口（核对不了歌手，排后）+ iTunes(cn/us/jp) + Deezer + MusicBrainz→CAA front-500，最多 6；无结果时前 3 首 iTunes song 原专辑；<3 张时 Deezer 歌手照片；GenCoverArt 生成封面（MusicCover gen: 参数，无封面专辑默认显示）；PhotosPicker；同文件夹图片按 MusicTrack.dir 逐级列（115 跳过）。只在打开选择封面时联网。
+- Player/ci/build-local.sh + BUILD-LOCAL.md：本地 Mac 出包（照搬 build-player.yml），输出 ~/Desktop/HarkPlayer-<版本>-unsigned.ipa。用户 2026-12-07：下一包起用本地 Mac 出（Actions 本月额度将尽）。

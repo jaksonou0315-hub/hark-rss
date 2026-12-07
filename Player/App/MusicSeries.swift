@@ -258,7 +258,7 @@ struct MusicSeriesView: View {
                             ForEach(sec.albums) { a in
                                 NavigationLink(value: MusicRoute.album(a.id)) {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        MusicCover(cover: a.cover)
+                                        MusicCover(cover: a.cover, gen: (a.title, a.artist))
                                         Text(a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                         Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }

@@ -63,7 +63,7 @@ struct MusicSearchView: View {
                         ForEach(albums) { a in
                             NavigationLink(value: MusicRoute.album(a.id)) {
                                 HStack(spacing: 12) {
-                                    MusicCover(cover: a.cover, size: 44, corner: 6)
+                                    MusicCover(cover: a.cover, size: 44, corner: 6, gen: (a.title, a.artist))
                                     VStack(alignment: .leading) {
                                         Text(a.title.isEmpty ? "未知专辑" : a.title).lineLimit(1)
                                         Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)

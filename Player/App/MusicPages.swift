@@ -495,7 +495,7 @@ struct MusicArtistView: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], alignment: .leading, spacing: 18) {
             ForEach(list) { a in
                 let tile = VStack(alignment: .leading, spacing: 4) {
-                    MusicCover(cover: a.cover, corner: 10)
+                    MusicCover(cover: a.cover, corner: 10, gen: (a.title, a.artist))
                         .overlay(alignment: .topTrailing) {
                             if selecting { MusicCheck(on: picked.contains("album:" + a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
                         }
@@ -590,7 +590,7 @@ struct MusicArtistAlbumsView: View {
                 ForEach(MusicArtistData.albums(name)) { a in
                     NavigationLink(value: MusicRoute.album(a.id)) {
                         VStack(alignment: .leading, spacing: 4) {
-                            MusicCover(cover: a.cover)
+                            MusicCover(cover: a.cover, gen: (a.title, a.artist))
                             Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                             Text([a.year.map { String($0) }, "\(a.tracks.count) 首"].compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(.secondary)
