@@ -311,3 +311,7 @@
 - BrandPageView 行：电影/动画电影按 collectionId 合并（BrandEntry，至少两部，MetaPrefs.movieSeries）。ItemGridView groupCollections 也接受「xx · 电影」「xx · 动画电影」标题。
 - regionTabs/region(title:)：「xx · 剧集」走主页电视剧地区规则（tvRegion）；全部页和品牌行长按加 TVRegionMenuItems。
 - 风险：类型标签缺失的剧都留在剧集；手动设成「电视剧」的老设置不细分。
+
+## 1.23.55（242，未真机验证）
+- 短剧入口：ShortDramaLogoCard 改用 Assets `brand-duanju`（用户提供的深色底 红果/渐变图标图，透明圆角已填成 #141417），scaledToFill 铺满 136×76，去掉「短剧」胶囊字；仍排最前，点进「短剧漫剧」。DiagonalBand 保留未用。
+- 对比度：Brands.swift 新增 `Studio.cardBg`（首页卡片底色，专属页顶部仍用 tint）和 `cardWhite`（字标改白色剪影，renderingMode(.template)）。尼克：橙底白字；DC：蓝底白字；Netflix：黑底红字（原 logo）；布偶：原蓝黄字压绿底，改白字。CN、漫威 logo 是不透明整图，不能剪影，保持原样；其余本来就是白字。

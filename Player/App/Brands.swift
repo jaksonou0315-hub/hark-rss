@@ -5,13 +5,21 @@ import SwiftUI
 // 导航栏标题位置是品牌 logo（1.23.42），下面 8 张大海报轮播（该品牌最近添加），再下面「电影」「动画电影」「动画」「电视剧」四排，空的不显示。
 
 /// 首页那排 logo 里的一张卡片
+/// 1.23.55（用户要求）：字标和底色同色系看不清 → 卡片底色单独定（cardBg），
+/// 同色系的字标改成白色剪影（cardWhite）；Netflix 用官方配色：黑底红字。
 struct BrandLogoCard: View {
     let studio: Groupings.Studio
     var body: some View {
         ZStack {
-            LinearGradient(colors: [studio.tint, studio.tint.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(studio.logo).resizable().scaledToFit()
-                .padding(.horizontal, 16).padding(.vertical, 14)
+            LinearGradient(colors: [studio.cardBg, studio.cardBg.opacity(studio == .netflix ? 1 : 0.8)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            if studio.cardWhite {
+                Image(studio.logo).resizable().renderingMode(.template).scaledToFit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+            } else {
+                Image(studio.logo).resizable().scaledToFit()
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+            }
         }
         .frame(width: 136, height: 76)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -20,39 +28,33 @@ struct BrandLogoCard: View {
     }
 }
 
-/// 1.23.45「短剧」入口：红果、河马、麦芽、九州四家斜切拼在一起，每家只露一段。
-/// 取不到可用的官方 logo 素材，按用户要求用各家品牌色 + 文字字标。
-struct ShortDramaLogoCard: View {
-    private struct Part { let name: String; let color: Color }
-    private let parts: [Part] = [
-        Part(name: "红果", color: Color(red: 0.91, green: 0.19, blue: 0.18)),
-        Part(name: "河马", color: Color(red: 0.16, green: 0.62, blue: 0.93)),
-        Part(name: "麦芽", color: Color(red: 0.96, green: 0.65, blue: 0.14)),
-        Part(name: "九州", color: Color(red: 0.42, green: 0.27, blue: 0.85)),
-    ]
-    var body: some View {
-        let w: CGFloat = 136, h: CGFloat = 76
-        ZStack {
-            ForEach(parts.indices, id: \.self) { k in
-                let band = DiagonalBand(index: k, count: parts.count, slant: 22)
-                ZStack {
-                    parts[k].color
-                    Text(parts[k].name)
-                        .font(.system(size: 15, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .rotationEffect(.degrees(-16))
-                        .offset(x: DiagonalBand.centerX(index: k, count: parts.count, width: w) - w / 2)
-                }
-                .clipShape(band)
-                .overlay(band.stroke(Color.white.opacity(0.85), lineWidth: 1.2))
-            }
-            Text("短剧").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Color.black.opacity(0.45), in: Capsule())
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(6)
+extension Groupings.Studio {
+    /// 首页 logo 卡片底色（专属页顶部渐变仍用 tint）
+    var cardBg: Color {
+        switch self {
+        case .netflix: .black
+        case .nick: Color(red: 0.97, green: 0.45, blue: 0.05)   // 橙底白字
+        case .dc: Color(red: 0.00, green: 0.33, blue: 0.75)     // 蓝底白字
+        default: tint
         }
-        .frame(width: w, height: h)
+    }
+    /// 字标和底色同色系的，画成白色剪影（logo PNG 有透明底才行；CN、漫威是不透明整图，保持原样）
+    var cardWhite: Bool {
+        switch self {
+        case .nick, .dc, .muppets: true
+        default: false
+        }
+    }
+}
+
+/// 1.23.55「短剧」入口（用户 2026-12-07 给的图）：深色底，红果图标 / 渐变图标，铺满卡片，不再写「短剧」两个字。
+struct ShortDramaLogoCard: View {
+    var body: some View {
+        ZStack {
+            Color(red: 20/255, green: 20/255, blue: 23/255)
+            Image("brand-duanju").resizable().scaledToFill()
+        }
+        .frame(width: 136, height: 76)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
