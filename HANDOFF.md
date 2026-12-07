@@ -328,3 +328,6 @@
 - 新增 LockedMenu.swift：点按 Menu 的锁定版，接口同 Menu（content/label、"标题"、"标题"+systemImage），内容当场生成（非逃逸）。打开时 MenuGate.opened()，关闭 closed()，外层和内容各包 MenuFreeze。MenuGate.swift / lockedContextMenu 未改。
 - 全部 `Menu {` / `Menu("…")` 替换为 LockedMenu（含长按菜单里的子菜单）。以后新加点按菜单一律用 LockedMenu。
 - 风险：依赖 Menu 内容 onAppear 在菜单打开时才触发（iOS 17+ 行为）；若提前触发，MenuGate 会锁住刷新直到 40 秒看门狗。
+
+## 1.23.59（246，未真机验证）
+- 「重新读取标签」加进 TrackMenu 第④组末尾和 BookMenu 编辑组；新 MusicStore.readTags(tracks:title:)（readTags(book:) 改为调用它）。结果显示在 lastResult 提示条。

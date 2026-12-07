@@ -927,20 +927,26 @@ final class MusicStore: ObservableObject {
 
     /// 播放页「读取标签」：只读这本书的文件
     func readTags(book: MusicAlbum) async {
+        await readTags(tracks: book.tracks, title: "《\(book.title)》")
+    }
+
+    /// 1.23.59（用户要求）：专辑 / 有声书内页 ⋯ 和单曲长按菜单的「重新读取标签」，只读这些文件
+    func readTags(tracks list: [MusicTrack], title: String) async {
         guard scanning == nil else { lastResult = "正在扫描或读取标签，稍后再试"; return }
+        guard !list.isEmpty else { return }
         activeKind = nil
-        let ids = Set(book.tracks.map(\.id))
+        let ids = Set(list.map(\.id))
         var total = 0
-        for fid in Set(book.tracks.map(\.folderId)) {
+        for fid in Set(list.map(\.folderId)) {
             guard let f = folders.first(where: { $0.id == fid }), let s = SourceStore.shared.source(f.sourceId) else { continue }
             guard s.kind != .pan115 else { lastResult = "115 容易风控，不批量读标签"; continue }
             let p = SourceStore.shared.provider(for: s)
             if p is EmbyProvider { continue }
-            scanning = book.title
+            scanning = title
             total += await tagPass(f, provider: p, force: true, only: ids)
             scanning = nil
         }
-        lastResult = total > 0 ? "《\(book.title)》读到 \(total) 个文件的标签" : "《\(book.title)》没读到标签"
+        lastResult = total > 0 ? "\(title)读到 \(total) 个文件的标签" : "\(title)没读到标签"
     }
 
     /// 同时读 2 首（低优先级）；返回读到标签的首数

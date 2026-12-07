@@ -197,6 +197,8 @@ struct BookMenu: View {
         }
         Section {
             Button(action: onEdit) { Label("编辑标签", systemImage: "pencil") }
+            // 1.23.59（用户要求）：有声书内页 ⋯ 也能重新读取标签
+            Button { let b = book; Task { await MusicStore.shared.readTags(book: b) } } label: { Label("重新读取标签", systemImage: "tag") }
             Button(action: onCover) { Label("更换图片（相册）", systemImage: "photo") }
             if let onOnlineCover { Button(action: onOnlineCover) { Label("在线找封面", systemImage: "photo.on.rectangle") } }
         }

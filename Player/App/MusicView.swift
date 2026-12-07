@@ -533,6 +533,14 @@ struct TrackMenu: View {
                         Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
                     }
                 }
+                // 1.23.59（用户要求）：专辑内页 ⋯ / 单曲长按也能重新读取标签（只读这些文件，115 不批量读）
+                if !tracks.isEmpty {
+                    Button {
+                        let title = album.map { "「\($0.title)」" } ?? (single.map { "「\($0.title)」" } ?? "这 \(tracks.count) 首")
+                        let list = tracks
+                        Task { await MusicStore.shared.readTags(tracks: list, title: title) }
+                    } label: { Label("重新读取标签", systemImage: "tag") }
+                }
             }
         }
         // ⑤ 整理
