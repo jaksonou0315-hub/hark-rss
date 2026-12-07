@@ -504,7 +504,9 @@ struct TrackMenu: View {
             }
         }
         // ③ 前往（播放页）
-        if let t = single, onGoto != nil || onLyrics != nil {
+        if let t0 = single, onGoto != nil || onLyrics != nil {
+            // 1.23.64：播放队列里的是旧副本，专辑分组可能已重算；用曲库里最新的这首定位专辑 / 艺术家
+            let t = MusicStore.shared.tracks.first { $0.id == t0.id } ?? t0
             Section {
                 if let onGoto {
                     if MusicStore.shared.kind(of: t) == .music {

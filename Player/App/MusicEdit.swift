@@ -61,21 +61,26 @@ struct MusicEditHost: ViewModifier {
 }
 
 extension MusicStore {
-    /// 音乐单曲「编辑标签」：歌名 / 歌手 / 专辑 / 曲序，之后读标签、重新扫描都不覆盖
-    func editMusicTrack(_ id: String, title: String, artist: String, album: String, track: Int?) {
+    /// 音乐单曲「编辑标签」：歌名 / 歌手 / 专辑 / 专辑艺人 / 年份 / 曲序 / 碟号 / 流派，之后读标签、重新扫描都不覆盖
+    func editMusicTrack(_ id: String, title: String, artist: String, album: String, track: Int?,
+                        albumArtist: String? = nil, year: Int? = nil, disc: Int? = nil, genre: String? = nil) {
         guard let j = tracks.firstIndex(where: { $0.id == id }) else { return }
         var t = tracks[j]
         t.title = title
         if !artist.isEmpty { t.artist = artist }
         if !album.isEmpty { t.album = album }
         t.track = track
+        if let albumArtist { t.albumArtist = albumArtist.isEmpty ? nil : albumArtist }
+        if let year { t.year = year > 0 ? year : nil }
+        if let disc { t.disc = disc > 0 ? disc : nil }
+        if let genre { t.genre = genre.isEmpty ? nil : genre }
         t.metaManual = true
         let old = t.albumKey
         t.clearGroup()
         tracks[j] = t
         applyGrouping(before: [id: old])
         save()
-        MusicPlayer.shared.refreshInfo([t])
+        MusicPlayer.shared.refreshInfo(tracks.filter { $0.id == id })
     }
 }
 
@@ -125,24 +130,41 @@ struct MusicAlbumEditSheet: View {
     }
 }
 
-/// 单曲编辑标签：歌名 / 歌手 / 专辑 / 曲序
+/// 单曲编辑标签（1.23.64 补全：专辑艺人、年份、碟号、流派，并显示文件格式信息）
 struct MusicTrackEditSheet: View {
     var track: MusicTrack
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var artist = ""
     @State private var album = ""
+    @State private var albumArtist = ""
+    @State private var year = ""
     @State private var number = ""
+    @State private var disc = ""
+    @State private var genre = ""
+
+    private func row(_ label: String, _ text: Binding<String>, num: Bool = false) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary).frame(width: 72, alignment: .leading)
+            TextField(label, text: text).keyboardType(num ? .numberPad : .default)
+        }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("歌名", text: $title)
-                    TextField("歌手", text: $artist)
-                    TextField("专辑", text: $album)
-                    TextField("曲序", text: $number).keyboardType(.numberPad)
-                } header: { Text(track.file.name) } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
+                    row("歌名", $title)
+                    row("歌手", $artist)
+                    row("专辑", $album)
+                    row("专辑艺人", $albumArtist)
+                } header: { Text(track.file.name) }
+                Section {
+                    row("年份", $year, num: true)
+                    row("曲序", $number, num: true)
+                    row("碟号", $disc, num: true)
+                    row("流派", $genre)
+                } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
                 Section {
                     Button { MusicEditCenter.shared.show(.scrape(track)); dismiss() } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
                 }
@@ -154,16 +176,23 @@ struct MusicTrackEditSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         MusicStore.shared.editMusicTrack(track.id, title: title.trimmed.isEmpty ? track.title : title.trimmed,
-                                                         artist: artist.trimmed, album: album.trimmed, track: Int(number.trimmed))
+                                                         artist: artist.trimmed, album: album.trimmed, track: Int(number.trimmed),
+                                                         albumArtist: albumArtist.trimmed, year: Int(year.trimmed) ?? 0,
+                                                         disc: Int(disc.trimmed) ?? 0, genre: genre.trimmed)
                         dismiss()
                     }
                 }
             }
             .onAppear {
-                title = track.title
-                artist = track.artist == "未知歌手" ? "" : track.artist
-                album = track.album
-                number = track.track.map(String.init) ?? ""
+                let t = MusicStore.shared.tracks.first { $0.id == track.id } ?? track
+                title = t.title
+                artist = t.artist == "未知歌手" ? "" : t.artist
+                album = t.album
+                albumArtist = t.albumArtist ?? ""
+                year = t.year.map(String.init) ?? ""
+                number = t.track.map(String.init) ?? ""
+                disc = t.disc.map(String.init) ?? ""
+                genre = t.genre ?? ""
             }
         }
     }

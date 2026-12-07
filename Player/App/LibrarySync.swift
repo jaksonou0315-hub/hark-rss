@@ -418,6 +418,7 @@ final class LibrarySync: ObservableObject {
 
     private func pullAll(force: Bool) async {
         guard enabled else { return }
+        await LibraryStore.shared.waitLoaded()
         await CloudSync.resolve()
         for s in writableSources {
             _ = await pull(s, force: force)
@@ -636,7 +637,7 @@ final class LibrarySync: ObservableObject {
     // MARK: writing (coalesced, rate-limited)
 
     private func pushDue(final: Bool, ignoreGap: Bool = false) async {
-        guard enabled, !running else { return }
+        guard enabled, !running, LibraryStore.shared.loaded else { return }
         let lib = LibraryStore.shared
         // never in the middle of a scan / scrape: the snapshot would be half done and rewritten minutes later
         if !final && (lib.scanning || lib.matching) { return }

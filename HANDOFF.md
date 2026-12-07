@@ -350,3 +350,9 @@
 ## 1.23.63（250，未真机验证，未出包）
 - 发烫/卡：cpu_resource（12-07 13:00、17:29）最重栈为 snapshotFound → assembleAll → assemble → LocalArt.tag；18:57 后台退出被 watchdog 杀（thermal serious），栈在主线程 Groupings.refreshCollections → autoBrand → autoSnoopy。20:06 Jetsam 不是本 app。
 - 改：LocalNFO.swift 新增 LocalArt.Prep / prepare(dirs:) / tag(_:prep:metadata:)，assemble 每文件夹 prepare 一次；Groupings.computeCollections（后台）+ applyCollections（主线程），Library.scheduleCollections 扫描中 20 秒防抖。
+
+## 1.23.64（251，未真机验证，未出包）
+- 启动白屏 5–6 秒（用户录屏 21:28）：LibraryStore.init 主线程同步解码 library.json。改后台 readSnapshot；`loaded` 前 save() 只记 saveWanted；enrich/scan/scanNewOnly/rescanDir/refreshOnlineData/backfillStudios/enrichDouban、LibrarySync.pullAll 先 waitLoaded，pushDue 要求 loaded。HomeView 未 loaded 显示 HomeSkeleton，loaded 后 rebuild。启动画面：Support/Info.plist UILaunchScreen（LaunchBG 色 = HomeStyle.bg，LaunchLogo = 圆角图标），去掉 INFOPLIST_KEY_UILaunchScreen_Generation。
+- 音乐专辑并错 / 歌手错（IMG_4962 IU 两张并成一张、录屏 YOU 前往专辑跳到무한도전）：根因（代码推断）MusicStore.applyTags 把播放时读到的专辑/歌手抄给同 albumKey 且未读标签的歌，散装文件夹整组被改；且不重算分组。已改。已污染的数据需对文件夹「重新读取标签」。
+- MusicTrackEditSheet 补字段；editMusicTrack 新参数（albumArtist/year/disc/genre，0/空 = 清除）。
+- 未处理：编辑/刮削 sheet 在播放页有多个 MusicEditHost 同时监听，可能闪一下重弹。

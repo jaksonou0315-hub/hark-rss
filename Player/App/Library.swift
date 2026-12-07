@@ -173,21 +173,50 @@ final class LibraryStore: ObservableObject {
 
     private struct Snapshot: Codable { var folders: [LibraryFolder]; var items: [LibraryItem] }
 
+    /// 1.23.64：片库文件可能有好几 MB，以前在主线程同步解码，启动白屏 5–6 秒。改为后台读，读完前首页显示占位。
+    /// 读完之前不写盘（否则会用空片库覆盖文件）。
+    @Published private(set) var loaded = false
+    private var saveWanted = false
+    func waitLoaded() async {
+        while !loaded { try? await Task.sleep(nanoseconds: 50_000_000) }
+    }
+    private nonisolated static func readSnapshot(_ url: URL) -> Snapshot? {
+        guard let d = try? Data(contentsOf: url), var s = try? JSONDecoder().decode(Snapshot.self, from: d) else { return nil }
+        // titles saved before 1.22.17 could end in a dangling "(" ("航海王 (") and never matched TMDB
+        for i in s.items.indices where s.items[i].tmdbId == nil {
+            var c = s.items[i].title
+            while let l = c.last, "([（【{〔「 ".contains(l) { c.removeLast() }
+            if c != s.items[i].title, !c.isEmpty { s.items[i].title = c }
+        }
+        return s
+    }
+
     private init() {
-        if let d = try? Data(contentsOf: fileURL), let s = try? JSONDecoder().decode(Snapshot.self, from: d) {
-            folders = s.folders; items = s.items
-            // titles saved before 1.22.17 could end in a dangling "(" ("航海王 (") and never matched TMDB
-            for i in items.indices where items[i].tmdbId == nil {
-                var c = items[i].title
-                while let l = c.last, "([（【{〔「 ".contains(l) { c.removeLast() }
-                if c != items[i].title, !c.isEmpty { items[i].title = c }
+        let url = fileURL
+        Task.detached(priority: .userInitiated) {
+            let s = LibraryStore.readSnapshot(url)
+            await MainActor.run {
+                let me = LibraryStore.shared
+                if let s {
+                    // 读盘期间如果已经有新加的（极少），保留新的，再补上盘里的
+                    let haveF = Set(me.folders.map(\.id)), haveI = Set(me.items.map(\.id))
+                    let f = me.folders + s.folders.filter { !haveF.contains($0.id) }
+                    let i = me.items + s.items.filter { !haveI.contains($0.id) }
+                    me.folders = f; me.items = i
+                }
+                me.loaded = true
+                if me.saveWanted { me.saveWanted = false; me.save() }
+                // 首页先画出来，再预热海报
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    me.warmPostersAtLaunch()
+                }
             }
         }
         // a coalesced save still waiting must hit disk before iOS suspends us
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { if let self, self.saveTask != nil { self.saveTask?.cancel(); self.saveNow() } }
         }
-        warmPostersAtLaunch()
     }
     /// Encode + write off the main thread (library.json can be several MB).
     /// Same show split across folders (e.g. one folder per season) → one item per TMDB id.
@@ -287,6 +316,7 @@ final class LibraryStore: ObservableObject {
         saveNow()
     }
     private func save() {
+        guard loaded else { saveWanted = true; return }
         LibrarySync.shared.noteLibraryChange()
         guard saveTask == nil else { return }
         saveTask = Task { @MainActor [weak self] in
@@ -300,6 +330,7 @@ final class LibraryStore: ObservableObject {
     }
     private func saveNow() {
         saveTask = nil
+        guard loaded else { saveWanted = true; return }
         mergeDuplicateShows()
         let snap = Snapshot(folders: folders, items: items)
         let url = fileURL
@@ -427,6 +458,7 @@ final class LibraryStore: ObservableObject {
 
     /// Fills genres / certification / countries for matched items that don't have them yet.
     func enrich() async {
+        await waitLoaded()
         guard !enriching else { return }
         enriching = true
         defer { enriching = false; enrichLeft = 0 }
@@ -502,6 +534,7 @@ final class LibraryStore: ObservableObject {
     /// 1.23.34：已匹配 TMDB、但没有制作公司 / 播出频道（net: 关键词）的片子，后台慢慢补拉（只请求 TMDB，不碰网盘）。
     /// 同时 3 个；手机发热（serious 及以上）时暂停；拉不到的记在 studios.failed，不反复重试。拉完清分类缓存。
     func backfillStudios() async {
+        await waitLoaded()
         guard !backfillingStudios else { return }
         backfillingStudios = true
         defer { backfillingStudios = false }
@@ -581,6 +614,7 @@ final class LibraryStore: ObservableObject {
     /// 豆瓣 source: look up each matched film's Douban score and synopsis, one at a time with a pause
     /// (Douban throttles bursts). A network failure leaves the film for the next pass.
     func enrichDouban() async {
+        await waitLoaded()
         // runs for every source: Douban's 「同性」 genre is what files Thai / Chinese BL under BL
         guard !doubanRunning else { return }
         doubanRunning = true
@@ -626,6 +660,7 @@ final class LibraryStore: ObservableObject {
     /// 设置 › 资源库 › 刷新在线影视数据: re-fetch episode titles / stills and details for everything, no folder listing.
     @Published private(set) var refreshingOnline = false
     func refreshOnlineData() async {
+        await waitLoaded()
         guard !scanning, !refreshingOnline else { return }
         refreshingOnline = true
         ScrapeFailures.shared.reset()
@@ -649,6 +684,7 @@ final class LibraryStore: ObservableObject {
     /// manual: a 重新扫描 button (not pull-to-refresh / adding a folder) — clears the 刮削失败账本 so everything is tried again.
     /// 只扫新增文件 from Home: every source except 115 (115 throttles hard; it is scanned only from 文件源 by hand)
     func scanNewOnly() async {
+        await waitLoaded()
         guard !scanning else { return }
         skip115 = true
         ScanCenter.shared.newOnly = true
@@ -659,6 +695,7 @@ final class LibraryStore: ObservableObject {
     private var skip115 = false
 
     func scan(force: Bool = true, manual: Bool = false) async {
+        await waitLoaded()
         if manual { ScrapeFailures.shared.reset() }
         if scanning { rescanPending = true; pendingForce = pendingForce || force; return }
         var f = force
@@ -1088,6 +1125,7 @@ final class LibraryStore: ObservableObject {
 
     /// 长按「重新扫描」 on a drive folder: relist it and everything under it now, rebuild, match what's new.
     func rescanDir(source: MediaSource, dir: RemoteFile?, newOnly: Bool = false, music: Bool = false) async {
+        await waitLoaded()
         // 1.23.50：音乐 / 有声书 / 播客 / 环境音文件夹（含子文件夹）只交给音乐库扫，提示只在对应页面出现，不碰影视片库和首页
         let ms = MusicStore.shared
         if let mf = ms.owner(source, dir, inherited: music) { await ms.scan(mf); return }

@@ -892,7 +892,9 @@ struct HomeView: View {
         NavigationStack(path: $path) {
             ZStack(alignment: .top) {
                 HomeStyle.bg.ignoresSafeArea()
-                if library.items.isEmpty && !library.scanning {
+                if !library.loaded {
+                    HomeSkeleton()
+                } else if library.items.isEmpty && !library.scanning {
                     emptyState.padding(.top, 140)
                 } else {
                     ScrollView {
@@ -971,6 +973,7 @@ struct HomeView: View {
             }
             .onReceive(marks.objectWillChange.debounce(for: .seconds(0.3), scheduler: RunLoop.main)) { _ in rebuild() }
             .onAppear { rebuild(force: true) }
+            .onChange(of: library.loaded) { _, v in if v { rebuild(force: true) } }
             .onChange(of: library.scanning) { _, v in if !v { rebuild(force: true) } }
             .onChange(of: library.enrichLeft == 0) { _, v in if v { rebuild(force: true) } }
             .task { await library.enrich() }
@@ -2225,5 +2228,35 @@ struct CollectionTile: View {
         }
         .frame(width: width)
         .contentShape(Rectangle())
+    }
+}
+
+
+/// 1.23.64：片库还在后台读取时的首页占位（大图 + 两排海报的灰块），读完自动换成真内容。
+struct HomeSkeleton: View {
+    @State private var dim = false
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                RoundedRectangle(cornerRadius: 0).fill(HomeStyle.card)
+                    .frame(height: 460)
+                ForEach(0..<2, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 10) {
+                        RoundedRectangle(cornerRadius: 6).fill(HomeStyle.card).frame(width: 90, height: 18)
+                        HStack(spacing: 12) {
+                            ForEach(0..<4, id: \.self) { _ in
+                                RoundedRectangle(cornerRadius: 10).fill(HomeStyle.card).frame(width: 110, height: 165)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+        }
+        .scrollDisabled(true)
+        .ignoresSafeArea(edges: .top)
+        .opacity(dim ? 0.55 : 1)
+        .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true } }
+        .allowsHitTesting(false)
     }
 }

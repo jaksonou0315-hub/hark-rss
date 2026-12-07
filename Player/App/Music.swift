@@ -780,14 +780,22 @@ final class MusicStore: ObservableObject {
         guard t != tracks[i] else { return }
         var all = tracks
         all[i] = t
-        // the rest of the album follows the album / artist the tags gave, and gets the artwork too
-        if t.albumKey != oldKey || t.cover != nil {
-            for j in all.indices where j != i && all[j].folderId == t.folderId && !all[j].tagged && all[j].albumKey == oldKey {
-                if t.albumKey != oldKey { all[j].album = t.album; all[j].artist = t.artist; all[j].albumArtist = t.albumArtist }
-                if all[j].cover == nil { all[j].cover = t.cover }
+        // 1.23.64：以前这里把这首的专辑名 / 歌手抄给同一分组里还没读过标签的歌；散装文件夹（专辑标签为空）整个文件夹是一组，
+        // 播一首就把整个文件夹改成这首的专辑和歌手 →「两张专辑变一张、歌手名错」。现在只给同一子文件夹、同专辑名的歌补封面。
+        if t.cover != nil, !t.album.isEmpty {
+            for j in all.indices where j != i && all[j].folderId == t.folderId && all[j].dir == t.dir
+                && all[j].album == t.album && all[j].cover == nil {
+                all[j].cover = t.cover
             }
         }
+        let old = tracks[i]
         tracks = all
+        // 专辑名 / 歌手 / 专辑艺人等变了：重新归并（以前不重算，groupKey 停在旧组，「前往专辑」跳到别的专辑）
+        if old.album != t.album || old.artist != t.artist || old.albumArtist != t.albumArtist
+            || old.mbAlbumId != t.mbAlbumId || old.compilation != t.compilation {
+            applyGrouping(before: [id: oldKey])
+            MusicPlayer.shared.refreshInfo(tracks.filter { $0.id == id })
+        }
         if persist { save() }
     }
 
