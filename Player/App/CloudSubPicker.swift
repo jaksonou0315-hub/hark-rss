@@ -47,24 +47,46 @@ struct CloudSubPickerView: View {
     @State private var loading = true
     @State private var error: String?
     @State private var busy: String?
+    @State private var searching = false
+    @State private var query = ""
+    @FocusState private var queryFocus: Bool
 
     var body: some View {
         NavigationStack {
             List {
                 if let note { Text(note).font(.footnote).foregroundStyle(.orange) }
-                if let up {
-                    Button { open(up.dir) } label: {
-                        Label("上一层", systemImage: "arrow.turn.left.up")
+                // 1.23.57（用户要求）：「上一层」右边加搜索，只筛当前文件夹已读到的内容，不额外请求网盘
+                HStack {
+                    if let up {
+                        Button { open(up.dir) } label: {
+                            Label("上一层", systemImage: "arrow.turn.left.up")
+                        }
+                        .buttonStyle(.borderless)
                     }
+                    Spacer()
+                    Button { withAnimation { searching.toggle(); if !searching { query = "" } } } label: {
+                        Image(systemName: searching ? "xmark.circle.fill" : "magnifyingglass")
+                            .frame(width: 32, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(searching ? "取消搜索" : "搜索")
+                }
+                if searching {
+                    TextField("搜索当前文件夹", text: $query)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($queryFocus)
+                        .onAppear { queryFocus = true }
                 }
                 if loading {
                     HStack { ProgressView(); Text("正在读取文件夹…").foregroundStyle(.secondary) }
                 } else if let e = error {
                     Text(e).foregroundStyle(.secondary)
                 } else {
-                    let dirs = files.filter(\.isDir)
-                    let subs = files.filter { $0.isSubtitle }
-                    if dirs.isEmpty && subs.isEmpty { Text("这个文件夹里没有字幕文件").foregroundStyle(.secondary) }
+                    let q = query.trimmingCharacters(in: .whitespaces)
+                    let shown = q.isEmpty ? files : files.filter { $0.name.localizedCaseInsensitiveContains(q) }
+                    let dirs = shown.filter(\.isDir)
+                    let subs = shown.filter { $0.isSubtitle }
+                    if dirs.isEmpty && subs.isEmpty { Text(q.isEmpty ? "这个文件夹里没有字幕文件" : "没有找到「\(q)」").foregroundStyle(.secondary) }
                     if !subs.isEmpty {
                         Section("字幕文件") {
                             ForEach(subs) { f in
@@ -130,6 +152,7 @@ struct CloudSubPickerView: View {
 
     private func open(_ d: RemoteFile?) {
         dir = d
+        query = ""
         Task { await load() }
     }
 

@@ -865,7 +865,8 @@ struct PlayerView: View {
     private func trackPanel(_ k: TrackSheetKind) -> some View {
         GeometryReader { g in
             let land = g.size.width > g.size.height
-            ZStack(alignment: land ? .bottomTrailing : .bottom) {
+            // 1.23.57（用户要求）：音轨 / 字幕 / 设置 面板一律靠右、上下居中，变窄变小
+            ZStack(alignment: .trailing) {
                 Color.black.opacity(0.001).contentShape(Rectangle())
                     .onTapGesture { closePanel() }
                 Group {
@@ -875,13 +876,13 @@ struct PlayerView: View {
                                    openOnline: { closePanel(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showOnline = true } })
                     }
                 }
-                    .frame(width: land ? 280 : min(g.size.width - 32, 300),
-                           height: min(g.size.height * (land ? 0.86 : 0.6), panelHeight(k)))
+                    .frame(width: land ? 240 : min(g.size.width - 32, 250),
+                           height: min(g.size.height * 0.7, panelHeight(k)))
                     .background(.ultraThinMaterial.opacity(0.95), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 0.5))
-                    .padding(.trailing, land ? 20 : 0).padding(.bottom, land ? 72 : 90)
+                    .padding(.trailing, land ? 16 : 12)
                     // grows out of the tapped icon and folds back into it (VidHub-style)
                     .transition(.asymmetric(
                         insertion: .scale(scale: 0.06, anchor: panelAnchor(k)).combined(with: .opacity),
@@ -903,14 +904,14 @@ struct PlayerView: View {
 
     /// Where the button that opened a panel sits on the panel's frame, so the panel grows out of that icon.
     private func panelAnchor(_ k: TrackSheetKind) -> UnitPoint {
-        switch k { case .subtitle: return UnitPoint(x: 0.95, y: 1.08); case .audio: return UnitPoint(x: 0.8, y: 1.08); case .more: return UnitPoint(x: 0.95, y: -0.08) }
+        _ = k; return UnitPoint(x: 1.05, y: 0.5)     // 1.23.57：从右边缘长出来
     }
 
     private func panelHeight(_ k: TrackSheetKind) -> CGFloat {
         switch k {
-        case .more: return 230
-        case .audio: return 50 + CGFloat(max(1, c.audioTracks.count)) * 50
-        case .subtitle: return 470
+        case .more: return 200
+        case .audio: return 44 + CGFloat(max(1, c.audioTracks.count)) * 38
+        case .subtitle: return 400
         }
     }
 
@@ -1124,7 +1125,7 @@ struct PlayerView: View {
     /// 更多设置 panel (gear button).
     private var morePanel: some View {
         VStack(spacing: 0) {
-            Text("更多设置").font(.headline).padding(.vertical, 10)
+            Text("更多设置").font(.system(size: 14, weight: .semibold)).padding(.vertical, 8)
             Divider().overlay(.white.opacity(0.15))
             ScrollView {
                 VStack(spacing: 0) {
@@ -1188,7 +1189,7 @@ struct PlayerView: View {
             Spacer()
             trailing()
         }
-        .font(.subheadline).padding(.horizontal, 16).frame(minHeight: 42).contentShape(Rectangle())
+        .font(.system(size: 13)).padding(.horizontal, 12).frame(minHeight: 36).contentShape(Rectangle())
     }
 
     private var subtitleMenu: some View {
@@ -1464,10 +1465,9 @@ struct TrackSheet: View {
     @ViewBuilder private var subtitleRoot: some View {
         let cur = currentTrack
         sectionTitle("选择字幕")
-        navRow(cur.map { !isExternal($0) } == true ? "checkmark" : "captions.bubble", "内封字幕",
-               cur.flatMap { isExternal($0) ? nil : $0.name } ?? (embedded.isEmpty ? "无" : "\(embedded.count) 条")) { path.append(.embedded) }
-        navRow(cur.map(isExternal) == true ? "checkmark" : "doc.text", "外挂字幕",
-               cur.flatMap { isExternal($0) ? $0.name : nil } ?? (external.isEmpty ? "无" : "\(external.count) 条")) { path.append(.external) }
+        // 1.23.57（用户要求）：内封和外挂不再分两项（外挂常被认成内封），统称「字幕」，全部放在一个列表里
+        navRow(cur != nil ? "checkmark" : "captions.bubble", "字幕",
+               cur?.name ?? (allTracks.isEmpty ? "无" : "\(allTracks.count) 条")) { path.append(.embedded) }
         if (c.engineSecondary && !embedded.isEmpty) || !c.loadedSubs.isEmpty {
             navRow("text.bubble", "副字幕", c.secondaryKey == "off" ? "关闭" : secondaryName) { path.append(.secondary) }
         }
@@ -1499,10 +1499,12 @@ struct TrackSheet: View {
     @ViewBuilder private func destination(_ p: Page) -> some View {
         switch p {
         case .embedded:
-            page("内封字幕") {
+            page("字幕") {
                 line("关闭", nil, selected: c.currentSub < 0) { c.selectSub(-1) }
-                ForEach(embedded, id: \.id) { t in line(t.name, nil, selected: t.id == c.currentSub) { c.selectSub(t.id) } }
-                if embedded.isEmpty { empty("这个视频没有内封字幕") }
+                ForEach(allTracks, id: \.id) { t in line(t.name, nil, selected: t.id == c.currentSub) { c.selectSub(t.id) } }
+                if allTracks.isEmpty { empty("这个视频还没有字幕") }
+                divider
+                importRows
             }
         case .external:
             page("外挂字幕") {
@@ -1614,9 +1616,9 @@ struct TrackSheet: View {
         Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.horizontal, 20).padding(.vertical, 6)
     }
     private func sectionTitle(_ t: String) -> some View {
-        Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.45))
+        Text(t).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.45))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 2)
+            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
     }
     private func empty(_ t: String) -> some View {
         Text(t).font(.footnote).foregroundStyle(.white.opacity(0.45)).frame(maxWidth: .infinity).padding(.vertical, 16)
@@ -1625,37 +1627,37 @@ struct TrackSheet: View {
     private func navRow(_ icon: String, _ title: String, _ sub: String?, chevron: Bool = true, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 15, weight: .medium)).frame(width: 22)
+                Image(systemName: icon).font(.system(size: 13, weight: .medium)).frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 15, weight: .medium))
-                    if let sub, !sub.isEmpty { Text(sub).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
+                    Text(title).font(.system(size: 13, weight: .medium))
+                    if let sub, !sub.isEmpty { Text(sub).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
-                if chevron { Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.6)) }
+                if chevron { Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6)) }
             }
-            .padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
+            .padding(.horizontal, 12).frame(minHeight: 36).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
     /// ✓ · title / grey detail
     private func line(_ name: String, _ detail: String?, selected: Bool, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
             HStack(spacing: 14) {
-                Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).opacity(selected ? 1 : 0).frame(width: 22)
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).opacity(selected ? 1 : 0).frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(.system(size: 15, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
-                    if let detail, !detail.isEmpty { Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
+                    Text(name).font(.system(size: 13, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
+                    if let detail, !detail.isEmpty { Text(detail).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
+            .padding(.horizontal, 12).frame(minHeight: 36).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
     private func pageHeader(_ t: String) -> some View {
         HStack(spacing: 6) {
             Button { if !path.isEmpty { path.removeLast() } } label: {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 34, height: 34).contentShape(Rectangle())
+                Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28).contentShape(Rectangle())
             }.buttonStyle(.plain)
-            Text(t).font(.headline)
+            Text(t).font(.system(size: 14, weight: .semibold))
             Spacer()
         }
         .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 2)

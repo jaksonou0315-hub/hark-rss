@@ -318,3 +318,8 @@
 
 ## 1.23.56（243，未真机验证）
 - 修：1.23.48 起 `Groupings.category` 是 手动 ?? FolderRules.category ?? 自动，而 FolderRules.category 在只设类型时返回 type.category，于是设了类型的文件夹里的片全丢了品牌（用户录屏：logo 排少了布偶）。现在：手动 > 文件夹归属 > （文件夹类型时）自动识别出的品牌 > 文件夹类型 > 自动。类型为「短剧」时不认品牌。FolderRules.category 本身未改（现已无调用方）。
+
+## 1.23.57（244，未真机验证）
+- Player.swift trackPanel：ZStack(alignment: .trailing)，横屏宽 240 / 竖屏 min(w-32, 250)，高 ≤ 0.7 屏，右边距 16/12，动画从右边缘长出（panelAnchor 固定 x 1.05,y 0.5）。navRow / line 字号 15→13、副字 11→10、行高 44→36；pageHeader、sectionTitle、moreRow、更多设置标题同步缩小。panelHeight：字幕 400、音轨 44+38n、更多 200。
+- 字幕：根列表的「内封字幕」「外挂字幕」两项合成一项「字幕」（Page.embedded，列出 allTracks，末尾带导入项）。Page.external 保留但无入口。副字幕页仍分内封/外挂（数据来源不同）。
+- CloudSubPicker：「上一层」同一行右侧加放大镜，展开 TextField，按名字筛当前文件夹的文件夹和字幕文件；进出文件夹清空搜索；不发额外网盘请求（115 风控）。
