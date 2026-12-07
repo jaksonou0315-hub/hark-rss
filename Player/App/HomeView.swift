@@ -859,7 +859,7 @@ struct HomeView: View {
                             shelfRow("电影", shelves.movies)
                             shelfRow("动画电影", shelves.animeMovies)
                             shelfRow("电视剧", shelves.shows)
-                            shelfRow("短剧漫剧", shelves.shortDramas, route: .short)
+                            // 1.23.51：首页顶部品牌行已有「短剧」入口，这一排去掉（用户 2026-12-07）
                             shelfRow("动画", shelves.anime)
                             shelfRow("综艺", shelves.variety)
                             shelfRow("纪录片", shelves.docs)
