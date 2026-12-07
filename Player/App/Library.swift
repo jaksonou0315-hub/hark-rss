@@ -114,9 +114,13 @@ final class LibraryStore: ObservableObject {
     private func scheduleCollections() {
         collTask?.cancel()
         collTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            // 扫描中片库每几秒就变，放慢到 20 秒；计算放到后台线程
+            try? await Task.sleep(for: .seconds(self.scanning ? 20 : 3))
             if Task.isCancelled { return }
-            Groupings.refreshCollections(self.items)
+            let snap = self.items
+            let m = await Task.detached(priority: .utility) { Groupings.computeCollections(snap) }.value
+            if Task.isCancelled { return }
+            Groupings.applyCollections(m)
         }
     }
     private var backfillingStudios = false

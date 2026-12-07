@@ -111,6 +111,10 @@ enum Groupings {
     nonisolated(unsafe) private static var collVersion = 0
     /// 全库变化后（防抖）调用；结果有变才清缓存、通知首页
     @MainActor static func refreshCollections(_ items: [LibraryItem]) {
+        applyCollections(computeCollections(items))
+    }
+    /// 1.23.63：纯计算（正则多），可在后台线程跑；以前在主线程每次片库变化都全量跑一遍，扫描时卡、发烫。
+    static func computeCollections(_ items: [LibraryItem]) -> [Int: Category] {
         var votes: [Int: [Category: Int]] = [:]
         var total: [Int: Int] = [:]
         for it in items {
@@ -126,6 +130,9 @@ enum Groupings {
             guard let best = v.max(by: { $0.value < $1.value }), best.value * 2 > (total[c] ?? 0) else { continue }
             m[c] = best.key
         }
+        return m
+    }
+    @MainActor static func applyCollections(_ m: [Int: Category]) {
         memoLock.lock()
         let same = m == collStudio
         if !same { collStudio = m; collVersion += 1; autoMemo = [:] }

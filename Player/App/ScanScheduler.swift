@@ -532,6 +532,7 @@ final class ScanCenter: ObservableObject {
             guard seen.insert(key).inserted, let snap = db[key], !snap.forbidden || !snap.children.isEmpty else { return }
             let kids = snap.children
             var side: SubtitleService.Sidecars?
+            var prep: LocalArt.Prep?, metaDir: [RemoteFile] = []
             // Blu-ray / DVD folder = one movie: largest stream file, titled by this folder.
             if let disc = kids.first(where: { $0.isDir && ScanRules.isDiscDir($0.name) }),
                let best = discMain(db, disc) {
@@ -547,8 +548,11 @@ final class ScanCenter: ObservableObject {
                 } else if f.isVideo, !ScanRules.skipFile(f) {
                     var t = f; t.meta["folder"] = folder.id.uuidString
                     // metadata/ sub-folder (Emby/Jellyfin keep episode thumbs there)
-                    let metaDir = kids.first { $0.isDir && $0.name.lowercased() == "metadata" }.flatMap { db[$0.id]?.children } ?? []
-                    LocalArt.tag(&t, dirs: [kids] + anc, metadata: metaDir)
+                    if prep == nil {
+                        prep = LocalArt.prepare(dirs: [kids] + anc)
+                        metaDir = kids.first { $0.isDir && $0.name.lowercased() == "metadata" }.flatMap { db[$0.id]?.children } ?? []
+                    }
+                    LocalArt.tag(&t, prep: prep!, metadata: metaDir)
                     if side == nil { side = SubtitleService.Sidecars(kids, lang: lang) }
                     found.append(ScanFound(source: src, folder: folder, file: t, parents: parents,
                                            subs: side!.for(f)))

@@ -346,3 +346,7 @@
 - 同包另含封面匹配（MusicCoverSearch.swift，取代 MusicView 里旧 CoverPickerView）：cleanArtist（「X - Y」Y 像专辑名取 X，MusicStore.build 的专辑歌手和地区分类也用它）、cleanAlbum、wanted/artistOK（别名+简繁），自定义接口（核对不了歌手，排后）+ iTunes(cn/us/jp) + Deezer + MusicBrainz→CAA front-500，最多 6；无结果时前 3 首 iTunes song 原专辑；<3 张时 Deezer 歌手照片；GenCoverArt 生成封面（MusicCover gen: 参数，无封面专辑默认显示）；PhotosPicker；同文件夹图片按 MusicTrack.dir 逐级列（115 跳过）。只在打开选择封面时联网。
 - Player/ci/build-local.sh + BUILD-LOCAL.md：本地 Mac 出包（照搬 build-player.yml），输出 ~/Desktop/HarkPlayer-<版本>-unsigned.ipa。用户 2026-12-07：下一包起用本地 Mac 出（Actions 本月额度将尽）。
 - 1.23.62 已出包交付（CI 47737400983 成功，Actions 已关）。
+
+## 1.23.63（250，未真机验证，未出包）
+- 发烫/卡：cpu_resource（12-07 13:00、17:29）最重栈为 snapshotFound → assembleAll → assemble → LocalArt.tag；18:57 后台退出被 watchdog 杀（thermal serious），栈在主线程 Groupings.refreshCollections → autoBrand → autoSnoopy。20:06 Jetsam 不是本 app。
+- 改：LocalNFO.swift 新增 LocalArt.Prep / prepare(dirs:) / tag(_:prep:metadata:)，assemble 每文件夹 prepare 一次；Groupings.computeCollections（后台）+ applyCollections（主线程），Library.scheduleCollections 扫描中 20 秒防抖。

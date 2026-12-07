@@ -28,33 +28,60 @@ enum LocalArt {
         return false
     }
 
+    /// 1.23.63：同一文件夹里的视频共用这些结果，只算一次（以前每个视频都把整个文件夹过滤一遍并重新 JSON 编码，大文件夹是平方级，扫描时 CPU 100%、发烫）。
+    struct Prep {
+        var nfoByRank: [Int: String] = [:]          // 0 tvshow / 1 movie（取最浅一层）
+        var poster: String?, backdrop: String?
+        var epNfo: [String: String] = [:]           // 本文件夹 <视频名>.nfo
+        var imgs: [String: String] = [:]            // 本文件夹图片：小写去扩展名 → 编码
+        var hasDirs = false
+    }
+    private static func enc(_ f: RemoteFile) -> String? { (try? JSONEncoder().encode(f)).flatMap { String(data: $0, encoding: .utf8) } }
+    private static func base(_ f: RemoteFile) -> String { (f.name.lowercased() as NSString).deletingPathExtension }
+    private static func ext(_ f: RemoteFile) -> String { (f.name.lowercased() as NSString).pathExtension }
+
     /// dirs[0] = the video's own folder, then its parent, grandparent (Season 01 → show folder).
-    static func tag(_ t: inout RemoteFile, dirs: [[RemoteFile]], metadata: [RemoteFile] = []) {
-        func enc(_ f: RemoteFile) -> String? { (try? JSONEncoder().encode(f)).flatMap { String(data: $0, encoding: .utf8) } }
-        func base(_ f: RemoteFile) -> String { (f.name.lowercased() as NSString).deletingPathExtension }
-        let vb = base(t)
-        var nfo: (Int, RemoteFile)?, poster: RemoteFile?, backdrop: RemoteFile?
+    static func prepare(dirs: [[RemoteFile]]) -> Prep {
+        var p = Prep(); p.hasDirs = !dirs.isEmpty
+        var poster: RemoteFile?, backdrop: RemoteFile?
+        var nfo: [Int: RemoteFile] = [:]
         for (lvl, kids) in dirs.enumerated() {
             let metas = kids.filter { isLocalMeta($0) }
-            for m in metas where (m.name.lowercased() as NSString).pathExtension == "nfo" {
+            for m in metas where ext(m) == "nfo" {
                 let b = base(m)
-                let rank = b == "tvshow" ? 0 : b == "movie" ? 1 : (lvl == 0 && b == vb) ? 2 : 9
-                if rank < 9, rank < (nfo?.0 ?? 99) { nfo = (rank, m) }
+                let rank = b == "tvshow" ? 0 : b == "movie" ? 1 : 9
+                if rank < 9, nfo[rank] == nil { nfo[rank] = m }
             }
-            if poster == nil { poster = posterNames.lazy.compactMap { n in metas.first { base($0) == n && !$0.name.lowercased().hasSuffix(".nfo") } }.first }
-            if backdrop == nil { backdrop = backdropNames.lazy.compactMap { n in metas.first { base($0) == n && !$0.name.lowercased().hasSuffix(".nfo") } }.first }
+            if poster == nil { poster = posterNames.lazy.compactMap { n in metas.first { base($0) == n && ext($0) != "nfo" } }.first }
+            if backdrop == nil { backdrop = backdropNames.lazy.compactMap { n in metas.first { base($0) == n && ext($0) != "nfo" } }.first }
+            if lvl == 0 {
+                for f in kids where !f.isDir {
+                    let e = ext(f), b = base(f)
+                    if e == "nfo", p.epNfo[b] == nil { p.epNfo[b] = enc(f) }
+                    else if imageExts.contains(e), p.imgs[b] == nil { p.imgs[b] = enc(f) }
+                }
+            }
         }
-        // this episode's own nfo and thumbnail, never shared between episodes
-        if let kids = dirs.first {
-            let imgs = kids.filter { imageExts.contains(($0.name.lowercased() as NSString).pathExtension) }
-            if let en = kids.first(where: { (($0.name.lowercased() as NSString).pathExtension) == "nfo" && base($0) == vb }) { t.meta["art.epnfo"] = enc(en) }
-            let th = thumbBases(vb).lazy.compactMap { n in imgs.first { base($0) == n } }.first
-                ?? metadata.first { imageExts.contains(($0.name.lowercased() as NSString).pathExtension) && base($0) == vb }
-            if let th { t.meta["art.thumb"] = enc(th) }
+        for (r, f) in nfo { p.nfoByRank[r] = enc(f) }
+        p.poster = poster.flatMap(enc); p.backdrop = backdrop.flatMap(enc)
+        return p
+    }
+
+    static func tag(_ t: inout RemoteFile, prep p: Prep, metadata: [RemoteFile] = []) {
+        let vb = base(t)
+        // 原规则：tvshow(0) > movie(1) > 本文件夹同名 nfo(2)
+        if let n = p.nfoByRank[0] ?? p.nfoByRank[1] ?? p.epNfo[vb] { t.meta["art.nfo"] = n }
+        if p.hasDirs {
+            if let en = p.epNfo[vb] { t.meta["art.epnfo"] = en }
+            if let th = thumbBases(vb).lazy.compactMap({ p.imgs[$0] }).first
+                ?? metadata.first(where: { imageExts.contains(ext($0)) && base($0) == vb }).flatMap(enc) { t.meta["art.thumb"] = th }
         }
-        if let n = nfo?.1 { t.meta["art.nfo"] = enc(n) }
-        if let p = poster { t.meta["art.poster"] = enc(p) }
-        if let b = backdrop { t.meta["art.backdrop"] = enc(b) }
+        if let x = p.poster { t.meta["art.poster"] = x }
+        if let x = p.backdrop { t.meta["art.backdrop"] = x }
+    }
+
+    static func tag(_ t: inout RemoteFile, dirs: [[RemoteFile]], metadata: [RemoteFile] = []) {
+        tag(&t, prep: prepare(dirs: dirs), metadata: metadata)
     }
 }
 

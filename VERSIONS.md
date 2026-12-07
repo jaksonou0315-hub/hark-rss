@@ -241,3 +241,4 @@
 - 1.23.60（247）：文件源右下角 ＋ 改为「添加来源」玻璃面板（AddSourceSheet.swift）：已添加的网盘 / 文件服务器 / 媒体服务器 / 网盘（下钻「连接网盘」），每行带登录方式小字。未真机验证。
 - 1.23.61（248）：文件夹归属为片厂/平台/频道（如迪斯尼）时，里面自动识别的具体 IP（布偶、史努比、漫威、DC）仍归 IP，修布偶 logo 仍消失。未真机验证。
 - 1.23.62（249）：音乐地区分类（MusicRegion.swift）：主页「地区」横排（华语/国语/粤语、K-Pop、J-Pop、T-Pop、V-Pop、欧美、拉丁、印度、动漫歌曲、其他，空的隐藏），地区页分歌手/专辑/歌曲；判定 手动 > 流派标签 > 文件夹路径 > 文字 > 已查到的 Apple Music 流派 > 拉丁默认欧美；歌手页/专辑 ⋯「修改分类」；读标签新增 genre（TagLib/ID3 TCON/Vorbis GENRE）。未真机验证。 另含：专辑封面匹配改进（MusicCoverSearch.swift：清洗歌手「X - 文件夹名」与专辑名、歌手别名核对、自定义接口+iTunes+Deezer+Cover Art Archive 并发最多 6 张标来源尺寸、单曲原专辑兜底、歌手照片、生成封面并作无封面默认、从相册选、同文件夹图片（115 不支持）、可编辑搜索词重搜）；专辑歌手显示去掉「 - 文件夹名」；Player/ci/build-local.sh 本地出包脚本。 已出包（CI 47737400983，481fa23）。
+- 1.23.63（250）：扫描发烫/卡修复（依据 12-07 cpu_resource 报告：ScanCenter.assemble → LocalArt.tag 占 CPU 100%；退出时 Groupings.refreshCollections → autoBrand 在主线程）。LocalArt.prepare 每个文件夹只算一次 nfo/海报/图片（原为每个视频过滤整个文件夹并 JSON 编码，平方级）；合集归厂牌计算移到后台线程，扫描中防抖 20 秒。未真机验证，未出包。
