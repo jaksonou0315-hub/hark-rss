@@ -160,6 +160,7 @@ struct MusicHomeSections: View {
 
             continueSection
             favoritesSection
+            MusicRegionRow()
             MusicChartSection()
             artistsSection
             recentAlbumsSection

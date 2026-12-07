@@ -465,6 +465,8 @@ struct MusicArtistView: View {
                     // 1.23.49 中英文名合并
                     Section {
                         Button { merging = true } label: { Label("合并到其他歌手…", systemImage: "person.2") }
+                        // 1.23.62 地区分类：这位歌手（含合并的别名）整体改
+                        RegionPickMenu(current: MusicRegions.shared.manualTag(artist: name)) { MusicRegions.shared.setArtist(name, $0) }
                         let al = alias.aliases(of: name)
                         if !al.isEmpty {
                             Button(role: .destructive) { alias.split(name) } label: {

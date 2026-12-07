@@ -25,6 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL compilation;
 /// MUSICBRAINZ_ALBUMID
 @property (nonatomic, copy, nullable) NSString *mbAlbumId;
+/// 流派（GENRE）
+@property (nonatomic, copy, nullable) NSString *genre;
 @end
 
 @interface HKTagLib : NSObject

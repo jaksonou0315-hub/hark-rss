@@ -22,6 +22,8 @@ struct FileTags {
     /// 1.23.33：合辑标记、MusicBrainz 专辑 ID
     var compilation: Bool?
     var mbAlbumId: String?
+    /// 1.23.62：流派（GENRE / TCON / ©gen）
+    var genre: String?
     /// 1.23.33：老标签按哪种编码还原的（gb / big5），以及还原前的原始字节（同文件夹统一编码时重试用）
     var legacyEnc: String?
     var legacyRaw: [String: Data] = [:]
@@ -68,6 +70,7 @@ enum MusicTagReader {
         t.albumArtist = legacy(r.albumArtist, "albumArtist", &t)
         if r.compilation { t.compilation = true }
         if let m = r.mbAlbumId?.trimmingCharacters(in: .whitespaces), !m.isEmpty { t.mbAlbumId = m.lowercased() }
+        if let gn = r.genre?.trimmingCharacters(in: .whitespaces), !gn.isEmpty { t.genre = gn }
         t.track = r.track > 0 ? r.track : nil
         t.disc = r.disc > 0 ? r.disc : nil
         t.year = (1900...2100).contains(r.year) ? r.year : nil
@@ -149,6 +152,7 @@ enum MusicTagReader {
         r.title = a.title ?? r.title; r.artist = a.artist ?? r.artist; r.album = a.album ?? r.album
         r.albumArtist = a.albumArtist ?? r.albumArtist; r.track = a.track ?? r.track; r.disc = a.disc ?? r.disc
         r.year = a.year ?? r.year; r.duration = a.duration ?? r.duration; r.art = a.art ?? r.art
+        r.genre = a.genre ?? r.genre
         return r
     }
 
@@ -276,6 +280,7 @@ enum MusicTagReader {
             case "TPE1", "TP1": t.artist = text()
             case "TALB", "TAL": t.album = text()
             case "TPE2", "TP2": t.albumArtist = text()
+            case "TCON", "TCO": t.genre = text()
             case "TRCK", "TRK": t.track = firstInt(text())
             case "TPOS", "TPA": t.disc = firstInt(text())
             case "TYER", "TYE", "TDRC", "TDOR", "TOR":
@@ -376,6 +381,7 @@ enum MusicTagReader {
             case "ARTIST": artists.append(v)
             case "ALBUM": t.album = t.album ?? v
             case "ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST": t.albumArtist = t.albumArtist ?? v
+            case "GENRE": t.genre = t.genre ?? v
             case "TRACKNUMBER": t.track = t.track ?? firstInt(v)
             case "DISCNUMBER": t.disc = t.disc ?? firstInt(v)
             case "DATE", "YEAR", "ORIGINALDATE": t.year = t.year ?? year(v)

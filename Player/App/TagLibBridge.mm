@@ -88,6 +88,7 @@ static TagLib::File *HKOpen(TagLib::IOStream *s, NSString *ext, bool rp) {
             r.album = HKStr(t->album());
             r.year = t->year();
             r.track = t->track();
+            r.genre = HKStr(t->genre());
         }
         TagLib::PropertyMap p = file->properties();
         auto aa = p.find("ALBUMARTIST");

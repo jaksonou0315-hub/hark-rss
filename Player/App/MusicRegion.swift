@@ -1,0 +1,473 @@
+import SwiftUI
+
+// MARK: - 1.23.62 音乐地区分类（用户 2026-12-07 要求）
+// 音乐主页一排可横滑的地区：华语（可再分国语 / 粤语）、K-Pop、J-Pop、T-Pop、V-Pop、欧美、拉丁、印度、动漫歌曲、其他；空的不显示。
+// 按歌手归类（同一歌手含合并的别名一致），专辑 / 歌曲自己的流派标签可以覆盖。
+// 判定顺序：手动（歌手页 / 专辑 ⋯ › 修改分类）> 文件自带流派标签 > 文件夹路径 > 歌手 / 专辑 / 歌名的文字
+//          > 歌手别名查询时顺带记下的 Apple Music 流派（不额外联网）> 拉丁字母默认欧美。
+// 全部在后台算，结果存本机，启动时先用上次的结果。
+
+enum MusicRegion: String, CaseIterable, Codable, Hashable {
+    case cpop, kpop, jpop, tpop, vpop, west, latin, india, anime, other
+    var title: String {
+        switch self {
+        case .cpop: "华语"; case .kpop: "K-Pop"; case .jpop: "J-Pop"; case .tpop: "T-Pop"; case .vpop: "V-Pop"
+        case .west: "欧美"; case .latin: "拉丁"; case .india: "印度"; case .anime: "动漫歌曲"; case .other: "其他"
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .cpop: "C-Pop"; case .kpop: "韩语"; case .jpop: "日语"; case .tpop: "泰语"; case .vpop: "越南语"
+        case .west: "Western"; case .latin: "Latin"; case .india: "Bollywood"; case .anime: "Anime"; case .other: "Other"
+        }
+    }
+    var colors: [Color] {
+        switch self {
+        case .cpop: [Color(red: 0.86, green: 0.18, blue: 0.22), Color(red: 0.98, green: 0.55, blue: 0.20)]
+        case .kpop: [Color(red: 0.93, green: 0.30, blue: 0.62), Color(red: 0.55, green: 0.33, blue: 0.95)]
+        case .jpop: [Color(red: 0.98, green: 0.45, blue: 0.55), Color(red: 0.99, green: 0.75, blue: 0.80)]
+        case .tpop: [Color(red: 0.15, green: 0.42, blue: 0.85), Color(red: 0.85, green: 0.22, blue: 0.30)]
+        case .vpop: [Color(red: 0.90, green: 0.20, blue: 0.15), Color(red: 0.98, green: 0.80, blue: 0.15)]
+        case .west: [Color(red: 0.20, green: 0.35, blue: 0.80), Color(red: 0.25, green: 0.70, blue: 0.90)]
+        case .latin: [Color(red: 0.95, green: 0.50, blue: 0.10), Color(red: 0.20, green: 0.70, blue: 0.40)]
+        case .india: [Color(red: 0.98, green: 0.55, blue: 0.15), Color(red: 0.10, green: 0.55, blue: 0.30)]
+        case .anime: [Color(red: 0.40, green: 0.30, blue: 0.95), Color(red: 0.25, green: 0.80, blue: 0.85)]
+        case .other: [Color(white: 0.45), Color(white: 0.65)]
+        }
+    }
+}
+
+/// 华语再分：国语 / 粤语
+enum MusicCSub: String, CaseIterable, Codable, Hashable {
+    case mandarin, cantonese
+    var title: String { self == .mandarin ? "国语" : "粤语" }
+}
+
+/// 一首歌的分类结果；存成 "cpop" / "cpop.cantonese" 这种短字符串
+struct RegionTag: Hashable {
+    var region: MusicRegion
+    var sub: MusicCSub? = nil
+    var code: String { sub.map { region.rawValue + "." + $0.rawValue } ?? region.rawValue }
+    init(_ r: MusicRegion, _ s: MusicCSub? = nil) { region = r; sub = r == .cpop ? s : nil }
+    init?(code: String) {
+        let p = code.split(separator: ".").map(String.init)
+        guard let r = p.first.flatMap(MusicRegion.init(rawValue:)) else { return nil }
+        self.init(r, p.count > 1 ? MusicCSub(rawValue: p[1]) : nil)
+    }
+    var title: String { sub.map { region.title + " · " + $0.title } ?? region.title }
+}
+
+// MARK: - 判定规则（纯函数，后台线程可用）
+
+enum RegionGuess {
+    /// 流派标签 / Apple Music 流派里的关键词（小写 contains）。先具体后笼统。
+    private static let genreRules: [(RegionTag, [String])] = [
+        (RegionTag(.anime), ["anime", "anison", "アニメ", "动漫", "動漫", "动画", "動畫", "acg", "vocaloid", "ボカロ", "game music", "游戏音乐"]),
+        (RegionTag(.kpop), ["k-pop", "kpop", "k pop", "korean", "k-indie", "k-rock", "k-ballad", "k-hip", "韩语", "韓語", "韩国", "韓國", "韩流", "가요"]),
+        (RegionTag(.jpop), ["j-pop", "jpop", "j pop", "j-rock", "jrock", "japanese", "city pop", "enka", "演歌", "日语", "日語", "日本", "邦楽"]),
+        (RegionTag(.cpop, .cantonese), ["cantopop", "cantonese", "canto-pop", "粤语", "粵語", "广东", "廣東", "港乐", "港樂"]),
+        (RegionTag(.cpop, .mandarin), ["mandopop", "mandarin", "国语", "國語", "普通话", "普通話"]),
+        (RegionTag(.cpop), ["c-pop", "cpop", "chinese", "华语", "華語", "中文", "taiwanese", "台语", "台語", "闽南", "閩南", "hokkien", "国风", "國風", "中国风", "中國風"]),
+        (RegionTag(.tpop), ["t-pop", "tpop", "thai", "泰语", "泰語", "泰国", "泰國", "luk thung", "ลูกทุ่ง"]),
+        (RegionTag(.vpop), ["v-pop", "vpop", "vietnam", "越南", "nhạc"]),
+        (RegionTag(.latin), ["latin", "reggaeton", "reggaetón", "salsa", "bachata", "cumbia", "bossa", "merengue", "tango", "flamenco", "拉丁", "música"]),
+        (RegionTag(.india), ["bollywood", "indian", "filmi", "bhangra", "punjabi", "tamil", "telugu", "hindi", "宝莱坞", "寶萊塢", "印度"]),
+    ]
+    /// 文件夹名里另外认的词（只在路径里用）
+    private static let pathExtra: [(RegionTag, [String])] = [
+        (RegionTag(.west), ["欧美", "歐美", "英文歌", "英文", "western", "billboard"]),
+        (RegionTag(.cpop), ["华语", "華語", "中文歌", "内地", "內地", "台湾", "台灣", "流行华语"]),
+        (RegionTag(.kpop), ["韩语", "韓語", "韩国", "韓國", "韩文"]),
+        (RegionTag(.jpop), ["日语", "日語", "日本", "日文"]),
+    ]
+
+    static func fromGenre(_ s: String?) -> RegionTag? {
+        guard let s = s?.trimmed.lowercased(), !s.isEmpty else { return nil }
+        for (t, ks) in genreRules where ks.contains(where: { s.contains($0) }) { return t }
+        return nil
+    }
+    static func fromPath(_ s: String) -> RegionTag? {
+        let l = s.lowercased()
+        // 只看文件夹部分，按词边界粗略过滤：拉丁关键词要两边不是字母
+        for (t, ks) in genreRules + pathExtra {
+            for k in ks where contains(l, k) { return t }
+        }
+        return nil
+    }
+    private static func contains(_ s: String, _ k: String) -> Bool {
+        guard k.unicodeScalars.allSatisfy({ $0.isASCII }) else { return s.contains(k) }
+        var from = s.startIndex
+        while let r = s.range(of: k, range: from..<s.endIndex) {
+            let before = r.lowerBound == s.startIndex ? nil : s[s.index(before: r.lowerBound)]
+            let after = r.upperBound == s.endIndex ? nil : s[r.upperBound]
+            if !(before?.isLetter ?? false) && !(after?.isLetter ?? false) { return true }
+            from = r.upperBound
+        }
+        return false
+    }
+
+    enum Script { case hangul, kana, thai, viet, indic, han, latin }
+    /// 一段文字里出现了哪些文字
+    static func scripts(_ s: String) -> Set<Script> {
+        var out = Set<Script>()
+        for u in s.unicodeScalars {
+            let v = u.value
+            switch v {
+            case 0xAC00...0xD7AF, 0x1100...0x11FF, 0x3130...0x318F: out.insert(.hangul)
+            case 0x3040...0x30FF, 0x31F0...0x31FF: out.insert(.kana)
+            case 0x0E00...0x0E7F: out.insert(.thai)
+            case 0x0900...0x0DFF: out.insert(.indic)
+            case 0x4E00...0x9FFF, 0x3400...0x4DBF: out.insert(.han)
+            case 0x1EA0...0x1EF9, 0x01A0, 0x01A1, 0x01AF, 0x01B0, 0x0110, 0x0111: out.insert(.viet)   // ạ ả ấ … ơ ư đ
+            case 0x41...0x5A, 0x61...0x7A, 0xC0...0x24F: out.insert(.latin)
+            default: break
+            }
+        }
+        return out
+    }
+}
+
+// MARK: - 存储与后台计算
+
+@MainActor
+final class MusicRegions: ObservableObject {
+    static let shared = MusicRegions()
+
+    /// 歌名 id → 分类代码
+    @Published private(set) var byTrack: [String: String] = [:]
+    private let artistKey = "music.region.artist"   // 歌手主名小写 → 代码
+    private let albumKey = "music.region.album"     // 专辑 key → 代码
+    private(set) var manualArtist: [String: String]
+    private(set) var manualAlbum: [String: String]
+    private var task: Task<Void, Never>?
+    private static var file: URL {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d.appendingPathComponent("music-regions.json")
+    }
+
+    private init() {
+        manualArtist = (UserDefaults.standard.dictionary(forKey: artistKey) as? [String: String]) ?? [:]
+        manualAlbum = (UserDefaults.standard.dictionary(forKey: albumKey) as? [String: String]) ?? [:]
+        if let d = try? Data(contentsOf: Self.file), let m = try? JSONDecoder().decode([String: String].self, from: d) { byTrack = m }
+    }
+
+    func tag(_ t: MusicTrack) -> RegionTag? { byTrack[t.id].flatMap(RegionTag.init(code:)) }
+
+    /// 一张专辑的分类：多数歌的分类
+    func tag(album a: MusicAlbum) -> RegionTag? {
+        var c: [String: Int] = [:]
+        for t in a.tracks { if let x = byTrack[t.id] { c[x, default: 0] += 1 } }
+        return c.max { $0.value < $1.value }.flatMap { RegionTag(code: $0.key) }
+    }
+    func tag(artist name: String) -> RegionTag? {
+        let albums = MusicStore.shared.albums.filter { $0.artist == name }
+        var c: [String: Int] = [:]
+        for a in albums { for t in a.tracks { if let x = byTrack[t.id] { c[x, default: 0] += 1 } } }
+        return c.max { $0.value < $1.value }.flatMap { RegionTag(code: $0.key) }
+    }
+    func manualTag(artist name: String) -> RegionTag? { manualArtist[name.lowercased()].flatMap(RegionTag.init(code:)) }
+    func manualTag(album key: String) -> RegionTag? { manualAlbum[key].flatMap(RegionTag.init(code:)) }
+
+    /// nil = 改回自动
+    func setArtist(_ name: String, _ t: RegionTag?) {
+        manualArtist[name.lowercased()] = t?.code
+        UserDefaults.standard.set(manualArtist, forKey: artistKey)
+        schedule(delay: 0)
+    }
+    func setAlbum(_ key: String, _ t: RegionTag?) {
+        manualAlbum[key] = t?.code
+        UserDefaults.standard.set(manualAlbum, forKey: albumKey)
+        schedule(delay: 0)
+    }
+
+    /// 片库变了：防抖后在后台重算
+    func schedule(delay: Double = 2) {
+        task?.cancel()
+        task = Task { @MainActor in
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            guard !Task.isCancelled else { return }
+            await MenuGate.waitClosed()
+            let store = MusicStore.shared
+            // 主线程只做快照（别名表、专辑 key 是主线程的东西）
+            let ins: [RegionInput] = store.musicTracks.map { t in
+                RegionInput(id: t.id, artist: ArtistAlias.canon(t.albumArtistName).lowercased(), albumKey: t.albumKey,
+                            names: [t.albumArtistName, t.artist], album: t.albumTitle, title: t.title, genre: t.genre,
+                            path: (t.file.path.contains("/") ? (t.file.path as NSString).deletingLastPathComponent : "") + "/" + (t.dir ?? ""))
+            }
+            var itunes: [String: String] = [:]
+            for (k, v) in (UserDefaults.standard.dictionary(forKey: ArtistAlias.genreKey) as? [String: String]) ?? [:] {
+                itunes[ArtistAlias.canon(k).lowercased()] = v
+            }
+            let ma = manualArtist, mb = manualAlbum
+            let result = await Task.detached(priority: .utility) { RegionCompute.run(ins, manualArtist: ma, manualAlbum: mb, itunes: itunes) }.value
+            guard !Task.isCancelled else { return }
+            if result != byTrack {
+                await MenuGate.waitClosed()
+                byTrack = result
+                let f = Self.file
+                Task.detached(priority: .background) { if let d = try? JSONEncoder().encode(result) { try? d.write(to: f, options: .atomic) } }
+            }
+        }
+    }
+}
+
+struct RegionInput: Sendable {
+    var id: String
+    var artist: String          // 主名小写
+    var albumKey: String
+    var names: [String]
+    var album: String
+    var title: String
+    var genre: String?
+    var path: String
+}
+
+enum RegionCompute {
+    static func run(_ ins: [RegionInput], manualArtist: [String: String], manualAlbum: [String: String], itunes: [String: String]) -> [String: String] {
+        struct Votes { var genre: [RegionTag: Int] = [:]; var path: [RegionTag: Int] = [:]; var script: [RegionGuess.Script: Int] = [:]; var subs: [MusicCSub: Int] = [:] }
+        var byArtist: [String: Votes] = [:]
+        var albumGenre: [String: [RegionTag: Int]] = [:]
+        var albumCount: [String: Int] = [:]
+        var pathMemo: [String: RegionTag?] = [:]
+        for t in ins {
+            autoreleasepool {
+                var v = byArtist[t.artist] ?? Votes()
+                if let g = RegionGuess.fromGenre(t.genre) {
+                    v.genre[RegionTag(g.region), default: 0] += 1
+                    if let s = g.sub { v.subs[s, default: 0] += 1 }
+                    albumGenre[t.albumKey, default: [:]][g, default: 0] += 1
+                }
+                albumCount[t.albumKey, default: 0] += 1
+                let p: RegionTag?
+                if let m = pathMemo[t.path] { p = m } else { p = RegionGuess.fromPath(t.path); pathMemo[t.path] = p }
+                if let p {
+                    v.path[RegionTag(p.region), default: 0] += 1
+                    if let s = p.sub { v.subs[s, default: 0] += 1 }
+                }
+                // 歌手名算 3 票，专辑名、歌名各 1 票
+                for n in t.names { for s in RegionGuess.scripts(n) { v.script[s, default: 0] += 3 } }
+                for s in RegionGuess.scripts(t.album) { v.script[s, default: 0] += 1 }
+                for s in RegionGuess.scripts(t.title) { v.script[s, default: 0] += 1 }
+                byArtist[t.artist] = v
+            }
+        }
+        func top<K: Hashable>(_ d: [K: Int]) -> K? { d.max { $0.value < $1.value }?.key }
+
+        var artistTag: [String: RegionTag] = [:]
+        for (a, v) in byArtist {
+            if let m = manualArtist[a].flatMap(RegionTag.init(code:)) { artistTag[a] = m; continue }
+            var r: MusicRegion?
+            if let g = top(v.genre) { r = g.region }
+            else if let p = top(v.path) { r = p.region }
+            else { r = scriptRegion(v.script) }
+            let it = itunes[a].flatMap { RegionGuess.fromGenre($0) }
+            if r == nil, let it { r = it.region }
+            if r == nil { r = (v.script[.latin] ?? 0) > 0 ? .west : .other }
+            var sub = top(v.subs)
+            if sub == nil, r == .cpop, let s = it?.sub { sub = s }
+            artistTag[a] = RegionTag(r ?? .other, sub)
+        }
+        var out: [String: String] = [:]
+        out.reserveCapacity(ins.count)
+        for t in ins {
+            if let m = manualAlbum[t.albumKey] { out[t.id] = m; continue }
+            var tag = artistTag[t.artist] ?? RegionTag(.other)
+            // 专辑自己的流派标签（过半的歌）盖过歌手
+            if manualArtist[t.artist] == nil, let g = albumGenre[t.albumKey], let best = g.max(by: { $0.value < $1.value }),
+               best.value * 2 > (albumCount[t.albumKey] ?? 0) {
+                if best.key.region != tag.region || best.key.sub != nil { tag = best.key }
+            }
+            // 这首歌自己的流派标签再盖过专辑
+            if manualArtist[t.artist] == nil, let g = RegionGuess.fromGenre(t.genre), g.region != tag.region || g.sub != nil { tag = g }
+            out[t.id] = tag.code
+        }
+        return out
+    }
+
+    /// 文字判断：韩文 → K-Pop，假名 → J-Pop（有假名就算日文，避免日文汉字歌名算成华语），泰文、越南文、印度文字，只有汉字 → 华语
+    static func scriptRegion(_ s: [RegionGuess.Script: Int]) -> MusicRegion? {
+        let order: [(RegionGuess.Script, MusicRegion)] = [(.hangul, .kpop), (.kana, .jpop), (.thai, .tpop), (.viet, .vpop), (.indic, .india)]
+        let found: [(MusicRegion, Int)] = order.compactMap { pair in
+            let n = s[pair.0] ?? 0
+            return n > 0 ? (pair.1, n) : nil
+        }
+        if let best = found.max(by: { $0.1 < $1.1 }) {
+            // 越南文只看到零星几个字母时（外文名里的 đ 等）不算，汉字多的照样算华语
+            if best.0 == .vpop, (s[.latin] ?? 0) > best.1 * 6 { return (s[.han] ?? 0) > 0 ? .cpop : nil }
+            return best.0
+        }
+        if (s[.han] ?? 0) > 0 { return .cpop }
+        return nil
+    }
+}
+
+// MARK: - 主页那一排
+
+struct MusicRegionRow: View {
+    @ObservedObject private var regions = MusicRegions.shared
+    @ObservedObject private var store = MusicStore.shared
+
+    var body: some View {
+        let counts = counts()
+        let list = MusicRegion.allCases.filter { (counts[$0] ?? 0) > 0 }
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("地区").font(.title2.bold()).padding(.top, 26).padding(.bottom, 10)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(list, id: \.self) { r in
+                            NavigationLink(value: MusicRoute.region(r.rawValue)) { card(r, count: counts[r] ?? 0) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.horizontal, -16)
+            }
+        }
+    }
+
+    private func counts() -> [MusicRegion: Int] {
+        var c: [MusicRegion: Int] = [:]
+        for t in store.musicTracks { if let r = regions.byTrack[t.id].flatMap(RegionTag.init(code:)) { c[r.region, default: 0] += 1 } }
+        return c
+    }
+
+    private func card(_ r: MusicRegion, count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Spacer(minLength: 0)
+            Text(r.title).font(.title3.bold())
+            Text("\(r.subtitle) · \(count) 首").font(.caption.weight(.medium)).opacity(0.85)
+        }
+        .foregroundStyle(.white)
+        .padding(12)
+        .frame(width: 132, height: 84, alignment: .bottomLeading)
+        .background(LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+// MARK: - 地区页：歌手 / 专辑 / 歌曲
+
+struct MusicRegionView: View {
+    var region: MusicRegion
+    @ObservedObject private var regions = MusicRegions.shared
+    @ObservedObject private var store = MusicStore.shared
+    @State private var tab = 0
+    /// 华语：nil = 全部
+    @State private var sub: MusicCSub?
+    private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
+
+    private func match(_ t: MusicTrack) -> Bool {
+        guard let g = regions.tag(t), g.region == region else { return false }
+        return sub == nil || g.sub == sub
+    }
+
+    var body: some View {
+        let tracks = store.musicTracks.filter(match)
+        let ids = Set(tracks.map(\.id))
+        let albums = store.albums.filter { a in a.tracks.filter { ids.contains($0.id) }.count * 2 > a.tracks.count }
+        let artists = Dictionary(grouping: albums, by: \.artist).map { MusicArtist(name: $0.key, albums: $0.value) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if region == .cpop {
+                    HStack(spacing: 8) {
+                        subChip("全部", nil)
+                        ForEach(MusicCSub.allCases, id: \.self) { subChip($0.title, $0) }
+                    }
+                }
+                Picker("", selection: $tab) { Text("歌手").tag(0); Text("专辑").tag(1); Text("歌曲").tag(2) }
+                    .pickerStyle(.segmented)
+                switch tab {
+                case 0:
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14)], spacing: 18) {
+                        ForEach(artists) { a in
+                            NavigationLink(value: MusicRoute.artist(a.name)) {
+                                VStack(spacing: 6) {
+                                    MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 96, corner: 48)
+                                    Text(a.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                case 1:
+                    LazyVGrid(columns: cols, spacing: 18) {
+                        ForEach(albums) { a in
+                            NavigationLink(value: MusicRoute.album(a.id)) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    MusicCover(cover: a.cover)
+                                    Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                default:
+                    HStack(spacing: 14) {
+                        Button { MusicPlayer.shared.play(tracks, shuffled: true) } label: {
+                            Label("随机播放", systemImage: "shuffle").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                                .frame(maxWidth: .infinity).frame(height: 42).background(Color.pink.opacity(0.9), in: Capsule())
+                        }
+                        Button { MusicPlayer.shared.play(tracks) } label: {
+                            Label("全部播放", systemImage: "play.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Color.pink)
+                                .frame(maxWidth: .infinity).frame(height: 42).background(Color.primary.opacity(0.08), in: Capsule())
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(tracks.isEmpty)
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
+                            TrackRow(track: t, showCover: true) { MusicPlayer.shared.play(tracks, start: i) }
+                        }
+                    }
+                }
+                if tracks.isEmpty {
+                    Text("这里还没有歌").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+                }
+            }
+            .padding(16)
+            .padding(.bottom, 90)
+        }
+        .navigationTitle(region.title)
+    }
+
+    private func subChip(_ title: String, _ s: MusicCSub?) -> some View {
+        Button { sub = s } label: {
+            Text(title).font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16).frame(height: 34)
+                .foregroundStyle(sub == s ? Color.white : Color.primary)
+                .background(sub == s ? Color.pink.opacity(0.9) : Color.primary.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 「修改分类」菜单（歌手页 ⋯、专辑 ⋯）
+
+struct RegionPickMenu: View {
+    /// 当前手动设的（nil = 自动）
+    var current: RegionTag?
+    var set: (RegionTag?) -> Void
+    var body: some View {
+        LockedMenu {
+            Button { set(nil) } label: { Label("自动", systemImage: current == nil ? "checkmark" : "wand.and.stars") }
+            Section {
+                ForEach(options, id: \.code) { t in
+                    Button { set(t) } label: {
+                        if current == t { Label(t.title, systemImage: "checkmark") } else { Text(t.title) }
+                    }
+                }
+            }
+        } label: { Label("修改分类" + (current.map { "（\($0.title)）" } ?? ""), systemImage: "globe.asia.australia") }
+    }
+    private var options: [RegionTag] {
+        var o = [RegionTag(.cpop), RegionTag(.cpop, .mandarin), RegionTag(.cpop, .cantonese)]
+        o += MusicRegion.allCases.filter { $0 != .cpop }.map { RegionTag($0) }
+        return o
+    }
+}

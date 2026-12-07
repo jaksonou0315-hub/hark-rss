@@ -337,3 +337,9 @@
 
 ## 1.23.61（248，未真机验证）
 - Groupings.category：FolderRule.brand 存在时，若 autoCategory 是 ipCategories（布偶/史努比/漫威/DC）且文件夹归属不是 IP，返回 IP。推测布偶在归属迪斯尼的文件夹里；若仍缺，需查是否被手动 categoryOverride 或识别不到 muppet 关键词。
+
+## 1.23.62（249，未真机验证）
+- MusicRegion.swift：MusicRegion / MusicCSub / RegionTag（代码 "cpop.cantonese"）；RegionGuess（流派关键词、路径关键词、文字脚本）；MusicRegions（@MainActor，byTrack 存 Application Support/music-regions.json，手动 UserDefaults music.region.artist / music.region.album）；RegionCompute.run 在 Task.detached 里算，MusicStore.tracks didSet 和别名表变化时防抖 2 秒重算。
+- 按歌手（ArtistAlias.canon 小写）投票：流派标签 > 路径 > 文字（歌手名 3 票，专辑/歌名 1 票；有假名即 J-Pop）> music.artistGenre（ArtistAlias.artistId 查询时顺带存的 primaryGenreName，不额外联网）> 拉丁默认欧美 / 其他。专辑过半流派标签、单曲流派标签可覆盖歌手（歌手手动设过则不覆盖）。
+- MusicTrack.genre（新字段，旧数据需「重新读取标签」才有）；FileTags.genre；TagLibBridge genre。
+- UI：MusicHomeSections 插入 MusicRegionRow（在听歌排行前）；MusicRoute.region → MusicRegionView；TrackMenu 专辑组、歌手页 ⋯ 加 RegionPickMenu。

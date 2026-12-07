@@ -117,6 +117,8 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     var groupArtist: String?
     var groupTitle: String?
     var groupAuto: String?
+    /// 1.23.62：标签里的流派（地区分类用）
+    var genre: String?
 
     var isCue: Bool { cueStart != nil }
     /// 离线缓存按文件算：同一个整轨文件的分轨共用一份
@@ -155,7 +157,7 @@ final class MusicStore: ObservableObject {
     static let shared = MusicStore()
 
     @Published var folders: [MusicFolder] = [] { didSet { cache = [:]; owners = nil; kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }); MusicDirs.set(folders) } }
-    @Published var tracks: [MusicTrack] = [] { didSet { cache = [:]; owners = nil; rebuildPinyin(); ArtistAlias.shared.scheduleAuto() } }
+    @Published var tracks: [MusicTrack] = [] { didSet { cache = [:]; owners = nil; rebuildPinyin(); ArtistAlias.shared.scheduleAuto(); MusicRegions.shared.schedule() } }
     /// 1.23.24：文件夹套文件夹（例如整个网盘加成「音乐」，里面的「有声书」又单独加成有声书）时，
     /// 同一个文件只算在最里层那个文件夹，类型跟最里层走，不会两边都出现
     private var owners: [String: UUID]?
@@ -595,6 +597,7 @@ final class MusicStore: ObservableObject {
                     n.cover = o.cover ?? t.cover
                     n.coverManual = o.coverManual
                     n.tagged = o.tagged
+                    n.genre = o.genre
                     n.rgTrack = o.rgTrack; n.rgAlbum = o.rgAlbum; n.rgTrackPeak = o.rgTrackPeak; n.rgAlbumPeak = o.rgAlbumPeak
                     if o.metaManual == true {
                         n.title = o.title; n.artist = o.artist; n.album = o.album; n.albumArtist = o.albumArtist
@@ -804,6 +807,7 @@ final class MusicStore: ObservableObject {
             t.tagged = true
             return
         }
+        if let v = g.genre?.trimmed, !v.isEmpty { t.genre = v }
         if t.metaManual == true {
             if let d = g.duration, d > 0 { t.duration = d }
             t.tagged = true

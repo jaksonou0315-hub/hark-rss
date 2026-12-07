@@ -32,6 +32,7 @@ final class ArtistAlias: ObservableObject {
     }
 
     private func save() {
+        MusicRegions.shared.schedule()
         UserDefaults.standard.set(map, forKey: mapKey)
         MusicStore.shared.regroup()
     }
@@ -169,7 +170,9 @@ final class ArtistAlias: ObservableObject {
         }
         if changed { save() }
     }
-    private let idKey = "music.artistAliasIds"   // 名字小写 → Apple Music artistId（"" = 查过没对上）
+    private let idKey = "music.artistAliasIds"
+    /// 1.23.62：查 artistId 时顺带记下 Apple Music 的流派（名字小写 → primaryGenreName），地区分类用，不额外联网
+    nonisolated static let genreKey = "music.artistGenre"   // 名字小写 → Apple Music artistId（"" = 查过没对上）
 
     /// 按名字的文字选地区（韩文→韩区、日文→日区、中文→中国区再台湾区、拉丁→美区再中国区），名字对得上才算
     private static func artistId(_ name: String) async -> String? {
@@ -183,7 +186,14 @@ final class ArtistAlias: ObservableObject {
                   let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["results"] as? [[String: Any]] else { continue }
             for x in rs {
                 guard let an = x["artistName"] as? String, let id = x["artistId"] else { continue }
-                if !want.isDisjoint(with: parts(an).map(norm)) { return "\(id)" }
+                if !want.isDisjoint(with: parts(an).map(norm)) {
+                    if let g = x["primaryGenreName"] as? String, !g.isEmpty {
+                        var d = (UserDefaults.standard.dictionary(forKey: genreKey) as? [String: String]) ?? [:]
+                        d[name.lowercased()] = g
+                        UserDefaults.standard.set(d, forKey: genreKey)
+                    }
+                    return "\(id)"
+                }
             }
             if cc != stores.last { try? await Task.sleep(nanoseconds: 3_000_000_000) }
         }

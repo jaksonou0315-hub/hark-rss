@@ -381,6 +381,7 @@ struct MusicRouteView: View {
         case .radioManage: RadioManageView()
         case .podcast(let id): PodcastShowView(id: id)
         case .series(let id): MusicSeriesView(seriesId: id)
+        case .region(let r): MusicRegionView(region: MusicRegion(rawValue: r) ?? .other)
         default: MusicListView(route: route)
         }
         }
@@ -404,6 +405,8 @@ enum MusicRoute: Hashable {
     case podcast(UUID)
     /// 1.23.53 专辑系列
     case series(String)
+    /// 1.23.62 地区分类
+    case region(String)
 }
 
 struct TrackRow: View {
@@ -517,6 +520,10 @@ struct TrackMenu: View {
             Section {
                 if let album {
                     Button { MusicEditCenter.shared.show(.album(album)) } label: { Label("编辑专辑标签", systemImage: "pencil") }
+                    // 1.23.62 地区分类：手动改这张专辑
+                    if let f = album.tracks.first, MusicStore.shared.kind(of: f) == .music {
+                        RegionPickMenu(current: MusicRegions.shared.manualTag(album: album.id)) { MusicRegions.shared.setAlbum(album.id, $0) }
+                    }
                     if MusicScrapeJob.shared.albumId == album.id {
                         Button(role: .destructive) { MusicScrapeJob.shared.cancel() } label: { Label("停止刮削", systemImage: "stop.circle") }
                     } else {
