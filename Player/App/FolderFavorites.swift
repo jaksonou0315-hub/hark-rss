@@ -157,6 +157,8 @@ struct FavoriteSourcesView: View {
     @State private var showPick = false
     /// 0 影视（收藏的文件夹）/ 1 音乐（音乐库文件夹）
     @AppStorage("sources.section") private var section = 0
+    /// 1.23.60：右下角 ＋ 弹出「添加来源」玻璃面板
+    @State private var showAddSheet = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -173,7 +175,7 @@ struct FavoriteSourcesView: View {
                         Text("还没有收藏的文件夹").font(.headline)
                         Text("点右下角的 ＋，进入已添加的网盘，在想看的电影、电视剧文件夹上长按选「收藏」，或在文件夹里点右上角 ⋯ 收藏。")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
-                        Button { path.append(SourceRoute.manage) } label: { Label("添加 / 管理网盘", systemImage: "plus") }
+                        Button { showAddSheet = true } label: { Label("添加 / 管理网盘", systemImage: "plus") }
                             .buttonStyle(.borderedProminent)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -255,7 +257,17 @@ struct FavoriteSourcesView: View {
                 if let sec = n.object as? Int { section = sec; path = NavigationPath() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .openSourceManager)) { _ in
-                if path.isEmpty { path.append(SourceRoute.manage) }
+                if path.isEmpty { showAddSheet = true }
+            }
+            .sheet(isPresented: $showAddSheet) {
+                AddSourceSheet(onPick: { k in
+                    showAddSheet = false
+                    // 等面板收起再弹编辑页，两个 sheet 不能同时弹
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { editing = MediaSource(kind: k, name: k.title) }
+                }, onManage: {
+                    showAddSheet = false
+                    path.append(SourceRoute.added)
+                })
             }
         }
     }

@@ -331,3 +331,6 @@
 
 ## 1.23.59（246，未真机验证）
 - 「重新读取标签」加进 TrackMenu 第④组末尾和 BookMenu 编辑组；新 MusicStore.readTags(tracks:title:)（readTags(book:) 改为调用它）。结果显示在 lastResult 提示条。
+
+## 1.23.60（247，未真机验证）
+- AddSourceSheet.swift：.openSourceManager 和空状态按钮改为弹出 sheet（presentationBackground ultraThinMaterial，卡片 .glass）。选来源后先收起面板，0.45 秒后弹 SourceEditor；「已添加的网盘」push SourceRoute.added。SourceKind.addHint 为每行小字。SourceManagerView 保留但不再从 ＋ 进入。
