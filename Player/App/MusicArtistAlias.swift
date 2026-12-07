@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - 1.23.49 歌手中英文名合并（用户 2026-12-07：「周杰伦不就是 Jay Chou，为什么不放在一起」）
+// MARK: - 1.23.49 歌手中英文名合并（1.23.52 扩展：韩文/日文/英文/简繁体，见 runAuto）（用户 2026-12-07：「周杰伦不就是 Jay Chou，为什么不放在一起」）
 // 别名表：别名（小写）→ 主名。歌手列表、歌手页、MV 都按主名归到一起；歌曲本身的标签不改。
 // 自动：库里每个只有拉丁字母的歌手名，到 Apple Music 中国区搜一次歌手（不搜歌、不改标签）；
 //      返回的中文名正好是库里另一位歌手时才合并，主名用中文名。每个名字只查一次，结果存本机；间隔 3 秒（iTunes 限流）。
@@ -79,6 +79,27 @@ final class ArtistAlias: ObservableObject {
     }
     private static func hans(_ s: String) -> String { (s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s).lowercased() }
 
+    // 1.23.52（用户 2026-12-07：「不同国家的文字以及简体繁体名字都放在一个歌手的页面」）
+    /// 比较用：繁→简、小写、去掉空格和标点
+    static func norm(_ s: String) -> String {
+        hans(s).unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
+    }
+    /// 「아이유 (IU)」「周杰倫（Jay Chou）」→ 整个名字 + 括号外 + 括号里
+    static func parts(_ s: String) -> [String] {
+        var out = [s]
+        let r = s.replacingOccurrences(of: "（", with: "(").replacingOccurrences(of: "）", with: ")")
+            .replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")
+        if let a = r.firstIndex(of: "("), let b = r[a...].firstIndex(of: ")") {
+            let outer = (String(r[..<a]) + String(r[r.index(after: b)...])).trimmed
+            let inner = String(r[r.index(after: a)..<b]).trimmed
+            if !outer.isEmpty { out.append(outer) }
+            if !inner.isEmpty { out.append(inner) }
+        }
+        return out
+    }
+    private static func hasHangul(_ s: String) -> Bool { s.unicodeScalars.contains { (0xAC00...0xD7AF).contains($0.value) || (0x1100...0x11FF).contains($0.value) } }
+    private static func hasKana(_ s: String) -> Bool { s.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) } }
+
     private func runAuto() async {
         let store = MusicStore.shared
         // 库里出现过的歌手名（专辑歌手 + MV 合唱名单里的每个人）
@@ -86,39 +107,87 @@ final class ArtistAlias: ObservableObject {
         for a in store.artists { all.insert(a.name) }
         for a in store.albums { all.insert(a.artist) }
         for t in store.mvs { all.formUnion(MusicStore.artistNames(t.artist)) }
+        all.formUnion(map.values)
         all = all.filter { $0 != "未知歌手" && !$0.isEmpty }
-        // 中文名（简体小写）→ 库里的写法
-        var cjk: [String: String] = [:]
-        for n in all where Self.hasCJK(n) { cjk[Self.hans(n)] = n }
-        guard !cjk.isEmpty else { return }
-        var looked = list(lookedKey)
+        guard all.count > 1 else { return }
         let block = list(blockKey), manual = list(manualKey)
-        let todo = all.filter { Self.isLatin($0) && !Self.hasCJK($0) }
-            .filter { let k = $0.lowercased(); return !looked.contains(k) && map[k] == nil && !block.contains(k) && !manual.contains(k) }
-            .sorted()
-        var changed = false
-        for name in todo.prefix(200) {
+        let sizes = Dictionary(store.artists.map { ($0.name.lowercased(), $0.albums.count) }, uniquingKeysWith: +)
+
+        // 并查集：同一个人的各种写法
+        var parent: [String: String] = [:]
+        func find(_ x: String) -> String { var x = x; while let p = parent[x], p != x { x = p }; return x }
+        func union(_ a: String, _ b: String) { let ra = find(a), rb = find(b); if ra != rb { parent[ra] = rb } }
+        for n in all { parent[n] = n }
+        // 已经合并过的（含手动）留在一起
+        for n in all { let c = Self.canon(n); if c != n, all.contains(c) { union(n, c) } }
+
+        // 1) 本机：简繁体 / 大小写 / 空格标点不同的同一个名字；括号里的另一个名字（아이유 (IU) = 아이유 = IU）
+        var byNorm: [String: String] = [:]
+        for n in all.sorted() {
+            for p in Self.parts(n) {
+                let k = Self.norm(p)
+                guard k.count >= 2 || Self.hasCJK(p) || Self.hasHangul(p) else { continue }   // 太短的拉丁名不按括号合（如「G」）
+                if let o = byNorm[k] { union(n, o) } else { byNorm[k] = n }
+            }
+        }
+
+        // 2) 联网：按文字去对应地区的 Apple Music 搜歌手，名字完全对得上才记下它的 artistId；同一个 artistId = 同一个人
+        var ids = (UserDefaults.standard.dictionary(forKey: idKey) as? [String: String]) ?? [:]
+        let todo = all.filter { ids[$0.lowercased()] == nil && !block.contains($0.lowercased()) }.sorted()
+        for name in todo.prefix(150) {
             if Task.isCancelled { break }
-            let k = name.lowercased()
-            if let zh = await Self.chineseName(name), let hit = cjk[Self.hans(zh)] {
-                map[k] = Self.canon(hit)
+            ids[name.lowercased()] = await Self.artistId(name) ?? ""
+            UserDefaults.standard.set(ids, forKey: idKey)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+        }
+        var byId: [String: String] = [:]
+        for n in all {
+            guard let id = ids[n.lowercased()], !id.isEmpty else { continue }
+            if let o = byId[id] { union(n, o) } else { byId[id] = n }
+        }
+
+        // 合并：主名优先用已有的主名，其次中文（简体），再其次专辑多的
+        var groups: [String: [String]] = [:]
+        for n in all { groups[find(n), default: []].append(n) }
+        var changed = false
+        for g in groups.values where g.count > 1 {
+            let existing = g.map { Self.canon($0) }.first { c in g.contains(c) && map[c.lowercased()] == nil && Self.canon(c) == c }
+            let target = existing ?? g.sorted { a, b in
+                let ca = Self.hasCJK(a) && !Self.hasKana(a), cb = Self.hasCJK(b) && !Self.hasKana(b)
+                if ca != cb { return ca }
+                let sa = Self.hans(a) == a.lowercased(), sb = Self.hans(b) == b.lowercased()
+                if sa != sb { return sa }
+                return (sizes[a.lowercased()] ?? 0) > (sizes[b.lowercased()] ?? 0)
+            }[0]
+            for n in g where n != target {
+                let k = n.lowercased()
+                guard k != target.lowercased(), !block.contains(k), !manual.contains(k), map[k] != target else { continue }
+                for (k2, v) in map where v.lowercased() == k { map[k2] = target }
+                map[k] = target
                 changed = true
             }
-            looked.insert(k)
-            UserDefaults.standard.set(Array(looked), forKey: lookedKey)
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
         if changed { save() }
     }
+    private let idKey = "music.artistAliasIds"   // 名字小写 → Apple Music artistId（"" = 查过没对上）
 
-    /// Apple Music 中国区搜歌手，取前 3 个结果里的中文名
-    private static func chineseName(_ name: String) async -> String? {
-        var c = URLComponents(string: "https://itunes.apple.com/search")!
-        c.queryItems = [.init(name: "term", value: name), .init(name: "entity", value: "musicArtist"),
-                        .init(name: "attribute", value: "artistTerm"), .init(name: "limit", value: "3"), .init(name: "country", value: "cn")]
-        guard let u = c.url, let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
-              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["results"] as? [[String: Any]] else { return nil }
-        return rs.compactMap { $0["artistName"] as? String }.first { hasCJK($0) }
+    /// 按名字的文字选地区（韩文→韩区、日文→日区、中文→中国区再台湾区、拉丁→美区再中国区），名字对得上才算
+    private static func artistId(_ name: String) async -> String? {
+        let stores: [String] = hasHangul(name) ? ["kr"] : hasKana(name) ? ["jp"] : hasCJK(name) ? ["cn", "tw"] : ["us", "cn"]
+        let want = Set(parts(name).map(norm))
+        for cc in stores {
+            var c = URLComponents(string: "https://itunes.apple.com/search")!
+            c.queryItems = [.init(name: "term", value: name), .init(name: "entity", value: "musicArtist"),
+                            .init(name: "attribute", value: "artistTerm"), .init(name: "limit", value: "5"), .init(name: "country", value: cc)]
+            guard let u = c.url, let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
+                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["results"] as? [[String: Any]] else { continue }
+            for x in rs {
+                guard let an = x["artistName"] as? String, let id = x["artistId"] else { continue }
+                if !want.isDisjoint(with: parts(an).map(norm)) { return "\(id)" }
+            }
+            if cc != stores.last { try? await Task.sleep(nanoseconds: 3_000_000_000) }
+        }
+        return nil
     }
 }
 
