@@ -361,3 +361,8 @@
 - 音乐首页改版，全在 MusicHome.swift（MusicAccent、RecentAlbumSort、MusicHomeSections、MusicCoverFlow、MusicChartSection、MusicRecentAlbumsView）。迷你条：MiniPlayerBar 新增 compact，iOS 26.1 附件位按 tabViewBottomAccessoryPlacement == .inline 切换（MusicExtras.swift MusicAccessoryBar）。
 - 噪点封面：MusicCoverCache.looksLikeNoise 取中心 32×32 原始像素，相邻亮度差均值 > 60 视为坏图（阈值为估计，可能误伤高细节封面）。
 - 收藏卡不再列出每个歌单的方块（入口改「歌单」）。
+- 1.23.65 同包另含增量扫描（未真机验证）：
+  - 音乐（Music.swift）：MusicScanMode(.newOnly/.full)、MusicScanTally、MusicFolder.stamps、fileChanged、crawl 返回 stamps/skipped；MusicUserData.remap 迁移 id。文件夹时间只信本机（reliableDirTime）。完整重扫 = tagPass(force:true)，靠 merge 的 metaManual/coverManual 保护手动修改；地区手动分类不在扫描里改。
+  - 影视（Library.swift / ScanScheduler.swift）：scanNewOnly(include115:) 含 115；scanFullExcept115()；ScanCenter.snapshotOnly 让跳过的源只用快照（修了旧 skip115 会把 115 的片从片库拿掉的隐患）；CrawlRun.newOnlyMustList：末级文件夹 depth>0 且上层给了 mtime，时间没变不列；115 串行 1 worker。
+  - 没做「按修改时间倒序分页、遇到已知文件即停」：115 一页 1000 条，绝大多数文件夹一次请求就列完，早停省不了请求，且会漏掉删除。
+  - 风险：115 文件夹 te 是否随子项增删更新未验证；若不更新，新放进末级文件夹的片在只扫新增里看不到（全盘重扫也不含 115，需要在文件源里手动扫）。本机 / WebDAV 的文件 id 是路径，移动后影视进度不跟随（音乐按大小+时间迁移）。Provider 新增 meta 会让旧 RemoteFile 比较不相等，片库按 id 比，应无影响。

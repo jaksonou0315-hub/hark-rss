@@ -41,7 +41,7 @@ final class AutoScan {
         running = true
         defer { running = false }
         last = Date()
-        await lib.scanNewOnly()
+        await lib.scanNewOnly(include115: false)
         for f in music.folders {
             if Task.isCancelled || !AppActivity.shared.active { break }
             guard let s = SourceStore.shared.source(f.sourceId), s.kind != .pan115 else { continue }

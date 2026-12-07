@@ -682,14 +682,23 @@ final class LibraryStore: ObservableObject {
     }
 
     /// manual: a 重新扫描 button (not pull-to-refresh / adding a folder) — clears the 刮削失败账本 so everything is tried again.
-    /// 只扫新增文件 from Home: every source except 115 (115 throttles hard; it is scanned only from 文件源 by hand)
-    func scanNewOnly() async {
+    /// 1.23.65 只扫新增（增量）：包含 115（单线程、1 秒一次、发热暂停）；文件夹修改时间没变的末级文件夹不重列。
+    /// include115 = false：自动扫描用，115 只用上次的列表，不发请求
+    func scanNewOnly(include115: Bool = true) async {
         await waitLoaded()
         guard !scanning else { return }
-        skip115 = true
+        skip115 = !include115
         ScanCenter.shared.newOnly = true
         await scan(force: false)
         ScanCenter.shared.newOnly = false
+        skip115 = false
+    }
+    /// 1.23.65 全盘重新扫描：不碰 115（115 只在增量扫描或文件源里手动扫），115 的片用上次的列表保留
+    func scanFullExcept115() async {
+        await waitLoaded()
+        guard !scanning else { return }
+        skip115 = true
+        await scan(force: true, manual: true)
         skip115 = false
     }
     private var skip115 = false
@@ -752,7 +761,12 @@ final class LibraryStore: ObservableObject {
             if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
         }
         let before = Set(items.flatMap { $0.files.map(\.id) })
-        let folderSnapshot = skip115 ? folders.filter { SourceStore.shared.source($0.sourceId)?.kind != .pan115 } : folders
+        let beforeItems = Set(items.map(\.id))
+        let newOnlyRun = ScanCenter.shared.newOnly
+        // 跳过 115 时不再把 115 的文件夹整个拿掉（那样片会从片库消失），而是只用上次的列表、不发请求
+        let folderSnapshot = folders
+        ScanCenter.shared.snapshotOnly = skip115 ? Set(SourceStore.shared.sources.filter { $0.kind == .pan115 }.map(\.id)) : []
+        defer { ScanCenter.shared.snapshotOnly = [] }
         let scanT0 = Date()
         ScanLog.log(.scan, "开始\(force ? "完整" : "增量")扫描：\(folderSnapshot.count) 个文件夹，现有 \(items.count) 部")
 
@@ -808,10 +822,13 @@ final class LibraryStore: ObservableObject {
         lastScan = Date()
         UserDefaults.standard.set(lastScan, forKey: "lib.lastScan")
         save()
+        let afterItems = Set(newItems.map(\.id))
+        let addedN = afterItems.subtracting(beforeItems).count, removedN = beforeItems.subtracting(afterItems).count
         if newItems.isEmpty {
             lastResult = errors.first.map { "扫描失败：\($0)" } ?? (folders.isEmpty ? nil : "没在这些文件夹里找到视频文件")
         } else {
-            lastResult = "扫描完成：\(newItems.count) 部影片，新增 \(newFileCount) 个文件" + (errors.isEmpty ? "" : "（\(errors.count) 个文件夹读取失败）")
+            lastResult = (newOnlyRun ? "只扫新增完成" : "扫描完成") + "：新增 \(addedN) 部、移除 \(removedN) 部（共 \(newItems.count) 部）"
+                + (errors.isEmpty ? "" : "（\(errors.count) 个文件夹读取失败）")
         }
         for e in errors { ScanLog.fail(.scan, "文件夹读取失败：\(e)") }
         ScanLog.log(.scan, "读取完成 \(Int(Date().timeIntervalSince(scanT0)))s：\(newItems.count) 部，新增 \(newFileCount) 个文件，失败 \(errors.count) 个文件夹")

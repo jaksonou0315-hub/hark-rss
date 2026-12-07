@@ -89,12 +89,15 @@ final class LocalProvider: SourceProvider {
 
     func list(_ dir: RemoteFile?) async throws -> [RemoteFile] {
         let url = dir.map { root.appendingPathComponent($0.path) } ?? root
-        let items = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey], options: [.skipsHiddenFiles])
+        let items = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey], options: [.skipsHiddenFiles])
         let base = dir?.path ?? ""
         return Providers.sortFiles(items.map { u in
-            let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+            let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
             let p = base + "/" + u.lastPathComponent
-            return RemoteFile(id: p, name: u.lastPathComponent, path: p, isDir: v?.isDirectory ?? false, size: Int64(v?.fileSize ?? 0))
+            var f = RemoteFile(id: p, name: u.lastPathComponent, path: p, isDir: v?.isDirectory ?? false, size: Int64(v?.fileSize ?? 0))
+            // 1.23.66：音乐增量扫描用的修改时间
+            if let m = v?.contentModificationDate { f.meta["mtime"] = String(Int(m.timeIntervalSince1970)) }
+            return f
         })
     }
     func playable(_ file: RemoteFile) async throws -> PlayableMedia {
@@ -215,7 +218,7 @@ final class WebDAVProvider: SourceProvider {
         var h = authHeader
         h["Depth"] = "1"
         h["Content-Type"] = "application/xml"
-        let body = #"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>"#
+        let body = #"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/></d:prop></d:propfind>"#
         let r = HTTP.request(url, method: "PROPFIND", headers: h, body: Data(body.utf8))
         let (d, resp) = try await HTTP.data(r)
         guard (200..<300).contains(resp.statusCode) else {
@@ -233,7 +236,10 @@ final class WebDAVProvider: SourceProvider {
             if trimmedHref == trimmedSelf || trimmedHref.isEmpty { return nil }
             let name = e.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? (trimmedHref as NSString).lastPathComponent
             if name.hasPrefix(".") { return nil }
-            return RemoteFile(id: trimmedHref, name: name, path: trimmedHref, isDir: e.isCollection, size: e.length)
+            var f = RemoteFile(id: trimmedHref, name: name, path: trimmedHref, isDir: e.isCollection, size: e.length)
+            if let m = e.modified { f.meta["mtime"] = m }
+            if let t = e.etag, !e.isCollection { f.meta["hash"] = t }
+            return f
         }
         return Providers.sortFiles(files)
     }
@@ -257,7 +263,7 @@ final class WebDAVProvider: SourceProvider {
 }
 
 final class DAVParser: NSObject, XMLParserDelegate {
-    struct Entry { var href = ""; var displayName: String?; var isCollection = false; var length: Int64 = 0 }
+    struct Entry { var href = ""; var displayName: String?; var isCollection = false; var length: Int64 = 0; var modified: String?; var etag: String? }
     private var entries: [Entry] = []
     private var cur: Entry?
     private var text = ""
@@ -282,6 +288,8 @@ final class DAVParser: NSObject, XMLParserDelegate {
         case "href": cur?.href = text.trimmed
         case "displayname": cur?.displayName = text.trimmed
         case "getcontentlength": cur?.length = Int64(text.trimmed) ?? 0
+        case "getlastmodified": cur?.modified = text.trimmed.isEmpty ? nil : text.trimmed
+        case "getetag": cur?.etag = { let v = text.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\"")); return v.isEmpty ? nil : v }()
         case "response": if let c = cur { entries.append(c) }; cur = nil
         default: break
         }
@@ -586,6 +594,8 @@ final class AliyunProvider: SourceProvider {
                 let fid = it.str("file_id") ?? ""
                 var f = RemoteFile(id: "\(drive):\(fid)", name: it.str("name") ?? "", path: fid, isDir: it.str("type") == "folder", size: it.int64("size") ?? 0)
                 f.meta["drive"] = drive
+                if let m = it.str("updated_at") { f.meta["mtime"] = m }
+                if let h = it.str("content_hash"), !h.isEmpty { f.meta["hash"] = h }
                 if let t = it.str("thumbnail"), let u = URL(string: t) { f.posterURL = u }
                 out.append(f)
             }
@@ -670,11 +680,15 @@ final class Pan115Provider: SourceProvider {
                 if isDir && name == SyncDrive.folder && cid == "0" { continue }     // 多设备同步的隐藏文件夹
                 if isDir {
                     let id = it.str("cid") ?? ""
-                    out.append(RemoteFile(id: id, name: name, path: id, isDir: true))
+                    var d = RemoteFile(id: id, name: name, path: id, isDir: true)
+                    if let m = it.str("te") ?? it.str("t") { d.meta["mtime"] = m }
+                    out.append(d)
                 } else {
                     let fid = it.str("fid") ?? ""
                     var f = RemoteFile(id: fid, name: name, path: fid, isDir: false, size: it.int64("s") ?? 0)
                     f.meta["pickcode"] = it.str("pc") ?? ""
+                    if let m = it.str("te") ?? it.str("t") { f.meta["mtime"] = m }
+                    if let h = it.str("sha"), !h.isEmpty { f.meta["hash"] = h }
                     if let t = it.str("u"), let tu = URL(string: t) { f.posterURL = tu }
                     out.append(f)
                 }
@@ -867,6 +881,8 @@ final class BaiduProvider: SourceProvider {
                 var f = RemoteFile(id: it.str("fs_id") ?? "", name: it.str("server_filename") ?? "", path: it.str("path") ?? "",
                                    isDir: it.int("isdir") == 1, size: it.int64("size") ?? 0)
                 f.meta["fsid"] = it.str("fs_id") ?? ""
+                if let m = it.int64("server_mtime") { f.meta["mtime"] = String(m) }
+                if let h = it.str("md5"), !h.isEmpty { f.meta["hash"] = h }
                 if let th = it.dict("thumbs")?.str("url3"), let tu = URL(string: th) { f.posterURL = tu }
                 out.append(f)
             }

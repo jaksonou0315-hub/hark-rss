@@ -71,6 +71,17 @@ struct MusicFolder: Codable, Identifiable, Hashable {
     /// 旧数据没有这个字段，当作音乐
     var kind: MusicKind? = nil
     var k: MusicKind { kind ?? .music }
+    /// 1.23.65 增量扫描：子文件夹相对路径 → "修改时间|是否末级|子项数"
+    var stamps: [String: String]? = nil
+}
+
+/// 1.23.65 音乐扫描方式：扫描新歌（默认，增量）/ 完整重扫
+enum MusicScanMode { case newOnly, full }
+
+struct MusicScanTally {
+    var added = 0, updated = 0, removed = 0
+    static func + (a: Self, b: Self) -> Self { .init(added: a.added + b.added, updated: a.updated + b.updated, removed: a.removed + b.removed) }
+    var text: String { "新增 \(added)、更新 \(updated)、移除 \(removed)" }
 }
 
 struct MusicTrack: Codable, Identifiable, Hashable {
@@ -556,8 +567,11 @@ final class MusicStore: ObservableObject {
         if !stray.isEmpty { purgeDeleted(stray) }
     }
 
-    func rescanAll() async {
-        for f in folders { await scan(f) }
+    func rescanAll(_ mode: MusicScanMode = .newOnly) async {
+        guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return }
+        var sum = MusicScanTally()
+        for f in folders { if let t = await scan(f, mode: mode) { sum = sum + t } }
+        lastResult = (mode == .full ? "完整重扫完成：" : "扫描新歌完成：") + sum.text
     }
 
     /// 只重扫某一类（有声书页用）
@@ -565,31 +579,91 @@ final class MusicStore: ObservableObject {
         for f in folders where f.k == kind { await scan(f) }
     }
 
+    /// 文件内容是否变了：有哈希比哈希，否则比大小、修改时间（旧数据没有的字段不算变）
+    nonisolated static func fileChanged(_ a: RemoteFile, _ b: RemoteFile) -> Bool {
+        if let x = a.meta["hash"], let y = b.meta["hash"], !x.isEmpty, !y.isEmpty { return x != y }
+        if a.size > 0, b.size > 0, a.size != b.size { return true }
+        if let x = a.meta["mtime"], let y = b.meta["mtime"], x != y { return true }
+        return false
+    }
+
+    /// 文件夹修改时间可靠的来源（新增 / 删除直接子项时会变）：只有本机文件。网盘的文件夹时间不可靠，照样列目录，只是不重读没变的文件
+    nonisolated static func reliableDirTime(_ k: SourceKind) -> Bool { k == .local }
+
     // MARK: scanning
 
-    func scan(_ folder: MusicFolder) async {
-        guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return }
-        guard let s = SourceStore.shared.source(folder.sourceId) else { lastResult = "文件源已删除"; return }
+    @discardableResult
+    func scan(_ folder: MusicFolder, mode: MusicScanMode = .newOnly) async -> MusicScanTally? {
+        guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return nil }
+        guard let s = SourceStore.shared.source(folder.sourceId) else { lastResult = "文件源已删除"; return nil }
         let p = SourceStore.shared.provider(for: s)
         activeKind = folder.k
         scanning = folder.title
         defer { scanning = nil }
         do {
-            let found: [MusicTrack]
+            var found: [MusicTrack]
             var foundMV: [MusicTrack] = []
+            var newStamps: [String: String]? = nil
+            var skipped: Set<String> = []
             if let e = p as? EmbyProvider {
                 found = try await e.allAudio(under: folder.dir).map { Self.track(emby: $0, source: s, folder: folder) }
             } else {
-                let r = try await crawl(p, source: s, folder: folder)
+                let useStamps = mode == .newOnly && Self.reliableDirTime(s.kind)
+                let r = try await crawl(p, source: s, folder: folder, stamps: useStamps ? (folder.stamps ?? [:]) : nil)
                 found = r.0
                 foundMV = r.1
+                newStamps = r.2
+                skipped = r.3
             }
-            guard !stopped(folder.id) else { lastResult = "「\(folder.title)」已移除，扫描已停止"; return }
+            guard !stopped(folder.id) else { lastResult = "「\(folder.title)」已移除，扫描已停止"; return nil }
+            // 没变的末级文件夹没重列：里面的歌原样保留
+            if !skipped.isEmpty {
+                found += tracks.filter { $0.folderId == folder.id && skipped.contains($0.dir ?? "") }
+                foundMV += mvs.filter { $0.folderId == folder.id && skipped.contains($0.dir ?? "") }
+            }
             // keep tags this device already read from the files
             let old = Dictionary(tracks.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let now = Date()
+            var tally = MusicScanTally()
+            // 移动 / 改名：新出现的文件和消失的文件按 哈希 → 大小+修改时间 → 唯一大小+扩展名 认成同一首
+            let foundIds = Set(found.map(\.id))
+            var gone = old.values.filter { !foundIds.contains($0.id) && !$0.isCue }
+            var remap: [String: String] = [:]
+            func takeGone(_ t: MusicTrack) -> MusicTrack? {
+                guard !t.isCue else { return nil }
+                var j: Int?
+                if let h = t.file.meta["hash"], !h.isEmpty { j = gone.firstIndex { $0.file.meta["hash"] == h } }
+                if j == nil, t.file.size > 0, let m = t.file.meta["mtime"] {
+                    j = gone.firstIndex { $0.file.size == t.file.size && $0.file.meta["mtime"] == m }
+                }
+                if j == nil, t.file.size > 0 {
+                    let c = gone.indices.filter { gone[$0].file.size == t.file.size && gone[$0].file.ext == t.file.ext }
+                    if c.count == 1 { j = c[0] }
+                }
+                guard let j else { return nil }
+                return gone.remove(at: j)
+            }
             let merged = found.map { t -> MusicTrack in
-                guard let o = old[t.id] else { var n = t; n.added = now; return n }
+                guard let o = old[t.id] else {
+                    if let o = takeGone(t) {
+                        // 同一首换了位置：标签、封面、手动修改、加入时间都保留，播放记录 / 收藏跟着换 id
+                        var m = o
+                        m.id = t.id; m.file = t.file; m.lyrics = t.lyrics; m.dir = t.dir
+                        if m.cover == nil { m.cover = t.cover }
+                        remap[o.id] = t.id
+                        tally.updated += 1
+                        return m
+                    }
+                    var n = t; n.added = now; tally.added += 1; return n
+                }
+                if Self.fileChanged(o.file, t.file) {
+                    tally.updated += 1
+                    // 内容变了：重新读标签（手动改过的字段在 merge 里不会被覆盖）
+                    var m = o; m.file = t.file; m.lyrics = t.lyrics; m.dir = t.dir
+                    m.tagged = false
+                    if t.isCue { m.cueStart = t.cueStart; m.cueEnd = t.cueEnd; m.duration = t.duration }
+                    return m
+                }
                 if t.isCue {
                     // 分轨的起止时间以新的 CUE 为准；封面、音量信息、手动刮削的内容保留
                     var n = t
@@ -611,53 +685,81 @@ final class MusicStore: ObservableObject {
                 if m.cover == nil { m.cover = t.cover }
                 return m
             }
+            tally.removed = gone.count
             tracks.removeAll { $0.folderId == folder.id }
             tracks.append(contentsOf: merged)
             applyGrouping()
+            if !remap.isEmpty { MusicUserData.shared.remap(remap) }
             // MV：读过标签的保留标签里的歌名 / 歌手
             let oldMV = Dictionary(mvs.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let mergedMV = foundMV.map { t -> MusicTrack in
                 guard let o = oldMV[t.id] else { var n = t; n.added = now; return n }
                 guard o.tagged else { var n = t; n.added = o.added; return n }
-                var m = o; m.file = t.file
+                var m = o; m.file = t.file; m.dir = t.dir
+                if Self.fileChanged(o.file, t.file) { m.tagged = false }
                 if m.cover == nil { m.cover = t.cover }
                 return m
             }
             mvs.removeAll { $0.folderId == folder.id }
             mvs.append(contentsOf: mergedMV)
-            if let i = folders.firstIndex(where: { $0.id == folder.id }) { folders[i].scannedAt = Date() }
-            save()
-            let mvText = mergedMV.isEmpty ? "" : "、\(mergedMV.count) 个 MV"
-            lastResult = "「\(folder.title)」找到 \(merged.count) 首" + mvText
-            // 读文件自带的标签（115 风控，不读；播放时再读）
-            if s.kind != .pan115, !(p is EmbyProvider) {
-                let n = await tagPass(folder, provider: p, force: false)
-                guard !stopped(folder.id) else { return }
-                await mvTagPass(folder, provider: p)
-                guard !stopped(folder.id) else { return }
-                lastResult = "「\(folder.title)」找到 \(merged.count) 首" + mvText + (n > 0 ? "，读到 \(n) 首的标签" : "")
+            if let i = folders.firstIndex(where: { $0.id == folder.id }) {
+                folders[i].scannedAt = Date()
+                if let newStamps { folders[i].stamps = newStamps }
             }
+            save()
+            lastResult = "「\(folder.title)」" + tally.text
+            // 读文件自带的标签（115 风控，不读；播放时再读）。只读新增 / 变了的；完整重扫全部重读（手动改过的不覆盖）
+            if s.kind != .pan115, !(p is EmbyProvider) {
+                _ = await tagPass(folder, provider: p, force: mode == .full)
+                guard !stopped(folder.id) else { return tally }
+                await mvTagPass(folder, provider: p)
+                guard !stopped(folder.id) else { return tally }
+                lastResult = "「\(folder.title)」" + tally.text
+            }
+            return tally
         } catch {
             lastResult = "扫描失败：\(error.localizedDescription)"
+            return nil
         }
     }
 
-    private func crawl(_ p: SourceProvider, source s: MediaSource, folder: MusicFolder) async throws -> ([MusicTrack], [MusicTrack]) {
+    /// stamps 非空 = 增量：修改时间没变的末级文件夹不重列（返回在 skipped 里，调用方保留里面原来的歌）
+    private func crawl(_ p: SourceProvider, source s: MediaSource, folder: MusicFolder,
+                       stamps: [String: String]? = nil) async throws -> ([MusicTrack], [MusicTrack], [String: String], Set<String>) {
         let slow = s.kind == .pan115
         var out: [MusicTrack] = []
         var mvOut: [MusicTrack] = []
+        var newStamps: [String: String] = [:]
+        var skipped: Set<String> = []
         // (dir, folder names below the music folder)
         var queue: [(RemoteFile?, [String])] = [(folder.dir, [])]
         var listed = 0
         let skipDirs = childFolderDirIds(of: folder)
         while !queue.isEmpty, listed < 20000, !stopped(folder.id) {
             let (dir, names) = queue.removeFirst()
+            // 手机发烫时暂停
+            while ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue, !stopped(folder.id) {
+                scanning = "\(folder.title)（手机太热，暂停中）"
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+            }
             if slow && listed > 0 { try? await Task.sleep(nanoseconds: 1_200_000_000) }      // 115 风控
             let files: [RemoteFile]
             do { files = try await p.list(dir) } catch { if listed == 0 { throw error }; continue }
             listed += 1
             if listed % 5 == 0 { scanning = "\(folder.title)（已看 \(listed) 个文件夹，\(out.count) 首）" }
-            for f in files where f.isDir && !f.name.hasPrefix(".") && !skipDirs.contains(f.id) { queue.append((f, names + [f.name])) }
+            let subdirs = files.filter { $0.isDir && !$0.name.hasPrefix(".") && !skipDirs.contains($0.id) }
+            if let m = dir?.meta["mtime"], !names.isEmpty, Self.dirKey(names) == "/" + names.joined(separator: "/") {
+                newStamps[Self.dirKey(names)] = "\(m)|\(subdirs.isEmpty ? 1 : 0)|\(files.count)"
+            }
+            for f in subdirs {
+                let sub = names + [f.name]
+                let key = Self.dirKey(sub)
+                // CD1 / Disc 2 这类分碟文件夹和上层共用一个 dir，不跳过
+                if let stamps, key == "/" + sub.joined(separator: "/"), let m = f.meta["mtime"], let st = stamps[key], st.hasPrefix("\(m)|1|") {
+                    skipped.insert(key); newStamps[key] = st; continue
+                }
+                queue.append((f, sub))
+            }
             // MV：只在「音乐」类型的文件夹里收视频（单独的 MV 文件夹、和歌混放的都算）
             if folder.k == .music {
                 let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) }
@@ -666,6 +768,7 @@ final class MusicStore: ObservableObject {
                         .map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
                     for v in vids {
                         var t = Self.parseMV(v, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
+                        t.dir = Self.dirKey(names)
                         t.id = s.id.uuidString + ":" + v.id
                         t.sourceId = s.id
                         t.folderId = folder.id
@@ -730,7 +833,7 @@ final class MusicStore: ObservableObject {
                 out.append(t)
             }
         }
-        return (out, mvOut)
+        return (out, mvOut, newStamps, skipped)
     }
 
     static func lyricFiles(_ files: [RemoteFile]) -> [String: RemoteFile] {

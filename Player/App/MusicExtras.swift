@@ -76,6 +76,20 @@ final class MusicUserData: ObservableObject {
     }
     func clearRecent() { recent = []; changed() }
 
+    /// 1.23.65：扫描认出歌换了位置（新 id），收藏、最近、歌单、播放次数跟着换
+    func remap(_ map: [String: String]) {
+        guard !map.isEmpty else { return }
+        func r(_ id: String) -> String { map[id] ?? id }
+        favorites = favorites.map(r)
+        recent = recent.map(r)
+        for i in playlists.indices { playlists[i].tracks = playlists[i].tracks.map(r) }
+        var p2: [String: Int] = [:]
+        for (k, v) in plays { p2[r(k), default: 0] += v }
+        plays = p2
+        playLog = playLog.map { MusicPlayMark(id: r($0.id), at: $0.at) }
+        changed()
+    }
+
     // playlists
     @discardableResult
     func newPlaylist(_ name: String, tracks: [String] = []) -> MusicPlaylist {

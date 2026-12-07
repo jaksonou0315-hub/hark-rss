@@ -171,7 +171,10 @@ struct MusicHomeView: View {
                             .pickerStyle(.menu)
                         Button { showAPI = true } label: { Label("自定义封面接口", systemImage: "link") }
                     } else {
-                    Button { Task { await store.rescanAll() } } label: { Label("重新扫描全部音乐文件夹", systemImage: "arrow.clockwise") }
+                    // 1.23.65：增量扫描为默认
+                    Button { Task { await store.rescanAll(.newOnly) } } label: { Label("扫描新歌", systemImage: "arrow.clockwise") }
+                        .disabled(store.scanning != nil || store.folders.isEmpty)
+                    Button { Task { await store.rescanAll(.full) } } label: { Label("完整重扫（重读全部标签）", systemImage: "arrow.triangle.2.circlepath") }
                         .disabled(store.scanning != nil || store.folders.isEmpty)
                     if !store.musicTracks.isEmpty {
                         Button { player.play(store.musicTracks, shuffled: true) } label: { Label("随机播放全部音乐", systemImage: "shuffle") }
@@ -352,7 +355,7 @@ struct MusicHomeView: View {
                         MusicCheck(on: picked.contains(f.id.uuidString))
                     } else {
                     LockedMenu {
-                        Button { Task { await store.scan(f) } } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+                        Button { Task { await store.scan(f) } } label: { Label("刷新此文件夹", systemImage: "arrow.clockwise") }
                         MusicKindPicker(folder: f)
                         Button(role: .destructive) { store.removeFolder(f) } label: { Label("从音乐库移除", systemImage: "trash") }
                     } label: { Image(systemName: "ellipsis").frame(width: 36, height: 36) }

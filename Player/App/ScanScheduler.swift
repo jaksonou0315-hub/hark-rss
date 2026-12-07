@@ -353,6 +353,8 @@ final class ScanCenter: ObservableObject {
     /// 只扫新增文件: list every folder never listed and every folder that holds sub-folders (so new folders anywhere
     /// are found), but skip already-listed leaf folders that are still fresh. Set around one crawl.
     var newOnly = false
+    /// 1.23.65：这些文件源本次不发请求，只用上次的列表（全盘扫描时的 115、自动扫描时的 115）
+    var snapshotOnly: Set<UUID> = []
     static let shared = ScanCenter()
     @Published private(set) var stats: [UUID: GateStats] = [:]
     private var gates: [UUID: SourceGate] = [:]
@@ -630,8 +632,10 @@ private final class CrawlRun {
     init(center: ScanCenter, source: MediaSource, db: SnapshotDB, gate: SourceGate, force: Bool, progress: @escaping (String) -> Void) {
         self.center = center; self.source = source; self.db = db; self.gate = gate; self.force = force; self.progress = progress
         self.newOnly = center.newOnly
+        self.snapOnly = center.snapshotOnly.contains(source.id)
     }
     let newOnly: Bool
+    let snapOnly: Bool
 
     func enqueue(dir: RemoteFile?, depth: Int, type: ScanTaskType, retry: Int = 0, delayMs: Int = 0, reauthed: Bool = false, discLevel: Int = 0) {
         let key = SnapshotDB.key(dir)
@@ -658,7 +662,8 @@ private final class CrawlRun {
     }
 
     func run() async {
-        let n = [.local, .smb, .guangya].contains(source.kind) ? 3 : 2
+        // 115：严格串行（1.23.65）
+        let n = source.kind == .pan115 ? 1 : [.local, .smb, .guangya].contains(source.kind) ? 3 : 2
         await withTaskGroup(of: Void.self) { g in
             for _ in 0..<n { g.addTask { await self.worker() } }
         }
@@ -690,9 +695,14 @@ private final class CrawlRun {
         }
         // force = relist anything not verified in the last 15 min, so an interrupted full rescan resumes where it stopped
         // (only when the previous full rescan was cut short; a normal 重新扫描 lists every folder so new files always show)
+        if snapOnly {
+            visited.insert(key)
+            if let snap = db[key] { skipped += 1; expand(job, snap.children) }
+            return
+        }
         let recent = resumeWindow > 0 && (db[key].map { Date().timeIntervalSince($0.verifiedAt) < resumeWindow } ?? false)
         let mustList = job.retry > 0 || (force ? !recent
-            : newOnly ? (db[key].map { s in s.children.contains { $0.isDir } || db.isDue(key) } ?? true)
+            : newOnly ? newOnlyMustList(job, key)
             : db.isDue(key))
         if !mustList, let snap = db[key] {
             visited.insert(key)
@@ -765,6 +775,20 @@ private final class CrawlRun {
                 giveUp("\(name)：\(error.localizedDescription)")
             }
         }
+    }
+
+    /// 1.23.65 只扫新增：
+    /// - 没列过的文件夹：列
+    /// - 有子文件夹的：列（这样才能拿到子文件夹最新的修改时间）
+    /// - 末级文件夹：上层列表给了修改时间（本机、115），和上次一样就不列；没给修改时间的网盘按原来的过期时间
+    private func newOnlyMustList(_ job: ScanJob, _ key: String) -> Bool {
+        guard let snap = db[key] else { return true }
+        if snap.children.contains(where: { $0.isDir }) { return true }
+        // 媒体库根文件夹的 RemoteFile 是添加时存下的，修改时间是旧的：只信上层刚列出来的（depth > 0）
+        if job.depth > 0, let now = job.dir?.meta["mtime"], !now.isEmpty {
+            return snap.dir?.meta["mtime"] != now
+        }
+        return db.isDue(key)
     }
 
     private func expand(_ job: ScanJob, _ children: [RemoteFile]) {

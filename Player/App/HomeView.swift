@@ -921,7 +921,7 @@ struct HomeView: View {
                     }
                     .scrollIndicators(.hidden)
                     .ignoresSafeArea(edges: .top)
-                    .refreshable { await library.scanNewOnly() }     // pull = 只扫新增 (115 skipped)
+                    .refreshable { await library.scanNewOnly() }     // pull = 只扫新增（1.23.65 含 115，限速串行）
                     // hide the top controls while scrolling down, bring them back on any upward scroll (or at the top)
                     .onScrollGeometryChange(for: CGFloat.self) { g in g.contentOffset.y + g.contentInsets.top } action: { old, y in
                         let show: Bool
@@ -1004,8 +1004,8 @@ struct HomeView: View {
             LockedMenu {
                 // 1.23.50 整理：扫描 → 整理
                 Section {
-                    Button { Task { await library.scanNewOnly() } } label: { Label("只扫新增文件（不含 115）", systemImage: "plus.magnifyingglass") }
-                    Button { Task { await library.scan(force: true, manual: true) } } label: { Label("全盘重新扫描", systemImage: "arrow.clockwise") }
+                    Button { Task { await library.scanNewOnly() } } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
+                    Button { Task { await library.scanFullExcept115() } } label: { Label("全盘重新扫描（不含 115）", systemImage: "arrow.clockwise") }
                 }
                 Section {
                     if library.pendingCount > 0 {
