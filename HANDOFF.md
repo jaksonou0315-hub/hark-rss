@@ -345,3 +345,4 @@
 - UI：MusicHomeSections 插入 MusicRegionRow（在听歌排行前）；MusicRoute.region → MusicRegionView；TrackMenu 专辑组、歌手页 ⋯ 加 RegionPickMenu。
 - 同包另含封面匹配（MusicCoverSearch.swift，取代 MusicView 里旧 CoverPickerView）：cleanArtist（「X - Y」Y 像专辑名取 X，MusicStore.build 的专辑歌手和地区分类也用它）、cleanAlbum、wanted/artistOK（别名+简繁），自定义接口（核对不了歌手，排后）+ iTunes(cn/us/jp) + Deezer + MusicBrainz→CAA front-500，最多 6；无结果时前 3 首 iTunes song 原专辑；<3 张时 Deezer 歌手照片；GenCoverArt 生成封面（MusicCover gen: 参数，无封面专辑默认显示）；PhotosPicker；同文件夹图片按 MusicTrack.dir 逐级列（115 跳过）。只在打开选择封面时联网。
 - Player/ci/build-local.sh + BUILD-LOCAL.md：本地 Mac 出包（照搬 build-player.yml），输出 ~/Desktop/HarkPlayer-<版本>-unsigned.ipa。用户 2026-12-07：下一包起用本地 Mac 出（Actions 本月额度将尽）。
+- 1.23.62 已出包交付（CI 47737400983 成功，Actions 已关）。
