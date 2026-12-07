@@ -899,36 +899,50 @@ struct DetailView: View {
             .glass(in: Circle(), interactive: true)
             Spacer()
             Menu {
-                Button { showEdit = true } label: { Label("编辑信息", systemImage: "square.and.pencil") }
-                let targets = downloadTargets(item)
-                if !targets.isEmpty && targets.allSatisfy({ dl.isDownloaded($0.id) }) {
-                    Button(role: .destructive) { for f in targets { dl.delete(f.id) } } label: { Label("删除下载", systemImage: "trash") }
-                } else if targets.contains(where: { dl.progress[$0.id] != nil }) {
-                    Button { for f in targets { dl.cancel(f.id) } } label: { Label("取消下载", systemImage: "xmark.circle") }
-                } else {
-                    Button { dl.enqueue(targets, title: item.title) } label: {
-                        Label(item.isTV ? "下载本季（\(targets.count) 集）" : "下载", systemImage: "arrow.down.to.line")
-                    }
-                }
-                CategoryMenuItems(item: item)
-                Button { setWatched(item, true) } label: { Label("标记为已观看", systemImage: "flag.fill") }
-                Button { setWatched(item, false) } label: { Label("标记为未观看", systemImage: "flag") }
-                ShareLink(item: shareText(item)) { Label("分享", systemImage: "square.and.arrow.up") }
-                Button {
-                    withAnimation { rescanMsg = "正在重新扫描「\(item.title)」…" }
-                    Task {
-                        let r = await library.rescanItem(item.id)
-                        withAnimation { rescanMsg = r }
-                        try? await Task.sleep(nanoseconds: 3_000_000_000)
-                        withAnimation { if rescanMsg == r { rescanMsg = nil } }
-                    }
-                } label: { Label("重新扫描文件", systemImage: "arrow.clockwise") }
-                Button { readNFO(item) } label: { Label("读取本地 NFO", systemImage: "doc.text.magnifyingglass") }
-                Button(role: .destructive) { confirmRemove = true } label: { Label("从媒体库中移除", systemImage: "trash") }
+                // 1.23.50 菜单统一顺序：版本播放 → 观看状态 → 整理 → 扫描 → 下载·分享 → 移除（红色最后）
                 if !item.isTV && item.files.count > 1 {
                     Section("选择版本播放") {
                         ForEach(item.files) { f in Button(f.file.name) { play(f, item) } }
                     }
+                }
+                Section {
+                    if marks.watched.contains(item.id) {
+                        Button { setWatched(item, false) } label: { Label("标记为未观看", systemImage: "flag") }
+                    } else {
+                        Button { setWatched(item, true) } label: { Label("标记为已观看", systemImage: "flag.fill") }
+                    }
+                }
+                Section {
+                    Button { showEdit = true } label: { Label("编辑信息", systemImage: "square.and.pencil") }
+                    CategoryMenuItems(item: item)
+                }
+                Section {
+                    Button {
+                        withAnimation { rescanMsg = "正在重新扫描「\(item.title)」…" }
+                        Task {
+                            let r = await library.rescanItem(item.id)
+                            withAnimation { rescanMsg = r }
+                            try? await Task.sleep(nanoseconds: 3_000_000_000)
+                            withAnimation { if rescanMsg == r { rescanMsg = nil } }
+                        }
+                    } label: { Label("重新扫描文件", systemImage: "arrow.clockwise") }
+                    Button { readNFO(item) } label: { Label("读取本地 NFO", systemImage: "doc.text.magnifyingglass") }
+                }
+                Section {
+                    let targets = downloadTargets(item)
+                    if !targets.isEmpty && targets.allSatisfy({ dl.isDownloaded($0.id) }) {
+                        Button(role: .destructive) { for f in targets { dl.delete(f.id) } } label: { Label("删除下载", systemImage: "trash") }
+                    } else if targets.contains(where: { dl.progress[$0.id] != nil }) {
+                        Button { for f in targets { dl.cancel(f.id) } } label: { Label("取消下载", systemImage: "xmark.circle") }
+                    } else {
+                        Button { dl.enqueue(targets, title: item.title) } label: {
+                            Label(item.isTV ? "下载本季（\(targets.count) 集）" : "下载", systemImage: "arrow.down.to.line")
+                        }
+                    }
+                    ShareLink(item: shareText(item)) { Label("分享", systemImage: "square.and.arrow.up") }
+                }
+                Section {
+                    Button(role: .destructive) { confirmRemove = true } label: { Label("从媒体库中移除", systemImage: "trash") }
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.semibold)).frame(width: 44, height: 44)

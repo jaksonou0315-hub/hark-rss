@@ -287,3 +287,8 @@
 
 ## 1.23.49 歌手别名（未真机验证，未出包）
 - MusicArtistAlias.swift：ArtistAlias（music.artistAlias 别名小写→主名；manual/block/looked 列表）。build() 里 music 专辑 artist 用 canon；mvs(artist:) 按全部别名；MusicArtistData.albums 和 MusicArtistView 用 canon；歌手页 ⋯ 合并/拆开（ArtistMergeSheet）。tracks didSet 触发 scheduleAuto（20 秒防抖）。
+
+## 1.23.50（未真机验证）
+- 音乐分流：Library.rescanDir(music:) 先查 MusicStore.owner，音乐库文件夹交给 MusicStore.scan；MusicStore.activeKind + showsNote(kind) 控制提示只在对应页。SourcesView.folderLibraryActions / folderActions 分组，音乐文件夹不出「添加到媒体库」「只扫新增」「编辑匹配」。
+- 字幕：MediaInfoStore.info 内封+外挂合并；EngineChooser.mode 有 sidecar 时 .other；PlayRequest.forceMPV；PlayerController.addSubFile（AV 时带 carrySubs 切 MPV）；CloudSubPicker（从扫描快照找父目录，ScanCenter.browse 列目录）。
+- 菜单：详情页 ⋯ 顺序 版本播放→观看状态（单项）→编辑信息/移到分类→重新扫描/NFO→下载/分享→移除。

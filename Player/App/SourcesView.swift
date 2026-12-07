@@ -229,20 +229,39 @@ struct FolderView: View {
         }
     }
 
+    /// 长按文件夹：收藏、加进影视媒体库或音乐库（音乐库里的文件夹不出「添加到媒体库」）
+    @ViewBuilder private func folderLibraryActions(_ f: RemoteFile) -> some View {
+        let mu = target.music || MusicDirs.contains(currentSource.id, f.id)
+        Section {
+            favButton(f)
+            if !mu {
+                Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+            }
+            MusicAddMenu(source: target.source, dir: f) { toast = $0 }
+        }
+    }
+
     /// 长按文件夹：重新扫描 / 编辑匹配
+    /// 1.23.50：音乐库里的文件夹（含子文件夹）只交给音乐库扫，提示只在音乐 / 有声书页显示，不出影视专用项
     @ViewBuilder private func folderActions(_ f: RemoteFile) -> some View {
-        Button {
-            toast = "正在重新扫描 \(f.name)…"
-            let src = currentSource
-            Task { await library.rescanDir(source: src, dir: f); toast = "已重新扫描 \(f.name)" }
-        } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
-        Button {
-            toast = "正在只扫新增 \(f.name)…"
-            let src = currentSource
-            Task { await library.rescanDir(source: src, dir: f, newOnly: true); toast = "已扫完新增 \(f.name)" }
-        } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
-        if isVideoFolder(f) {
-            Button { editMatch(f) } label: { Label("编辑匹配", systemImage: "square.and.pencil") }
+        let src = currentSource
+        let mu = target.music || MusicDirs.contains(src.id, f.id)
+        Section {
+            Button {
+                if !mu { toast = "正在重新扫描 \(f.name)…" }
+                Task { await library.rescanDir(source: src, dir: f, music: mu); if !mu { toast = "已重新扫描 \(f.name)" } }
+            } label: { Label(mu ? "重新扫描（音乐库）" : "重新扫描", systemImage: "arrow.clockwise") }
+            if !mu {
+                Button {
+                    toast = "正在只扫新增 \(f.name)…"
+                    Task { await library.rescanDir(source: src, dir: f, newOnly: true); toast = "已扫完新增 \(f.name)" }
+                } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
+            }
+        }
+        if !mu, isVideoFolder(f) {
+            Section {
+                Button { editMatch(f) } label: { Label("编辑匹配", systemImage: "square.and.pencil") }
+            }
         }
     }
     /// A film / show's own folder: it holds video files itself (not just sub-folders).
@@ -347,24 +366,17 @@ struct FolderView: View {
             Button { openSmart(f) } label: { label().contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .lockedContextMenu {
-                    favButton(f)
+                    // 1.23.50 菜单统一顺序：打开 → 收藏 / 加入库 → 扫描 → 编辑匹配
+                    Section { Button { pushDir = f } label: { Label("打开文件夹", systemImage: "folder") } }
+                    folderLibraryActions(f)
                     folderActions(f)
-                    Button { pushDir = f } label: { Label("打开文件夹", systemImage: "folder") }
-                    if !target.music {
-                        Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
-                    }
-                    MusicAddMenu(source: target.source, dir: f) { toast = $0 }
                 }
         } else if f.isDir {
             NavigationLink(value: BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id))) { label() }
                 .buttonStyle(.plain)
                 .lockedContextMenu {
-                    favButton(f)
+                    folderLibraryActions(f)
                     folderActions(f)
-                    if !target.music {
-                        Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
-                    }
-                    MusicAddMenu(source: target.source, dir: f) { toast = $0 }
                 }
         } else {
             Button {

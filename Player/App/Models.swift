@@ -156,6 +156,8 @@ struct PlayRequest: Identifiable {
     var fileId: String? = nil      // LibraryFile id
     /// 115 only: play the drive's own HLS transcode (AVPlayer) instead of the original file
     var hls115 = false
+    /// 1.23.50：系统播放器（AVPlayer）显示不了外挂字幕，导入字幕时切到 MPV 重开
+    var forceMPV = false
 }
 
 enum AppError: LocalizedError {

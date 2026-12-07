@@ -953,11 +953,16 @@ struct HomeView: View {
             .glass(in: Circle(), interactive: true)
             .accessibilityLabel("音乐")
             Menu {
-                Button { Task { await library.scanNewOnly() } } label: { Label("只扫新增文件（不含 115）", systemImage: "plus.magnifyingglass") }
-                Button { Task { await library.scan(force: true, manual: true) } } label: { Label("全盘重新扫描", systemImage: "arrow.clockwise") }
-                Button { showFolders = true } label: { Label("管理媒体库文件夹", systemImage: "folder.badge.gearshape") }
-                if library.pendingCount > 0 {
-                    Button { showPending = true } label: { Label("待确认匹配（\(library.pendingCount)）", systemImage: "questionmark.circle") }
+                // 1.23.50 整理：扫描 → 整理
+                Section {
+                    Button { Task { await library.scanNewOnly() } } label: { Label("只扫新增文件（不含 115）", systemImage: "plus.magnifyingglass") }
+                    Button { Task { await library.scan(force: true, manual: true) } } label: { Label("全盘重新扫描", systemImage: "arrow.clockwise") }
+                }
+                Section {
+                    if library.pendingCount > 0 {
+                        Button { showPending = true } label: { Label("待确认匹配（\(library.pendingCount)）", systemImage: "questionmark.circle") }
+                    }
+                    Button { showFolders = true } label: { Label("管理媒体库文件夹", systemImage: "folder.badge.gearshape") }
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
@@ -1020,7 +1025,7 @@ struct HomeView: View {
                             Button { play(e.file, e.item) } label: { ContinueCard(entry: e) }
                                 .buttonStyle(.plain)
                                 .lockedContextMenu {
-                                    Button("从头播放") { Resume.clear(e.file.id); ItemMarks.shared.watched.remove(e.file.id); play(e.file, e.item) }
+                                    Section { Button { Resume.clear(e.file.id); ItemMarks.shared.watched.remove(e.file.id); play(e.file, e.item) } label: { Label("从头播放", systemImage: "arrow.counterclockwise") } }
                                     Button("从继续观看中移除", role: .destructive) { Resume.clear(e.file.id); ItemMarks.shared.watched.remove(e.file.id) }
                                 }
                         }
@@ -1644,10 +1649,12 @@ struct ItemGridView: View {
                         } else {
                             NavigationLink(value: it) { PosterTile(item: it, width: 104) }.buttonStyle(.plain)
                                 .lockedContextMenu {
-                                    Button { selecting = true; selected = [it.id] } label: { Label("多选", systemImage: "checkmark.circle") }
-                                    if bl { BLSubMenuItems(item: it) }
-                                    if disney { DisneySubMenuItems(item: it, studio: studio) }
-                                    CategoryMenuItems(item: it, flat: true)
+                                    Section { Button { selecting = true; selected = [it.id] } label: { Label("多选", systemImage: "checkmark.circle") } }
+                                    Section {
+                                        if bl { BLSubMenuItems(item: it) }
+                                        if disney { DisneySubMenuItems(item: it, studio: studio) }
+                                        CategoryMenuItems(item: it, flat: true)
+                                    }
                                 }
                         }
                       }

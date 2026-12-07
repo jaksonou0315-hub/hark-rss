@@ -204,6 +204,7 @@ struct FavoriteSourcesView: View {
                                     Button(role: .destructive) { favs.remove(f) } label: { Label("取消收藏", systemImage: "star.slash") }
                                 }
                                 .lockedContextMenu {
+                                  Section {
                                     Button {
                                         toast = "正在重新扫描 \(f.title)…"
                                         Task { await library.rescanDir(source: s, dir: f.dir); toast = "已重新扫描 \(f.title)" }
@@ -212,7 +213,10 @@ struct FavoriteSourcesView: View {
                                         toast = "正在只扫新增 \(f.title)…"
                                         Task { await library.rescanDir(source: s, dir: f.dir, newOnly: true); toast = "已扫完新增 \(f.title)" }
                                     } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
+                                  }
+                                  Section {
                                     Button(role: .destructive) { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: { Label("取消收藏", systemImage: "star.slash") }
+                                  }
                                 }
                             }
                         }
@@ -329,8 +333,10 @@ struct AddedSourcesView: View {
                 }
                 .lockedContextMenu {
                     if s.kind != .local {
-                        Button { picking = s } label: { Label("选择目录", systemImage: "checklist") }
-                        Button { editing = s } label: { Label("修改", systemImage: "pencil") }
+                        Section {
+                            Button { picking = s } label: { Label("选择目录", systemImage: "checklist") }
+                            Button { editing = s } label: { Label("修改", systemImage: "pencil") }
+                        }
                         Button(role: .destructive) { FolderFavorites.shared.purge(source: s.id); store.remove(s) } label: { Label("删除", systemImage: "trash") }
                     }
                 }

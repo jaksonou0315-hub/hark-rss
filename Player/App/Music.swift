@@ -239,6 +239,28 @@ final class MusicStore: ObservableObject {
     }
     @Published var scanning: String?
     @Published var lastResult: String?
+    /// 1.23.50：扫描 / 提示属于哪一类（音乐的只在音乐页显示，有声书的只在有声书页显示…）；nil = 各页都显示
+    @Published var activeKind: MusicKind?
+    func showsNote(_ k: MusicKind) -> Bool { activeKind == nil || activeKind == k }
+
+    /// 1.23.50：这个网盘文件夹属于哪个音乐库文件夹（本身就是，或在它下面）。inherited：调用方已知它在音乐库里，按曲目路径再找一次
+    func owner(_ s: MediaSource, _ dir: RemoteFile?, inherited: Bool) -> MusicFolder? {
+        guard let dir else { return nil }
+        if let f = folders.first(where: { $0.sourceId == s.id && $0.dir?.id == dir.id }) { return f }
+        func trim(_ p: String) -> String { p.hasSuffix("/") ? String(p.dropLast()) : p }
+        let p = trim(dir.path)
+        if !p.isEmpty, let f = folders.first(where: { f in
+            guard f.sourceId == s.id, let d = f.dir else { return false }
+            let dp = trim(d.path)
+            return !dp.isEmpty && p.hasPrefix(dp + "/")
+        }) { return f }
+        guard inherited else { return nil }
+        let seg = "/" + dir.name + "/"
+        if let t = tracks.first(where: { $0.sourceId == s.id && (($0.file.meta["dirPath"] ?? "") + "/").contains(seg) }) ?? mvs.first(where: { $0.sourceId == s.id && (($0.file.meta["dirPath"] ?? "") + "/").contains(seg) }) {
+            return folders.first { $0.id == t.folderId }
+        }
+        return nil
+    }
     /// 1.23.26：音乐库文件夹里的视频文件当 MV，单独存，不进歌曲 / 专辑 / 歌手的统计
     @Published var mvs: [MusicTrack] = []
     nonisolated static var mvFile: URL { dir.appendingPathComponent("mvs.json") }
@@ -547,6 +569,7 @@ final class MusicStore: ObservableObject {
         guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return }
         guard let s = SourceStore.shared.source(folder.sourceId) else { lastResult = "文件源已删除"; return }
         let p = SourceStore.shared.provider(for: s)
+        activeKind = folder.k
         scanning = folder.title
         defer { scanning = nil }
         do {
@@ -876,6 +899,7 @@ final class MusicStore: ObservableObject {
         guard s.kind != .pan115 else { lastResult = "115 容易风控，不批量读标签；播放时会读这首的标签"; return }
         let p = SourceStore.shared.provider(for: s)
         guard !(p is EmbyProvider) else { lastResult = "Emby / Jellyfin 的标签由服务器提供"; return }
+        activeKind = folder.k
         scanning = folder.title
         defer { scanning = nil }
         let n = await tagPass(folder, provider: p, force: true)
@@ -886,6 +910,7 @@ final class MusicStore: ObservableObject {
     /// 有声书首页「继续读取标签」/ 下拉：这个类型的所有文件夹里还没读过标签的文件接着读（115、Emby 跳过）
     func continueTags(_ kind: MusicKind) async {
         guard scanning == nil else { lastResult = "正在扫描或读取标签，稍后再试"; return }
+        activeKind = kind
         var total = 0, skipped115 = false
         for f in folders where f.k == kind {
             guard let s = SourceStore.shared.source(f.sourceId) else { continue }
@@ -903,6 +928,7 @@ final class MusicStore: ObservableObject {
     /// 播放页「读取标签」：只读这本书的文件
     func readTags(book: MusicAlbum) async {
         guard scanning == nil else { lastResult = "正在扫描或读取标签，稍后再试"; return }
+        activeKind = nil
         let ids = Set(book.tracks.map(\.id))
         var total = 0
         for fid in Set(book.tracks.map(\.folderId)) {

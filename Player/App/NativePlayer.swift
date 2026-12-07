@@ -12,7 +12,9 @@ enum EngineChooser {
     static let remuxExts: Set<String> = ["mkv", "mp4", "m4v", "mov", "ts", "m2ts", "webm"]
     static func mode(_ r: PlayRequest) -> PlayMode {
         if r.hls115 { return .native }
-        guard AppSettings.shared.nativeEngine, r.source.kind != .smb else { return .other }
+        guard AppSettings.shared.nativeEngine, r.source.kind != .smb, !r.forceMPV else { return .other }
+        // 1.23.50：同目录有外挂字幕时不用系统播放器（它加载不了外挂字幕，播放时「外挂字幕」会是空的），交给 MPV
+        if AppSettings.shared.autoSidecar, !r.extraSubtitles.isEmpty || !SubtitleService.sidecars(for: r.file, in: r.siblings).isEmpty { return .other }
         let ext = r.file.ext
         if nativeExts.contains(ext), !badNative.contains(r.file.id) { return .native }
         if remuxExts.contains(ext), AppSettings.shared.nativeRemux, !badRemux.contains(r.file.id) { return .remux }

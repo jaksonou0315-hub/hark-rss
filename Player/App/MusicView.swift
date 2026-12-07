@@ -84,9 +84,9 @@ struct MusicHomeView: View {
                                 Spacer()
                             }
                         }
-                        if let s = store.scanning {
+                        if let s = store.scanning, store.showsNote(.music) {
                             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
-                        } else if let r = store.lastResult {
+                        } else if let r = store.lastResult, store.showsNote(.music) {
                             Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
                         }
                         switch tab == 5 && !q.isEmpty ? 2 : tab {
@@ -99,9 +99,9 @@ struct MusicHomeView: View {
                         default: folderList
                         }
                         } else {
-                            if let s = store.scanning {
+                            if let s = store.scanning, store.showsNote(kind) {
                                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
-                            } else if let r = store.lastResult {
+                            } else if let r = store.lastResult, store.showsNote(kind) {
                                 Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
                             }
                             if kind == .audiobook && q.isEmpty {

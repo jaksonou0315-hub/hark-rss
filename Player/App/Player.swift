@@ -74,9 +74,24 @@ final class PlayerController: NSObject, ObservableObject {
         let ok = url.startAccessingSecurityScopedResource()
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
         guard let d = try? Data(contentsOf: url), let f = try? SubtitleService.saveTemp(d, name: url.lastPathComponent) else { toast = "无法读取字幕文件"; return }
+        addSubFile(f, name: url.lastPathComponent)
+    }
+    /// 1.23.50：导入的字幕（手机文件 / 网盘）。系统播放器加载不了外挂字幕：带着字幕切到 MPV，从当前位置接着放
+    static var carrySubs: [(name: String, url: URL)] = []
+    func addSubFile(_ f: URL, name: String) {
+        if engine is AVEngine, !request.hls115, let next = onNext {
+            Self.carrySubs.append((name, f))
+            toast = "系统播放器不支持外挂字幕，正在切换到 MPV…"
+            var r = request
+            r.forceMPV = true
+            if timeMs > 0, let k = playable?.resumeKey { Resume.set(k, max(timeMs, 10_001), total: lengthMs) }
+            stop()
+            next(r)
+            return
+        }
         engine.addSubtitle(f, select: true)
-        loadedSubs.append((url.lastPathComponent, f))
-        toast = "已加载字幕：\(url.lastPathComponent)"
+        loadedSubs.append((name, f))
+        toast = "已加载字幕：\(name)"
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.subtitleTracks = self.engine.subtitleTracks; self.currentSub = self.engine.currentSub }
     }
     let bridge = TranslationBridge()
@@ -111,7 +126,7 @@ final class PlayerController: NSObject, ObservableObject {
         // one player UI for every engine: AVPlayer (mp4/mov, remuxed mkv, 115 HLS) sits behind the same controls as MPV/VLC
         let mode = EngineChooser.mode(r)
         if mode != .other { engine = AVEngine(remux: mode == .remux, hls: r.hls115) }
-        else { engine = EngineChooser.useMPV(r, local: localCopy) ? MPVEngine() : VLCEngine() }
+        else { engine = r.forceMPV || EngineChooser.useMPV(r, local: localCopy) ? MPVEngine() : VLCEngine() }
         super.init()
         // 起播并行: resolve the play link (drive API / 302 / local copy) while the player view is still being built,
         // instead of waiting for the view's .task to start it
@@ -151,10 +166,17 @@ final class PlayerController: NSObject, ObservableObject {
             if AppSettings.shared.autoSidecar {
                 let side = request.extraSubtitles + SubtitleService.sidecars(for: request.file, in: request.siblings)
                 var seen = Set<String>()
+                var failed: [String] = []
                 for s in side where seen.insert(s.id).inserted {
                     if let d = try? await provider.fetchData(s), let f = try? SubtitleService.saveTemp(d, name: s.name) { subs.append(f); loadedSubs.append((s.name, f)) }
+                    else { failed.append(s.name) }
                 }
+                // 1.23.50：下载失败要说出来，不再静默
+                if let first = failed.first { toast = failed.count == 1 ? "外挂字幕下载失败：\(first)" : "\(failed.count) 个外挂字幕下载失败（\(first) 等）" }
             }
+            // 1.23.50：从系统播放器切过来时带上导入的字幕
+            for c in Self.carrySubs { subs.append(c.url); loadedSubs.append((c.name, c.url)) }
+            Self.carrySubs = []
             pendingSubs = subs
         } catch {
             fail(error.localizedDescription)
@@ -1450,12 +1472,22 @@ struct TrackSheet: View {
             navRow("text.bubble", "副字幕", c.secondaryKey == "off" ? "关闭" : secondaryName) { path.append(.secondary) }
         }
         if aiOn { navRow("sparkles", "AI 字幕", c.captioner.running ? "开启" : "关闭") { path.append(.ai) } }
-        navRow("magnifyingglass", "搜索字幕", nil, chevron: false) { openOnline() }
-        navRow("square.and.arrow.down", "导入字幕", nil, chevron: false) { SubFilePicker.present { u in c.loadLocalSub(u) } }
-        divider
-        sectionTitle("操作")
-        navRow("gearshape", "显示设置", nil) { path.append(.display) }
         navRow("xmark.circle", "关闭字幕", nil, chevron: false) { c.selectSub(-1) }
+        // 1.23.50 整理：选择字幕 → 添加字幕 → 显示设置
+        divider
+        sectionTitle("添加字幕")
+        importRows
+        divider
+        sectionTitle("显示")
+        navRow("gearshape", "显示设置", nil) { path.append(.display) }
+    }
+    /// 1.23.50：搜索 / 从网盘导入（直接打开这个视频的文件夹）/ 从手机文件导入
+    @ViewBuilder private var importRows: some View {
+        navRow("magnifyingglass", "搜索字幕", nil, chevron: false) { openOnline() }
+        if c.request.source.kind != .local, !c.request.source.kind.isMediaServer {
+            navRow("externaldrive.badge.icloud", "从网盘导入", nil, chevron: false) { CloudSubPicker.present(c) }
+        }
+        navRow("square.and.arrow.down", c.request.source.kind == .local ? "导入字幕" : "从手机文件导入", nil, chevron: false) { SubFilePicker.present { u in c.loadLocalSub(u) } }
     }
     private var secondaryName: String {
         let k = c.secondaryKey
@@ -1477,8 +1509,7 @@ struct TrackSheet: View {
                 ForEach(external, id: \.id) { t in line(t.name, nil, selected: t.id == c.currentSub) { c.selectSub(t.id) } }
                 if external.isEmpty { empty("还没有外挂字幕") }
                 divider
-                navRow("magnifyingglass", "搜索字幕", nil, chevron: false) { openOnline() }
-                navRow("square.and.arrow.down", "导入字幕", nil, chevron: false) { SubFilePicker.present { u in c.loadLocalSub(u) } }
+                importRows
             }
         case .secondary:
             page("副字幕") {

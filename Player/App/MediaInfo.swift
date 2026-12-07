@@ -32,7 +32,20 @@ final class MediaInfoStore: ObservableObject {
         if let d = try? JSONEncoder().encode(probed) { UserDefaults.standard.set(d, forKey: key) }
     }
 
-    func info(_ f: LibraryFile) -> MediaInfo { infos[f.id] ?? Self.guess(f) }
+    /// 1.23.50：内封在前、外挂在后一起列出（以前读到内封字幕后整张字幕表被替换，外挂字幕就不见了）
+    func info(_ f: LibraryFile) -> MediaInfo {
+        guard var m = infos[f.id] else { return Self.guess(f) }
+        let ext = f.subtitles.map { MediaInfo.Sub(language: Self.lang(from: $0.name), title: $0.name, codec: $0.ext.uppercased(), external: true) }
+        let stems = Set(f.subtitles.map { ($0.name as NSString).deletingPathExtension.lowercased() })
+        let embedded = m.subs.filter { s in
+            guard !s.external else { return false }
+            let t = s.title.lowercased()
+            // 播放器把外挂字幕也报成轨道（名字带「外挂」或文件名），别重复算成内封
+            return !t.hasSuffix("外挂") && !stems.contains { !$0.isEmpty && t.contains($0) }
+        }
+        m.subs = embedded + ext
+        return m
+    }
 
     /// 播放器读到的（MPV）：文件名里有而播放器没给的（如 Atmos）保留
     func record(_ fileId: String, _ live: MediaInfo) {
@@ -112,7 +125,7 @@ final class MediaInfoStore: ObservableObject {
         return m
     }
 
-    private static func lang(from name: String) -> String {
+    static func lang(from name: String) -> String {
         let n = name.lowercased()
         let table: [(String, String)] = [("chs", "简体中文"), ("sc", "简体中文"), ("zh-hans", "简体中文"), ("cht", "繁体中文"), ("tc", "繁体中文"),
                                          ("zh-hant", "繁体中文"), ("zh", "中文"), ("chi", "中文"), ("eng", "英语"), ("en", "英语"),
