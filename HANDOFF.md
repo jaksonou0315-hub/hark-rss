@@ -356,3 +356,8 @@
 - 音乐专辑并错 / 歌手错（IMG_4962 IU 两张并成一张、录屏 YOU 前往专辑跳到무한도전）：根因（代码推断）MusicStore.applyTags 把播放时读到的专辑/歌手抄给同 albumKey 且未读标签的歌，散装文件夹整组被改；且不重算分组。已改。已污染的数据需对文件夹「重新读取标签」。
 - MusicTrackEditSheet 补字段；editMusicTrack 新参数（albumArtist/year/disc/genre，0/空 = 清除）。
 - 未处理：编辑/刮削 sheet 在播放页有多个 MusicEditHost 同时监听，可能闪一下重弹。
+
+## 1.23.65（252，未真机验证，未出包）
+- 音乐首页改版，全在 MusicHome.swift（MusicAccent、RecentAlbumSort、MusicHomeSections、MusicCoverFlow、MusicChartSection、MusicRecentAlbumsView）。迷你条：MiniPlayerBar 新增 compact，iOS 26.1 附件位按 tabViewBottomAccessoryPlacement == .inline 切换（MusicExtras.swift MusicAccessoryBar）。
+- 噪点封面：MusicCoverCache.looksLikeNoise 取中心 32×32 原始像素，相邻亮度差均值 > 60 视为坏图（阈值为估计，可能误伤高细节封面）。
+- 收藏卡不再列出每个歌单的方块（入口改「歌单」）。

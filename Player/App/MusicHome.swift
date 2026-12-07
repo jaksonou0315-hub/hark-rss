@@ -110,23 +110,63 @@ private extension View {
     }
 }
 
+/// 1.23.65：主页按钮颜色跟轮播当前封面取色；太暗 / 太灰时提亮，保证在深色背景上看得清
+struct MusicAccent {
+    var fill: Color
+    var onFill: Color
+    static let pink = MusicAccent(fill: .pink, onFill: .white)
+    static func from(_ c: UIColor?) -> MusicAccent {
+        guard let c else { return .pink }
+        var h: CGFloat = 0, sat: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard c.getHue(&h, saturation: &sat, brightness: &b, alpha: &a) else { return .pink }
+        let ui: UIColor
+        if sat < 0.12 {
+            ui = UIColor(white: max(b, 0.8), alpha: 1)
+        } else {
+            ui = UIColor(hue: h, saturation: min(max(sat, 0.45), 0.85), brightness: max(b, 0.74), alpha: 1)
+        }
+        var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &bl, alpha: &a)
+        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * bl
+        return MusicAccent(fill: Color(ui), onFill: lum > 0.6 ? .black : .white)
+    }
+}
+
+enum RecentAlbumSort: String, CaseIterable, Identifiable {
+    case added = "最近添加", name = "名称", artist = "歌手", year = "年份"
+    var id: String { rawValue }
+    static let key = "music.recentSort"
+    @MainActor func apply(_ list: [MusicAlbum]) -> [MusicAlbum] {
+        switch self {
+        case .added: return list
+        case .name: return list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case .artist: return list.sorted {
+            let c = $0.artist.localizedStandardCompare($1.artist)
+            return c != .orderedSame ? c == .orderedAscending : $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case .year: return list.sorted { ($0.year ?? 0) > ($1.year ?? 0) }
+        }
+    }
+}
+
 /// 音乐主页的内容（在 MusicHomeView 里「主页」标签下）
 struct MusicHomeSections: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
     @State private var flowId: String?
+    @State private var tint: UIColor?
+    @AppStorage(RecentAlbumSort.key) private var recentSort: RecentAlbumSort = .added
     /// 收藏卡片里的 专辑 / 歌手 / 歌单 / 文件夹：切到音乐页对应的标签
     var openTab: ((Int) -> Void)? = nil
-    /// 主页「收藏」卡片里的入口（有 MV 才显示 MV）
-    private var entryTiles: [(Int, String, String, String)] {
-        var out: [(Int, String, String, String)] = [(0, "专辑", "square.stack.fill", "\(store.albums.count) 张"),
-                                                    (1, "歌手", "music.mic", "\(store.artists.count) 位"),
-                                                    (2, "歌曲", "music.note", "\(store.musicTracks.count) 首"),
-                                                    (4, "歌单", "music.note.list", "\(user.playlists.count) 个")]
-        if !store.mvs.isEmpty { out.append((6, "MV", "music.note.tv", "\(store.mvs.count) 个")) }
-        out.append((3, "文件夹", "folder.fill", "\(store.folders.count) 个"))
-        return out
+    private var accent: MusicAccent { MusicAccent.from(tint) }
+    /// 主页「收藏」卡片：两行入口（1.23.65 用户指定顺序），没有内容的也显示，点进去是空状态
+    private var entryRows: [[(Int, String, String, String)]] {
+        [[(1, "歌手", "music.mic", "\(store.artists.count) 位"),
+          (2, "歌曲", "music.note", "\(store.musicTracks.count) 首"),
+          (0, "专辑", "square.stack.fill", "\(store.albums.count) 张")],
+         [(6, "MV", "music.note.tv", "\(store.mvs.count) 个"),
+          (4, "歌单", "music.note.list", "\(user.playlists.count) 个"),
+          (3, "文件夹", "folder.fill", "\(store.folders.count) 个")]]
     }
 
     var body: some View {
@@ -144,19 +184,24 @@ struct MusicHomeSections: View {
                 .padding(.top, 6)
                 .animation(nil, value: flowId)
             }
-            HStack(spacing: 14) {
+            // 1.23.65：胶囊小一号，颜色跟当前封面
+            HStack(spacing: 12) {
                 Button { player.play(all, shuffled: true) } label: {
-                    Label("随机播放", systemImage: "shuffle").font(.headline).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).frame(height: 54).background(Color.pink.opacity(0.9), in: Capsule())
+                    Label("随机播放", systemImage: "shuffle").font(.subheadline.weight(.semibold)).foregroundStyle(accent.onFill)
+                        .frame(maxWidth: .infinity).frame(height: 42).background(accent.fill, in: Capsule())
                 }
                 Button { player.play(all) } label: {
-                    Label("全部播放", systemImage: "play.fill").font(.headline).foregroundStyle(Color.pink)
-                        .frame(maxWidth: .infinity).frame(height: 54).background(Color.primary.opacity(0.08), in: Capsule())
+                    Label("全部播放", systemImage: "play.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accent.fill)
+                        .frame(maxWidth: .infinity).frame(height: 42).background(accent.fill.opacity(0.18), in: Capsule())
                 }
             }
             .buttonStyle(.plain)
             .disabled(all.isEmpty)
-            .padding(.top, 18)
+            .padding(.top, 14)
+            .animation(.easeInOut(duration: 0.3), value: tint)
+            .task(id: (flow.first { $0.id == flowId } ?? flow.first)?.cover) {
+                tint = await CoverTint.color((flow.first { $0.id == flowId } ?? flow.first)?.cover)
+            }
 
             continueSection
             favoritesSection
@@ -185,25 +230,26 @@ struct MusicHomeSections: View {
         if !list.isEmpty {
             HomeHeader(title: "继续听", route: MusicRoute.recent)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHGrid(rows: [GridItem(.fixed(76), spacing: 12), GridItem(.fixed(76), spacing: 12)], spacing: 12) {
+                LazyHGrid(rows: [GridItem(.fixed(60), spacing: 10), GridItem(.fixed(60), spacing: 10)], spacing: 10) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
                         Button { player.play(list, start: i) } label: {
-                            HStack(spacing: 12) {
-                                MusicCover(cover: t.cover, size: 56, corner: 10)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
+                            HStack(spacing: 10) {
+                                MusicCover(cover: t.cover, size: 44, corner: 8)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 5) {
                                         Text("\(i + 1)").foregroundStyle(.secondary).monospacedDigit()
                                         Text(t.title).fontWeight(.semibold).lineLimit(1)
-                                            .foregroundStyle(player.current?.id == t.id ? Color.pink : .primary)
+                                            .foregroundStyle(player.current?.id == t.id ? accent.fill : .primary)
                                     }
-                                    Text(t.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                                    .font(.subheadline)
+                                    Text(t.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer(minLength: 4)
-                                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.pink)
+                                Image(systemName: "play.circle.fill").font(.title3).foregroundStyle(accent.fill)
                             }
-                            .padding(.horizontal, 10)
-                            .frame(width: min(Device.windowSize.width * 0.74, 340), height: 76)
-                            .homeCard(18)
+                            .padding(.horizontal, 8)
+                            .frame(width: min(Device.windowSize.width * 0.70, 320), height: 60)
+                            .homeCard(14)
                         }
                         .buttonStyle(.plain)
                         .lockedContextMenu { TrackMenu(tracks: [t]) }
@@ -220,45 +266,40 @@ struct MusicHomeSections: View {
     private var favoritesSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             HomeHeader(title: "收藏", route: MusicRoute.favorites)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 18) {
-                    NavigationLink(value: MusicRoute.favorites) {
-                        tile(title: "我喜欢的", sub: "\(user.favorites.count) 首") {
-                            ZStack {
-                                LinearGradient(colors: [Color.pink, Color.purple.opacity(0.8)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                                Image(systemName: "heart.fill").font(.system(size: 34)).foregroundStyle(.white)
-                            }
-                            .frame(width: 92, height: 92)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            HStack(alignment: .top, spacing: 14) {
+                NavigationLink(value: MusicRoute.favorites) {
+                    tile(title: "我喜欢的", sub: "\(user.favorites.count) 首") {
+                        ZStack {
+                            LinearGradient(colors: [Color.pink, Color.purple.opacity(0.8)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                            Image(systemName: "heart.fill").font(.system(size: 34)).foregroundStyle(.white)
                         }
-                    }
-                    .buttonStyle(.plain)
-                    if let openTab {
-                        ForEach(entryTiles, id: \.0) { t in
-                            Button { openTab(t.0) } label: {
-                                tile(title: t.1, sub: t.3) {
-                                    ZStack {
-                                        Color.primary.opacity(0.1)
-                                        Image(systemName: t.2).font(.system(size: 32)).foregroundStyle(Color.pink)
-                                    }
-                                    .frame(width: 92, height: 92)
-                                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    ForEach(user.playlists) { p in
-                        NavigationLink(value: MusicRoute.playlist(p.id)) {
-                            tile(title: p.name, sub: "\(p.tracks.count) 首") {
-                                MusicCover(cover: user.resolve(Array(p.tracks.prefix(8))).first { $0.cover != nil }?.cover, size: 92, corner: 18)
-                            }
-                        }
-                        .buttonStyle(.plain)
+                        .frame(width: 92, height: 92)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                 }
-                .padding(18)
+                .buttonStyle(.plain)
+                if let openTab {
+                    VStack(spacing: 8) {
+                        ForEach(0..<entryRows.count, id: \.self) { r in
+                            HStack(spacing: 8) {
+                                ForEach(entryRows[r], id: \.0) { e in
+                                    Button { openTab(e.0) } label: {
+                                        VStack(spacing: 3) {
+                                            Image(systemName: e.2).font(.system(size: 17)).foregroundStyle(accent.fill)
+                                            Text(e.1).font(.caption.weight(.semibold)).lineLimit(1)
+                                            Text(e.3).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                        .frame(maxWidth: .infinity).frame(height: 62)
+                                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
             }
+            .padding(14)
             .homeCard(24)
         }
     }
@@ -311,17 +352,40 @@ struct MusicHomeSections: View {
     // MARK: 最近添加专辑
 
     @ViewBuilder private var recentAlbumsSection: some View {
-        let list = Array(store.recentAlbums().prefix(15))
+        let list = recentSort.apply(Array(store.recentAlbums().prefix(15)))
         if !list.isEmpty {
-            HomeHeader(title: "最近添加专辑", route: MusicRoute.recentAlbums)
+            // 1.23.65：标题旁排序 + 整列播放，卡片下显示曲数
+            HStack(alignment: .center, spacing: 10) {
+                Text("最近添加专辑").font(.title2.bold()).lineLimit(1)
+                LockedMenu {
+                    Picker("排序", selection: $recentSort) { ForEach(RecentAlbumSort.allCases) { Text($0.rawValue).tag($0) } }
+                } label: {
+                    HStack(spacing: 3) { Text(recentSort.rawValue); Image(systemName: "chevron.up.chevron.down").font(.caption2) }
+                        .font(.caption).foregroundStyle(.secondary)
+                        .padding(.horizontal, 10).frame(height: 28).background(Color.primary.opacity(0.07), in: Capsule())
+                }
+                Spacer(minLength: 4)
+                Button { player.play(list.flatMap(\.tracks)) } label: {
+                    Image(systemName: "play.fill").font(.caption.weight(.bold)).foregroundStyle(accent.onFill)
+                        .frame(width: 30, height: 30).background(accent.fill, in: Circle())
+                }
+                .buttonStyle(.plain)
+                NavigationLink(value: MusicRoute.recentAlbums) {
+                    Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 26).padding(.bottom, 10)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(list) { a in
                         NavigationLink(value: MusicRoute.album(a.id)) {
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 MusicCover(cover: a.cover, size: 150, corner: 14, gen: (a.title, a.artist))
                                 Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text("\(a.tracks.count) 首").font(.caption2).foregroundStyle(.tertiary)
                             }
                             .frame(width: 150)
                         }
@@ -346,20 +410,21 @@ struct MusicCoverFlow: View {
         let refl = side * 0.32
         let curIdx = albums.firstIndex { $0.id == current } ?? 0
         ScrollView(.horizontal) {
-            LazyHStack(spacing: -side * 0.55) {
+            LazyHStack(spacing: -side * 0.28) {
                 ForEach(Array(albums.enumerated()), id: \.element.id) { i, a in
                     item(a, side: side, refl: refl)
                         .visualEffect { c, proxy in
                             let mid = proxy.frame(in: .scrollView).midX
                             let width = proxy.bounds(of: .scrollView)?.width ?? 0
-                            // 以相邻两张的间距为单位：0 = 正中间
-                            let d = (mid - width / 2) / (side * 0.45)
-                            let k = max(-1, min(1, d))
+                            // 1.23.65：以相邻两张的间距为单位：0 = 正中间；两侧缩小、倾斜、渐隐（不再叠成硬边）
+                            let d = (mid - width / 2) / (side * 0.72)
+                            let k = max(-2, min(2, d))
+                            let k1 = max(-1, min(1, k))
                             return c
-                                .offset(x: k * side * 0.32)
-                                .rotation3DEffect(.degrees(Double(-k) * 62), axis: (x: 0, y: 1, z: 0),
-                                                  anchor: .center, perspective: 0.45)
-                                .scaleEffect(1 - abs(k) * 0.12)
+                                .rotation3DEffect(.degrees(Double(-k1) * 38), axis: (x: 0, y: 1, z: 0),
+                                                  anchor: .center, perspective: 0.5)
+                                .scaleEffect(1 - abs(k) * 0.17)
+                                .opacity(1 - abs(k) * 0.33)
                         }
                         .zIndex(-Double(abs(i - curIdx)))
                         .id(a.id)
@@ -371,6 +436,7 @@ struct MusicCoverFlow: View {
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $current)
         .scrollIndicators(.hidden)
+        .scrollClipDisabled()
         .frame(height: side + refl + 24)
         .onAppear { if current == nil { current = albums.first?.id } }
     }
@@ -473,8 +539,13 @@ struct MusicChartSection: View {
             }
             .padding(.top, 14)
             if list.isEmpty {
-                Text("这段时间还没有播放记录。").font(.subheadline).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity).padding(.vertical, 30)
+                VStack(spacing: 8) {
+                    Image(systemName: "chart.bar.xaxis").font(.system(size: 30)).foregroundStyle(.tertiary)
+                    Text("\(period.rawValue)还没有播放记录").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Text("听过的歌会按次数排在这里").font(.caption).foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 28)
+                .homeCard(22).padding(.top, 14)
             } else {
                 podium(Array(list.prefix(3))).padding(.top, 20)
                 if list.count > 3 {
@@ -510,7 +581,7 @@ struct MusicChartSection: View {
                 let size: CGFloat = i == 0 ? 118 : 92
                 VStack(spacing: 4) {
                     if i == 0 { Image(systemName: "crown.fill").foregroundStyle(.yellow) }
-                    tap(e) { MusicCover(cover: e.cover, size: size, corner: kind == .artists ? size / 2 : 16) }
+                    tap(e) { MusicCover(cover: e.cover, size: size, corner: kind == .artists ? size / 2 : 16, gen: (e.title, e.sub)) }
                     Text(e.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                     if !e.sub.isEmpty { Text(e.sub).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     HStack(spacing: 4) {
@@ -588,7 +659,12 @@ struct MusicChartSection: View {
                                   isNew: showNew && !prevTop.contains(id), route: nil, tracks: [t])
             }
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.title < $1.title }
-            .prefix(20).map { $0 }
+            .prefix(20).map { e in
+                // 1.23.65：歌曲用专辑封面（单曲自带的图坏了会显示成雪花噪点）
+                var e = e
+                if let t = e.tracks.first, let c = store.album(t.albumKey)?.cover { e.cover = c }
+                return e
+            }
         case .artists, .albums:
             func group(_ t: MusicTrack) -> String { kind == .artists ? t.albumArtistName : t.albumKey }
             var counts: [String: (Int, Double, [MusicTrack])] = [:]
@@ -613,12 +689,13 @@ struct MusicChartSection: View {
 /// 最近添加专辑 › 查看全部
 struct MusicRecentAlbumsView: View {
     @ObservedObject private var store = MusicStore.shared
+    @AppStorage(RecentAlbumSort.key) private var sort: RecentAlbumSort = .added
     private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
 
     var body: some View {
         ScrollView {
             LazyVGrid(columns: cols, spacing: 18) {
-                ForEach(store.recentAlbums()) { a in
+                ForEach(sort.apply(store.recentAlbums())) { a in
                     NavigationLink(value: MusicRoute.album(a.id)) {
                         VStack(alignment: .leading, spacing: 4) {
                             MusicCover(cover: a.cover, gen: (a.title, a.artist))

@@ -776,21 +776,28 @@ enum MusicTime {
 struct MiniPlayerBar: View {
     /// 放在系统标签栏附件里：背景由系统画
     var embedded = false
+    /// 1.23.65：标签栏收起时附件和「视频」「搜索」两个浮钮挤在一行：只留封面、歌名、播放/暂停
+    var compact = false
     var open: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
 
     var body: some View {
         if let t = player.current {
-            HStack(spacing: 12) {
-                MusicCover(cover: t.cover, size: embedded ? 32 : 44, corner: 6)
+            HStack(spacing: compact ? 8 : 12) {
+                MusicCover(cover: t.cover, size: compact ? 26 : embedded ? 32 : 44, corner: compact ? 5 : 6)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Text(player.error ?? t.artist).font(.caption).foregroundStyle(player.error == nil ? Color.secondary : Color.red).lineLimit(1)
+                    Text(t.title).font(compact ? .footnote.weight(.medium) : .subheadline.weight(.medium)).lineLimit(1)
+                    if !compact {
+                        Text(player.error ?? t.artist).font(.caption).foregroundStyle(player.error == nil ? Color.secondary : Color.red).lineLimit(1)
+                    }
                 }
-                Spacer()
-                if player.loading { ProgressView().controlSize(.small) }
-                Button { player.toggle() } label: { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.title3).frame(width: 40, height: 40) }
-                Button { player.next() } label: { Image(systemName: "forward.fill").font(.title3).frame(width: 40, height: 40) }
+                .layoutPriority(1)
+                Spacer(minLength: 0)
+                if player.loading && !compact { ProgressView().controlSize(.small) }
+                Button { player.toggle() } label: { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(compact ? .body : .title3).frame(width: compact ? 30 : 40, height: compact ? 30 : 40) }
+                if !compact {
+                    Button { player.next() } label: { Image(systemName: "forward.fill").font(.title3).frame(width: 40, height: 40) }
+                }
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 10).padding(.vertical, embedded ? 2 : 8)

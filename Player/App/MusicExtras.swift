@@ -403,7 +403,7 @@ struct MusicAccessory: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.1, *) {
             content.tabViewBottomAccessory(isEnabled: active) {
-                MiniPlayerBar(embedded: true) { MusicPresence.shared.showNowPlaying = true }
+                MusicAccessoryBar()
             }
         } else {
             content.overlay(alignment: .bottom) {
@@ -413,6 +413,15 @@ struct MusicAccessory: ViewModifier {
                 }
             }
         }
+    }
+}
+
+/// 附件位：展开时整条，收起（和视频、搜索浮钮并排）时紧凑版
+@available(iOS 26.1, *)
+private struct MusicAccessoryBar: View {
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    var body: some View {
+        MiniPlayerBar(embedded: true, compact: placement == .inline) { MusicPresence.shared.showNowPlaying = true }
     }
 }
 

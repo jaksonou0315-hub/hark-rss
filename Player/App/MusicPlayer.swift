@@ -1039,9 +1039,39 @@ enum MusicCoverCache {
         guard let c = cover, !c.isEmpty else { return nil }
         if let i = cache.object(forKey: c as NSString) { return i }
         guard !c.hasPrefix("http") else { return nil }
+        if bad.contains(c) { return nil }
         guard let i = UIImage(contentsOfFile: MusicStore.coverDir.appendingPathComponent(c).path) else { return nil }
+        // 1.23.65：标签里读坏的封面（解出来是雪花噪点）当作没有封面
+        if looksLikeNoise(i) { bad.insert(c); return nil }
         cache.setObject(i, forKey: c as NSString)
         return i
+    }
+    nonisolated(unsafe) private static var bad: Set<String> = []
+
+    /// 取图中间 32×32 原始像素（不缩放）看相邻像素的平均亮度差：照片 / 插画一般 < 20，随机噪点 > 70
+    static func looksLikeNoise(_ img: UIImage) -> Bool {
+        guard let cg = img.cgImage else { return false }
+        let n = 32
+        guard cg.width >= n * 2, cg.height >= n * 2,
+              let crop = cg.cropping(to: CGRect(x: (cg.width - n) / 2, y: (cg.height - n) / 2, width: n, height: n)) else { return false }
+        var px = [UInt8](repeating: 0, count: n * n)
+        let ok: Bool = px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            ctx.interpolationQuality = .none
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: n, height: n))
+            return true
+        }
+        guard ok else { return false }
+        var sum = 0, cnt = 0
+        for y in 0..<n {
+            for x in 0..<n {
+                let v = Int(px[y * n + x])
+                if x > 0 { sum += abs(v - Int(px[y * n + x - 1])); cnt += 1 }
+                if y > 0 { sum += abs(v - Int(px[(y - 1) * n + x])); cnt += 1 }
+            }
+        }
+        return cnt > 0 && sum / cnt > 60
     }
 
     /// Built outside the main actor: the lock screen asks for the image on a background queue.
