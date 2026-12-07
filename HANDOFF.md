@@ -315,3 +315,6 @@
 ## 1.23.55（242，未真机验证）
 - 短剧入口：ShortDramaLogoCard 改用 Assets `brand-duanju`（用户提供的深色底 红果/渐变图标图，透明圆角已填成 #141417），scaledToFill 铺满 136×76，去掉「短剧」胶囊字；仍排最前，点进「短剧漫剧」。DiagonalBand 保留未用。
 - 对比度：Brands.swift 新增 `Studio.cardBg`（首页卡片底色，专属页顶部仍用 tint）和 `cardWhite`（字标改白色剪影，renderingMode(.template)）。尼克：橙底白字；DC：蓝底白字；Netflix：黑底红字（原 logo）；布偶：原蓝黄字压绿底，改白字。CN、漫威 logo 是不透明整图，不能剪影，保持原样；其余本来就是白字。
+
+## 1.23.56（243，未真机验证）
+- 修：1.23.48 起 `Groupings.category` 是 手动 ?? FolderRules.category ?? 自动，而 FolderRules.category 在只设类型时返回 type.category，于是设了类型的文件夹里的片全丢了品牌（用户录屏：logo 排少了布偶）。现在：手动 > 文件夹归属 > （文件夹类型时）自动识别出的品牌 > 文件夹类型 > 自动。类型为「短剧」时不认品牌。FolderRules.category 本身未改（现已无调用方）。

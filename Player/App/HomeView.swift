@@ -645,7 +645,22 @@ enum Groupings {
         if isDoc(i) { return .doc }
         return .movie
     }
-    static func category(_ i: LibraryItem) -> Category { categoryOverride(i.id) ?? FolderRules.category(i) ?? autoCategory(i) }
+    static func category(_ i: LibraryItem) -> Category {
+        if let o = categoryOverride(i.id) { return o }
+        // 1.23.56 修：文件夹只设了「类型」没设「归属」时，原来直接返回类型（电影/电视剧…），
+        // 把里面布偶、吉卜力等片的品牌也抹掉了，首页 logo 排因此少了布偶。现在先认自动识别出的品牌，类型只决定品牌页里的子栏。
+        if let r = FolderRules.rule(i) {
+            if let b = r.brand { return b }
+            if let t = r.type {
+                if t != .short {
+                    let a = autoCategory(i)
+                    if Studio.brands.contains(where: { $0.category == a }) { return a }
+                }
+                return t.category
+            }
+        }
+        return autoCategory(i)
+    }
     static func isBL(_ i: LibraryItem) -> Bool { category(i) == .bl }
 
     private static let blKeywords: Set<String> = [
