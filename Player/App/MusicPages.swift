@@ -176,7 +176,7 @@ private struct CardBackground: ViewModifier {
     }
 }
 
-private struct RoundIcon: View {
+struct RoundIcon: View {
     var system: String
     var on = false
     var body: some View {

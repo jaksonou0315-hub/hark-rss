@@ -52,6 +52,7 @@ struct MusicHomeView: View {
     @State private var deleteResult: String?
 
     private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
+    @AppStorage(MusicSeriesIndex.enabledKey) private var seriesOn = true
 
     var body: some View {
         Group {
@@ -171,6 +172,10 @@ struct MusicHomeView: View {
                     if !store.musicTracks.isEmpty {
                         Button { player.play(store.musicTracks, shuffled: true) } label: { Label("随机播放全部音乐", systemImage: "shuffle") }
                     }
+                    Toggle(isOn: $seriesOn) { Label("分期专辑合成系列", systemImage: "square.stack.3d.up") }
+                    if seriesOn && !MusicSeriesIndex.off.isEmpty {
+                        Button { MusicSeriesIndex.resetOff(); store.objectWillChange.send() } label: { Label("恢复已拆开的系列", systemImage: "arrow.uturn.backward") }
+                    }
                     Picker(selection: Binding(get: { rgMode }, set: { rgMode = $0; MusicAudioPrefs.rgMode = $0 })) {
                         ForEach(MusicAudioPrefs.RG.allCases) { Text($0.title).tag($0) }
                     } label: { Label("音量均衡（ReplayGain）", systemImage: "speaker.wave.2") }
@@ -243,23 +248,35 @@ struct MusicHomeView: View {
     private func filtered(_ a: [MusicAlbum]) -> [MusicAlbum] { q.isEmpty ? a : a.filter { match($0.title) || match($0.artist) } }
 
     @ViewBuilder private func albumGrid(_ albums: [MusicAlbum]) -> some View {
+        // 1.23.53：Pt./Vol./第N期 这种分期专辑合成「系列」卡；搜索和多选时不合并
+        let items: [MusicGridItem] = (selecting || !q.isEmpty || !seriesOn) ? albums.map { .album($0) } : MusicSeriesIndex.items(albums)
         LazyVGrid(columns: cols, spacing: 18) {
-            ForEach(albums) { a in
-                let tile = VStack(alignment: .leading, spacing: 4) {
-                    MusicCover(cover: a.cover)
-                        .overlay(alignment: .topTrailing) {
-                            if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
-                        }
-                    Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                if selecting {
-                    Button { toggle(a.id) } label: { tile }.buttonStyle(.plain)
-                } else {
-                    NavigationLink(value: MusicRoute.album(a.id)) { tile }.buttonStyle(.plain)
-                        .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil) }
+            ForEach(items) { item in
+                switch item {
+                case .series(let s):
+                    NavigationLink(value: MusicRoute.series(s.id)) { MusicSeriesTile(series: s) }.buttonStyle(.plain)
+                        .lockedContextMenu { MusicSeriesMenu(series: s) }
+                case .album(let a):
+                    albumTile(a)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func albumTile(_ a: MusicAlbum) -> some View {
+        let tile = VStack(alignment: .leading, spacing: 4) {
+            MusicCover(cover: a.cover)
+                .overlay(alignment: .topTrailing) {
+                    if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
+                }
+            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+            Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        if selecting {
+            Button { toggle(a.id) } label: { tile }.buttonStyle(.plain)
+        } else {
+            NavigationLink(value: MusicRoute.album(a.id)) { tile }.buttonStyle(.plain)
+                .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil) }
         }
     }
 
@@ -363,6 +380,7 @@ struct MusicRouteView: View {
         case .recentAlbums: MusicRecentAlbumsView()
         case .radioManage: RadioManageView()
         case .podcast(let id): PodcastShowView(id: id)
+        case .series(let id): MusicSeriesView(seriesId: id)
         default: MusicListView(route: route)
         }
         }
@@ -384,6 +402,8 @@ enum MusicRoute: Hashable {
     case radioManage
     /// 1.23.36 在线播客的一个节目
     case podcast(UUID)
+    /// 1.23.53 专辑系列
+    case series(String)
 }
 
 struct TrackRow: View {

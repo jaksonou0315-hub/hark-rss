@@ -298,3 +298,9 @@
 
 ## 1.23.52（未真机验证）
 - ArtistAlias.runAuto 改为并查集：本机 norm（繁→简、去标点）+ parts（括号拆名）；联网 artistId（music.artistAliasIds，名字须对上），每次最多 150 个、间隔 3 秒。手动合并/拆开仍优先。
+
+## 1.23.53（240，未真机验证）
+- 音乐专辑系列（MusicSeries.swift）：专辑名末尾 Pt./Part/Vol./EP./No./#/第N期（集弹辑）/N회 视为期数，前面的 Season N/시즌 N/S N/第N季/末尾单个数字 2–9 视为季数；去掉后的名字归一（繁简、大小写、去标点）相同即一个系列，「xx - 名字」按后半段也能并。至少两张且至少两张带标记才合并（只有末尾数字的需另有一张带标记或两种季数）。
+- 专辑格子用 MusicSeriesIndex.items，系列放在第一张原位置；搜索、多选时不合并。路由 MusicRoute.series → MusicSeriesView（按季分区，播放整个系列/随机）。
+- ⋯ 菜单 Toggle「分期专辑合成系列」（music.series，默认开）、「恢复已拆开的系列」；长按系列/系列页 ⋯「不合并这个系列」（music.seriesOff）。RoundIcon 改为 internal。
+- 风险：末尾数字当季数可能误判；「 - 」后半段合并可能把不同歌手同名系列并到一起。
