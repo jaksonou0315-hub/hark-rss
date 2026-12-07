@@ -334,3 +334,6 @@
 
 ## 1.23.60（247，未真机验证）
 - AddSourceSheet.swift：.openSourceManager 和空状态按钮改为弹出 sheet（presentationBackground ultraThinMaterial，卡片 .glass）。选来源后先收起面板，0.45 秒后弹 SourceEditor；「已添加的网盘」push SourceRoute.added。SourceKind.addHint 为每行小字。SourceManagerView 保留但不再从 ＋ 进入。
+
+## 1.23.61（248，未真机验证）
+- Groupings.category：FolderRule.brand 存在时，若 autoCategory 是 ipCategories（布偶/史努比/漫威/DC）且文件夹归属不是 IP，返回 IP。推测布偶在归属迪斯尼的文件夹里；若仍缺，需查是否被手动 categoryOverride 或识别不到 muppet 关键词。

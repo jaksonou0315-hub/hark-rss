@@ -650,7 +650,13 @@ enum Groupings {
         // 1.23.56 修：文件夹只设了「类型」没设「归属」时，原来直接返回类型（电影/电视剧…），
         // 把里面布偶、吉卜力等片的品牌也抹掉了，首页 logo 排因此少了布偶。现在先认自动识别出的品牌，类型只决定品牌页里的子栏。
         if let r = FolderRules.rule(i) {
-            if let b = r.brand { return b }
+            if let b = r.brand {
+                // 1.23.61 修：布偶放在归属「迪斯尼」的文件夹里时被整个算成迪斯尼，logo 排又没了布偶（用户录屏 2026-12-07 10:18）。
+                // 文件夹归属是片厂 / 平台 / 频道时，里面自动认出的具体 IP（布偶、史努比、漫威、DC）照样归 IP。
+                let a = autoCategory(i)
+                if a != b, ipCategories.contains(a), !ipCategories.contains(b) { return a }
+                return b
+            }
             if let t = r.type {
                 if t != .short {
                     let a = autoCategory(i)
@@ -662,6 +668,8 @@ enum Groupings {
         return autoCategory(i)
     }
     static func isBL(_ i: LibraryItem) -> Bool { category(i) == .bl }
+    /// 具体 IP 品牌：比片厂 / 平台 / 频道更具体，文件夹归属盖不住它们
+    private static let ipCategories: Set<Category> = [Studio.muppets.category, Studio.snoopy.category, Studio.marvel.category, Studio.dc.category]
 
     private static let blKeywords: Set<String> = [
         "boys' love", "boys love", "boy's love", "boys' love (bl)", "bl", "bl drama", "bl series", "bl manga", "bl anime",

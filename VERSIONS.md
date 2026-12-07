@@ -239,3 +239,4 @@
 - 1.23.58（245）：所有点按打开的 Menu 改为 LockedMenu（LockedMenu.swift，照搬 lockedContextMenu：打开时 MenuGate.opened/closed，按钮与内容包 MenuFreeze），18 个文件 48 处。未真机验证。
 - 1.23.59（246）：TrackMenu（专辑 ⋯、单曲/单集长按、歌手/全部歌曲 ⋯）和 BookMenu（有声书 ⋯、长按）加「重新读取标签」；MusicStore.readTags(tracks:title:) 只读这些文件，115/Emby 跳过。未真机验证。
 - 1.23.60（247）：文件源右下角 ＋ 改为「添加来源」玻璃面板（AddSourceSheet.swift）：已添加的网盘 / 文件服务器 / 媒体服务器 / 网盘（下钻「连接网盘」），每行带登录方式小字。未真机验证。
+- 1.23.61（248）：文件夹归属为片厂/平台/频道（如迪斯尼）时，里面自动识别的具体 IP（布偶、史努比、漫威、DC）仍归 IP，修布偶 logo 仍消失。未真机验证。
