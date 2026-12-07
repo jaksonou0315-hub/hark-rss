@@ -1130,7 +1130,7 @@ struct PlayerView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     danmakuRows
-                    Menu {
+                    LockedMenu {
                         Button { ManualSegments.setIntroEnd(c.segKey, c.timeMs); c.reloadSegments(); flash("已把当前位置设为片头结束") } label: { Label("当前位置设为片头结束", systemImage: "forward.frame") }
                         Button { ManualSegments.setCreditsFromEnd(c.segKey, max(0, c.lengthMs - c.timeMs)); c.reloadSegments(); flash("已把当前位置设为片尾开始") } label: { Label("当前位置设为片尾开始", systemImage: "backward.frame") }
                         Button(role: .destructive) { ManualSegments.clear(c.segKey); c.reloadSegments(); flash("已清除手动片头片尾") } label: { Label("清除手动片头片尾", systemImage: "xmark.circle") }
@@ -1207,7 +1207,7 @@ struct PlayerView: View {
     }
 
     private var speedMenu: some View {
-        Menu {
+        LockedMenu {
             ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { (r: Double) in
                 Button { c.setRate(Float(r)) } label: {
                     if abs(Double(c.rate) - r) < 0.01 { Label("\(r, specifier: "%g")×", systemImage: "checkmark") } else { Text("\(r, specifier: "%g")×") }
@@ -1311,7 +1311,7 @@ struct PlayerView: View {
     }
 
     private var marksMenu: some View {
-        Menu {
+        LockedMenu {
             Button { ManualSegments.setIntroEnd(c.segKey, c.timeMs); c.reloadSegments(); flash("已把当前位置设为片头结束") } label: {
                 Label("当前位置设为片头结束", systemImage: "forward.frame")
             }

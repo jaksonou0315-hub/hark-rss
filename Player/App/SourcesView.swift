@@ -67,7 +67,7 @@ struct SourcesView: View {
             .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    LockedMenu {
                         ForEach(SourceKind.allCases.filter { $0 != .local && mode.includes($0) }) { k in
                             Button { editing = MediaSource(kind: k, name: k.title) } label: { Label(k.title, systemImage: k.icon) }
                         }
@@ -207,7 +207,7 @@ struct FolderView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                LockedMenu {
                     Button { toast = favs.toggle(target.source, target.dir, music: target.music) } label: {
                         favs.contains(target.source, target.dir, music: target.music) ? Label("取消收藏此文件夹", systemImage: "star.slash") : Label("收藏此文件夹", systemImage: "star")
                     }

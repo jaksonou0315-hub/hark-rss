@@ -76,7 +76,7 @@ struct LibraryView: View {
             .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    LockedMenu {
                         Button { Task { await library.scan(manual: true) } } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
                         Button { showFolders = true } label: { Label("管理媒体库文件夹", systemImage: "folder.badge.gearshape") }
                     } label: { Image(systemName: "ellipsis.circle") }

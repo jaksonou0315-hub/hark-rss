@@ -159,7 +159,7 @@ struct MusicCardRow: View {
             .buttonStyle(.plain)
             if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
             if !sel {
-                Menu { TrackMenu(tracks: [track], onSelect: select?.begin) } label: {
+                LockedMenu { TrackMenu(tracks: [track], onSelect: select?.begin) } label: {
                     Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 34, height: 40)
                 }
             }
@@ -273,7 +273,7 @@ struct MusicAlbumView: View {
         .toolbar {
             if let a = store.album(aid) {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    LockedMenu {
                         MusicAlbumMenu(album: a, onSelect: { picked = []; selecting = true })
                     } label: { Image(systemName: "ellipsis") }
                 }
@@ -460,7 +460,7 @@ struct MusicArtistView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                LockedMenu {
                     if !all.isEmpty { TrackMenu(tracks: all, onSelect: { picked = []; selecting = true }) }
                     // 1.23.49 中英文名合并
                     Section {
@@ -558,7 +558,7 @@ struct MusicArtistSongsView: View {
         .navigationTitle(name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                LockedMenu {
                     TrackMenu(tracks: songs.list, onSelect: { picked = []; selecting = true })
                 } label: { Image(systemName: "ellipsis") }
                 .disabled(songs.list.isEmpty)
@@ -676,7 +676,7 @@ struct NowPlayingView: View {
                         Image(systemName: user.isFavorite(t.id) ? "heart.fill" : "heart").font(.title2)
                             .foregroundStyle(user.isFavorite(t.id) ? Color.pink : fg)
                     }
-                    Menu {
+                    LockedMenu {
                         TrackMenu(tracks: [t], onGoto: { goto = MusicGoto(route: $0) }, onLyrics: { player.searchLyricsOnline() })
                     } label: {
                         Image(systemName: "ellipsis").font(.title2.weight(.semibold)).foregroundStyle(fg).frame(width: 36, height: 36)

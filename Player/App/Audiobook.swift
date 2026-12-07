@@ -158,7 +158,7 @@ struct BookMenu: View {
         let cached = !book.tracks.isEmpty && book.tracks.allSatisfy { offline.isCached($0) }
         Section {
             ShareLink(item: shareText) { Label("分享", systemImage: "square.and.arrow.up") }
-            Menu {
+            LockedMenu {
                 Picker(selection: Binding(get: { p.intro }, set: { v in prefs.update(book.id) { $0.intro = v } })) {
                     ForEach(skips, id: \.self) { Text($0 == 0 ? "不跳过" : "\(Int($0)) 秒").tag($0) }
                 } label: { Label("跳过片头" + (p.intro > 0 ? "（\(Int(p.intro)) 秒）" : ""), systemImage: "forward.end") }
@@ -179,7 +179,7 @@ struct BookMenu: View {
             Button { for t in book.tracks where user.isFavorite(t.id) == fav { user.toggleFavorite(t.id) } } label: {
                 fav ? Label("取消收藏", systemImage: "heart.slash") : Label("收藏", systemImage: "heart")
             }
-            Menu {
+            LockedMenu {
                 Button { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: book.tracks.map(\.id)) } label: { Label("新建歌单并加入", systemImage: "plus") }
                 ForEach(user.playlists) { pl in Button(pl.name) { user.add(book.tracks.map(\.id), to: pl.id) } }
             } label: { Label("添加到歌单", systemImage: "text.badge.plus") }
@@ -203,7 +203,7 @@ struct BookMenu: View {
         Section {
             Button(role: .destructive) { book.tracks.forEach { offline.remove($0) } } label: { Label("删除所有缓存", systemImage: "trash") }
             Button(role: .destructive) { resume.reset(book.tracks.map(\.id)) } label: { Label("清除收听位置", systemImage: "arrow.counterclockwise") }
-            Menu {
+            LockedMenu {
                 Button(role: .destructive) { MusicStore.shared.removeBookFromApp(book.id) } label: {
                     Label("删除文件（只从 App 移除）", systemImage: "minus.circle")
                 }
@@ -385,7 +385,7 @@ struct AudiobookHome: View {
             HStack {
                 Text(showArchived ? "已归档" : "书架").font(.title2.bold())
                 Spacer()
-                Menu {
+                LockedMenu {
                     Picker("排序", selection: $sort) {
                         Text("最近收听").tag(0)
                         Text("最近添加").tag(1)
@@ -535,7 +535,7 @@ struct AudiobookNowPlayingView: View {
                         Image(systemName: fav ? "heart.fill" : "heart").font(.title2).foregroundStyle(fav ? Color.red : ink)
                     }
                 }
-                Menu { moreMenu(book) } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 34, height: 34) }
+                LockedMenu { moreMenu(book) } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 34, height: 34) }
             }
             .padding(.top, 10)
 
@@ -675,11 +675,11 @@ struct AudiobookNowPlayingView: View {
 
             // 语速 / 定时 / 书签 / 目录 / 文字稿
             HStack {
-                Menu { rateMenu } label: { bottomItem(String(format: "%g×", Double(player.bookRate)), "语速") }
+                LockedMenu { rateMenu } label: { bottomItem(String(format: "%g×", Double(player.bookRate)), "语速") }
                 Spacer(minLength: 4)
-                Menu { sleepMenu } label: { bottomItem(Image(systemName: "moon.zzz"), sleepText) }
+                LockedMenu { sleepMenu } label: { bottomItem(Image(systemName: "moon.zzz"), sleepText) }
                 Spacer(minLength: 4)
-                Menu { bookmarkMenu(t) } label: { bottomItem(Image(systemName: "bookmark"), "书签") }
+                LockedMenu { bookmarkMenu(t) } label: { bottomItem(Image(systemName: "bookmark"), "书签") }
                 Spacer(minLength: 4)
                 Button { showToc = true } label: { bottomItem(Image(systemName: "list.bullet"), "目录") }
                 Spacer(minLength: 4)
@@ -822,7 +822,7 @@ struct AudiobookNowPlayingView: View {
                         Button { player.seek(s) } label: { Label(MusicTime.text(s), systemImage: "bookmark") }
                     }
                 }
-                Menu("删除书签") {
+                LockedMenu("删除书签") {
                     ForEach(ms, id: \.self) { s in Button(MusicTime.text(s), role: .destructive) { prefs.removeMark(t.id, s) } }
                 }
             }
@@ -837,8 +837,8 @@ struct AudiobookNowPlayingView: View {
             Button { markNote = nil; Task { await store.readTags(book: book) } } label: { Label("读取标签", systemImage: "tag") }
                 .disabled(store.scanning != nil)
         }
-        Menu { sleepMenu } label: { Label("睡眠定时" + (sleepText == "定时" ? "" : "（\(sleepText)）"), systemImage: "moon.zzz") }
-        Menu { rateMenu } label: { Label(String(format: "播放速度（%g 倍）", Double(player.bookRate)), systemImage: "gauge.with.dots.needle.50percent") }
+        LockedMenu { sleepMenu } label: { Label("睡眠定时" + (sleepText == "定时" ? "" : "（\(sleepText)）"), systemImage: "moon.zzz") }
+        LockedMenu { rateMenu } label: { Label(String(format: "播放速度（%g 倍）", Double(player.bookRate)), systemImage: "gauge.with.dots.needle.50percent") }
     }
 }
 
@@ -1146,7 +1146,7 @@ struct TranscriptSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 if !lines.isEmpty, !(mine && job.running) {
                     ToolbarItem(placement: .confirmationAction) {
-                        Menu {
+                        LockedMenu {
                             ShareLink(item: lines.map { "[\(MusicTime.text(max($0.at, 0.1)))] \($0.text)" }.joined(separator: "\n")) {
                                 Label("分享文字稿", systemImage: "square.and.arrow.up")
                             }

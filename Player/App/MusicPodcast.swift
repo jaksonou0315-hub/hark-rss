@@ -276,7 +276,7 @@ struct MusicPodcastSection: View {
                 }
                 .padding(.horizontal, 12).frame(height: 40)
                 .background(Color.primary.opacity(0.08), in: Capsule())
-                Menu {
+                LockedMenu {
                     Button { rss = ""; showRSS = true } label: { Label("粘贴 RSS 地址", systemImage: "link") }
                     if !store.shows.isEmpty {
                         Button { Task { await store.refreshAll() } } label: { Label("刷新全部节目", systemImage: "arrow.clockwise") }
@@ -491,7 +491,7 @@ struct PodcastShowView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
+                        LockedMenu {
                             Button { Task { await refresh() } } label: { Label("刷新", systemImage: "arrow.clockwise") }
                             Button { UIPasteboard.general.string = s.feed } label: { Label("拷贝 RSS 地址", systemImage: "link") }
                             Button(role: .destructive) { store.unsubscribe(s.id); dismiss() } label: { Label("取消订阅", systemImage: "trash") }

@@ -273,7 +273,7 @@ struct EditInfoView: View {
                         }
                         .padding(.horizontal, 12).frame(height: 44)
                         .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
-                        Menu {
+                        LockedMenu {
                             Button("电影") { tv = false; Task { await search() } }
                             Button("电视剧") { tv = true; Task { await search() } }
                         } label: {

@@ -202,7 +202,7 @@ private struct PickerDirList: View {
                     Text(d.name).lineLimit(1)
                     Spacer(minLength: 6)
                     if on, let k = model.kind(d) {
-                        Menu {
+                        LockedMenu {
                             Section("影视类型") {
                                 Button { model.setKind(d, .video(FolderRule(type: nil, brand: k.rule.brand))) } label: {
                                     Label("自动识别", systemImage: k.isVideo && k.rule.type == nil ? "checkmark" : "wand.and.rays")
@@ -221,7 +221,7 @@ private struct PickerDirList: View {
                                 }
                             }
                             if k.isVideo {
-                                Menu {
+                                LockedMenu {
                                     Button { model.setKind(d, .video(FolderRule(type: k.rule.type, brand: nil))) } label: {
                                         Label("无", systemImage: k.rule.brand == nil ? "checkmark" : "circle")
                                     }

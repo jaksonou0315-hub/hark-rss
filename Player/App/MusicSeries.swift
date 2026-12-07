@@ -279,7 +279,7 @@ struct MusicSeriesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                LockedMenu {
                     Button { MusicSeriesIndex.turnOff(seriesId); store.objectWillChange.send(); dismiss() } label: {
                         Label("不合并这个系列", systemImage: "square.stack.3d.down.right")
                     }

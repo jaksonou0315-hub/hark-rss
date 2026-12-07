@@ -450,7 +450,7 @@ struct MusicChartSection: View {
             HStack(alignment: .center) {
                 Text("听歌排行").font(.title2.bold())
                 Spacer()
-                Menu {
+                LockedMenu {
                     Picker("", selection: $period) { ForEach(ChartPeriod.allCases) { Text($0.rawValue).tag($0) } }
                 } label: {
                     HStack(spacing: 4) { Text(period.rawValue); Image(systemName: "chevron.up.chevron.down").font(.caption) }

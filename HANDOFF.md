@@ -323,3 +323,8 @@
 - Player.swift trackPanel：ZStack(alignment: .trailing)，横屏宽 240 / 竖屏 min(w-32, 250)，高 ≤ 0.7 屏，右边距 16/12，动画从右边缘长出（panelAnchor 固定 x 1.05,y 0.5）。navRow / line 字号 15→13、副字 11→10、行高 44→36；pageHeader、sectionTitle、moreRow、更多设置标题同步缩小。panelHeight：字幕 400、音轨 44+38n、更多 200。
 - 字幕：根列表的「内封字幕」「外挂字幕」两项合成一项「字幕」（Page.embedded，列出 allTracks，末尾带导入项）。Page.external 保留但无入口。副字幕页仍分内封/外挂（数据来源不同）。
 - CloudSubPicker：「上一层」同一行右侧加放大镜，展开 TextField，按名字筛当前文件夹的文件夹和字幕文件；进出文件夹清空搜索；不发额外网盘请求（115 风控）。
+
+## 1.23.58（245，未真机验证）
+- 新增 LockedMenu.swift：点按 Menu 的锁定版，接口同 Menu（content/label、"标题"、"标题"+systemImage），内容当场生成（非逃逸）。打开时 MenuGate.opened()，关闭 closed()，外层和内容各包 MenuFreeze。MenuGate.swift / lockedContextMenu 未改。
+- 全部 `Menu {` / `Menu("…")` 替换为 LockedMenu（含长按菜单里的子菜单）。以后新加点按菜单一律用 LockedMenu。
+- 风险：依赖 Menu 内容 onAppear 在菜单打开时才触发（iOS 17+ 行为）；若提前触发，MenuGate 会锁住刷新直到 40 秒看门狗。

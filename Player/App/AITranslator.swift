@@ -343,7 +343,7 @@ struct AITranslateSettings: View {
                 Text("模型").foregroundStyle(.secondary)
                 TextField(cfg.provider.defaultModel, text: $cfg.model)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().multilineTextAlignment(.trailing)
-                Menu {
+                LockedMenu {
                     if models.isEmpty { Text("点「获取模型列表」") }
                     ForEach(models, id: \.self) { m in Button(m) { cfg.model = m } }
                 } label: { Image(systemName: "chevron.up.chevron.down") }

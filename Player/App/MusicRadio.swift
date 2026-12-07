@@ -374,7 +374,7 @@ struct RadioManageView: View {
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()
-                            Menu {
+                            LockedMenu {
                                 Button { newName = s.name; renaming = s } label: { Label("重命名", systemImage: "pencil") }
                                 RadioStationMenu(station: s)
                             } label: { Image(systemName: "ellipsis").frame(width: 32, height: 32) }
@@ -392,7 +392,7 @@ struct RadioManageView: View {
         .refreshable { if !radio.subs.isEmpty { await radio.refreshAll(); note = "订阅已更新。" } }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                LockedMenu {
                     Button { batch = true } label: { Label("批量添加电台", systemImage: "text.badge.plus") }
                     Button { adding = true } label: { Label("添加电台", systemImage: "plus") }
                     Button { subbing = true } label: { Label("添加订阅", systemImage: "arrow.triangle.2.circlepath") }

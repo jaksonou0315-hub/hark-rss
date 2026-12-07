@@ -177,7 +177,7 @@ struct FolderTypeChip: View {
         let inheritedRule = rule == nil ? path.flatMap { FolderRules.effective(source.id, $0) } : nil
         let title = mk?.title ?? (rule ?? inheritedRule)?.label ?? "自动识别"
         let icon = mk?.icon ?? (rule ?? inheritedRule)?.icon ?? "wand.and.rays"
-        Menu {
+        LockedMenu {
             Section("影视类型") {
                 Button { pickVideo(type: nil, keepBrand: true, rule: rule) } label: {
                     Label("自动识别", systemImage: mk == nil && rule?.type == nil ? "checkmark" : "wand.and.rays")
@@ -193,7 +193,7 @@ struct FolderTypeChip: View {
                     Button { pickAudio(k) } label: { Label(k.title, systemImage: mk == k ? "checkmark" : k.icon) }
                 }
             }
-            Menu {
+            LockedMenu {
                 Button { pickBrand(nil, rule: rule) } label: { Label("无", systemImage: rule?.brand == nil ? "checkmark" : "circle") }
                 ForEach(FolderRules.brands, id: \.self) { b in
                     Button { pickBrand(b, rule: rule) } label: { Label(b.name, systemImage: rule?.brand == b ? "checkmark" : b.icon) }

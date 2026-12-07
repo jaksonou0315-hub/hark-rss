@@ -154,7 +154,7 @@ struct MusicHomeView: View {
         .modifier(MusicPageMark())
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                LockedMenu {
                     if bookPage {
                         // 有声书页：只放有声书用得上的
                         Button { Task { await store.continueTags(.audiobook) } } label: { Label("继续读取标签", systemImage: "tag") }
@@ -347,7 +347,7 @@ struct MusicHomeView: View {
                     if selecting {
                         MusicCheck(on: picked.contains(f.id.uuidString))
                     } else {
-                    Menu {
+                    LockedMenu {
                         Button { Task { await store.scan(f) } } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
                         MusicKindPicker(folder: f)
                         Button(role: .destructive) { store.removeFolder(f) } label: { Label("从音乐库移除", systemImage: "trash") }
@@ -486,7 +486,7 @@ struct TrackMenu: View {
                     user.isFavorite(t.id) ? Label("取消收藏", systemImage: "heart.slash") : Label("收藏", systemImage: "heart")
                 }
             }
-            Menu {
+            LockedMenu {
                 Button { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: tracks.map(\.id)) } label: { Label("新建歌单并加入", systemImage: "plus") }
                 ForEach(user.playlists) { p in
                     Button(p.name) { user.add(tracks.map(\.id), to: p.id) }
@@ -697,7 +697,7 @@ struct MusicListView: View {
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                LockedMenu {
                     if !list.isEmpty && route != .offline {
                         Button { offline.download(list) } label: { Label("全部缓存到本机", systemImage: "arrow.down.circle") }
                     }

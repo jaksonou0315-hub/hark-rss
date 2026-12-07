@@ -14,7 +14,7 @@ struct MusicAddMenu: View {
 
     var body: some View {
         let cur = MusicStore.shared.folderKind(source, dir)
-        Menu {
+        LockedMenu {
             Section("目录里的内容") {
                 ForEach(MusicKind.folderKinds) { k in
                     Button { done(MusicStore.shared.addFolder(source: source, dir: dir, kind: k)) } label: {
@@ -30,7 +30,7 @@ struct MusicAddMenu: View {
 struct MusicKindPicker: View {
     var folder: MusicFolder
     var body: some View {
-        Menu {
+        LockedMenu {
             ForEach(MusicKind.folderKinds) { k in
                 Button { MusicStore.shared.setKind(folder, k) } label: {
                     Label(k.title, systemImage: folder.k == k ? "checkmark" : k.icon)
@@ -111,7 +111,7 @@ struct MusicBookView: View {
         .toolbar {
             if let a = store.album(bid) {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    LockedMenu {
                         BookMenu(book: a, onEdit: { edit = a }, onCover: { pickPhoto = true }, onOnlineCover: { onlineCover = true })
                     } label: { Image(systemName: "ellipsis") }
                 }

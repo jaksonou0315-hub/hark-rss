@@ -983,7 +983,7 @@ struct HomeView: View {
             }
             .glass(in: Circle(), interactive: true)
             .accessibilityLabel("音乐")
-            Menu {
+            LockedMenu {
                 // 1.23.50 整理：扫描 → 整理
                 Section {
                     Button { Task { await library.scanNewOnly() } } label: { Label("只扫新增文件（不含 115）", systemImage: "plus.magnifyingglass") }
@@ -1340,7 +1340,7 @@ struct CategoryMenuItems: View {
             Section("移到分类（当前：\(cur.name)）") { items(cur: cur, manual: manual) }
                 .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in if !MenuGate.isOpen { tick += 1 } }
         } else {
-            Menu { items(cur: cur, manual: manual) } label: { Label("移到分类（当前：\(cur.name)）", systemImage: "folder.badge.gearshape") }
+            LockedMenu { items(cur: cur, manual: manual) } label: { Label("移到分类（当前：\(cur.name)）", systemImage: "folder.badge.gearshape") }
                 .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
         }
     }
@@ -1741,7 +1741,7 @@ struct ItemGridView: View {
                     .accessibilityLabel("选择")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    LockedMenu {
                         sortButton(0, "添加时间", "最早在前", "最新在前")
                         sortButton(1, "名称", "A→Z", "Z→A")
                         sortButton(2, "评分", "低→高", "高→低")
@@ -1924,7 +1924,7 @@ struct ItemGridView: View {
     }
 
     private var selectionBar: some View {
-        Menu {
+        LockedMenu {
             if bl {
                 Section("BL 子分类") {
                     ForEach(Groupings.BLSub.allCases, id: \.self) { c in

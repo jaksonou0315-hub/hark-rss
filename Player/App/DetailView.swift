@@ -533,7 +533,7 @@ struct DetailView: View {
         let s = season ?? item.seasons.first
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Menu {
+                LockedMenu {
                     ForEach(item.seasons, id: \.self) { n in
                         Button { season = n } label: { if n == s { Label("第\(n)季", systemImage: "checkmark") } else { Text("第\(n)季") } }
                     }
@@ -898,7 +898,7 @@ struct DetailView: View {
             }
             .glass(in: Circle(), interactive: true)
             Spacer()
-            Menu {
+            LockedMenu {
                 // 1.23.50 菜单统一顺序：版本播放 → 观看状态 → 整理 → 扫描 → 下载·分享 → 移除（红色最后）
                 if !item.isTV && item.files.count > 1 {
                     Section("选择版本播放") {
