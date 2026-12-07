@@ -225,7 +225,7 @@ enum Groupings {
     }
     /// 子标签用的地区：主页「电视剧」走 tvRegion，其他页面照旧
     static func region(_ i: LibraryItem, title: String) -> Region {
-        title == "电视剧" ? tvRegion(i).region : region(i)
+        (title == "电视剧" || title.hasSuffix(" · 剧集")) ? tvRegion(i).region : region(i)
     }
     private static let westCodes: Set<String> = ["US", "GB", "CA", "AU", "NZ", "IE", "FR", "DE", "IT", "ES", "PT", "NL", "BE", "LU", "CH", "AT",
         "SE", "NO", "DK", "FI", "IS", "PL", "CZ", "SK", "HU", "RO", "BG", "GR", "HR", "SI", "RS", "UA", "RU", "EE", "LV", "LT", "MT", "CY", "BY"]
@@ -256,6 +256,8 @@ enum Groupings {
     }
     /// Sub-tabs for a category grid, by its title.
     static func regionTabs(_ title: String) -> [(String, Set<Region>)]? {
+        // 1.23.54：品牌页「xx · 剧集」的全部页按地区分（规则同主页电视剧）
+        if title.hasSuffix(" · 剧集") { return regionTabs("电视剧") }
         switch title {
         case "电影":
             return [("华语电影", [.cn, .hk, .tw]), ("日韩电影", [.jp, .kr]), ("欧美电影", [.west]), ("东南亚电影", [.th, .sea]), ("其他", [.other])]
@@ -325,10 +327,12 @@ enum Groupings {
 
     enum DisneySub: String, CaseIterable {
         case movie, animeMovie, tv, anime, short, ai, manga
+        case variety, talk, doc, kids      // 1.23.54 品牌页电视剧再分
         var name: String {
             switch self {
             case .movie: "电影"; case .animeMovie: "动画电影"; case .tv: "电视剧"; case .anime: "动画"
             case .short: "短剧"; case .ai: "AI剧"; case .manga: "漫剧"
+            case .variety: "综艺真人秀"; case .talk: "脱口秀"; case .doc: "纪录片"; case .kids: "少儿"
             }
         }
     }
@@ -350,8 +354,19 @@ enum Groupings {
     }
     static func disneySub(_ i: LibraryItem) -> DisneySub {
         if let s = disneyDict()[i.id].flatMap(DisneySub.init(rawValue:)), Studio.disney.subs.contains(s) { return s }
-        if let s = FolderRules.studioSub(i) { return s }
-        return autoDisneySub(i)
+        if let s = FolderRules.studioSub(i) { return tvKind(i, s) }
+        return tvKind(i, autoDisneySub(i))
+    }
+    /// 1.23.54：品牌页的「电视剧」按 TMDB / 豆瓣类型再分：少儿 → 纪录片 → 脱口秀 → 综艺真人秀，都不是才算剧集
+    static func tvKind(_ i: LibraryItem, _ s: DisneySub) -> DisneySub {
+        guard s == .tv else { return s }
+        let g = ((i.genres ?? []) + (i.dbGenres ?? [])).joined(separator: "|")
+        if g.isEmpty { return .tv }
+        if g.contains("儿童") || g.contains("少儿") || g.contains("Kids") { return .kids }
+        if g.contains("纪录") || g.contains("Documentary") { return .doc }
+        if g.contains("脱口秀") || g.contains("Talk") { return .talk }
+        if g.contains("真人秀") || g.contains("综艺") || g.contains("Reality") { return .variety }
+        return .tv
     }
     @MainActor static func setDisneySub(_ ids: [String], _ c: DisneySub?) {
         var d = (UserDefaults.standard.dictionary(forKey: disneySubKey) as? [String: String]) ?? [:]
@@ -418,11 +433,12 @@ enum Groupings {
         var subs: [DisneySub] {
             switch self {
             // 1.23.40（用户要求）：漫威、迪斯尼、尼克、CN 统一为 电影 / 动画电影 / 动画 / 电视剧
-            case .disney, .nick, .cn, .marvel, .muppets, .snoopy, .netflix, .hbo, .dc, .dreamworks, .ghibli, .disneyplus: [.movie, .animeMovie, .anime, .tv]
+            // 1.23.54（用户要求）：电视剧再分出 综艺真人秀 / 脱口秀 / 纪录片 / 少儿，各自一行，和剧集平级
+            case .disney, .nick, .cn, .marvel, .muppets, .snoopy, .netflix, .hbo, .dc, .dreamworks, .ghibli, .disneyplus: [.movie, .animeMovie, .anime, .tv, .variety, .talk, .doc, .kids]
             case .short: [.short, .ai, .manga]
             }
         }
-        func subName(_ s: DisneySub) -> String { s.name }      // 1.23.39：迪斯尼的「动漫」也叫「动画」
+        func subName(_ s: DisneySub) -> String { s == .tv && self != .short ? "剧集" : s.name }      // 1.23.54：品牌页叫「剧集」
         fileprivate var subKey: String { "lib.\(rawValue)sub" }
     }
     nonisolated(unsafe) private static var studioCache: [String: [String: String]] = [:]
@@ -438,10 +454,10 @@ enum Groupings {
         if st == .disney { return disneySub(i) }
         if let s = studioDict(st)[i.id].flatMap(DisneySub.init(rawValue:)), st.subs.contains(s) { return s }
         if st == .short { return autoShortSub(i) }
-        if let s = FolderRules.studioSub(i), st.subs.contains(s) { return s }
+        if let s = FolderRules.studioSub(i), st.subs.contains(s) { return tvKind(i, s) }
         // 动画 = animated series only; animated films go to 动画电影 (user, 2026-11-28)
         if isAnimation(i) { return i.isTV ? .anime : .animeMovie }
-        return i.isTV ? .tv : .movie
+        return i.isTV ? tvKind(i, .tv) : .movie
     }
     @MainActor static func setStudioSub(_ ids: [String], _ c: DisneySub?, _ st: Studio) {
         if st == .disney { setDisneySub(ids, c); return }
@@ -893,7 +909,7 @@ struct HomeView: View {
             .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
             .navigationDestination(for: ShelfRoute.self) { r in
                 switch r {
-                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影"))
+                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影" || t.hasSuffix(" · 电影") || t.hasSuffix(" · 动画电影")))
                 case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)
@@ -1385,6 +1401,7 @@ extension View {
                     // 1.23.41：所属品牌（11 个之一）或短剧漫剧的子分类
                     if let st = Groupings.Studio(category: Groupings.category(item)) { DisneySubMenuItems(item: item, studio: st) }
                     if Groupings.category(item) == .tv { TVRegionMenuItems(item: item) }
+                    else if let st = Groupings.Studio(category: Groupings.category(item)), st != .short, Groupings.studioSub(item, st) == .tv { TVRegionMenuItems(item: item) }
                     CategoryMenuItems(item: item, flat: true)
                 }
             }
@@ -1653,6 +1670,7 @@ struct ItemGridView: View {
                                     Section {
                                         if bl { BLSubMenuItems(item: it) }
                                         if disney { DisneySubMenuItems(item: it, studio: studio) }
+                                        if title.hasSuffix(" · 剧集") { TVRegionMenuItems(item: it) }
                                         CategoryMenuItems(item: it, flat: true)
                                     }
                                 }
@@ -1810,6 +1828,7 @@ struct ItemGridView: View {
                                     .lockedContextMenu {
                                         if bl { BLSubMenuItems(item: it) }
                                         if disney { DisneySubMenuItems(item: it, studio: studio) }
+                                        if title.hasSuffix(" · 剧集") { TVRegionMenuItems(item: it) }
                                         CategoryMenuItems(item: it, flat: true)
                                     }
                             }
@@ -2091,7 +2110,7 @@ struct LibrarySearchView: View {
             .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
             .navigationDestination(for: ShelfRoute.self) { r in
                 switch r {
-                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影"))
+                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影" || t.hasSuffix(" · 电影") || t.hasSuffix(" · 动画电影")))
                 case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
                 case .buckets(let t, let b): BucketListView(title: t, buckets: b)
                 case .bl: ItemGridView(title: "BL", ids: [], bl: true)

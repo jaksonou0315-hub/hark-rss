@@ -94,6 +94,28 @@ struct BrandPageView: View {
         var id: String { sub.rawValue }
         var sub: Groupings.DisneySub
         var items: [LibraryItem]
+        var entries: [BrandEntry]
+    }
+    /// 1.23.54：电影 / 动画电影一行里同系列（TMDB collection，至少两部）合成一张，和首页电影一样
+    enum BrandEntry: Identifiable {
+        case item(LibraryItem)
+        case col(Int, String, URL?, [LibraryItem])
+        var id: String { switch self { case .item(let i): return i.id; case .col(let c, _, _, _): return "col-\(c)" } }
+    }
+    static func entries(_ xs: [LibraryItem], group: Bool) -> [BrandEntry] {
+        guard group else { return xs.map { .item($0) } }
+        var members: [Int: [LibraryItem]] = [:]
+        for it in xs where !it.isTV { if let c = it.collectionId { members[c, default: []].append(it) } }
+        var out: [BrandEntry] = []; var done = Set<Int>()
+        for it in xs {
+            if !it.isTV, let c = it.collectionId, let m = members[c], m.count >= 2 {
+                if done.insert(c).inserted {
+                    let sorted = m.sorted { ($0.year ?? 9999) < ($1.year ?? 9999) }
+                    out.append(.col(c, it.collectionName ?? it.title, it.collectionPoster ?? sorted.first?.poster, sorted))
+                }
+            } else { out.append(.item(it)) }
+        }
+        return out
     }
 
     var body: some View {
@@ -141,7 +163,7 @@ struct BrandPageView: View {
     }
 
     private func row(_ g: BrandGroup) -> some View {
-        let title = g.sub.name
+        let title = studio.subName(g.sub)
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(title).font(.title3.bold())
@@ -156,8 +178,15 @@ struct BrandPageView: View {
             .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
-                    ForEach(g.items.prefix(30)) { it in
-                        NavigationLink(value: it) { PosterTile(item: it) }.buttonStyle(.plain).categoryMenu(it)
+                    ForEach(g.entries.prefix(30)) { e in
+                        switch e {
+                        case .item(let it):
+                            NavigationLink(value: it) { PosterTile(item: it) }.buttonStyle(.plain).categoryMenu(it)
+                        case .col(_, let name, let poster, let ms):
+                            NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
+                                CollectionTile(name: name, poster: poster, count: ms.count, width: 112)
+                            }.buttonStyle(.plain)
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -176,7 +205,8 @@ struct BrandPageView: View {
             hero = Array((withArt.isEmpty ? xs : withArt).prefix(8))
             groups = st.subs.compactMap { c in
                 let g = xs.filter { Groupings.studioSub($0, st) == c }
-                return g.isEmpty ? nil : BrandGroup(sub: c, items: g)
+                let grp = MetaPrefs.movieSeries && (c == .movie || c == .animeMovie)
+                return g.isEmpty ? nil : BrandGroup(sub: c, items: g, entries: Self.entries(g, group: grp))
             }
         }
     }

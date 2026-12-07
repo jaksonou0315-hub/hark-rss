@@ -113,8 +113,9 @@ enum FolderRules {
         case .movie, .concert: return .movie
         case .animeMovie: return .animeMovie
         case .anime: return .anime
-        case .tv, .variety, .short: return .tv
-        case .doc: return i.isTV ? .tv : .movie
+        case .tv, .short: return .tv
+        case .variety: return .variety          // 1.23.54
+        case .doc: return i.isTV ? .doc : .movie
         }
     }
     static func blSub(_ i: LibraryItem) -> Groupings.BLSub? {

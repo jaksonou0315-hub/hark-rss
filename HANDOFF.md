@@ -304,3 +304,10 @@
 - 专辑格子用 MusicSeriesIndex.items，系列放在第一张原位置；搜索、多选时不合并。路由 MusicRoute.series → MusicSeriesView（按季分区，播放整个系列/随机）。
 - ⋯ 菜单 Toggle「分期专辑合成系列」（music.series，默认开）、「恢复已拆开的系列」；长按系列/系列页 ⋯「不合并这个系列」（music.seriesOff）。RoundIcon 改为 internal。
 - 风险：末尾数字当季数可能误判；「 - 」后半段合并可能把不同歌手同名系列并到一起。
+
+## 1.23.54（241，未真机验证）
+- DisneySub 新增 variety/talk/doc/kids；11 个品牌 subs = 电影/动画电影/动画/剧集(tv)/综艺真人秀/脱口秀/纪录片/少儿（短剧品牌不变）。Studio.subName：tv 在品牌里显示「剧集」。
+- Groupings.tvKind：tv 再按 genres+dbGenres 判 少儿>纪录>脱口秀>真人秀/综艺>剧集；手动设置（lib.*sub）优先不再细分。FolderRules.studioSub：综艺→variety，纪录片(剧)→doc。
+- BrandPageView 行：电影/动画电影按 collectionId 合并（BrandEntry，至少两部，MetaPrefs.movieSeries）。ItemGridView groupCollections 也接受「xx · 电影」「xx · 动画电影」标题。
+- regionTabs/region(title:)：「xx · 剧集」走主页电视剧地区规则（tvRegion）；全部页和品牌行长按加 TVRegionMenuItems。
+- 风险：类型标签缺失的剧都留在剧集；手动设成「电视剧」的老设置不细分。
