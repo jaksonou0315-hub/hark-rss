@@ -102,6 +102,21 @@ enum Groupings {
         let c = (UserDefaults.standard.dictionary(forKey: blSubKey) as? [String: String]) ?? [:]
         blCache = c; return c
     }
+    // 1.23.72 冷启动：自动分类结果存盘，下次启动直接用（以前每次启动 9000 多部片重跑一遍正则，首页空 2～3 秒）
+    private static var memoURL: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("autocat.json") }
+    nonisolated static func loadMemo() {
+        guard let d = try? Data(contentsOf: memoURL), let m = try? JSONDecoder().decode([String: [String]].self, from: d) else { return }
+        var out: [String: (String, Category)] = [:]
+        for (k, v) in m where v.count == 2 { if let c = Category(rawValue: v[1]) { out[k] = (v[0], c) } }
+        memoLock.lock(); if autoMemo.isEmpty { autoMemo = out } else { autoMemo.merge(out) { a, _ in a } }; memoLock.unlock()
+    }
+    nonisolated static func saveMemo() {
+        memoLock.lock(); let m = autoMemo; memoLock.unlock()
+        guard !m.isEmpty else { return }
+        let enc = m.mapValues { [$0.0, $0.1.rawValue] }
+        let url = memoURL
+        DispatchQueue.global(qos: .utility).async { if let d = try? JSONEncoder().encode(enc) { try? d.write(to: url, options: .atomic) } }
+    }
     static func invalidateCaches() {
         memoLock.lock(); catCache = nil; blCache = nil; disneyCache = nil; studioCache = [:]; autoMemo = [:]; memoLock.unlock()
     }
@@ -623,9 +638,15 @@ enum Groupings {
         return false
     }
 
+    private static func collStudioName(_ id: Int?) -> String {
+        guard let id else { return "" }
+        memoLock.lock(); defer { memoLock.unlock() }
+        return collStudio[id]?.rawValue ?? ""
+    }
+
     static func autoCategory(_ i: LibraryItem, ignoreBL: Bool = false) -> Category {
         // Regex-heavy, so memoise per item; the signature changes whenever the inputs do.
-        let sig = "\(ignoreBL)|\(i.title)|\(i.originalTitle ?? "")|\(i.tmdbId ?? 0)|\(i.kind)|\(i.keywords?.count ?? -1)|\(i.genres?.joined() ?? "")|\(i.files.count)|\(i.files.first?.id ?? "")|\(i.dbGenres?.joined() ?? "-")|\(i.collectionId ?? 0)|\(collVersion)|\(i.files.first?.file.meta["studios"] ?? "")|\(i.files.first?.file.meta["genres"] ?? "")"
+        let sig = "\(ignoreBL)|\(i.title)|\(i.originalTitle ?? "")|\(i.tmdbId ?? 0)|\(i.kind)|\(i.keywords?.count ?? -1)|\(i.genres?.joined() ?? "")|\(i.files.count)|\(i.files.first?.id ?? "")|\(i.dbGenres?.joined() ?? "-")|\(i.collectionId ?? 0)|\(collStudioName(i.collectionId))|\(i.files.first?.file.meta["studios"] ?? "")|\(i.files.first?.file.meta["genres"] ?? "")"
         let key = (ignoreBL ? "b:" : "a:") + i.id
         memoLock.lock(); let hit = autoMemo[key]; memoLock.unlock()
         if let hit, hit.0 == sig { return hit.1 }
@@ -892,6 +913,7 @@ struct HomeView: View {
         let gen = buildGen
         Task.detached(priority: .userInitiated) {
             for i in items { _ = Groupings.autoCategory(i) }
+            Groupings.saveMemo()
             await MainActor.run {
                 guard gen == buildGen else { return }
                 if MenuGate.busy { MenuGate.pending = true; return }    // 算完时长按菜单开着：等菜单关了再换

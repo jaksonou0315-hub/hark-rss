@@ -265,3 +265,6 @@
 
 ## 1.23.71 (build 258)
 - 专辑动态封面（MotionCover.swift）：优先专辑文件夹里的 cover.mp4 / folder.mov / 封面.m4v（扫描时存到 Covers 目录，不再当成 MV）；没有就查 Apple Music editorialVideo（iTunes 搜专辑 → amp-api，非官方，拿不到就用静态封面；结果缓存 music.motionCover.am）。专辑页大封面上静音循环播放，加载好才淡入。已扫过的专辑要重新扫描才会读到 cover.mp4。
+
+## 1.23.72 (build 259)
+- 冷启动（用户 1.23.70 录屏：点图标后 ~1–3 s 骨架、~3.5–5.5 s 只有顶部统计没有书架、~6 s 出内容）：自动分类结果存盘 Caches/autocat.json，启动先读回，不再每次 9000 多部重跑正则；签名里合集厂牌改用合集实际归属（collVersion 每次启动都变会让缓存全失效）；升级后第一次读完片库若没有 home.json 立刻写一份。

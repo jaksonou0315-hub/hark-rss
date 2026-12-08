@@ -197,6 +197,7 @@ final class LibraryStore: ObservableObject {
     private init() {
         let url = fileURL
         let homeURL = url.deletingLastPathComponent().appendingPathComponent("home.json")
+        Task.detached(priority: .userInitiated) { Groupings.loadMemo() }
         Task.detached(priority: .userInitiated) {
             if let d = try? Data(contentsOf: homeURL), let lite = try? JSONDecoder().decode([LibraryItem].self, from: d), !lite.isEmpty {
                 await MainActor.run {
@@ -229,6 +230,8 @@ final class LibraryStore: ObservableObject {
                 me.loaded = true
                 me.preview = false
                 if me.saveWanted { me.saveWanted = false; me.save() }
+                // 1.23.72：升级后第一次启动还没有 home.json，读完马上写一份，下次冷启动就能秒开
+                else if !FileManager.default.fileExists(atPath: homeURL.path) { me.save() }
                 // 首页先画出来，再预热海报
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 600_000_000)
