@@ -894,6 +894,7 @@ struct HomeView: View {
             for i in items { _ = Groupings.autoCategory(i) }
             await MainActor.run {
                 guard gen == buildGen else { return }
+                if MenuGate.busy { MenuGate.pending = true; return }    // 算完时长按菜单开着：等菜单关了再换
                 var t = Transaction(); t.disablesAnimations = true
                 withTransaction(t) { shelves = HomeShelves.build(library.items, marks: marks) }
             }

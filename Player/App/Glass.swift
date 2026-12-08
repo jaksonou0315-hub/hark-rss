@@ -313,7 +313,7 @@ struct PosterImage: View {
         }
         .task(id: url) {
             guard let url else { image = nil; return }
-            if let c = PosterCache.shared.cached(url) { image = c; return }
+            if let c = PosterCache.shared.cached(url) { if image !== c { image = c }; return }
             // saved copy on disk: show at once, no fade
             if let d = await PosterCache.shared.loadLocal(url) { image = d; return }
             if Task.isCancelled { return }
@@ -327,7 +327,10 @@ struct PosterImage: View {
             for (n, wait) in ([0, 3, 8, 20, 45] as [UInt64]).enumerated() {
                 if wait > 0 { try? await Task.sleep(nanoseconds: wait * 1_000_000_000) }
                 if Task.isCancelled { return }
-                if let i = await PosterCache.shared.load(url) { withAnimation(.easeOut(duration: 0.2)) { image = i }; return }
+                if let i = await PosterCache.shared.load(url) {
+                    MenuGate.after("poster." + url.absoluteString) { withAnimation(.easeOut(duration: 0.2)) { image = i } }
+                    return
+                }
                 if Task.isCancelled { return }
                 // first try failed: show the fallback meanwhile; a later success still replaces it
                 if n == 0, let fallback, image == nil, let f = await loadFallback(fallback) {
@@ -339,8 +342,12 @@ struct PosterImage: View {
         }
         // a background download finished for this very URL: reload just this card, not the whole wall
         .onReceive(NotificationCenter.default.publisher(for: .posterReady)) { n in
-            guard let u = n.object as? URL, u == url else { return }
-            Task { if let i = await PosterCache.shared.loadLocal(u), i !== image { withAnimation(.easeOut(duration: 0.2)) { image = i } } }
+            // 1.23.69：已经有图就不换（以前后台预缓存每下完一张都把格子重绘一次，长按菜单开着时就会被弹回顶部）
+            guard let u = n.object as? URL, u == url, image == nil, PosterCache.shared.cached(u) == nil else { return }
+            Task {
+                guard let i = await PosterCache.shared.loadLocal(u) else { return }
+                MenuGate.after("poster." + u.absoluteString) { if image == nil { withAnimation(.easeOut(duration: 0.2)) { image = i } } }
+            }
         }
     }
 
