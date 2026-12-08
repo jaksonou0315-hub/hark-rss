@@ -1396,23 +1396,34 @@ struct CategoryMenuItems: View {
         let cur = Groupings.category(item)
         let manual = Groupings.categoryOverride(item.id) != nil
         if flat {
-            Section("移到分类（当前：\(cur.name)）") { items(cur: cur, manual: manual) }
+            items(cur: cur, manual: manual)
                 .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in if !MenuGate.isOpen { tick += 1 } }
         } else {
             LockedMenu { items(cur: cur, manual: manual) } label: { Label("移到分类（当前：\(cur.name)）", systemImage: "folder.badge.gearshape") }
                 .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
         }
     }
+    /// 1.23.81：分组显示（影视 / 节目 / 厂牌），带图标
+    static let groups: [(String, [Groupings.Category])] = [
+        ("影视", [.movie, .tv, .animeMovie, .anime, .shortDrama]),
+        ("节目", [.variety, .doc, .concert, .bl, .other]),
+        ("厂牌", [.marvel, .dc, .disney, .disneyplus, .nick, .cn, .dreamworks, .ghibli, .muppets, .snoopy, .netflix, .hbo]),
+    ]
     @ViewBuilder private func items(cur: Groupings.Category, manual: Bool) -> some View {
-            ForEach(Groupings.Category.allCases, id: \.self) { c in
-                Button { Groupings.setCategory(item.id, c) } label: {
-                    if c == cur { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+            ForEach(Array(Self.groups.enumerated()), id: \.offset) { i, g in
+                Section(i == 0 ? "移到分类（当前：\(cur.name)）· \(g.0)" : g.0) {
+                    ForEach(g.1, id: \.self) { c in
+                        Button { Groupings.setCategory(item.id, c) } label: {
+                            Label(c.name, systemImage: c == cur ? "checkmark" : c.icon)
+                        }
+                    }
                 }
             }
             if manual {
-                Divider()
-                Button { Groupings.setCategory(item.id, nil) } label: {
-                    Label("恢复自动分类（\(Groupings.autoCategory(item).name)）", systemImage: "arrow.uturn.backward")
+                Section {
+                    Button { Groupings.setCategory(item.id, nil) } label: {
+                        Label("恢复自动分类（\(Groupings.autoCategory(item).name)）", systemImage: "arrow.uturn.backward")
+                    }
                 }
             }
     }
@@ -2000,8 +2011,12 @@ struct ItemGridView: View {
                     Button { moveDisney(nil) } label: { Label(studio.name + " 子分类改回自动", systemImage: "arrow.uturn.backward") }
                 }
             }
-            ForEach(Groupings.Category.allCases, id: \.self) { c in
-                Button(c.name) { move(to: c) }
+            ForEach(Array(CategoryMenuItems.groups.enumerated()), id: \.offset) { _, g in
+                Section(g.0) {
+                    ForEach(g.1, id: \.self) { c in
+                        Button { move(to: c) } label: { Label(c.name, systemImage: c.icon) }
+                    }
+                }
             }
             Divider()
             Button { move(to: nil) } label: { Label("恢复自动分类", systemImage: "arrow.uturn.backward") }
