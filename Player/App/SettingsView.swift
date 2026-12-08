@@ -190,7 +190,7 @@ struct PlaybackSettingsPage: View {
                 MusicBGPicker()
             } header: { Text("外观 · 音乐背景") } footer: { Text("音乐、电台、播客、电子书页面一起变") }
             Section {
-                MusicBGPicker(key: "video.bgStyle", def: .classic)
+                MusicBGPicker(key: "video.bgStyle", def: .random)
             } header: { Text("外观 · 影视背景") } footer: { Text("影视首页、分类、搜索页面使用；「随封面变色」跟随正在播放的音乐，没有时为灰色渐变") }
 
             Section {

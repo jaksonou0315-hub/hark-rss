@@ -2,11 +2,12 @@ import SwiftUI
 
 /// 1.23.78：音乐 / 电台 / 播客 / 电子书页面的背景风格（磨砂玻璃卡片放在上面）
 enum MusicBGStyle: String, CaseIterable, Identifiable {
-    case classic, blobs, cover, navy, aurora, sunset, sakura, forest, graphite
+    case random, classic, blobs, cover, navy, aurora, sunset, sakura, forest, graphite
     var id: String { rawValue }
     static let key = "music.bgStyle"
     var title: String {
         switch self {
+        case .random: "随机海报"
         case .classic: "原色"
         case .blobs: "蓝橙光斑"
         case .cover: "随封面变色"
@@ -22,6 +23,7 @@ enum MusicBGStyle: String, CaseIterable, Identifiable {
     /// 底色 + 四个光斑 (颜色, x, y, 半径 比例)
     var base: Color {
         switch self {
+        case .random: .black
         case .classic: HomeStyle.bg
         case .blobs: Self.c(14,16,26)
         case .cover: .black
@@ -46,22 +48,49 @@ enum MusicBGStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// 影视页面用，默认原色
+/// 1.23.95 用户：影视背景 = 随机一部片的海报，音乐 = 随机一张专辑封面，磨砂模糊；每次启动换一张
+@MainActor enum RandomBG {
+    private static var poster: URL?
+    private static var cover: String?
+    static func migrate() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "bg.random.mig") else { return }
+        d.set(true, forKey: "bg.random.mig")
+        d.set(MusicBGStyle.random.rawValue, forKey: "video.bgStyle")
+        d.set(MusicBGStyle.random.rawValue, forKey: MusicBGStyle.key)
+    }
+    static func videoPoster() -> URL? {
+        if poster == nil { poster = LibraryStore.shared.items.filter { !$0.isTV && $0.poster != nil }.randomElement()?.poster
+            ?? LibraryStore.shared.items.compactMap(\.poster).randomElement() }
+        return poster
+    }
+    static func albumCover() -> String? {
+        if cover == nil { cover = MusicStore.shared.albums.compactMap(\.cover).randomElement() }
+        return cover
+    }
+}
+
+/// 影视页面用，默认随机海报
 struct VideoBackdrop: View {
-    @AppStorage("video.bgStyle") private var raw = MusicBGStyle.classic.rawValue
+    @AppStorage("video.bgStyle") private var raw = MusicBGStyle.random.rawValue
     @ObservedObject private var player = MusicPlayer.shared
-    var body: some View { MusicBackdropView(style: MusicBGStyle(rawValue: raw) ?? .classic, cover: player.current?.cover) }
+    @ObservedObject private var lib = LibraryStore.shared
+    init() { RandomBG.migrate() }
+    var body: some View { MusicBackdropView(style: MusicBGStyle(rawValue: raw) ?? .random, cover: player.current?.cover, video: true) }
 }
 
 struct MusicBackdrop: View {
-    @AppStorage(MusicBGStyle.key) private var raw = MusicBGStyle.cover.rawValue
+    @AppStorage(MusicBGStyle.key) private var raw = MusicBGStyle.random.rawValue
     @ObservedObject private var player = MusicPlayer.shared
-    var body: some View { MusicBackdropView(style: MusicBGStyle(rawValue: raw) ?? .cover, cover: player.current?.cover) }
+    @ObservedObject private var store = MusicStore.shared
+    init() { RandomBG.migrate() }
+    var body: some View { MusicBackdropView(style: MusicBGStyle(rawValue: raw) ?? .random, cover: player.current?.cover) }
 }
 
 struct MusicBackdropView: View {
     var style: MusicBGStyle
     var cover: String?
+    var video = false
     var body: some View {
         GeometryReader { g in
             let w = g.size.width, h = g.size.height
@@ -81,6 +110,18 @@ struct MusicBackdropView: View {
                     } else {
                         LinearGradient(colors: [Color(white: 0.2), .black], startPoint: .top, endPoint: .bottom)
                     }
+                    Color.black.opacity(0.38)
+                case .random:
+                    Group {
+                        if video, let u = RandomBG.videoPoster() {
+                            PosterImage(url: u, title: "").frame(width: w, height: h)
+                        } else if !video, let c = RandomBG.albumCover() {
+                            MusicCover(cover: c, size: max(w, h), corner: 0).frame(width: w, height: h)
+                        } else {
+                            LinearGradient(colors: [Color(white: 0.2), .black], startPoint: .top, endPoint: .bottom)
+                        }
+                    }
+                    .clipped().blur(radius: 50).opacity(0.9)
                     Color.black.opacity(0.38)
                 default: EmptyView()
                 }
@@ -108,14 +149,15 @@ extension View {
 /// 设置里的缩略图选择器
 struct MusicBGPicker: View {
     @AppStorage private var raw: String
-    init(key: String = MusicBGStyle.key, def: MusicBGStyle = .cover) { _raw = AppStorage(wrappedValue: def.rawValue, key) }
+    private var video = false
+    init(key: String = MusicBGStyle.key, def: MusicBGStyle = .random) { _raw = AppStorage(wrappedValue: def.rawValue, key); video = key == "video.bgStyle" }
     @ObservedObject private var player = MusicPlayer.shared
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
             ForEach(MusicBGStyle.allCases) { s in
                 Button { raw = s.rawValue } label: {
                     VStack(spacing: 6) {
-                        MusicBackdropView(style: s, cover: player.current?.cover)
+                        MusicBackdropView(style: s, cover: player.current?.cover, video: video)
                             .frame(height: 120)
                             .overlay(VStack(spacing: 5) { ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 4).fill(.ultraThinMaterial).frame(height: 14) } }.padding(8))
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
