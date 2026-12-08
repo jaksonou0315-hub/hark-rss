@@ -35,11 +35,27 @@ struct MusicSearchView: View {
     }
 
     @ObservedObject private var user = MusicUserData.shared
+    private func plays(_ a: MusicArtist) -> Int {
+        var n = 0
+        for al in a.albums { for t in al.tracks { n += user.plays[t.id] ?? 0 } }
+        return n
+    }
+    private func hotArtists() -> [MusicArtist] {
+        let scored: [(MusicArtist, Int)] = store.artists.map { ($0, plays($0)) }
+        let sorted = scored.sorted { (x: (MusicArtist, Int), y: (MusicArtist, Int)) -> Bool in
+            x.1 != y.1 ? x.1 > y.1 : x.0.albums.count > y.0.albums.count
+        }
+        return sorted.prefix(15).map { $0.0 }
+    }
+    private func latest(_ a: MusicAlbum) -> Date { a.tracks.compactMap(\.added).max() ?? .distantPast }
+    private func recentAlbums() -> [MusicAlbum] {
+        let keyed: [(MusicAlbum, Date)] = store.albums.map { ($0, latest($0)) }
+        return keyed.sorted { $0.1 > $1.1 }.prefix(15).map { $0.0 }
+    }
     /// 1.23.86 空搜索页：热门歌手（播放次数，其次专辑数）+ 最近添加专辑，横向大图
     @ViewBuilder private var idle: some View {
-        let hot = store.artists.map { a in (a, a.albums.reduce(0) { s, al in s + al.tracks.reduce(0) { $0 + (user.plays[$1.id] ?? 0) } }) }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.albums.count > $1.0.albums.count }.prefix(15).map(\.0)
-        let recent = store.albums.sorted { ($0.tracks.compactMap(\.added).max() ?? .distantPast) > ($1.tracks.compactMap(\.added).max() ?? .distantPast) }.prefix(15)
+        let hot = hotArtists()
+        let recent = recentAlbums()
         VStack(alignment: .leading, spacing: 26) {
             if !hot.isEmpty {
                 Text("热门歌手").font(.title3.bold()).padding(.horizontal, 20)
@@ -60,7 +76,7 @@ struct MusicSearchView: View {
                 Text("最近添加专辑").font(.title3.bold()).padding(.horizontal, 20)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 16) {
-                        ForEach(Array(recent)) { a in
+                        ForEach(recent) { a in
                             NavigationLink(value: MusicRoute.album(a.id)) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     MusicCover(cover: a.cover, size: 150, corner: 12, gen: (a.title, a.artist))
