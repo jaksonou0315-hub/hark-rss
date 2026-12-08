@@ -764,24 +764,24 @@ struct NowPlayingView: View {
                 }
                 .padding(.horizontal, 28).padding(.top, 10)
                 // 1.23.97 播放控制：M3 三胶囊（上一首 / 播放暂停 / 下一首）
-                let unit = (Device.windowSize.width - 40 - 20) / 4
+                let unit = (Device.windowSize.width - 40 - 20) / 4 * 0.82
                 HStack(spacing: 10) {
                     Button { player.previous() } label: {
-                        Image(systemName: "backward.end.fill").font(.system(size: 26)).foregroundStyle(CoverTint.m3Strong(tint))
-                            .frame(width: unit, height: 84).background(Capsule().fill(CoverTint.m3Soft(tint)))
+                        Image(systemName: "backward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.m3Strong(tint))
+                            .frame(width: unit, height: 62).background(Capsule().fill(CoverTint.m3Soft(tint)))
                     }
                     Button { player.toggle() } label: {
                         ZStack {
                             Capsule().fill(CoverTint.m3Strong(tint))
                             if player.loading { ProgressView().tint(.white) } else {
-                                Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 34)).foregroundStyle(.white)
+                                Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 26)).foregroundStyle(.white)
                             }
                         }
-                        .frame(width: unit * 2, height: 84)
+                        .frame(width: unit * 2, height: 62)
                     }
                     Button { player.next() } label: {
-                        Image(systemName: "forward.end.fill").font(.system(size: 26)).foregroundStyle(CoverTint.m3Strong(tint))
-                            .frame(width: unit, height: 84).background(Capsule().fill(CoverTint.m3Soft(tint)))
+                        Image(systemName: "forward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.m3Strong(tint))
+                            .frame(width: unit, height: 62).background(Capsule().fill(CoverTint.m3Soft(tint)))
                     }
                 }
                 .buttonStyle(PressScale())
@@ -798,33 +798,21 @@ struct NowPlayingView: View {
                 // 歌词、播放模式、输出设备、队列：浅色圆角方块，等距
                 HStack {
                     Button { withAnimation { showLyrics.toggle() } } label: {
-                        Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble").font(.title3).m3Square(on: showLyrics)
+                        Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble").font(.body).m3Square(on: showLyrics)
                     }
                     Spacer()
-                    Button { player.cycleMode() } label: { Image(systemName: player.mode.icon).font(.title3).m3Square(on: player.mode != .order) }
+                    Button { player.cycleMode() } label: { Image(systemName: player.mode.icon).font(.body).m3Square(on: player.mode != .order) }
                         .accessibilityLabel(player.mode.title)
                     Spacer()
                     RoutePickerButton(tint: .white).frame(width: 30, height: 30).m3Square(on: false)
                     Spacer()
-                    Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title3).m3Square(on: false) }
+                    Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.body).m3Square(on: false) }
                 }
                 .foregroundStyle(.white)
                 .buttonStyle(PressScale())
                 .padding(.horizontal, 28).padding(.top, 20)
-                HStack(spacing: 6) {
-                    Image(systemName: "cloud.fill")
-                    Text([MusicMeta.sourceName(t), player.engine].filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
-                }
-                .font(.footnote).foregroundStyle(.secondary)
-                .padding(.top, 10)
                 }
                 .frame(width: Device.windowSize.width)   // 1.23.96 定宽，左右 28pt 边距不再被撑没
-                .background(alignment: .top) {
-                    // 3：文字区下面压一层主色暗渐变，浅色封面上白字也看得清
-                    LinearGradient(colors: [.clear, CoverTint.vividDeep(tint).opacity(0.55), CoverTint.vividDeep(tint).opacity(0.7)],
-                                   startPoint: .top, endPoint: .init(x: 0.5, y: 0.25))
-                        .padding(.top, -60).allowsHitTesting(false)
-                }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             } else {
@@ -857,7 +845,9 @@ struct NowPlayingView: View {
                             .clipped()
                             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.45),
                                                          .init(color: .clear, location: 0.92)], startPoint: .top, endPoint: .bottom))
-                            .padding(.top, ((UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 47) + 8)
+                        // 1.23.99：封面贴齐页顶；下半页主色暗渐变，保证白字对比度且整页底色一致
+                        LinearGradient(stops: [.init(color: .clear, location: 0.38), .init(color: CoverTint.vividDeep(tint).opacity(0.6), location: 0.55),
+                                               .init(color: CoverTint.vividDeep(tint).opacity(0.75), location: 1)], startPoint: .top, endPoint: .bottom)
                     }
                 }
                 .ignoresSafeArea()
@@ -992,8 +982,8 @@ struct M3VolumeBar: View {
 extension View {
     /// 1.23.97 底部功能键：浅色圆角方形底板
     func m3Square(on: Bool) -> some View {
-        frame(width: 66, height: 56)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(on ? 0.3 : 0.14)))
+        frame(width: 54, height: 44)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(on ? 0.3 : 0.14)))
     }
 }
 
