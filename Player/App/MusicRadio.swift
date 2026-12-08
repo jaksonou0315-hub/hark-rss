@@ -246,8 +246,7 @@ struct MusicRadioSection: View {
             }
         }
         .padding(16)
-        .background(LinearGradient(colors: [Color(red: 0.75, green: 0.18, blue: 0.12), Color(red: 0.45, green: 0.08, blue: 0.06)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .glassCard(24)   // 1.23.91 去掉大红底，跟音乐首页一样的玻璃卡
         .buttonStyle(.plain)
     }
 
@@ -288,14 +287,41 @@ struct MusicRadioSection: View {
 struct RadioLogo: View {
     var station: RadioStation
     var size: CGFloat
+    static func hue(_ s: String) -> Double {
+        var h: UInt32 = 2166136261
+        for b in s.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+        return Double(h % 360) / 360
+    }
+    /// "BCC中广流行" → ("BCC", "中广流行")；"Capital FM" → ("Capital", "FM")；纯中文 → 前 4 字 + 余下
+    static func split(_ n: String) -> (String, String) {
+        let t = n.trimmingCharacters(in: .whitespaces)
+        let latin = t.prefix { $0.isASCII && $0 != " " }
+        if !latin.isEmpty && latin.count < t.count {
+            return (String(latin), t.dropFirst(latin.count).trimmingCharacters(in: .whitespaces))
+        }
+        if latin.isEmpty && t.count > 4 { return (String(t.prefix(4)), String(t.dropFirst(4))) }
+        return (t, "")
+    }
     var body: some View {
         if station.logo != nil {
             MusicCover(cover: station.logo, size: size, corner: size * 0.18)
         } else {
-            ZStack {
-                RoundedRectangle(cornerRadius: size * 0.18, style: .continuous).fill(Color(red: 0.27, green: 0.31, blue: 0.42))
-                Image(systemName: "radio").font(.system(size: size * 0.32)).foregroundStyle(.white.opacity(0.9))
+            // 1.23.91 没台标：按台名生成——稳定配色渐变 + 台名大字（不再是一排一样的灰色收音机）
+            let (top, sub) = Self.split(station.name)
+            let h = Self.hue(station.name)
+            ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color(hue: h, saturation: 0.55, brightness: 0.72), Color(hue: fmod(h + 0.08, 1), saturation: 0.7, brightness: 0.38)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: size * 0.13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55)).padding(size * 0.1)
+                VStack(alignment: .leading, spacing: 0) {
+                    Spacer(minLength: 0)
+                    Text(top).font(.system(size: size * 0.22, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.5)
+                    if !sub.isEmpty { Text(sub).font(.system(size: size * 0.13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6).opacity(0.85) }
+                }
+                .foregroundStyle(.white).padding(size * 0.1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.18, style: .continuous))
             .frame(width: size, height: size)
         }
     }
