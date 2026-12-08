@@ -215,6 +215,7 @@ struct MusicAlbumView: View {
                 VStack(spacing: 0) {
                     MusicCoverFill(cover: a.cover)
                         .frame(width: w, height: min(w, 520))
+                        .overlay { AlbumMotionOverlay(album: a) }      // 1.23.71 动态封面
                         .clipped()
                         .overlay(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0.45), .init(color: bg, location: 1)],
                                                 startPoint: .top, endPoint: .bottom))

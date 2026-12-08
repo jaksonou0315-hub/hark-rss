@@ -107,6 +107,8 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     var coverManual: Bool?
     /// 1.23.47：封面是文件夹里的 cover.jpg / 唯一一张图猜的；标签里有封面就换成标签的
     var coverFolder: Bool?
+    /// 1.23.71：文件夹里的 cover.mp4 动态封面（Covers 目录里的本地文件名）
+    var motionCover: String?
     /// 第一次扫到的时间（最近添加专辑）
     var added: Date?
     /// 手动刮削过：之后读标签不再覆盖歌名 / 歌手 / 专辑 / 年份 / 曲序
@@ -762,7 +764,7 @@ final class MusicStore: ObservableObject {
             }
             // MV：只在「音乐」类型的文件夹里收视频（单独的 MV 文件夹、和歌混放的都算）
             if folder.k == .music {
-                let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) }
+                let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) && !Self.isMotionCoverFile($0) }
                 if !vids.isEmpty {
                     let imgs: [String: RemoteFile] = slow ? [:] : Dictionary(files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }
                         .map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
@@ -811,6 +813,8 @@ final class MusicStore: ObservableObject {
             let lrcs = Self.lyricFiles(files)
             var cover: String?
             if let c = Self.coverFile(files) { cover = await saveCover(p, c) }
+            var motion: String?
+            if !slow, let m = files.first(where: { Self.isMotionCoverFile($0) }) { motion = await saveMotion(p, m) }
             // 和歌曲同名的图片（「01 歌名.jpg」）优先当这首的封面；115 不额外取图
             let sameName: [String: RemoteFile] = slow ? [:] : Dictionary(files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }
                 .map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
@@ -822,12 +826,14 @@ final class MusicStore: ObservableObject {
                 t.folderId = folder.id
                 t.cover = cover
                 t.coverFolder = cover != nil ? true : nil
+                t.motionCover = motion
                 if let img = sameName[a.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c; t.coverFolder = nil }
                 t.lyrics = lrcs[a.baseName.lowercased()]
                 if folder.k.spoken { Self.bookify(&t, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name) }
                 out.append(t)
             }
             for var t in cueTracks {
+                t.motionCover = motion
                 t.cover = cover
                 t.coverFolder = cover != nil ? true : nil
                 out.append(t)
@@ -847,6 +853,20 @@ final class MusicStore: ObservableObject {
             if let f = imgs.first(where: { $0.baseName.lowercased() == n }) { return f }
         }
         return imgs.count == 1 ? imgs[0] : nil
+    }
+
+    /// cover.mp4 / folder.mov 之类：专辑动态封面，不当 MV
+    static func isMotionCoverFile(_ f: RemoteFile) -> Bool {
+        !f.isDir && ["mp4", "mov", "m4v"].contains(f.ext) && ["cover", "folder", "front", "albumart", "封面", "动态封面"].contains(f.baseName.lowercased())
+    }
+
+    private func saveMotion(_ p: SourceProvider, _ f: RemoteFile) async -> String? {
+        let name = Hash.md5(p.source.id.uuidString + f.id + "\(f.meta["mtime"] ?? "")") + "." + f.ext
+        let url = Self.coverDir.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: url.path) { return name }
+        guard let d = try? await p.fetchData(f), d.count > 1000 else { return nil }
+        try? FileManager.default.createDirectory(at: Self.coverDir, withIntermediateDirectories: true)
+        return (try? d.write(to: url)) != nil ? name : nil
     }
 
     private func saveCover(_ p: SourceProvider, _ f: RemoteFile) async -> String? {
