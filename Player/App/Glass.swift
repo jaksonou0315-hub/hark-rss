@@ -1,5 +1,6 @@
 import SwiftUI
 import ImageIO
+import Combine
 
 extension View {
     /// Liquid Glass on iOS 26, frosted material on older systems.
@@ -93,6 +94,22 @@ extension Notification.Name {
     static let posterReady = Notification.Name("hark.posterReady")
 }
 
+/// 1.23.69：每张海报一条自己的通道。以前全局广播，每下完一张，屏幕上所有格子都被叫醒比对一次。
+@MainActor
+enum PosterBus {
+    private static var subs: [URL: PassthroughSubject<URL, Never>] = [:]
+    static func channel(_ u: URL?) -> AnyPublisher<URL, Never> {
+        guard let u else { return Empty().eraseToAnyPublisher() }
+        if let s = subs[u] { return s.eraseToAnyPublisher() }
+        let s = PassthroughSubject<URL, Never>(); subs[u] = s
+        return s.eraseToAnyPublisher()
+    }
+    static func ready(_ u: URL) {
+        guard let s = subs.removeValue(forKey: u) else { return }   // 没有格子在等这张就什么都不做
+        s.send(u)
+    }
+}
+
 /// Poster loader: memory cache → own disk cache (Caches/posters, w500 files that survive relaunch)
 /// → network (shared in-flight loads, retries). Disk hits show on the first frame after launch like Infuse/VidHub.
 @MainActor
@@ -171,7 +188,7 @@ final class PosterCache {
                     try? out.write(to: file(u), options: .atomic)
                 }
                 ScrapeFailures.shared.clear(.image(u))
-                Task { @MainActor in NotificationCenter.default.post(name: .posterReady, object: u) }
+                Task { @MainActor in PosterBus.ready(u) }
                 return img
             }
             if attempt == attempts - 1 { ScanLog.fail(.poster, "下载失败（\(attempts) 次）：\(networkURL(u).absoluteString)") }
@@ -341,9 +358,10 @@ struct PosterImage: View {
             if !Task.isCancelled { ScrapeFailures.shared.fail(.image(url)) }
         }
         // a background download finished for this very URL: reload just this card, not the whole wall
-        .onReceive(NotificationCenter.default.publisher(for: .posterReady)) { n in
+        .onReceive(PosterBus.channel(url)) { u0 in
             // 1.23.69：已经有图就不换（以前后台预缓存每下完一张都把格子重绘一次，长按菜单开着时就会被弹回顶部）
-            guard let u = n.object as? URL, u == url, image == nil, PosterCache.shared.cached(u) == nil else { return }
+            let u = u0
+            guard u == url, image == nil, PosterCache.shared.cached(u) == nil else { return }
             Task {
                 guard let i = await PosterCache.shared.loadLocal(u) else { return }
                 MenuGate.after("poster." + u.absoluteString) { if image == nil { withAnimation(.easeOut(duration: 0.2)) { image = i } } }
