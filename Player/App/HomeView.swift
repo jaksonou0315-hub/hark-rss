@@ -1325,9 +1325,19 @@ struct HeroCarousel: View {
     private func slide(_ it: LibraryItem, width: CGFloat) -> some View {
         let d = metas[it.id]
         return ZStack(alignment: .bottom) {
-            PosterImage(url: Device.isPad ? (it.backdrop ?? d?.posterHi ?? it.poster) : (d?.posterHi ?? it.poster ?? it.backdrop), title: "")
-                .frame(width: width, height: heroH)
-                .clipped()
+            // 1.23.89：iPhone 海报顶端放在状态栏下面（不再被状态栏压住），状态栏后面是同一张海报的模糊延伸
+            let u = Device.isPad ? (it.backdrop ?? d?.posterHi ?? it.poster) : (d?.posterHi ?? it.poster ?? it.backdrop)
+            ZStack(alignment: .top) {
+                if !Device.isPad {
+                    PosterImage(url: u, title: "").frame(width: width, height: heroH).blur(radius: 24, opaque: true).clipped()
+                }
+                PosterImage(url: u, title: "")
+                    .frame(width: width, height: Device.isPad ? heroH : heroH - safeTop)
+                    .clipped()
+                    .padding(.top, Device.isPad ? 0 : safeTop)
+            }
+            .frame(width: width, height: heroH, alignment: .top)
+            .clipped()
                 .overlay(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.45),
                                                 .init(color: HomeStyle.bg.opacity(0.85), location: 0.78), .init(color: HomeStyle.bg, location: 1)],
                                         startPoint: .top, endPoint: .bottom))
