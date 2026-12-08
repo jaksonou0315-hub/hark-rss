@@ -328,6 +328,26 @@ enum MusicArtistData {
         let rest = all.filter { (plays[$0.id] ?? 0) == 0 }
         return (played + rest, true)
     }
+    /// 1.23.67 合作：歌手栏里有这位歌手（含别名）又有别人的歌（「A & B」「A feat. B」等），整个曲库里找
+    @MainActor static func collabs(_ raw: String) -> [MusicTrack] {
+        let name = ArtistAlias.canon(raw)
+        var mine = ArtistAlias.shared.names(of: name)
+        mine.insert(name.lowercased())
+        var seen = Set<String>()
+        return MusicStore.shared.tracks.filter { t in
+            var ns = MusicStore.artistNames(t.artist)
+            // 「아이유 (IU)」：括号外和括号里都算名字
+            for n in ns where n.contains("(") || n.contains("（") {
+                let bits = n.components(separatedBy: CharacterSet(charactersIn: "()（）")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                if bits.count > 1 { ns.formUnion(bits) }
+            }
+            guard ns.count >= 3, !ns.isDisjoint(with: mine) else { return false }
+            // 去掉整串和自己的名字，还剩别人才算合作
+            let others = ns.subtracting(mine).subtracting([t.artist.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)])
+            return !others.isEmpty && seen.insert(t.title.lowercased() + "|" + t.artist.lowercased()).inserted
+        }
+        .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
 }
 
 struct MusicArtistView: View {
@@ -371,8 +391,9 @@ struct MusicArtistView: View {
         let full = albums.filter { $0.tracks.count > 6 }
         let small = albums.filter { $0.tracks.count <= 6 }
         let videos = store.mvs(artist: name)
+        let collabs = MusicArtistData.collabs(name)
         let tabs: [(Int, String)] = [(0, songs.played ? "常听歌曲" : "热门歌曲")]
-            + (full.isEmpty ? [] : [(1, "专辑")]) + (small.isEmpty ? [] : [(2, "单曲 / EP")]) + (videos.isEmpty ? [] : [(3, "音乐视频")])
+            + (full.isEmpty ? [] : [(1, "专辑")]) + (small.isEmpty ? [] : [(2, "单曲 / EP")]) + (collabs.isEmpty ? [] : [(4, "合作")]) + (videos.isEmpty ? [] : [(3, "音乐视频")])
         let cur = tabs.contains { $0.0 == tab } ? tab : 0
         let latest = albums.first
         let bg = CoverTint.vivid(tint)
@@ -434,6 +455,13 @@ struct MusicArtistView: View {
                 case 1: albumGrid(full)
                 case 2: albumGrid(small)
                 case 3: MusicMVGrid(list: videos, showArtist: false).padding(.horizontal, 16).padding(.top, 14)
+                case 4:
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(collabs.enumerated()), id: \.element.id) { i, t in
+                            MusicCardRow(track: t, number: nil, showAlbum: true, select: sel(t)) { player.play(collabs, start: i) }
+                        }
+                    }
+                    .padding(.horizontal, 4).padding(.top, 10)
                 default:
                     let list = Array(songs.list.prefix(songLimit))
                     LazyVStack(spacing: 0) {
