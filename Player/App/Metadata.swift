@@ -548,7 +548,7 @@ extension TMDB {
                             posterHi: o.str("poster_path").flatMap { URL(string: imageBase + "w780" + $0) },
                             totalEpisodes: o.int("number_of_episodes"),
                             seasonCount: o.int("number_of_seasons"),
-                            runtime: o.int("runtime"),
+                            runtime: o.int("runtime") ?? (o["episode_run_time"] as? [Int])?.first ?? o.dict("last_episode_to_air")?.int("runtime"),
                             cast: cast,
                             tagline: o.str("tagline"),
                             certification: cert,

@@ -194,7 +194,7 @@ struct DetailView: View {
                                 actionRow(item)
                                 overview(item)
                                 if item.isTV { episodes(item) } else if item.files.count > 1 { versions(item) }
-                                if let f = firstPlayable(item) { MediaInfoCards(file: f, runtimeMin: item.isTV ? nil : details?.runtime) }
+                                if let f = firstPlayable(item) { MediaInfoCards(file: f, runtimeMin: details?.runtime) }
                                 cast
                                 genres
                                 recent(item)

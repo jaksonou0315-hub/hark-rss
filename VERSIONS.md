@@ -289,3 +289,6 @@
 
 ## 1.23.79 (266)
 - 影视页面（首页、分类、合集、搜索、厂牌页）也可选背景：VideoBackdrop（AppStorage video.bgStyle，默认「原色」）；设置›播放 新增「外观 · 影视背景」。风格列表加「原色」。
+
+## 1.23.80 (267)
+- 剧集详情媒体信息也显示码率（估算）：TMDB 剧集取 episode_run_time / last_episode_to_air.runtime 作为单集时长。
