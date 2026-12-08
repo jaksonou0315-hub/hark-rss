@@ -668,7 +668,7 @@ struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double?
     @State private var showQueue = false
-    @State private var showLyrics = false
+    @State private var showLyrics = true    // 1.23.77：打开播放页直接是大封面 + 播放控制（用户要图二样式）
     @State private var tint: UIColor?
     @State private var goto: MusicGoto?
     @State private var scrape: MusicTrack?
