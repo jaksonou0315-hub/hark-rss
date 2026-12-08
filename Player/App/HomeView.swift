@@ -883,10 +883,24 @@ struct HomeView: View {
         // Long-press menu open (or just closing): swapping the shelves under it made the lift/dismiss stutter.
         if MenuGate.busy { MenuGate.pending = true; return }
         if !force, library.scanning || library.dirScan != nil || library.enrichLeft > 0, Date().timeIntervalSince(lastBuild) < 15 { return }
+        // 1.23.68：在后台时不重排（以前退到后台还在主线程跑分类正则，系统等 5 秒杀进程）
+        if UIApplication.shared.applicationState == .background { bgDirty = true; return }
         lastBuild = Date()
-        var t = Transaction(); t.disablesAnimations = true
-        withTransaction(t) { shelves = HomeShelves.build(library.items, marks: marks) }
+        // 分类要跑很多正则：先在后台线程把每部片的分类算好（有缓存），主线程只做分组，不卡界面
+        let items = library.items
+        buildGen += 1
+        let gen = buildGen
+        Task.detached(priority: .userInitiated) {
+            for i in items { _ = Groupings.autoCategory(i) }
+            await MainActor.run {
+                guard gen == buildGen else { return }
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { shelves = HomeShelves.build(library.items, marks: marks) }
+            }
+        }
     }
+    @State private var buildGen = 0
+    @State private var bgDirty = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -973,6 +987,9 @@ struct HomeView: View {
             }
             .onReceive(marks.objectWillChange.debounce(for: .seconds(0.3), scheduler: RunLoop.main)) { _ in rebuild() }
             .onAppear { rebuild(force: true) }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                if bgDirty { bgDirty = false; rebuild(force: true) }
+            }
             .onChange(of: library.loaded) { _, v in if v { rebuild(force: true) } }
             .onChange(of: library.preview) { _, v in if v { rebuild(force: true) } }
             .onChange(of: library.scanning) { _, v in if !v { rebuild(force: true) } }

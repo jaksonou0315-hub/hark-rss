@@ -251,3 +251,4 @@
 
 ## 1.23.68 (build 255)
 - 冷启动：保存片库时另存小快照 home.json（继续观看 + 最近添加 300 部）；启动先读它立刻画首页并把首屏横幅/海报从磁盘读进内存，完整 library.json 读完再替换（LibraryStore.preview）。骨架屏第一排改成「继续观看」横图。扫盘/同步/TMDB 补全本来就在读完后或延迟 25–60 秒才开始。
+- 卡顿（用户 .ips：HomeShelves.build 在主线程跑 autoBL 正则，退到后台时 8BADF00D 被杀；cpu_resource 54%）：rebuild 先在后台线程把每部片分类算进缓存，主线程只分组；App 在后台时不重排，回到前台再排。
