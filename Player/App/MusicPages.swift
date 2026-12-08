@@ -886,15 +886,15 @@ struct NowPlayingView: View {
             let frac = min(1, max(0, (scrub ?? e) / dur))
             // 1.23.82：播放时已播部分是波浪线，暂停 / 拖动时变直线
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.18)).frame(height: 5)
+                Capsule().fill(Color.primary.opacity(0.18)).frame(height: 3)
                 WaveLine(amp: player.playing && scrub == nil ? 7 : 0, phase: e * 4)
-                    .stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .frame(width: max(8, g.size.width * frac), height: 26)
                     .animation(.easeInOut(duration: 0.35), value: player.playing)
                     .animation(.easeInOut(duration: 0.8), value: tint)
-                Circle().fill(CoverTint.accent(tint)).frame(width: scrub == nil ? 12 : 18)
+                Circle().fill(CoverTint.accent(tint)).frame(width: scrub == nil ? 9 : 16)
                     .animation(.easeInOut(duration: 0.8), value: tint)
-                    .offset(x: max(0, g.size.width * frac - (scrub == nil ? 6 : 9)))
+                    .offset(x: max(0, g.size.width * frac - (scrub == nil ? 4.5 : 8)))
             }
             .frame(height: 28)
             .frame(maxHeight: .infinity)
