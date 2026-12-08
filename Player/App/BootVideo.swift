@@ -7,6 +7,7 @@ struct BootVideo: View {
     var done: () -> Void
     @State private var player: AVPlayer?
     @State private var leaving = false
+    @State private var endObs: Any?
 
     var body: some View {
         ZStack {
@@ -27,14 +28,19 @@ struct BootVideo: View {
         p.preventsDisplaySleepDuringVideoPlayback = false
         NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main) { _ in leave() }
         player = p
+        // 1.23.87：logo 停稳后（4.9 秒）直接淡出到主页，不停在灰白底上
+        endObs = p.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: 4.9, preferredTimescale: 600))], queue: .main) { leave() }
         p.play()
         // 保险：视频出问题时最多 7 秒也进主页
         DispatchQueue.main.asyncAfter(deadline: .now() + 7) { leave() }
     }
     private func leave() {
         guard !leaving else { return }
-        withAnimation(.easeOut(duration: 0.35)) { leaving = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { player?.pause(); player = nil; done() }
+        withAnimation(.easeInOut(duration: 0.6)) { leaving = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+            if let o = endObs { player?.removeTimeObserver(o); endObs = nil }
+            player?.pause(); player = nil; done()
+        }
     }
 }
 
