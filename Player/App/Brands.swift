@@ -41,7 +41,7 @@ extension Groupings.Studio {
     /// 字标和底色同色系的，画成白色剪影（logo PNG 有透明底才行；CN、漫威是不透明整图，保持原样）
     var cardWhite: Bool {
         switch self {
-        case .nick, .dc, .muppets: true
+        case .nick, .dc: true      // 1.23.69 布偶去掉：它的 logo 是蓝底黄字多色，涂白后糊成一团（用户截图）
         default: false
         }
     }
