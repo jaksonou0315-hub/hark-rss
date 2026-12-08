@@ -447,9 +447,25 @@ enum PinyinKey {
         CFStringTransform(m, nil, kCFStringTransformMandarinLatin, false)
         CFStringTransform(m, nil, kCFStringTransformStripDiacritics, false)
         let words = (m as String).lowercased().split(whereSeparator: { $0 == " " || $0 == "\u{2019}" || $0 == "'" })
-        let full = words.joined()
-        let initials = String(words.compactMap(\.first))
-        return full + " " + initials
+        return words.joined(separator: " ")    // 1.23.85：保留音节边界「zhou jie lun」
+    }
+    /// 1.23.85：拼音只从音节开头匹配（「iu」不再命中「liu」），首字母至少 2 个字母才算
+    static func match(_ key: String, _ q: String) -> Bool {
+        let syl = key.split(separator: " ").map(String.init)
+        guard !syl.isEmpty else { return false }
+        let initials = String(syl.compactMap(\.first))
+        if q.count >= 2 && initials.contains(q) { return true }
+        for i in syl.indices {
+            var rest = Substring(q)
+            for sy in syl[i...] {
+                if rest.isEmpty { break }
+                if rest.hasPrefix(sy) { rest = rest.dropFirst(sy.count) }
+                else if sy.hasPrefix(rest) { rest = ""; break }
+                else { break }
+            }
+            if rest.isEmpty { return true }
+        }
+        return false
     }
 }
 

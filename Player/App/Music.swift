@@ -250,7 +250,7 @@ final class MusicStore: ObservableObject {
         if q.isEmpty || s.localizedCaseInsensitiveContains(q) { return true }
         guard let k = pinyin[s], !k.isEmpty else { return false }
         let qq = q.lowercased().filter { $0 != " " }
-        return !qq.isEmpty && qq.allSatisfy({ $0.isASCII }) && k.contains(qq)
+        return !qq.isEmpty && qq.allSatisfy({ $0.isASCII }) && PinyinKey.match(k, qq)
     }
     @Published var scanning: String?
     @Published var lastResult: String?
