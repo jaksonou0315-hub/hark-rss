@@ -313,9 +313,9 @@ struct MusicRegionRow: View {
         let list = MusicRegion.allCases.filter { (cnt[$0] ?? 0) > 0 }
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Text("地区").font(.title2.bold()).padding(.top, 26).padding(.bottom, 10)
+                Text("地区").font(.title3.bold()).padding(.top, 22).padding(.bottom, 8)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) {
+                    LazyHStack(spacing: 10) {
                         ForEach(list, id: \.self) { r in
                             NavigationLink(value: MusicRoute.region(r.rawValue)) { card(r, count: cnt[r] ?? 0, covers: covers[r] ?? []) }
                                 .buttonStyle(.plain)
@@ -347,37 +347,22 @@ struct MusicRegionRow: View {
         return (c, best.mapValues { Array($0.sorted { $0.1 > $1.1 }.map(\.0).prefix(3)) })
     }
 
-    /// 1.23.90 用户嫌丑：去掉彩色渐变 + 小封面堆叠；改成 Apple Music 风格——封面模糊铺底、一张大封面斜放右下角出血
+    /// 1.23.94 用户：越来越丑，要小——小胶囊卡：左边一张小封面，右边名字 + 首数，玻璃底
     private func card(_ r: MusicRegion, count: Int, covers: [String]) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(r.title).font(.title2.bold())
-            Text("\(r.subtitle) · \(count) 首").font(.caption.weight(.semibold)).opacity(0.8)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.white)
-        .padding(14)
-        .frame(width: 220, height: 140, alignment: .topLeading)
-        .background(alignment: .bottomTrailing) {
+        HStack(spacing: 10) {
             if let c = covers.first {
-                MusicCover(cover: c, size: 104, corner: 10)
-                    .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
-                    .rotationEffect(.degrees(14))
-                    .offset(x: 18, y: 20)
+                MusicCover(cover: c, size: 40, corner: 8)
+            } else {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 40, height: 40)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(r.title).font(.subheadline.bold()).lineLimit(1)
+                Text("\(count) 首").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .background {
-            ZStack {
-                if let c = covers.first {
-                    MusicCover(cover: c, size: 240, corner: 0).blur(radius: 30, opaque: true).scaleEffect(1.3)
-                } else {
-                    LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                }
-                LinearGradient(colors: [.black.opacity(0.45), .black.opacity(0.1)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-        }
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
