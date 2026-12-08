@@ -336,12 +336,13 @@ enum MusicArtistData {
         var seen = Set<String>()
         return MusicStore.shared.tracks.filter { t in
             var ns = MusicStore.artistNames(t.artist)
+            guard ns.count >= 3 else { return false }   // 真有两个以上歌手
             // 「아이유 (IU)」：括号外和括号里都算名字
             for n in ns where n.contains("(") || n.contains("（") {
                 let bits = n.components(separatedBy: CharacterSet(charactersIn: "()（）")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                 if bits.count > 1 { ns.formUnion(bits) }
             }
-            guard ns.count >= 3, !ns.isDisjoint(with: mine) else { return false }
+            guard !ns.isDisjoint(with: mine) else { return false }
             // 去掉整串和自己的名字，还剩别人才算合作
             let others = ns.subtracting(mine).subtracting([t.artist.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)])
             return !others.isEmpty && seen.insert(t.title.lowercased() + "|" + t.artist.lowercased()).inserted
