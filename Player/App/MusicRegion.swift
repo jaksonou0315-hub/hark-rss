@@ -309,7 +309,7 @@ struct MusicRegionRow: View {
     @ObservedObject private var store = MusicStore.shared
 
     var body: some View {
-        let cnt = regionCounts()
+        let (cnt, covers) = regionStats()
         let list = MusicRegion.allCases.filter { (cnt[$0] ?? 0) > 0 }
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
@@ -317,7 +317,7 @@ struct MusicRegionRow: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
                         ForEach(list, id: \.self) { r in
-                            NavigationLink(value: MusicRoute.region(r.rawValue)) { card(r, count: cnt[r] ?? 0) }
+                            NavigationLink(value: MusicRoute.region(r.rawValue)) { card(r, count: cnt[r] ?? 0, covers: covers[r] ?? []) }
                                 .buttonStyle(.plain)
                         }
                     }
@@ -328,13 +328,26 @@ struct MusicRegionRow: View {
         }
     }
 
-    private func regionCounts() -> [MusicRegion: Int] {
+    /// 每个地区：歌数 + 最常听 / 歌最多的 3 张专辑封面（1.23.69 卡片上叠几张海报）
+    private func regionStats() -> ([MusicRegion: Int], [MusicRegion: [String]]) {
         var c: [MusicRegion: Int] = [:]
-        for t in store.musicTracks { if let r = regions.byTrack[t.id].flatMap(RegionTag.init(code:)) { c[r.region, default: 0] += 1 } }
-        return c
+        var regOf: [String: MusicRegion] = [:]
+        for t in store.musicTracks { if let r = regions.byTrack[t.id].flatMap(RegionTag.init(code:)) { c[r.region, default: 0] += 1; regOf[t.id] = r.region } }
+        let plays = MusicUserData.shared.plays
+        var best: [MusicRegion: [(String, Int)]] = [:]
+        for a in store.albums {
+            guard let cover = a.cover else { continue }
+            var per: [MusicRegion: Int] = [:]
+            for t in a.tracks { if let r = regOf[t.id] { per[r, default: 0] += 1 } }
+            guard let top = per.max(by: { $0.value < $1.value }), top.value * 2 > a.tracks.count else { continue }
+            let r = top.key
+            let score = a.tracks.reduce(0) { $0 + (plays[$1.id] ?? 0) } * 100 + a.tracks.count
+            best[r, default: []].append((cover, score))
+        }
+        return (c, best.mapValues { Array($0.sorted { $0.1 > $1.1 }.map(\.0).prefix(3)) })
     }
 
-    private func card(_ r: MusicRegion, count: Int) -> some View {
+    private func card(_ r: MusicRegion, count: Int, covers: [String]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Spacer(minLength: 0)
             Text(r.title).font(.title3.bold())
@@ -342,9 +355,22 @@ struct MusicRegionRow: View {
         }
         .foregroundStyle(.white)
         .padding(12)
-        .frame(width: 132, height: 84, alignment: .bottomLeading)
+        .frame(width: 168, height: 104, alignment: .bottomLeading)
+        .background(alignment: .topTrailing) {
+            // 右上角斜着叠三张封面
+            ZStack {
+                ForEach(Array(covers.enumerated().reversed()), id: \.offset) { i, c in
+                    MusicCover(cover: c, size: 46, corner: 6)
+                        .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+                        .rotationEffect(.degrees(Double(i) * -8 + 6))
+                        .offset(x: CGFloat(i) * -22, y: CGFloat(i) * 3)
+                }
+            }
+            .padding(.top, 10).padding(.trailing, 10)
+        }
         .background(LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -365,11 +391,7 @@ struct MusicRegionView: View {
     }
 
     var body: some View {
-        let tracks = store.musicTracks.filter(match)
-        let ids = Set(tracks.map(\.id))
-        let albums = store.albums.filter { a in a.tracks.filter { ids.contains($0.id) }.count * 2 > a.tracks.count }
-        let artists = Dictionary(grouping: albums, by: \.artist).map { MusicArtist(name: $0.key, albums: $0.value) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let (artists, albumsSorted, tracks) = organized()
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if region == .cpop {
@@ -396,7 +418,7 @@ struct MusicRegionView: View {
                     }
                 case 1:
                     LazyVGrid(columns: cols, spacing: 18) {
-                        ForEach(albums) { a in
+                        ForEach(albumsSorted) { a in
                             NavigationLink(value: MusicRoute.album(a.id)) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     MusicCover(cover: a.cover, gen: (a.title, a.artist))
@@ -434,6 +456,36 @@ struct MusicRegionView: View {
             .padding(.bottom, 90)
         }
         .navigationTitle(region.title)
+    }
+
+    private func organized() -> ([MusicArtist], [MusicAlbum], [MusicTrack]) {
+        let tracks0 = store.musicTracks.filter(match)
+        let ids = Set(tracks0.map(\.id))
+        // 1.23.69 整理（用户：点进去乱七八糟）：
+        // 专辑按歌手归在一起、新的在前；歌手用片库已合并好的歌手（不出现合作名 / 未知歌手），歌多的在前；歌曲按歌手 → 专辑排
+        let albums = store.albums.filter { a in a.tracks.filter { ids.contains($0.id) }.count * 2 > a.tracks.count }
+        let albumIds = Set(albums.map(\.id))
+        let artists = store.artists.compactMap { a -> (MusicArtist, Int)? in
+            guard a.name != "未知歌手", !a.name.isEmpty, !ArtistAlias.isCollab(a.name) else { return nil }
+            let mine = a.albums.filter { albumIds.contains($0.id) }
+            let n = mine.reduce(0) { $0 + $1.tracks.count }
+            return mine.isEmpty ? nil : (MusicArtist(name: a.name, albums: mine), n)
+        }
+        .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
+        .map(\.0)
+        let rank = Dictionary(artists.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { a, _ in a })
+        let artistKey: (String) -> Int = { name in rank[name] ?? rank[MusicGrouping.primaryArtist(name)] ?? Int.max }
+        let albumsSorted = albums.sorted {
+            let a = artistKey($0.artist), b = artistKey($1.artist)
+            if a != b { return a < b }
+            if $0.artist != $1.artist { return $0.artist.localizedStandardCompare($1.artist) == .orderedAscending }
+            return ($0.year ?? 0) > ($1.year ?? 0)
+        }
+        let albumPos = Dictionary(albumsSorted.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var trackAlbum: [String: Int] = [:]
+        for a in albumsSorted { for (i, t) in a.tracks.enumerated() { trackAlbum[t.id] = (albumPos[a.id] ?? 0) * 10_000 + i } }
+        let tracks = tracks0.sorted { (trackAlbum[$0.id] ?? Int.max) < (trackAlbum[$1.id] ?? Int.max) }
+        return (artists, albumsSorted, tracks)
     }
 
     private func subChip(_ title: String, _ s: MusicCSub?) -> some View {

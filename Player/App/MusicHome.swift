@@ -205,10 +205,10 @@ struct MusicHomeSections: View {
 
             continueSection
             favoritesSection
-            MusicRegionRow()
             MusicChartSection()
             artistsSection
             recentAlbumsSection
+            MusicRegionRow()      // 1.23.69 用户：地区放到最最最下面
         }
     }
 
