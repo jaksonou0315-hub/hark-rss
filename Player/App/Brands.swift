@@ -122,7 +122,7 @@ struct BrandPageView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            HomeStyle.bg.ignoresSafeArea()
+            VideoBackdrop()
             LinearGradient(colors: [studio.tint, studio.tint.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
                 .frame(height: 560)
                 .ignoresSafeArea(edges: .top)

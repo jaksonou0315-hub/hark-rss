@@ -2,11 +2,12 @@ import SwiftUI
 
 /// 1.23.78：音乐 / 电台 / 播客 / 电子书页面的背景风格（磨砂玻璃卡片放在上面）
 enum MusicBGStyle: String, CaseIterable, Identifiable {
-    case blobs, cover, navy, aurora, sunset, sakura, forest, graphite
+    case classic, blobs, cover, navy, aurora, sunset, sakura, forest, graphite
     var id: String { rawValue }
     static let key = "music.bgStyle"
     var title: String {
         switch self {
+        case .classic: "原色"
         case .blobs: "蓝橙光斑"
         case .cover: "随封面变色"
         case .navy: "深蓝橙光"
@@ -21,6 +22,7 @@ enum MusicBGStyle: String, CaseIterable, Identifiable {
     /// 底色 + 四个光斑 (颜色, x, y, 半径 比例)
     var base: Color {
         switch self {
+        case .classic: HomeStyle.bg
         case .blobs: Self.c(14,16,26)
         case .cover: .black
         case .navy: Self.c(8,9,14)
@@ -42,6 +44,13 @@ enum MusicBGStyle: String, CaseIterable, Identifiable {
         default: []
         }
     }
+}
+
+/// 影视页面用，默认原色
+struct VideoBackdrop: View {
+    @AppStorage("video.bgStyle") private var raw = MusicBGStyle.classic.rawValue
+    @ObservedObject private var player = MusicPlayer.shared
+    var body: some View { MusicBackdropView(style: MusicBGStyle(rawValue: raw) ?? .classic, cover: player.current?.cover) }
 }
 
 struct MusicBackdrop: View {
@@ -98,7 +107,8 @@ extension View {
 
 /// 设置里的缩略图选择器
 struct MusicBGPicker: View {
-    @AppStorage(MusicBGStyle.key) private var raw = MusicBGStyle.cover.rawValue
+    @AppStorage private var raw: String
+    init(key: String = MusicBGStyle.key, def: MusicBGStyle = .cover) { _raw = AppStorage(wrappedValue: def.rawValue, key) }
     @ObservedObject private var player = MusicPlayer.shared
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {

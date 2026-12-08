@@ -928,7 +928,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ZStack(alignment: .top) {
-                HomeStyle.bg.ignoresSafeArea()
+                VideoBackdrop()
                 if !library.loaded && !library.preview {
                     HomeSkeleton()
                 } else if library.items.isEmpty && !library.scanning {
@@ -1712,7 +1712,7 @@ struct ItemGridView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            HomeStyle.bg.ignoresSafeArea()
+            VideoBackdrop()
             ScrollView {
                 // sub-category chip bar removed (user 2025-11-26): 「全部 · N」 on each shelf opens that sub-category
                 if showShelves { subShelvesView } else {
@@ -2044,7 +2044,7 @@ struct BucketListView: View {
     let buckets: [Bucket]
     var body: some View {
         ZStack {
-            HomeStyle.bg.ignoresSafeArea()
+            VideoBackdrop()
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
                     ForEach(Array(buckets.enumerated()), id: \.element.id) { i, b in
@@ -2120,7 +2120,7 @@ struct LibrarySearchView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                HomeStyle.bg.ignoresSafeArea()
+                VideoBackdrop()
                 ScrollView {
                     if q.isEmpty {
                         VStack(alignment: .leading, spacing: 14) {
