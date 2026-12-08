@@ -166,6 +166,7 @@ struct PlaybackSettingsPage: View {
     @EnvironmentObject var settings: AppSettings
     @State private var mpvCrashed = MPVGuard.crashed
     @AppStorage("play.autoNext") private var autoNext = true
+    @AppStorage("boot.video") private var bootVideo = true
     @AppStorage("play.skipIntro") private var skipIntro = false
     @AppStorage("play.onlineSegments") private var onlineSegs = true
     @AppStorage("play.skipCredits") private var skipCredits = false
@@ -180,6 +181,7 @@ struct PlaybackSettingsPage: View {
                 Toggle(isOn: $onlineSegs) { SettingRowLabel(title: "在线匹配片头片尾", detail: "使用 TheIntroDB，需要影片已刮削到 TMDB") }
                 Toggle(isOn: $skipCredits) { SettingRowLabel(title: "自动跳过片尾", detail: "按片尾区间跳过，保留已识别的彩蛋") }
                 Toggle(isOn: $skipPreview) { SettingRowLabel(title: "自动跳过预告", detail: "仅在匹配到可靠时间时自动跳过") }
+                Toggle(isOn: $bootVideo) { SettingRowLabel(title: "开机动画", detail: "冷启动时播放 6 秒动画，轻点可跳过") }
             } header: { Text("播放习惯") } footer: {
                 Text("播放时右上角「片头片尾」按钮可把当前位置标为片头结束或片尾开始，整部剧通用。没开自动跳过时，到片头会显示「跳过片头」按钮。")
             }

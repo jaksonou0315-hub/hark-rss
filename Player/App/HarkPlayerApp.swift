@@ -24,7 +24,10 @@ struct HarkPlayerApp: App {
                     .environmentObject(library)
                     .environmentObject(router)
                     .environmentObject(settings)
-                if showIntro { LaunchIntro(library: library) { showIntro = false }.zIndex(10) }
+                // 1.23.76：开机动画改为 boot.mp4；设置里「开机动画」关掉就直接进主页
+                if showIntro && UserDefaults.standard.object(forKey: "boot.video") as? Bool ?? true {
+                    BootVideo { showIntro = false }.zIndex(10)
+                }
             }
             .preferredColorScheme(.dark)
             .tint(.pink)
