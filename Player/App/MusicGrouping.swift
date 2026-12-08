@@ -104,6 +104,19 @@ enum MusicGrouping {
             by[biggest]! += none
             units += by.keys.sorted().map { by[$0]! }
         }
+        // 1.24.0（用户 2026-12-08「不用专辑放在一起了」）：同名专辑里曲目号撞车（两个 1、两个 2）且年份不同 → 是不同专辑（꽃갈피 / 꽃갈피 둘），按年份拆开
+        units = units.flatMap { idx -> [[Int]] in
+            let slots = idx.compactMap { i in tracks[i].track.map { "\(tracks[i].disc ?? discFromName[i] ?? 1):\($0)" } }
+            guard Set(slots).count < slots.count else { return [idx] }
+            var by: [Int: [Int]] = [:]
+            var none: [Int] = []
+            for i in idx { if let y = tracks[i].year { by[y, default: []].append(i) } else { none.append(i) } }
+            guard by.count >= 2 else { return [idx] }
+            let biggest = by.max { $0.value.count < $1.value.count }!.key
+            by[biggest]! += none
+            return by.keys.sorted().map { by[$0]! }
+        }
+        var slotsByKey: [String: Set<String>] = [:]
         // 3) 每组定专辑艺人、显示名、key
         var out: [String: MusicGroupInfo] = [:]
         var byNorm: [String: (key: String, mb: String?)] = [:]
@@ -112,7 +125,9 @@ enum MusicGrouping {
         for idx in units {
             let ts = idx.map { tracks[$0] }
             let artist: String
-            if let a = mostCommon(ts.compactMap { $0.albumArtist?.trimmingCharacters(in: .whitespaces) }) {
+            let aas = ts.compactMap { $0.albumArtist?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            // 专辑歌手标签要占一半以上才算（只有一首合唱曲写了「HIGH4 & 아이유」时不能把整张专辑记到合唱名下）
+            if aas.count * 2 >= ts.count, let a = mostCommon(aas) {
                 artist = a
             } else if ts.contains(where: { $0.compilation == true }) {
                 artist = various
@@ -132,18 +147,25 @@ enum MusicGrouping {
             let common = mostCommon(originals) ?? ts[0].album
             let title = Set(originals).count > 1 ? stripDisc(common) : common
             let mb = mostCommon(ts.compactMap(\.mbAlbumId))
+            let unitSlots = Set(idx.compactMap { i in tracks[i].track.map { "\(tracks[i].disc ?? discFromName[i] ?? 1):\($0)" } })
             let normBase = normalize(artist).name + "\u{1}" + normalize(title).name
             var key: String
             if let mb, let k = byMB[mb] {
                 key = k
-            } else if let e = byNorm[normBase], e.mb == nil || mb == nil || e.mb == mb {
+            } else if let e = byNorm[normBase], e.mb == nil || mb == nil || e.mb == mb,
+                      slotsByKey[e.key, default: []].isDisjoint(with: unitSlots) {
                 key = e.key
             } else {
                 key = (artist + "\u{1}" + title).lowercased()
-                if byNorm[normBase] != nil, let mb { key += "\u{2}" + mb }
+                if byNorm[normBase] != nil {
+                    if let mb { key += "\u{2}" + mb }
+                    else { key += "\u{2}" + (ts.compactMap(\.year).first.map(String.init) ?? String(units.count)) }
+                    while infoByAuto[key] != nil { key += "+" }
+                }
                 byNorm[normBase] = byNorm[normBase] ?? (key, mb)
             }
             if let mb, byMB[mb] == nil { byMB[mb] = key }
+            slotsByKey[key, default: []].formUnion(unitSlots)
             if infoByAuto[key] == nil { infoByAuto[key] = (artist, title) }
             for i in idx {
                 out[tracks[i].id] = MusicGroupInfo(key: key, auto: key, artist: infoByAuto[key]!.artist,

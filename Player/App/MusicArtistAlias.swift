@@ -101,6 +101,8 @@ final class ArtistAlias: ObservableObject {
     private static func hasHangul(_ s: String) -> Bool { s.unicodeScalars.contains { (0xAC00...0xD7AF).contains($0.value) || (0x1100...0x11FF).contains($0.value) } }
     private static func hasKana(_ s: String) -> Bool { s.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) } }
 
+    /// 合唱名（「HIGH4 & 아이유 (IU)」）：不参与自动合并，也不能当主名（1.24.0，用户 2026-12-08「歌手名字也改错了」）
+    static func isCollab(_ s: String) -> Bool { MusicStore.artistNames(s).count >= 3 }
     private func runAuto() async {
         let store = MusicStore.shared
         // 库里出现过的歌手名（专辑歌手 + MV 合唱名单里的每个人）
@@ -109,7 +111,11 @@ final class ArtistAlias: ObservableObject {
         for a in store.albums { all.insert(a.artist) }
         for t in store.mvs { all.formUnion(MusicStore.artistNames(t.artist)) }
         all.formUnion(map.values)
-        all = all.filter { $0 != "未知歌手" && !$0.isEmpty }
+        all = all.filter { $0 != "未知歌手" && !$0.isEmpty && !Self.isCollab($0) }
+        // 以前自动合到合唱名下的，先撤掉（手动的不动）
+        let manual0 = list(manualKey)
+        var purged = false
+        for (k, v) in map where !manual0.contains(k) && (Self.isCollab(v) || Self.isCollab(k)) { map[k] = nil; purged = true }
         guard all.count > 1 else { return }
         let block = list(blockKey), manual = list(manualKey)
         let sizes = Dictionary(store.artists.map { ($0.name.lowercased(), $0.albums.count) }, uniquingKeysWith: +)
@@ -135,7 +141,7 @@ final class ArtistAlias: ObservableObject {
         // 2) 联网：按文字去对应地区的 Apple Music 搜歌手，名字完全对得上才记下它的 artistId；同一个 artistId = 同一个人
         var ids = (UserDefaults.standard.dictionary(forKey: idKey) as? [String: String]) ?? [:]
         let todo = all.filter { ids[$0.lowercased()] == nil && !block.contains($0.lowercased()) }.sorted()
-        for name in todo.prefix(150) {
+        for name in todo.prefix(400) {
             if Task.isCancelled { break }
             ids[name.lowercased()] = await Self.artistId(name) ?? ""
             UserDefaults.standard.set(ids, forKey: idKey)
@@ -168,7 +174,7 @@ final class ArtistAlias: ObservableObject {
                 changed = true
             }
         }
-        if changed { save() }
+        if changed || purged { save() }
     }
     private let idKey = "music.artistAliasIds"
     /// 1.23.62：查 artistId 时顺带记下 Apple Music 的流派（名字小写 → primaryGenreName），地区分类用，不额外联网
