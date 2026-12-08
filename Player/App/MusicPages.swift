@@ -740,25 +740,25 @@ struct NowPlayingView: View {
                 .padding(.horizontal, 28).padding(.top, 10)
                 // 播放控制
                 HStack {
-                    Button { player.cycleMode() } label: { Image(systemName: player.mode.icon).font(.title3).frame(width: 44, height: 44) }
+                    Button { player.cycleMode() } label: { Image(systemName: player.mode.icon).font(.title3).frame(width: 44, height: 44).npGlass(tint, deep: false, r: 22) }
                         .accessibilityLabel(player.mode.title)
                     Spacer()
-                    Button { player.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 34)) }
+                    Button { player.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 26)).frame(width: 76, height: 64).npGlass(tint, deep: false) }
                     Spacer()
                     Button { player.toggle() } label: {
                         ZStack {
-                            Circle().fill(fg).frame(width: 80, height: 80)
+                            Color.clear.frame(width: 104, height: 76).npGlass(tint, deep: true)
                             if player.loading {
-                                ProgressView().tint(light ? .white : .black)
+                                ProgressView().tint(.white)
                             } else {
                                 Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 32))
-                                    .foregroundStyle(light ? Color.white : Color.black)
+                                    .foregroundStyle(Color.white)
                                     .offset(x: player.playing ? 0 : 2)
                             }
                         }
                     }
                     Spacer()
-                    Button { player.next() } label: { Image(systemName: "forward.fill").font(.system(size: 34)) }
+                    Button { player.next() } label: { Image(systemName: "forward.fill").font(.system(size: 26)).frame(width: 76, height: 64).npGlass(tint, deep: false) }
                     Spacer()
                     Text(player.mode.title).font(.caption2).foregroundStyle(.secondary).frame(width: 44).lineLimit(2).minimumScaleFactor(0.7)
                 }
@@ -808,7 +808,14 @@ struct NowPlayingView: View {
                     ZStack(alignment: .top) {
                         LinearGradient(colors: [CoverTint.vivid(tint), CoverTint.vividDeep(tint)], startPoint: .top, endPoint: .bottom)
                         MusicCoverFill(cover: player.current?.cover)
-                            .frame(width: g.size.width, height: g.size.height * 0.52)
+                            .frame(width: g.size.width * 1.6, height: g.size.height * 1.2)
+                            .blur(radius: 60, opaque: true)
+                            .frame(width: g.size.width, height: g.size.height).clipped()
+                            .opacity(0.75)
+                        LinearGradient(colors: [.clear, CoverTint.vividDeep(tint).opacity(0.7)], startPoint: .center, endPoint: .bottom)
+                        GrainOverlay()
+                        MusicCoverFill(cover: player.current?.cover)
+                            .frame(width: g.size.width, height: g.size.height * 0.56)
                             .clipped()
                             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55),
                                                          .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
@@ -826,6 +833,7 @@ struct NowPlayingView: View {
                             .frame(width: g.size.width, height: g.size.height)
                             .clipped()
                         Color.black.opacity(0.32)
+                        GrainOverlay()
                     }
                 }
                 .ignoresSafeArea()
@@ -870,11 +878,17 @@ struct NowPlayingView: View {
         GeometryReader { g in
             let dur = max(player.duration, 1)
             let frac = min(1, max(0, (scrub ?? e) / dur))
+            // 1.23.82：播放时已播部分是波浪线，暂停 / 拖动时变直线
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.18))
-                Capsule().fill(Color.primary.opacity(0.8)).frame(width: max(8, g.size.width * frac))
+                Capsule().fill(Color.primary.opacity(0.18)).frame(height: 5)
+                WaveLine(amp: player.playing && scrub == nil ? 3.5 : 0, phase: e * 4)
+                    .stroke(Color.primary.opacity(0.9), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .frame(width: max(8, g.size.width * frac), height: 14)
+                    .animation(.easeInOut(duration: 0.35), value: player.playing)
+                Circle().fill(Color.primary).frame(width: scrub == nil ? 12 : 18)
+                    .offset(x: max(0, g.size.width * frac - (scrub == nil ? 6 : 9)))
             }
-            .frame(height: scrub == nil ? 8 : 12)
+            .frame(height: 18)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
@@ -887,5 +901,56 @@ struct NowPlayingView: View {
         }
         .frame(height: 24)
         }
+    }
+}
+
+
+/// 1.23.82 播放页：波浪进度线
+struct WaveLine: Shape {
+    var amp: CGFloat
+    var phase: Double
+    var animatableData: CGFloat { get { amp } set { amp = newValue } }
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let mid = r.midY, len: CGFloat = 22
+        p.move(to: CGPoint(x: r.minX, y: mid))
+        var x = r.minX
+        while x <= r.maxX {
+            p.addLine(to: CGPoint(x: x, y: mid + amp * CGFloat(sin(Double(x / len) * .pi * 2 - phase))))
+            x += 1.5
+        }
+        return p
+    }
+}
+
+/// 细颗粒哑光：一次生成的噪点图平铺
+struct GrainOverlay: View {
+    private static let img: UIImage = {
+        let n = 128
+        let f = UIGraphicsImageRenderer(size: CGSize(width: n, height: n))
+        return f.image { c in
+            for y in 0..<n { for x in 0..<n {
+                let v = CGFloat.random(in: 0...1)
+                UIColor(white: v, alpha: 0.09).setFill()
+                c.fill(CGRect(x: x, y: y, width: 1, height: 1))
+            } }
+        }
+    }()
+    var body: some View {
+        Image(uiImage: Self.img).resizable(resizingMode: .tile).blendMode(.overlay).allowsHitTesting(false)
+    }
+}
+
+extension View {
+    /// 播放页按钮底板：半透明磨砂 + 封面色
+    func npGlass(_ tint: UIColor?, deep: Bool, r: CGFloat = 26) -> some View {
+        background(
+            ZStack {
+                RoundedRectangle(cornerRadius: r, style: .continuous).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: r, style: .continuous)
+                    .fill((deep ? CoverTint.vividDeep(tint) : CoverTint.vivid(tint)).opacity(deep ? 0.75 : 0.3))
+            }
+            .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 0.5))
+        )
     }
 }
