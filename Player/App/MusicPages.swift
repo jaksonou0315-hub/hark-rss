@@ -56,6 +56,12 @@ enum CoverTint {
         let v = hsb(c)
         return Color(hue: v.h, saturation: min(v.s * 1.15, 0.62), brightness: 0.42)
     }
+    /// 1.23.83 波浪进度条：封面主色提亮，深色背景上看得清
+    static func accent(_ c: UIColor?) -> Color {
+        guard c != nil else { return .white }
+        let v = hsb(c)
+        return v.s < 0.12 ? Color(white: 0.92) : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.75), brightness: 0.95)
+    }
     static func vividDeep(_ c: UIColor?) -> Color {
         guard c != nil else { return Color(white: 0.06) }
         let v = hsb(c)
@@ -881,14 +887,16 @@ struct NowPlayingView: View {
             // 1.23.82：播放时已播部分是波浪线，暂停 / 拖动时变直线
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.18)).frame(height: 5)
-                WaveLine(amp: player.playing && scrub == nil ? 3.5 : 0, phase: e * 4)
-                    .stroke(Color.primary.opacity(0.9), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                    .frame(width: max(8, g.size.width * frac), height: 14)
+                WaveLine(amp: player.playing && scrub == nil ? 7 : 0, phase: e * 4)
+                    .stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .frame(width: max(8, g.size.width * frac), height: 26)
                     .animation(.easeInOut(duration: 0.35), value: player.playing)
-                Circle().fill(Color.primary).frame(width: scrub == nil ? 12 : 18)
+                    .animation(.easeInOut(duration: 0.8), value: tint)
+                Circle().fill(CoverTint.accent(tint)).frame(width: scrub == nil ? 12 : 18)
+                    .animation(.easeInOut(duration: 0.8), value: tint)
                     .offset(x: max(0, g.size.width * frac - (scrub == nil ? 6 : 9)))
             }
-            .frame(height: 18)
+            .frame(height: 28)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
@@ -899,7 +907,7 @@ struct NowPlayingView: View {
                 })
             .animation(.easeOut(duration: 0.15), value: scrub == nil)
         }
-        .frame(height: 24)
+        .frame(height: 30)
         }
     }
 }
@@ -912,7 +920,7 @@ struct WaveLine: Shape {
     var animatableData: CGFloat { get { amp } set { amp = newValue } }
     func path(in r: CGRect) -> Path {
         var p = Path()
-        let mid = r.midY, len: CGFloat = 22
+        let mid = r.midY, len: CGFloat = 30
         p.move(to: CGPoint(x: r.minX, y: mid))
         var x = r.minX
         while x <= r.maxX {
