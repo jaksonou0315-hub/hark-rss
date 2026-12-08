@@ -60,7 +60,7 @@ enum CoverTint {
     static func accent(_ c: UIColor?) -> Color {
         guard c != nil else { return .white }
         let v = hsb(c)
-        return v.s < 0.12 ? Color(white: 0.92) : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.75), brightness: 0.95)
+        return v.s < 0.18 ? .white : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.75), brightness: 0.95)
     }
     static func vividDeep(_ c: UIColor?) -> Color {
         guard c != nil else { return Color(white: 0.06) }
@@ -691,12 +691,17 @@ struct NowPlayingView: View {
         VStack(spacing: 0) {
             Capsule().fill(Color.primary.opacity(0.25)).frame(width: 40, height: 5).padding(.top, 8)
             if let t = player.current {
-                if showLyrics {
-                    // 1.23.32：上面整块留给封面大图，歌词从封面下面开始；点封面区域显示/收起播放控制
-                    Color.clear.frame(height: Device.windowSize.height * (chrome ? 0.3 : 0.46))
+                if showLyrics && chrome {
+                    // 1.23.96：控制区出来时只留封面区（点一下收起控制、看歌词），歌词不再浮在封面上
+                    Color.clear.frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
                         .onTapGesture { withAnimation { chrome.toggle() } }
-                    LyricsPane(big: true, onActivity: nil).frame(maxHeight: .infinity)
+                } else if showLyrics {
+                    // 1.23.32：上面整块留给封面大图，歌词从封面下面开始；点封面区域显示/收起播放控制
+                    Color.clear.frame(height: Device.windowSize.height * 0.46)
+                        .contentShape(Rectangle())
+                        .onTapGesture { withAnimation { chrome.toggle() } }
+                    LyricsPane(big: true, onActivity: nil).frame(maxHeight: .infinity).clipped()
                 } else {
                     Spacer(minLength: 12)
                     MusicCover(cover: t.cover, size: min(Device.windowSize.width - 56, 400), corner: 12)
@@ -766,7 +771,7 @@ struct NowPlayingView: View {
                     Spacer()
                     Button { player.next() } label: { Image(systemName: "forward.fill").font(.system(size: 26)).frame(width: 76, height: 64).npGlass(tint, deep: false) }
                     Spacer()
-                    Text(player.mode.title).font(.caption2).foregroundStyle(.secondary).frame(width: 44).lineLimit(2).minimumScaleFactor(0.7)
+                    Color.clear.frame(width: 44, height: 44)   // 1.23.96 和左边模式按钮对称，去掉悬空文字
                 }
                 .foregroundStyle(fg)
                 .padding(.horizontal, 28).padding(.top, 18)
@@ -782,12 +787,12 @@ struct NowPlayingView: View {
                 HStack {
                     Button { withAnimation { showLyrics.toggle() } } label: {
                         Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble").font(.title2)
-                            .foregroundStyle(showLyrics ? Color.pink : Color.secondary)
+                            .foregroundStyle(Color.white.opacity(showLyrics ? 0.95 : 0.6))
                     }
                     Spacer()
                     RoutePickerButton(tint: fgUI.withAlphaComponent(0.6)).frame(width: 44, height: 44)
                     Spacer()
-                    Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title2).foregroundStyle(.secondary) }
+                    Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title2).foregroundStyle(Color.white.opacity(0.6)) }
                 }
                 .padding(.horizontal, 48).padding(.top, 14)
                 HStack(spacing: 6) {
@@ -796,6 +801,13 @@ struct NowPlayingView: View {
                 }
                 .font(.footnote).foregroundStyle(.secondary)
                 .padding(.top, 10)
+                }
+                .frame(width: Device.windowSize.width)   // 1.23.96 定宽，左右 28pt 边距不再被撑没
+                .background(alignment: .top) {
+                    // 3：文字区下面压一层主色暗渐变，浅色封面上白字也看得清
+                    LinearGradient(colors: [.clear, CoverTint.vividDeep(tint).opacity(0.55), CoverTint.vividDeep(tint).opacity(0.7)],
+                                   startPoint: .top, endPoint: .init(x: 0.5, y: 0.25))
+                        .padding(.top, -60).allowsHitTesting(false)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -806,6 +818,8 @@ struct NowPlayingView: View {
             }
         }
         .padding(.bottom, 16)
+        .frame(width: Device.windowSize.width)
+        .clipped()
         .environment(\.colorScheme, light ? .light : .dark)
         .presentationDragIndicator(.hidden)
         .presentationBackground {
@@ -816,15 +830,18 @@ struct NowPlayingView: View {
                         MusicCoverFill(cover: player.current?.cover)
                             .frame(width: g.size.width * 1.6, height: g.size.height * 1.2)
                             .blur(radius: 60, opaque: true)
+                            .saturation(1.6)
                             .frame(width: g.size.width, height: g.size.height).clipped()
-                            .opacity(0.75)
+                            .opacity(0.85)
                         LinearGradient(colors: [.clear, CoverTint.vividDeep(tint).opacity(0.7)], startPoint: .center, endPoint: .bottom)
                         GrainOverlay()
+                        // 1.23.96：封面从状态栏下面开始，下半段渐隐到背景色，文字落在渐隐之后
                         MusicCoverFill(cover: player.current?.cover)
-                            .frame(width: g.size.width, height: g.size.height * 0.56)
+                            .frame(width: g.size.width, height: g.size.height * 0.5)
                             .clipped()
-                            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55),
-                                                         .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.45),
+                                                         .init(color: .clear, location: 0.92)], startPoint: .top, endPoint: .bottom))
+                            .padding(.top, ((UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 47) + 8)
                     }
                 }
                 .ignoresSafeArea()
@@ -836,9 +853,10 @@ struct NowPlayingView: View {
                         MusicCoverFill(cover: player.current?.cover)
                             .frame(width: g.size.width * 1.6, height: g.size.height * 1.2)
                             .blur(radius: 50, opaque: true)
+                            .saturation(1.6)
                             .frame(width: g.size.width, height: g.size.height)
                             .clipped()
-                        Color.black.opacity(0.32)
+                        Color.black.opacity(0.22)
                         GrainOverlay()
                     }
                 }
@@ -886,17 +904,17 @@ struct NowPlayingView: View {
             let frac = min(1, max(0, (scrub ?? e) / dur))
             // 1.23.82：播放时已播部分是波浪线，暂停 / 拖动时变直线
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.18)).frame(height: 3)
-                WaveLine(amp: player.playing && scrub == nil ? 7 : 0, phase: e * 4)
-                    .stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                Capsule().fill(Color.white.opacity(0.3)).frame(height: 4)
+                WaveLine(amp: player.playing && scrub == nil ? 10 : 0, phase: e * 4)
+                    .stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .frame(width: max(8, g.size.width * frac), height: 26)
                     .animation(.easeInOut(duration: 0.35), value: player.playing)
                     .animation(.easeInOut(duration: 0.8), value: tint)
-                Circle().fill(CoverTint.accent(tint)).frame(width: scrub == nil ? 9 : 16)
+                Circle().fill(CoverTint.accent(tint)).frame(width: scrub == nil ? 12 : 18)
                     .animation(.easeInOut(duration: 0.8), value: tint)
-                    .offset(x: max(0, g.size.width * frac - (scrub == nil ? 4.5 : 8)))
+                    .offset(x: max(0, g.size.width * frac - (scrub == nil ? 6 : 9)))
             }
-            .frame(height: 28)
+            .frame(height: 32)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
@@ -907,7 +925,7 @@ struct NowPlayingView: View {
                 })
             .animation(.easeOut(duration: 0.15), value: scrub == nil)
         }
-        .frame(height: 30)
+        .frame(height: 34)
         }
     }
 }
@@ -920,7 +938,7 @@ struct WaveLine: Shape {
     var animatableData: CGFloat { get { amp } set { amp = newValue } }
     func path(in r: CGRect) -> Path {
         var p = Path()
-        let mid = r.midY, len: CGFloat = 30
+        let mid = r.midY, len: CGFloat = 26
         p.move(to: CGPoint(x: r.minX, y: mid))
         var x = r.minX
         while x <= r.maxX {
