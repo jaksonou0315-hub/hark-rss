@@ -123,6 +123,7 @@ struct MusicBookView: View {
             if let a = store.album(bid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
         }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: bid))
+        .background(MusicBackdrop())
     }
 
     private func row(_ t: MusicTrack, i: Int, spoken: Bool, play: @escaping () -> Void) -> some View {

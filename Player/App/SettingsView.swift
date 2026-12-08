@@ -187,6 +187,10 @@ struct PlaybackSettingsPage: View {
             }
 
             Section {
+                MusicBGPicker()
+            } header: { Text("外观 · 背景风格") } footer: { Text("音乐、电台、播客、电子书页面一起变") }
+
+            Section {
                 Toggle("MP4/MOV 用苹果原生内核", isOn: $settings.nativeEngine)
                 if settings.nativeEngine {
                     Toggle(isOn: $settings.nativeRemux) { SettingRowLabel(title: "MKV 重封装给原生内核", detail: "实验：杜比视界 / 全景声走苹果原生，内封字幕暂不显示；失败自动换 VLC/MPV") }

@@ -106,7 +106,7 @@ private struct HomeHeader<Dest: Hashable>: View {
 
 private extension View {
     func homeCard(_ r: CGFloat = 20) -> some View {
-        background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: r, style: .continuous))
+        glassCard(r)
     }
 }
 
