@@ -62,6 +62,15 @@ enum CoverTint {
         let v = hsb(c)
         return v.s < 0.18 ? .white : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.75), brightness: 0.95)
     }
+    /// 1.23.97 M3 按钮：深色 = 主色，浅色 = 主色浅调（灰封面用中性灰）
+    static func m3Strong(_ c: UIColor?) -> Color {
+        let v = hsb(c)
+        return c == nil || v.s < 0.18 ? Color(white: 0.28) : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.7), brightness: 0.45)
+    }
+    static func m3Soft(_ c: UIColor?) -> Color {
+        let v = hsb(c)
+        return c == nil || v.s < 0.18 ? Color(white: 0.86) : Color(hue: v.h, saturation: 0.22, brightness: 0.9)
+    }
     static func vividDeep(_ c: UIColor?) -> Color {
         guard c != nil else { return Color(white: 0.06) }
         let v = hsb(c)
@@ -739,62 +748,68 @@ struct NowPlayingView: View {
                     Text(MusicTime.text(scrub ?? e))
                     Spacer()
                     if !player.quality.isEmpty {
-                        Text(player.quality).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.35)))
+                        HStack(spacing: 6) {
+                            Image(systemName: "waveform")
+                            Text(player.quality).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
                     }
                     Spacer()
-                    Text("-" + MusicTime.text(max(0, player.duration - (scrub ?? e))))
+                    Text(MusicTime.text(player.duration))
                 }
-                .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                .font(.subheadline).monospacedDigit().foregroundStyle(.white.opacity(0.75))
                 }
                 .padding(.horizontal, 28).padding(.top, 10)
-                // 播放控制
-                HStack {
-                    Button { player.cycleMode() } label: { Image(systemName: player.mode.icon).font(.title3).frame(width: 44, height: 44).npGlass(tint, deep: false, r: 22) }
-                        .accessibilityLabel(player.mode.title)
-                    Spacer()
-                    Button { player.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 26)).frame(width: 76, height: 64).npGlass(tint, deep: false) }
-                    Spacer()
+                // 1.23.97 播放控制：M3 三胶囊（上一首 / 播放暂停 / 下一首）
+                let unit = (Device.windowSize.width - 40 - 20) / 4
+                HStack(spacing: 10) {
+                    Button { player.previous() } label: {
+                        Image(systemName: "backward.end.fill").font(.system(size: 26)).foregroundStyle(CoverTint.m3Strong(tint))
+                            .frame(width: unit, height: 84).background(Capsule().fill(CoverTint.m3Soft(tint)))
+                    }
                     Button { player.toggle() } label: {
                         ZStack {
-                            Color.clear.frame(width: 104, height: 76).npGlass(tint, deep: true)
-                            if player.loading {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 32))
-                                    .foregroundStyle(Color.white)
-                                    .offset(x: player.playing ? 0 : 2)
+                            Capsule().fill(CoverTint.m3Strong(tint))
+                            if player.loading { ProgressView().tint(.white) } else {
+                                Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 34)).foregroundStyle(.white)
                             }
                         }
+                        .frame(width: unit * 2, height: 84)
                     }
-                    Spacer()
-                    Button { player.next() } label: { Image(systemName: "forward.fill").font(.system(size: 26)).frame(width: 76, height: 64).npGlass(tint, deep: false) }
-                    Spacer()
-                    Color.clear.frame(width: 44, height: 44)   // 1.23.96 和左边模式按钮对称，去掉悬空文字
+                    Button { player.next() } label: {
+                        Image(systemName: "forward.end.fill").font(.system(size: 26)).foregroundStyle(CoverTint.m3Strong(tint))
+                            .frame(width: unit, height: 84).background(Capsule().fill(CoverTint.m3Soft(tint)))
+                    }
                 }
-                .foregroundStyle(fg)
-                .padding(.horizontal, 28).padding(.top, 18)
-                // 音量
+                .buttonStyle(.plain)
+                .animation(.easeInOut(duration: 0.8), value: tint)
+                .padding(.top, 20)
+                // 音量：M3 粗条 + 竖滑块
                 HStack(spacing: 12) {
-                    Image(systemName: "speaker.fill").font(.caption)
-                    SystemVolumeSlider(tint: fgUI).frame(height: 34)
-                    Image(systemName: "speaker.wave.3.fill").font(.caption)
+                    Image(systemName: "speaker.fill").font(.subheadline)
+                    M3VolumeBar(played: CoverTint.accent(tint), rest: CoverTint.m3Soft(tint))
+                    Image(systemName: "speaker.wave.3.fill").font(.subheadline)
                 }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 28).padding(.top, 14)
-                // 歌词、输出设备、队列
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 28).padding(.top, 20)
+                // 歌词、播放模式、输出设备、队列：浅色圆角方块，等距
                 HStack {
                     Button { withAnimation { showLyrics.toggle() } } label: {
-                        Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble").font(.title2)
-                            .foregroundStyle(Color.white.opacity(showLyrics ? 0.95 : 0.6))
+                        Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble").font(.title3).m3Square(on: showLyrics)
                     }
                     Spacer()
-                    RoutePickerButton(tint: fgUI.withAlphaComponent(0.6)).frame(width: 44, height: 44)
+                    Button { player.cycleMode() } label: { Image(systemName: player.mode.icon).font(.title3).m3Square(on: player.mode != .order) }
+                        .accessibilityLabel(player.mode.title)
                     Spacer()
-                    Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title2).foregroundStyle(Color.white.opacity(0.6)) }
+                    RoutePickerButton(tint: .white).frame(width: 30, height: 30).m3Square(on: false)
+                    Spacer()
+                    Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title3).m3Square(on: false) }
                 }
-                .padding(.horizontal, 48).padding(.top, 14)
+                .foregroundStyle(.white)
+                .buttonStyle(.plain)
+                .padding(.horizontal, 28).padding(.top, 20)
                 HStack(spacing: 6) {
                     Image(systemName: "cloud.fill")
                     Text([MusicMeta.sourceName(t), player.engine].filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
@@ -902,18 +917,18 @@ struct NowPlayingView: View {
         GeometryReader { g in
             let dur = max(player.duration, 1)
             let frac = min(1, max(0, (scrub ?? e) / dur))
-            // 1.23.82：播放时已播部分是波浪线，暂停 / 拖动时变直线
+            // 1.23.97 M3：已播 = 粗波浪（暂停/拖动变直线），竖条滑块，未播 = 浅色粗条 + 末端小圆点
+            let W = g.size.width, x = W * frac
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.3)).frame(height: 4)
-                WaveLine(amp: player.playing && scrub == nil ? 10 : 0, phase: e * 4)
-                    .stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                    .frame(width: max(8, g.size.width * frac), height: 26)
+                Capsule().fill(CoverTint.m3Soft(tint).opacity(0.4)).frame(width: max(0, W - x - 10), height: 6).offset(x: min(W, x + 8))
+                Circle().fill(CoverTint.accent(tint)).frame(width: 5, height: 5).offset(x: W - 6)
+                WaveLine(amp: player.playing && scrub == nil ? 6 : 0, phase: e * 4)
+                    .stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .frame(width: max(0, x - 8), height: 28)
                     .animation(.easeInOut(duration: 0.35), value: player.playing)
-                    .animation(.easeInOut(duration: 0.8), value: tint)
-                Circle().fill(CoverTint.accent(tint)).frame(width: scrub == nil ? 12 : 18)
-                    .animation(.easeInOut(duration: 0.8), value: tint)
-                    .offset(x: max(0, g.size.width * frac - (scrub == nil ? 6 : 9)))
+                Capsule().fill(CoverTint.accent(tint)).frame(width: 5, height: scrub == nil ? 28 : 36).offset(x: max(0, x - 2.5))
             }
+            .animation(.easeInOut(duration: 0.8), value: tint)
             .frame(height: 32)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
@@ -930,6 +945,52 @@ struct NowPlayingView: View {
     }
 }
 
+
+/// 1.23.97 M3 音量条：读写系统音量（借 MPVolumeView 里的 UISlider）
+struct M3VolumeBar: View {
+    var played: Color, rest: Color
+    @State private var vol = Double(AVAudioSession.sharedInstance().outputVolume)
+    @State private var drag = false
+    private static let host = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 10, height: 10))
+    private static var slider: UISlider? { host.subviews.compactMap { $0 as? UISlider }.first }
+    var body: some View {
+        GeometryReader { g in
+            let W = g.size.width, x = W * vol
+            ZStack(alignment: .leading) {
+                Capsule().fill(rest.opacity(0.4)).frame(width: max(0, W - x - 10), height: 6).offset(x: min(W, x + 8))
+                Circle().fill(played).frame(width: 5, height: 5).offset(x: W - 6)
+                Capsule().fill(played).frame(width: max(0, x - 8), height: 6)
+                Capsule().fill(played).frame(width: 5, height: drag ? 30 : 24).offset(x: max(0, x - 2.5))
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in drag = true; vol = min(1, max(0, v.location.x / max(W, 1))); Self.slider?.setValue(Float(vol), animated: false) }
+                .onEnded { _ in drag = false })
+        }
+        .frame(height: 34)
+        .background(VolumeHostView().frame(width: 1, height: 1).opacity(0.01))
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("SystemVolumeDidChange"))) { _ in
+            if !drag { vol = Double(AVAudioSession.sharedInstance().outputVolume) }
+        }
+        .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
+            if !drag { vol = Double(AVAudioSession.sharedInstance().outputVolume) }
+        }
+    }
+    /// 把共用的 MPVolumeView 挂进视图层级（不在层级里 setValue 不生效，也会弹系统音量 HUD）
+    struct VolumeHostView: UIViewRepresentable {
+        func makeUIView(context: Context) -> UIView { let v = UIView(); v.addSubview(M3VolumeBar.host); return v }
+        func updateUIView(_ v: UIView, context: Context) { if M3VolumeBar.host.superview !== v { v.addSubview(M3VolumeBar.host) } }
+    }
+}
+
+extension View {
+    /// 1.23.97 底部功能键：浅色圆角方形底板
+    func m3Square(on: Bool) -> some View {
+        frame(width: 66, height: 56)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(on ? 0.3 : 0.14)))
+    }
+}
 
 /// 1.23.82 播放页：波浪进度线
 struct WaveLine: Shape {
