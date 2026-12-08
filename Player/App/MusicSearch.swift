@@ -34,12 +34,53 @@ struct MusicSearchView: View {
         }
     }
 
+    @ObservedObject private var user = MusicUserData.shared
+    /// 1.23.86 空搜索页：热门歌手（播放次数，其次专辑数）+ 最近添加专辑，横向大图
+    @ViewBuilder private var idle: some View {
+        let hot = store.artists.map { a in (a, a.albums.reduce(0) { s, al in s + al.tracks.reduce(0) { $0 + (user.plays[$1.id] ?? 0) } }) }
+            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.albums.count > $1.0.albums.count }.prefix(15).map(\.0)
+        let recent = store.albums.sorted { ($0.tracks.compactMap(\.added).max() ?? .distantPast) > ($1.tracks.compactMap(\.added).max() ?? .distantPast) }.prefix(15)
+        VStack(alignment: .leading, spacing: 26) {
+            if !hot.isEmpty {
+                Text("热门歌手").font(.title3.bold()).padding(.horizontal, 20)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 16) {
+                        ForEach(hot) { a in
+                            NavigationLink(value: MusicRoute.artist(a.name)) {
+                                VStack(spacing: 10) {
+                                    MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 150, corner: 75)
+                                    Text(a.name).font(.subheadline.weight(.medium)).lineLimit(1).frame(width: 150)
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal, 20)
+                }
+            }
+            if !recent.isEmpty {
+                Text("最近添加专辑").font(.title3.bold()).padding(.horizontal, 20)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 16) {
+                        ForEach(Array(recent)) { a in
+                            NavigationLink(value: MusicRoute.album(a.id)) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    MusicCover(cover: a.cover, size: 150, corner: 12, gen: (a.title, a.artist))
+                                    Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }.frame(width: 150, alignment: .leading)
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal, 20)
+                }
+            }
+        }
+        .padding(.vertical, 12)
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 if q.trimmingCharacters(in: .whitespaces).isEmpty {
-                    Text("搜索音乐库里的歌名、歌手、专辑，也包括有声书、播客和环境音。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    idle.listRowSeparator(.hidden).listRowInsets(EdgeInsets())
                 } else if songs.isEmpty && albums.isEmpty && artists.isEmpty && books.isEmpty {
                     Text("音乐库里没有找到「\(q)」").font(.footnote).foregroundStyle(.secondary)
                 }
@@ -98,7 +139,7 @@ struct MusicSearchView: View {
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("搜索音乐")
+            .navigationTitle("搜索")
             .searchable(text: $q, prompt: "歌名、歌手、专辑")
             .onChange(of: q) { _, _ in run() }
             .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
