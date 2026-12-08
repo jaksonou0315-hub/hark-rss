@@ -123,10 +123,7 @@ struct BrandPageView: View {
     var body: some View {
         ZStack(alignment: .top) {
             VideoBackdrop()
-            LinearGradient(colors: [studio.tint, studio.tint.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 560)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
+            // 1.23.93 用户：去掉顶部品牌色渐变
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     if !hero.isEmpty {
@@ -134,7 +131,11 @@ struct BrandPageView: View {
                     } else {
                         Color.clear.frame(height: 100)
                     }
-                    ForEach(groups) { g in row(g) }
+                    if groups.count == 1, let g = groups.first {
+                        grid(g)        // 1.23.93 只有一个分类：直接平铺，不显示分类标题
+                    } else {
+                        ForEach(groups) { g in row(g) }
+                    }
                     if groups.isEmpty {
                         Text("这个品牌还没有内容").font(.footnote).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity).padding(.top, 60)
@@ -162,6 +163,23 @@ struct BrandPageView: View {
         .onReceive(NotificationCenter.default.publisher(for: .menuGateFlush)) { _ in
             if pending { pending = false; rebuild() }
         }
+    }
+
+    private func grid(_ g: BrandGroup) -> some View {
+        let w: CGFloat = Device.isPad ? 140 : floor((Device.windowSize.width - 32 - 24) / 3)
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: w, maximum: w + 20), spacing: 12, alignment: .top)], alignment: .leading, spacing: 18) {
+            ForEach(g.entries) { e in
+                switch e {
+                case .item(let it):
+                    NavigationLink(value: it) { PosterTile(item: it, width: w) }.buttonStyle(.plain).categoryMenu(it)
+                case .col(_, let name, let poster, let ms):
+                    NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
+                        CollectionTile(name: name, poster: poster, count: ms.count, width: w)
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
     }
 
     private func row(_ g: BrandGroup) -> some View {

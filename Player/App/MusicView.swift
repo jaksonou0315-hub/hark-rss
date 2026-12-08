@@ -61,7 +61,7 @@ struct MusicHomeView: View {
     var body: some View {
         Group {
             if !store.loaded {
-                ProgressView("正在读取音乐库").frame(maxWidth: .infinity).padding(.top, 80)
+                ProgressView().tint(.white).controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)   // 1.23.93 不再是黑底一条色带
             } else if store.tracks.isEmpty && store.folders.isEmpty && !radio && !podcast {
                 ContentUnavailableView {
                     Label("音乐库是空的", systemImage: "music.note.list")
