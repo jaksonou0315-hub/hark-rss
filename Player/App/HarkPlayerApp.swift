@@ -7,6 +7,7 @@ struct HarkPlayerApp: App {
     @StateObject private var library = LibraryStore.shared
     @StateObject private var router = PlaybackRouter.shared
     @StateObject private var settings = AppSettings.shared
+    @State private var showIntro = true
 
     init() {
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 800 << 20)
@@ -17,13 +18,16 @@ struct HarkPlayerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environmentObject(sources)
-                .environmentObject(library)
-                .environmentObject(router)
-                .environmentObject(settings)
-                .preferredColorScheme(.dark)
-                .tint(.pink)
+            ZStack {
+                RootView()
+                    .environmentObject(sources)
+                    .environmentObject(library)
+                    .environmentObject(router)
+                    .environmentObject(settings)
+                if showIntro { LaunchIntro(library: library) { showIntro = false }.zIndex(10) }
+            }
+            .preferredColorScheme(.dark)
+            .tint(.pink)
         }
     }
 }
