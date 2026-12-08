@@ -176,6 +176,9 @@ final class LibraryStore: ObservableObject {
     /// 1.23.64：片库文件可能有好几 MB，以前在主线程同步解码，启动白屏 5–6 秒。改为后台读，读完前首页显示占位。
     /// 读完之前不写盘（否则会用空片库覆盖文件）。
     @Published private(set) var loaded = false
+    /// 1.23.68 冷启动：先读小的首页快照（home.json：继续观看 + 最近 300 部），立刻画首页；完整片库读完再替换
+    @Published private(set) var preview = false
+    private var previewIds: Set<String> = []
     private var saveWanted = false
     func waitLoaded() async {
         while !loaded { try? await Task.sleep(nanoseconds: 50_000_000) }
@@ -193,18 +196,38 @@ final class LibraryStore: ObservableObject {
 
     private init() {
         let url = fileURL
+        let homeURL = url.deletingLastPathComponent().appendingPathComponent("home.json")
         Task.detached(priority: .userInitiated) {
+            if let d = try? Data(contentsOf: homeURL), let lite = try? JSONDecoder().decode([LibraryItem].self, from: d), !lite.isEmpty {
+                await MainActor.run {
+                    let me = LibraryStore.shared
+                    guard !me.loaded else { return }
+                    me.previewIds = Set(lite.map(\.id))
+                    let have = Set(me.items.map(\.id))
+                    me.items = me.items + lite.filter { !have.contains($0.id) }
+                    me.preview = true
+                    // 首屏横幅 + 继续观看的图先从磁盘读进内存
+                    var urls: [URL] = []
+                    for it in lite.prefix(12) { if let b = it.backdrop { urls.append(b) } }
+                    for it in lite.prefix(24) { if let p = it.poster { urls.append(p) } }
+                    Task { @MainActor in await PosterCache.shared.warm(urls) }
+                }
+            }
             let s = LibraryStore.readSnapshot(url)
             await MainActor.run {
                 let me = LibraryStore.shared
                 if let s {
                     // 读盘期间如果已经有新加的（极少），保留新的，再补上盘里的
-                    let haveF = Set(me.folders.map(\.id)), haveI = Set(me.items.map(\.id))
+                    // 快照里的条目换成完整片库里的那份
+                    let mine = me.items.filter { !me.previewIds.contains($0.id) }
+                    let haveF = Set(me.folders.map(\.id)), haveI = Set(mine.map(\.id))
                     let f = me.folders + s.folders.filter { !haveF.contains($0.id) }
-                    let i = me.items + s.items.filter { !haveI.contains($0.id) }
+                    let i = mine + s.items.filter { !haveI.contains($0.id) }
                     me.folders = f; me.items = i
                 }
+                me.previewIds = []
                 me.loaded = true
+                me.preview = false
                 if me.saveWanted { me.saveWanted = false; me.save() }
                 // 首页先画出来，再预热海报
                 Task { @MainActor in
@@ -334,7 +357,14 @@ final class LibraryStore: ObservableObject {
         mergeDuplicateShows()
         let snap = Snapshot(folders: folders, items: items)
         let url = fileURL
+        // 首页快照：继续观看 + 最近添加的 300 部
+        var lite: [LibraryItem] = []
+        for e in Groupings.continueWatching(items) where !lite.contains(where: { $0.id == e.item.id }) { lite.append(e.item) }
+        let liteIds = Set(lite.map(\.id))
+        lite += items.sorted { $0.added > $1.added }.filter { !liteIds.contains($0.id) }.prefix(300)
+        let homeURL = url.deletingLastPathComponent().appendingPathComponent("home.json")
         Self.ioQueue.async {
+            if let d = try? JSONEncoder().encode(lite) { try? d.write(to: homeURL, options: .atomic) }
             guard let d = try? JSONEncoder().encode(snap) else { return }
             var h = Hasher(); h.combine(d); let sig = h.finalize()
             if sig == Self.lastSavedSig { return }          // nothing changed since the last write

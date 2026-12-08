@@ -892,7 +892,7 @@ struct HomeView: View {
         NavigationStack(path: $path) {
             ZStack(alignment: .top) {
                 HomeStyle.bg.ignoresSafeArea()
-                if !library.loaded {
+                if !library.loaded && !library.preview {
                     HomeSkeleton()
                 } else if library.items.isEmpty && !library.scanning {
                     emptyState.padding(.top, 140)
@@ -974,6 +974,7 @@ struct HomeView: View {
             .onReceive(marks.objectWillChange.debounce(for: .seconds(0.3), scheduler: RunLoop.main)) { _ in rebuild() }
             .onAppear { rebuild(force: true) }
             .onChange(of: library.loaded) { _, v in if v { rebuild(force: true) } }
+            .onChange(of: library.preview) { _, v in if v { rebuild(force: true) } }
             .onChange(of: library.scanning) { _, v in if !v { rebuild(force: true) } }
             .onChange(of: library.enrichLeft == 0) { _, v in if v { rebuild(force: true) } }
             .task { await library.enrich() }
@@ -2240,12 +2241,14 @@ struct HomeSkeleton: View {
             VStack(alignment: .leading, spacing: 26) {
                 RoundedRectangle(cornerRadius: 0).fill(HomeStyle.card)
                     .frame(height: 460)
-                ForEach(0..<2, id: \.self) { _ in
+                ForEach(0..<2, id: \.self) { r in
                     VStack(alignment: .leading, spacing: 10) {
                         RoundedRectangle(cornerRadius: 6).fill(HomeStyle.card).frame(width: 90, height: 18)
                         HStack(spacing: 12) {
-                            ForEach(0..<4, id: \.self) { _ in
-                                RoundedRectangle(cornerRadius: 10).fill(HomeStyle.card).frame(width: 110, height: 165)
+                            // 1.23.68 跟真实首页一样：第一排「继续观看」横图，第二排海报
+                            ForEach(0..<(r == 0 ? 2 : 4), id: \.self) { _ in
+                                RoundedRectangle(cornerRadius: 10).fill(HomeStyle.card)
+                                    .frame(width: r == 0 ? 240 : 110, height: r == 0 ? 135 : 165)
                             }
                         }
                     }
