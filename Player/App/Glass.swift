@@ -122,6 +122,22 @@ final class PosterCache {
     private var decoding: [URL: (task: Task<UIImage?, Never>, waiters: Int)] = [:]
     private var prefetchGen = 0
     func clearMemory() { mem.removeAllObjects() }
+    /// 1.23.75 退到后台：内存里的海报降到 40 MB，系统就不容易把我们杀掉（以前切出去再回来要重新启动）；回前台恢复，磁盘缓存还在，海报很快回来
+    private init() {
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                PosterCache.shared.mem.totalCostLimit = 40 << 20
+                URLCache.shared.memoryCapacity = 0
+            }
+        }
+        nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PosterCache.shared.mem.totalCostLimit = 256 << 20; URLCache.shared.memoryCapacity = 64 << 20 }
+        }
+        nc.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PosterCache.shared.mem.removeAllObjects() }
+        }
+    }
     nonisolated static let dir: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("posters", isDirectory: true)
     nonisolated static func clearDisk() {
         let fm = FileManager.default
