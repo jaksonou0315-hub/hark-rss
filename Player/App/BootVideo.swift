@@ -41,38 +41,50 @@ struct BootVideo: View {
         let p = AVPlayer(url: url)
         p.isMuted = true
         p.preventsDisplaySleepDuringVideoPlayback = false
-        NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main) { _ in leave() }
         player = p
-        reel = Self.libraryPosters(7)
-        if reel.count >= 4 {
-            showVideo = false
-            p.seek(to: CMTime(seconds: 3.6, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-            let step = 0.42
-            for i in 1..<reel.count {
-                DispatchQueue.main.asyncAfter(deadline: .now() + step * Double(i)) { withAnimation(.easeInOut(duration: 0.3)) { reelIndex = i } }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + step * Double(reel.count)) {
+        showVideo = false
+        // 保险：最多 11 秒也进主页
+        DispatchQueue.main.asyncAfter(deadline: .now() + 11) { leave() }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let imgs = Self.libraryPosters(30)
+            DispatchQueue.main.async { runReel(imgs, p) }
+        }
+    }
+
+    /// 1.23.92 用户：去掉最后的 logo，改成约 9 秒的海报动画，先慢后快，直接进主页
+    private func runReel(_ imgs: [UIImage], _ p: AVPlayer) {
+        guard !leaving else { return }
+        guard imgs.count >= 4 else {
+            // 海报太少：放原视频，到 logo 出现前（3.3 秒）就进主页
+            showVideo = true; p.play()
+            endObs = p.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: 3.3, preferredTimescale: 600))], queue: .main) { leave() }
+            return
+        }
+        // 30 帧，间隔 1.2 s × 0.87^i（最短 0.06 s），合计约 9 秒；海报少就循环用
+        reel = (0..<30).map { imgs[$0 % imgs.count] }
+        reelIndex = 0
+        var t = 0.0
+        for i in 1..<reel.count {
+            let gap = max(0.06, 1.2 * pow(0.87, Double(i - 1)))
+            t += gap
+            let fade = min(0.45, gap * 0.7)
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
                 guard !leaving else { return }
-                p.play()
-                withAnimation(.easeInOut(duration: 0.35)) { showVideo = true }
+                withAnimation(.easeInOut(duration: fade)) { reelIndex = i }
             }
         }
-        // 1.23.87：logo 停稳后（4.9 秒）直接淡出到主页，不停在灰白底上
-        endObs = p.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: 4.9, preferredTimescale: 600))], queue: .main) { leave() }
-        if showVideo { p.play() }
-        // 保险：视频出问题时最多 7 秒也进主页
-        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { leave() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + t + 0.25) { leave() }
     }
     /// 海报磁盘缓存里随机挑竖图（宽 < 高 × 0.8），缩到 900 px
     static func libraryPosters(_ n: Int) -> [UIImage] {
         let files = ((try? FileManager.default.contentsOfDirectory(at: PosterCache.dir, includingPropertiesForKeys: nil)) ?? []).shuffled()
         var out: [UIImage] = []
-        for u in files.prefix(40) {
+        for u in files.prefix(n * 4) {
             guard out.count < n, let src = CGImageSourceCreateWithURL(u as CFURL, nil),
                   let pr = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
                   let w = pr[kCGImagePropertyPixelWidth] as? Int, let h = pr[kCGImagePropertyPixelHeight] as? Int,
                   Double(w) < Double(h) * 0.8 else { continue }
-            let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 900]
+            let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 800]
             if let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, o as CFDictionary) { out.append(UIImage(cgImage: cg)) }
         }
         return out
