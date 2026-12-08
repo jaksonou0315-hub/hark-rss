@@ -347,30 +347,37 @@ struct MusicRegionRow: View {
         return (c, best.mapValues { Array($0.sorted { $0.1 > $1.1 }.map(\.0).prefix(3)) })
     }
 
+    /// 1.23.90 用户嫌丑：去掉彩色渐变 + 小封面堆叠；改成 Apple Music 风格——封面模糊铺底、一张大封面斜放右下角出血
     private func card(_ r: MusicRegion, count: Int, covers: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(r.title).font(.title2.bold())
+            Text("\(r.subtitle) · \(count) 首").font(.caption.weight(.semibold)).opacity(0.8)
             Spacer(minLength: 0)
-            Text(r.title).font(.title3.bold())
-            Text("\(r.subtitle) · \(count) 首").font(.caption.weight(.medium)).opacity(0.85)
         }
         .foregroundStyle(.white)
-        .padding(12)
-        .frame(width: 168, height: 104, alignment: .bottomLeading)
-        .background(alignment: .topTrailing) {
-            // 右上角斜着叠三张封面
-            ZStack {
-                ForEach(Array(covers.enumerated().reversed()), id: \.offset) { i, c in
-                    MusicCover(cover: c, size: 46, corner: 6)
-                        .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
-                        .rotationEffect(.degrees(Double(i) * -8 + 6))
-                        .offset(x: CGFloat(i) * -22, y: CGFloat(i) * 3)
-                }
+        .padding(14)
+        .frame(width: 220, height: 140, alignment: .topLeading)
+        .background(alignment: .bottomTrailing) {
+            if let c = covers.first {
+                MusicCover(cover: c, size: 104, corner: 10)
+                    .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+                    .rotationEffect(.degrees(14))
+                    .offset(x: 18, y: 20)
             }
-            .padding(.top, 10).padding(.trailing, 10)
         }
-        .background(LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background {
+            ZStack {
+                if let c = covers.first {
+                    MusicCover(cover: c, size: 240, corner: 0).blur(radius: 30, opaque: true).scaleEffect(1.3)
+                } else {
+                    LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
+                LinearGradient(colors: [.black.opacity(0.45), .black.opacity(0.1)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
     }
 }
 
