@@ -728,6 +728,7 @@ struct NowPlayingView: View {
                         Image(systemName: user.isFavorite(t.id) ? "heart.fill" : "heart").font(.title2)
                             .foregroundStyle(user.isFavorite(t.id) ? Color.pink : fg)
                     }
+                    .buttonStyle(PressScale())
                     LockedMenu {
                         TrackMenu(tracks: [t], onGoto: { goto = MusicGoto(route: $0) }, onLyrics: { player.searchLyricsOnline() })
                     } label: {
@@ -783,7 +784,7 @@ struct NowPlayingView: View {
                             .frame(width: unit, height: 84).background(Capsule().fill(CoverTint.m3Soft(tint)))
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScale())
                 .animation(.easeInOut(duration: 0.8), value: tint)
                 .padding(.top, 20)
                 // 音量：M3 粗条 + 竖滑块
@@ -808,7 +809,7 @@ struct NowPlayingView: View {
                     Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title3).m3Square(on: false) }
                 }
                 .foregroundStyle(.white)
-                .buttonStyle(.plain)
+                .buttonStyle(PressScale())
                 .padding(.horizontal, 28).padding(.top, 20)
                 HStack(spacing: 6) {
                     Image(systemName: "cloud.fill")
@@ -917,17 +918,21 @@ struct NowPlayingView: View {
         GeometryReader { g in
             let dur = max(player.duration, 1)
             let frac = min(1, max(0, (scrub ?? e) / dur))
-            // 1.23.97 M3：已播 = 粗波浪（暂停/拖动变直线），竖条滑块，未播 = 浅色粗条 + 末端小圆点
+            // 1.23.98 Waveform Scrubber：按歌曲 id 生成固定的柱状波形，已播部分主色，未播半透明；播放时当前位置附近柱子轻微跳动
             let W = g.size.width, x = W * frac
-            ZStack(alignment: .leading) {
-                Capsule().fill(CoverTint.m3Soft(tint).opacity(0.4)).frame(width: max(0, W - x - 10), height: 6).offset(x: min(W, x + 8))
-                Circle().fill(CoverTint.accent(tint)).frame(width: 5, height: 5).offset(x: W - 6)
-                WaveLine(amp: player.playing && scrub == nil ? 6 : 0, phase: e * 4)
-                    .stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                    .frame(width: max(0, x - 8), height: 28)
-                    .animation(.easeInOut(duration: 0.35), value: player.playing)
-                Capsule().fill(CoverTint.accent(tint)).frame(width: 5, height: scrub == nil ? 28 : 36).offset(x: max(0, x - 2.5))
+            let bars = WaveformBars.heights(player.current?.id ?? "", count: max(20, Int(W / 5)))
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(bars.indices, id: \.self) { i in
+                    let bx = (CGFloat(i) + 0.5) / CGFloat(bars.count) * W
+                    let near = player.playing && scrub == nil && abs(bx - x) < 14
+                    Capsule()
+                        .fill(bx <= x ? CoverTint.accent(tint) : Color.white.opacity(0.28))
+                        .frame(height: max(4, bars[i] * 30 * (near ? CGFloat(0.75 + 0.25 * sin(e * 9 + Double(i))) : 1)))
+                        .frame(maxWidth: .infinity)
+                }
             }
+            .frame(width: W, height: 32)
+            .scaleEffect(y: scrub == nil ? 1 : 1.15)
             .animation(.easeInOut(duration: 0.8), value: tint)
             .frame(height: 32)
             .frame(maxHeight: .infinity)
@@ -989,6 +994,31 @@ extension View {
     func m3Square(on: Bool) -> some View {
         frame(width: 66, height: 56)
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(on ? 0.3 : 0.14)))
+    }
+}
+
+/// 1.23.98 波形柱高度：按 id 做种子，同一首歌每次一样
+enum WaveformBars {
+    static func heights(_ id: String, count: Int) -> [CGFloat] {
+        var h: UInt64 = 1469598103934665603
+        for b in id.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
+        var out: [CGFloat] = []
+        for i in 0..<count {
+            h = h &* 6364136223846793005 &+ 1442695040888963407
+            let r = CGFloat((h >> 33) % 1000) / 1000
+            let env = 0.55 + 0.45 * sin(CGFloat(i) / CGFloat(count) * .pi)
+            out.append(max(0.15, min(1, (0.3 + 0.7 * r) * env)))
+        }
+        return out
+    }
+}
+
+/// 1.23.98 播放页按钮：按下时缩放
+struct PressScale: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.88 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.55), value: configuration.isPressed)
     }
 }
 
