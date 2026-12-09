@@ -222,31 +222,21 @@ struct MusicAlbumView: View {
                     begin: { picked = [t.id]; selecting = true })
     }
 
-    static var topInset: CGFloat {
-        (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top ?? 47) + 44
-    }
-
     var body: some View {
         let bg = CoverTint.dark(tint)
         let w = Device.windowSize.width
         ScrollView {
             if let a = store.album(aid) {
                 VStack(spacing: 0) {
-                    // 1.23.109：封面不再铺满被标题和按钮压住 —— 模糊封面做底，中间一张完整的圆角封面
-                    let side = min(w * 0.7, 340)
-                    ZStack(alignment: .bottom) {
-                        MusicCoverFill(cover: a.cover)
-                            .frame(width: w, height: side + Self.topInset + 90)
-                            .blur(radius: 40).opacity(0.75).clipped()
-                            .overlay(LinearGradient(colors: [bg.opacity(0.1), bg], startPoint: .top, endPoint: .bottom))
-                        MusicCoverFill(cover: a.cover)
-                            .frame(width: side, height: side)
-                            .overlay { AlbumMotionOverlay(album: a) }      // 1.23.71 动态封面
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
-                            .padding(.bottom, 24)
-                    }
-                    .frame(width: w)
+                    // 1.23.110：大海报铺满宽度、顶到屏幕最上方，底部渐隐，下拉轻微放大
+                    let heroH = min(w, 560)
+                    MusicCoverFill(cover: a.cover)
+                        .frame(width: w, height: heroH)
+                        .overlay { AlbumMotionOverlay(album: a) }      // 1.23.71 动态封面
+                        .clipped()
+                        .overlay(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0.55), .init(color: bg.opacity(0.7), location: 0.82),
+                                                        .init(color: bg, location: 1)], startPoint: .top, endPoint: .bottom))
+                        .modifier(StretchyHero(height: heroH))
                     VStack(spacing: 6) {
                         Text(a.title.isEmpty ? "未知专辑" : a.title).font(.title2.bold()).multilineTextAlignment(.center)
                         NavigationLink(value: MusicRoute.artist(a.artist)) {
@@ -258,7 +248,8 @@ struct MusicAlbumView: View {
                             .font(.subheadline).foregroundStyle(.white.opacity(0.6))
                     }
                     .padding(.horizontal, 24)
-                    .padding(.top, 4)
+                    .padding(.top, -72)
+                    .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                     let allFav = !a.tracks.isEmpty && a.tracks.allSatisfy { user.isFavorite($0.id) }
                     HStack(spacing: 16) {
                         Button { player.play(a.tracks, shuffled: true) } label: { RoundIcon(system: "shuffle") }
@@ -431,21 +422,14 @@ struct MusicArtistView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 // 顶部大图：慢慢融进主色
-                // 1.23.109：模糊封面做底，中间圆形头像完整显示，名字和按钮放在下方不压封面
-                let side = min(w * 0.56, 260)
-                ZStack(alignment: .bottom) {
-                    MusicCoverFill(cover: latest?.cover)
-                        .frame(width: w, height: side + MusicAlbumView.topInset + 40)
-                        .blur(radius: 40).opacity(0.8).clipped()
-                        .overlay(LinearGradient(colors: [bg.opacity(0.15), bg], startPoint: .top, endPoint: .bottom))
-                    MusicCoverFill(cover: latest?.cover)
-                        .frame(width: side, height: side)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(Color.white.opacity(0.2), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
-                        .padding(.bottom, 10)
-                }
-                .frame(width: w)
+                // 1.23.110：大海报铺满宽度，名字和按钮压在渐隐区
+                let heroH = min(w * 1.05, 560)
+                MusicCoverFill(cover: latest?.cover)
+                    .frame(width: w, height: heroH)
+                    .clipped()
+                    .overlay(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0.5), .init(color: bg.opacity(0.75), location: 0.82),
+                                                    .init(color: bg, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .modifier(StretchyHero(height: heroH))
                 Group {
                         HStack(alignment: .bottom, spacing: 12) {
                             Text(name).font(.system(size: 38, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
@@ -461,7 +445,8 @@ struct MusicArtistView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(all.isEmpty)
-                        .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 14)
+                        .padding(.horizontal, 20).padding(.top, -84).padding(.bottom, 14)
+                        .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                     }
 
                 // 分段胶囊
@@ -1141,5 +1126,18 @@ extension View {
             }
             .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 0.5))
         )
+    }
+}
+
+
+/// 1.23.110：下拉时顶部海报往上拉伸放大（只在顶端回弹时生效）
+struct StretchyHero: ViewModifier {
+    var height: CGFloat
+    func body(content: Content) -> some View {
+        content.visualEffect { c, proxy in
+            let y = proxy.frame(in: .scrollView).minY
+            let pull = max(0, y)
+            return c.scaleEffect(1 + pull / max(height, 1), anchor: .bottom)
+        }
     }
 }
