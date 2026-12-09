@@ -1178,8 +1178,8 @@ enum ArtistPhotoStore {
         var map = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
         if let v = map[name] { return v.isEmpty ? nil : v }
         let hit = await MusicCoverSearch.artistPhoto(artist: name, want: MusicCoverSearch.wanted(name)).first
-        map[name] = hit?.url.absoluteString ?? ""
+        map[name] = hit?.url?.absoluteString ?? ""
         UserDefaults.standard.set(map, forKey: key)
-        return hit?.url.absoluteString
+        return hit?.url?.absoluteString
     }
 }

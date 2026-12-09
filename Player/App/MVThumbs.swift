@@ -51,7 +51,7 @@ final class MVThumbs {
             guard let m = try? await p.playable(t.file) else { return nil }
             let img: UIImage?
             if Self.avExts.contains(t.file.ext.lowercased()) {
-                img = await Self.avFrame(m) ?? (await VLCSnap.grab(m))
+                if let a = await Self.avFrame(m) { img = a } else { img = await VLCSnap.grab(m) }
             } else {
                 img = await VLCSnap.grab(m)
             }
