@@ -643,15 +643,35 @@ final class MusicPlayer: ObservableObject {
             let d = duration > 0 ? duration : (tr.duration ?? 0)
             if d > 0 { k = Int(Double(tr.file.size) * 8 / d / 1000) }
         }
-        quality = Self.qualityLine(codec: codec, bits: bits, sr: sr, ch: ch, kbps: k)
         let isFlac = codec.uppercased() == "FLAC" || tr.file.ext.lowercased() == "flac"
-        guard isFlac, bits == 0 || sr == 0, let m = qMedia[id] else { return }
+        // 1.23.136 FLAC 一律以文件头 STREAMINFO 为准（网盘流式时引擎常读不到位深 / 码率）；按歌曲缓存
+        if isFlac, let f = Self.flacCache[id] { quality = Self.flacLine(f, tr: tr, ch: ch, kbps: k); return }
+        quality = Self.qualityLine(codec: codec, bits: bits, sr: sr, ch: ch, kbps: k)
+        guard isFlac, let m = qMedia[id] else { return }
         qTask?.cancel()
         qTask = Task { @MainActor in
-            guard let info = await MusicTagReader.flacStreamInfo(m), !Task.isCancelled, self.current?.id == id else { return }
-            self.quality = Self.qualityLine(codec: codec, bits: bits > 0 ? bits : info.bits,
-                                            sr: sr > 0 ? sr : Double(info.sr), ch: ch, kbps: k)
+            guard let f = await MusicTagReader.flacInfo(m), !Task.isCancelled else { return }
+            Self.flacCache[id] = f
+            guard self.current?.id == id else { return }
+            self.quality = Self.flacLine(f, tr: tr, ch: ch, kbps: k)
         }
+    }
+
+    static var flacCache: [String: MusicTagReader.FlacInfo] = {
+        guard let d = UserDefaults.standard.data(forKey: "flac.q.cache"),
+              let v = try? JSONDecoder().decode([String: MusicTagReader.FlacInfo].self, from: d) else { return [:] }
+        return v
+    }() {
+        didSet { if let d = try? JSONEncoder().encode(flacCache) { UserDefaults.standard.set(d, forKey: "flac.q.cache") } }
+    }
+
+    /// 码率 = 文件大小×8÷时长（时长 = 总采样数÷采样率），文件大小优先网盘列表的 size，其次 Content-Range 总长
+    static func flacLine(_ f: MusicTagReader.FlacInfo, tr: MusicTrack, ch: Int, kbps: Int) -> String {
+        var k = kbps
+        let size = tr.file.size > 0 ? Int64(tr.file.size) : f.total
+        let dur = f.samples > 0 ? Double(f.samples) / Double(f.sr) : (tr.duration ?? 0)
+        if !tr.isCue, size > 0, dur > 0 { k = Int(Double(size) * 8 / dur / 1000) }
+        return qualityLine(codec: "FLAC", bits: f.bits, sr: Double(f.sr), ch: ch, kbps: k)
     }
 
     static func qualityLine(codec: String, bits: Int, sr: Double, ch: Int, kbps: Int) -> String {
@@ -817,7 +837,8 @@ final class MusicPlayer: ObservableObject {
         guard let c = mpv else { startVLC(m); return }   // MPV 起不来才用 VLC
         engine = "MPV 解码"
         quality = current?.file.ext.uppercased() ?? ""
-        if let tr = current { qMedia = [tr.id: m] }
+        if let tr = current { qMedia = [tr.id: m]
+            setQuality(codec: tr.file.ext.uppercased(), bits: 0, sr: 0, ch: 0, kbps: 0) }   // 1.23.136 不等 MPV 起播就先读文件头
         mpvActive = true
         mpvStarted = false
         mpvNext = nil
@@ -930,7 +951,8 @@ final class MusicPlayer: ObservableObject {
 
     private func startVLC(_ m: PlayableMedia) {
         engine = "VLC 解码"
-        if let tr = current { quality = tr.file.ext.uppercased() }
+        if let tr = current { quality = tr.file.ext.uppercased(); qMedia = [tr.id: m]
+            setQuality(codec: tr.file.ext.uppercased(), bits: 0, sr: 0, ch: 0, kbps: 0) }   // 1.23.136 VLC 也读 STREAMINFO
         let v = VLCMediaPlayer()
         let media = VLCMedia(url: m.url)
         for o in m.vlcOptions { media.addOption(o) }

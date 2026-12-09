@@ -877,45 +877,21 @@ struct NowPlayingView: View {
         .environment(\.colorScheme, light ? .light : .dark)
         .presentationDragIndicator(.hidden)
         .presentationBackground {
-            if showLyrics {
-                GeometryReader { g in
-                    ZStack(alignment: .top) {
-                        LinearGradient(colors: [CoverTint.vivid(tint), CoverTint.vividDeep(tint)], startPoint: .top, endPoint: .bottom)
-                        MusicCoverFill(cover: player.current?.cover)
-                            .frame(width: g.size.width * 1.6, height: g.size.height * 1.2)
-                            .blur(radius: 60, opaque: true)
-                            .saturation(1.6)
-                            .frame(width: g.size.width, height: g.size.height).clipped()
-                            .opacity(0.85)
-                        LinearGradient(colors: [.clear, CoverTint.vividDeep(tint).opacity(0.7)], startPoint: .center, endPoint: .bottom)
-                        GrainOverlay()
-                        // 1.23.96：封面从状态栏下面开始，下半段渐隐到背景色，文字落在渐隐之后
-                        if !(player.current.map(RadioStore.isRadio) ?? false) {
-                        MusicCoverFill(cover: player.current?.cover)
-                            .frame(width: g.size.width, height: g.size.height * 0.5)
-                            .clipped()
-                            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.45),
-                                                         .init(color: .clear, location: 0.92)], startPoint: .top, endPoint: .bottom))
-                        }
-                        // 1.23.99：封面贴齐页顶；下半页主色暗渐变，保证白字对比度且整页底色一致
-                        LinearGradient(stops: [.init(color: .clear, location: 0.38), .init(color: CoverTint.vividDeep(tint).opacity(0.6), location: 0.55),
-                                               .init(color: CoverTint.vividDeep(tint).opacity(0.75), location: 1)], startPoint: .top, endPoint: .bottom)
-                    }
-                }
-                .ignoresSafeArea()
+            // 1.23.136 播放页与歌词页统一：渐进景深背景（PDOFBackground，换歌时生成一张图缓存）
+            if player.current.map(RadioStore.isRadio) ?? false {
+                LinearGradient(colors: [CoverTint.vivid(tint), CoverTint.vividDeep(tint)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            } else if showLyrics {
+                PDOFBackground(cover: player.current?.cover, fallback: CoverTint.vividDeep(tint))
             } else {
-                // 1.23.32：放大封面 + 毛玻璃（整页静态，不在滚动视图里）
+                // 小封面模式：整页放大封面毛玻璃（不变）
                 GeometryReader { g in
                     ZStack {
                         LinearGradient(colors: [CoverTint.vivid(tint), CoverTint.vividDeep(tint)], startPoint: .top, endPoint: .bottom)
                         MusicCoverFill(cover: player.current?.cover)
                             .frame(width: g.size.width * 1.6, height: g.size.height * 1.2)
-                            .blur(radius: 50, opaque: true)
-                            .saturation(1.6)
-                            .frame(width: g.size.width, height: g.size.height)
-                            .clipped()
+                            .blur(radius: 50, opaque: true).saturation(1.6)
+                            .frame(width: g.size.width, height: g.size.height).clipped()
                         Color.black.opacity(0.22)
-                        GrainOverlay()
                     }
                 }
                 .ignoresSafeArea()
@@ -977,22 +953,26 @@ struct NowPlayingView: View {
             let moving = player.playing && scrub == nil
             // 1.23.128 M3 波浪进度条（用户参考安卓录屏）：已播 = 流动粗波浪，空隙 + 竖杠，未播 = 淡色直线 + 末端圆点；全部跟封面色
             let col = CoverTint.accent(tint), gap: CGFloat = 7
-            ZStack(alignment: .leading) {
+            // 1.23.136 每段都按轨道宽 W 绝对定位（左对齐 + 裁在轨道内），不再靠 offset 叠放（播到中段时整条往右偏）
+            let waveW = max(0, x - gap - 2.5), restX = min(W, x + gap + 2)
+            ZStack(alignment: .topLeading) {
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: !moving)) { tl in
-                    let ph = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600) * 2.4   // 1.23.130 放慢：约 2.6 秒一个波长（用户：太赶）
+                    let ph = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600) * 2.4   // 1.23.130 放慢
                     M3Wave(phase: ph, wavelength: 40, amp: moving ? 4 : 0)
                         .stroke(col, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                        .frame(width: max(0, x - gap - 2.5))
+                        .frame(width: waveW, height: 32)
                         .opacity(x - gap > 4 ? 1 : 0)
                 }
+                .frame(width: W, height: 32, alignment: .leading)
                 .animation(.easeInOut(duration: 0.5), value: moving)
-                Capsule().fill(col.opacity(0.32)).frame(width: max(0, W - x - gap - 2), height: 5)
-                    .offset(x: min(W, x + gap + 2))
-                Circle().fill(col).frame(width: 5, height: 5).offset(x: W - 5)
+                Capsule().fill(col.opacity(0.32)).frame(width: max(0, W - restX), height: 5)
+                    .position(x: restX + max(0, W - restX) / 2, y: 16)
+                Circle().fill(col).frame(width: 5, height: 5).position(x: W - 2.5, y: 16)
                 Capsule().fill(col).frame(width: 5, height: scrub == nil ? 24 : 32)
-                    .offset(x: min(max(0, x - 2.5), W - 5))
+                    .position(x: min(max(2.5, x), W - 2.5), y: 16)
             }
-            .frame(width: W, height: 32)
+            .frame(width: W, height: 32, alignment: .topLeading)
+            .clipped()
             .scaleEffect(y: scrub == nil ? 1 : 1.2)
             .animation(.easeInOut(duration: 0.8), value: tint)
             .frame(height: 32)
@@ -1054,7 +1034,7 @@ extension View {
     /// 1.23.97 底部功能键：浅色圆角方形底板
     func m3Square(on: Bool) -> some View {
         frame(width: 54, height: 44)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(on ? 0.3 : 0.14)))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(on ? 0.34 : 0.2)).blendMode(.plusLighter))   // 1.23.136 半透明白，跟背景色走
     }
 }
 

@@ -161,19 +161,56 @@ enum MusicTagReader {
     /// nil = 读不到；服务器不支持 Range 时只接受从 0 开始的读取
     /// 1.23.126 FLAC 文件头 STREAMINFO：位深、采样率（跳过开头的 ID3）
     static func flacStreamInfo(_ m: PlayableMedia) async -> (bits: Int, sr: Int)? {
-        guard var d = await fetch(m, from: 0, count: 64), d.count >= 10 else { return nil }
-        var off = 0
+        guard let f = await flacInfo(m) else { return nil }
+        return (f.bits, f.sr)
+    }
+
+    /// 1.23.136 远程 FLAC：Range 只取前 64KB（服务器不认 Range 回 200 也只读前 64KB 就断开），
+    /// 解析 STREAMINFO 位深 / 采样率 / 总采样数，文件总长取 Content-Range 或 Content-Length。
+    struct FlacInfo: Codable { var bits: Int; var sr: Int; var samples: Int64; var total: Int64 }
+    static func flacInfo(_ m: PlayableMedia) async -> FlacInfo? {
+        guard let (d0, total) = await head(m, from: 0, count: 65536), d0.count >= 42 else { return nil }
+        var d = d0, base = 0
         if TagBytes.ascii(d, 0, 3) == "ID3" {
-            off = syncsafe(d, 6) + 10
-            guard let e = await fetch(m, from: off, count: 64) else { return nil }
-            d = e
-        } else { d = Array(d) }
-        guard d.count >= 26, TagBytes.ascii(d, 0, 4) == "fLaC", d[4] & 0x7F == 0 else { return nil }
-        let b = 8   // STREAMINFO 数据起点（fLaC 4 + 块头 4）
+            base = syncsafe(d, 6) + 10 + ((d[5] & 0x10) != 0 ? 10 : 0)
+            if base + 42 > d.count {
+                guard let (e, _) = await head(m, from: base, count: 4096) else { return nil }
+                d = e; base = 0
+            }
+        }
+        guard d.count >= base + 42, TagBytes.ascii(d, base, 4) == "fLaC", d[base + 4] & 0x7F == 0 else { return nil }
+        let b = base + 8
         let sr = (Int(d[b + 10]) << 12) | (Int(d[b + 11]) << 4) | (Int(d[b + 12]) >> 4)
         let bits = (((Int(d[b + 12]) & 0x01) << 4) | (Int(d[b + 13]) >> 4)) + 1
+        var samples = Int64(d[b + 13] & 0x0F)
+        for i in 14...17 { samples = (samples << 8) | Int64(d[b + i]) }
         guard sr > 0, bits >= 4 else { return nil }
-        return (bits, sr)
+        return FlacInfo(bits: bits, sr: sr, samples: samples, total: total)
+    }
+
+    /// 读前 count 字节 + 文件总长（0 = 不知道）。206 / 200 都行，读够就断开，不下整首。
+    static func head(_ m: PlayableMedia, from: Int, count: Int) async -> ([UInt8], Int64)? {
+        if m.url.isFileURL {
+            let size = ((try? FileManager.default.attributesOfItem(atPath: m.url.path)[.size]) as? NSNumber)?.int64Value ?? 0
+            guard let b = await fetch(m, from: from, count: count) else { return nil }
+            return (b, size)
+        }
+        var r = URLRequest(url: m.url)
+        r.timeoutInterval = 20
+        for (k, v) in m.headers { r.setValue(v, forHTTPHeaderField: k) }
+        r.setValue("bytes=\(from)-\(from + count - 1)", forHTTPHeaderField: "Range")
+        guard let (bytes, resp) = try? await HTTP.session.bytes(for: r), let h = resp as? HTTPURLResponse else { return nil }
+        var total: Int64 = 0
+        if h.statusCode == 206 {
+            if let cr = h.value(forHTTPHeaderField: "Content-Range"), let t = cr.split(separator: "/").last { total = Int64(t) ?? 0 }
+        } else if h.statusCode == 200, from == 0 {
+            total = h.expectedContentLength > 0 ? h.expectedContentLength : 0
+        } else { bytes.task.cancel(); return nil }
+        var out: [UInt8] = []
+        out.reserveCapacity(count)
+        do { for try await x in bytes { out.append(x); if out.count >= count { break } } } catch { if out.isEmpty { return nil } }
+        bytes.task.cancel()
+        return (out, total)
     }
 
     static func fetch(_ m: PlayableMedia, from: Int, count: Int) async -> [UInt8]? {

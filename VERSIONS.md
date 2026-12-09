@@ -480,3 +480,8 @@
 
 ## 1.23.135 (322)
 - 全 App 统一背景：TimeMeshBackground（MeshGradient 3×3，按本地时间 清晨6–10/白天10–16/傍晚16–20/深夜20–6 四套配色，8 秒过渡，12fps 漂移，30% 遮罩；后台/视频全屏/减弱动态效果时静止）。VideoBackdrop、MusicBackdrop、专辑页、歌手页、影视详情页海报下方都用它；专辑海报改为 mask 渐隐。播放页不改。
+
+## 1.23.136 (323)
+- 音质徽章：FLAC 一律读文件头 STREAMINFO（Range 前 64KB，服务器回 200 也只读 64KB 就断），位深/采样率/总采样数→时长，码率=大小(列表 size 或 Content-Range 总长)×8÷时长；按歌曲缓存（flac.q.cache）；MPV/VLC 起播即读。
+- 进度条：各段按轨道宽绝对定位并裁在轨道内（修播到中段整条右偏）。
+- 播放页歌词模式 / 歌词页背景：渐进景深 PDOFBackground（CIMaskedVariableBlur 换歌生成一张缓存图）；底排四键半透明白。
