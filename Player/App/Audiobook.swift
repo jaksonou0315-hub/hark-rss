@@ -987,18 +987,34 @@ final class TranscriptJob: ObservableObject {
         var at = start
         var out: [Line] = []
         var failed = 0
+        // 1.23.119：每 15 秒一段、前后多读 1.5 秒重叠，重叠中点为界分给前后两段，边界上的字不再被切掉；
+        // 段短也避开本机识别遇到停顿只留最后一句的问题。整章的词先拼起来再统一断句，不会在段落边界断句。
+        let step = 15.0, lap = 1.5
+        var words: [Seg] = []
+        var emitted = 0
         while at < end {
             if Task.isCancelled { return }
-            let len = min(30, end - at)
-            var segs = await Self.recognize(asset: asset, track: track, from: at, length: len, rec: rec, onDevice: onDevice)
+            let len = min(step, end - at)
+            let from = max(start, at - lap / 2)
+            let readLen = min(end, at + len + lap / 2) - from
+            var segs = await Self.recognize(asset: asset, track: track, from: from, length: readLen, rec: rec, onDevice: onDevice)
             if segs == nil, !Task.isCancelled {
-                // 失败重试一次
+                // 失败重试一次；本机不行就换服务器再试
                 try? await Task.sleep(nanoseconds: 800_000_000)
-                segs = await Self.recognize(asset: asset, track: track, from: at, length: len, rec: rec, onDevice: onDevice)
+                segs = await Self.recognize(asset: asset, track: track, from: from, length: readLen, rec: rec, onDevice: onDevice)
+                if segs == nil, onDevice, !Task.isCancelled {
+                    segs = await Self.recognize(asset: asset, track: track, from: from, length: readLen, rec: rec, onDevice: false)
+                }
             }
             if let segs {
-                let ss = Self.sentences(segs, offset: at - start)
-                if !ss.isEmpty { out += ss; lines = out }
+                let lo = at - start, hi = at + len - start
+                for w in segs {
+                    let a = w.at + (from - start)
+                    if a >= lo - (at == start ? 1 : 0), a < hi || at + len >= end { words.append(Seg(at: a, dur: w.dur, text: w.text)) }
+                }
+                // 已经确定的句子先显示（最后一句可能还没说完，留到下一段）
+                let ss = Self.sentences(words, offset: 0)
+                if ss.count > 1 { out = Array(ss.dropLast()); if out.count != emitted { emitted = out.count; lines = out } }
             } else {
                 failed += 1
             }
@@ -1006,6 +1022,8 @@ final class TranscriptJob: ObservableObject {
             progress = (at - start) / (end - start)
             status = (onDevice ? "本机识别中" : "识别中") + "（\(Int(progress * 100))%，已识别 \(out.count) 句）"
         }
+        out = Self.sentences(words, offset: 0)
+        lines = out
         if let d = try? JSONEncoder().encode(out) { try? d.write(to: Self.file(t.id), options: .atomic) }
         if !out.isEmpty { Self.exportText(t, out) }
         status = out.isEmpty ? "没识别出文字" : "完成，共 \(out.count) 句" + (failed > 0 ? "（有 \(failed) 段没识别出来）" : "") + "，已存到 文件 App › Hark 影音 › 文字稿 › \(Self.safeName(t.album, "未知书名"))"
@@ -1126,6 +1144,11 @@ struct TranscriptSheet: View {
                         Button { job.start(track) } label: { Label("生成文字稿", systemImage: "waveform.and.mic") }
                             .disabled(job.running)
                         if job.running, !mine { Text("另一章正在生成，等它完成").font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
+                if !lines.isEmpty, !job.running {
+                    Section {
+                        Button { job.start(track) } label: { Label("重新生成（更完整，每句都有）", systemImage: "arrow.clockwise") }
                     }
                 }
                 ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
