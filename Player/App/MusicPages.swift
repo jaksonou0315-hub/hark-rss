@@ -976,7 +976,7 @@ struct NowPlayingView: View {
             let col = CoverTint.accent(tint), gap: CGFloat = 7
             ZStack(alignment: .leading) {
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: !moving)) { tl in
-                    let ph = tl.date.timeIntervalSinceReferenceDate * 6.5   // 约每秒一个波长，明显在扭动
+                    let ph = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600) * 2.4   // 1.23.130 放慢：约 2.6 秒一个波长（用户：太赶）
                     M3Wave(phase: ph, wavelength: 40, amp: moving ? 4 : 0)
                         .stroke(col, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
                         .frame(width: max(0, x - gap - 2.5))
