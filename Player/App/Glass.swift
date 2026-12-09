@@ -450,9 +450,15 @@ extension View {
     func glassRows() -> some View {
         listRowBackground(Rectangle().fill(.ultraThinMaterial))
     }
-    /// 列表页：去掉系统灰底，铺用户选的背景风格（模糊封面 / 海报等）
+    /// 1.23.129 统一页面背景：所有 Form / List 页铺媒体库那套深色极光背景（AuroraBackground），去掉系统灰底。
+    /// 以前铺的是音乐背景风格（随机海报 / 模糊封面），在文件源等页面变成灰色，和顶部接不上。
+    /// 只有音乐播放页、专辑、歌手页继续跟封面色；影视详情页保留海报背景（它们不用这个）。
     func glassPage() -> some View {
         scrollContentBackground(.hidden)
-            .background { MusicBackdrop().ignoresSafeArea() }
+            .background { AuroraBackground() }
+    }
+    /// 1.23.129 公用页面背景（ScrollView / VStack 页面用）：新页面默认用它 + glassCard
+    func appBackground() -> some View {
+        background { AuroraBackground() }
     }
 }

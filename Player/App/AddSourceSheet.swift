@@ -69,6 +69,7 @@ struct AddSourceSheet: View {
             }
             .containerBackground(.clear, for: .navigation)
         }
+        .appBackground()   // 1.23.129 统一背景
         .presentationDetents([.large])
         .presentationCornerRadius(30)
         .presentationBackground(.ultraThinMaterial)
