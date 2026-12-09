@@ -214,13 +214,8 @@ struct MusicHomeSections: View {
 
     /// 轮播：常听的专辑在前，其余按最近添加
     private func flowAlbums() -> [MusicAlbum] {
-        let recent = store.recentAlbums()
-        let score = recent.map { a in (a, a.tracks.reduce(0) { $0 + (user.plays[$1.id] ?? 0) }) }
-        let played = score.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.map(\.0)
-        var seen = Set(played.map(\.id))
-        var out = Array(played.prefix(10))
-        for a in recent where !seen.contains(a.id) && out.count < 20 { out.append(a); seen.insert(a.id) }
-        return out
+        // 1.23.134：每次打开随机 20 张（同一次运行内顺序不变）
+        Array(LaunchShuffle.shuffled(store.albums.sorted { $0.id < $1.id }, salt: 2).prefix(20))
     }
 
     // MARK: 继续听

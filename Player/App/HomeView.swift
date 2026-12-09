@@ -851,7 +851,7 @@ struct HomeShelves {
         h.unwatched = Groupings.unwatched(recent, marks: marks)
         h.genres = Groupings.genres(items)
         let withArt = recent.filter { $0.poster != nil || $0.backdrop != nil }
-        h.hero = Array((withArt.isEmpty ? recent : withArt).prefix(8))
+        h.hero = Array(LaunchShuffle.shuffled(withArt.isEmpty ? recent : withArt, salt: 1).prefix(8))
         h.cont = Groupings.continueWatching(items)
         // same rule as 设置 › 资源库: matched films / matched series / not matched online (BL, 纪录片… count as 电影 or 电视剧 by type)
         for it in items {
@@ -2341,4 +2341,15 @@ struct HomeSkeleton: View {
         .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true } }
         .allowsHitTesting(false)
     }
+}
+
+/// 1.23.134：每次启动 App 换一个种子；同一次运行里顺序固定（不因刷新乱跳），下次打开就不一样
+enum LaunchShuffle {
+    static let seed = UInt64.random(in: 1...UInt64.max)
+    struct RNG: RandomNumberGenerator {
+        var s: UInt64
+        mutating func next() -> UInt64 { s &+= 0x9E3779B97F4A7C15; var z = s
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) }
+    }
+    static func shuffled<T>(_ xs: [T], salt: UInt64) -> [T] { var g = RNG(s: seed ^ salt); return xs.shuffled(using: &g) }
 }
