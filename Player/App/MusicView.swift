@@ -289,23 +289,20 @@ struct MusicHomeView: View {
         }
     }
 
+    // 1.23.104：歌手改成一行三个（圆形头像 + 名字）
     private var artistList: some View {
-        LazyVStack(alignment: .leading, spacing: 0) {
+        let side = floor((Device.windowSize.width - 40 - 28) / 3)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 18) {
             ForEach(store.artists.filter { match($0.name) }) { a in
                 NavigationLink(value: MusicRoute.artist(a.name)) {
-                    HStack(spacing: 12) {
-                        MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 52, corner: 26)
-                        VStack(alignment: .leading) {
-                            Text(a.name).lineLimit(1)
-                            Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    VStack(spacing: 6) {
+                        MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
+                        Text(a.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                        Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 6).contentShape(Rectangle())
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                Divider().padding(.leading, 64)
             }
         }
     }

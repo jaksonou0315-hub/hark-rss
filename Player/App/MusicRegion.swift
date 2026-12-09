@@ -394,13 +394,16 @@ struct MusicRegionView: View {
                 }
                 Picker("", selection: $tab) { Text("歌手").tag(0); Text("专辑").tag(1); Text("歌曲").tag(2) }
                     .pickerStyle(.segmented)
+                    .padding(4).glassCard(12)
+                Group {
                 switch tab {
                 case 0:
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14)], spacing: 18) {
+                    let side = floor((Device.windowSize.width - 32 - 28 - 24) / 3)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 18) {
                         ForEach(artists) { a in
                             NavigationLink(value: MusicRoute.artist(a.name)) {
                                 VStack(spacing: 6) {
-                                    MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 96, corner: 48)
+                                    MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
                                     Text(a.name).font(.subheadline.weight(.medium)).lineLimit(1)
                                     Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
                                 }
@@ -440,6 +443,9 @@ struct MusicRegionView: View {
                         }
                     }
                 }
+                }
+                .padding(12)
+                .glassCard()           // 1.23.104：地区页用毛玻璃
                 if tracks.isEmpty {
                     Text("这里还没有歌").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                 }
@@ -447,6 +453,8 @@ struct MusicRegionView: View {
             .padding(16)
             .padding(.bottom, 90)
         }
+        .background(MusicBackdrop())
+        .scrollContentBackground(.hidden)
         .navigationTitle(region.title)
     }
 
@@ -485,7 +493,7 @@ struct MusicRegionView: View {
             Text(title).font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16).frame(height: 34)
                 .foregroundStyle(sub == s ? Color.white : Color.primary)
-                .background(sub == s ? Color.pink.opacity(0.9) : Color.primary.opacity(0.08), in: Capsule())
+                .background { if sub == s { Capsule().fill(Color.pink.opacity(0.9)) } else { Capsule().fill(.ultraThinMaterial) } }
         }
         .buttonStyle(.plain)
     }

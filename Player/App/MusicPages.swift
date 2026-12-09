@@ -749,13 +749,7 @@ struct NowPlayingView: View {
                     Text(MusicTime.text(scrub ?? e))
                     Spacer()
                     if !player.quality.isEmpty {
-                        HStack(spacing: 6) {
-                            Image(systemName: "waveform")
-                            Text(player.quality).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                        QualityPill(text: player.quality, accent: CoverTint.m3Strong(tint))
                     }
                     Spacer()
                     Text(MusicTime.text(player.duration))
@@ -768,23 +762,21 @@ struct NowPlayingView: View {
                 HStack(spacing: 10) {
                     Button { player.previous() } label: {
                         Image(systemName: "backward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.m3Strong(tint))
-                            .frame(width: unit, height: 62).background(Capsule().fill(CoverTint.m3Soft(tint)))
                     }
+                    .buttonStyle(MorphPress(fill: CoverTint.m3Soft(tint), width: unit, height: 62))
                     Button { player.toggle() } label: {
                         ZStack {
-                            Capsule().fill(CoverTint.m3Strong(tint))
                             if player.loading { ProgressView().tint(.white) } else {
                                 Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 26)).foregroundStyle(.white)
                             }
                         }
-                        .frame(width: unit * 2, height: 62)
                     }
+                    .buttonStyle(MorphPress(fill: CoverTint.m3Strong(tint), width: unit * 2, height: 62))
                     Button { player.next() } label: {
                         Image(systemName: "forward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.m3Strong(tint))
-                            .frame(width: unit, height: 62).background(Capsule().fill(CoverTint.m3Soft(tint)))
                     }
+                    .buttonStyle(MorphPress(fill: CoverTint.m3Soft(tint), width: unit, height: 62))
                 }
-                .buttonStyle(PressScale())
                 .animation(.easeInOut(duration: 0.8), value: tint)
                 .padding(.top, 20)
                 // 音量：M3 粗条 + 竖滑块
@@ -908,21 +900,19 @@ struct NowPlayingView: View {
         GeometryReader { g in
             let dur = max(player.duration, 1)
             let frac = min(1, max(0, (scrub ?? e) / dur))
-            // 1.23.98 Waveform Scrubber：按歌曲 id 生成固定的柱状波形，已播部分主色，未播半透明；播放时当前位置附近柱子轻微跳动
+            // 1.23.104 Line Waveform Scrubber：一条连续平滑的波形线，已播主色、未播半透明；播放时整条线缓慢流动
             let W = g.size.width, x = W * frac
-            let bars = WaveformBars.heights(player.current?.id ?? "", count: max(20, Int(W / 5)))
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(bars.indices, id: \.self) { i in
-                    let bx = (CGFloat(i) + 0.5) / CGFloat(bars.count) * W
-                    let near = player.playing && scrub == nil && abs(bx - x) < 14
-                    Capsule()
-                        .fill(bx <= x ? CoverTint.accent(tint) : Color.white.opacity(0.28))
-                        .frame(height: max(4, bars[i] * 30 * (near ? CGFloat(0.75 + 0.25 * sin(e * 9 + Double(i))) : 1)))
-                        .frame(maxWidth: .infinity)
-                }
+            let bars = WaveformBars.heights(player.current?.id ?? "", count: max(24, Int(W / 6)))
+            let ph = player.playing && scrub == nil ? e * 2.2 : 0
+            ZStack(alignment: .leading) {
+                LineWaveShape(levels: bars, phase: ph).stroke(Color.white.opacity(0.28), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+                LineWaveShape(levels: bars, phase: ph).stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+                    .mask(alignment: .leading) { Rectangle().frame(width: max(0, x)) }
+                Capsule().fill(Color.white).frame(width: 4, height: scrub == nil ? 22 : 30)
+                    .shadow(color: .black.opacity(0.3), radius: 2).offset(x: min(max(0, x - 2), W - 4))
             }
             .frame(width: W, height: 32)
-            .scaleEffect(y: scrub == nil ? 1 : 1.15)
+            .scaleEffect(y: scrub == nil ? 1 : 1.2)
             .animation(.easeInOut(duration: 0.8), value: tint)
             .frame(height: 32)
             .frame(maxHeight: .infinity)
@@ -1000,6 +990,76 @@ enum WaveformBars {
             out.append(max(0.15, min(1, (0.3 + 0.7 * r) * env)))
         }
         return out
+    }
+}
+
+/// 1.23.104 Line Waveform：用柱高做振幅的平滑曲线（Catmull-Rom），phase 让线轻微流动
+struct LineWaveShape: Shape {
+    var levels: [CGFloat]
+    var phase: Double
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let n = levels.count
+        guard n > 1 else { return p }
+        let mid = r.midY, step = r.width / CGFloat(n - 1)
+        let pts: [CGPoint] = (0..<n).map { i in
+            let sign: CGFloat = i % 2 == 0 ? -1 : 1
+            let wob = CGFloat(0.85 + 0.15 * sin(phase + Double(i) * 0.7))
+            return CGPoint(x: CGFloat(i) * step, y: mid + sign * levels[i] * r.height * 0.46 * wob)
+        }
+        p.move(to: pts[0])
+        for i in 0..<(n - 1) {
+            let p0 = pts[max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[min(n - 1, i + 2)]
+            let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
+            let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
+            p.addCurve(to: p2, control1: c1, control2: c2)
+        }
+        return p
+    }
+}
+
+/// 1.23.104 Media Control Buttons · Shape Morphing：按下时胶囊变圆角方形并略微变宽
+struct MorphPress: ButtonStyle {
+    var fill: Color
+    var width: CGFloat
+    var height: CGFloat
+    func makeBody(configuration: Configuration) -> some View {
+        let on = configuration.isPressed
+        return configuration.label
+            .frame(width: on ? width * 1.08 : width, height: height)
+            .background(RoundedRectangle(cornerRadius: on ? height * 0.28 : height / 2, style: .continuous).fill(fill))
+            .scaleEffect(on ? 0.96 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: on)
+    }
+}
+
+/// 1.23.104 Audio Quality Pill Badge：格式实心小胶囊 + 规格文字（「FLAC · 24bit · 96kHz」→ [FLAC] 24bit · 96kHz）
+struct QualityPill: View {
+    let text: String
+    let accent: Color
+    var body: some View {
+        let parts = text.components(separatedBy: " · ")
+        let codec = parts.first ?? text, rest = parts.dropFirst().joined(separator: " · ")
+        let lossless = ["FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "DSD"].contains { codec.uppercased().contains($0) }
+        let hires = text.contains("24bit") || text.contains("32bit") || ["88", "96", "176", "192"].contains { text.contains($0 + "kHz") || text.contains($0 + ".") }
+        HStack(spacing: 6) {
+            HStack(spacing: 4) {
+                Image(systemName: lossless ? "waveform" : "music.note").font(.caption2.weight(.bold))
+                Text(codec).font(.caption.weight(.heavy))
+            }
+            .padding(.horizontal, 8).frame(height: 20)
+            .background(Capsule().fill(accent))
+            .foregroundStyle(.white)
+            if hires {
+                Text("Hi-Res").font(.caption2.weight(.heavy)).foregroundStyle(Color(red: 1, green: 0.82, blue: 0.3))
+            } else if lossless {
+                Text("无损").font(.caption2.weight(.heavy)).foregroundStyle(.white.opacity(0.9))
+            }
+            if !rest.isEmpty { Text(rest).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.7) }
+        }
+        .padding(.leading, 3).padding(.trailing, rest.isEmpty && !hires && !lossless ? 3 : 10).frame(height: 26)
+        .background(Capsule().fill(.ultraThinMaterial))
+        .overlay(Capsule().stroke(Color.white.opacity(0.15), lineWidth: 0.5))
     }
 }
 
