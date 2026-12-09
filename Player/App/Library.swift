@@ -302,6 +302,8 @@ final class LibraryStore: ObservableObject {
     nonisolated static func canMerge(_ a: LibraryItem, _ b: LibraryItem) -> Bool {
         let x = keyInfo(a.id), y = keyInfo(b.id)
         if let k1 = x.kind, let k2 = y.kind, k1 != k2 { return false }
+        // 1.23.103：来自不同网盘的同一个 TMDB id → 同一部，合到一个详情页（各网盘作为版本）
+        if Set(a.files.map(\.sourceId)).isDisjoint(with: Set(b.files.map(\.sourceId))) { return true }
         // 电影：两边都没写年份、片名也不一样的，多半是乱名字搜到了同一部（「其他」里的片），不合
         if x.kind == "movie", y.kind == "movie", x.year == nil || y.year == nil, titleKey(a.id) != titleKey(b.id) { return false }
         if let y1 = x.year, let y2 = y.year, abs(y1 - y2) > 1 {
