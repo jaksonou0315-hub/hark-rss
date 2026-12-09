@@ -970,12 +970,20 @@ struct NowPlayingView: View {
             let frac = min(1, max(0, (scrub ?? e) / dur))
             // 1.23.104 Line Waveform Scrubber：一条连续平滑的波形线，已播主色、未播半透明；播放时整条线缓慢流动
             let W = g.size.width, x = W * frac
-            let bars = WaveformBars.heights(player.current?.id ?? "", count: max(24, Int(W / 6)))
-            let ph = player.playing && scrub == nil ? e * 2.2 : 0
+            // 1.23.125 平滑滚动波浪：稀疏、振幅大、按帧连续向右流动（用户：太密集，要流畅不断滚动的波浪）
+            let moving = player.playing && scrub == nil
             ZStack(alignment: .leading) {
-                LineWaveShape(levels: bars, phase: ph).stroke(Color.white.opacity(0.28), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-                LineWaveShape(levels: bars, phase: ph).stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-                    .mask(alignment: .leading) { Rectangle().frame(width: max(0, x)) }
+                TimelineView(.animation(minimumInterval: 1 / 60, paused: !moving)) { tl in
+                    let ph = tl.date.timeIntervalSinceReferenceDate * 2.4
+                    ZStack(alignment: .leading) {
+                        SmoothWave(phase: ph, wavelength: 46, amp: moving ? 0.42 : 0.12)
+                            .stroke(Color.white.opacity(0.28), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                        SmoothWave(phase: ph, wavelength: 46, amp: moving ? 0.42 : 0.12)
+                            .stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                            .mask(alignment: .leading) { Rectangle().frame(width: max(0, x)) }
+                    }
+                }
+                .animation(.easeInOut(duration: 0.5), value: moving)
                 Capsule().fill(Color.white).frame(width: 4, height: scrub == nil ? 22 : 30)
                     .shadow(color: .black.opacity(0.3), radius: 2).offset(x: min(max(0, x - 2), W - 4))
             }
@@ -1058,6 +1066,29 @@ enum WaveformBars {
             out.append(max(0.15, min(1, (0.3 + 0.7 * r) * env)))
         }
         return out
+    }
+}
+
+/// 1.23.125 平滑波浪：正弦主波 + 缓慢呼吸的次波，逐 2pt 取样，两端收窄
+struct SmoothWave: Shape {
+    var phase: Double
+    var wavelength: CGFloat
+    var amp: CGFloat
+    var animatableData: CGFloat { get { amp } set { amp = newValue } }
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let mid = r.midY, k = 2 * Double.pi / Double(wavelength)
+        var x: CGFloat = 0
+        while x <= r.width {
+            let t = Double(x)
+            let edge = min(1, min(x, r.width - x) / 18)
+            let breathe = 0.8 + 0.2 * sin(phase * 0.35 + t * 0.012)
+            let y = sin(t * k - phase) * 0.85 + sin(t * k * 0.5 - phase * 0.6) * 0.15
+            let pt = CGPoint(x: x, y: mid + CGFloat(y * breathe) * amp * r.height * edge)
+            if x == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+            x += 2
+        }
+        return p
     }
 }
 
