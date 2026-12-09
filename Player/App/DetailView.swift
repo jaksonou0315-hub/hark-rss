@@ -506,6 +506,8 @@ struct DetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onTapGesture { withAnimation(.easeInOut) { expanded.toggle() } }
             }
+            // 1.23.103：豆瓣 / TMDB 评分放同一行
+            HStack(spacing: 14) {
             if MetaPrefs.showRating(tv: item.isTV), let r = item.dbRating, r > 0, let id = item.dbId, !id.isEmpty {
                 Link(destination: URL(string: "https://movie.douban.com/subject/\(id)/")!) {
                     HStack(spacing: 6) {
@@ -523,6 +525,8 @@ struct DetailView: View {
                     Text("· \(vc) 人评分").font(.caption).foregroundStyle(.white.opacity(0.6))
                 }
             }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 20)
     }
