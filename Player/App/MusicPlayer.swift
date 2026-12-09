@@ -648,7 +648,7 @@ final class MusicPlayer: ObservableObject {
         guard isFlac, bits == 0 || sr == 0, let m = qMedia[id] else { return }
         qTask?.cancel()
         qTask = Task { @MainActor in
-            guard let info = await MusicTags.flacStreamInfo(m), !Task.isCancelled, self.current?.id == id else { return }
+            guard let info = await MusicTagReader.flacStreamInfo(m), !Task.isCancelled, self.current?.id == id else { return }
             self.quality = Self.qualityLine(codec: codec, bits: bits > 0 ? bits : info.bits,
                                             sr: sr > 0 ? sr : Double(info.sr), ch: ch, kbps: k)
         }

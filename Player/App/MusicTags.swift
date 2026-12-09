@@ -163,12 +163,12 @@ enum MusicTagReader {
     static func flacStreamInfo(_ m: PlayableMedia) async -> (bits: Int, sr: Int)? {
         guard var d = await fetch(m, from: 0, count: 64), d.count >= 10 else { return nil }
         var off = 0
-        if ascii(d, 0, 3) == "ID3" {
+        if TagBytes.ascii(d, 0, 3) == "ID3" {
             off = syncsafe(d, 6) + 10
             guard let e = await fetch(m, from: off, count: 64) else { return nil }
             d = e
         } else { d = Array(d) }
-        guard d.count >= 26, ascii(d, 0, 4) == "fLaC", d[4] & 0x7F == 0 else { return nil }
+        guard d.count >= 26, TagBytes.ascii(d, 0, 4) == "fLaC", d[4] & 0x7F == 0 else { return nil }
         let b = 8   // STREAMINFO 数据起点（fLaC 4 + 块头 4）
         let sr = (Int(d[b + 10]) << 12) | (Int(d[b + 11]) << 4) | (Int(d[b + 12]) >> 4)
         let bits = (((Int(d[b + 12]) & 0x01) << 4) | (Int(d[b + 13]) >> 4)) + 1
