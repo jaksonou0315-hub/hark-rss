@@ -77,7 +77,7 @@ struct VideoBackdrop: View {
     @ObservedObject private var lib = LibraryStore.shared
     init() { RandomBG.migrate() }
     // 1.23.131 外观选项取消：影视固定放大海报 + 毛玻璃
-    var body: some View { MusicBackdropView(style: .random, cover: nil, video: true) }
+    var body: some View { TimeMeshBackground() }   // 1.23.135 全 App 统一动态 Mesh 背景
 }
 
 struct MusicBackdrop: View {
@@ -86,7 +86,7 @@ struct MusicBackdrop: View {
     @ObservedObject private var store = MusicStore.shared
     init() { RandomBG.migrate() }
     // 1.23.131 外观选项取消：音乐固定专辑封面 + 毛玻璃
-    var body: some View { MusicBackdropView(style: .random, cover: nil) }
+    var body: some View { TimeMeshBackground() }   // 1.23.135
 }
 
 struct MusicBackdropView: View {

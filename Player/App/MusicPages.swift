@@ -234,8 +234,8 @@ struct MusicAlbumView: View {
                         .frame(width: w, height: heroH)
                         .overlay { AlbumMotionOverlay(album: a) }      // 1.23.71 动态封面
                         .clipped()
-                        .overlay(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0.55), .init(color: bg.opacity(0.7), location: 0.82),
-                                                        .init(color: bg, location: 1)], startPoint: .top, endPoint: .bottom))
+                        .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .white.opacity(0.45), location: 0.82),
+                                                     .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))   // 1.23.135 渐隐到公用背景
                         .modifier(StretchyHero(height: heroH))
                     VStack(spacing: 6) {
                         Text(a.title.isEmpty ? "未知专辑" : a.title).font(.title2.bold()).multilineTextAlignment(.center)
@@ -286,7 +286,7 @@ struct MusicAlbumView: View {
             }
         }
         .ignoresSafeArea(edges: .top)
-        .background(bg.ignoresSafeArea())
+        .background(TimeMeshBackground())   // 1.23.135
         .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -497,14 +497,7 @@ struct MusicArtistView: View {
             .padding(.bottom, 120)
         }
         .ignoresSafeArea(edges: .top)
-        // 1.23.132 背景 = 这位歌手的照片放大 + 毛玻璃（用户）
-        .background {
-            ZStack {
-                bg
-                MusicCoverFill(cover: photo ?? latest?.cover).scaleEffect(1.4).blur(radius: 60).opacity(0.9)
-                Color.black.opacity(0.4)
-            }.ignoresSafeArea().allowsHitTesting(false)
-        }
+        .background(TimeMeshBackground())   // 1.23.135 统一动态背景
         .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

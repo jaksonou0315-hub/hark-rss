@@ -85,6 +85,8 @@ struct RootView: View {
 
         .fullScreenCover(item: $router.request) { r in
             PlayerEntry(request: r)
+                .onAppear { TimeMeshPause.shared.videoFullscreen = true }       // 1.23.135 背景动画暂停省电
+                .onDisappear { TimeMeshPause.shared.videoFullscreen = false }
         }
     }
 }

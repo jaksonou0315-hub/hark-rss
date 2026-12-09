@@ -306,22 +306,8 @@ struct DetailView: View {
 
     /// Page background: the poster itself, heavily blurred like frosted glass (Liquid Glass look), fixed behind the
     /// scrolling content. Falls back to the poster's average colour while the image loads.
-    @ViewBuilder private func backdrop(_ size: CGSize) -> some View {
-        ZStack {
-            tone.color
-            if let img = tone.blurred {
-                // pre-blurred small image, scaled up: same frosted look, no live blur or material while scrolling
-                Image(uiImage: img).resizable().interpolation(.medium).scaledToFill()
-                    // 1.23.105：geo.size 偶尔偏小（背景只剩中间一条），用整屏尺寸兜底
-                    .frame(width: max(size.width, Device.windowSize.width), height: max(size.height, Device.windowSize.height) + 120)
-                    .clipped()
-                    .transition(.opacity)
-                LinearGradient(colors: [.black.opacity(0.22), .black.opacity(0.50)], startPoint: .top, endPoint: .bottom)
-            }
-        }
-        .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.35), value: tone.blurred != nil)
-    }
+    // 1.23.135 海报下方底色 = 全 App 统一动态 Mesh 背景
+    @ViewBuilder private func backdrop(_ size: CGSize) -> some View { TimeMeshBackground() }
 
     private func hero(_ item: LibraryItem, width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottom) {
