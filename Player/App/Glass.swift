@@ -433,7 +433,7 @@ struct PosterTopFade: ViewModifier {
 
 private struct HideTopEdge: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) { content.scrollEdgeEffectHidden(true, for: .top) } else { content }
+        if #available(iOS 26.0, *) { content.scrollEdgeEffectHidden(true, for: [.top, .bottom]) } else { content }
     }
 }
 

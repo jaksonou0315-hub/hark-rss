@@ -21,6 +21,7 @@ struct HarkPlayerApp: App {
         WindowGroup {
             ZStack {
                 RootView()
+                    .hideTopEdge() // 1.23.117 全局去掉 iOS 26 顶部滚动边缘模糊
                     .environmentObject(sources)
                     .environmentObject(library)
                     .environmentObject(router)
