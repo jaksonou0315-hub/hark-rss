@@ -371,12 +371,12 @@ struct AITranslateSettings: View {
             Stepper("每次请求 \(cfg.batchSize) 句", value: $cfg.batchSize, in: 10...120, step: 10)
             Stepper("同时请求 \(cfg.concurrency) 个", value: $cfg.concurrency, in: 1...8)
             NavigationLink {
-                Form {
+                Form { Group {
                     Section {
                         TextField("如：人名保留英文、口语化、粤语对白翻成普通话", text: $cfg.extraPrompt, axis: .vertical)
                             .lineLimit(4...12)
                     } footer: { Text("会附加在 AI 翻译的提示词后面。留空用默认规则。") }
-                }
+                }.glassRows() }.glassPage()
                 .navigationTitle("自定义翻译规则")
             } label: {
                 LabeledContent("自定义翻译规则", value: cfg.extraPrompt.isEmpty ? "默认" : "已设置")

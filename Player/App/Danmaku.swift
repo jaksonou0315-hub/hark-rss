@@ -444,7 +444,7 @@ struct DanmakuSettingsView: View {
     @AppStorage("dm.protect") private var protect = true
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Toggle("显示弹幕", isOn: $on)
                 NavigationLink("编辑来源") { DanmakuSourcesView() }
@@ -460,7 +460,7 @@ struct DanmakuSettingsView: View {
             Section("移动") {
                 stepper("滚动速度", $speed, 0.5, 2, 0.1)
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("弹幕")
     }
 
@@ -488,7 +488,7 @@ struct DanmakuSourcesView: View {
     @State private var checking = false
 
     var body: some View {
-        Form {
+        Form { Group {
             Section { Toggle("远程源", isOn: $remote) }
             Section {
                 Toggle("DanDanPlay.net", isOn: $official)
@@ -511,7 +511,7 @@ struct DanmakuSourcesView: View {
                 .onDelete { servers.remove(atOffsets: $0) }
                 Button("添加服务器") { adding = true }
             } footer: { Text("填写兼容弹弹play 接口的弹幕服务器地址，左滑可删除。") }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("来源")
         .onChange(of: servers) { _, v in DanmakuPrefs.servers = v }
         .sheet(isPresented: $adding) { AddDanmakuServerView { servers.append($0) } }
@@ -528,7 +528,7 @@ struct AddDanmakuServerView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     TextField("服务器名", text: $name)
                     TextField("http://", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -546,7 +546,7 @@ struct AddDanmakuServerView: View {
                     }
                     .disabled(URL(string: clean)?.host == nil)
                 }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("添加服务器").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") } } }
         }

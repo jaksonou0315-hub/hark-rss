@@ -16,7 +16,7 @@ struct LibraryManageView: View {
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 VStack(spacing: 12) {
                     Text("媒体库").font(.headline)
@@ -85,7 +85,7 @@ struct LibraryManageView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("资源库").navigationBarTitleDisplayMode(.inline)
         .task { await measure() }
         .alert(askClear == "subs" ? "要清除字幕缓存吗？" : "要清除图片和视频缓存吗？",

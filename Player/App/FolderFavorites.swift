@@ -180,7 +180,7 @@ struct FavoriteSourcesView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List {
+                    List { Group {
                         ForEach(favs.items) { f in
                             if let s = store.source(f.sourceId) {
                                 NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) {
@@ -223,7 +223,7 @@ struct FavoriteSourcesView: View {
                             }
                         }
                         .onMove { favs.move(from: $0, to: $1) }
-                    }
+                    }.glassRows() }.glassPage()
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                 }
@@ -278,7 +278,7 @@ struct SourceManagerView: View {
     @Binding var path: NavigationPath
     @EnvironmentObject var store: SourceStore
     var body: some View {
-        List {
+        List { Group {
             Section {
                 NavigationLink(value: SourceRoute.addList) {
                     Label { VStack(alignment: .leading) { Text("添加文件源"); Text("所有支持的网盘和共享").font(.caption).foregroundStyle(.secondary) } }
@@ -289,7 +289,7 @@ struct SourceManagerView: View {
                     icon: { Image(systemName: "externaldrive.fill.badge.checkmark").foregroundStyle(.blue) }
                 }
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("文件源管理")
     }
 }
@@ -297,7 +297,7 @@ struct SourceManagerView: View {
 struct AddSourceListView: View {
     @Binding var editing: MediaSource?
     var body: some View {
-        List {
+        List { Group {
             let kinds = SourceKind.allCases.filter { $0 != .local && !$0.isMediaServer }
             Section("网盘") {
                 ForEach(kinds.filter { ![.smb, .webdav, .cd2].contains($0) }) { row($0) }
@@ -305,7 +305,7 @@ struct AddSourceListView: View {
             Section("局域网 / 协议") {
                 ForEach(kinds.filter { [.smb, .webdav, .cd2].contains($0) }) { row($0) }
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("添加文件源")
     }
     private func row(_ k: SourceKind) -> some View {
@@ -323,7 +323,7 @@ struct AddedSourcesView: View {
     @AppStorage("sources.section") private var section = 0
     var body: some View {
         let list = store.sources.filter { !$0.kind.isMediaServer }
-        List {
+        List { Group {
             if list.isEmpty { Text("还没有添加网盘").foregroundStyle(.secondary) }
             ForEach(list) { s in
                 NavigationLink(value: BrowseTarget(source: s, dir: nil)) {
@@ -354,7 +354,7 @@ struct AddedSourcesView: View {
                     }
                 }
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("已添加的网盘")
         .sheet(item: $picking) { DriveFolderPicker(source: $0, defaultMusic: section == 1) }
         .toolbar {
@@ -451,7 +451,7 @@ struct FavoriteFilesSearchView: View {
         NavigationStack {
             ZStack {
                 AuroraBackground()
-                List {
+                List { Group {
                     if let indexing {
                         HStack(spacing: 10) { ProgressView().controlSize(.small); Text(indexing).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
                             .listRowBackground(Color.clear)
@@ -471,7 +471,7 @@ struct FavoriteFilesSearchView: View {
                                 .buttonStyle(.plain).listRowBackground(Color.clear)
                         }
                     }
-                }
+                }.glassRows() }.glassPage()
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.immediately)
             }

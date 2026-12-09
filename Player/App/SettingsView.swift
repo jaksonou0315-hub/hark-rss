@@ -13,7 +13,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     StorageCard()
                         .background(NavigationLink("") { StorageDetailView() }.opacity(0))
@@ -114,7 +114,7 @@ struct SettingsView: View {
                     LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
                     LabeledContent("解码内核", value: "VLCKit 3.6 (FFmpeg)")
                 } header: { Text("关于 Hark 影音") }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("设置")
             .navigationDestination(item: $page) { p in
                 switch p {
@@ -173,7 +173,7 @@ struct PlaybackSettingsPage: View {
     @AppStorage("play.skipPreview") private var skipPreview = false
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Toggle(isOn: $autoNext) { SettingRowLabel(title: "自动播放下一集", detail: "剧集结束后继续下一集") }
                 Toggle(isOn: $settings.resumePlayback) { SettingRowLabel(title: "记忆播放进度", detail: "下次从离开的位置继续") }
@@ -213,7 +213,7 @@ struct PlaybackSettingsPage: View {
             } header: { Text("播放内核") } footer: {
                 Text("原生内核支持杜比视界、HDR10、杜比全景声和空间音频（SMB 来源除外）。MKV 内核选「自动」时，文件名带杜比视界 / HDR / 4K / HEVC / Atmos / TrueHD 的用 MPV，其他用 VLC；SMB 在线播放始终用 VLC。")
             }
-        }
+        }.glassRows() }.glassPage()
     }
 }
 
@@ -226,7 +226,7 @@ struct SubtitleSettingsPage: View {
     @AppStorage("av.pipAuto") private var pipAuto = true
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Picker(selection: $fill) {
                     Text("默认").tag(0); Text("填充").tag(1); Text("拉伸").tag(2)
@@ -272,7 +272,7 @@ struct SubtitleSettingsPage: View {
             }
 
             SubtitleStyleEditor()
-        }
+        }.glassRows() }.glassPage()
     }
 }
 
@@ -283,7 +283,7 @@ struct AISettingsPage: View {
     @State private var usage = AIUsage.rows
 
     var body: some View {
-        Form {
+        Form { Group {
             Section { Toggle("启用 AI 字幕", isOn: $aiOn) }
 
             if aiOn {
@@ -330,7 +330,7 @@ struct AISettingsPage: View {
                     Text("使用 iPhone 自带的「翻译」，语言包下载后可离线使用。")
                 }
             }
-        }
+        }.glassRows() }.glassPage()
         .onAppear { usage = AIUsage.rows }
     }
 }
@@ -358,7 +358,7 @@ struct ControlSettingsPage: View {
     private let steps = [5, 10, 15, 30, 45, 60]
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 // iPad 跟随系统旋转，这两项在 iPad 上不起作用，不显示
                 if !Device.isPad {
@@ -400,7 +400,7 @@ struct ControlSettingsPage: View {
                     Text("长按前速度").tag("prev"); Text("1.0x").tag("one")
                 } label: { SettingRowLabel(title: "长按松手时恢复至", detail: "松开后回到长按前的播放速度") }
             } header: { Text("倍速与快进") }
-        }
+        }.glassRows() }.glassPage()
     }
 }
 
@@ -410,14 +410,14 @@ struct PlayerButtonsPage: View {
     @AppStorage("ctl.btnAudio") private var audio = true
     @AppStorage("ctl.btnSpeed") private var speed = true
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Toggle("片头片尾 按钮", isOn: $marks)
                 Toggle("字幕 按钮", isOn: $sub)
                 Toggle("音轨 按钮", isOn: $audio)
                 Toggle("倍速 按钮", isOn: $speed)
             } footer: { Text("控制播放器右上角显示哪些按钮。") }
-        }
+        }.glassRows() }.glassPage()
     }
 }
 
@@ -556,7 +556,7 @@ struct StorageDetailView: View {
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 ForEach(rows) { r in
                     HStack {
@@ -572,7 +572,7 @@ struct StorageDetailView: View {
             Section {
                 Button(role: .destructive) { askAll = true } label: { Text("清理全部缓存").frame(maxWidth: .infinity) }
             } footer: { Text("清理海报、图片、视频、字幕和数据请求缓存（清掉海报后首页会重新下载）；文档、下载和 AI 模型不受影响。") }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("存储与缓存").navigationBarTitleDisplayMode(.inline)
         .task { await measure() }
         .alert("要清理 \(ask?.id ?? "") 吗？", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } })) {
@@ -646,7 +646,7 @@ struct SyncSettingsView: View {
     @State private var resolved = false
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Toggle("在网盘里保存片库快照", isOn: $sync.enabled)
             } footer: {
@@ -676,7 +676,7 @@ struct SyncSettingsView: View {
                     }
                 }
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("多设备同步")
         .id(resolved)
         .task { await CloudSync.resolve(); resolved = true }

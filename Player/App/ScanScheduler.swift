@@ -818,7 +818,7 @@ struct ScanDiagnosticsView: View {
     @EnvironmentObject var store: SourceStore
 
     var body: some View {
-        List {
+        List { Group {
             let rows = store.sources.filter { center.stats[$0.id] != nil }
             if rows.isEmpty { Text("扫描一次后这里会显示每个文件源的请求统计。").foregroundStyle(.secondary) }
             ForEach(rows) { s in
@@ -834,7 +834,7 @@ struct ScanDiagnosticsView: View {
                     }
                 }
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("扫描诊断")
         .task { await center.refreshStats() }
         .refreshable { await center.refreshStats() }

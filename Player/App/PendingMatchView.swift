@@ -11,7 +11,7 @@ struct PendingMatchView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 if rows.isEmpty {
                     Text("没有需要确认的条目").foregroundStyle(.secondary)
                 }
@@ -35,7 +35,7 @@ struct PendingMatchView: View {
                         }
                     }
                 }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("待确认匹配")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

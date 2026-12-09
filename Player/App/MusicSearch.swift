@@ -94,7 +94,7 @@ struct MusicSearchView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 if q.trimmingCharacters(in: .whitespaces).isEmpty {
                     idle.listRowSeparator(.hidden).listRowInsets(EdgeInsets())
                 } else if songs.isEmpty && albums.isEmpty && artists.isEmpty && books.isEmpty {
@@ -152,7 +152,7 @@ struct MusicSearchView: View {
                         }
                     }
                 }
-            }
+            }.glassRows() }.glassPage()
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("搜索")

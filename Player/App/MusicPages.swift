@@ -619,7 +619,7 @@ struct MusicArtistSongsView: View {
 
     var body: some View {
         let songs = MusicArtistData.songs(MusicArtistData.albums(name))
-        List {
+        List { Group {
             Section {
                 HStack(spacing: 12) {
                     Button { player.play(songs.list) } label: { Label("播放", systemImage: "play.fill").frame(maxWidth: .infinity) }
@@ -638,7 +638,7 @@ struct MusicArtistSongsView: View {
             } header: {
                 if songs.played { Text("按播放次数") }
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle(name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -914,11 +914,11 @@ struct NowPlayingView: View {
         .sheet(item: $scrape) { MusicScrapeSheet(track: $0) }
         .sheet(isPresented: $showQueue) {
             NavigationStack {
-                List {
+                List { Group {
                     ForEach(Array(player.queue.enumerated()), id: \.offset) { i, t in
                         TrackRow(track: t, showCover: true) { player.jump(to: i) }
                     }
-                }
+                }.glassRows() }.glassPage()
                 .navigationTitle("播放队列")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showQueue = false } } }

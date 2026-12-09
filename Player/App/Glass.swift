@@ -442,3 +442,17 @@ extension View {
     /// 1.23.116 大海报页去掉 iOS 26 顶部滚动边缘模糊
     func hideTopEdge() -> some View { modifier(HideTopEdge()) }
 }
+
+// MARK: - 1.23.122 全局毛玻璃（用户：所有界面都做成毛玻璃，以后新功能也一样）
+// 新写的 Form / List 一律：Form { Group { … }.glassRows() }.glassPage()
+extension View {
+    /// 列表行：毛玻璃底（行自己写了 listRowBackground 的以行为准）
+    func glassRows() -> some View {
+        listRowBackground(Rectangle().fill(.ultraThinMaterial))
+    }
+    /// 列表页：去掉系统灰底，铺用户选的背景风格（模糊封面 / 海报等）
+    func glassPage() -> some View {
+        scrollContentBackground(.hidden)
+            .background { MusicBackdrop().ignoresSafeArea() }
+    }
+}

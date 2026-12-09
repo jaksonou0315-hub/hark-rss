@@ -165,7 +165,7 @@ struct FolderView: View {
                     .padding()
                 }
             } else {
-                List {
+                List { Group {
                     ForEach(visible) { f in
                         cell(f) {
                             HStack(spacing: 12) {
@@ -194,7 +194,7 @@ struct FolderView: View {
                         .overlay(alignment: .trailing) { trailing(f, grid: false) }
                         .listRowBackground(Color.clear)
                     }
-                }
+                }.glassRows() }.glassPage()
                 .scrollContentBackground(.hidden)
                 .refreshable { await load() }
             }
@@ -439,7 +439,7 @@ struct SourceEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section("名称") { TextField("名称", text: $source.name) }
                 switch source.kind {
                 case .smb:
@@ -597,7 +597,7 @@ struct SourceEditor: View {
                     }
                 }
                 if let message { Section { Text(message).font(.footnote).foregroundStyle(.secondary) } }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle(source.kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

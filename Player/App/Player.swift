@@ -1362,7 +1362,7 @@ struct OnlineSubtitleSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 if !SubtitleService.hasOnlineProvider {
                     Text("请先在「设置 › 字幕」里填写射手网(assrt) Token 或 OpenSubtitles API Key。").foregroundStyle(.secondary)
                 }
@@ -1376,7 +1376,7 @@ struct OnlineSubtitleSheet: View {
                         }
                     }
                 }
-            }
+            }.glassRows() }.glassPage()
             .overlay { if loading { ProgressView() } }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "片名")
             .onSubmit(of: .search) { Task { await run() } }
@@ -1552,13 +1552,13 @@ struct TrackSheet: View {
         case .aiSettings:
             VStack(spacing: 0) {
                 pageHeader("AI 翻译设置")
-                Form { AITranslateSettings() }.scrollContentBackground(.hidden)
+                Form { Group { AITranslateSettings() }.glassRows() }.glassPage().scrollContentBackground(.hidden)
             }
             .pageChrome()
         case .display:
             VStack(spacing: 0) {
                 pageHeader("显示设置")
-                List {
+                List { Group {
                     Section("字幕延迟（当前 \(String(format: "%.1f", Double(c.subDelayMs) / 1000)) 秒）") {
                         HStack {
                             Button("提前 0.5 秒") { c.shiftSubDelay(-500) }.buttonStyle(.bordered)
@@ -1567,7 +1567,7 @@ struct TrackSheet: View {
                         }
                     }
                     SubtitleStyleEditor()
-                }
+                }.glassRows() }.glassPage()
                 .scrollContentBackground(.hidden)
                 .environment(\.defaultMinListRowHeight, 38)
             }

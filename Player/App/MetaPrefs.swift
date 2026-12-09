@@ -72,7 +72,7 @@ struct MetadataSettingsView: View {
     @AppStorage(MetaSource.key) private var source = "tmdb"
     private let showOpts = [("on", "开启"), ("movie", "仅电影显示"), ("tv", "仅电视剧显示"), ("off", "关闭")]
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Toggle("自动下载元数据", isOn: $autoFetch)
                 Toggle("本地元数据优先", isOn: $localFirst)
@@ -86,7 +86,7 @@ struct MetadataSettingsView: View {
             } footer: {
                 Text("关掉「自动下载元数据」后，扫描只显示文件信息，不再自动去 TMDB 匹配；详情页的「重新扫描文件」仍会匹配。「本地元数据优先」打开时，文件夹里有 NFO 或海报就直接用本地的。")
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("元数据和封面")
     }
 }
@@ -95,7 +95,7 @@ struct SeriesVersionSettingsView: View {
     @AppStorage("ser.movies") private var movieSeries = true
     @AppStorage("ver.merge") private var merge = true
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Toggle("电影列表中显示系列", isOn: $movieSeries)
                 Toggle("电影多版本合并", isOn: $merge)
@@ -104,7 +104,7 @@ struct SeriesVersionSettingsView: View {
             } footer: {
                 Text("「电影多版本合并」关掉后，同一部电影的不同文件会分开显示（下次扫描后生效）。画质优先选分辨率和文件最大的版本，流畅度优先选最小的。")
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("系列与版本")
     }
 }

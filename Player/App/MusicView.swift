@@ -730,7 +730,7 @@ struct MusicListView: View {
         let mov: ((IndexSet, Int) -> Void)? = (pid != nil && list.count == (playlist?.tracks.count ?? -1)) ? { from, to in
             if let pid { user.move(from: from, to: to, in: pid) }
         } : nil
-        List {
+        List { Group {
             Section {
                 HStack(spacing: 12) {
                     Button { player.play(list) } label: { Label("播放", systemImage: "play.fill").frame(maxWidth: .infinity) }
@@ -750,7 +750,7 @@ struct MusicListView: View {
                     Text("有 \(p.tracks.count - list.count) 首在这台设备没添加的文件源里。")
                 }
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

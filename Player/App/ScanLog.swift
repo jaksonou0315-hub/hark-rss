@@ -80,7 +80,7 @@ struct ScanLogView: View {
     private var shown: [String] { (onlyFail ? lines.filter { $0.contains(" ✗ ") } : lines).reversed() }
 
     var body: some View {
-        List {
+        List { Group {
             Section {
                 Picker("", selection: $onlyFail) { Text("全部").tag(false); Text("只看失败").tag(true) }
                     .pickerStyle(.segmented)
@@ -98,7 +98,7 @@ struct ScanLogView: View {
                         .textSelection(.enabled)
                 }
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("刮削日志").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

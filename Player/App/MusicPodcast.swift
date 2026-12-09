@@ -451,7 +451,7 @@ struct PodcastShowView: View {
     var body: some View {
         Group {
             if let s = store.show(id) {
-                List {
+                List { Group {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .top, spacing: 14) {
                             MusicCover(cover: s.artwork, size: 110, corner: 12)
@@ -484,7 +484,7 @@ struct PodcastShowView: View {
                             player.play(store.tracks(s), start: s.episodes.firstIndex(of: e) ?? 0)
                         }
                     }
-                }
+                }.glassRows() }.glassPage()
                 .listStyle(.plain)
                 .refreshable { await refresh() }
                 .navigationTitle(s.title)

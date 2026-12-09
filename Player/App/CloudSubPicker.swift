@@ -53,7 +53,7 @@ struct CloudSubPickerView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 if let note { Text(note).font(.footnote).foregroundStyle(.orange) }
                 // 1.23.57（用户要求）：「上一层」右边加搜索，只筛当前文件夹已读到的内容，不额外请求网盘
                 HStack {
@@ -120,7 +120,7 @@ struct CloudSubPickerView: View {
                         }
                     }
                 }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle(dir?.name ?? source.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { close() } } }

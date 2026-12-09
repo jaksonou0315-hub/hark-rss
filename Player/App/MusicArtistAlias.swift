@@ -249,7 +249,7 @@ struct ArtistMergeSheet: View {
     @State private var q = ""
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     Text("把「\(name)」并到选中的歌手名下（例如 Jay Chou 并到 周杰伦）。只改归类，不改歌曲标签；可以在歌手页 ⋯ 里拆开。")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -266,7 +266,7 @@ struct ArtistMergeSheet: View {
                         }
                     }
                 }
-            }
+            }.glassRows() }.glassPage()
             .searchable(text: $q, prompt: "搜索歌手")
             .navigationTitle("合并到其他歌手")
             .navigationBarTitleDisplayMode(.inline)

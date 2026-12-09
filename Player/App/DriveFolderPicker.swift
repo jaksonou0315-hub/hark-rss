@@ -168,7 +168,7 @@ private struct PickerDirList: View {
     @State private var error: String?
 
     var body: some View {
-        List {
+        List { Group {
             if loading {
                 HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear)
             } else if let error {
@@ -181,7 +181,7 @@ private struct PickerDirList: View {
                     ForEach(dirs) { d in row(d) }
                 }
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task { if dirs.isEmpty { await load() } }

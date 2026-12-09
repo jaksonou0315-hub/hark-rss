@@ -233,14 +233,14 @@ struct BookEditSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     TextField("书名", text: $title)
                     TextField("作者", text: $author)
                     TextField("演播（不填就不改）", text: $narrator)
                     TextField("年份", text: $year).keyboardType(.numberPad)
                 } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("编辑标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -298,7 +298,7 @@ struct BookInfoSheet: View {
         let fmts = Set(book.tracks.map { $0.file.ext.uppercased() }).sorted().joined(separator: "、")
         let vols = Set(book.tracks.compactMap(\.disc)).count
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     HStack(spacing: 14) {
                         MusicCover(cover: book.cover, size: 90, corner: 8)
@@ -318,7 +318,7 @@ struct BookInfoSheet: View {
                     if !src.isEmpty { LabeledContent("来源", value: src) }
                     if !fmts.isEmpty { LabeledContent("格式", value: fmts) }
                 }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("这本书信息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
@@ -853,7 +853,7 @@ struct BookTocSheet: View {
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-                List {
+                List { Group {
                     ForEach(Array(book.tracks.enumerated()), id: \.element.id) { i, t in
                         let vol = t.disc
                         if Set(book.tracks.compactMap(\.disc)).count > 1, i == 0 || book.tracks[i - 1].disc != vol {
@@ -873,7 +873,7 @@ struct BookTocSheet: View {
                         }
                         .id(t.id)
                     }
-                }
+                }.glassRows() }.glassPage()
                 .onAppear { if let id = player.current?.id { proxy.scrollTo(id, anchor: .center) } }
             }
             .navigationTitle("目录")
@@ -1155,7 +1155,7 @@ struct TranscriptSheet: View {
         let mine = job.trackId == track.id
         let lines = mine && !job.lines.isEmpty ? job.lines : (saved ?? [])
         NavigationStack {
-            List {
+            List { Group {
                 if mine && job.running {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
@@ -1192,7 +1192,7 @@ struct TranscriptSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("文字稿")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1263,12 +1263,12 @@ struct TrackEditSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     TextField("标题", text: $title)
                     TextField("演播", text: $narrator)
                 } header: { Text(track.file.name) } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("编辑标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

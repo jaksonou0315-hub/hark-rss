@@ -312,7 +312,7 @@ struct MusicScrapeSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     HStack(spacing: 14) {
                         MusicCover(cover: cur.cover, size: 70, corner: 10)
@@ -345,7 +345,7 @@ struct MusicScrapeSheet: View {
                 } footer: {
                     if let note { Text(note) }
                 }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("刮削元数据")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(changed ? "完成" : "取消") { dismiss() } } }
@@ -412,7 +412,7 @@ struct MusicScrapeResults: View {
     @State private var failed = false
 
     var body: some View {
-        List {
+        List { Group {
             if loading {
                 HStack { Spacer(); ProgressView(); Spacer() }
             } else if searched && hits.isEmpty && lyricHits.isEmpty {
@@ -437,7 +437,7 @@ struct MusicScrapeResults: View {
                 }
                 .buttonStyle(.plain)
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("刮削元数据")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)

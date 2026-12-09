@@ -190,7 +190,7 @@ struct MusicAPISettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     TextField("https://example.com/lyrics", text: $lyrics)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -233,7 +233,7 @@ struct MusicAPISettingsView: View {
                     .disabled(testing || (lyrics.trimmed.isEmpty && cover.trimmed.isEmpty))
                     if let r = result { Text(r).font(.footnote).foregroundStyle(.secondary) }
                 } footer: { Text("正在播放时用当前这首测试，否则用「晴天 - 周杰伦」。") }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("自定义接口")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -266,7 +266,7 @@ struct MusicSourcesList: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List {
+            List { Group {
                 if let s = store.scanning {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
                         .listRowBackground(Color.clear)
@@ -282,7 +282,7 @@ struct MusicSourcesList: View {
                         .listSectionSeparator(.hidden)
                     }
                 }
-            }
+            }.glassRows() }.glassPage()
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
         }

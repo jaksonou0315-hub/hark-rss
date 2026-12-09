@@ -364,7 +364,7 @@ struct RadioManageView: View {
     }
 
     var body: some View {
-        List {
+        List { Group {
             if !radio.subs.isEmpty || note != nil || busy {
                 Section {
                     if busy { HStack { ProgressView(); Text("正在下载…").foregroundStyle(.secondary) } }
@@ -412,7 +412,7 @@ struct RadioManageView: View {
                 .onDelete { idx in radio.remove(Set(idx.map { list[$0].id })) }
                 .onMove(perform: q.isEmpty ? moveRows : nil)
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("电台")
         .searchable(text: $q, prompt: "搜索电台、分组或地址")
         .refreshable { if !radio.subs.isEmpty { await radio.refreshAll(); note = "订阅已更新。" } }

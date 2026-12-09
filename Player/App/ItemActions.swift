@@ -200,7 +200,7 @@ extension SMBProvider {
 struct DownloadsView: View {
     @ObservedObject private var dl = DownloadStore.shared
     var body: some View {
-        List {
+        List { Group {
             if !dl.progress.isEmpty {
                 Section("下载中") {
                     ForEach(Array(dl.progress.keys).sorted(), id: \.self) { k in
@@ -227,7 +227,7 @@ struct DownloadsView: View {
             } footer: {
                 Text("下载的影片离线也能播放，播放进度和在线播放共用。左滑删除。")
             }
-        }
+        }.glassRows() }.glassPage()
         .navigationTitle("下载管理")
     }
 }
@@ -473,7 +473,7 @@ struct NamingRulesView: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section("电影") {
                     rule("电影/黎明到来的那一天 (2021)/黎明到来的那一天 (2021).mkv")
                     rule("电影/Inception (2010) 2160p.mkv")
@@ -491,7 +491,7 @@ struct NamingRulesView: View {
                     Text("以 . @ # $ 开头的文件夹、Sample / Extras / 回收站等文件夹，以及文件名含 sample 的视频。蓝光 BDMV、DVD VIDEO_TS 文件夹算一部影片。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("命名规则")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

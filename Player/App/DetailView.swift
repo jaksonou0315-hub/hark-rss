@@ -1051,7 +1051,7 @@ struct AllEpisodesSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 if item.seasons.count > 1 {
                     Picker("季", selection: Binding(get: { season ?? item.seasons.first ?? 1 }, set: { season = $0 })) {
                         ForEach(item.seasons, id: \.self) { Text("第\($0)季").tag($0) }
@@ -1077,7 +1077,7 @@ struct AllEpisodesSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle(item.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

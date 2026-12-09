@@ -129,7 +129,7 @@ struct LibraryFoldersView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     ForEach(library.folders) { f in
                         VStack(alignment: .leading) {
@@ -145,7 +145,7 @@ struct LibraryFoldersView: View {
                     Button("立即重新扫描") { Task { await library.scan(manual: true) } }
                     Button("清空海报缓存并重建", role: .destructive) { library.clear(); Task { await library.scan(manual: true) } }
                 }
-            }
+            }.glassRows() }.glassPage()
             .navigationTitle("媒体库文件夹")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
