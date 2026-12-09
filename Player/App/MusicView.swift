@@ -750,7 +750,7 @@ struct MusicListView: View {
                     Text("有 \(p.tracks.count - list.count) 首在这台设备没添加的文件源里。")
                 }
             }
-        }.glassRows() }.glassPage()
+        }.glassRows() }.glassPage(music: true)
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

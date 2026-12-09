@@ -76,7 +76,8 @@ struct VideoBackdrop: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var lib = LibraryStore.shared
     init() { RandomBG.migrate() }
-    var body: some View { MusicBackdropView(style: MusicBGStyle(rawValue: raw) ?? .random, cover: player.current?.cover, video: true) }
+    // 1.23.131 外观选项取消：影视固定放大海报 + 毛玻璃
+    var body: some View { MusicBackdropView(style: .random, cover: nil, video: true) }
 }
 
 struct MusicBackdrop: View {
@@ -84,7 +85,8 @@ struct MusicBackdrop: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var store = MusicStore.shared
     init() { RandomBG.migrate() }
-    var body: some View { MusicBackdropView(style: MusicBGStyle(rawValue: raw) ?? .random, cover: player.current?.cover) }
+    // 1.23.131 外观选项取消：音乐固定专辑封面 + 毛玻璃
+    var body: some View { MusicBackdropView(style: .random, cover: nil) }
 }
 
 struct MusicBackdropView: View {

@@ -638,7 +638,7 @@ struct MusicArtistSongsView: View {
             } header: {
                 if songs.played { Text("按播放次数") }
             }
-        }.glassRows() }.glassPage()
+        }.glassRows() }.glassPage(music: true)
         .navigationTitle(name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -944,7 +944,7 @@ struct NowPlayingView: View {
                     ForEach(Array(player.queue.enumerated()), id: \.offset) { i, t in
                         TrackRow(track: t, showCover: true) { player.jump(to: i) }
                     }
-                }.glassRows() }.glassPage()
+                }.glassRows() }.glassPage(music: true)
                 .navigationTitle("播放队列")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showQueue = false } } }

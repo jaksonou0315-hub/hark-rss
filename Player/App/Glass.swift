@@ -51,7 +51,9 @@ struct AuroraBackground: View {
         RadialGradient(colors: [c.opacity(a), c.opacity(a * 0.45), c.opacity(0)], center: .center, startRadius: 0, endRadius: d * 0.95)
             .frame(width: d * 2, height: d * 2)
     }
-    var body: some View {
+    // 1.23.131 统一成媒体库的放大海报毛玻璃（VideoBackdrop），旧极光渐变不用了
+    var body: some View { VideoBackdrop() }
+    var oldBody: some View {
         // the glows sit in an overlay so their 500–700 pt frames never widen the page (a ZStack sized itself to them
         // and pushed 文件源's list off the left edge, 1.22.83)
         LinearGradient(colors: [Color(red: 0.05, green: 0.05, blue: 0.12), Color(red: 0.10, green: 0.04, blue: 0.16), Color(red: 0.02, green: 0.09, blue: 0.14)],
@@ -453,9 +455,10 @@ extension View {
     /// 1.23.129 统一页面背景：所有 Form / List 页铺媒体库那套深色极光背景（AuroraBackground），去掉系统灰底。
     /// 以前铺的是音乐背景风格（随机海报 / 模糊封面），在文件源等页面变成灰色，和顶部接不上。
     /// 只有音乐播放页、专辑、歌手页继续跟封面色；影视详情页保留海报背景（它们不用这个）。
-    func glassPage() -> some View {
+    /// 1.23.131 影视类页面（文件源、服务器、设置、搜索…）= 放大海报毛玻璃；音乐类页面传 music: true = 专辑封面毛玻璃
+    func glassPage(music: Bool = false) -> some View {
         scrollContentBackground(.hidden)
-            .background { AuroraBackground() }
+            .background { if music { MusicBackdrop() } else { VideoBackdrop() } }
     }
     /// 1.23.129 公用页面背景（ScrollView / VStack 页面用）：新页面默认用它 + glassCard
     func appBackground() -> some View {

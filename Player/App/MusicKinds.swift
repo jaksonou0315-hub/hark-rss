@@ -233,7 +233,7 @@ struct MusicAPISettingsView: View {
                     .disabled(testing || (lyrics.trimmed.isEmpty && cover.trimmed.isEmpty))
                     if let r = result { Text(r).font(.footnote).foregroundStyle(.secondary) }
                 } footer: { Text("正在播放时用当前这首测试，否则用「晴天 - 周杰伦」。") }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.glassPage(music: true)
             .navigationTitle("自定义接口")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

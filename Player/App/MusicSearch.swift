@@ -152,7 +152,7 @@ struct MusicSearchView: View {
                         }
                     }
                 }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.glassPage(music: true)
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("搜索")

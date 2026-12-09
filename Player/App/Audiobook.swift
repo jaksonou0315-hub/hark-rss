@@ -240,7 +240,7 @@ struct BookEditSheet: View {
                     TextField("演播（不填就不改）", text: $narrator)
                     TextField("年份", text: $year).keyboardType(.numberPad)
                 } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.glassPage(music: true)
             .navigationTitle("编辑标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -318,7 +318,7 @@ struct BookInfoSheet: View {
                     if !src.isEmpty { LabeledContent("来源", value: src) }
                     if !fmts.isEmpty { LabeledContent("格式", value: fmts) }
                 }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.glassPage(music: true)
             .navigationTitle("这本书信息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
@@ -873,7 +873,7 @@ struct BookTocSheet: View {
                         }
                         .id(t.id)
                     }
-                }.glassRows() }.glassPage()
+                }.glassRows() }.glassPage(music: true)
                 .onAppear { if let id = player.current?.id { proxy.scrollTo(id, anchor: .center) } }
             }
             .navigationTitle("目录")
@@ -1192,7 +1192,7 @@ struct TranscriptSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.glassPage(music: true)
             .navigationTitle("文字稿")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1268,7 +1268,7 @@ struct TrackEditSheet: View {
                     TextField("标题", text: $title)
                     TextField("演播", text: $narrator)
                 } header: { Text(track.file.name) } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.glassPage(music: true)
             .navigationTitle("编辑标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

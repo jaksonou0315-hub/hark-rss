@@ -266,7 +266,7 @@ struct ArtistMergeSheet: View {
                         }
                     }
                 }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.glassPage(music: true)
             .searchable(text: $q, prompt: "搜索歌手")
             .navigationTitle("合并到其他歌手")
             .navigationBarTitleDisplayMode(.inline)

@@ -107,7 +107,7 @@ struct MusicAlbumEditSheet: View {
                     TextField("专辑艺人", text: $artist)
                     TextField("年份", text: $year).keyboardType(.numberPad)
                 } header: { Text("\(album.tracks.count) 首") } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.glassPage(music: true)
             .navigationTitle("编辑专辑标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -168,7 +168,7 @@ struct MusicTrackEditSheet: View {
                 Section {
                     Button { MusicEditCenter.shared.show(.scrape(track)); dismiss() } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
                 }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.glassPage(music: true)
             .navigationTitle("编辑标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

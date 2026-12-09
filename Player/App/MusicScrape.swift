@@ -345,7 +345,7 @@ struct MusicScrapeSheet: View {
                 } footer: {
                     if let note { Text(note) }
                 }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.glassPage(music: true)
             .navigationTitle("刮削元数据")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(changed ? "完成" : "取消") { dismiss() } } }
@@ -437,7 +437,7 @@ struct MusicScrapeResults: View {
                 }
                 .buttonStyle(.plain)
             }
-        }.glassRows() }.glassPage()
+        }.glassRows() }.glassPage(music: true)
         .navigationTitle("刮削元数据")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
