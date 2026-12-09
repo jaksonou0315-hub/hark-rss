@@ -445,3 +445,7 @@
 
 ## 1.23.125 (312)
 - 播放页波形进度条改成平滑滚动波浪：SmoothWave 正弦（波长 46pt、振幅 0.42、线宽 3），TimelineView 60fps 连续向右流动，暂停时振幅收小。
+
+## 1.23.126 (313)
+- 音乐 QualityPill：去掉「无损」「Hi-Res」，一行「FLAC · 24-bit · 44.1 kHz · 1,019 kbps」。位深/采样率读不到时读 FLAC STREAMINFO；码率 = 轨道码率，或文件大小×8÷时长；MPV 读 audio-bitrate。时间两侧固定不被覆盖。
+- 视频 VideoQualityBadge 末尾追加「· 15 Mbps」；无 range 显示 SDR。

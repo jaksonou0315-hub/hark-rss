@@ -34,7 +34,7 @@ final class PlayerController: NSObject, ObservableObject {
     struct InfoPill: Equatable { var video: String; var videoSub: String; var audio: String; var audioSub: String }
     @Published var infoPill: InfoPill?
     /// 1.23.105 右上角 VideoQualityBadge：分辨率 / 动态范围 / 编码，播放期间一直保留
-    struct VideoQuality: Equatable { var res: String; var range: String; var codec: String }
+    struct VideoQuality: Equatable { var res: String; var range: String; var codec: String; var rate: String = "" }
     @Published var videoQuality: VideoQuality?
     let pipBox = SamplePiP()
     @Published var pipActive = false
@@ -467,12 +467,13 @@ final class PlayerController: NSObject, ObservableObject {
         let tenBit = n.contains("10bit") || n.contains("10-bit") || !range.isEmpty
         var bits: [String] = []
         if !codec.isEmpty { bits.append(tenBit ? "\(codec) 10bit" : codec) }
+        var rate = ""
         if request.file.size > 0, lengthMs > 10_000 {
             let mbps = Double(request.file.size) * 8 / (Double(lengthMs) / 1000) / 1_000_000
-            if mbps >= 0.5 { bits.append(mbps >= 10 ? "\(Int(mbps.rounded())) Mbps" : String(format: "%.1f Mbps", mbps)) }
+            if mbps >= 0.5 { rate = mbps >= 10 ? "\(Int(mbps.rounded())) Mbps" : String(format: "%.1f Mbps", mbps); bits.append(rate) }
         }
         let video = [res, range].filter { !$0.isEmpty }.joined(separator: " ")
-        if !(res.isEmpty && range.isEmpty && codec.isEmpty) { videoQuality = VideoQuality(res: res, range: range, codec: codec.isEmpty ? "" : (tenBit ? "\(codec) 10bit" : codec)) }
+        if !(res.isEmpty && range.isEmpty && codec.isEmpty) { videoQuality = VideoQuality(res: res, range: range.isEmpty ? "SDR" : range, codec: codec.isEmpty ? "" : (tenBit ? "\(codec) 10bit" : codec), rate: rate) }
         // audio
         let an = (audioTracks.first { $0.id == currentAudio }?.name ?? "").lowercased() + " " + n
         var ac = ""
@@ -1759,7 +1760,7 @@ struct VideoQualityBadge: View {
     private var rangeColor: Color {
         switch q.range {
         case "杜比视界": return Color(red: 0.75, green: 0.55, blue: 1)
-        case "": return .white
+        case "", "SDR": return .white
         default: return Color(red: 1, green: 0.8, blue: 0.3)
         }
     }
@@ -1777,6 +1778,10 @@ struct VideoQualityBadge: View {
             }
             if !q.codec.isEmpty {
                 Text(q.codec).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+            }
+            // 1.23.126 末尾追加视频码率
+            if !q.rate.isEmpty {
+                Text("· " + q.rate).font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.8)).lineLimit(1)
             }
         }
         .padding(.horizontal, 6).frame(height: 28)

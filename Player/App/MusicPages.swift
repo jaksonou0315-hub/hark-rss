@@ -800,13 +800,13 @@ struct NowPlayingView: View {
                 scrubber.padding(.horizontal, 28).padding(.top, 22)
                 MusicClockView { e in
                 HStack {
-                    Text(MusicTime.text(scrub ?? e))
-                    Spacer()
+                    Text(MusicTime.text(scrub ?? e)).fixedSize().layoutPriority(1)
+                    Spacer(minLength: 6)
                     if !player.quality.isEmpty {
                         QualityPill(text: player.quality, accent: CoverTint.m3Strong(tint))
                     }
-                    Spacer()
-                    Text(MusicTime.text(player.duration))
+                    Spacer(minLength: 6)
+                    Text(MusicTime.text(player.duration)).fixedSize().layoutPriority(1)
                 }
                 .font(.subheadline).monospacedDigit().foregroundStyle(.white.opacity(0.75))
                 }
@@ -1139,8 +1139,8 @@ struct QualityPill: View {
     var body: some View {
         let parts = text.components(separatedBy: " · ")
         let codec = parts.first ?? text, rest = parts.dropFirst().joined(separator: " · ")
-        let lossless = ["FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "DSD"].contains { codec.uppercased().contains($0) }
-        let hires = text.contains("24bit") || text.contains("32bit") || ["88", "96", "176", "192"].contains { text.contains($0 + "kHz") || text.contains($0 + ".") }
+        let lossless = ["FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "DSD", "PCM"].contains { codec.uppercased().contains($0) }
+        // 1.23.126：不再显示「无损」「Hi-Res」字样；格式小胶囊 + 「24-bit · 44.1 kHz · 1,019 kbps」一行
         HStack(spacing: 6) {
             HStack(spacing: 4) {
                 Image(systemName: lossless ? "waveform" : "music.note").font(.caption2.weight(.bold))
@@ -1149,14 +1149,12 @@ struct QualityPill: View {
             .padding(.horizontal, 8).frame(height: 20)
             .background(Capsule().fill(accent))
             .foregroundStyle(.white)
-            if hires {
-                Text("Hi-Res").font(.caption2.weight(.heavy)).foregroundStyle(Color(red: 1, green: 0.82, blue: 0.3))
-            } else if lossless {
-                Text("无损").font(.caption2.weight(.heavy)).foregroundStyle(.white.opacity(0.9))
+            if !rest.isEmpty {
+                Text(rest).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
-            if !rest.isEmpty { Text(rest).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.7) }
         }
-        .padding(.leading, 3).padding(.trailing, rest.isEmpty && !hires && !lossless ? 3 : 10).frame(height: 26)
+        .padding(.leading, 3).padding(.trailing, rest.isEmpty ? 3 : 10).frame(height: 26)
         .background(Capsule().fill(.ultraThinMaterial))
         .overlay(Capsule().stroke(Color.white.opacity(0.15), lineWidth: 0.5))
     }

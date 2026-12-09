@@ -81,6 +81,9 @@ final class MusicPlayer: ObservableObject {
     /// 已经 append 进 MPV 播放列表的下一首
     private var mpvNext: Int?
     private var mpvHeaders: [String: String] = [:]
+    /// 1.23.126 音质补读：每首歌的播放地址（读 FLAC STREAMINFO 用）
+    private var qMedia: [String: PlayableMedia] = [:]
+    private var qTask: Task<Void, Never>?
     private var mpvGraceUntil = Date.distantPast
     private var statusObs: NSKeyValueObservation?
     private var endObs: NSObjectProtocol?
@@ -475,6 +478,7 @@ final class MusicPlayer: ObservableObject {
 
     private func startAV(_ m: PlayableMedia, track: MusicTrack) {
         engine = "系统解码"
+        if let tr = current { qMedia = [tr.id: m] }
         let asset = Self.asset(m)
         let item = AVPlayerItem(asset: asset)
         if let e = cueEndAt { item.forwardPlaybackEndTime = CMTime(seconds: e, preferredTimescale: 600) }
@@ -623,30 +627,63 @@ final class MusicPlayer: ObservableObject {
                   let fd = (try? await tr.load(.formatDescriptions))?.first,
                   let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fd)?.pointee,
                   self.avItem === id else { return }
-            self.quality = Self.qualityText(sub: CMFormatDescriptionGetMediaSubType(fd), asbd: asbd, ext: ext)
+            let q = Self.qualityParts(sub: CMFormatDescriptionGetMediaSubType(fd), asbd: asbd, ext: ext)
+            let br = Int((try? await tr.load(.estimatedDataRate)) ?? 0) / 1000
+            self.setQuality(codec: q.codec, bits: q.bits, sr: q.sr, ch: q.ch, kbps: br)
         }
     }
 
-    static func qualityText(sub: FourCharCode, asbd: AudioStreamBasicDescription, ext: String) -> String {
+    /// 1.23.126 音质一行：FLAC · 24-bit · 44.1 kHz · 1,019 kbps。
+    /// 读不到位深 / 采样率（网盘 FLAC 常见）就读文件头 STREAMINFO；没有码率就用 文件大小×8÷时长。
+    private func setQuality(codec: String, bits: Int, sr: Double, ch: Int, kbps: Int) {
+        guard let tr = current else { return }
+        let id = tr.id
+        var k = kbps
+        if k <= 0, !tr.isCue, tr.file.size > 0 {
+            let d = duration > 0 ? duration : (tr.duration ?? 0)
+            if d > 0 { k = Int(Double(tr.file.size) * 8 / d / 1000) }
+        }
+        quality = Self.qualityLine(codec: codec, bits: bits, sr: sr, ch: ch, kbps: k)
+        let isFlac = codec.uppercased() == "FLAC" || tr.file.ext.lowercased() == "flac"
+        guard isFlac, bits == 0 || sr == 0, let m = qMedia[id] else { return }
+        qTask?.cancel()
+        qTask = Task { @MainActor in
+            guard let info = await MusicTags.flacStreamInfo(m), !Task.isCancelled, self.current?.id == id else { return }
+            self.quality = Self.qualityLine(codec: codec, bits: bits > 0 ? bits : info.bits,
+                                            sr: sr > 0 ? sr : Double(info.sr), ch: ch, kbps: k)
+        }
+    }
+
+    static func qualityLine(codec: String, bits: Int, sr: Double, ch: Int, kbps: Int) -> String {
+        var p = [codec]
+        if bits > 0 { p.append("\(bits)-bit") }
+        if sr > 0 {
+            let k = sr / 1000
+            p.append(k == k.rounded() ? "\(Int(k)) kHz" : String(format: "%.1f kHz", k))
+        }
+        if kbps > 0 {
+            let f = NumberFormatter(); f.numberStyle = .decimal; f.locale = Locale(identifier: "en_US")
+            p.append((f.string(from: NSNumber(value: kbps)) ?? "\(kbps)") + " kbps")
+        }
+        if ch > 2 { p.append(ch == 6 ? "5.1" : ch == 8 ? "7.1" : "\(ch) 声道") }
+        return p.joined(separator: " · ")
+    }
+
+    static func qualityParts(sub: FourCharCode, asbd: AudioStreamBasicDescription, ext: String) -> (codec: String, bits: Int, sr: Double, ch: Int) {
         let names: [FourCharCode: String] = [
             kAudioFormatFLAC: "FLAC", kAudioFormatAppleLossless: "ALAC", kAudioFormatMPEG4AAC: "AAC",
             kAudioFormatMPEG4AAC_HE: "HE-AAC", kAudioFormatMPEGLayer3: "MP3", kAudioFormatLinearPCM: "PCM",
             kAudioFormatAC3: "AC-3", kAudioFormatEnhancedAC3: "E-AC-3（杜比数字+）", kAudioFormatOpus: "Opus",
         ]
-        var parts = [names[sub] ?? ext.uppercased()]
+        let codec = names[sub] ?? ext.uppercased()
         var bits = Int(asbd.mBitsPerChannel)
         if bits == 0, sub == kAudioFormatFLAC || sub == kAudioFormatAppleLossless {
             // 无损压缩把位深放在 flags 里：1=16 2=20 3=24 4=32
             bits = [1: 16, 2: 20, 3: 24, 4: 32][Int(asbd.mFormatFlags)] ?? 0
         }
-        if bits > 0 { parts.append("\(bits)bit") }
-        if asbd.mSampleRate > 0 {
-            let k = asbd.mSampleRate / 1000
-            parts.append(k == k.rounded() ? "\(Int(k))kHz" : String(format: "%.1fkHz", k))
-        }
-        let ch = Int(asbd.mChannelsPerFrame)
-        if ch > 2 { parts.append(ch == 6 ? "5.1" : ch == 8 ? "7.1" : "\(ch) 声道") }
-        return parts.joined(separator: " · ")
+        // 有损格式的 mBitsPerChannel 没意义
+        if !["FLAC", "ALAC", "PCM"].contains(codec) { bits = 0 }
+        return (codec, bits, asbd.mSampleRate, Int(asbd.mChannelsPerFrame))
     }
 
     // MARK: lyrics
@@ -780,6 +817,7 @@ final class MusicPlayer: ObservableObject {
         guard let c = mpv else { startVLC(m); return }   // MPV 起不来才用 VLC
         engine = "MPV 解码"
         quality = current?.file.ext.uppercased() ?? ""
+        if let tr = current { qMedia = [tr.id: m] }
         mpvActive = true
         mpvStarted = false
         mpvNext = nil
@@ -815,22 +853,26 @@ final class MusicPlayer: ObservableObject {
             guard m.headers == self.mpvHeaders else { return }
             c.command(["loadfile", Self.mpvPath(m), "append"])
             self.mpvNext = ni
+            self.qMedia[tr.id] = m
         }
     }
 
     private func readMPVQuality(_ c: MPVCore) {
-        var parts: [String] = []
-        if let codec = c.string("audio-codec-name"), !codec.isEmpty {
+        var codec = current?.file.ext.uppercased() ?? ""
+        if let cn = c.string("audio-codec-name"), !cn.isEmpty {
             let map = ["dsd_lsbf": "DSD", "dsd_msbf": "DSD", "dsd_lsbf_planar": "DSD", "dsd_msbf_planar": "DSD",
                        "wmav2": "WMA", "wmapro": "WMA Pro", "wmalossless": "WMA 无损", "truehd": "TrueHD", "eac3": "E-AC-3", "ac3": "AC-3"]
-            parts.append(map[codec] ?? codec.uppercased())
-        } else if let tr = current { parts.append(tr.file.ext.uppercased()) }
-        if let sr = c.int("audio-params/samplerate"), sr > 0 {
-            let k = Double(sr) / 1000
-            parts.append(k == k.rounded() ? "\(Int(k))kHz" : String(format: "%.1fkHz", k))
+            codec = map[cn] ?? cn.uppercased()
         }
-        if let ch = c.int("audio-params/channel-count"), ch > 2 { parts.append(ch == 6 ? "5.1" : ch == 8 ? "7.1" : "\(ch) 声道") }
-        quality = parts.joined(separator: " · ")
+        let sr = Double(c.int("audio-params/samplerate") ?? 0)
+        let ch = Int(c.int("audio-params/channel-count") ?? 0)
+        // 位深：只有无损才显示；s16 → 16，其余（s32 / float，24-bit FLAC 常被解成 s32）交给 STREAMINFO
+        var bits = 0
+        let lossless = ["FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "PCM"].contains { codec.uppercased().contains($0) }
+        if lossless, let f = c.string("audio-params/format"), f.hasPrefix("s16") { bits = 16 }
+        if codec.uppercased() == "FLAC" { bits = 0 }   // FLAC 以文件头为准
+        let br = Int(c.int("audio-bitrate") ?? 0) / 1000
+        setQuality(codec: codec, bits: bits, sr: sr, ch: ch, kbps: br)
     }
 
     private func tickMPV(_ c: MPVCore) {
