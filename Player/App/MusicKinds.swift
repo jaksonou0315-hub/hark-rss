@@ -77,7 +77,7 @@ struct MusicBookView: View {
                 let k = a.tracks.first.map { store.kind(of: $0) } ?? .audiobook
                 // 1.23.112：和专辑页一样的大海报，铺满屏宽、顶到最上方、底部渐隐，下拉放大
                 let w = Device.windowSize.width
-                let heroH = min(w, 560)
+                let heroH = min(w * 1.25, 680) // 1.23.118 大海报加高（用户选图 2）
                 let bg = CoverTint.dark(tint)
                 MusicCoverFill(cover: a.cover)
                     .frame(width: w, height: heroH)

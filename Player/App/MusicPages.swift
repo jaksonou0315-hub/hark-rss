@@ -229,7 +229,7 @@ struct MusicAlbumView: View {
             if let a = store.album(aid) {
                 VStack(spacing: 0) {
                     // 1.23.110：大海报铺满宽度、顶到屏幕最上方，底部渐隐，下拉轻微放大
-                    let heroH = min(w, 560)
+                    let heroH = min(w * 1.25, 680) // 1.23.118 大海报加高（用户选图 2）
                     MusicCoverFill(cover: a.cover)
                         .frame(width: w, height: heroH)
                         .overlay { AlbumMotionOverlay(album: a) }      // 1.23.71 动态封面
@@ -419,7 +419,7 @@ struct MusicArtistView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 // 1.23.111 仿 Apple Music 歌手页：大头图 → 最新发行 → 歌曲排行 → 专辑 / 单曲与 EP / 参与作品 / MV
-                let heroH = min(w * 1.05, 560)
+                let heroH = min(w * 1.25, 680) // 1.23.118
                 MusicCoverFill(cover: photo ?? latest?.cover)
                     .frame(width: w, height: heroH)
                     .clipped()
