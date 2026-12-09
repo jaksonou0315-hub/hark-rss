@@ -340,7 +340,7 @@ struct AudiobookHome: View {
     @State private var pickPhoto = false
 
     /// 1.23.30：书架 iPhone 每行 4 本（iPad 6 本）
-    private let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: Device.isPad ? 6 : 4)
+    private let cols = Array(repeating: GridItem(.flexible(), spacing: 12), count: Device.isPad ? 6 : 3)   // 1.23.127 iPhone 每行 3 本
 
     var body: some View {
         let live = books.filter { !prefs.get($0.id).archived }

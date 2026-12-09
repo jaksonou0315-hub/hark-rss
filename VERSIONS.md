@@ -449,3 +449,6 @@
 ## 1.23.126 (313)
 - 音乐 QualityPill：去掉「无损」「Hi-Res」，一行「FLAC · 24-bit · 44.1 kHz · 1,019 kbps」。位深/采样率读不到时读 FLAC STREAMINFO；码率 = 轨道码率，或文件大小×8÷时长；MPV 读 audio-bitrate。时间两侧固定不被覆盖。
 - 视频 VideoQualityBadge 末尾追加「· 15 Mbps」；无 range 显示 SDR。
+
+## 1.23.127 (314)
+- 书架（AudiobookHome）iPhone 每行 3 本（原 4 本），iPad 仍 6 本。
