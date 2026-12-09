@@ -15,6 +15,9 @@ struct LockedMenu<Content: View, L: View>: View {
         self.label = label()
     }
 
+    // 1.23.100：菜单里点选项时还处于冻结中，改动（第几季 / 电影·电视剧）被跳过；关掉后再刷新一次标签
+    @State private var gen = 0
+
     var body: some View {
         MenuFreeze(content: Menu {
             MenuFreeze(content: Group { content }
@@ -23,6 +26,8 @@ struct LockedMenu<Content: View, L: View>: View {
                 .equatable()
         } label: { label })
         .equatable()
+        .onReceive(NotificationCenter.default.publisher(for: .menuGateFlush)) { _ in gen &+= 1 }
+        .background(Color.clear.opacity(gen == -1 ? 1 : 0))
     }
 }
 

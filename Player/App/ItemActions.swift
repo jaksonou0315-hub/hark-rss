@@ -273,13 +273,13 @@ struct EditInfoView: View {
                         }
                         .padding(.horizontal, 12).frame(height: 44)
                         .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
-                        LockedMenu {
-                            Button("电影") { tv = false; Task { await search() } }
-                            Button("电视剧") { tv = true; Task { await search() } }
-                        } label: {
-                            HStack(spacing: 4) { Text(tv ? "电视剧" : "电影"); Image(systemName: "chevron.down").font(.caption) }
-                                .foregroundStyle(.green)
-                        }
+                        // 1.23.100：改成直接切换，不走菜单（菜单冻结导致选了仍显示旧类型）
+                        Button { tv.toggle(); results = []; Task { await search() } } label: {
+                            HStack(spacing: 4) { Image(systemName: tv ? "tv" : "film"); Text(tv ? "电视剧" : "电影") }
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+                                .padding(.horizontal, 10).frame(height: 44)
+                                .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                        }.fixedSize()
                     }
                     choice(id: -1) {
                         Text("使用原文件数据").font(.body).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
@@ -420,9 +420,12 @@ struct EditInfoView: View {
         let q = query.trimmed
         guard !q.isEmpty else { results = []; return }
         loading = true
+        let wantTV = tv
         var r: [TMDBMatch] = []
-        if let tid = TMDB.idInPath(q), let m = await TMDB.byId(tid, tv: tv) { r = [m] }
-        else { r = await TMDB.searchList(q, tv: tv) }
+        if let tid = TMDB.idInPath(q), let m = await TMDB.byId(tid, tv: wantTV) { r = [m] }
+        else { r = await TMDB.searchList(q, tv: wantTV) }
+        guard wantTV == tv else { return }            // 切了类型，旧结果作废
+        r = r.filter { ($0.kind == "tv") == wantTV }
         // keep the current match on top
         if let cur = item.tmdbId, let i = r.firstIndex(where: { $0.id == cur }), i > 0 { r.insert(r.remove(at: i), at: 0) }
         results = r
