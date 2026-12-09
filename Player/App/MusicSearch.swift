@@ -24,7 +24,7 @@ struct MusicSearchView: View {
             // 1.23.132 精确搜索（用户）：先认歌手（主名 / 别名 / 中文名都算），完全同名的排最前；
             // 结果依次为 歌手 → 热门歌曲（这位歌手的歌按播放次数）→ 专辑 → MV，其他人的同名歌放在后面
             let key = ArtistAlias.norm(t)
-            func names(_ a: MusicArtist) -> [String] { [a.name, ArtistAlias.display(a.name)] + Array(ArtistAlias.shared.names(of: a.name)) }
+            @MainActor func names(_ a: MusicArtist) -> [String] { [a.name, ArtistAlias.display(a.name)] + Array(ArtistAlias.shared.names(of: a.name)) }
             let ar = store.artists.filter { a in names(a).contains { m($0) } }
                 .sorted { x, y in
                     let ex = names(x).contains { ArtistAlias.norm($0) == key }, ey = names(y).contains { ArtistAlias.norm($0) == key }
