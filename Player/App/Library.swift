@@ -153,8 +153,11 @@ final class LibraryStore: ObservableObject {
     var matching = false
     var countLine: String? {
         guard scanning else { return nil }
-        let main = "已找到 \(scanFound) 个文件，已完成 \(min(scanDone, scanFound)) 个，剩余 \(max(0, scanFound - scanDone)) 个"
-        return main
+        // 1.23.102：分阶段说清楚在干什么（用户：扫盘后资源到底多少不清楚）
+        if foldersLeft > 0 { return "① 读取目录：已读 \(foldersRead) 个文件夹，还剩 \(foldersLeft) 个 · 已找到 \(scanFound) 个视频" }
+        let left = max(0, scanFound - scanDone)
+        if left > 0 { return "② 匹配海报：\(min(scanDone, scanFound)) / \(scanFound) 个视频，剩 \(left) 个" }
+        return "③ 整理合并中（同一部剧 / 多版本合成一条），完成后数字会变少一点"
     }
     private func pushLine() {
         let l = countLine

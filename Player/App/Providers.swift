@@ -762,17 +762,28 @@ final class Pan115Provider: SourceProvider {
 
     /// 115's own transcode: https://115.com/api/video/m3u8/<pickcode>.m3u8 (master playlist, needs the login cookie).
     /// Empty body = not transcoded yet.
+    nonisolated(unsafe) static var lastDirectError: String?
     func hls(_ file: RemoteFile) async throws -> PlayableMedia {
         let pc = file.meta["pickcode"] ?? ""
-        guard !pc.isEmpty, let u = URL(string: "https://115.com/api/video/m3u8/\(pc).m3u8") else { throw AppError.message("115 没有这个文件的提取码") }
-        var r = URLRequest(url: u, timeoutInterval: 15)
-        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-        r.httpShouldHandleCookies = false
-        let (d, resp) = try await Self.fresh(r)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        let text = String(decoding: d, as: UTF8.self)
+        guard !pc.isEmpty else { throw AppError.message("115 没有这个文件的提取码") }
+        // 1.23.102：115.com 的转码地址 403 时换 v.anxia.com 再试；都不行就把原文件失败的原因一起显示
+        var u = URL(string: "https://115.com/api/video/m3u8/\(pc).m3u8")!
+        var code = 0, text = ""
+        for base in ["https://115.com/api/video/m3u8/", "https://v.anxia.com/site/api/video/m3u8/"] {
+            guard let uu = URL(string: base + pc + ".m3u8") else { continue }
+            var r = URLRequest(url: uu, timeoutInterval: 15)
+            for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+            if base.contains("anxia") { r.setValue("https://v.anxia.com/", forHTTPHeaderField: "Referer") }
+            r.httpShouldHandleCookies = false
+            guard let (d, resp) = try? await Self.fresh(r) else { continue }
+            code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            text = String(decoding: d, as: UTF8.self)
+            u = uu
+            if code == 200, text.contains("#EXTM3U") { break }
+        }
         guard code == 200, text.contains("#EXTM3U") else {
-            throw AppError.message(code == 200 ? "115 还没有转码好这个视频，原文件也播放失败" : "115 转码播放地址打不开（HTTP \(code)）")
+            let orig = Self.lastDirectError.map { "\n原文件：" + $0 } ?? ""
+            throw AppError.message((code == 200 ? "115 还没有转码好这个视频" : "115 转码地址打不开（HTTP \(code)\(code == 403 ? "，可能需要 115 VIP 或登录已失效，请重新扫码" : "")）") + orig)
         }
         // pick the best rendition 115 lists (原画 YH › 4K BD › 1080P UD › 超清 HD › 高清 SD › 标清 3G)
         let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }

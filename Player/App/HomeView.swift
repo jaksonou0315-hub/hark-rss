@@ -1211,6 +1211,18 @@ struct HomeView: View {
             }
             Text("共 \(library.items.count) 部影片 · \(library.items.reduce(0) { $0 + $1.files.count }) 个视频文件")
                 .font(.footnote).foregroundStyle(.white.opacity(0.6)).monospacedDigit()
+            // 1.23.102：按网盘分开显示
+            let per: [(String, Int, Int)] = {
+                guard !library.scanning else { return [] }
+                var d: [UUID: (Set<String>, Int)] = [:]
+                for it in library.items { for f in it.files { d[f.sourceId, default: ([], 0)].0.insert(it.id); d[f.sourceId, default: ([], 0)].1 += 1 } }
+                return d.compactMap { k, v in SourceStore.shared.source(k).map { ($0.name, v.0.count, v.1) } }.sorted { $0.2 > $1.2 }
+            }()
+            if per.count > 1 || library.folders.contains(where: { $0.dir.meta["root"] == "1" }) {
+                ForEach(per, id: \.0) { p in
+                    Text("\(p.0)：\(p.1) 部 · \(p.2) 个文件").font(.caption).foregroundStyle(.white.opacity(0.5)).monospacedDigit()
+                }
+            }
             if let d = library.lastScan {
                 Text("上次更新时间：\(d.formatted(.dateTime.year().month().day().hour().minute()))")
                     .font(.footnote).foregroundStyle(.white.opacity(0.6))

@@ -191,6 +191,7 @@ final class PlayerController: NSObject, ObservableObject {
         guard errorText == nil, !failedOver else { return }
         if request.source.kind == .pan115, !request.hls115, let f = onNext {
             failedOver = true
+            Pan115Provider.lastDirectError = msg
             var r = request; r.hls115 = true
             stop()
             f(r)

@@ -675,7 +675,8 @@ struct SourceEditor: View {
         }
         let isNew = store.source(source.id) == nil
         store.upsert(source)
-        if source.kind != .local, source.extra["autoScan"] == "1", source.isLoggedIn,
+        // 1.23.102：网盘不再自动整盘加入（重新扫码登录 115 后被整盘扫了）；只有 Emby/Jellyfin/Plex 这类媒体服务器才整库加入
+        if source.kind.isMediaServer, source.extra["autoScan"] == "1", source.isLoggedIn,
            isNew || !LibraryStore.shared.folders.contains(where: { $0.sourceId == source.id }) {
             LibraryStore.shared.addRoot(source: source)
         }
