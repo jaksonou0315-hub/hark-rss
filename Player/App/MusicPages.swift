@@ -737,7 +737,13 @@ struct NowPlayingView: View {
         VStack(spacing: 0) {
             Capsule().fill(Color.primary.opacity(0.25)).frame(width: 40, height: 5).padding(.top, 8)
             if let t = player.current {
-                if showLyrics && chrome {
+                if let st = radioStation(t) {
+                    // 1.23.124 电台：居中台标卡（没台标就按台名生成），没有歌词
+                    Spacer(minLength: 12)
+                    RadioLogo(station: st, size: min(Device.windowSize.width - 120, 300))
+                        .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
+                    Spacer(minLength: 12)
+                } else if showLyrics && chrome {
                     // 1.23.96：控制区出来时只留封面区（点一下收起控制、看歌词），歌词不再浮在封面上
                     Color.clear.frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
@@ -755,7 +761,7 @@ struct NowPlayingView: View {
                         .onTapGesture { withAnimation { showLyrics = true } }
                     Spacer(minLength: 12)
                 }
-                if !showLyrics || chrome {
+                if !showLyrics || chrome || RadioStore.isRadio(t) {
                 VStack(spacing: 0) {
                 // 歌名、收藏、菜单
                 HStack(alignment: .center, spacing: 14) {
@@ -773,13 +779,24 @@ struct NowPlayingView: View {
                     }
                 }
                 .padding(.horizontal, 28)
-                Text([t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(RadioStore.isRadio(t) ? (t.artist == "电台" ? "网络电台" : t.artist) : [t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.title3).foregroundStyle(.secondary).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 28).padding(.top, 6)
                 if let e = player.error {
                     Text(e).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28)
                 }
+                if RadioStore.isRadio(t) {
+                    // 1.23.124 电台是直播：不显示进度条和时间，只显示「直播」
+                    HStack(spacing: 8) {
+                        Circle().fill(Color.red).frame(width: 8, height: 8)
+                        Text("直播").font(.subheadline.weight(.semibold))
+                        if !player.quality.isEmpty { QualityPill(text: player.quality, accent: CoverTint.m3Strong(tint)) }
+                        Spacer()
+                    }
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 28).padding(.top, 22).frame(height: 66)
+                } else {
                 scrubber.padding(.horizontal, 28).padding(.top, 22)
                 MusicClockView { e in
                 HStack {
@@ -794,6 +811,7 @@ struct NowPlayingView: View {
                 .font(.subheadline).monospacedDigit().foregroundStyle(.white.opacity(0.75))
                 }
                 .padding(.horizontal, 28).padding(.top, 10)
+                }
                 // 1.23.97 播放控制：M3 三胶囊（上一首 / 播放暂停 / 下一首）
                 let unit = (Device.windowSize.width - 40 - 20) / 4 * 0.82
                 HStack(spacing: 10) {
@@ -869,11 +887,13 @@ struct NowPlayingView: View {
                         LinearGradient(colors: [.clear, CoverTint.vividDeep(tint).opacity(0.7)], startPoint: .center, endPoint: .bottom)
                         GrainOverlay()
                         // 1.23.96：封面从状态栏下面开始，下半段渐隐到背景色，文字落在渐隐之后
+                        if !(player.current.map(RadioStore.isRadio) ?? false) {
                         MusicCoverFill(cover: player.current?.cover)
                             .frame(width: g.size.width, height: g.size.height * 0.5)
                             .clipped()
                             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.45),
                                                          .init(color: .clear, location: 0.92)], startPoint: .top, endPoint: .bottom))
+                        }
                         // 1.23.99：封面贴齐页顶；下半页主色暗渐变，保证白字对比度且整页底色一致
                         LinearGradient(stops: [.init(color: .clear, location: 0.38), .init(color: CoverTint.vividDeep(tint).opacity(0.6), location: 0.55),
                                                .init(color: CoverTint.vividDeep(tint).opacity(0.75), location: 1)], startPoint: .top, endPoint: .bottom)
@@ -901,7 +921,13 @@ struct NowPlayingView: View {
         .animation(.easeInOut(duration: 0.3), value: chrome)
         // 1.23.32：点歌词按钮 / 封面 → 直接整页歌词（不带播放器）；歌词页里点上面封面区域才把播放控制叫出来
         .onChange(of: showLyrics) { _, v in chrome = !v }
-        .task(id: player.current?.cover) { tint = await CoverTint.color(player.current?.cover) }
+        .task(id: player.current?.id) {
+            // 1.23.124 没台标的电台：背景用台名生成的颜色，不再是一片灰
+            if let c = player.current, RadioStore.isRadio(c), c.cover == nil {
+                tint = UIColor(hue: RadioLogo.hue(c.title), saturation: 0.6, brightness: 0.55, alpha: 1); return
+            }
+            tint = await CoverTint.color(player.current?.cover)
+        }
         .sheet(item: $goto) { g in
             NavigationStack {
                 MusicRouteView(route: g.route)
@@ -932,6 +958,11 @@ struct NowPlayingView: View {
     private func poke() { chrome = true; chromeTick += 1 }
 
     /// 粗进度条：按住拖动，松手跳转
+    private func radioStation(_ t: MusicTrack) -> RadioStation? {
+        guard RadioStore.isRadio(t) else { return nil }
+        return RadioStore.shared.stations.first { "radio:" + $0.id.uuidString == t.id }
+    }
+
     private var scrubber: some View {
         MusicClockView { e in
         GeometryReader { g in
