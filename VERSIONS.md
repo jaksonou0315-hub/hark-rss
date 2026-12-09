@@ -415,3 +415,6 @@
 
 ## 1.23.115 (302)
 - 修复编译错误：MVThumbs avFrame 回退、ArtistPhotoStore URL 可选解包。出包。
+
+## 1.23.116 (303)
+- 专辑页、歌手页、有声书页隐藏 iOS 26 顶部滚动边缘模糊（hideTopEdge）。

@@ -139,6 +139,7 @@ struct MusicBookView: View {
         .background(CoverTint.dark(tint).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .hideTopEdge()
         .task(id: store.album(bid)?.cover) { tint = await CoverTint.color(store.album(bid)?.cover) }
     }
 

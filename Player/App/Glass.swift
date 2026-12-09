@@ -439,4 +439,6 @@ private struct HideTopEdge: ViewModifier {
 
 extension View {
     func posterTopFade(_ cover: String?, blur: Bool = false) -> some View { modifier(PosterTopFade(cover: cover, blur: blur)) }
+    /// 1.23.116 大海报页去掉 iOS 26 顶部滚动边缘模糊
+    func hideTopEdge() -> some View { modifier(HideTopEdge()) }
 }

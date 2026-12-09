@@ -290,6 +290,7 @@ struct MusicAlbumView: View {
         .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .hideTopEdge()
         .toolbar {
             if let a = store.album(aid) {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -523,6 +524,7 @@ struct MusicArtistView: View {
             }
         }
         .toolbarBackground(heroGone ? .visible : .hidden, for: .navigationBar)
+        .hideTopEdge()
         .task(id: name) { photo = await ArtistPhotoStore.photo(ArtistAlias.canon(name)) }
         .sheet(isPresented: $merging) { ArtistMergeSheet(name: name) }
         .safeAreaInset(edge: .bottom) {
