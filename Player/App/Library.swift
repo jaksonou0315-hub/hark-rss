@@ -302,9 +302,8 @@ final class LibraryStore: ObservableObject {
         // 电影：两边都没写年份、片名也不一样的，多半是乱名字搜到了同一部（「其他」里的片），不合
         if x.kind == "movie", y.kind == "movie", x.year == nil || y.year == nil, titleKey(a.id) != titleKey(b.id) { return false }
         if let y1 = x.year, let y2 = y.year, abs(y1 - y2) > 1 {
-            guard a.isTV && b.isTV else { return false }
-            let s1 = Set(a.files.compactMap(\.season)), s2 = Set(b.files.compactMap(\.season))
-            return !s1.isEmpty && !s2.isEmpty && s1.isDisjoint(with: s2)
+            // 1.23.101：剧集同一个 TMDB id 一律合并（哆啦A梦 不同年份文件夹各自成条，用户要整合在一起）；重复的集作为版本
+            return a.isTV && b.isTV
         }
         return true
     }

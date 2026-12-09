@@ -7,6 +7,7 @@ struct HarkPlayerApp: App {
     @StateObject private var library = LibraryStore.shared
     @StateObject private var router = PlaybackRouter.shared
     @StateObject private var settings = AppSettings.shared
+    @ObservedObject private var catPick = CategoryPicker.shared
     @State private var showIntro = true
 
     init() {
@@ -30,6 +31,7 @@ struct HarkPlayerApp: App {
                 }
             }
             .preferredColorScheme(.dark)
+            .sheet(item: $catPick.item) { CategorySheet(item: $0) }
             .tint(.pink)
         }
     }

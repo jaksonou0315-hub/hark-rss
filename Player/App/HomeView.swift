@@ -1406,8 +1406,10 @@ struct CategoryMenuItems: View {
         let cur = Groupings.category(item)
         let manual = Groupings.categoryOverride(item.id) != nil
         if flat {
-            items(cur: cur, manual: manual)
-                .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in if !MenuGate.isOpen { tick += 1 } }
+            // 1.23.101：长按菜单只放一项，点了弹面板（长菜单会跳）
+            Button { let it = item; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { CategoryPicker.shared.item = it } } label: {
+                Label("移到分类（当前：\(cur.name)）", systemImage: "folder.badge.gearshape")
+            }
         } else {
             LockedMenu { items(cur: cur, manual: manual) } label: { Label("移到分类（当前：\(cur.name)）", systemImage: "folder.badge.gearshape") }
                 .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
