@@ -256,7 +256,7 @@ final class MusicStore: ObservableObject {
     @Published var lastResult: String?
     /// 1.23.50：扫描 / 提示属于哪一类（音乐的只在音乐页显示，有声书的只在有声书页显示…）；nil = 各页都显示
     @Published var activeKind: MusicKind?
-    func showsNote(_ k: MusicKind) -> Bool { activeKind == nil || activeKind == k }
+    func showsNote(_ k: MusicKind) -> Bool { activeKind == k } // 1.23.121 只在自己类型的页面显示
 
     /// 1.23.50：这个网盘文件夹属于哪个音乐库文件夹（本身就是，或在它下面）。inherited：调用方已知它在音乐库里，按曲目路径再找一次
     func owner(_ s: MediaSource, _ dir: RemoteFile?, inherited: Bool) -> MusicFolder? {
@@ -1069,7 +1069,7 @@ final class MusicStore: ObservableObject {
     func readTags(tracks list: [MusicTrack], title: String) async {
         guard scanning == nil else { lastResult = "正在扫描或读取标签，稍后再试"; return }
         guard !list.isEmpty else { return }
-        activeKind = nil
+        activeKind = folders.first(where: { $0.id == list[0].folderId })?.k
         let ids = Set(list.map(\.id))
         var total = 0
         for fid in Set(list.map(\.folderId)) {

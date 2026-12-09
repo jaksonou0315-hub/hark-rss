@@ -669,7 +669,7 @@ struct AudiobookNowPlayingView: View {
             .padding(.top, 12)
 
             if let e = player.error { Text(e).font(.footnote).foregroundStyle(.red).lineLimit(2).padding(.top, 4) }
-            else if let m = store.scanning.map({ "正在读取 \($0)" }) ?? markNote ?? store.lastResult {
+            else if let m = (store.showsNote(.audiobook) ? store.scanning.map({ "正在读取 \($0)" }) : nil) ?? markNote ?? (store.showsNote(.audiobook) ? store.lastResult : nil) {
                 Text(m).font(.footnote).foregroundStyle(.white.opacity(0.7)).lineLimit(1).padding(.top, 4)
             }
 
