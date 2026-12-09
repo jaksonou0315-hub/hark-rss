@@ -627,7 +627,7 @@ struct MusicArtistSongsView: View {
 struct MusicArtistAlbumsView: View {
     var name: String
     @ObservedObject private var store = MusicStore.shared
-    private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
+    private let cols = Device.isPad ? [GridItem(.adaptive(minimum: 150), spacing: 16)] : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
     var body: some View {
         ScrollView {

@@ -224,7 +224,7 @@ struct MusicSeriesView: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @Environment(\.dismiss) private var dismiss
-    private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
+    private let cols = Device.isPad ? [GridItem(.adaptive(minimum: 150), spacing: 16)] : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
     static func summary(_ s: MusicSeries) -> String {
         let n = s.tracks.count

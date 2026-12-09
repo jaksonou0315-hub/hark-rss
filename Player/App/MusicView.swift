@@ -55,7 +55,8 @@ struct MusicHomeView: View {
     @State private var deleting = false
     @State private var deleteResult: String?
 
-    private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
+    // 1.23.107：手机一行三张（专辑 / 有声书 / 电子书），iPad 自适应
+    private let cols = Device.isPad ? [GridItem(.adaptive(minimum: 150), spacing: 16)] : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
     @AppStorage(MusicSeriesIndex.enabledKey) private var seriesOn = true
 
     var body: some View {
@@ -259,7 +260,7 @@ struct MusicHomeView: View {
     @ViewBuilder private func albumGrid(_ albums: [MusicAlbum]) -> some View {
         // 1.23.53：Pt./Vol./第N期 这种分期专辑合成「系列」卡；搜索和多选时不合并
         let items: [MusicGridItem] = (selecting || !q.isEmpty || !seriesOn) ? albums.map { .album($0) } : MusicSeriesIndex.items(albums)
-        LazyVGrid(columns: cols, spacing: 18) {
+        LazyVGrid(columns: cols, spacing: 20) {
             ForEach(items) { item in
                 switch item {
                 case .series(let s):
@@ -275,11 +276,13 @@ struct MusicHomeView: View {
     @ViewBuilder private func albumTile(_ a: MusicAlbum) -> some View {
         let tile = VStack(alignment: .leading, spacing: 4) {
             MusicCover(cover: a.cover, gen: (a.title, a.artist))
+                .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
                 .overlay(alignment: .topTrailing) {
                     if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
                 }
-            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-            Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .padding(.bottom, 2)
+            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.footnote.weight(.semibold)).lineLimit(1)
+            Text(a.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
         if selecting {
             Button { toggle(a.id) } label: { tile }.buttonStyle(.plain)
@@ -312,13 +315,14 @@ struct MusicHomeView: View {
         if books.isEmpty {
             Text(store.scanning == nil ? "这个类型的文件夹里还没扫到音频。" : "扫描中…").font(.footnote).foregroundStyle(.secondary).padding(.top, 20)
         }
-        LazyVGrid(columns: cols, spacing: 18) {
+        LazyVGrid(columns: cols, spacing: 20) {
             ForEach(books) { a in
                 NavigationLink(value: MusicRoute.book(a.id)) {
                     VStack(alignment: .leading, spacing: 4) {
                         MusicCover(cover: a.cover, gen: (a.title, a.artist))
-                        Text(a.title.isEmpty ? "未命名" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                        Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .shadow(color: .black.opacity(0.35), radius: 6, y: 3).padding(.bottom, 2)
+                        Text(a.title.isEmpty ? "未命名" : a.title).font(.footnote.weight(.semibold)).lineLimit(1)
+                        Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 .buttonStyle(.plain)

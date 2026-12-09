@@ -690,7 +690,7 @@ struct MusicChartSection: View {
 struct MusicRecentAlbumsView: View {
     @ObservedObject private var store = MusicStore.shared
     @AppStorage(RecentAlbumSort.key) private var sort: RecentAlbumSort = .added
-    private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
+    private let cols = Device.isPad ? [GridItem(.adaptive(minimum: 150), spacing: 16)] : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
     var body: some View {
         ScrollView {

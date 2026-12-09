@@ -375,7 +375,7 @@ struct MusicRegionView: View {
     @State private var tab = 0
     /// 华语：nil = 全部
     @State private var sub: MusicCSub?
-    private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 170 : 150), spacing: 16)]
+    private let cols = Device.isPad ? [GridItem(.adaptive(minimum: 150), spacing: 16)] : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
     private func match(_ t: MusicTrack) -> Bool {
         guard let g = regions.tag(t), g.region == region else { return false }
