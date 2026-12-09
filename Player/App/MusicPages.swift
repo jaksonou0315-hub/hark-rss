@@ -60,16 +60,16 @@ enum CoverTint {
     static func accent(_ c: UIColor?) -> Color {
         guard c != nil else { return .white }
         let v = hsb(c)
-        return v.s < 0.18 ? .white : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.75), brightness: 0.95)
+        return v.s < 0.07 ? .white : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.75), brightness: 0.95)
     }
     /// 1.23.97 M3 按钮：深色 = 主色，浅色 = 主色浅调（灰封面用中性灰）
     static func m3Strong(_ c: UIColor?) -> Color {
         let v = hsb(c)
-        return c == nil || v.s < 0.18 ? Color(white: 0.28) : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.7), brightness: 0.45)
+        return c == nil || v.s < 0.07 ? Color(white: 0.28) : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.7), brightness: 0.45)
     }
     static func m3Soft(_ c: UIColor?) -> Color {
         let v = hsb(c)
-        return c == nil || v.s < 0.18 ? Color(white: 0.86) : Color(hue: v.h, saturation: 0.22, brightness: 0.9)
+        return c == nil || v.s < 0.07 ? Color(white: 0.86) : Color(hue: v.h, saturation: 0.22, brightness: 0.9)
     }
     static func vividDeep(_ c: UIColor?) -> Color {
         guard c != nil else { return Color(white: 0.06) }
@@ -972,20 +972,22 @@ struct NowPlayingView: View {
             let W = g.size.width, x = W * frac
             // 1.23.125 平滑滚动波浪：稀疏、振幅大、按帧连续向右流动（用户：太密集，要流畅不断滚动的波浪）
             let moving = player.playing && scrub == nil
+            // 1.23.128 M3 波浪进度条（用户参考安卓录屏）：已播 = 流动粗波浪，空隙 + 竖杠，未播 = 淡色直线 + 末端圆点；全部跟封面色
+            let col = CoverTint.accent(tint), gap: CGFloat = 7
             ZStack(alignment: .leading) {
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: !moving)) { tl in
-                    let ph = tl.date.timeIntervalSinceReferenceDate * 2.4
-                    ZStack(alignment: .leading) {
-                        SmoothWave(phase: ph, wavelength: 46, amp: moving ? 0.42 : 0.12)
-                            .stroke(Color.white.opacity(0.28), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                        SmoothWave(phase: ph, wavelength: 46, amp: moving ? 0.42 : 0.12)
-                            .stroke(CoverTint.accent(tint), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                            .mask(alignment: .leading) { Rectangle().frame(width: max(0, x)) }
-                    }
+                    let ph = tl.date.timeIntervalSinceReferenceDate * 6.5   // 约每秒一个波长，明显在扭动
+                    M3Wave(phase: ph, wavelength: 40, amp: moving ? 4 : 0)
+                        .stroke(col, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                        .frame(width: max(0, x - gap - 2.5))
+                        .opacity(x - gap > 4 ? 1 : 0)
                 }
                 .animation(.easeInOut(duration: 0.5), value: moving)
-                Capsule().fill(Color.white).frame(width: 4, height: scrub == nil ? 22 : 30)
-                    .shadow(color: .black.opacity(0.3), radius: 2).offset(x: min(max(0, x - 2), W - 4))
+                Capsule().fill(col.opacity(0.32)).frame(width: max(0, W - x - gap - 2), height: 5)
+                    .offset(x: min(W, x + gap + 2))
+                Circle().fill(col).frame(width: 5, height: 5).offset(x: W - 5)
+                Capsule().fill(col).frame(width: 5, height: scrub == nil ? 24 : 32)
+                    .offset(x: min(max(0, x - 2.5), W - 5))
             }
             .frame(width: W, height: 32)
             .scaleEffect(y: scrub == nil ? 1 : 1.2)
@@ -1070,6 +1072,25 @@ enum WaveformBars {
 }
 
 /// 1.23.125 平滑波浪：正弦主波 + 缓慢呼吸的次波，逐 2pt 取样，两端收窄
+/// 1.23.128 M3 波浪：从左端开始的等幅正弦，phase 让波向右流动；amp 为 0 时是直线
+struct M3Wave: Shape {
+    var phase: Double
+    var wavelength: CGFloat
+    var amp: CGFloat
+    var animatableData: CGFloat { get { amp } set { amp = newValue } }
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let mid = r.midY, k = 2 * Double.pi / Double(wavelength)
+        var x: CGFloat = 0
+        p.move(to: CGPoint(x: 0, y: mid + CGFloat(sin(-phase)) * amp))
+        while x < r.width {
+            x = min(r.width, x + 1.5)
+            p.addLine(to: CGPoint(x: x, y: mid + CGFloat(sin(Double(x) * k - phase)) * amp))
+        }
+        return p
+    }
+}
+
 struct SmoothWave: Shape {
     var phase: Double
     var wavelength: CGFloat
