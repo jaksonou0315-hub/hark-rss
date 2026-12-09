@@ -447,44 +447,58 @@ struct PodcastShowView: View {
     @State private var loading = false
     @State private var err: String?
     @State private var expand = false
+    @State private var tint: UIColor?
 
     var body: some View {
         Group {
             if let s = store.show(id) {
                 List { Group {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .top, spacing: 14) {
-                            MusicCover(cover: s.artwork, size: 110, corner: 12)
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(s.title).font(.title3.bold()).lineLimit(3)
-                                if !s.author.isEmpty { Text(s.author).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
-                                Text("\(s.episodes.count) 集").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        if let sum = s.summary {
-                            Text(sum).font(.footnote).foregroundStyle(.secondary).lineLimit(expand ? nil : 3)
-                                .onTapGesture { withAnimation { expand.toggle() } }
-                        }
-                        HStack(spacing: 10) {
+                    // 1.23.123 节目页改版：居中大封面 + 封面主色背景 + 胶囊按钮（用户：播客界面很丑）
+                    VStack(spacing: 12) {
+                        MusicCover(cover: s.artwork, size: 210, corner: 16)
+                            .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+                            .padding(.top, 8)
+                        Text(s.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
+                        if !s.author.isEmpty { Text(s.author).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(2) }
+                        Text("\(s.episodes.count) 集").font(.caption).foregroundStyle(.white.opacity(0.6))
+                        HStack(spacing: 12) {
                             Button { player.play(store.tracks(s), start: 0) } label: {
-                                Label("播放最新", systemImage: "play.fill").frame(maxWidth: .infinity)
+                                Label("播放最新", systemImage: "play.fill").font(.headline).foregroundStyle(.black)
+                                    .frame(maxWidth: .infinity).frame(height: 50).background(Capsule().fill(.white))
                             }
-                            .buttonStyle(.borderedProminent).tint(.pink)
                             Button { resumeLast(s) } label: {
-                                Label("继续收听", systemImage: "gobackward").frame(maxWidth: .infinity)
+                                Label("继续收听", systemImage: "gobackward").font(.headline).foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity).frame(height: 50).background(Capsule().fill(.ultraThinMaterial))
                             }
-                            .buttonStyle(.bordered).tint(.pink)
+                        }
+                        .buttonStyle(.plain).padding(.top, 6)
+                        if let sum = s.summary {
+                            Text(sum).font(.footnote).foregroundStyle(.white.opacity(0.7)).lineLimit(expand ? nil : 3)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .onTapGesture { withAnimation { expand.toggle() } }
                         }
                         if let err { Text(err).font(.footnote).foregroundStyle(.red) }
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 8)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     ForEach(s.episodes) { e in
                         PodcastEpisodeRow(show: s, episode: e) {
                             player.play(store.tracks(s), start: s.episodes.firstIndex(of: e) ?? 0)
                         }
+                        .glassListRow()
                     }
-                }.glassRows() }.glassPage()
+                }.glassRows() }
+                .scrollContentBackground(.hidden)
+                .background {
+                    ZStack {
+                        CoverTint.dark(tint)
+                        LinearGradient(colors: [CoverTint.vivid(tint).opacity(0.55), .clear], startPoint: .top, endPoint: .center)
+                    }.ignoresSafeArea()
+                }
+                .environment(\.colorScheme, .dark)
+                .task(id: s.artwork) { tint = await CoverTint.color(s.artwork) }
                 .listStyle(.plain)
                 .refreshable { await refresh() }
                 .navigationTitle(s.title)
