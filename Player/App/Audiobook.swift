@@ -1022,6 +1022,34 @@ final class TranscriptJob: ObservableObject {
             progress = (at - start) / (end - start)
             status = (onDevice ? "本机识别中" : "识别中") + "（\(Int(progress * 100))%，已识别 \(out.count) 句）"
         }
+        // 1.23.120：补漏。整章按时间检查，两个词之间空了 3 秒以上（含失败的段）就把这段单独再识别一次，
+        // 本机识别不出来再用服务器；真没说话就是空，不影响。保证每一秒都识别过至少两次。
+        words.sort { $0.at < $1.at }
+        var gaps: [(Double, Double)] = []
+        var prev = 0.0
+        for w in words { if w.at - prev >= 3 { gaps.append((prev, w.at)) }; prev = max(prev, w.at + w.dur) }
+        if (end - start) - prev >= 3 { gaps.append((prev, end - start)) }
+        for (gi, g) in gaps.enumerated() {
+            if Task.isCancelled { return }
+            status = "补漏中（\(gi + 1)/\(gaps.count)）"
+            var a = g.0
+            while a < g.1 {
+                if Task.isCancelled { return }
+                let len = min(10, g.1 - a)
+                let from = start + max(0, a - 0.5)
+                let readLen = min(end, start + a + len + 0.5) - from
+                var segs = await Self.recognize(asset: asset, track: track, from: from, length: readLen, rec: rec, onDevice: onDevice)
+                if (segs == nil || segs?.isEmpty == true), onDevice {
+                    segs = await Self.recognize(asset: asset, track: track, from: from, length: readLen, rec: rec, onDevice: false)
+                }
+                for w in segs ?? [] {
+                    let t = w.at + (from - start)
+                    if t >= a - 0.2, t < a + len { words.append(Seg(at: t, dur: w.dur, text: w.text)) }
+                }
+                a += len
+            }
+        }
+        words.sort { $0.at < $1.at }
         out = Self.sentences(words, offset: 0)
         lines = out
         if let d = try? JSONEncoder().encode(out) { try? d.write(to: Self.file(t.id), options: .atomic) }
