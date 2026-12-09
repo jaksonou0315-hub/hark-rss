@@ -80,26 +80,22 @@ struct MusicMVTile: View {
     var body: some View {
         Button { MusicStore.shared.playMV(mv) } label: {
             VStack(alignment: .leading, spacing: 6) {
+                // 1.23.113：真实画面缩略图、大圆角轻阴影、右下时长胶囊
                 Color.clear
                     .aspectRatio(16 / 9, contentMode: .fit)
-                    .overlay {
-                        if mv.cover != nil {
-                            MusicCoverFill(cover: mv.cover)
-                        } else {
-                            ZStack {
-                                LinearGradient(colors: [Color(white: 0.28), Color(white: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                                Image(systemName: "music.note.tv").font(.system(size: 30)).foregroundStyle(.white.opacity(0.35))
-                            }
+                    .overlay { MVThumbView(mv: mv) }
+                    .overlay(alignment: .bottomTrailing) {
+                        if let d = mv.duration, d > 0 {
+                            Text(MusicTime.text(d)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .background(Color.black.opacity(0.55), in: Capsule()).padding(8)
                         }
                     }
-                    .overlay(alignment: .bottomLeading) {
-                        Image(systemName: "play.fill").font(.caption.weight(.bold)).foregroundStyle(.white)
-                            .padding(7).background(Color.black.opacity(0.45), in: Circle()).padding(8)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                Text(mv.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+                Text(mv.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
                 if showArtist {
-                    Text(mv.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(mv.artist).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                 }
             }
             .contentShape(Rectangle())

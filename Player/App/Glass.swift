@@ -396,6 +396,8 @@ struct PosterImage: View {
 /// 1.23.108：去掉 iOS 26 顶部滚动边缘模糊，改成从海报/封面取色的渐变，保证返回键和标题看得清
 struct PosterTopFade: ViewModifier {
     var cover: String?
+    /// 1.23.113 MV 页：磨砂底，内容不再从状态栏后面透出
+    var blur = false
     @State private var tint: UIColor?
     func body(content: Content) -> some View {
         content
@@ -403,10 +405,19 @@ struct PosterTopFade: ViewModifier {
             .overlay(alignment: .top) {
                 GeometryReader { g in
                     let c = Self.dark(tint)
+                    if blur {
+                        Rectangle().fill(.ultraThinMaterial)
+                            .overlay(c.opacity(0.35))
+                            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
+                                                 startPoint: .top, endPoint: .bottom))
+                            .frame(height: g.safeAreaInsets.top + 60)
+                            .ignoresSafeArea(edges: .top)
+                    } else {
                     LinearGradient(colors: [c.opacity(0.92), c.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: g.safeAreaInsets.top + 64)
                         .ignoresSafeArea(edges: .top)
                         .animation(.easeInOut(duration: 0.6), value: tint)
+                    }
                 }
                 .allowsHitTesting(false)
             }
@@ -427,5 +438,5 @@ private struct HideTopEdge: ViewModifier {
 }
 
 extension View {
-    func posterTopFade(_ cover: String?) -> some View { modifier(PosterTopFade(cover: cover)) }
+    func posterTopFade(_ cover: String?, blur: Bool = false) -> some View { modifier(PosterTopFade(cover: cover, blur: blur)) }
 }

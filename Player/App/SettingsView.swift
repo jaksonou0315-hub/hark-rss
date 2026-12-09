@@ -543,6 +543,7 @@ struct StorageDetailView: View {
             Row(id: "文档目录", dirs: [fm.urls(for: .documentDirectory, in: .userDomainMask)[0]]),
             Row(id: "海报缓存", dirs: [PosterCache.dir]),
             Row(id: "图片缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]]),
+            Row(id: "MV 缩略图", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mvthumbs")]),
             Row(id: "视频缓存", dirs: [tmp]),
             Row(id: "字幕缓存", dirs: [tmp.appendingPathComponent("subs")]),
             Row(id: "数据请求缓存", dirs: [sup.appendingPathComponent("tmdb-cache.json"), sup.appendingPathComponent("scan"), sup.appendingPathComponent("zh-names.json")]),
@@ -551,7 +552,7 @@ struct StorageDetailView: View {
             Row(id: "AI 字幕模型", dirs: [sup.appendingPathComponent("Models")]),
         ]
     }
-    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "视频缓存", "字幕缓存", "数据请求缓存"]
+    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
