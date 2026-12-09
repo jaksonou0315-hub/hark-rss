@@ -68,16 +68,27 @@ struct MusicBookView: View {
     @State private var editTrack: MusicTrack?
     @State private var pickPhoto = false
     @State private var onlineCover = false
+    @State private var tint: UIColor?
     private var bid: String { store.renamedBooks[albumId] ?? albumId }
 
     var body: some View {
         ScrollView {
             if let a = store.album(bid) {
                 let k = a.tracks.first.map { store.kind(of: $0) } ?? .audiobook
+                // 1.23.112：和专辑页一样的大海报，铺满屏宽、顶到最上方、底部渐隐，下拉放大
+                let w = Device.windowSize.width
+                let heroH = min(w, 560)
+                let bg = CoverTint.dark(tint)
+                MusicCoverFill(cover: a.cover)
+                    .frame(width: w, height: heroH)
+                    .clipped()
+                    .overlay(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0.55), .init(color: bg.opacity(0.7), location: 0.82),
+                                                    .init(color: bg, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .modifier(StretchyHero(height: heroH))
                 VStack(spacing: 14) {
-                    MusicCover(cover: a.cover, size: Device.isPad ? 260 : 200, corner: 12).shadow(radius: 12)
                     VStack(spacing: 4) {
-                        Text(a.title.isEmpty ? "未命名" : a.title).font(.title3.bold()).multilineTextAlignment(.center)
+                        Text(a.title.isEmpty ? "未命名" : a.title).font(.title2.bold()).multilineTextAlignment(.center)
+                            .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                         if a.artist != "未知歌手" { Text(a.artist).foregroundStyle(.secondary) }
                         Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个 · 单曲循环").font(.caption).foregroundStyle(.secondary)
                     }
@@ -102,6 +113,7 @@ struct MusicBookView: View {
                     }
                 }
                 .padding(16)
+                .padding(.top, -88)
                 .padding(.bottom, 90)
             } else {
                 ContentUnavailableView("不存在", systemImage: "book.closed")
@@ -123,7 +135,11 @@ struct MusicBookView: View {
             if let a = store.album(bid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
         }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: bid))
-        .background(MusicBackdrop())
+        .ignoresSafeArea(edges: .top)
+        .background(CoverTint.dark(tint).ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .task(id: store.album(bid)?.cover) { tint = await CoverTint.color(store.album(bid)?.cover) }
     }
 
     private func row(_ t: MusicTrack, i: Int, spoken: Bool, play: @escaping () -> Void) -> some View {
