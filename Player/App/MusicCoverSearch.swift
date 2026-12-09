@@ -152,6 +152,27 @@ enum MusicCoverSearch {
         return []
     }
 
+    /// 1.23.133 自动歌手照片必须核对（用户：本多RuRu 配成了别人）：Deezer 歌手名完全一致，
+    /// 且它名下至少有一张专辑名和本地这位歌手的专辑对得上，才用它的照片；对不上就不用（页面退回最新专辑封面）
+    static func verifiedArtistPhoto(names: Set<String>, albums: Set<String>) async -> URL? {
+        guard !albums.isEmpty else { return nil }
+        for n in names.prefix(4) {
+            guard let u = url("https://api.deezer.com/search/artist", ["q": n, "limit": "5"]),
+                  let o = await json(u) as? [String: Any], let rs = o["data"] as? [[String: Any]] else { continue }
+            for r in rs {
+                let an = norm(r["name"] as? String ?? "")
+                guard names.contains(an), let id = r["id"], let pic = r["picture_xl"] as? String, !pic.contains("/artist//"),
+                      let au = url("https://api.deezer.com/artist/\(id)/albums", ["limit": "100"]),
+                      let ao = await json(au) as? [String: Any], let ar = ao["data"] as? [[String: Any]] else { continue }
+                let titles = ar.compactMap { ($0["title"] as? String).map(norm) }.filter { !$0.isEmpty }
+                if titles.contains(where: { t in albums.contains { $0 == t || (min($0.count, t.count) >= 3 && ($0.hasPrefix(t) || t.hasPrefix($0))) } }) {
+                    return URL(string: pic)
+                }
+            }
+        }
+        return nil
+    }
+
     /// 1.23.132 歌手页 ⋯ › 更换歌手照片：不过滤名字，列出 Deezer 搜到的所有歌手照片
     static func artistPhotos(_ q: String) async -> [Hit] {
         guard !q.isEmpty, let u = url("https://api.deezer.com/search/artist", ["q": q, "limit": "24"]),

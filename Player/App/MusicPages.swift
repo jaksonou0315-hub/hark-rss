@@ -1266,20 +1266,27 @@ struct StretchyHero: ViewModifier {
 
 /// 1.23.111 歌手照片：Deezer 公开接口，按歌手名缓存（找不到也记下，避免反复请求）
 enum ArtistPhotoStore {
-    private static let key = "artist.photo.cache"
+    // 1.23.133 换新 key：旧缓存里有按名字模糊匹配配错的照片，作废重查；手动换的单独存，不会被清
+    private static let key = "artist.photo.cache2"
+    private static let manualKey = "artist.photo.manual"
     @MainActor static func photo(_ name: String) async -> String? {
+        if let m = (UserDefaults.standard.dictionary(forKey: manualKey) as? [String: String])?[name] { return m }
         var map = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
         if let v = map[name] { return v.isEmpty ? nil : v }
-        let hit = await MusicCoverSearch.artistPhoto(artist: name, want: MusicCoverSearch.wanted(name)).first
-        map[name] = hit?.url?.absoluteString ?? ""
+        let names = MusicCoverSearch.wanted(name)
+        let store = MusicStore.shared
+        let albums = Set(store.artists.filter { names.contains(MusicCoverSearch.norm($0.name)) || ArtistAlias.canon($0.name) == name }
+            .flatMap(\.albums).map { MusicCoverSearch.norm($0.title) }.filter { !$0.isEmpty })
+        let hit = await MusicCoverSearch.verifiedArtistPhoto(names: names, albums: albums)
+        map[name] = hit?.absoluteString ?? ""
         UserDefaults.standard.set(map, forKey: key)
-        return hit?.url?.absoluteString
+        return hit?.absoluteString
     }
     /// 1.23.132 手动换照片
     @MainActor static func set(_ name: String, _ url: String) {
-        var map = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        var map = UserDefaults.standard.dictionary(forKey: manualKey) as? [String: String] ?? [:]
         map[name] = url
-        UserDefaults.standard.set(map, forKey: key)
+        UserDefaults.standard.set(map, forKey: manualKey)
     }
 }
 
