@@ -33,6 +33,9 @@ final class PlayerController: NSObject, ObservableObject {
     /// Top-left 「4K HDR10 · HEVC 10bit · 19 Mbps | 沉浸声 · DD+ 5.1」 pill shown once at start.
     struct InfoPill: Equatable { var video: String; var videoSub: String; var audio: String; var audioSub: String }
     @Published var infoPill: InfoPill?
+    /// 1.23.105 右上角 VideoQualityBadge：分辨率 / 动态范围 / 编码，播放期间一直保留
+    struct VideoQuality: Equatable { var res: String; var range: String; var codec: String }
+    @Published var videoQuality: VideoQuality?
     let pipBox = SamplePiP()
     @Published var pipActive = false
     private var didBadge = false
@@ -469,6 +472,7 @@ final class PlayerController: NSObject, ObservableObject {
             if mbps >= 0.5 { bits.append(mbps >= 10 ? "\(Int(mbps.rounded())) Mbps" : String(format: "%.1f Mbps", mbps)) }
         }
         let video = [res, range].filter { !$0.isEmpty }.joined(separator: " ")
+        if !(res.isEmpty && range.isEmpty && codec.isEmpty) { videoQuality = VideoQuality(res: res, range: range, codec: codec.isEmpty ? "" : (tenBit ? "\(codec) 10bit" : codec)) }
         // audio
         let an = (audioTracks.first { $0.id == currentAudio }?.name ?? "").lowercased() + " " + n
         var ac = ""
@@ -1008,6 +1012,7 @@ struct PlayerView: View {
                     Text(c.title).font(.title3.weight(.semibold)).lineLimit(1)
                         .shadow(color: .black.opacity(0.5), radius: 3)
                     Spacer(minLength: 12)
+                    if let q = c.videoQuality { VideoQualityBadge(q: q) }
                     flat(dmOn ? "text.bubble.fill" : "text.bubble") {
                         dmOn.toggle()
                         flash(dmOn ? (dm.status.isEmpty ? "弹幕已开启" : dm.status) : "弹幕已关闭"); scheduleHide()
@@ -1744,5 +1749,40 @@ struct MediaInfoPill: View {
             if !b.isEmpty { Text(b).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.6)) }
         }
         .lineLimit(1)
+    }
+}
+
+
+/// 1.23.105 VideoQualityBadge：播放器右上角。分辨率实心块 + 动态范围彩色字 + 编码小字，毛玻璃胶囊
+struct VideoQualityBadge: View {
+    let q: PlayerController.VideoQuality
+    private var rangeColor: Color {
+        switch q.range {
+        case "杜比视界": return Color(red: 0.75, green: 0.55, blue: 1)
+        case "": return .white
+        default: return Color(red: 1, green: 0.8, blue: 0.3)
+        }
+    }
+    var body: some View {
+        HStack(spacing: 6) {
+            if !q.res.isEmpty {
+                Text(q.res == "4K" ? "4K" : q.res.replacingOccurrences(of: "p", with: "P"))
+                    .font(.system(size: 11, weight: .heavy)).foregroundStyle(.black)
+                    .padding(.horizontal, 6).frame(height: 18)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white))
+            }
+            if !q.range.isEmpty {
+                Text(q.range == "杜比视界" ? "DOLBY VISION" : q.range)
+                    .font(.system(size: 10, weight: .heavy)).foregroundStyle(rangeColor).lineLimit(1)
+            }
+            if !q.codec.isEmpty {
+                Text(q.codec).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 6).frame(height: 28)
+        .background(Capsule().fill(.ultraThinMaterial))
+        .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+        .fixedSize()
+        .allowsHitTesting(false)
     }
 }

@@ -312,7 +312,8 @@ struct DetailView: View {
             if let img = tone.blurred {
                 // pre-blurred small image, scaled up: same frosted look, no live blur or material while scrolling
                 Image(uiImage: img).resizable().interpolation(.medium).scaledToFill()
-                    .frame(width: size.width, height: size.height + 120)
+                    // 1.23.105：geo.size 偶尔偏小（背景只剩中间一条），用整屏尺寸兜底
+                    .frame(width: max(size.width, Device.windowSize.width), height: max(size.height, Device.windowSize.height) + 120)
                     .clipped()
                     .transition(.opacity)
                 LinearGradient(colors: [.black.opacity(0.22), .black.opacity(0.50)], startPoint: .top, endPoint: .bottom)
