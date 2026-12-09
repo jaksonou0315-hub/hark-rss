@@ -404,7 +404,7 @@ struct MusicRegionView: View {
                             NavigationLink(value: MusicRoute.artist(a.name)) {
                                 VStack(spacing: 6) {
                                     MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
-                                    Text(a.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Text(ArtistAlias.display(a.name)).font(.subheadline.weight(.medium)).lineLimit(1)
                                     Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
                                 }
                             }

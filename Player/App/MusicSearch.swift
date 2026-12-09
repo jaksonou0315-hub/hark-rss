@@ -10,21 +10,40 @@ struct MusicSearchView: View {
     @State private var albums: [MusicAlbum] = []
     @State private var artists: [MusicArtist] = []
     @State private var books: [(kind: MusicKind, album: MusicAlbum)] = []
+    @State private var mvs: [MusicTrack] = []
     @State private var task: Task<Void, Never>?
 
     private func run() {
         task?.cancel()
         let t = q.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { songs = []; albums = []; artists = []; books = []; return }
+        guard !t.isEmpty else { songs = []; albums = []; artists = []; books = []; mvs = []; return }
         task = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 250_000_000)
             if Task.isCancelled { return }
             let m: (String) -> Bool = { store.matches($0, t) }
-            let s = store.musicTracks.filter { m($0.title) || m($0.artist) || m($0.album) }
-                .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            // 1.23.132 精确搜索（用户）：先认歌手（主名 / 别名 / 中文名都算），完全同名的排最前；
+            // 结果依次为 歌手 → 热门歌曲（这位歌手的歌按播放次数）→ 专辑 → MV，其他人的同名歌放在后面
+            let key = ArtistAlias.norm(t)
+            func names(_ a: MusicArtist) -> [String] { [a.name, ArtistAlias.display(a.name)] + Array(ArtistAlias.shared.names(of: a.name)) }
+            let ar = store.artists.filter { a in names(a).contains { m($0) } }
+                .sorted { x, y in
+                    let ex = names(x).contains { ArtistAlias.norm($0) == key }, ey = names(y).contains { ArtistAlias.norm($0) == key }
+                    return ex != ey ? ex : x.albums.count > y.albums.count
+                }
+            let exact = ar.filter { a in names(a).contains { ArtistAlias.norm($0) == key } }
+            let main = exact.isEmpty ? Array(ar.prefix(1)) : exact
+            let mainAlbums = main.flatMap(\.albums)
+            let mainIds = Set(mainAlbums.flatMap { $0.tracks.map(\.id) })
+            let hot = mainAlbums.flatMap(\.tracks).filter { !$0.file.isVideo }
+                .sorted { (user.plays[$0.id] ?? 0) != (user.plays[$1.id] ?? 0) ? (user.plays[$0.id] ?? 0) > (user.plays[$1.id] ?? 0) : $0.title.localizedStandardCompare($1.title) == .orderedAscending }
             if Task.isCancelled { return }
-            let a = store.albums.filter { m($0.title) || m($0.artist) }
-            let ar = store.artists.filter { m($0.name) }
+            let other = store.musicTracks.filter { !mainIds.contains($0.id) && (m($0.title) || m($0.album) || m($0.artist)) }
+                .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            let s = hot + other
+            let mainAlbumIds = Set(mainAlbums.map(\.id))
+            let a = mainAlbums.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+                + store.albums.filter { !mainAlbumIds.contains($0.id) && (m($0.title) || m($0.artist)) }
+            mvs = Array(main.flatMap { store.mvs(artist: $0.name) }.prefix(30))
             var b: [(kind: MusicKind, album: MusicAlbum)] = []
             for k in MusicKind.allCases where k != .music {
                 for x in store.books(k) where m(x.title) || m(x.artist) { b.append((k, x)) }
@@ -65,7 +84,7 @@ struct MusicSearchView: View {
                             NavigationLink(value: MusicRoute.artist(a.name)) {
                                 VStack(spacing: 10) {
                                     MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 150, corner: 75)
-                                    Text(a.name).font(.subheadline.weight(.medium)).lineLimit(1).frame(width: 150)
+                                    Text(ArtistAlias.display(a.name)).font(.subheadline.weight(.medium)).lineLimit(1).frame(width: 150)
                                 }
                             }.buttonStyle(.plain)
                         }
@@ -81,7 +100,7 @@ struct MusicSearchView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     MusicCover(cover: a.cover, size: 150, corner: 12, gen: (a.title, a.artist))
                                     Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                    Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(ArtistAlias.display(a.artist)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }.frame(width: 150, alignment: .leading)
                             }.buttonStyle(.plain)
                         }
@@ -97,7 +116,7 @@ struct MusicSearchView: View {
             List { Group {
                 if q.trimmingCharacters(in: .whitespaces).isEmpty {
                     idle.listRowSeparator(.hidden).listRowInsets(EdgeInsets())
-                } else if songs.isEmpty && albums.isEmpty && artists.isEmpty && books.isEmpty {
+                } else if songs.isEmpty && albums.isEmpty && artists.isEmpty && books.isEmpty && mvs.isEmpty {
                     Text("音乐库里没有找到「\(q)」").font(.footnote).foregroundStyle(.secondary)
                 }
                 if !artists.isEmpty {
@@ -107,11 +126,18 @@ struct MusicSearchView: View {
                                 HStack(spacing: 12) {
                                     MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 44, corner: 22)
                                     VStack(alignment: .leading) {
-                                        Text(a.name).lineLimit(1)
+                                        Text(ArtistAlias.display(a.name)).lineLimit(1)
                                         Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                if !songs.isEmpty {
+                    Section(artists.isEmpty ? (songs.count >= 300 ? "歌曲（前 300 首）" : "歌曲") : "热门歌曲") {
+                        ForEach(Array(songs.enumerated()), id: \.element.id) { i, t in
+                            TrackRow(track: t, showCover: true) { player.play(songs, start: i) }
                         }
                     }
                 }
@@ -123,18 +149,21 @@ struct MusicSearchView: View {
                                     MusicCover(cover: a.cover, size: 44, corner: 6, gen: (a.title, a.artist))
                                     VStack(alignment: .leading) {
                                         Text(a.title.isEmpty ? "未知专辑" : a.title).lineLimit(1)
-                                        Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        Text(ArtistAlias.display(a.artist)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                 }
                             }
                         }
                     }
                 }
-                if !songs.isEmpty {
-                    Section(songs.count >= 300 ? "歌曲（前 300 首）" : "歌曲") {
-                        ForEach(Array(songs.enumerated()), id: \.element.id) { i, t in
-                            TrackRow(track: t, showCover: true) { player.play(songs, start: i) }
+                if !mvs.isEmpty {
+                    Section("MV") {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 12) {
+                                ForEach(mvs) { MusicMVTile(mv: $0, showArtist: false).frame(width: 240) }
+                            }
                         }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
                 }
                 if !books.isEmpty {

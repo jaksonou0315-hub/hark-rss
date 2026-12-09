@@ -325,7 +325,7 @@ struct MusicHomeView: View {
                         .overlay(alignment: .topTrailing) {
                             if let sel = artistPick { MusicCheck(on: sel.contains(a.name)).background(Circle().fill(.black.opacity(0.35))) }
                         }
-                    Text(a.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text(ArtistAlias.display(a.name)).font(.subheadline.weight(.medium)).lineLimit(1)
                     Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
                 }
                 .contentShape(Rectangle())

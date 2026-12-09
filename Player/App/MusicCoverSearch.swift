@@ -152,6 +152,16 @@ enum MusicCoverSearch {
         return []
     }
 
+    /// 1.23.132 歌手页 ⋯ › 更换歌手照片：不过滤名字，列出 Deezer 搜到的所有歌手照片
+    static func artistPhotos(_ q: String) async -> [Hit] {
+        guard !q.isEmpty, let u = url("https://api.deezer.com/search/artist", ["q": q, "limit": "24"]),
+              let o = await json(u) as? [String: Any], let rs = o["data"] as? [[String: Any]] else { return [] }
+        return rs.compactMap { r in
+            guard let s = r["picture_xl"] as? String, let cu = URL(string: s), !s.contains("/artist//") else { return nil }
+            return Hit(id: s, source: "Deezer", size: "1000×1000", album: "", artist: r["name"] as? String ?? "", url: cu)
+        }
+    }
+
     /// 生成封面：歌手名 + 专辑名，按名字取色
     @MainActor static func generated(title: String, artist: String) -> Data? {
         let r = ImageRenderer(content: GenCoverArt(title: title, artist: artist).frame(width: 600, height: 600))

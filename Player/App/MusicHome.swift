@@ -325,7 +325,7 @@ struct MusicHomeSections: View {
                         NavigationLink(value: MusicRoute.artist(a.name)) {
                             VStack(spacing: 6) {
                                 MusicCover(cover: a.cover, size: 96, corner: 48)
-                                Text(a.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                                Text(ArtistAlias.display(a.name)).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Text("\(a.plays) 次").font(.caption).foregroundStyle(.secondary)
                             }
                             .frame(width: 100)

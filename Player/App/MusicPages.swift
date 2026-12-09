@@ -402,6 +402,7 @@ struct MusicArtistView: View {
 
     @ObservedObject private var alias = ArtistAlias.shared
     @State private var merging = false
+    @State private var photoPick = false
 
     var body: some View {
         let name = ArtistAlias.canon(self.name)
@@ -423,12 +424,12 @@ struct MusicArtistView: View {
                 MusicCoverFill(cover: photo ?? latest?.cover)
                     .frame(width: w, height: heroH)
                     .clipped()
-                    .overlay(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0.5), .init(color: bg.opacity(0.75), location: 0.82),
-                                                    .init(color: bg, location: 1)], startPoint: .top, endPoint: .bottom))
+                    // 1.23.132 底部渐隐到毛玻璃背景（不再盖一块纯色）
+                    .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                     .modifier(StretchyHero(height: heroH))
                     .onScrollVisibilityChange(threshold: 0.25) { v in withAnimation(.easeInOut(duration: 0.2)) { heroGone = !v } }
                 VStack(spacing: 16) {
-                    Text(name).font(.system(size: 38, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
+                    Text(ArtistAlias.display(name)).font(.system(size: 38, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
                         .multilineTextAlignment(.center).shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                     let allFav = !all.isEmpty && all.allSatisfy { user.isFavorite($0.id) }
                     HStack(spacing: 28) {
@@ -496,7 +497,14 @@ struct MusicArtistView: View {
             .padding(.bottom, 120)
         }
         .ignoresSafeArea(edges: .top)
-        .background(bg.ignoresSafeArea())
+        // 1.23.132 背景 = 这位歌手的照片放大 + 毛玻璃（用户）
+        .background {
+            ZStack {
+                bg
+                MusicCoverFill(cover: photo ?? latest?.cover).scaleEffect(1.4).blur(radius: 60).opacity(0.9)
+                Color.black.opacity(0.4)
+            }.ignoresSafeArea().allowsHitTesting(false)
+        }
         .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -505,6 +513,7 @@ struct MusicArtistView: View {
                     if !all.isEmpty { TrackMenu(tracks: all, onSelect: { picked = []; selecting = true }) }
                     // 1.23.49 中英文名合并
                     Section {
+                        Button { photoPick = true } label: { Label("更换歌手照片…", systemImage: "photo.on.rectangle") }
                         Button { merging = true } label: { Label("合并到其他歌手…", systemImage: "person.2") }
                         // 1.23.62 地区分类：这位歌手（含合并的别名）整体改
                         RegionPickMenu(current: MusicRegions.shared.manualTag(artist: name)) { MusicRegions.shared.setArtist(name, $0) }
@@ -520,13 +529,14 @@ struct MusicArtistView: View {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text(name).font(.headline).lineLimit(1).opacity(heroGone ? 1 : 0)
+                Text(ArtistAlias.display(name)).font(.headline).lineLimit(1).opacity(heroGone ? 1 : 0)
             }
         }
         .toolbarBackground(heroGone ? .visible : .hidden, for: .navigationBar)
         .hideTopEdge()
         .task(id: name) { photo = await ArtistPhotoStore.photo(ArtistAlias.canon(name)) }
         .sheet(isPresented: $merging) { ArtistMergeSheet(name: name) }
+        .sheet(isPresented: $photoPick) { ArtistPhotoSheet(name: ArtistAlias.display(name)) { u in ArtistPhotoStore.set(ArtistAlias.canon(name), u); photo = u } }
         .safeAreaInset(edge: .bottom) {
             if selecting {
                 MusicSelectBar(count: pickedTracks(albums).count, busy: del.busy,
@@ -1265,4 +1275,47 @@ enum ArtistPhotoStore {
         UserDefaults.standard.set(map, forKey: key)
         return hit?.url?.absoluteString
     }
+    /// 1.23.132 手动换照片
+    @MainActor static func set(_ name: String, _ url: String) {
+        var map = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        map[name] = url
+        UserDefaults.standard.set(map, forKey: key)
+    }
+}
+
+/// 1.23.132 歌手页 ⋯ › 更换歌手照片：搜索 Deezer 歌手图片，点一张就换
+struct ArtistPhotoSheet: View {
+    let name: String
+    var onPick: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var q = ""
+    @State private var hits: [MusicCoverSearch.Hit] = []
+    @State private var loading = false
+    private let cols = [GridItem(.adaptive(minimum: 100), spacing: 12)]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if loading { ProgressView().padding(.top, 40) }
+                else if hits.isEmpty { Text("没有找到图片，换个名字试试").font(.footnote).foregroundStyle(.secondary).padding(.top, 40) }
+                LazyVGrid(columns: cols, spacing: 14) {
+                    ForEach(hits) { h in
+                        Button { if let u = h.url { onPick(u.absoluteString); dismiss() } } label: {
+                            VStack(spacing: 6) {
+                                MusicCoverFill(cover: h.url?.absoluteString).aspectRatio(1, contentMode: .fill)
+                                    .frame(maxWidth: .infinity).clipShape(Circle())
+                                Text(h.artist).font(.caption).lineLimit(1).foregroundStyle(.primary)
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(16)
+            }
+            .appBackground()
+            .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索歌手图片")
+            .onSubmit(of: .search) { Task { await search() } }
+            .task { if q.isEmpty { q = name; await search() } }
+            .navigationTitle("更换歌手照片").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+        }
+    }
+    private func search() async { loading = true; hits = await MusicCoverSearch.artistPhotos(q); loading = false }
 }

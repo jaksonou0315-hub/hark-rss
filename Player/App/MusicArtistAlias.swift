@@ -21,6 +21,22 @@ final class ArtistAlias: ObservableObject {
     }
 
     static func canon(_ name: String) -> String { shared.map[name.trimmed.lowercased()] ?? name }
+    /// 1.23.132 显示名（用户：歌手统一显示中文名，没有中文名的用他国家的原文）
+    /// 顺序：联网查到的中文名 → 别名里的简体中文 → 繁体中文 → 韩文 / 日文原名 → 主名
+    static func display(_ name: String) -> String {
+        let c = canon(name)
+        if let z = shared.zh[c.lowercased()], !z.isEmpty { return z }
+        let all = [c] + Array(shared.names(of: c)).sorted()
+        func rank(_ s: String) -> Int {
+            if hasCJK(s) && !hasKana(s) && !hasHangul(s) { return hans(s) == s.lowercased() ? 0 : 1 }
+            if hasHangul(s) || hasKana(s) { return 2 }
+            return 3
+        }
+        let best = all.min { rank($0) < rank($1) } ?? c
+        return rank(best) < rank(c) ? best : c
+    }
+    private let zhKey = "music.artistZh"   // 主名小写 → Apple Music 中国区中文名（"" = 没有）
+    @Published private(set) var zh: [String: String] = (UserDefaults.standard.dictionary(forKey: "music.artistZh") as? [String: String]) ?? [:]
     /// 这位歌手的所有名字（主名 + 别名，小写）
     func names(of canonical: String) -> Set<String> {
         let c = canonical.lowercased()
@@ -167,6 +183,19 @@ final class ArtistAlias: ObservableObject {
             for a in al where a != Self.norm(n) { if let o = byNorm[a], o != n { union(n, o) } }
         }
 
+        // 4) 1.23.132 没有中文名的歌手：用同一个 Apple Music artistId 去中国区取它的中文名，只用来显示
+        let canons = Set(all.map { Self.canon($0) })
+        for c in canons.sorted().prefix(200) where zh[c.lowercased()] == nil {
+            if Task.isCancelled { break }
+            let nm = [c] + Array(self.names(of: c))
+            if nm.contains(where: { Self.hasCJK($0) && !Self.hasKana($0) }) { continue }
+            guard let id = nm.compactMap({ ids[$0.lowercased()] }).first(where: { !$0.isEmpty }) else { continue }
+            let z = await Self.zhName(id: id) ?? ""
+            zh[c.lowercased()] = z
+            UserDefaults.standard.set(zh, forKey: zhKey)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+        }
+
         // 合并：主名优先用已有的主名，其次中文（简体），再其次专辑多的
         var groups: [String: [String]] = [:]
         for n in all { groups[find(n), default: []].append(n) }
@@ -191,6 +220,15 @@ final class ArtistAlias: ObservableObject {
         if changed || purged { save() }
     }
     private let idKey = "music.artistAliasIds"
+    /// 1.23.132 Apple Music 中国区按 artistId 查歌手名，含汉字（不含假名）才算中文名
+    private static func zhName(id: String) async -> String? {
+        guard let u = URL(string: "https://itunes.apple.com/lookup?id=\(id)&country=cn"),
+              let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["results"] as? [[String: Any]],
+              let n = rs.first?["artistName"] as? String else { return nil }
+        let p = parts(n).first { hasCJK($0) && !hasKana($0) && !hasHangul($0) }
+        return p.map { $0.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? $0 }
+    }
     private let mbKey = "music.artistAliasMB"   // 名字小写 → MusicBrainz 名字+别名（已规范化）；[] = 没对上
     /// 只认 score 100 且名字或别名和查询完全一致的那一位
     private static func mbAliases(_ name: String) async -> [String] {
