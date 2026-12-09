@@ -201,7 +201,7 @@ struct FavoriteSourcesView: View {
                                     }
                                     .padding(.vertical, 4)
                                 }
-                                .listRowBackground(Color.clear)
+                                .glassListRow()
                                 .swipeActions {
                                     Button(role: .destructive) { favs.remove(f) } label: { Label("取消收藏", systemImage: "star.slash") }
                                 }
@@ -224,6 +224,7 @@ struct FavoriteSourcesView: View {
                         }
                         .onMove { favs.move(from: $0, to: $1) }
                     }
+                    .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                 }
                 }
@@ -537,5 +538,19 @@ struct ZhEditButton: View {
         let on = mode?.wrappedValue.isEditing == true
         Button(on ? "完成" : "编辑") { withAnimation { mode?.wrappedValue = on ? .inactive : .active } }
             .fontWeight(on ? .semibold : .regular)
+    }
+}
+
+
+extension View {
+    /// 1.23.106 文件源列表：每行一张独立毛玻璃卡片，去掉系统分组的黑底和分隔线
+    func glassListRow() -> some View {
+        listRowBackground(
+            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
+                .padding(.horizontal, 16).padding(.vertical, 5)
+        )
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 13, leading: 30, bottom: 13, trailing: 26))
     }
 }

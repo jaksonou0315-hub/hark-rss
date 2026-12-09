@@ -257,12 +257,16 @@ struct MusicSourcesList: View {
                 ForEach(MusicKind.allCases) { k in
                     let fs = store.folders.filter { $0.k == k }
                     if !fs.isEmpty {
-                        Section(k.title) {
+                        Section {
                             ForEach(fs) { f in folderRow(f) }
+                        } header: {
+                            Text(k.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.7)).textCase(nil)
                         }
+                        .listSectionSeparator(.hidden)
                     }
                 }
             }
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
         }
     }
@@ -281,7 +285,7 @@ struct MusicSourcesList: View {
                 }
                 .padding(.vertical, 4)
             }
-            .listRowBackground(Color.clear)
+            .glassListRow()
             .swipeActions {
                 Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("移除", systemImage: "trash") }
             }
