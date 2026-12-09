@@ -510,7 +510,7 @@ struct MusicArtistView: View {
                         let al = alias.aliases(of: name)
                         if !al.isEmpty {
                             Button(role: .destructive) { alias.split(name) } label: {
-                                Label("拆开合并（\(al.joined(separator: "、"))）", systemImage: "person.2.slash")
+                                Label("取消合并（\(al.joined(separator: "、"))）", systemImage: "person.2.slash")
                             }
                         }
                     }

@@ -43,7 +43,13 @@ extension MusicStore {
         guard !n.isEmpty else { return [] }
         // 1.23.49：主名和别名都算（周杰伦 = Jay Chou）
         let all = ArtistAlias.shared.names(of: ArtistAlias.canon(name.trimmed))
-        return mvs.filter { !Self.artistNames($0.artist).isDisjoint(with: all) || Self.artistNames($0.artist).contains(n) }
+        // 1.23.114：忽略大小写、空格、全半角、简繁体；MV 歌手名本身合并到这位歌手也算
+        let want = Set((all.union([n])).map(ArtistAlias.norm)).filter { !$0.isEmpty }
+        let canon = ArtistAlias.canon(name.trimmed).lowercased()
+        return mvs.filter { t in
+            let ns = Self.artistNames(t.artist)
+            return !Set(ns.map(ArtistAlias.norm)).isDisjoint(with: want) || ns.contains { ArtistAlias.canon($0).lowercased() == canon }
+        }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
     static func artistNames(_ s: String) -> Set<String> {

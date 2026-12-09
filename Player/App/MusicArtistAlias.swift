@@ -83,7 +83,7 @@ final class ArtistAlias: ObservableObject {
     // 1.23.52（用户 2026-12-07：「不同国家的文字以及简体繁体名字都放在一个歌手的页面」）
     /// 比较用：繁→简、小写、去掉空格和标点
     static func norm(_ s: String) -> String {
-        hans(s).unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
+        hans(s).folding(options: [.widthInsensitive, .diacriticInsensitive], locale: nil).unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
     }
     /// 「아이유 (IU)」「周杰倫（Jay Chou）」→ 整个名字 + 括号外 + 括号里
     static func parts(_ s: String) -> [String] {
@@ -153,6 +153,20 @@ final class ArtistAlias: ObservableObject {
             if let o = byId[id] { union(n, o) } else { byId[id] = n }
         }
 
+        // 3) 1.23.114 MusicBrainz 别名（免费，1 次/秒）：拉丁名查到的歌手，名字或别名里正好有库里另一个名字才合并
+        var mb = (UserDefaults.standard.dictionary(forKey: mbKey) as? [String: [String]]) ?? [:]
+        let mbTodo = all.filter { Self.isLatin($0) && mb[$0.lowercased()] == nil && !block.contains($0.lowercased()) }.sorted()
+        for name in mbTodo.prefix(300) {
+            if Task.isCancelled { break }
+            mb[name.lowercased()] = await Self.mbAliases(name)
+            UserDefaults.standard.set(mb, forKey: mbKey)
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
+        }
+        for n in all {
+            guard let al = mb[n.lowercased()], !al.isEmpty else { continue }
+            for a in al where a != Self.norm(n) { if let o = byNorm[a], o != n { union(n, o) } }
+        }
+
         // 合并：主名优先用已有的主名，其次中文（简体），再其次专辑多的
         var groups: [String: [String]] = [:]
         for n in all { groups[find(n), default: []].append(n) }
@@ -177,6 +191,26 @@ final class ArtistAlias: ObservableObject {
         if changed || purged { save() }
     }
     private let idKey = "music.artistAliasIds"
+    private let mbKey = "music.artistAliasMB"   // 名字小写 → MusicBrainz 名字+别名（已规范化）；[] = 没对上
+    /// 只认 score 100 且名字或别名和查询完全一致的那一位
+    private static func mbAliases(_ name: String) async -> [String] {
+        var c = URLComponents(string: "https://musicbrainz.org/ws/2/artist/")!
+        c.queryItems = [.init(name: "query", value: "artist:\"\(name)\" OR alias:\"\(name)\""), .init(name: "fmt", value: "json"), .init(name: "limit", value: "3")]
+        guard let u = c.url else { return [] }
+        var req = URLRequest(url: u, timeoutInterval: 15)
+        req.setValue("HarkPlayer/1.23 ( jaksonou0315@gmail.com )", forHTTPHeaderField: "User-Agent")
+        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["artists"] as? [[String: Any]] else { return [] }
+        let want = norm(name)
+        for x in rs {
+            guard (x["score"] as? Int ?? 0) >= 100, let an = x["name"] as? String else { continue }
+            var names = [an] + ((x["aliases"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
+            if let sn = x["sort-name"] as? String { names.append(sn) }
+            let ns = Set(names.map(norm)).filter { !$0.isEmpty }
+            if ns.contains(want) { return Array(ns) }
+        }
+        return []
+    }
     /// 1.23.62：查 artistId 时顺带记下 Apple Music 的流派（名字小写 → primaryGenreName），地区分类用，不额外联网
     nonisolated static let genreKey = "music.artistGenre"   // 名字小写 → Apple Music artistId（"" = 查过没对上）
 

@@ -50,6 +50,9 @@ struct MusicHomeView: View {
     /// 多选删除源文件：歌曲存歌曲 id，专辑存专辑 id，文件夹存文件夹 uuid
     @State private var selecting = false
     @State private var picked: Set<String> = []
+    /// 1.23.114 歌手多选合并
+    @State private var artistPick: Set<String>? = nil
+    @State private var askMerge = false
     @State private var deleteGroups: [MusicDeleteGroup] = []
     @State private var askDelete = false
     @State private var deleting = false
@@ -88,7 +91,26 @@ struct MusicHomeView: View {
                                 .buttonStyle(.plain).foregroundStyle(Color.pink)
                                 Text([0: "专辑", 1: "歌手", 2: "歌曲", 4: "歌单", 3: "文件夹", 6: "MV"][tab] ?? "").font(.title3.bold())
                                 Spacer()
+                                if tab == 1 {
+                                    if let sel = artistPick {
+                                        Button("合并（\(sel.count)）") { askMerge = true }
+                                            .font(.subheadline.weight(.semibold)).disabled(sel.count < 2)
+                                        Button("取消") { artistPick = nil }.font(.subheadline)
+                                    } else {
+                                        Button("选择") { artistPick = [] }.font(.subheadline.weight(.semibold))
+                                    }
+                                }
                             }
+                            .buttonStyle(.plain)
+                            .confirmationDialog("合并后显示哪个名字？", isPresented: $askMerge, titleVisibility: .visible) {
+                                ForEach(Array(artistPick ?? []).sorted(), id: \.self) { n in
+                                    Button(n) {
+                                        for o in artistPick ?? [] where o != n { ArtistAlias.shared.merge(o, into: n) }
+                                        artistPick = nil
+                                    }
+                                }
+                                Button("取消", role: .cancel) {}
+                            } message: { Text("只改归类，不改歌曲标签；歌曲、专辑、MV 都归到这位歌手。可在歌手页 ⋯ 里取消合并。") }
                         }
                         if let s = store.scanning, store.showsNote(.music) {
                             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
@@ -298,15 +320,22 @@ struct MusicHomeView: View {
         let side = floor((Device.windowSize.width - 40 - 28) / 3)
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 18) {
             ForEach(store.artists.filter { match($0.name) }) { a in
-                NavigationLink(value: MusicRoute.artist(a.name)) {
-                    VStack(spacing: 6) {
-                        MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
-                        Text(a.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                        Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
-                    }
-                    .contentShape(Rectangle())
+                let tile = VStack(spacing: 6) {
+                    MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
+                        .overlay(alignment: .topTrailing) {
+                            if let sel = artistPick { MusicCheck(on: sel.contains(a.name)).background(Circle().fill(.black.opacity(0.35))) }
+                        }
+                    Text(a.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .contentShape(Rectangle())
+                if artistPick != nil {
+                    Button {
+                        if artistPick!.contains(a.name) { artistPick!.remove(a.name) } else { artistPick!.insert(a.name) }
+                    } label: { tile }.buttonStyle(.plain)
+                } else {
+                    NavigationLink(value: MusicRoute.artist(a.name)) { tile }.buttonStyle(.plain)
+                }
             }
         }
     }
