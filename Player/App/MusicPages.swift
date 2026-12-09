@@ -396,9 +396,8 @@ struct MusicArtistView: View {
     }
 
     /// 1.23.25 仿 Apple Music：热门歌曲 / 专辑 / 单曲·EP 三个分段
-    @State private var tab = 0
-    @Namespace private var tabNS
-    @State private var songLimit = 30
+    @State private var photo: String?
+    @State private var heroGone = false
 
     @ObservedObject private var alias = ArtistAlias.shared
     @State private var merging = false
@@ -413,94 +412,84 @@ struct MusicArtistView: View {
         let small = albums.filter { $0.tracks.count <= 6 }
         let videos = store.mvs(artist: name)
         let collabs = MusicArtistData.collabs(name)
-        let tabs: [(Int, String)] = [(0, songs.played ? "常听歌曲" : "热门歌曲")]
-            + (full.isEmpty ? [] : [(1, "专辑")]) + (small.isEmpty ? [] : [(2, "单曲 / EP")]) + (collabs.isEmpty ? [] : [(4, "合作")]) + (videos.isEmpty ? [] : [(3, "音乐视频")])
-        let cur = tabs.contains { $0.0 == tab } ? tab : 0
         let latest = albums.first
         let bg = CoverTint.vivid(tint)
         let w = Device.windowSize.width
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // 顶部大图：慢慢融进主色
-                // 1.23.110：大海报铺满宽度，名字和按钮压在渐隐区
+                // 1.23.111 仿 Apple Music 歌手页：大头图 → 最新发行 → 歌曲排行 → 专辑 / 单曲与 EP / 参与作品 / MV
                 let heroH = min(w * 1.05, 560)
-                MusicCoverFill(cover: latest?.cover)
+                MusicCoverFill(cover: photo ?? latest?.cover)
                     .frame(width: w, height: heroH)
                     .clipped()
                     .overlay(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0.5), .init(color: bg.opacity(0.75), location: 0.82),
                                                     .init(color: bg, location: 1)], startPoint: .top, endPoint: .bottom))
                     .modifier(StretchyHero(height: heroH))
-                Group {
-                        HStack(alignment: .bottom, spacing: 12) {
-                            Text(name).font(.system(size: 38, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
-                            Spacer(minLength: 8)
-                            Button { player.play(all, shuffled: true) } label: {
-                                Image(systemName: "shuffle").font(.headline).frame(width: 46, height: 46)
-                                    .background(Color.white.opacity(0.18), in: Circle())
-                            }
-                            Button { player.play(all) } label: {
-                                Image(systemName: "play.fill").font(.title3).foregroundStyle(bg).frame(width: 52, height: 52)
-                                    .background(Color.white, in: Circle())
-                            }
+                    .onScrollVisibilityChange(threshold: 0.25) { v in withAnimation(.easeInOut(duration: 0.2)) { heroGone = !v } }
+                VStack(spacing: 16) {
+                    Text(name).font(.system(size: 38, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
+                        .multilineTextAlignment(.center).shadow(color: .black.opacity(0.35), radius: 8, y: 2)
+                    let allFav = !all.isEmpty && all.allSatisfy { user.isFavorite($0.id) }
+                    HStack(spacing: 28) {
+                        Button { player.play(all, shuffled: true) } label: {
+                            Image(systemName: "shuffle").font(.headline).frame(width: 48, height: 48)
+                                .background(Color.white.opacity(0.18), in: Circle())
                         }
-                        .buttonStyle(.plain)
-                        .disabled(all.isEmpty)
-                        .padding(.horizontal, 20).padding(.top, -84).padding(.bottom, 14)
-                        .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
+                        Button { player.play(all) } label: {
+                            Image(systemName: "play.fill").font(.title2).foregroundStyle(bg).frame(width: 64, height: 64)
+                                .background(Color.white, in: Circle())
+                        }
+                        Button {
+                            for t in all where user.isFavorite(t.id) == allFav { user.toggleFavorite(t.id) }
+                        } label: {
+                            Image(systemName: allFav ? "heart.fill" : "heart").font(.headline).frame(width: 48, height: 48)
+                                .background(Color.white.opacity(0.18), in: Circle())
+                        }
                     }
+                    .buttonStyle(.plain)
+                    .disabled(all.isEmpty)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20).padding(.top, -96)
 
-                // 分段胶囊
-                if tabs.count > 1 {
-                    HStack(spacing: 4) {
-                        ForEach(tabs.indices, id: \.self) { i in
-                            let t = tabs[i]
-                            Button { withAnimation(.snappy) { tab = t.0 } } label: {
-                                Text(t.1).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                    .padding(.horizontal, 14).frame(height: 36)
-                                    .frame(maxWidth: .infinity)
-                                    .background {
-                                        if cur == t.0 {
-                                            Capsule().fill(Color.white.opacity(0.24))
-                                                .matchedGeometryEffect(id: "artistTab", in: tabNS)
-                                        }
-                                    }
-                                    .contentShape(Capsule())
+                // 最新发行
+                if let a = latest {
+                    sectionTitle("最新发行")
+                    NavigationLink(value: MusicRoute.album(a.id)) {
+                        HStack(spacing: 14) {
+                            MusicCover(cover: a.cover, corner: 10, gen: (a.title, a.artist)).frame(width: 110, height: 110)
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let y = a.year { Text(String(y)).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.6)) }
+                                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.headline).lineLimit(2)
+                                Text("\(a.tracks.count) 首歌曲").font(.subheadline).foregroundStyle(.white.opacity(0.6))
                             }
-                            .buttonStyle(.plain)
+                            Spacer(minLength: 0)
                         }
+                        .padding(12)
+                        .modifier(CardBackground())
                     }
-                    .padding(4)
-                    // 1.23.30：苹果玻璃条（iOS 26 Liquid Glass，旧系统毛玻璃）
-                    .glass(in: Capsule(), interactive: true)
-                    .padding(.horizontal, 16).padding(.top, 14)
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                    .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
                 }
 
-                switch cur {
-                case 1: albumGrid(full)
-                case 2: albumGrid(small)
-                case 3: MusicMVGrid(list: videos, showArtist: false).padding(.horizontal, 16).padding(.top, 14)
-                case 4:
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(collabs.enumerated()), id: \.element.id) { i, t in
-                            MusicCardRow(track: t, number: nil, showAlbum: true, select: sel(t)) { player.play(collabs, start: i) }
+                // 歌曲排行：横向分页，每列 4 首
+                if !songs.list.isEmpty {
+                    header(songs.played ? "常听歌曲" : "热门歌曲", .artistSongs(name))
+                    trackPager(Array(songs.list.prefix(20)), all: songs.list)
+                }
+                if !full.isEmpty { header("专辑", .artistAlbums(name)); albumRow(full) }
+                if !small.isEmpty { sectionTitle("单曲与 EP"); albumRow(small) }
+                if !collabs.isEmpty { sectionTitle("参与作品"); trackPager(Array(collabs.prefix(20)), all: collabs) }
+                // MV：曲库/文件源里和这位歌手匹配的视频
+                if !videos.isEmpty {
+                    sectionTitle("MV")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 14) {
+                            ForEach(videos) { MusicMVTile(mv: $0, showArtist: false).frame(width: min(w * 0.7, 320)) }
                         }
+                        .padding(.horizontal, 16)
                     }
-                    .padding(.horizontal, 4).padding(.top, 10)
-                default:
-                    let list = Array(songs.list.prefix(songLimit))
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
-                            MusicCardRow(track: t, number: nil, showAlbum: true, select: sel(t)) { player.play(songs.list, start: i) }
-                        }
-                        if songs.list.count > songLimit {
-                            Button { songLimit += 50 } label: {
-                                Text("显示更多（共 \(songs.list.count) 首）").font(.subheadline.weight(.medium))
-                                    .frame(maxWidth: .infinity).frame(height: 44)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 4).padding(.top, 10)
                 }
             }
             .padding(.bottom, 120)
@@ -509,7 +498,6 @@ struct MusicArtistView: View {
         .background(bg.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 LockedMenu {
@@ -529,6 +517,13 @@ struct MusicArtistView: View {
                 } label: { Image(systemName: "ellipsis") }
             }
         }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(name).font(.headline).lineLimit(1).opacity(heroGone ? 1 : 0)
+            }
+        }
+        .toolbarBackground(heroGone ? .visible : .hidden, for: .navigationBar)
+        .task(id: name) { photo = await ArtistPhotoStore.photo(ArtistAlias.canon(name)) }
         .sheet(isPresented: $merging) { ArtistMergeSheet(name: name) }
         .safeAreaInset(edge: .bottom) {
             if selecting {
@@ -542,29 +537,62 @@ struct MusicArtistView: View {
         .task(id: latest?.cover) { tint = await CoverTint.color(latest?.cover) }
     }
 
-    /// 专辑 / 单曲·EP：两列封面
-    private func albumGrid(_ list: [MusicAlbum]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], alignment: .leading, spacing: 18) {
-            ForEach(list) { a in
-                let tile = VStack(alignment: .leading, spacing: 4) {
-                    MusicCover(cover: a.cover, corner: 10, gen: (a.title, a.artist))
-                        .overlay(alignment: .topTrailing) {
-                            if selecting { MusicCheck(on: picked.contains("album:" + a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
+    private func sectionTitle(_ t: String) -> some View {
+        Text(t).font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20).padding(.top, 30).padding(.bottom, 12)
+    }
+
+    /// 歌曲横向分页：每列 4 首，一屏一列
+    private func trackPager(_ list: [MusicTrack], all: [MusicTrack]) -> some View {
+        let cols = stride(from: 0, to: list.count, by: 4).map { Array(list[$0..<min($0 + 4, list.count)]) }
+        let colW = Device.windowSize.width - (cols.count > 1 ? 48 : 16)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 8) {
+                ForEach(cols.indices, id: \.self) { c in
+                    VStack(spacing: 0) {
+                        ForEach(cols[c]) { t in
+                            MusicCardRow(track: t, number: nil, showAlbum: true, select: sel(t)) {
+                                player.play(all, start: all.firstIndex { $0.id == t.id } ?? 0)
+                            }
                         }
-                    Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Text([a.year.map { String($0) }, "\(a.tracks.count) 首"].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if selecting {
-                    Button { flip("album:" + a.id) } label: { tile }.buttonStyle(.plain)
-                } else {
-                    NavigationLink(value: MusicRoute.album(a.id)) { tile }
-                        .buttonStyle(.plain)
-                        .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
+                    }
+                    .frame(width: colW, alignment: .top)
                 }
             }
+            .scrollTargetLayout()
+            .padding(.horizontal, 4)
         }
-        .padding(.horizontal, 16).padding(.top, 18)
+        .scrollTargetBehavior(.viewAligned)
+    }
+
+    /// 专辑 / 单曲与 EP：横向大封面
+    private func albumRow(_ list: [MusicAlbum]) -> some View {
+        let side = min(Device.windowSize.width * 0.42, 200)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(list) { a in
+                    let tile = VStack(alignment: .leading, spacing: 4) {
+                        MusicCover(cover: a.cover, corner: 10, gen: (a.title, a.artist))
+                            .frame(width: side, height: side)
+                            .overlay(alignment: .topTrailing) {
+                                if selecting { MusicCheck(on: picked.contains("album:" + a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
+                            }
+                        Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                        Text([a.year.map { String($0) }, "\(a.tracks.count) 首"].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(width: side, alignment: .leading)
+                    if selecting {
+                        Button { flip("album:" + a.id) } label: { tile }.buttonStyle(.plain)
+                    } else {
+                        NavigationLink(value: MusicRoute.album(a.id)) { tile }
+                            .buttonStyle(.plain)
+                            .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
     }
 
     private func header(_ title: String, _ route: MusicRoute) -> some View {
@@ -1139,5 +1167,19 @@ struct StretchyHero: ViewModifier {
             let pull = max(0, y)
             return c.scaleEffect(1 + pull / max(height, 1), anchor: .bottom)
         }
+    }
+}
+
+
+/// 1.23.111 歌手照片：Deezer 公开接口，按歌手名缓存（找不到也记下，避免反复请求）
+enum ArtistPhotoStore {
+    private static let key = "artist.photo.cache"
+    @MainActor static func photo(_ name: String) async -> String? {
+        var map = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        if let v = map[name] { return v.isEmpty ? nil : v }
+        let hit = await MusicCoverSearch.artistPhoto(artist: name, want: MusicCoverSearch.wanted(name)).first
+        map[name] = hit?.url.absoluteString ?? ""
+        UserDefaults.standard.set(map, forKey: key)
+        return hit?.url.absoluteString
     }
 }
