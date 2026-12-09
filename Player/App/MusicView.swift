@@ -154,6 +154,7 @@ struct MusicHomeView: View {
         .onChange(of: tab) { _, _ in if !deleting { picked = [] } }
         .onChange(of: radio) { _, r in if r && !deleting { endSelect() } }
         .onChange(of: podcast) { _, r in if r && !deleting { endSelect() } }
+        .posterTopFade(player.current?.cover ?? RandomBG.albumCover())
         .background(MusicBackdrop())
         .environment(\.colorScheme, .dark)
         .navigationTitle(radio ? "电台" : podcast ? "播客" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))

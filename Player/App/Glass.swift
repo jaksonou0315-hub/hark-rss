@@ -392,3 +392,40 @@ struct PosterImage: View {
         return nil
     }
 }
+
+/// 1.23.108：去掉 iOS 26 顶部滚动边缘模糊，改成从海报/封面取色的渐变，保证返回键和标题看得清
+struct PosterTopFade: ViewModifier {
+    var cover: String?
+    @State private var tint: UIColor?
+    func body(content: Content) -> some View {
+        content
+            .modifier(HideTopEdge())
+            .overlay(alignment: .top) {
+                GeometryReader { g in
+                    let c = Self.dark(tint)
+                    LinearGradient(colors: [c.opacity(0.92), c.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: g.safeAreaInsets.top + 64)
+                        .ignoresSafeArea(edges: .top)
+                        .animation(.easeInOut(duration: 0.6), value: tint)
+                }
+                .allowsHitTesting(false)
+            }
+            .task(id: cover) { tint = await CoverTint.color(cover) }
+    }
+    /// 海报主色压暗，保证白字可读
+    static func dark(_ c: UIColor?) -> Color {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard let c, c.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else { return Color(white: 0.08) }
+        return Color(hue: h, saturation: min(s, 0.7), brightness: min(b, 0.32))
+    }
+}
+
+private struct HideTopEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content.scrollEdgeEffectHidden(true, for: .top) } else { content }
+    }
+}
+
+extension View {
+    func posterTopFade(_ cover: String?) -> some View { modifier(PosterTopFade(cover: cover)) }
+}

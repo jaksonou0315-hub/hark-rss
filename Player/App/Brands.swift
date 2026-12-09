@@ -145,6 +145,7 @@ struct BrandPageView: View {
             }
             .scrollIndicators(.hidden)
             .ignoresSafeArea(edges: .top)
+            .posterTopFade(hero.first?.poster?.absoluteString)
         }
         .navigationBarTitleDisplayMode(.inline)
         // 1.23.42：logo 放在导航栏标题位置（和「短剧漫剧」标题同一行，用户 13:46 截图）
