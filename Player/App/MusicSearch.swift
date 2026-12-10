@@ -72,53 +72,69 @@ struct MusicSearchView: View {
         return keyed.sorted { $0.1 > $1.1 }.prefix(15).map { $0.0 }
     }
     /// 1.23.86 空搜索页：热门歌手（播放次数，其次专辑数）+ 最近添加专辑，横向大图
+    /// 1.23.149 空搜索页：热门歌手 → 最近添加 → MV，一屏内全部看得到（用户 IMG_5169：不可以下滑才看得到）。
+    /// 可用高度 ≈ 屏高 − 状态栏/大标题/搜索框 − 迷你播放条/底栏，按基准尺寸算缩放 k（≤1），小屏自动缩小。
+    private var idleScale: CGFloat {
+        let h = Device.windowSize.height
+        let avail = h - 372
+        let need: CGFloat = 3 * 24 + 84 + 120 + 122 + 2 * 12 + 8
+        return max(0.55, min(1, avail / need))
+    }
+
     @ViewBuilder private var idle: some View {
         let hot = hotArtists()
         let recent = recentAlbums()
         let mvList = Array(store.mvs.prefix(20))
-        VStack(alignment: .leading, spacing: 26) {
+        let k = idleScale
+        let av = 66 * k, al = 92 * k, mw = 146 * k
+        VStack(alignment: .leading, spacing: 12 * k) {
             if !hot.isEmpty {
-                Text("热门歌手").font(.title3.bold()).padding(.horizontal, 20)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 16) {
-                        ForEach(hot) { a in
-                            NavigationLink(value: MusicRoute.artist(a.name)) {
-                                VStack(spacing: 8) {   // 1.23.142 头像缩小
-                                    MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 96, corner: 48)
-                                    Text(ArtistAlias.display(a.name)).font(.footnote.weight(.medium)).lineLimit(1).frame(width: 96)
-                                }
-                            }.buttonStyle(.plain)
-                        }
-                    }.padding(.horizontal, 20)
-                }
-            }
-            // 1.23.142 热门歌手下面加 MV
-            if !mvList.isEmpty {
-                Text("MV").font(.title3.bold()).padding(.horizontal, 20)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(mvList) { MusicMVTile(mv: $0).frame(width: 240) }
-                    }.padding(.horizontal, 20)
+                VStack(alignment: .leading, spacing: 6 * k) {
+                    Text("热门歌手").font(.headline).padding(.horizontal, 20)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 14 * k) {
+                            ForEach(hot) { a in
+                                NavigationLink(value: MusicRoute.artist(a.name)) {
+                                    VStack(spacing: 4) {
+                                        MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: av, corner: av / 2)
+                                        Text(ArtistAlias.display(a.name)).font(.caption.weight(.medium)).lineLimit(1).frame(width: av + 8)
+                                    }
+                                }.buttonStyle(.plain)
+                            }
+                        }.padding(.horizontal, 20)
+                    }
                 }
             }
             if !recent.isEmpty {
-                Text("最近添加专辑").font(.title3.bold()).padding(.horizontal, 20)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 16) {
-                        ForEach(recent) { a in
-                            NavigationLink(value: MusicRoute.album(a.id)) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    MusicCover(cover: a.cover, size: 150, corner: 12, gen: (a.title, a.artist))
-                                    Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                    Text(ArtistAlias.display(a.artist)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }.frame(width: 150, alignment: .leading)
-                            }.buttonStyle(.plain)
-                        }
-                    }.padding(.horizontal, 20)
+                VStack(alignment: .leading, spacing: 6 * k) {
+                    Text("最近添加").font(.headline).padding(.horizontal, 20)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12 * k) {
+                            ForEach(recent) { a in
+                                NavigationLink(value: MusicRoute.album(a.id)) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        MusicCover(cover: a.cover, size: al, corner: 10, gen: (a.title, a.artist))
+                                        Text(a.title.isEmpty ? "未知专辑" : a.title).font(.caption.weight(.medium)).lineLimit(1)
+                                        Text(ArtistAlias.display(a.artist)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                    }.frame(width: al, alignment: .leading)
+                                }.buttonStyle(.plain)
+                            }
+                        }.padding(.horizontal, 20)
+                    }
+                }
+            }
+            if !mvList.isEmpty {
+                VStack(alignment: .leading, spacing: 6 * k) {
+                    Text("MV").font(.headline).padding(.horizontal, 20)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12 * k) {
+                            ForEach(mvList) { MusicMVTile(mv: $0).frame(width: mw) }
+                        }.padding(.horizontal, 20)
+                    }
                 }
             }
         }
-        .padding(.vertical, 12)
+        .padding(.top, 2).padding(.bottom, 6)
     }
 
     var body: some View {
@@ -195,6 +211,7 @@ struct MusicSearchView: View {
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("搜索")
+            .contentMargins(.top, q.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : nil, for: .scrollContent)
             .searchable(text: $q, prompt: "歌名、歌手、专辑")
             .onChange(of: q) { _, _ in run() }
             .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }

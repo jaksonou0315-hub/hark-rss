@@ -486,6 +486,7 @@
 - 进度条：各段按轨道宽绝对定位并裁在轨道内（修播到中段整条右偏）。
 - 播放页歌词模式 / 歌词页背景：渐进景深 PDOFBackground（CIMaskedVariableBlur 换歌生成一张缓存图）；底排四键半透明白。
 
+- 1.23.149 (336): 音乐空搜索页 热门歌手 → 最近添加 → MV，一屏显示（头像 66、封面 92、MV 宽 146，按屏高缩放 k≥0.55；标题改 headline，顶部 contentMargins 0）。
 - 1.23.148 (335): 播放页「刮削元数据」不再关播放页、跳专辑页、重弹——MusicEditHost/MusicDeleteHost 有多层宿主同时弹，改为 HostStack 只让最上层弹（专辑页、长按、编辑标签同受益）；手动刮削搜索 MusicBrainz 最多等 8 秒（全局限速排队/国内慢导致一直转圈）。
 - 1.23.147 (334): 网盘歌词——播放时对没有 AVAsset 的远程文件（FLAC 走 MPV/VLC）用 MusicTagReader 读内嵌歌词（TagLib LYRICS/UNSYNCEDLYRICS，Vorbis 兜底）；.lrc 匹配加模糊规则（去曲序号/空格/标点）。旧扫描的歌要刷新文件夹才会挂上 .lrc。
 - 1.23.146 (333): 文件源/音乐文件夹列表行在 Xcode 27 下变成黑底（录屏 12-10 13:58）——glassListRow 原在 lockedContextMenu 之前被 MenuFreeze 挡住，移到之后。
