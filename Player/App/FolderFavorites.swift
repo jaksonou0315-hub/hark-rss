@@ -160,6 +160,57 @@ struct FavoriteSourcesView: View {
     /// 1.23.60：右下角 ＋ 弹出「添加来源」玻璃面板
     @State private var showAddSheet = false
 
+    /// 1.23.158：按网盘（文件源）分组，组内保持收藏顺序；值是 favs.items 的下标
+    private var favGroups: [(UUID, [Int])] {
+        var order: [UUID] = []; var m: [UUID: [Int]] = [:]
+        for (i, f) in favs.items.enumerated() where store.source(f.sourceId) != nil {
+            if m[f.sourceId] == nil { order.append(f.sourceId) }
+            m[f.sourceId, default: []].append(i)
+        }
+        return order.map { ($0, m[$0]!) }
+    }
+
+    @ViewBuilder private func favRow(_ f: FavoriteFolder) -> some View {
+        if let s = store.source(f.sourceId) {
+            NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) {
+                HStack(spacing: 14) {
+                    Image(systemName: "folder.fill").font(.title3).foregroundStyle(s.kind.tint)
+                        .frame(width: 36, height: 36)
+                        .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(f.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text("收藏文件夹").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Button { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: {
+                        Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("取消收藏")
+                }
+            }
+            .swipeActions {
+                Button(role: .destructive) { favs.remove(f) } label: { Label("取消收藏", systemImage: "star.slash") }
+            }
+            .lockedContextMenu {
+              Section {
+                Button {
+                    toast = "正在重新扫描 \(f.title)…"
+                    Task { await library.rescanDir(source: s, dir: f.dir); toast = "已重新扫描 \(f.title)" }
+                } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+                Button {
+                    toast = "正在只扫新增 \(f.title)…"
+                    Task { await library.rescanDir(source: s, dir: f.dir, newOnly: true); toast = "已扫完新增 \(f.title)" }
+                } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
+              }
+              Section {
+                Button(role: .destructive) { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: { Label("取消收藏", systemImage: "star.slash") }
+              }
+            }
+            .glassListRow(compact: true)   // 1.23.146 放在 lockedContextMenu 之后，否则 iOS 27 SDK 下行背景被 MenuFreeze 挡住变黑
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
@@ -181,47 +232,18 @@ struct FavoriteSourcesView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List { Group {
-                        ForEach(favs.items) { f in
-                            if let s = store.source(f.sourceId) {
-                                NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) {
-                                    HStack(spacing: 14) {
-                                        Image(systemName: "folder.fill").font(.title3).foregroundStyle(s.kind.tint)
-                                            .frame(width: 36, height: 36)
-                                            .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(f.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                            Label(s.name, systemImage: s.kind.icon).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                        }
-                                        Spacer(minLength: 0)
-                                        Button { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: {
-                                            Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 44, height: 44).contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.borderless)
-                                        .accessibilityLabel("取消收藏")
-                                    }
+                        // 1.23.158 按网盘分组（同音乐页的分组标题）
+                        ForEach(favGroups, id: \.0) { g in
+                            Section {
+                                ForEach(g.1, id: \.self) { i in favRow(favs.items[i]) }
+                                    .onMove { src, dst in favs.move(from: IndexSet(src.map { g.1[$0] }), to: dst < g.1.count ? g.1[dst] : g.1.last! + 1) }
+                            } header: {
+                                if let s = store.source(g.0) {
+                                    Label(s.name, systemImage: s.kind.icon).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.7)).textCase(nil)
                                 }
-                                .swipeActions {
-                                    Button(role: .destructive) { favs.remove(f) } label: { Label("取消收藏", systemImage: "star.slash") }
-                                }
-                                .lockedContextMenu {
-                                  Section {
-                                    Button {
-                                        toast = "正在重新扫描 \(f.title)…"
-                                        Task { await library.rescanDir(source: s, dir: f.dir); toast = "已重新扫描 \(f.title)" }
-                                    } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
-                                    Button {
-                                        toast = "正在只扫新增 \(f.title)…"
-                                        Task { await library.rescanDir(source: s, dir: f.dir, newOnly: true); toast = "已扫完新增 \(f.title)" }
-                                    } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
-                                  }
-                                  Section {
-                                    Button(role: .destructive) { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: { Label("取消收藏", systemImage: "star.slash") }
-                                  }
-                                }
-                                .glassListRow(compact: true)   // 1.23.146 放在 lockedContextMenu 之后，否则 iOS 27 SDK 下行背景被 MenuFreeze 挡住变黑
                             }
+                            .listSectionSeparator(.hidden)
                         }
-                        .onMove { favs.move(from: $0, to: $1) }
                     } }   // 1.23.153 去掉 glassPage：列表自带的第二层背景和页面背景错位，形成顶部色带（页面已有 AuroraBackground）
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
