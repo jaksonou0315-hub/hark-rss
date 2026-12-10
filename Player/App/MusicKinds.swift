@@ -293,14 +293,13 @@ struct MusicSourcesList: View {
             NavigationLink(value: BrowseTarget(source: s, dir: f.dir, music: true)) {
                 HStack(spacing: 14) {
                     Image(systemName: f.k.icon).font(.title3).foregroundStyle(s.kind.tint)
-                        .frame(width: 46, height: 46)
-                        .glass(in: RoundedRectangle(cornerRadius: 12, style: .continuous), tint: s.kind.tint.opacity(0.25))
+                        .frame(width: 36, height: 36)
+                        .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(f.dir?.name ?? "\(s.name) 全部").font(.headline).lineLimit(1)
+                        Text(f.dir?.name ?? "\(s.name) 全部").font(.subheadline.weight(.semibold)).lineLimit(1)
                         Text("\(s.name) · \(store.tracks.filter { $0.folderId == f.id }.count) 个音频").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                .padding(.vertical, 4)
             }
             .swipeActions {
                 Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("移除", systemImage: "trash") }
@@ -313,7 +312,7 @@ struct MusicSourcesList: View {
                 MusicKindPicker(folder: f)
                 Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("从音乐库移除", systemImage: "trash") }
             }
-            .glassListRow()
+            .glassListRow(compact: true)   // 1.23.157 小卡片
         } else {
             Text("\(f.title)（文件源已删除）").foregroundStyle(.secondary)
                 .swipeActions { Button(role: .destructive) { store.removeFolder(f) } label: { Label("移除", systemImage: "trash") } }

@@ -185,11 +185,11 @@ struct FavoriteSourcesView: View {
                             if let s = store.source(f.sourceId) {
                                 NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) {
                                     HStack(spacing: 14) {
-                                        Image(systemName: "folder.fill").font(.title2).foregroundStyle(s.kind.tint)
-                                            .frame(width: 46, height: 46)
-                                            .glass(in: RoundedRectangle(cornerRadius: 12, style: .continuous), tint: s.kind.tint.opacity(0.25))
+                                        Image(systemName: "folder.fill").font(.title3).foregroundStyle(s.kind.tint)
+                                            .frame(width: 36, height: 36)
+                                            .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Text(f.title).font(.headline).lineLimit(1)
+                                            Text(f.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                                             Label(s.name, systemImage: s.kind.icon).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                         }
                                         Spacer(minLength: 0)
@@ -199,7 +199,6 @@ struct FavoriteSourcesView: View {
                                         .buttonStyle(.borderless)
                                         .accessibilityLabel("取消收藏")
                                     }
-                                    .padding(.vertical, 4)
                                 }
                                 .swipeActions {
                                     Button(role: .destructive) { favs.remove(f) } label: { Label("取消收藏", systemImage: "star.slash") }
@@ -219,7 +218,7 @@ struct FavoriteSourcesView: View {
                                     Button(role: .destructive) { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: { Label("取消收藏", systemImage: "star.slash") }
                                   }
                                 }
-                                .glassListRow()   // 1.23.146 放在 lockedContextMenu 之后，否则 iOS 27 SDK 下行背景被 MenuFreeze 挡住变黑
+                                .glassListRow(compact: true)   // 1.23.146 放在 lockedContextMenu 之后，否则 iOS 27 SDK 下行背景被 MenuFreeze 挡住变黑
                             }
                         }
                         .onMove { favs.move(from: $0, to: $1) }
@@ -544,12 +543,12 @@ struct ZhEditButton: View {
 
 extension View {
     /// 1.23.106 文件源列表：每行一张独立毛玻璃卡片，去掉系统分组的黑底和分隔线
-    func glassListRow() -> some View {
+    func glassListRow(compact: Bool = false) -> some View {   // 1.23.157 compact = 文件源页小卡片
         listRowBackground(
-            GlassPane(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .padding(.horizontal, 16).padding(.vertical, 5)
+            GlassPane(shape: RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous))
+                .padding(.horizontal, 16).padding(.vertical, compact ? 3 : 5)
         )
         .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 13, leading: 30, bottom: 13, trailing: 26))
+        .listRowInsets(compact ? EdgeInsets(top: 8, leading: 28, bottom: 8, trailing: 24) : EdgeInsets(top: 13, leading: 30, bottom: 13, trailing: 26))
     }
 }
