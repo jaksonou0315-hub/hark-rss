@@ -354,7 +354,7 @@ final class LibraryStore: ObservableObject {
         saveTask = Task { @MainActor [weak self] in
             // while scanning / matching the library changes every few seconds; rewriting the whole JSON each time
             // dirtied 17 GB in 96 min (diskwrites report, 1.22.26). Busy = at most every 30 s.
-            let busy = self?.scanning == true || self?.refreshingOnline == true || (self?.enrichLeft ?? 0) > 0
+            let busy = self?.scanning == true || self?.matching == true || self?.refreshingOnline == true || (self?.enrichLeft ?? 0) > 0
             try? await Task.sleep(nanoseconds: busy ? 30_000_000_000 : 3_000_000_000)
             guard !Task.isCancelled else { return }
             self?.saveNow()
@@ -1444,7 +1444,7 @@ final class LibraryStore: ObservableObject {
         refreshCounts()
     }
     /// 4 lookups in flight at once (one at a time took 1–3 s per title from China); results are applied on the main actor.
-    private static let matchWidth = 8     // 1.23.170：4 → 8（429 在 candidates 里退避）
+    private static let matchWidth = 5     // 1.23.173：8 太多，首页卡
     /// 当前屏幕上的海报（PosterTile 出现 / 消失时登记），匹配时优先；不发布，不触发重绘
     private(set) var visibleIds = Set<String>()
     func markVisible(_ id: String, _ on: Bool) { if on { visibleIds.insert(id) } else { visibleIds.remove(id) } }
@@ -1512,7 +1512,7 @@ final class LibraryStore: ObservableObject {
                 else if netErr, result == nil || (result?.tmdbId ?? 0) == 0 { netMissed.insert(id) }   // 网络失败：不记账，稍后重试
                 else if overrides[id]?.match == nil { ScrapeFailures.shared.fail(.match(id)) }
                 if let item = result { applyLookup(id, item) } else { reveal(id) }
-                if Date().timeIntervalSince(metaFlushAt) > 4 && !MenuGate.isOpen { flushMeta() }
+                if Date().timeIntervalSince(metaFlushAt) > 15 && !MenuGate.isOpen { flushMeta() }     // 1.23.173：4 → 15 秒，少重排首页
                 await Thermal.breathe()
             }
         }
