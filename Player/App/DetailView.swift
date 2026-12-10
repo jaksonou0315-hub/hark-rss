@@ -480,7 +480,7 @@ struct DetailView: View {
         let text = (MetaSource.douban && item.dbIntro?.isEmpty == false ? item.dbIntro : details?.overview?.isEmpty == false ? details?.overview : item.overview) ?? ""
         let head: String = {
             var t = "「\(item.title)"
-            if item.isTV, let s = season ?? item.seasons.first { t += " · 第\(s)季" }
+            if item.isTV, let s = season ?? item.seasons.first { t += " · " + Self.seasonName(s) }
             return t + "」"
         }()
         return VStack(spacing: 12) {
@@ -520,9 +520,11 @@ struct DetailView: View {
 
     // MARK: episodes
 
+    static func seasonName(_ n: Int) -> String { n == 0 ? "特别篇" : "第\(n)季" }
+
     private func seasonLabel(_ s: Int?) -> some View {
         HStack(spacing: 8) {
-            Text("第\(s ?? 1)季").font(.title2.bold())
+            Text(Self.seasonName(s ?? 1)).font(.title2.bold()).lineLimit(1).fixedSize()
             Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
         }
         .foregroundStyle(.white)
@@ -532,15 +534,19 @@ struct DetailView: View {
         let s = season ?? item.seasons.first
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                LockedMenu {
-                    ForEach(item.seasons, id: \.self) { n in
-                        Button { season = n } label: { if n == s { Label("第\(n)季", systemImage: "checkmark") } else { Text("第\(n)季") } }
+                // 1.23.161：可见标签自己决定宽度（不再被冻住的「第1季」宽度截断成「第…」）；菜单盖在上面只负责点按，
+                // 并用 .id(s) 在换季后重建，冻住的勾和标签跟着当前季
+                seasonLabel(s).fixedSize()
+                    .overlay {
+                        LockedMenu {
+                            ForEach(item.seasons, id: \.self) { n in
+                                Button { season = n } label: { if n == s { Label(Self.seasonName(n), systemImage: "checkmark") } else { Text(Self.seasonName(n)) } }
+                            }
+                        } label: {
+                            Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .id(s)
                     }
-                } label: {
-                    seasonLabel(s).opacity(0.001)
-                }
-                // 1.23.137：菜单标签被 MenuFreeze 冻住，选了别的季仍显示第1季；可见标签放到菜单外面叠加
-                .overlay(alignment: .leading) { seasonLabel(s).allowsHitTesting(false) }
                 if let v = item.pickedVersion(season: s)?.first {
                     Button { showVersions = true } label: {
                         HStack(spacing: 4) {
@@ -606,7 +612,7 @@ struct DetailView: View {
             let g = locGroups(item).first
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("第\(ep.season ?? 1)季 · " + epTitle(ep)).font(.headline).lineLimit(2)
+                    Text(Self.seasonName(ep.season ?? 1) + " · " + epTitle(ep)).font(.headline).lineLimit(2)
                     Spacer()
                     Button { withAnimation { pickedEp = nil } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.5)) }
                         .buttonStyle(.plain)
@@ -1014,7 +1020,7 @@ struct DetailView: View {
     }
 
     private func resumeLabel(_ item: LibraryItem, _ f: LibraryFile) -> String {
-        if item.isTV, let e = f.episode, f.id != item.episodes(season: season ?? item.seasons.first).first?.id { return "播放 第\(e)集" }
+        if item.isTV, let e = f.episode { return "播放 第\(e)集" }   // 1.23.161 每一季都显示要播的集（之前切季后第1集只显示「播放」）
         return "播放"
     }
 
@@ -1046,7 +1052,7 @@ struct AllEpisodesSheet: View {
             List { Group {
                 if item.seasons.count > 1 {
                     Picker("季", selection: Binding(get: { season ?? item.seasons.first ?? 1 }, set: { season = $0 })) {
-                        ForEach(item.seasons, id: \.self) { Text("第\($0)季").tag($0) }
+                        ForEach(item.seasons, id: \.self) { Text(Self.seasonName($0)).tag($0) }
                     }
                     .pickerStyle(.segmented)
                 }
