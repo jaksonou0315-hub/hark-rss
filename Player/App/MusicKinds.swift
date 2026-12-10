@@ -282,7 +282,7 @@ struct MusicSourcesList: View {
                         .listSectionSeparator(.hidden)
                     }
                 }
-            }.glassRows() }.glassPage()
+            } }.glassPage()   // 1.23.143
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
         }

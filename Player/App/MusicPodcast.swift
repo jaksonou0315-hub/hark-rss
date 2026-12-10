@@ -489,7 +489,7 @@ struct PodcastShowView: View {
                         }
                         .glassListRow()
                     }
-                }.glassRows() }
+                } }
                 .scrollContentBackground(.hidden)
                 .background {
                     ZStack {

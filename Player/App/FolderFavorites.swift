@@ -223,7 +223,7 @@ struct FavoriteSourcesView: View {
                             }
                         }
                         .onMove { favs.move(from: $0, to: $1) }
-                    }.glassRows() }.glassPage()
+                    } }.glassPage()   // 1.23.143 外层 glassRows 会盖掉每行的 glassListRow
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                 }

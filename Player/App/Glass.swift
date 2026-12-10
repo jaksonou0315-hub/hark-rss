@@ -450,7 +450,7 @@ extension View {
 extension View {
     /// 列表行：透明玻璃底（1.23.140 改成和「添加来源」一样的 Liquid Glass；行自己写了 listRowBackground 的以行为准）
     func glassRows() -> some View {
-        listRowBackground(GlassPane(shape: Rectangle()))
+        listRowBackground(GlassPane(shape: Rectangle(), stroke: false))
     }
     /// 1.23.129 统一页面背景：所有 Form / List 页铺媒体库那套深色极光背景（AuroraBackground），去掉系统灰底。
     /// 以前铺的是音乐背景风格（随机海报 / 模糊封面），在文件源等页面变成灰色，和顶部接不上。
@@ -470,11 +470,11 @@ extension View {
 /// 以前的 ultraThinMaterial 在深色背景上发灰（用户 IMG_5150/5151），所有卡片 / 列表行都改用它。
 struct GlassPane<S: Shape>: View {
     var shape: S
+    var stroke = true
+    // 1.23.143 不再每行单独 glassEffect（每行一块玻璃、边缘发亮，和「添加来源」不一样，用户 IMG_5164-5166）。
+    // 改成和添加来源一样的效果：淡白半透明 + 细白边，整组由 Form 的圆角裁成一张卡。
     var body: some View {
-        if #available(iOS 26.0, *) {
-            Color.clear.glassEffect(.regular, in: shape)
-        } else {
-            shape.fill(.ultraThinMaterial).overlay(shape.stroke(Color.white.opacity(0.18), lineWidth: 0.7))
-        }
+        shape.fill(Color.white.opacity(0.09))
+            .overlay { if stroke { shape.stroke(Color.white.opacity(0.14), lineWidth: 0.6) } }
     }
 }
