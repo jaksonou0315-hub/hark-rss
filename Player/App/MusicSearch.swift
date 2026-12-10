@@ -75,6 +75,7 @@ struct MusicSearchView: View {
     @ViewBuilder private var idle: some View {
         let hot = hotArtists()
         let recent = recentAlbums()
+        let mvList = Array(store.mvs.prefix(20))
         VStack(alignment: .leading, spacing: 26) {
             if !hot.isEmpty {
                 Text("热门歌手").font(.title3.bold()).padding(.horizontal, 20)
@@ -82,12 +83,21 @@ struct MusicSearchView: View {
                     LazyHStack(alignment: .top, spacing: 16) {
                         ForEach(hot) { a in
                             NavigationLink(value: MusicRoute.artist(a.name)) {
-                                VStack(spacing: 10) {
-                                    MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 150, corner: 75)
-                                    Text(ArtistAlias.display(a.name)).font(.subheadline.weight(.medium)).lineLimit(1).frame(width: 150)
+                                VStack(spacing: 8) {   // 1.23.142 头像缩小
+                                    MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 96, corner: 48)
+                                    Text(ArtistAlias.display(a.name)).font(.footnote.weight(.medium)).lineLimit(1).frame(width: 96)
                                 }
                             }.buttonStyle(.plain)
                         }
+                    }.padding(.horizontal, 20)
+                }
+            }
+            // 1.23.142 热门歌手下面加 MV
+            if !mvList.isEmpty {
+                Text("MV").font(.title3.bold()).padding(.horizontal, 20)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(mvList) { MusicMVTile(mv: $0).frame(width: 240) }
                     }.padding(.horizontal, 20)
                 }
             }

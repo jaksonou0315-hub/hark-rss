@@ -126,3 +126,16 @@ struct MusicMVGrid: View {
         }
     }
 }
+
+/// 1.23.142 歌手的全部 MV
+struct MusicArtistMVsView: View {
+    var name: String
+    @ObservedObject private var store = MusicStore.shared
+    var body: some View {
+        ScrollView {
+            MusicMVGrid(list: store.mvs(artist: name), showArtist: false).padding(16).padding(.bottom, 120)
+        }
+        .navigationTitle("\(ArtistAlias.display(name)) 的 MV")
+        .background(TimeMeshBackground())
+    }
+}

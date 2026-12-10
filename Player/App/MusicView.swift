@@ -417,6 +417,7 @@ struct MusicRouteView: View {
         case .book(let id): MusicBookView(albumId: id)
         case .artistSongs(let n): MusicArtistSongsView(name: n)
         case .artistAlbums(let n): MusicArtistAlbumsView(name: n)
+        case .artistMVs(let n): MusicArtistMVsView(name: n)
         case .recentAlbums: MusicRecentAlbumsView()
         case .radioManage: RadioManageView()
         case .podcast(let id): PodcastShowView(id: id)
@@ -439,6 +440,8 @@ enum MusicRoute: Hashable {
     /// 歌手页 › 查看全部
     case artistSongs(String)
     case artistAlbums(String)
+    /// 1.23.142 歌手页 › MV › 查看全部
+    case artistMVs(String)
     case recentAlbums
     case radioManage
     /// 1.23.36 在线播客的一个节目

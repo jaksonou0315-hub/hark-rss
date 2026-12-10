@@ -485,7 +485,7 @@ struct MusicArtistView: View {
                 if !collabs.isEmpty { sectionTitle("参与作品"); trackPager(Array(collabs.prefix(20)), all: collabs) }
                 // MV：曲库/文件源里和这位歌手匹配的视频
                 if !videos.isEmpty {
-                    sectionTitle("MV")
+                    header("MV", .artistMVs(name))   // 1.23.142 可进全部 MV
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 14) {
                             ForEach(videos) { MusicMVTile(mv: $0, showArtist: false).frame(width: min(w * 0.7, 320)) }

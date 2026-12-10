@@ -486,6 +486,7 @@
 - 进度条：各段按轨道宽绝对定位并裁在轨道内（修播到中段整条右偏）。
 - 播放页歌词模式 / 歌词页背景：渐进景深 PDOFBackground（CIMaskedVariableBlur 换歌生成一张缓存图）；底排四键半透明白。
 
+- 1.23.142 (329): 音乐空搜索页歌手头像缩到 96pt，下面加 MV 横排；歌手页 MV 加「查看全部」进 MusicArtistMVsView（.artistMVs 路由）。
 - 1.23.141 (328): 音乐空搜索页（热门歌手/最近添加专辑）去掉整块玻璃底，直接露出 Mesh 背景。
 - 1.23.140 (327): 全 App 卡片 / 列表行改成「添加来源」那种透明玻璃：GlassPane（iOS 26 Liquid Glass，旧系统 material+细白边）用于 glassRows、glassListRow、glassCard、地区卡片、播客按钮等；播放页不动。
 - 1.23.139 (326): 音质徽章格式名一律来自真实编码（AudioProbe.swift 读文件头：M4A stsd→ALAC/AAC/HE-AAC/杜比、FLAC、WAV、AIFF、APE、DSF/DFF、MP3 帧头+Xing/VBRI、ADTS；OGG/Opus/WV/TAK/WMA 用 MPV/VLC 报告），读不到就不显示，不再用 M4A 等扩展名；码率=大小×8÷时长；有损不显示位深；缓存 audio-quality.json（数据请求缓存）。
