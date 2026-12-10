@@ -522,3 +522,4 @@
 - 1.23.168 (355): 本地 NFO 条目剧名 logo：读 clearlogo/logo 图（art.logo → item.logo），NFO 里 tmdb uniqueid 存 nfoTmdb，detailsId 用它拉 TMDB logo；首页 hero 用 detailsId + LogoImage。需在详情页重新读取本地 NFO。
 - 1.23.169 (356): 匹配时 TMDB 网络失败（4 次重试用完）不再算「没匹配到」、不记失败账本（TaskLocal NetFlag），本轮结束后 20/40/60 秒再重试最多 3 轮。
 - 1.23.170 (357): 刮削流水线：TMDB 两域名测速选快的（10 分钟一次）；匹配并发 4→8、子任务 .utility 低优先级；分层开关 MetaPrefs.layerDouban（默认关，豆瓣不再参与匹配）/ layerBangumi。
+- 1.23.171 (358): 短剧漫剧页顶部标题换成去掉黑底的 brand-duanju-clear logo（同迪斯尼品牌页），分类与布局不变、无大海报。

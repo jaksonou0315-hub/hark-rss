@@ -1814,6 +1814,15 @@ struct ItemGridView: View {
                     .accessibilityLabel("完成")
                 }
             } else {
+                // 1.23.171 短剧漫剧：和迪斯尼品牌页一样，顶部标题换成透明底 logo（红果 / 短剧图标）
+                if disney, studio == .short, subTabName == nil {
+                    ToolbarItem(placement: .principal) {
+                        Image("brand-duanju-clear").resizable().scaledToFit()
+                            .frame(maxWidth: 110, maxHeight: 30)
+                            .shadow(color: .black.opacity(0.35), radius: 4)
+                            .accessibilityLabel(title)
+                    }
+                }
                 if subTabName != nil {
                     // inside one sub-category: back returns to the shelves of 「全部」, not out of the page
                     ToolbarItem(placement: .topBarLeading) {
