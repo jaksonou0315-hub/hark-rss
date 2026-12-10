@@ -517,3 +517,4 @@
 - 1.23.163 (350): 季菜单保险：TimeMeshPause.menuOpen，SeasonMenu 打开时暂停 Mesh 背景动画（不归零，只停帧），关闭/选季恢复，40 秒保底。
 - 1.23.164 (351): 外挂字幕翻译修复：TranslationBridge.perform 加 120s 超时（ResumeOnce），之前卡住后 translating 永远 true，系统翻译/AI 翻译都变灰；系统翻译先 prepareTranslation（弹语言包下载）、按字幕文字 NLLanguageRecognizer 识别源语言写入 Configuration、同语言直接提示、失败显示真实错误；AI 字幕页没有外挂字幕时显示说明。
 - 1.23.165 (352): 字幕面板 AI 翻译 / 系统翻译拆成两项（各自页面列外挂字幕，translateList）、AI 字幕改名 AI 实时字幕；去掉顶栏静止 VideoQualityBadge；开播动态徽章视频部分用 VideoQualityBadge.Content 完整显示（分辨率块·SDR·编码·码率）+ 音频块，动画不变改无回弹 spring + geometryGroup/compositingGroup 更顺。
+- 1.23.166 (353): 开屏海报切换改 UIKit 双 UIImageView 交叉淡入+缩放（ReelLayer），海报后台 preparingForDisplay 预解码，修复卡海报。
