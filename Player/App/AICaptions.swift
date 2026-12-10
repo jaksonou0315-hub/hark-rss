@@ -4,6 +4,7 @@ import AVFoundation
 import Speech
 import ReplayKit
 import Translation
+import NaturalLanguage
 
 // MARK: - Apple Translation bridge (system translation, on-device language packs)
 
@@ -18,10 +19,15 @@ final class TranslationBridge: ObservableObject {
 
     var targetId: String { AppSettings.shared.translateTarget }
 
+    /// 1.23.164 外挂字幕翻译时按字幕文字识别出源语言，明确给系统翻译（source=nil 时整批请求常直接失败）
+    var source: Locale.Language?
+    private(set) var lastError: String?
+
     private func ensureConfig() {
         let target = Locale.Language(identifier: targetId)
-        if config?.target != target || config == nil {
-            config = TranslationSession.Configuration(source: nil, target: target)
+        if config?.target != target || config?.source != source || config == nil {
+            sink?.finish(); sink = nil
+            config = TranslationSession.Configuration(source: source, target: target)
         } else if sink == nil {
             config?.invalidate()
         }
@@ -40,10 +46,18 @@ final class TranslationBridge: ObservableObject {
     func perform<T>(_ work: @escaping (TranslationSession) async -> T?) async -> T? {
         ensureConfig()
         for _ in 0..<100 where sink == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
-        guard let sink else { return nil }
+        guard let sink else { lastError = "系统翻译没有启动"; return nil }
+        // 1.23.164 加超时：之前系统翻译卡住（等语言包下载框/会话没回调）时，continuation 永远不返回，
+        // translating 一直为 true，字幕面板里「系统翻译」「AI 翻译」都变灰点不了
+        let once = ResumeOnce<T?>()
         return await withCheckedContinuation { (c: CheckedContinuation<T?, Never>) in
-            let job = Job { s in c.resume(returning: await work(s)) }
-            if case .terminated = sink.yield(job) { c.resume(returning: nil) }
+            once.cont = c
+            let job = Job { s in once.resume(await work(s)) }
+            if case .terminated = sink.yield(job) { once.resume(nil) }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 120_000_000_000)
+                if once.resume(nil) { self.lastError = "系统翻译超时：请到「设置 › App › 翻译」确认已下载对应语言" }
+            }
         }
     }
 
@@ -54,13 +68,30 @@ final class TranslationBridge: ObservableObject {
     }
 
     func translateBatch(_ texts: [String]) async -> [String]? {
-        await perform { s -> [String]? in
+        lastError = nil
+        return await perform { s -> [String]? in
             let reqs = texts.enumerated().map { TranslationSession.Request(sourceText: $0.element, clientIdentifier: String($0.offset)) }
-            guard let rs = try? await s.translations(from: reqs) else { return nil }
+            do { try await s.prepareTranslation() } catch { }   // 需要时弹系统的语言包下载框
+            let rs: [TranslationSession.Response]
+            do { rs = try await s.translations(from: reqs) } catch {
+                await MainActor.run { self.lastError = "系统翻译失败：" + error.localizedDescription }
+                return nil
+            }
             var out = texts
             for r in rs { if let i = Int(r.clientIdentifier ?? ""), i < out.count { out[i] = r.targetText } }
             return out
         }
+    }
+}
+
+/// 1.23.164 continuation 只恢复一次（正常结果和超时谁先到算谁）
+final class ResumeOnce<T>: @unchecked Sendable {
+    var cont: CheckedContinuation<T, Never>?
+    private let lock = NSLock()
+    @discardableResult func resume(_ v: T) -> Bool {
+        lock.lock(); let c = cont; cont = nil; lock.unlock()
+        guard let c else { return false }
+        c.resume(returning: v); return true
     }
 }
 
@@ -136,13 +167,24 @@ enum SubtitleTranslator {
         guard let raw = SubtitleService.decode(data) else { throw AppError.message("无法读取字幕文件") }
         let cues = parse(raw, ext: url.pathExtension.lowercased())
         guard !cues.isEmpty else { throw AppError.message("字幕里没有可翻译的文本（图形字幕不支持翻译）") }
+        // 1.23.164 识别字幕语言；和目标语言相同就直接提示
+        let sample = cues.prefix(80).map(\.text).joined(separator: " ")
+        let rec = NLLanguageRecognizer(); rec.processString(sample)
+        let src: Locale.Language? = rec.dominantLanguage.flatMap { $0 == .undetermined ? nil : Locale.Language(identifier: $0.rawValue) }
+        let same: Bool = await MainActor.run {
+            let tgt = Locale.Language(identifier: bridge.targetId)
+            if let src, src.languageCode == tgt.languageCode, src.maximalIdentifier == tgt.maximalIdentifier { return true }
+            bridge.source = src
+            return false
+        }
+        if same { throw AppError.message("这份字幕已经是目标语言，不用翻译") }
         var translated: [String] = []
         let chunk = 200
         var i = 0
         while i < cues.count {
             let part = cues[i..<min(i + chunk, cues.count)].map { $0.text.replacingOccurrences(of: "\n", with: " ") }
             guard let t = await bridge.translateBatch(part) else {
-                throw AppError.message("系统翻译不可用：请在「设置 › App › 翻译」下载对应语言，或检查目标语言设置")
+                throw AppError.message(await MainActor.run { bridge.lastError } ?? "系统翻译不可用：请在「设置 › App › 翻译」下载对应语言，或检查目标语言设置")
             }
             translated += t
             i += chunk

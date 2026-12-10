@@ -1535,7 +1535,14 @@ struct TrackSheet: View {
         case .ai:
             page("AI 字幕") {
                 line("AI 实时字幕", "边播边识别语音", selected: c.captioner.running) { Task { await c.toggleAICaptions() } }
-                if !c.loadedSubs.isEmpty {
+                if c.loadedSubs.isEmpty {
+                    divider
+                    sectionTitle("翻译外挂字幕")
+                    // 1.23.164 没有外挂字幕时说明原因，不再只剩空白
+                    Text("这个视频还没有外挂字幕。先在「字幕」里加载或搜索字幕，再回来翻译（内封字幕不支持翻译）。")
+                        .font(.footnote).foregroundStyle(.white.opacity(0.55))
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 6)
+                } else {
                     divider
                     sectionTitle("翻译外挂字幕")
                     ForEach(Array(c.loadedSubs.enumerated()), id: \.offset) { _, s in

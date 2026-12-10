@@ -515,3 +515,4 @@
 - 1.23.161 (348): DetailView 季选择：可见标签 fixedSize 自定宽度，LockedMenu 叠在上面（透明 label）并 .id(season) 换季后重建，标签/勾跟随当前季；季 0 统一显示「特别篇」；播放按钮电视剧总显示「播放 第N集」。
 - 1.23.162 (349): 季菜单秒跳回第1季：DetailView 季菜单改 SeasonMenu（Equatable，只比较季列表+当前季，不挂 MenuGate/flush），菜单开着滚动不再被重建；查看全部 sheet 的季选择 segmented → menu。
 - 1.23.163 (350): 季菜单保险：TimeMeshPause.menuOpen，SeasonMenu 打开时暂停 Mesh 背景动画（不归零，只停帧），关闭/选季恢复，40 秒保底。
+- 1.23.164 (351): 外挂字幕翻译修复：TranslationBridge.perform 加 120s 超时（ResumeOnce），之前卡住后 translating 永远 true，系统翻译/AI 翻译都变灰；系统翻译先 prepareTranslation（弹语言包下载）、按字幕文字 NLLanguageRecognizer 识别源语言写入 Configuration、同语言直接提示、失败显示真实错误；AI 字幕页没有外挂字幕时显示说明。
