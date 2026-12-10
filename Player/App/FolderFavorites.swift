@@ -235,7 +235,7 @@ struct FavoriteSourcesView: View {
                         // 1.23.158 按网盘分组（同音乐页的分组标题）
                         ForEach(favGroups, id: \.0) { g in
                             Section {
-                                ForEach(g.1, id: \.self) { i in favRow(favs.items[i]) }
+                                ForEach(g.1.map { favs.items[$0] }) { f in favRow(f) }
                                     .onMove { src, dst in favs.move(from: IndexSet(src.map { g.1[$0] }), to: dst < g.1.count ? g.1[dst] : g.1.last! + 1) }
                             } header: {
                                 if let s = store.source(g.0) {

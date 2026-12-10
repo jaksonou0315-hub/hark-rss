@@ -511,3 +511,4 @@
 - 1.23.157: 文件源页（影视/音乐）卡片缩小——glassListRow(compact:) 行距 8、圆角 14，图标 36pt，标题 subheadline semibold。
 - 1.23.158 (345): 文件源 › 影视 收藏文件夹按网盘分组（Section 标题=网盘名+图标，同音乐页），组内可拖动排序；卡片副标题改「收藏文件夹」。
 - 1.23.159 (346): 文件源卡片（影视+音乐，glassListRow compact）改毛玻璃 FrostPane：ultraThinMaterial + 12% 白 + 0.5pt 白边，去掉 GlassPane 光边。
+- 1.23.160 (347): 文件源 › 音乐（音乐/有声书等）每行加实心黄星收藏标，点星取消收藏并从列表消失（同影视）；影视分组 ForEach 改按 FavoriteFolder.id，取消收藏后行正确消失。

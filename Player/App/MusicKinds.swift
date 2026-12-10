@@ -299,6 +299,13 @@ struct MusicSourcesList: View {
                         Text(f.dir?.name ?? "\(s.name) 全部").font(.subheadline.weight(.semibold)).lineLimit(1)
                         Text("\(s.name) · \(store.tracks.filter { $0.folderId == f.id }.count) 个音频").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
+                    Spacer(minLength: 0)
+                    // 1.23.160 收藏标：实心星 = 已收藏；点一下取消收藏，从列表消失（同影视）
+                    Button { store.removeFolder(f); toast("已取消收藏，并从音乐库移除") } label: {
+                        Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("取消收藏")
                 }
             }
             .swipeActions {
