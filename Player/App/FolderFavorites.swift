@@ -167,6 +167,7 @@ struct FavoriteSourcesView: View {
                 VStack(spacing: 0) {
                 Picker("", selection: $section) { Text("影视").tag(0); Text("音乐").tag(1) }
                     .pickerStyle(.segmented).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
+                    .zIndex(1)   // 1.23.153 iOS 27 下列表顶部边缘带盖住了分段控件
                 if section == 1 {
                     MusicSourcesList { toast = $0 }
                 } else if favs.items.isEmpty {
