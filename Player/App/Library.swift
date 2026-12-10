@@ -1444,7 +1444,7 @@ final class LibraryStore: ObservableObject {
         refreshCounts()
     }
     /// 4 lookups in flight at once (one at a time took 1–3 s per title from China); results are applied on the main actor.
-    private static let matchWidth = 4
+    private static let matchWidth = 8     // 1.23.170：4 → 8（429 在 candidates 里退避）
     /// 当前屏幕上的海报（PosterTile 出现 / 消失时登记），匹配时优先；不发布，不触发重绘
     private(set) var visibleIds = Set<String>()
     func markVisible(_ id: String, _ on: Bool) { if on { visibleIds.insert(id) } else { visibleIds.remove(id) } }
@@ -1470,6 +1470,7 @@ final class LibraryStore: ObservableObject {
             var running = 0
             // 1.23.169 网络失败的条目不记失败账本，本轮结束后等一会儿再重试（最多 3 轮）
             var netMissed = Set<String>(), netRounds = 0
+            await HTTP.TMDBHost.probe()
             while !Task.isCancelled {
                 while running < Self.matchWidth, let next = nextToMatch() {
                     let id = next.id
@@ -1480,7 +1481,7 @@ final class LibraryStore: ObservableObject {
                     inMatch.insert(id)
                     if !crawlActive { progress = "正在匹配海报：\(next.title)" }
                     let hint = matchHint(next)
-                    g.addTask {
+                    g.addTask(priority: .utility) {     // 低优先级，不抢播放 / 滚动
                         let f = NetFlag()
                         let r = await TMDB.$netFlag.withValue(f) { await Self.lookup(next, manual: manual, hint: hint) }
                         return (id, r, f.value)

@@ -8,6 +8,9 @@ enum MetaPrefs {
     // 元数据和封面
     static var autoFetch: Bool { bool("meta.autoFetch", true) }
     static var localFirst: Bool { bool("meta.localFirst", false) }
+    /// 1.23.170 刮削流水线分层开关（暂无界面）：豆瓣兜底按用户要求默认关；Bangumi 动画兜底默认开
+    static var layerDouban: Bool { bool("meta.layer.douban", false) }
+    static var layerBangumi: Bool { bool("meta.layer.bangumi", true) }
     /// "on" | "movie" | "tv" | "off"
     static func shows(_ key: String, tv: Bool) -> Bool {
         switch d.string(forKey: key) ?? "on" {

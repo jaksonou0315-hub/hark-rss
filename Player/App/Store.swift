@@ -112,6 +112,27 @@ enum HTTP {
             get { UserDefaults.standard.string(forKey: key).flatMap { all.contains($0) ? $0 : nil } ?? all[0] }
             set { if UserDefaults.standard.string(forKey: key) != newValue { UserDefaults.standard.set(newValue, forKey: key) } }
         }
+        /// 1.23.170 测速：两个 API 域名各发一次轻请求（不带 key，401 也算通），选先回应的；10 分钟内只测一次
+        nonisolated(unsafe) private static var probedAt = Date.distantPast
+        static func probe() async {
+            guard Date().timeIntervalSince(probedAt) > 600 else { return }
+            probedAt = Date()
+            let best = await withTaskGroup(of: (String, Double?).self) { g -> String? in
+                for h in all {
+                    g.addTask(priority: .utility) {
+                        guard let u = URL(string: "https://\(h)/3/configuration") else { return (h, nil) }
+                        var r = URLRequest(url: u); r.timeoutInterval = 6
+                        let t0 = Date()
+                        guard let (_, resp) = try? await URLSession.shared.data(for: r), resp is HTTPURLResponse else { return (h, nil) }
+                        return (h, Date().timeIntervalSince(t0))
+                    }
+                }
+                var times: [(String, Double)] = []
+                for await (h, t) in g { if let t { times.append((h, t)) } }
+                return times.min { $0.1 < $1.1 }?.0
+            }
+            if let best, best != current { ScanLog.log(.net, "TMDB 测速：改用 \(best)"); current = best }
+        }
         static func isAPI(_ u: URL?) -> Bool { u?.host.map { all.contains($0.lowercased()) } ?? false }
         static func unreachable(_ e: Error) -> Bool {
             guard let u = e as? URLError else { return false }

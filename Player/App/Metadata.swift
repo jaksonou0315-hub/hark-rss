@@ -247,7 +247,7 @@ enum TMDB {
             if best(effYear) >= MatchScore.accept { break }
         }
         // 豆瓣：中文名搜不准时，拿豆瓣的原名 / 英文名和年份再搜一次
-        if best(effYear) < MatchScore.accept, let d = await Douban.suggest(title, year: year, tv: tv) {
+        if best(effYear) < MatchScore.accept, MetaPrefs.layerDouban, let d = await Douban.suggest(title, year: year, tv: tv) {
             if effYear == nil { effYear = d.year }
             for alt in [d.sub, d.title] where !alt.isEmpty && !queries.contains(alt) {
                 queries.append(alt)
@@ -257,7 +257,7 @@ enum TMDB {
         }
         // Bangumi：像动画的，用它的原名（多是日文）再搜
         let looksAnime = hint.anime == true || pool.values.contains { $0.match.genreIds.contains(16) && MatchScore.titleScore(queries, $0.match) >= 30 }
-        if best(effYear) < MatchScore.accept, looksAnime, let b = await Bangumi.best(title, year: effYear) {
+        if best(effYear) < MatchScore.accept, looksAnime, MetaPrefs.layerBangumi, let b = await Bangumi.best(title, year: effYear) {
             if effYear == nil { effYear = b.year }
             for alt in [b.name, b.nameCN] where !alt.isEmpty && !queries.contains(alt) {
                 queries.append(alt)
