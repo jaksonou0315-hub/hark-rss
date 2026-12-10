@@ -167,7 +167,6 @@ struct FavoriteSourcesView: View {
                 VStack(spacing: 0) {
                 Picker("", selection: $section) { Text("影视").tag(0); Text("音乐").tag(1) }
                     .pickerStyle(.segmented).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
-                    .zIndex(1)   // 1.23.153 iOS 27 下列表顶部边缘带盖住了分段控件
                 if section == 1 {
                     MusicSourcesList { toast = $0 }
                 } else if favs.items.isEmpty {
@@ -224,7 +223,7 @@ struct FavoriteSourcesView: View {
                             }
                         }
                         .onMove { favs.move(from: $0, to: $1) }
-                    } }.glassPage()   // 1.23.143 外层 glassRows 会盖掉每行的 glassListRow
+                    } }   // 1.23.153 去掉 glassPage：列表自带的第二层背景和页面背景错位，形成顶部色带（页面已有 AuroraBackground）
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                 }

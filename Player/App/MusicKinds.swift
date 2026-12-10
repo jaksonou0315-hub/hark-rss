@@ -282,7 +282,7 @@ struct MusicSourcesList: View {
                         .listSectionSeparator(.hidden)
                     }
                 }
-            } }.glassPage()   // 1.23.143
+            } }.scrollContentBackground(.hidden)   // 1.23.153 去掉 glassPage 的第二层背景（文件源页已有背景，叠两层出现色带）
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
         }
