@@ -546,8 +546,7 @@ extension View {
     /// 1.23.106 文件源列表：每行一张独立毛玻璃卡片，去掉系统分组的黑底和分隔线
     func glassListRow() -> some View {
         listRowBackground(
-            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial)
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
+            GlassPane(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.horizontal, 16).padding(.vertical, 5)
         )
         .listRowSeparator(.hidden)

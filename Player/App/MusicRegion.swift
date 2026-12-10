@@ -362,7 +362,7 @@ struct MusicRegionRow: View {
             }
         }
         .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background { GlassPane(shape: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
     }
 }
 
@@ -493,7 +493,7 @@ struct MusicRegionView: View {
             Text(title).font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16).frame(height: 34)
                 .foregroundStyle(sub == s ? Color.white : Color.primary)
-                .background { if sub == s { Capsule().fill(Color.pink.opacity(0.9)) } else { Capsule().fill(.ultraThinMaterial) } }
+                .background { if sub == s { Capsule().fill(Color.pink.opacity(0.9)) } else { GlassPane(shape: Capsule()) } }
         }
         .buttonStyle(.plain)
     }

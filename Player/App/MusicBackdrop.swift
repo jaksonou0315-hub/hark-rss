@@ -143,8 +143,7 @@ struct MusicBackdropView: View {
 /// 磨砂玻璃卡片底
 extension View {
     func glassCard(_ r: CGFloat = 20) -> some View {
-        background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: r, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
+        background { GlassPane(shape: RoundedRectangle(cornerRadius: r, style: .continuous)) }
     }
 }
 

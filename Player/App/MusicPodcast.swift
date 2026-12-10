@@ -468,7 +468,7 @@ struct PodcastShowView: View {
                             }
                             Button { resumeLast(s) } label: {
                                 Label("继续收听", systemImage: "gobackward").font(.headline).foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity).frame(height: 50).background(Capsule().fill(.ultraThinMaterial))
+                                    .frame(maxWidth: .infinity).frame(height: 50).background(GlassPane(shape: Capsule()))
                             }
                         }
                         .buttonStyle(.plain).padding(.top, 6)

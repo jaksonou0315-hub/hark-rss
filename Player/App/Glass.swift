@@ -448,9 +448,9 @@ extension View {
 // MARK: - 1.23.122 全局毛玻璃（用户：所有界面都做成毛玻璃，以后新功能也一样）
 // 新写的 Form / List 一律：Form { Group { … }.glassRows() }.glassPage()
 extension View {
-    /// 列表行：毛玻璃底（行自己写了 listRowBackground 的以行为准）
+    /// 列表行：透明玻璃底（1.23.140 改成和「添加来源」一样的 Liquid Glass；行自己写了 listRowBackground 的以行为准）
     func glassRows() -> some View {
-        listRowBackground(Rectangle().fill(.ultraThinMaterial))
+        listRowBackground(GlassPane(shape: Rectangle()))
     }
     /// 1.23.129 统一页面背景：所有 Form / List 页铺媒体库那套深色极光背景（AuroraBackground），去掉系统灰底。
     /// 以前铺的是音乐背景风格（随机海报 / 模糊封面），在文件源等页面变成灰色，和顶部接不上。
@@ -463,5 +463,18 @@ extension View {
     /// 1.23.129 公用页面背景（ScrollView / VStack 页面用）：新页面默认用它 + glassCard
     func appBackground() -> some View {
         background { AuroraBackground() }
+    }
+}
+
+/// 1.23.140 全 App 统一「透明玻璃」：iOS 26 用 Liquid Glass（和添加来源页一样），更早系统退回 ultraThinMaterial + 细白边。
+/// 以前的 ultraThinMaterial 在深色背景上发灰（用户 IMG_5150/5151），所有卡片 / 列表行都改用它。
+struct GlassPane<S: Shape>: View {
+    var shape: S
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear.glassEffect(.regular, in: shape)
+        } else {
+            shape.fill(.ultraThinMaterial).overlay(shape.stroke(Color.white.opacity(0.18), lineWidth: 0.7))
+        }
     }
 }
