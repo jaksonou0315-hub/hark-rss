@@ -46,6 +46,8 @@ struct LibraryItem: Codable, Identifiable, Hashable {
     var dbRating: Double? = nil
     var dbIntro: String? = nil
     var dbGenres: [String]? = nil     // Douban genres (「同性」 marks BL); nil = not looked up yet
+    var logo: URL? = nil              // 1.23.168 本地 clearlogo.png / logo.png
+    var nfoTmdb: Int? = nil           // 1.23.168 本地 NFO 里写的 tmdb id（条目 id 为负时拿来取 TMDB 剧名 logo）
     var files: [LibraryFile]
     var added = Date()
 
@@ -1262,7 +1264,7 @@ final class LibraryStore: ObservableObject {
         await relistFolders(of: it)
         guard let j = items.firstIndex(where: { $0.id == itemId }) else { return (false, "没找到这部影片") }
         var x = items[j]
-        let keys = ["art.nfo", "art.poster", "art.epnfo", "art.thumb"]
+        let keys = ["art.nfo", "art.poster", "art.epnfo", "art.thumb", "art.logo"]
         guard x.files.contains(where: { f in keys.contains { f.file.meta[$0] != nil } }) else {
             return (false, "文件夹里没找到 NFO 或图片")
         }

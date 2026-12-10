@@ -6,6 +6,7 @@ import Foundation
 enum LocalArt {
     private static let posterNames = ["poster", "folder", "cover"]
     private static let backdropNames = ["fanart", "backdrop", "landscape", "background"]
+    private static let logoNames = ["clearlogo", "logo"]     // 1.23.168 剧名 logo
     private static let imageExts = ["jpg", "jpeg", "png", "webp"]
 
     static func isImage(_ f: RemoteFile) -> Bool { !f.isDir && imageExts.contains((f.name.lowercased() as NSString).pathExtension) }
@@ -20,7 +21,7 @@ enum LocalArt {
         let n = f.name.lowercased(), ext = (n as NSString).pathExtension, base = (n as NSString).deletingPathExtension
         if ext == "nfo" { return true }
         guard imageExts.contains(ext) else { return false }
-        if posterNames.contains(base) || backdropNames.contains(base) { return true }
+        if posterNames.contains(base) || backdropNames.contains(base) || logoNames.contains(base) { return true }
         // per-episode thumbs (S01E01-thumb.jpg / S01E01.jpg) next to their video
         for suf in ["-thumb", "-landscape", "-fanart", "-poster", ""] where base.hasSuffix(suf) {
             if videoBases.contains(String(base.dropLast(suf.count))) { return true }
@@ -31,7 +32,7 @@ enum LocalArt {
     /// 1.23.63：同一文件夹里的视频共用这些结果，只算一次（以前每个视频都把整个文件夹过滤一遍并重新 JSON 编码，大文件夹是平方级，扫描时 CPU 100%、发烫）。
     struct Prep {
         var nfoByRank: [Int: String] = [:]          // 0 tvshow / 1 movie（取最浅一层）
-        var poster: String?, backdrop: String?
+        var poster: String?, backdrop: String?, logo: String?
         var epNfo: [String: String] = [:]           // 本文件夹 <视频名>.nfo
         var imgs: [String: String] = [:]            // 本文件夹图片：小写去扩展名 → 编码
         var hasDirs = false
@@ -43,7 +44,7 @@ enum LocalArt {
     /// dirs[0] = the video's own folder, then its parent, grandparent (Season 01 → show folder).
     static func prepare(dirs: [[RemoteFile]]) -> Prep {
         var p = Prep(); p.hasDirs = !dirs.isEmpty
-        var poster: RemoteFile?, backdrop: RemoteFile?
+        var poster: RemoteFile?, backdrop: RemoteFile?, logo: RemoteFile?
         var nfo: [Int: RemoteFile] = [:]
         for (lvl, kids) in dirs.enumerated() {
             let metas = kids.filter { isLocalMeta($0) }
@@ -53,6 +54,7 @@ enum LocalArt {
                 if rank < 9, nfo[rank] == nil { nfo[rank] = m }
             }
             if poster == nil { poster = posterNames.lazy.compactMap { n in metas.first { base($0) == n && ext($0) != "nfo" } }.first }
+            if logo == nil { logo = logoNames.lazy.compactMap { n in metas.first { base($0) == n && ext($0) != "nfo" } }.first }
             if backdrop == nil { backdrop = backdropNames.lazy.compactMap { n in metas.first { base($0) == n && ext($0) != "nfo" } }.first }
             if lvl == 0 {
                 for f in kids where !f.isDir {
@@ -63,7 +65,7 @@ enum LocalArt {
             }
         }
         for (r, f) in nfo { p.nfoByRank[r] = enc(f) }
-        p.poster = poster.flatMap(enc); p.backdrop = backdrop.flatMap(enc)
+        p.poster = poster.flatMap(enc); p.backdrop = backdrop.flatMap(enc); p.logo = logo.flatMap(enc)
         return p
     }
 
@@ -78,6 +80,7 @@ enum LocalArt {
         }
         if let x = p.poster { t.meta["art.poster"] = x }
         if let x = p.backdrop { t.meta["art.backdrop"] = x }
+        if let x = p.logo { t.meta["art.logo"] = x }
     }
 
     static func tag(_ t: inout RemoteFile, dirs: [[RemoteFile]], metadata: [RemoteFile] = []) {
@@ -111,10 +114,18 @@ enum LocalNFO {
             let gs = all(x, "genre")
             if !gs.isEmpty { out.genres = gs }
             if x.range(of: "<tvshow", options: .caseInsensitive) != nil { out.kind = "tv" }
+            // 1.23.168 NFO 里的 tmdb id：用来拉 TMDB 剧名 logo
+            if let re = try? NSRegularExpression(pattern: "<uniqueid[^>]*type=\"tmdb\"[^>]*>\\s*(\\d+)\\s*</uniqueid>", options: .caseInsensitive),
+               let m = re.firstMatch(in: x, range: NSRange(x.startIndex..., in: x)), let r = Range(m.range(at: 1), in: x), let v = Int(x[r]), v > 0 { out.nfoTmdb = v }
+            else if let v = tag(x, "tmdbid").flatMap({ Int($0) }), v > 0 { out.nfoTmdb = v }
         }
         let key = String(pseudoId(it.id).magnitude)
         if let pf = dec("art.poster"), let u = await store(p, pf, "https://local.hark/w500/\(key)-p.jpg") { out.poster = u }
         if let bf = dec("art.backdrop"), let u = await store(p, bf, "https://local.hark/w1280/\(key)-b.jpg") { out.backdrop = u }
+        if let lf = dec("art.logo") {
+            let e = (lf.name.lowercased() as NSString).pathExtension
+            if let u = await store(p, lf, "https://local.hark/original/\(key)-l.\(e.isEmpty ? "png" : e)") { out.logo = u }
+        }
         guard out.poster != nil || dec("art.nfo") != nil else { return nil }
         out.tmdbId = pseudoId(it.id)
         await fillEpisodes(&out, p)

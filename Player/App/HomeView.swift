@@ -1322,7 +1322,7 @@ struct HeroCarousel: View {
             .padding(.top, -safeTop)
             .task(id: items.map(\.id)) {
                 for it in items where metas[it.id] == nil {
-                    if let id = it.tmdbId, let d = await TMDB.details(id: id, tv: it.isTV) { metas[it.id] = d }
+                    if let id = TMDB.detailsId(it), let d = await TMDB.details(id: id, tv: it.isTV) { metas[it.id] = d }   // 1.23.168 本地 NFO 条目用 NFO/路径里的 tmdb id
                 }
             }
             .task(id: items.count) {
@@ -1350,10 +1350,8 @@ struct HeroCarousel: View {
                                                 .init(color: HomeStyle.bg.opacity(0.85), location: 0.78), .init(color: HomeStyle.bg, location: 1)],
                                         startPoint: .top, endPoint: .bottom))
             VStack(spacing: 10) {
-                if let logo = d?.logo {
-                    AsyncImage(url: logo) { ph in
-                        if let i = ph.image { i.resizable().scaledToFit() } else { title(it) }
-                    }
+                if let logo = it.logo ?? d?.logo {
+                    LogoImage(url: logo)   // 1.23.168 本地 local.hark logo 也能显示
                     .frame(maxWidth: width * 0.62, maxHeight: 84)
                     .shadow(color: .black.opacity(0.4), radius: 6)
                 } else {

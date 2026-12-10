@@ -481,6 +481,7 @@ extension TMDB {
     /// 详情页要用的 TMDB id：条目自己的；本地 NFO（负数）或没有时，用文件名 / 路径里的 tmdbid
     static func detailsId(_ item: LibraryItem) -> Int? {
         if let t = item.tmdbId, t > 0 { return t }
+        if let t = item.nfoTmdb, t > 0 { return t }
         return item.files.lazy.compactMap { TMDB.idInPath($0.file.path + "/" + $0.file.name) }.first
     }
 

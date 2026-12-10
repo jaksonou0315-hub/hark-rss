@@ -519,3 +519,4 @@
 - 1.23.165 (352): 字幕面板 AI 翻译 / 系统翻译拆成两项（各自页面列外挂字幕，translateList）、AI 字幕改名 AI 实时字幕；去掉顶栏静止 VideoQualityBadge；开播动态徽章视频部分用 VideoQualityBadge.Content 完整显示（分辨率块·SDR·编码·码率）+ 音频块，动画不变改无回弹 spring + geometryGroup/compositingGroup 更顺。
 - 1.23.166 (353): 开屏海报切换改 UIKit 双 UIImageView 交叉淡入+缩放（ReelLayer），海报后台 preparingForDisplay 预解码，修复卡海报。
 - 1.23.167 (354): 首页大海报撤销 1.23.89 状态栏下移+模糊延伸，海报直接铺到屏幕顶。
+- 1.23.168 (355): 本地 NFO 条目剧名 logo：读 clearlogo/logo 图（art.logo → item.logo），NFO 里 tmdb uniqueid 存 nfoTmdb，detailsId 用它拉 TMDB logo；首页 hero 用 detailsId + LogoImage。需在详情页重新读取本地 NFO。

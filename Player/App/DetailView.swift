@@ -332,7 +332,7 @@ struct DetailView: View {
             VStack(spacing: 10) {
                 // 1.23.39：标题区固定高度（标题图 / 文字都一样高），换成标题图时下面的内容不跳
                 Group {
-                    if let logo = details?.logo, MetaPrefs.showLogo(tv: item.isTV) {
+                    if let logo = item.logo ?? details?.logo, MetaPrefs.showLogo(tv: item.isTV) {   // 1.23.168 本地 clearlogo 优先
                         LogoImage(url: logo)
                             .frame(maxWidth: width * 0.62, maxHeight: 110)
                             .shadow(color: .black.opacity(0.35), radius: 6)
