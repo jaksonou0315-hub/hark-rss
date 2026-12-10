@@ -282,7 +282,10 @@ struct EditInfoView: View {
                         }.fixedSize()
                     }
                     choice(id: -1) {
-                        Text("使用原文件数据").font(.body).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("使用原文件数据").font(.body).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
+                            if selected == -1 { confirmRow }   // 1.23.156 确认放在卡片里，去掉底部保存
+                        }
                     }
                     if loading { ProgressView().padding() }
                     ForEach(results, id: \.id) { m in
@@ -299,6 +302,7 @@ struct EditInfoView: View {
                                     if let d = m.date ?? m.year.map(String.init) { Text(d).font(.subheadline).foregroundStyle(.secondary) }
                                     if let o = m.overview, !o.isEmpty { Text(o).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
                                     if m.kind == "tv" && selected == m.id { episodeRow(m) }
+                                    if m.kind != "tv" && selected == m.id { confirmRow }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -312,17 +316,12 @@ struct EditInfoView: View {
                 .padding(16)
             }
             .scrollDismissesKeyboard(.interactively)
+            .background { VideoBackdrop() }   // 1.23.156 和设置页一样的背景，不再是黑底
             .navigationTitle("编辑信息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") } }
                 ToolbarItem(placement: .primaryAction) { Button("命名规则") { showRules = true } }
-                ToolbarItem(placement: .bottomBar) {
-                    Button { save() } label: {
-                        Text(saving ? "正在保存…" : "保存").bold().frame(maxWidth: .infinity)
-                    }
-                    .disabled(selected == nil || saving)
-                }
             }
             .sheet(isPresented: $showRules) { NamingRulesView() }
             .sheet(item: $pickerFor) { p in
@@ -395,6 +394,12 @@ struct EditInfoView: View {
         guard episodeCount[key] == nil else { return }
         let e = await TMDB.season(tvId: id, season: sn)
         episodeCount[key] = e.keys.max() ?? 0
+    }
+
+    /// 1.23.156 电影 / 原文件数据：卡片内确认
+    private var confirmRow: some View {
+        Button { save() } label: { chip(saving ? "保存中" : "确认") }
+            .disabled(saving).padding(.top, 4)
     }
 
     private func chip(_ t: String) -> some View {
