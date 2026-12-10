@@ -32,12 +32,29 @@ final class MusicEditCenter: ObservableObject {
     }
 }
 
+/// 1.23.148 弹窗宿主栈：根视图、播放页、播放页里的专辑弹窗……每层都挂了宿主，以前它们同时弹，
+/// 根视图一弹就把播放页顶掉（播放页里点「刮削元数据」→ 播放页关掉、跳专辑页、弹窗再弹一次）。
+/// 现在只有最上层（最后出现、还没消失的）那个宿主负责弹。
+@MainActor
+final class HostStack: ObservableObject {
+    @Published private(set) var ids: [UUID] = []
+    func push(_ id: UUID) { ids.removeAll { $0 == id }; ids.append(id) }
+    func pop(_ id: UUID) { ids.removeAll { $0 == id } }
+    func isTop(_ id: UUID) -> Bool { ids.last == id }
+    static let edit = HostStack()
+    static let delete = HostStack()
+}
+
 struct MusicEditHost: ViewModifier {
     @ObservedObject private var c = MusicEditCenter.shared
+    @ObservedObject private var stack = HostStack.edit
+    @State private var me = UUID()
     @State private var item: PhotosPickerItem?
     func body(content: Content) -> some View {
         content
-            .sheet(item: $c.sheet) { s in
+            .onAppear { stack.push(me) }
+            .onDisappear { stack.pop(me) }
+            .sheet(item: Binding(get: { stack.isTop(me) ? c.sheet : nil }, set: { if $0 == nil { c.sheet = nil } })) { s in
                 switch s {
                 case .album(let a): MusicAlbumEditSheet(album: a)
                 case .track(let t): MusicTrackEditSheet(track: t)
@@ -45,7 +62,7 @@ struct MusicEditHost: ViewModifier {
                 case .onlineCover(let a): CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist)
                 }
             }
-            .photosPicker(isPresented: $c.pickPhoto, selection: $item, matching: .images)
+            .photosPicker(isPresented: Binding(get: { stack.isTop(me) && c.pickPhoto }, set: { c.pickPhoto = $0 }), selection: $item, matching: .images)
             .onChange(of: item) { _, it in
                 guard let it, let key = c.photoFor else { return }
                 Task {

@@ -36,6 +36,16 @@ actor MusicBrainzGate {
 }
 
 enum MusicScrape {
+    /// 最多等 sec 秒，超时返回 nil（不等慢的那个任务结束）
+    static func within<T: Sendable>(_ sec: Double, _ op: @escaping @Sendable () async -> T) async -> T? {
+        await withTaskGroup(of: T?.self) { g in
+            g.addTask { await op() }
+            g.addTask { try? await Task.sleep(nanoseconds: UInt64(sec * 1_000_000_000)); return nil }
+            let r = await g.next() ?? nil
+            g.cancelAll()
+            return r
+        }
+    }
     /// MusicBrainz 要求带能联系到的 User-Agent
     static var userAgent: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -160,8 +170,10 @@ enum MusicScrape {
     static func search(term: String, title: String, artist: String, album: String, duration: Double?,
                        limit: Int = 15, mbTitle: String? = nil, mbArtist: String? = nil) async -> [MusicSongHit] {
         async let a = itunes(term.trimmed.isEmpty ? title : term, limit: limit)
-        async let b = musicBrainz(title: mbTitle ?? title, artist: mbArtist ?? artist, album: album, limit: limit)
-        let all = await a + b
+        // 1.23.148 MusicBrainz 全局限速（1.1 秒一次），后台在跑歌手别名 / 整张专辑刮削时会排很久，
+        // 国内连 MusicBrainz 也常常很慢 → 搜索页一直转圈。手动搜索最多等它 8 秒，超时就只用 iTunes 的结果。
+        async let b = within(8) { await musicBrainz(title: mbTitle ?? title, artist: mbArtist ?? artist, album: album, limit: limit) }
+        let all = await a + (b ?? [])
         return all.map { score($0, title: title, artist: artist, album: album, duration: duration) }
             .sorted { $0.score != $1.score ? $0.score > $1.score : ($0.diff ?? 99) < ($1.diff ?? 99) }
     }

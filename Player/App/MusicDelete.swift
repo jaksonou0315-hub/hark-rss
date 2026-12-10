@@ -187,13 +187,17 @@ final class MusicDeleteCenter: ObservableObject {
 
 struct MusicDeleteHost: ViewModifier {
     @ObservedObject private var c = MusicDeleteCenter.shared
+    @ObservedObject private var stack = HostStack.delete
+    @State private var me = UUID()
     func body(content: Content) -> some View {
         content
-            .alert(c.title, isPresented: $c.ask) {
+            .onAppear { stack.push(me) }
+            .onDisappear { stack.pop(me) }
+            .alert(c.title, isPresented: Binding(get: { stack.isTop(me) && c.ask }, set: { c.ask = $0 })) {
                 if c.canDelete { Button("删除", role: .destructive) { c.run() } }
                 Button("取消", role: .cancel) { c.cancel() }
             } message: { Text(MusicStore.deleteMessage(c.groups)) }
-            .alert("删除结果", isPresented: Binding(get: { c.result != nil && !c.ask }, set: { if !$0 { c.result = nil } })) {
+            .alert("删除结果", isPresented: Binding(get: { stack.isTop(me) && c.result != nil && !c.ask }, set: { if !$0 { c.result = nil } })) {
                 Button("好", role: .cancel) {}
             } message: { Text(c.result ?? "") }
             .overlay(alignment: .top) {
