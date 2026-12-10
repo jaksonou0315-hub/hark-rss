@@ -115,7 +115,7 @@ struct MusicSearchView: View {
         NavigationStack {
             List { Group {
                 if q.trimmingCharacters(in: .whitespaces).isEmpty {
-                    idle.listRowSeparator(.hidden).listRowInsets(EdgeInsets())
+                    idle.listRowSeparator(.hidden).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)   // 1.23.141 空搜索页不要整块玻璃底
                 } else if songs.isEmpty && albums.isEmpty && artists.isEmpty && books.isEmpty && mvs.isEmpty {
                     Text("音乐库里没有找到「\(q)」").font(.footnote).foregroundStyle(.secondary)
                 }
