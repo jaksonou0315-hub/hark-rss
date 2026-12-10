@@ -315,23 +315,44 @@ final class LibraryStore: ObservableObject {
         return true
     }
 
+    /// 1.23.174：之前每次存盘都对同 TMDB id 的条目两两调 canMerge（每次都拆 id 字符串、建网盘 Set），
+    /// 几千部「其他」匹配到同一个 id 时主线程卡 10 秒以上被系统杀（0x8BADF00D）。现在每个条目只解析一次，比较只用缓存。
+    private struct MergeInfo { let kind: String?; let year: Int?; let title: String; var srcs: Set<UUID> }
+    private static func mergeOK(_ x: MergeInfo, _ y: MergeInfo, _ xTV: Bool, _ yTV: Bool) -> Bool {
+        if let k1 = x.kind, let k2 = y.kind, k1 != k2 { return false }
+        if x.srcs.isDisjoint(with: y.srcs) { return true }
+        if x.kind == "movie", y.kind == "movie", x.year == nil || y.year == nil, x.title != y.title { return false }
+        if let y1 = x.year, let y2 = y.year, abs(y1 - y2) > 1 { return xTV && yTV }
+        return true
+    }
+    private var lastMergeSig: Int?
     private func mergeDuplicateShows() {
         var first: [Int: [Int]] = [:]
-        var drop = IndexSet()
+        // 没有新匹配 / 新文件时整段跳过（每 30 秒存盘都会进来）
+        var h = Hasher(); h.combine(items.count); h.combine(MetaPrefs.mergeVersions)
+        for it in items { h.combine(it.tmdbId); h.combine(it.files.count) }
+        let sig = h.finalize()
+        if sig == lastMergeSig { return }
+        lastMergeSig = sig
         var merged = items
-        // same TMDB id = same show / film, whatever the file names say (films get more versions)
-        // 1.23.46：同名不同年 / 电影和剧集 搜到同一个 TMDB id 时不再合并（之前「其他」里的片匹配后被并进别的条目，看起来像消失了）
-        for (i, it) in merged.enumerated() {
-            guard let t0 = it.tmdbId else { continue }
-            if !it.isTV && !MetaPrefs.mergeVersions { continue }      // 设置 › 系列与版本 › 电影多版本合并
-            let t = it.isTV ? t0 : -t0
-            if let k = first[t]?.first(where: { Self.canMerge(merged[$0], it) }) {
+        var info = [MergeInfo?](repeating: nil, count: merged.count)
+        var drop = IndexSet()
+        let mergeMovies = MetaPrefs.mergeVersions
+        for i in merged.indices {
+            guard let t0 = merged[i].tmdbId else { continue }
+            let tv = merged[i].isTV
+            if !tv && !mergeMovies { continue }
+            let t = tv ? t0 : -t0
+            let ki = Self.keyInfo(merged[i].id)
+            let me = MergeInfo(kind: ki.kind, year: ki.year, title: Self.titleKey(merged[i].id), srcs: Set(merged[i].files.map(\.sourceId)))
+            if let k = first[t]?.first(where: { Self.mergeOK(info[$0]!, me, merged[$0].isTV, tv) }) {
                 let have = Set(merged[k].files.map(\.id))
-                merged[k].files += it.files.filter { !have.contains($0.id) }
-                merged[k].added = max(merged[k].added, it.added)
-                mergedInto[it.id] = merged[k].id
+                merged[k].files += merged[i].files.filter { !have.contains($0.id) }
+                merged[k].added = max(merged[k].added, merged[i].added)
+                info[k]!.srcs.formUnion(me.srcs)
+                mergedInto[merged[i].id] = merged[k].id
                 drop.insert(i)
-            } else { first[t, default: []].append(i) }
+            } else { first[t, default: []].append(i); info[i] = me }
         }
         guard !drop.isEmpty else { return }
         merged.remove(atOffsets: drop)
