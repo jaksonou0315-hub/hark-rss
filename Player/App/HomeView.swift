@@ -1337,16 +1337,12 @@ struct HeroCarousel: View {
     private func slide(_ it: LibraryItem, width: CGFloat) -> some View {
         let d = metas[it.id]
         return ZStack(alignment: .bottom) {
-            // 1.23.89：iPhone 海报顶端放在状态栏下面（不再被状态栏压住），状态栏后面是同一张海报的模糊延伸
+            // 1.23.167（用户：多出一截很奇怪）：撤销 1.23.89，海报直接铺到屏幕最顶，不再有状态栏后的模糊延伸
             let u = Device.isPad ? (it.backdrop ?? d?.posterHi ?? it.poster) : (d?.posterHi ?? it.poster ?? it.backdrop)
             ZStack(alignment: .top) {
-                if !Device.isPad {
-                    PosterImage(url: u, title: "").frame(width: width, height: heroH).blur(radius: 24, opaque: true).clipped()
-                }
                 PosterImage(url: u, title: "")
-                    .frame(width: width, height: Device.isPad ? heroH : heroH - safeTop)
+                    .frame(width: width, height: heroH)
                     .clipped()
-                    .padding(.top, Device.isPad ? 0 : safeTop)
             }
             .frame(width: width, height: heroH, alignment: .top)
             .clipped()
