@@ -500,6 +500,7 @@ final class MusicPlayer: ObservableObject {
     /// Observers for the item now playing (first one, or a preloaded one the queue moved on to).
     private func attach(_ item: AVPlayerItem, asset: AVURLAsset, media m: PlayableMedia, track: MusicTrack) {
         avItem = item
+        qMedia[track.id] = m
         statusObs?.invalidate()
         if let e = endObs { NotificationCenter.default.removeObserver(e); endObs = nil }
         let t = token
@@ -633,51 +634,46 @@ final class MusicPlayer: ObservableObject {
         }
     }
 
-    /// 1.23.126 音质一行：FLAC · 24-bit · 44.1 kHz · 1,019 kbps。
-    /// 读不到位深 / 采样率（网盘 FLAC 常见）就读文件头 STREAMINFO；没有码率就用 文件大小×8÷时长。
+    /// 1.23.139 音质一行：格式名一律来自真实编码（文件头 / 引擎），绝不拿扩展名充当；读不到就不显示徽章。
+    /// 文件头能读的格式（FLAC/M4A/WAV/AIFF/APE/DSD/MP3/AAC）以 AudioProbe 为准，按歌缓存；其它（OGG/Opus/WV/TAK/WMA…）用引擎报告。
+    /// 码率 = 文件大小×8÷时长（CUE 分轨除外）。
     private func setQuality(codec: String, bits: Int, sr: Double, ch: Int, kbps: Int) {
         guard let tr = current else { return }
         let id = tr.id
-        var k = kbps
-        if k <= 0, !tr.isCue, tr.file.size > 0 {
-            let d = duration > 0 ? duration : (tr.duration ?? 0)
-            if d > 0 { k = Int(Double(tr.file.size) * 8 / d / 1000) }
-        }
-        let isFlac = codec.uppercased() == "FLAC" || tr.file.ext.lowercased() == "flac"
-        // 1.23.136 FLAC 一律以文件头 STREAMINFO 为准（网盘流式时引擎常读不到位深 / 码率）；按歌曲缓存
-        if isFlac, let f = Self.flacCache[id] { quality = Self.flacLine(f, tr: tr, ch: ch, kbps: k); return }
-        quality = Self.qualityLine(codec: codec, bits: bits, sr: sr, ch: ch, kbps: k)
-        guard isFlac, let m = qMedia[id] else { return }
+        let probed = AudioProbe.handles(tr.file.ext)
+        if probed, let f = AudioProbe.cache[id] { quality = Self.probeLine(f, tr: tr, ch: ch, dur: duration, kbps: kbps); return }
+        quality = codec.isEmpty ? "" : Self.qualityLine(codec: codec, bits: bits, sr: sr, ch: ch, kbps: Self.sizeKbps(tr, dur: duration) ?? kbps)
+        guard probed, let m = qMedia[id] else { return }
         qTask?.cancel()
         qTask = Task { @MainActor in
-            guard let f = await MusicTagReader.flacInfo(m), !Task.isCancelled else { return }
-            Self.flacCache[id] = f
+            guard let f = await AudioProbe.probe(m, ext: tr.file.ext), !Task.isCancelled else { return }
+            AudioProbe.store(id, f)
             guard self.current?.id == id else { return }
-            self.quality = Self.flacLine(f, tr: tr, ch: ch, kbps: k)
+            self.quality = Self.probeLine(f, tr: tr, ch: ch, dur: self.duration, kbps: kbps)
         }
     }
 
-    static var flacCache: [String: MusicTagReader.FlacInfo] = {
-        guard let d = UserDefaults.standard.data(forKey: "flac.q.cache"),
-              let v = try? JSONDecoder().decode([String: MusicTagReader.FlacInfo].self, from: d) else { return [:] }
-        return v
-    }() {
-        didSet { if let d = try? JSONEncoder().encode(flacCache) { UserDefaults.standard.set(d, forKey: "flac.q.cache") } }
+    static func sizeKbps(_ tr: MusicTrack, dur: Double, total: Int64 = 0) -> Int? {
+        guard !tr.isCue else { return nil }
+        let size = tr.file.size > 0 ? Int64(tr.file.size) : total
+        let d = dur > 0 ? dur : (tr.duration ?? 0)
+        guard size > 0, d > 0 else { return nil }
+        return Int(Double(size) * 8 / d / 1000)
     }
 
-    /// 码率 = 文件大小×8÷时长（时长 = 总采样数÷采样率），文件大小优先网盘列表的 size，其次 Content-Range 总长
-    static func flacLine(_ f: MusicTagReader.FlacInfo, tr: MusicTrack, ch: Int, kbps: Int) -> String {
-        var k = kbps
-        let size = tr.file.size > 0 ? Int64(tr.file.size) : f.total
-        let dur = f.samples > 0 ? Double(f.samples) / Double(f.sr) : (tr.duration ?? 0)
-        if !tr.isCue, size > 0, dur > 0 { k = Int(Double(size) * 8 / dur / 1000) }
-        return qualityLine(codec: "FLAC", bits: f.bits, sr: Double(f.sr), ch: ch, kbps: k)
+    static func probeLine(_ f: AudioInfo, tr: MusicTrack, ch: Int, dur: Double, kbps: Int) -> String {
+        let k = sizeKbps(tr, dur: f.dur > 0 ? f.dur : dur, total: f.total) ?? (f.kbps > 0 ? f.kbps : kbps)
+        let bits = AudioProbe.lossless.contains(f.codec) ? f.bits : 0
+        return qualityLine(codec: f.codec, bits: bits, sr: Double(f.sr), ch: f.ch > 0 ? f.ch : ch, kbps: k)
     }
 
     static func qualityLine(codec: String, bits: Int, sr: Double, ch: Int, kbps: Int) -> String {
+        guard !codec.isEmpty else { return "" }
         var p = [codec]
-        if bits > 0 { p.append("\(bits)-bit") }
-        if sr > 0 {
+        let dsd = codec.hasPrefix("DSD") || codec == "DST"
+        if bits > 0, !dsd { p.append("\(bits)-bit") }
+        if sr >= 1_000_000 { p.append(String(format: "%.4g MHz", sr / 1_000_000)) }
+        else if sr > 0 {
             let k = sr / 1000
             p.append(k == k.rounded() ? "\(Int(k)) kHz" : String(format: "%.1f kHz", k))
         }
@@ -695,7 +691,7 @@ final class MusicPlayer: ObservableObject {
             kAudioFormatMPEG4AAC_HE: "HE-AAC", kAudioFormatMPEGLayer3: "MP3", kAudioFormatLinearPCM: "PCM",
             kAudioFormatAC3: "AC-3", kAudioFormatEnhancedAC3: "E-AC-3（杜比数字+）", kAudioFormatOpus: "Opus",
         ]
-        let codec = names[sub] ?? ext.uppercased()
+        let codec = names[sub] ?? ""   // 1.23.139 认不出的编码不拿扩展名充当
         var bits = Int(asbd.mBitsPerChannel)
         if bits == 0, sub == kAudioFormatFLAC || sub == kAudioFormatAppleLossless {
             // 无损压缩把位深放在 flags 里：1=16 2=20 3=24 4=32
@@ -703,7 +699,9 @@ final class MusicPlayer: ObservableObject {
         }
         // 有损格式的 mBitsPerChannel 没意义
         if !["FLAC", "ALAC", "PCM"].contains(codec) { bits = 0 }
-        return (codec, bits, asbd.mSampleRate, Int(asbd.mChannelsPerFrame))
+        let codec2 = codec == "PCM" && ["wav", "aif", "aiff"].contains(ext.lowercased()) ? (ext.lowercased() == "wav" ? "WAV" : "AIFF") : codec
+        return (codec2, bits, asbd.mSampleRate, Int(asbd.mChannelsPerFrame))
+
     }
 
     // MARK: lyrics
@@ -836,9 +834,9 @@ final class MusicPlayer: ObservableObject {
         }
         guard let c = mpv else { startVLC(m); return }   // MPV 起不来才用 VLC
         engine = "MPV 解码"
-        quality = current?.file.ext.uppercased() ?? ""
+        quality = ""
         if let tr = current { qMedia = [tr.id: m]
-            setQuality(codec: tr.file.ext.uppercased(), bits: 0, sr: 0, ch: 0, kbps: 0) }   // 1.23.136 不等 MPV 起播就先读文件头
+            setQuality(codec: "", bits: 0, sr: 0, ch: 0, kbps: 0) }   // 1.23.136 不等 MPV 起播就先读文件头
         mpvActive = true
         mpvStarted = false
         mpvNext = nil
@@ -879,21 +877,33 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func readMPVQuality(_ c: MPVCore) {
-        var codec = current?.file.ext.uppercased() ?? ""
+        var codec = ""   // 1.23.139 不拿扩展名充当格式名
         if let cn = c.string("audio-codec-name"), !cn.isEmpty {
             let map = ["dsd_lsbf": "DSD", "dsd_msbf": "DSD", "dsd_lsbf_planar": "DSD", "dsd_msbf_planar": "DSD",
-                       "wmav2": "WMA", "wmapro": "WMA Pro", "wmalossless": "WMA 无损", "truehd": "TrueHD", "eac3": "E-AC-3", "ac3": "AC-3"]
-            codec = map[cn] ?? cn.uppercased()
+                       "wmav1": "WMA", "wmav2": "WMA", "wmapro": "WMA Pro", "wmalossless": "WMA 无损", "truehd": "TrueHD",
+                       "eac3": "杜比 E-AC-3", "ac3": "杜比 AC-3", "vorbis": "Vorbis", "opus": "Opus", "wavpack": "WavPack",
+                       "tak": "TAK", "ape": "APE", "mp3": "MP3", "mp3float": "MP3", "aac": "AAC", "alac": "ALAC", "flac": "FLAC", "dts": "DTS"]
+            codec = map[cn] ?? (cn.hasPrefix("pcm_") ? "PCM" : cn.uppercased())
         }
         let sr = Double(c.int("audio-params/samplerate") ?? 0)
         let ch = Int(c.int("audio-params/channel-count") ?? 0)
         // 位深：只有无损才显示；s16 → 16，其余（s32 / float，24-bit FLAC 常被解成 s32）交给 STREAMINFO
         var bits = 0
-        let lossless = ["FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "PCM"].contains { codec.uppercased().contains($0) }
+        let lossless = AudioProbe.lossless.contains(codec)
         if lossless, let f = c.string("audio-params/format"), f.hasPrefix("s16") { bits = 16 }
         if codec.uppercased() == "FLAC" { bits = 0 }   // FLAC 以文件头为准
         let br = Int(c.int("audio-bitrate") ?? 0) / 1000
         setQuality(codec: codec, bits: bits, sr: sr, ch: ch, kbps: br)
+    }
+
+    /// 1.23.139 OGG/Opus/WV/TAK/WMA 等走 VLC 时用 VLC 报告的编码、采样率、位深
+    private func readVLCQuality(_ v: VLCMediaPlayer) {
+        let infos = (v.media?.tracksInformation as? [[String: Any]]) ?? []
+        guard let t = infos.first(where: { ($0[VLCMediaTracksInformationType] as? String) == VLCMediaTracksInformationTypeAudio }),
+              let c = (t[VLCMediaTracksInformationCodec] as? NSNumber)?.uint32Value, let name = AudioProbe.vlcName(c) else { return }
+        let sr = (t[VLCMediaTracksInformationAudioRate] as? NSNumber)?.doubleValue ?? 0
+        let ch = (t[VLCMediaTracksInformationAudioChannelsNumber] as? NSNumber)?.intValue ?? 0
+        setQuality(codec: name, bits: 0, sr: sr, ch: ch, kbps: 0)
     }
 
     private func tickMPV(_ c: MPVCore) {
@@ -951,8 +961,8 @@ final class MusicPlayer: ObservableObject {
 
     private func startVLC(_ m: PlayableMedia) {
         engine = "VLC 解码"
-        if let tr = current { quality = tr.file.ext.uppercased(); qMedia = [tr.id: m]
-            setQuality(codec: tr.file.ext.uppercased(), bits: 0, sr: 0, ch: 0, kbps: 0) }   // 1.23.136 VLC 也读 STREAMINFO
+        if let tr = current { quality = ""; qMedia = [tr.id: m]
+            setQuality(codec: "", bits: 0, sr: 0, ch: 0, kbps: 0) }   // 1.23.136 VLC 也读 STREAMINFO
         let v = VLCMediaPlayer()
         let media = VLCMedia(url: m.url)
         for o in m.vlcOptions { media.addOption(o) }
@@ -1030,7 +1040,7 @@ final class MusicPlayer: ObservableObject {
         } else if let v = vlc {
             let ms = Double(v.time.intValue)
             let len = Double(v.media?.length.intValue ?? 0)
-            if v.isPlaying { vlcStarted = true; if loading { loading = false; updateNowPlaying() } }
+            if v.isPlaying { if !vlcStarted { readVLCQuality(v) }; vlcStarted = true; if loading { loading = false; updateNowPlaying() } }
             if ms > 0 { elapsed = max(0, ms / 1000 - cueOffset) }
             if len > 0 {
                 let d = (cueEndAt ?? len / 1000) - cueOffset

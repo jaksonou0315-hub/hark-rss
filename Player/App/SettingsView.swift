@@ -541,7 +541,7 @@ struct StorageDetailView: View {
             Row(id: "MV 缩略图", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mvthumbs")]),
             Row(id: "视频缓存", dirs: [tmp]),
             Row(id: "字幕缓存", dirs: [tmp.appendingPathComponent("subs")]),
-            Row(id: "数据请求缓存", dirs: [sup.appendingPathComponent("tmdb-cache.json"), sup.appendingPathComponent("scan"), sup.appendingPathComponent("zh-names.json")]),
+            Row(id: "数据请求缓存", dirs: [sup.appendingPathComponent("tmdb-cache.json"), sup.appendingPathComponent("scan"), sup.appendingPathComponent("zh-names.json"), AudioProbe.file]),
             Row(id: "离线下载", dirs: [sup.appendingPathComponent("Downloads")]),
             Row(id: "刮削日志", dirs: [sup.appendingPathComponent("logs")]),
             Row(id: "AI 字幕模型", dirs: [sup.appendingPathComponent("Models")]),
