@@ -567,10 +567,25 @@ extension View {
     /// 1.23.106 文件源列表：每行一张独立毛玻璃卡片，去掉系统分组的黑底和分隔线
     func glassListRow(compact: Bool = false) -> some View {   // 1.23.157 compact = 文件源页小卡片
         listRowBackground(
-            GlassPane(shape: RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous))
-                .padding(.horizontal, 16).padding(.vertical, compact ? 3 : 5)
+            Group {
+                if compact { FrostPane(radius: 14) }   // 1.23.159 文件源卡片 = 毛玻璃（奶白半透明 + 细白边，无青色光边）
+                else { GlassPane(shape: RoundedRectangle(cornerRadius: 18, style: .continuous)) }
+            }
+            .padding(.horizontal, 16).padding(.vertical, compact ? 3 : 5)
         )
         .listRowSeparator(.hidden)
         .listRowInsets(compact ? EdgeInsets(top: 8, leading: 28, bottom: 8, trailing: 24) : EdgeInsets(top: 13, leading: 30, bottom: 13, trailing: 26))
+    }
+}
+
+/// 1.23.159 经典毛玻璃卡片（ultraThinMaterial + 约 12% 白 + 0.5pt 白描边）
+struct FrostPane: View {
+    var radius: CGFloat = 14
+    var body: some View {
+        let r = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        r.fill(.ultraThinMaterial)
+            .overlay(r.fill(Color.white.opacity(0.12)))
+            .overlay(r.strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
+            .environment(\.colorScheme, .dark)
     }
 }
