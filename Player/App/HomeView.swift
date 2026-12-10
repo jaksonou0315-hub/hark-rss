@@ -428,7 +428,7 @@ enum Groupings {
         var name: String { category.name }
         var logo: String {
             switch self {
-            case .short: ""
+            case .short: "brand-duanju-clear"
             case .marvel: "logo-marvel"; case .disney: "logo-disney"; case .nick: "logo-nick"; case .cn: "logo-cn"
             case .muppets: "logo-muppets"; case .snoopy: "logo-snoopy"; case .netflix: "logo-netflix"; case .hbo: "logo-hbo"
             case .dc: "logo-dc"; case .dreamworks: "logo-dreamworks"; case .ghibli: "logo-ghibli"; case .disneyplus: "logo-disneyplus"
@@ -986,7 +986,7 @@ struct HomeView: View {
                 case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
                 case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
                 case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
-                case .short: ItemGridView(title: "短剧漫剧", ids: [], disney: true, studio: .short)
+                case .short: BrandPageView(studio: .short)     // 1.23.172 和迪斯尼一样：大海报 + 分类行 + 顶部 logo
                 case .music: MusicHomeView()
                 case .brand(let b): BrandPageView(studio: b)
                 }
@@ -1814,15 +1814,6 @@ struct ItemGridView: View {
                     .accessibilityLabel("完成")
                 }
             } else {
-                // 1.23.171 短剧漫剧：和迪斯尼品牌页一样，顶部标题换成透明底 logo（红果 / 短剧图标）
-                if disney, studio == .short, subTabName == nil {
-                    ToolbarItem(placement: .principal) {
-                        Image("brand-duanju-clear").resizable().scaledToFit()
-                            .frame(maxWidth: 110, maxHeight: 30)
-                            .shadow(color: .black.opacity(0.35), radius: 4)
-                            .accessibilityLabel(title)
-                    }
-                }
                 if subTabName != nil {
                     // inside one sub-category: back returns to the shelves of 「全部」, not out of the page
                     ToolbarItem(placement: .topBarLeading) {
@@ -2234,7 +2225,7 @@ struct LibrarySearchView: View {
                 case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
                 case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
                 case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
-                case .short: ItemGridView(title: "短剧漫剧", ids: [], disney: true, studio: .short)
+                case .short: BrandPageView(studio: .short)     // 1.23.172 和迪斯尼一样：大海报 + 分类行 + 顶部 logo
                 case .music: MusicHomeView()
                 case .brand(let b): BrandPageView(studio: b)
                 }
