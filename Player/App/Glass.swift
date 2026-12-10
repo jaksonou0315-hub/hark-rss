@@ -471,14 +471,26 @@ extension View {
 struct GlassPane<S: Shape>: View {
     var shape: S
     var stroke = true
-    // 1.23.143 Form 分组行（stroke: false）用淡白半透明，整组由 Form 圆角裁成一张卡，避免每行一块发亮玻璃。
-    // 1.23.144 独立卡片 / 胶囊（stroke: true）用系统 Liquid Glass；用 Xcode 27 SDK 编译后在 iOS 27 上就是 Liquid Glass 2.0。
+    // 1.23.145 玻璃更通透：低不透明度 + 背景模糊（material 只留 55%），让后面的渐变透出来；
+    // 独立卡片加细白渐变边 + 柔和蓝青外发光（Form 分组行 stroke: false 不加，免得每行一条光边）。
     var body: some View {
-        if stroke, #available(iOS 26.0, *) {
-            Color.clear.glassEffect(.regular, in: shape)
-        } else {
-            shape.fill(Color.white.opacity(0.09))
-                .overlay { if stroke { shape.stroke(Color.white.opacity(0.14), lineWidth: 0.6) } }
+        ZStack {
+            if stroke {
+                if #available(iOS 26.0, *) {
+                    Color.clear.glassEffect(Glass.clear.tint(AmbientLight.glow.opacity(0.06)), in: shape)
+                } else { flat }
+            } else { flat }
         }
+        .overlay {
+            if stroke {
+                shape.stroke(LinearGradient(colors: [.white.opacity(0.30), .white.opacity(0.06), AmbientLight.glow.opacity(0.18)],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.7)
+            }
+        }
+        .shadow(color: stroke ? AmbientLight.glow.opacity(0.16) : .clear, radius: 14)
+    }
+    @ViewBuilder private var flat: some View {
+        shape.fill(.ultraThinMaterial).opacity(0.55)
+        shape.fill(Color.white.opacity(0.04))
     }
 }

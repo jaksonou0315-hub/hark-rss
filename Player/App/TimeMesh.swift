@@ -37,7 +37,8 @@ struct TimeMeshBackground: View {
         TimelineView(.animation(minimumInterval: 1.0 / 12, paused: paused)) { tl in
             mesh(t: paused ? 0 : tl.date.timeIntervalSinceReferenceDate)
         }
-        .overlay(Color.black.opacity(0.30))
+        .overlay(Color.black.opacity(0.28))
+        .overlay(AmbientLight())
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .onReceive(clock) { _ in
@@ -47,18 +48,36 @@ struct TimeMeshBackground: View {
         .onChange(of: phase) { _, p in if p == .active { withAnimation(.easeInOut(duration: 2)) { colors = TimeMeshPalette.current() } } }
     }
 
+    /// 1.23.145 更柔：4×4 网格、更慢的漂移（约 60–90 秒一圈）、再整体轻微模糊，消除色块边界
     private func mesh(t: Double) -> some View {
         let c = colors
-        func s(_ k: Double, _ a: Double) -> Float { Float(sin(t * k + a) * 0.12) }
+        func s(_ k: Double, _ a: Double) -> Float { Float(sin(t * k + a) * 0.09) }
+        let a: Float = 1.0 / 3, b: Float = 2.0 / 3
         let pts: [SIMD2<Float>] = [
-            [0, 0], [0.5 + s(0.11, 0), 0], [1, 0],
-            [0, 0.5 + s(0.09, 1)], [0.5 + s(0.13, 2), 0.5 + s(0.10, 3)], [1, 0.5 + s(0.08, 4)],
-            [0, 1], [0.5 + s(0.12, 5), 1], [1, 1]
+            [0, 0], [a + s(0.07, 0), 0], [b + s(0.06, 1), 0], [1, 0],
+            [0, a + s(0.05, 2)], [a + s(0.08, 3), a + s(0.06, 4)], [b + s(0.07, 5), a + s(0.09, 6)], [1, a + s(0.06, 7)],
+            [0, b + s(0.07, 8)], [a + s(0.06, 9), b + s(0.08, 10)], [b + s(0.09, 11), b + s(0.05, 12)], [1, b + s(0.08, 13)],
+            [0, 1], [a + s(0.05, 14), 1], [b + s(0.07, 15), 1], [1, 1]
         ]
-        return MeshGradient(width: 3, height: 3, points: pts,
-                            colors: [c[0], c[1], c[0],
-                                     c[3], c[2], c[1],
-                                     c[0], c[3], c[0]],
+        return MeshGradient(width: 4, height: 4, points: pts,
+                            colors: [c[0], c[1], c[3], c[0],
+                                     c[3], c[2], c[1], c[3],
+                                     c[1], c[3], c[2], c[1],
+                                     c[0], c[3], c[1], c[0]],
                             smoothsColors: true)
+            .blur(radius: 24, opaque: true)
+            .scaleEffect(1.1)
+    }
+}
+
+/// 1.23.145 统一环境光：所有页面同一个光源（左上方、偏蓝青的柔光），切页面时光影一致
+struct AmbientLight: View {
+    static let glow = Color(red: 0.45, green: 0.85, blue: 0.95)
+    var body: some View {
+        ZStack {
+            RadialGradient(colors: [Self.glow.opacity(0.16), .clear], center: UnitPoint(x: 0.18, y: -0.05), startRadius: 0, endRadius: 620)
+            LinearGradient(colors: [.white.opacity(0.05), .clear, .black.opacity(0.18)], startPoint: .top, endPoint: .bottom)
+        }
+        .ignoresSafeArea().allowsHitTesting(false)
     }
 }
