@@ -723,12 +723,14 @@ struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double?
     @State private var showQueue = false
-    @State private var showLyrics = true    // 1.23.77：打开播放页直接是大封面 + 播放控制（用户要图二样式）
+    @State private var showLyrics = false   // 1.23.151 只有两态：封面卡 ⇄ 歌词；原 1.23.77：打开播放页直接是大封面 + 播放控制（用户要图二样式）
     @State private var tint: UIColor?
     @State private var goto: MusicGoto?
     @State private var scrape: MusicTrack?
     /// 歌词全屏时控制区是否显示（停 4 秒自动收起，点一下再出来）
     @State private var chrome = true
+    @State private var cardFrame: CGRect = .zero   // 1.23.151 封面卡在全局坐标的位置
+    @State private var rootOrigin: CGPoint = .zero
     @State private var chromeTick = 0
 
     var body: some View {
@@ -746,25 +748,25 @@ struct NowPlayingView: View {
                     RadioLogo(station: st, size: min(Device.windowSize.width - 120, 300))
                         .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
                     Spacer(minLength: 12)
-                } else if showLyrics && chrome {
-                    // 1.23.96：控制区出来时只留封面区（点一下收起控制、看歌词），歌词不再浮在封面上
-                    Color.clear.frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture { withAnimation { chrome.toggle() } }
                 } else if showLyrics {
-                    // 1.23.32：上面整块留给封面大图，歌词从封面下面开始；点封面区域显示/收起播放控制
+                    // 1.23.151：歌词态。封面（下面 overlay 那张）铺满顶部；点封面区或歌词空白处回到封面卡
                     Color.clear.frame(height: Device.windowSize.height * 0.46)
                         .contentShape(Rectangle())
-                        .onTapGesture { withAnimation { chrome.toggle() } }
-                    LyricsPane(big: true, onActivity: nil).frame(maxHeight: .infinity).clipped()
+                        .onTapGesture { flip(false) }
+                    LyricsPane(big: true, onActivity: nil, onBlank: { flip(false) })
+                        .frame(maxHeight: .infinity).clipped()
+                        .transition(.opacity)
                 } else {
                     Spacer(minLength: 12)
-                    MusicCover(cover: t.cover, size: min(Device.windowSize.width - 56, 400), corner: 12)
-                        .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
-                        .onTapGesture { withAnimation { showLyrics = true } }
+                    // 占位：真正的封面画在 overlay 里，按这里的位置摆放，切换时平滑放大/缩回
+                    let cs = min(Device.windowSize.width - 56, 400)
+                    Color.clear.frame(width: cs, height: cs)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0 }
+                        .contentShape(Rectangle())
+                        .onTapGesture { flip(true) }
                     Spacer(minLength: 12)
                 }
-                if !showLyrics || chrome || RadioStore.isRadio(t) {
+                if !showLyrics || RadioStore.isRadio(t) {
                 VStack(spacing: 0) {
                 // 歌名、收藏、菜单
                 HStack(alignment: .center, spacing: 14) {
@@ -847,7 +849,7 @@ struct NowPlayingView: View {
                 .padding(.horizontal, 28).padding(.top, 20)
                 // 歌词、播放模式、输出设备、队列：浅色圆角方块，等距
                 HStack {
-                    Button { withAnimation { showLyrics.toggle() } } label: {
+                    Button { flip(!showLyrics) } label: {
                         Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble").font(.body).m3Square(on: showLyrics)
                     }
                     Spacer()
@@ -863,7 +865,7 @@ struct NowPlayingView: View {
                 .padding(.horizontal, 28).padding(.top, 20)
                 }
                 .frame(width: Device.windowSize.width)   // 1.23.96 定宽，左右 28pt 边距不再被撑没
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(.opacity)
                 }
             } else {
                 Spacer()
@@ -873,6 +875,7 @@ struct NowPlayingView: View {
         }
         .padding(.bottom, 16)
         .frame(width: Device.windowSize.width)
+        .overlay(alignment: .topLeading) { morphCover }
         .clipped()
         .environment(\.colorScheme, light ? .light : .dark)
         .presentationDragIndicator(.hidden)
@@ -898,6 +901,7 @@ struct NowPlayingView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: chrome)
+        .animation(.spring(duration: 0.6, bounce: 0.05), value: showLyrics)
         // 1.23.32：点歌词按钮 / 封面 → 直接整页歌词（不带播放器）；歌词页里点上面封面区域才把播放控制叫出来
         .onChange(of: showLyrics) { _, v in chrome = !v }
         .task(id: player.current?.id) {
@@ -935,6 +939,32 @@ struct NowPlayingView: View {
     }
 
     private func poke() { chrome = true; chromeTick += 1 }
+
+    /// 1.23.151 封面卡 ⇄ 歌词，两态来回；封面缓慢放大/缩回，标题控件与歌词交叉淡入淡出
+    private func flip(_ lyrics: Bool) {
+        withAnimation(.spring(duration: 0.6, bounce: 0.05)) { showLyrics = lyrics }
+    }
+
+    /// 唯一一张封面：歌词态铺满顶部（与 PDOF 背景里的清晰封面对齐），封面卡态缩到卡片位置、圆角 12
+    @ViewBuilder private var morphCover: some View {
+        if let t = player.current, !RadioStore.isRadio(t) {
+            GeometryReader { g in
+                let W = Device.windowSize.width
+                let o = g.frame(in: .global).origin
+                let card = cardFrame == .zero
+                    ? CGRect(x: 28, y: 120, width: min(W - 56, 400), height: min(W - 56, 400))
+                    : cardFrame.offsetBy(dx: -o.x, dy: -o.y)
+                let r = showLyrics ? CGRect(x: 0, y: 0, width: W, height: W) : card
+                MusicCoverFill(cover: t.cover)
+                    .frame(width: r.width, height: r.height)
+                    .clipShape(RoundedRectangle(cornerRadius: showLyrics ? 0 : 12, style: .continuous))
+                    .shadow(color: .black.opacity(showLyrics ? 0 : 0.25), radius: 18, y: 8)
+                    .position(x: r.midX, y: r.midY)
+                    .allowsHitTesting(false)
+            }
+            .ignoresSafeArea()
+        }
+    }
 
     /// 粗进度条：按住拖动，松手跳转
     private func radioStation(_ t: MusicTrack) -> RadioStation? {

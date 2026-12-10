@@ -874,6 +874,8 @@ private struct MiniBarBackground: ViewModifier {
 struct LyricsPane: View {
     var big = false
     var onActivity: (() -> Void)? = nil
+    /// 1.23.151 点空白处（或没时间轴的歌词行）回调，用于全屏播放页切回封面卡
+    var onBlank: (() -> Void)? = nil
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var clock = MusicClock.shared
     /// 手动滑动后 3 秒内不自动跟随
@@ -899,7 +901,7 @@ struct LyricsPane: View {
                     Spacer()
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { onActivity?() }
+                .onTapGesture { onActivity?(); onBlank?() }
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -923,13 +925,13 @@ struct LyricsPane: View {
                                 .scaleEffect(big && isCur ? 1.02 : 1, anchor: .leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
-                                .onTapGesture { if let t = l.time { player.seek(t) }; onActivity?() }
+                                .onTapGesture { if let t = l.time { player.seek(t) } else { onBlank?() }; onActivity?() }
                                 .id(l.id)
                             }
                         }
                         .padding(.horizontal, 28)
                         .padding(.vertical, big ? 90 : 120)
-                        .background(Color.clear.contentShape(Rectangle()).onTapGesture { onActivity?() })
+                        .background(Color.clear.contentShape(Rectangle()).onTapGesture { onActivity?(); onBlank?() })
                     }
                     .scrollIndicators(.hidden)
                     .mask(LinearGradient(stops: big
