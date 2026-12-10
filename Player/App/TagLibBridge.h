@@ -27,6 +27,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *mbAlbumId;
 /// 流派（GENRE）
 @property (nonatomic, copy, nullable) NSString *genre;
+@property (nonatomic, copy, nullable) NSString *lyrics;
 @end
 
 @interface HKTagLib : NSObject

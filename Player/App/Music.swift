@@ -828,7 +828,7 @@ final class MusicStore: ObservableObject {
                 t.coverFolder = cover != nil ? true : nil
                 t.motionCover = motion
                 if let img = sameName[a.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c; t.coverFolder = nil }
-                t.lyrics = lrcs[a.baseName.lowercased()]
+                t.lyrics = Self.lyric(for: a, in: lrcs)
                 if folder.k.spoken { Self.bookify(&t, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name) }
                 out.append(t)
             }
@@ -842,8 +842,21 @@ final class MusicStore: ObservableObject {
         return (out, mvOut, newStamps, skipped)
     }
 
+    /// 1.23.147：同名 .lrc 先精确匹配，不行再按「去掉曲序号、空格、标点、大小写」后的名字匹配
+    /// （「01. 歌名.flac」配「歌名.lrc」、「01 - 歌名.lrc」都算）
     static func lyricFiles(_ files: [RemoteFile]) -> [String: RemoteFile] {
-        Dictionary(files.filter { !$0.isDir && $0.ext == "lrc" }.map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+        let l = files.filter { !$0.isDir && $0.ext == "lrc" }
+        var d = Dictionary(l.map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+        for f in l { let k = "~" + lyricKey(f.baseName); if k.count > 1, d[k] == nil { d[k] = f } }
+        return d
+    }
+    static func lyricKey(_ name: String) -> String {
+        var s = name.lowercased().precomposedStringWithCompatibilityMapping
+        if let r = s.range(of: #"^\s*(cd\s*\d+\s*[-_.]?\s*)?\d{1,3}\s*[-_.、)）\]]*\s*"#, options: .regularExpression), r.upperBound < s.endIndex { s.removeSubrange(r) }
+        return String(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
+    }
+    static func lyric(for a: RemoteFile, in d: [String: RemoteFile]) -> RemoteFile? {
+        d[a.baseName.lowercased()] ?? d["~" + lyricKey(a.baseName)]
     }
 
     private static func coverFile(_ files: [RemoteFile]) -> RemoteFile? {

@@ -24,6 +24,8 @@ struct FileTags {
     var mbAlbumId: String?
     /// 1.23.62：流派（GENRE / TCON / ©gen）
     var genre: String?
+    /// 1.23.147：内嵌歌词（USLT / ©lyr / LYRICS）
+    var lyrics: String?
     /// 1.23.33：老标签按哪种编码还原的（gb / big5），以及还原前的原始字节（同文件夹统一编码时重试用）
     var legacyEnc: String?
     var legacyRaw: [String: Data] = [:]
@@ -71,6 +73,7 @@ enum MusicTagReader {
         if r.compilation { t.compilation = true }
         if let m = r.mbAlbumId?.trimmingCharacters(in: .whitespaces), !m.isEmpty { t.mbAlbumId = m.lowercased() }
         if let gn = r.genre?.trimmingCharacters(in: .whitespaces), !gn.isEmpty { t.genre = gn }
+        if let ly = r.lyrics, !ly.trimmed.isEmpty { t.lyrics = ly }
         t.track = r.track > 0 ? r.track : nil
         t.disc = r.disc > 0 ? r.disc : nil
         t.year = (1900...2100).contains(r.year) ? r.year : nil
@@ -436,6 +439,7 @@ enum MusicTagReader {
             case "ALBUM": t.album = t.album ?? v
             case "ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST": t.albumArtist = t.albumArtist ?? v
             case "GENRE": t.genre = t.genre ?? v
+            case "LYRICS", "UNSYNCEDLYRICS": t.lyrics = t.lyrics ?? v
             case "TRACKNUMBER": t.track = t.track ?? firstInt(v)
             case "DISCNUMBER": t.disc = t.disc ?? firstInt(v)
             case "DATE", "YEAR", "ORIGINALDATE": t.year = t.year ?? year(v)

@@ -177,7 +177,7 @@ final class MusicPlayer: ObservableObject {
             t.sourceId = s.id
             t.album = ""
             if t.artist == "未知歌手" { t.artist = s.name }
-            t.lyrics = lrcs[f.baseName.lowercased()]
+            t.lyrics = MusicStore.lyric(for: f, in: lrcs)
             return t
         }
         play(tracks, start: tracks.firstIndex { $0.file.id == start.id } ?? 0)
@@ -731,6 +731,11 @@ final class MusicPlayer: ObservableObject {
                            let v = try? await i.load(.stringValue), !v.trimmed.isEmpty { text = v; break }
                     }
                 }
+            }
+            // 1.23.147 网盘上的 FLAC 等走 MPV/VLC 时没有 AVAsset：直接读文件头里的内嵌歌词
+            if text == nil, !tr.isCue, let s = SourceStore.shared.source(tr.sourceId) {
+                let p = SourceStore.shared.provider(for: s)
+                if let ly = await MusicTagReader.read(p, tr.file)?.lyrics, !ly.trimmed.isEmpty { text = ly }
             }
             // 在线歌词只在用户点「在线搜索歌词」时查
             guard let text, !text.trimmed.isEmpty else { return }
