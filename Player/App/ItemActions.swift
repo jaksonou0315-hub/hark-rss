@@ -327,8 +327,8 @@ struct EditInfoView: View {
             .sheet(isPresented: $showRules) { NamingRulesView() }
             .sheet(item: $pickerFor) { p in
                 switch p {
-                case .season(let id, let n):
-                    NumberGridPicker(title: "选择季", unit: "季", count: n, current: pickSeason) { v in
+                case .season(let id, let n):   // 1.23.155 季选择含第 0 季（特别篇）
+                    NumberGridPicker(title: "选择季", unit: "季", count: n, current: pickSeason, from: 0) { v in
                         pickSeason = v; pickEpisode = 1; Task { await loadEpisodes(id, v) }
                     }
                 case .episode(_, let n):
@@ -378,7 +378,7 @@ struct EditInfoView: View {
         let seasons = max(seasonCount[m.id] ?? 0, pickSeason, 1)
         let eps = max(episodeCount["\(m.id)|\(pickSeason)"] ?? 0, pickEpisode, 1)
         HStack(spacing: 8) {
-            Button { pickerFor = .season(m.id, seasons) } label: { chip("第\(pickSeason)季") }
+            Button { pickerFor = .season(m.id, seasons) } label: { chip(pickSeason == 0 ? "特别篇" : "第\(pickSeason)季") }
             Button { pickerFor = .episode(m.id, eps) } label: { chip("第\(pickEpisode)集") }
             Button { save() } label: { chip(saving ? "保存中" : "确认") }
                 .disabled(saving)
@@ -413,7 +413,7 @@ struct EditInfoView: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 14).strokeBorder(selected == id ? Color.green : Color.secondary.opacity(0.3), lineWidth: selected == id ? 2 : 1))
         .contentShape(Rectangle())
-        .onTapGesture { selected = id }     // not a Button, so the 季/集/确认 controls inside stay tappable
+        .onTapGesture { selected = (selected == id ? nil : id) }   // 1.23.155 再点一次取消选择     // not a Button, so the 季/集/确认 controls inside stay tappable
     }
 
     private func search() async {
@@ -439,6 +439,7 @@ struct NumberGridPicker: View {
     let unit: String
     let count: Int
     let current: Int
+    var from: Int = 1
     let onPick: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
     private let cols = [GridItem(.adaptive(minimum: 58), spacing: 8)]
@@ -447,9 +448,9 @@ struct NumberGridPicker: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVGrid(columns: cols, spacing: 8) {
-                        ForEach(1...max(count, 1), id: \.self) { n in
+                        ForEach(from...max(count, 1), id: \.self) { n in
                             Button { onPick(n); dismiss() } label: {
-                                Text("\(n)").font(.body.monospacedDigit().weight(n == current ? .bold : .regular))
+                                Text(n == 0 && unit == "季" ? "特别篇" : "\(n)").lineLimit(1).minimumScaleFactor(0.7).font(.body.monospacedDigit().weight(n == current ? .bold : .regular))
                                     .frame(maxWidth: .infinity).frame(height: 44)
                                     .foregroundStyle(n == current ? .white : .primary)
                                     .background(n == current ? Color.green : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
