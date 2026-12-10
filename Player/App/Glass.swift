@@ -451,7 +451,7 @@ extension View {
 extension View {
     /// 列表行：透明玻璃底（1.23.140 改成和「添加来源」一样的 Liquid Glass；行自己写了 listRowBackground 的以行为准）
     func glassRows() -> some View {
-        listRowBackground(GlassPane(shape: Rectangle(), stroke: false))
+        modifier(GlassRowsMod())
     }
     /// 1.23.129 统一页面背景：所有 Form / List 页铺媒体库那套深色极光背景（AuroraBackground），去掉系统灰底。
     /// 以前铺的是音乐背景风格（随机海报 / 模糊封面），在文件源等页面变成灰色，和顶部接不上。
@@ -493,5 +493,18 @@ struct GlassPane<S: Shape>: View {
     @ViewBuilder private var flat: some View {
         shape.fill(.ultraThinMaterial).opacity(0.55)
         shape.fill(Color.white.opacity(0.04))
+    }
+}
+
+/// 1.23.154 设置页（及其子页面）列表卡片改透明：SettingsView 注入 clearListRows
+private struct ClearListRowsKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var clearListRows: Bool { get { self[ClearListRowsKey.self] } set { self[ClearListRowsKey.self] = newValue } }
+}
+struct GlassRowsMod: ViewModifier {
+    @Environment(\.clearListRows) private var clear
+    func body(content: Content) -> some View {
+        if clear { content.listRowBackground(Color.clear) }
+        else { content.listRowBackground(GlassPane(shape: Rectangle(), stroke: false)) }
     }
 }

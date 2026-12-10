@@ -125,6 +125,7 @@ struct SettingsView: View {
                 }
             }
         }
+        .environment(\.clearListRows, true)   // 1.23.154 设置里所有列表卡片透明
     }
 }
 

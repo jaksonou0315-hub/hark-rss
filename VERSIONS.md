@@ -503,3 +503,4 @@
 - 1.23.139 (326): 音质徽章格式名一律来自真实编码（AudioProbe.swift 读文件头：M4A stsd→ALAC/AAC/HE-AAC/杜比、FLAC、WAV、AIFF、APE、DSF/DFF、MP3 帧头+Xing/VBRI、ADTS；OGG/Opus/WV/TAK/WMA 用 MPV/VLC 报告），读不到就不显示，不再用 M4A 等扩展名；码率=大小×8÷时长；有损不显示位深；缓存 audio-quality.json（数据请求缓存）。
 - 1.23.138 (325): 播放页/歌词页 PDOF 背景换新规则：封面完全清晰；下方为封面底部 20% 翻转拉伸铺满；封面底边起 80pt 内模糊 0→36pt；饱和度渐加到 +45%；按下半区亮度自适应压暗 0.12–0.45。缓存 key 加 v2。
 - 1.23.137 (324): 详情页季数标签移到菜单外叠加显示，修选了第2/3季仍显示「第1季」（MenuFreeze 冻住了菜单标签）。
+- 1.23.154: 设置及其子页面的列表卡片改透明（clearListRows 环境值，glassRows 读它）；其它页面不变，底部菜单栏不改。
