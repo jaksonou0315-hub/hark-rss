@@ -201,7 +201,6 @@ struct FavoriteSourcesView: View {
                                     }
                                     .padding(.vertical, 4)
                                 }
-                                .glassListRow()
                                 .swipeActions {
                                     Button(role: .destructive) { favs.remove(f) } label: { Label("取消收藏", systemImage: "star.slash") }
                                 }
@@ -220,6 +219,7 @@ struct FavoriteSourcesView: View {
                                     Button(role: .destructive) { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: { Label("取消收藏", systemImage: "star.slash") }
                                   }
                                 }
+                                .glassListRow()   // 1.23.146 放在 lockedContextMenu 之后，否则 iOS 27 SDK 下行背景被 MenuFreeze 挡住变黑
                             }
                         }
                         .onMove { favs.move(from: $0, to: $1) }

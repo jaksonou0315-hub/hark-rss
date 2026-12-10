@@ -302,7 +302,6 @@ struct MusicSourcesList: View {
                 }
                 .padding(.vertical, 4)
             }
-            .glassListRow()
             .swipeActions {
                 Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("移除", systemImage: "trash") }
             }
@@ -314,6 +313,7 @@ struct MusicSourcesList: View {
                 MusicKindPicker(folder: f)
                 Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("从音乐库移除", systemImage: "trash") }
             }
+            .glassListRow()
         } else {
             Text("\(f.title)（文件源已删除）").foregroundStyle(.secondary)
                 .swipeActions { Button(role: .destructive) { store.removeFolder(f) } label: { Label("移除", systemImage: "trash") } }

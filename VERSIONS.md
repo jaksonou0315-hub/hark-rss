@@ -486,6 +486,7 @@
 - 进度条：各段按轨道宽绝对定位并裁在轨道内（修播到中段整条右偏）。
 - 播放页歌词模式 / 歌词页背景：渐进景深 PDOFBackground（CIMaskedVariableBlur 换歌生成一张缓存图）；底排四键半透明白。
 
+- 1.23.146 (333): 文件源/音乐文件夹列表行在 Xcode 27 下变成黑底（录屏 12-10 13:58）——glassListRow 原在 lockedContextMenu 之前被 MenuFreeze 挡住，移到之后。
 - 1.23.145 (332): 背景 Mesh 4×4 + 更慢漂移 + blur 24 去色块边界；AmbientLight 统一左上蓝青环境光（所有 TimeMesh 页面）；GlassPane 更通透（卡片 Glass.clear + 青色 tint，旧系统 material 55%），细白渐变边 + 蓝青外发光，Form 行不加边光。Tab 栏为系统 TabView，Xcode 27 下自动 Liquid Glass 2.0。
 - 1.23.144 (331): 编译改用 xcode-27 runner（Xcode 27 / iOS 27 SDK），系统栏、Tab、按钮、sheet 自动 Liquid Glass 2.0；GlassPane 独立卡片/胶囊用 glassEffect，Form 分组行仍是淡白半透明。
 - 1.23.143 (330): GlassPane 不再用 iOS 26 glassEffect（每行一块发亮玻璃），改为白 9% 半透明 + 细白边，和「添加来源」一致；文件源 / 音乐来源 / 播客列表去掉外层 glassRows（会盖掉 glassListRow 的圆角卡片）。
