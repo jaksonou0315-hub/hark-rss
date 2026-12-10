@@ -514,3 +514,4 @@
 - 1.23.160 (347): 文件源 › 音乐（音乐/有声书等）每行加实心黄星收藏标，点星取消收藏并从列表消失（同影视）；影视分组 ForEach 改按 FavoriteFolder.id，取消收藏后行正确消失。
 - 1.23.161 (348): DetailView 季选择：可见标签 fixedSize 自定宽度，LockedMenu 叠在上面（透明 label）并 .id(season) 换季后重建，标签/勾跟随当前季；季 0 统一显示「特别篇」；播放按钮电视剧总显示「播放 第N集」。
 - 1.23.162 (349): 季菜单秒跳回第1季：DetailView 季菜单改 SeasonMenu（Equatable，只比较季列表+当前季，不挂 MenuGate/flush），菜单开着滚动不再被重建；查看全部 sheet 的季选择 segmented → menu。
+- 1.23.163 (350): 季菜单保险：TimeMeshPause.menuOpen，SeasonMenu 打开时暂停 Mesh 背景动画（不归零，只停帧），关闭/选季恢复，40 秒保底。

@@ -1107,11 +1107,16 @@ struct SeasonMenu: View, Equatable {
     static func == (a: Self, b: Self) -> Bool { a.seasons == b.seasons && a.current == b.current }
     var body: some View {
         Menu {
-            ForEach(seasons, id: \.self) { n in
-                Button { pick(n) } label: {
-                    if n == current { Label(DetailView.seasonName(n), systemImage: "checkmark") } else { Text(DetailView.seasonName(n)) }
+            Group {
+                ForEach(seasons, id: \.self) { n in
+                    Button { TimeMeshPause.shared.menu(false); pick(n) } label: {
+                        if n == current { Label(DetailView.seasonName(n), systemImage: "checkmark") } else { Text(DetailView.seasonName(n)) }
+                    }
                 }
             }
+            // 1.23.163 保险：菜单开着时暂停背景动画，关了恢复（只改背景，不会让本菜单重建）
+            .onAppear { TimeMeshPause.shared.menu(true) }
+            .onDisappear { TimeMeshPause.shared.menu(false) }
         } label: {
             Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
