@@ -1466,8 +1466,10 @@ final class LibraryStore: ObservableObject {
     }
     private func matchLoop() async {
         defer { flushMeta() }
-        await withTaskGroup(of: (String, LibraryItem?).self) { g in
+        await withTaskGroup(of: (String, LibraryItem?, Bool).self) { g in
             var running = 0
+            // 1.23.169 网络失败的条目不记失败账本，本轮结束后等一会儿再重试（最多 3 轮）
+            var netMissed = Set<String>(), netRounds = 0
             while !Task.isCancelled {
                 while running < Self.matchWidth, let next = nextToMatch() {
                     let id = next.id
@@ -1478,20 +1480,35 @@ final class LibraryStore: ObservableObject {
                     inMatch.insert(id)
                     if !crawlActive { progress = "正在匹配海报：\(next.title)" }
                     let hint = matchHint(next)
-                    g.addTask { (id, await Self.lookup(next, manual: manual, hint: hint)) }
+                    g.addTask {
+                        let f = NetFlag()
+                        let r = await TMDB.$netFlag.withValue(f) { await Self.lookup(next, manual: manual, hint: hint) }
+                        return (id, r, f.value)
+                    }
                     running += 1
                 }
                 if running == 0 {
-                    if !crawlActive { break }
+                    if !crawlActive {
+                        if !netMissed.isEmpty, netRounds < 3 {
+                            netRounds += 1
+                            ScanLog.fail(.match, "\(netMissed.count) 部因网络失败没匹配，\(netRounds * 20) 秒后重试（第 \(netRounds) 轮）")
+                            if !crawlActive { progress = "网络不稳，\(netMissed.count) 部稍后重试匹配…" }
+                            try? await Task.sleep(for: .seconds(Double(netRounds * 20)))
+                            matchTried.subtract(netMissed); netMissed = []
+                            continue
+                        }
+                        break
+                    }
                     try? await Task.sleep(for: .seconds(1))
                     continue
                 }
-                guard let (id, result) = await g.next() else { continue }
+                guard let (id, result, netErr) = await g.next() else { continue }
                 running -= 1
                 inMatch.remove(id)
                 if let item = result, (item.tmdbId ?? 0) > 0 { PendingMatches.shared.clear(id) }
                 refreshPending()
                 if let item = result, Self.matchComplete(item) { ScrapeFailures.shared.clear(.match(id)) }
+                else if netErr, result == nil || (result?.tmdbId ?? 0) == 0 { netMissed.insert(id) }   // 网络失败：不记账，稍后重试
                 else if overrides[id]?.match == nil { ScrapeFailures.shared.fail(.match(id)) }
                 if let item = result { applyLookup(id, item) } else { reveal(id) }
                 if Date().timeIntervalSince(metaFlushAt) > 4 && !MenuGate.isOpen { flushMeta() }

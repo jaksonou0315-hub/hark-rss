@@ -158,7 +158,15 @@ struct TMDBMatch: Codable, Hashable {
     var date: String? = nil
 }
 
+/// 1.23.169 一次匹配里 TMDB 搜索是否因为网络失败（超时 / 断网 / 429 重试用完）而没结果；网络失败不算「没匹配到」
+final class NetFlag: @unchecked Sendable {
+    private let lock = NSLock(); private var v = false
+    func set() { lock.lock(); v = true; lock.unlock() }
+    var value: Bool { lock.lock(); defer { lock.unlock() }; return v }
+}
+
 enum TMDB {
+    @TaskLocal static var netFlag: NetFlag?
     static func genreName(_ id: Int) -> String? {
         let m: [Int: String] = [28: "动作", 12: "冒险", 16: "动画", 35: "喜剧", 80: "犯罪", 99: "纪录", 18: "剧情", 10751: "家庭",
                                 14: "奇幻", 36: "历史", 27: "恐怖", 10402: "音乐", 9648: "悬疑", 10749: "爱情", 878: "科幻",
@@ -316,6 +324,7 @@ enum TMDB {
                 try? await Task.sleep(for: .seconds(Double(attempt + 1)))
             }
         }
+        netFlag?.set()      // 1.23.169 4 次都失败 = 网络问题
         return []
     }
 
