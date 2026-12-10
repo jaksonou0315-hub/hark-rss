@@ -520,6 +520,14 @@ struct DetailView: View {
 
     // MARK: episodes
 
+    private func seasonLabel(_ s: Int?) -> some View {
+        HStack(spacing: 8) {
+            Text("第\(s ?? 1)季").font(.title2.bold())
+            Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
+        }
+        .foregroundStyle(.white)
+    }
+
     private func episodes(_ item: LibraryItem) -> some View {
         let s = season ?? item.seasons.first
         return VStack(alignment: .leading, spacing: 12) {
@@ -529,12 +537,10 @@ struct DetailView: View {
                         Button { season = n } label: { if n == s { Label("第\(n)季", systemImage: "checkmark") } else { Text("第\(n)季") } }
                     }
                 } label: {
-                    HStack(spacing: 8) {
-                        Text("第\(s ?? 1)季").font(.title2.bold())
-                        Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
-                    }
-                    .foregroundStyle(.white)
+                    seasonLabel(s).opacity(0.001)
                 }
+                // 1.23.137：菜单标签被 MenuFreeze 冻住，选了别的季仍显示第1季；可见标签放到菜单外面叠加
+                .overlay(alignment: .leading) { seasonLabel(s).allowsHitTesting(false) }
                 if let v = item.pickedVersion(season: s)?.first {
                     Button { showVersions = true } label: {
                         HStack(spacing: 4) {
