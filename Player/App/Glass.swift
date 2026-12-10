@@ -27,7 +27,8 @@ extension View {
     @ViewBuilder
     func minimizingTabBar() -> some View {
         if #available(iOS 26.0, *) {
-            self.tabBarMinimizeBehavior(.onScrollDown)
+            // 1.23.150 iOS 27 SDK 起搜索标签默认并进标签栏；加 searchTabSelection 让搜索 / 添加回到右侧独立圆形按钮（同 1.23.142 及之前的样子）
+            self.tabBarMinimizeBehavior(.onScrollDown).tabViewSearchActivation(.searchTabSelection)
         } else {
             self
         }
