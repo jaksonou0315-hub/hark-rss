@@ -956,6 +956,7 @@ struct NowPlayingView: View {
                     : cardFrame.offsetBy(dx: -o.x, dy: -o.y)
                 let r = showLyrics ? CGRect(x: 0, y: 0, width: W, height: W) : card
                 MusicCoverFill(cover: t.cover)
+                    .overlay { TrackMotionOverlay(track: t) }   // 1.23.152 有动态封面就播动态封面
                     .frame(width: r.width, height: r.height)
                     .clipShape(RoundedRectangle(cornerRadius: showLyrics ? 0 : 12, style: .continuous))
                     .shadow(color: .black.opacity(showLyrics ? 0 : 0.25), radius: 18, y: 8)

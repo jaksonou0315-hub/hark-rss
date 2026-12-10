@@ -168,3 +168,21 @@ struct AlbumMotionOverlay: View {
         .task(id: album.id) { url = await MotionCoverStore.shared.url(for: album) }
     }
 }
+
+/// 1.23.152 播放页封面上叠动态封面（按当前歌曲所在专辑找，同专辑页的规则）
+struct TrackMotionOverlay: View {
+    var track: MusicTrack
+    @State private var url: URL?
+    var body: some View {
+        ZStack {
+            if let url { MotionCoverView(url: url).id(url).transition(.opacity) }
+        }
+        .allowsHitTesting(false)
+        .task(id: track.albumKey) {
+            url = nil
+            guard let a = MusicStore.shared.album(track.albumKey) else { return }
+            let u = await MotionCoverStore.shared.url(for: a)
+            withAnimation(.easeInOut(duration: 0.4)) { url = u }
+        }
+    }
+}
