@@ -486,6 +486,7 @@
 - 进度条：各段按轨道宽绝对定位并裁在轨道内（修播到中段整条右偏）。
 - 播放页歌词模式 / 歌词页背景：渐进景深 PDOFBackground（CIMaskedVariableBlur 换歌生成一张缓存图）；底排四键半透明白。
 
+- 1.23.144 (331): 编译改用 xcode-27 runner（Xcode 27 / iOS 27 SDK），系统栏、Tab、按钮、sheet 自动 Liquid Glass 2.0；GlassPane 独立卡片/胶囊用 glassEffect，Form 分组行仍是淡白半透明。
 - 1.23.143 (330): GlassPane 不再用 iOS 26 glassEffect（每行一块发亮玻璃），改为白 9% 半透明 + 细白边，和「添加来源」一致；文件源 / 音乐来源 / 播客列表去掉外层 glassRows（会盖掉 glassListRow 的圆角卡片）。
 - 1.23.142 (329): 音乐空搜索页歌手头像缩到 96pt，下面加 MV 横排；歌手页 MV 加「查看全部」进 MusicArtistMVsView（.artistMVs 路由）。
 - 1.23.141 (328): 音乐空搜索页（热门歌手/最近添加专辑）去掉整块玻璃底，直接露出 Mesh 背景。

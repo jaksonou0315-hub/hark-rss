@@ -471,10 +471,14 @@ extension View {
 struct GlassPane<S: Shape>: View {
     var shape: S
     var stroke = true
-    // 1.23.143 不再每行单独 glassEffect（每行一块玻璃、边缘发亮，和「添加来源」不一样，用户 IMG_5164-5166）。
-    // 改成和添加来源一样的效果：淡白半透明 + 细白边，整组由 Form 的圆角裁成一张卡。
+    // 1.23.143 Form 分组行（stroke: false）用淡白半透明，整组由 Form 圆角裁成一张卡，避免每行一块发亮玻璃。
+    // 1.23.144 独立卡片 / 胶囊（stroke: true）用系统 Liquid Glass；用 Xcode 27 SDK 编译后在 iOS 27 上就是 Liquid Glass 2.0。
     var body: some View {
-        shape.fill(Color.white.opacity(0.09))
-            .overlay { if stroke { shape.stroke(Color.white.opacity(0.14), lineWidth: 0.6) } }
+        if stroke, #available(iOS 26.0, *) {
+            Color.clear.glassEffect(.regular, in: shape)
+        } else {
+            shape.fill(Color.white.opacity(0.09))
+                .overlay { if stroke { shape.stroke(Color.white.opacity(0.14), lineWidth: 0.6) } }
+        }
     }
 }
