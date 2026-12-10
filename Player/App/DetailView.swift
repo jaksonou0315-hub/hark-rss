@@ -538,14 +538,10 @@ struct DetailView: View {
                 // 并用 .id(s) 在换季后重建，冻住的勾和标签跟着当前季
                 seasonLabel(s).fixedSize()
                     .overlay {
-                        LockedMenu {
-                            ForEach(item.seasons, id: \.self) { n in
-                                Button { season = n } label: { if n == s { Label(Self.seasonName(n), systemImage: "checkmark") } else { Text(Self.seasonName(n)) } }
-                            }
-                        } label: {
-                            Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .id(s)
+                        // 1.23.162：季很多时往下滑会秒跳回第1季——LockedMenu 在 MenuGate 关/flush 时会重建系统菜单。
+                        // 改成只比较「季列表 + 当前季」的 Equatable 菜单，不挂 MenuGate，开着时任何父视图重绘都不会重建它
+                        SeasonMenu(seasons: item.seasons, current: s ?? item.seasons.first ?? 1) { season = $0 }
+                            .equatable()
                     }
                 if let v = item.pickedVersion(season: s)?.first {
                     Button { showVersions = true } label: {
@@ -1054,7 +1050,7 @@ struct AllEpisodesSheet: View {
                     Picker("季", selection: Binding(get: { season ?? item.seasons.first ?? 1 }, set: { season = $0 })) {
                         ForEach(item.seasons, id: \.self) { Text(DetailView.seasonName($0)).tag($0) }
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)   // 1.23.162：季多时分段控件挤不下，改菜单
                 }
                 ForEach(item.episodes(season: season ?? item.seasons.first)) { ep in
                     Button {
@@ -1099,6 +1095,25 @@ struct LogoImage: View {
         }
         .task(id: url) {
             if img == nil, let i = await PosterCache.shared.load(url) { img = i }
+        }
+    }
+}
+
+/// 1.23.162 详情页季菜单：只在季列表或当前季变化时重建，菜单开着滚动时不会被父视图重绘重置
+struct SeasonMenu: View, Equatable {
+    let seasons: [Int]
+    let current: Int
+    let pick: (Int) -> Void
+    static func == (a: Self, b: Self) -> Bool { a.seasons == b.seasons && a.current == b.current }
+    var body: some View {
+        Menu {
+            ForEach(seasons, id: \.self) { n in
+                Button { pick(n) } label: {
+                    if n == current { Label(DetailView.seasonName(n), systemImage: "checkmark") } else { Text(DetailView.seasonName(n)) }
+                }
+            }
+        } label: {
+            Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
