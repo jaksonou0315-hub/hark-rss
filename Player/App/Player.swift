@@ -764,7 +764,7 @@ struct PlayerView: View {
             if let pill = c.infoPill, trackSheet == nil, !locked, !showList {
                 // sits exactly where the close X is: grows out of it, then folds back into the X
                 VStack {
-                    HStack { MediaInfoPill(info: pill, onDone: { withAnimation(.easeInOut(duration: 0.25)) { c.infoPill = nil } }); Spacer() }
+                    HStack { MediaInfoPill(info: pill, q: c.videoQuality, onDone: { withAnimation(.easeInOut(duration: 0.25)) { c.infoPill = nil } }); Spacer() }
                     Spacer()
                 }
                 .padding(.horizontal, 20).padding(.top, 10)
@@ -1013,7 +1013,7 @@ struct PlayerView: View {
                     Text(c.title).font(.title3.weight(.semibold)).lineLimit(1)
                         .shadow(color: .black.opacity(0.5), radius: 3)
                     Spacer(minLength: 12)
-                    if let q = c.videoQuality { VideoQualityBadge(q: q) }
+                    // 1.23.165 去掉顶栏静止的画质徽章，只留开播时的动态徽章
                     flat(dmOn ? "text.bubble.fill" : "text.bubble") {
                         dmOn.toggle()
                         flash(dmOn ? (dm.status.isEmpty ? "弹幕已开启" : dm.status) : "弹幕已关闭"); scheduleHide()
@@ -1433,7 +1433,7 @@ struct TrackSheet: View {
     let openOnline: () -> Void
     @State private var importing = false
 
-    enum Page: Hashable { case embedded, external, secondary, ai, aiSettings, display }
+    enum Page: Hashable { case embedded, external, secondary, ai, aiTr, sysTr, aiSettings, display }
     @State private var path: [Page] = []
 
     var body: some View {
@@ -1469,6 +1469,21 @@ struct TrackSheet: View {
     private var currentTrack: TrackInfo? { allTracks.first { $0.id == c.currentSub } }
     private var aiOn: Bool { UserDefaults.standard.object(forKey: "ai.enabled") as? Bool ?? true }
 
+    /// 1.23.165 翻译页共用：列出外挂字幕，点一条就翻译；没有外挂字幕时给说明
+    @ViewBuilder private func translateList(_ go: @escaping ((name: String, url: URL)) -> Void) -> some View {
+        sectionTitle("选择要翻译的外挂字幕")
+        if c.loadedSubs.isEmpty {
+            Text("这个视频还没有外挂字幕。先在「字幕」里加载或搜索字幕，再回来翻译（内封字幕不支持翻译）。")
+                .font(.footnote).foregroundStyle(.white.opacity(0.55))
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 6)
+        } else {
+            ForEach(Array(c.loadedSubs.enumerated()), id: \.offset) { _, s in
+                navRow("captions.bubble", s.name, nil, chevron: false) { go(s) }
+                    .disabled(c.translating)
+            }
+        }
+    }
+
     @ViewBuilder private var subtitleRoot: some View {
         let cur = currentTrack
         sectionTitle("选择字幕")
@@ -1478,7 +1493,12 @@ struct TrackSheet: View {
         if (c.engineSecondary && !embedded.isEmpty) || !c.loadedSubs.isEmpty {
             navRow("text.bubble", "副字幕", c.secondaryKey == "off" ? "关闭" : secondaryName) { path.append(.secondary) }
         }
-        if aiOn { navRow("sparkles", "AI 字幕", c.captioner.running ? "开启" : "关闭") { path.append(.ai) } }
+        if aiOn { navRow("waveform", "AI 实时字幕", c.captioner.running ? "开启" : "关闭") { path.append(.ai) } }
+        // 1.23.165（用户要求）：AI 翻译和系统翻译拆成两项
+        if UserDefaults.standard.object(forKey: "aitr.enabled") as? Bool ?? true {
+            navRow("sparkles", "AI 翻译", c.translating ? "翻译中" : nil) { path.append(.aiTr) }
+        }
+        navRow("translate", "系统翻译", c.translating ? "翻译中" : nil) { path.append(.sysTr) }
         navRow("xmark.circle", "关闭字幕", nil, chevron: false) { c.selectSub(-1) }
         // 1.23.50 整理：选择字幕 → 添加字幕 → 显示设置
         divider
@@ -1533,29 +1553,21 @@ struct TrackSheet: View {
                 }
             }
         case .ai:
-            page("AI 字幕") {
+            page("AI 实时字幕") {
                 line("AI 实时字幕", "边播边识别语音", selected: c.captioner.running) { Task { await c.toggleAICaptions() } }
-                if c.loadedSubs.isEmpty {
-                    divider
-                    sectionTitle("翻译外挂字幕")
-                    // 1.23.164 没有外挂字幕时说明原因，不再只剩空白
-                    Text("这个视频还没有外挂字幕。先在「字幕」里加载或搜索字幕，再回来翻译（内封字幕不支持翻译）。")
-                        .font(.footnote).foregroundStyle(.white.opacity(0.55))
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 6)
-                } else {
-                    divider
-                    sectionTitle("翻译外挂字幕")
-                    ForEach(Array(c.loadedSubs.enumerated()), id: \.offset) { _, s in
-                        if UserDefaults.standard.object(forKey: "aitr.enabled") as? Bool ?? true {
-                            navRow("sparkles", "AI 翻译", s.name, chevron: false) { Task { await c.aiTranslateSub(s.url, name: s.name) } }
-                                .disabled(c.translating)
-                        }
-                        navRow("translate", "系统翻译", s.name, chevron: false) { Task { await c.translateSub(s.url, name: s.name) } }
-                            .disabled(c.translating)
-                    }
-                }
+            }
+        case .aiTr:
+            page("AI 翻译") {
+                translateList { s in Task { await c.aiTranslateSub(s.url, name: s.name) } }
                 divider
                 navRow("key", "AI 翻译设置", AITranslateConfig.shared.provider.title) { path.append(.aiSettings) }
+            }
+        case .sysTr:
+            page("系统翻译") {
+                translateList { s in Task { await c.translateSub(s.url, name: s.name) } }
+                Text("使用 iPhone 本地翻译，需在「设置 › App › 翻译」下载对应语言。")
+                    .font(.footnote).foregroundStyle(.white.opacity(0.45))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 6)
             }
         case .aiSettings:
             VStack(spacing: 0) {
@@ -1709,6 +1721,8 @@ private extension View {
 /// Pops in as an icon, springs open to show the video / audio format, folds back and fades (VidHub-style).
 struct MediaInfoPill: View {
     let info: PlayerController.InfoPill
+    /// 1.23.165 视频部分改用正式 VideoQualityBadge 的内容（分辨率块 · SDR/HDR · 编码 · 码率），完整显示
+    var q: PlayerController.VideoQuality? = nil
     var onDone: () -> Void = {}
     /// 0 hidden (X spot empty) · 2 open · 3 folded back into a round X
     @State private var stage = 0
@@ -1722,7 +1736,7 @@ struct MediaInfoPill: View {
             .frame(width: stage == 3 ? 52 : 30, height: 30)
             if stage == 2 {
                 HStack(spacing: 12) {
-                    block(info.video, info.videoSub)
+                    if let q { VideoQualityBadge.Content(q: q) } else { block(info.video, info.videoSub) }
                     if !info.audio.isEmpty {
                         Rectangle().fill(.white.opacity(0.25)).frame(width: 0.6, height: 24)
                         block(info.audio, info.audioSub)
@@ -1739,14 +1753,16 @@ struct MediaInfoPill: View {
         .background(Color.black.opacity(0.3), in: Capsule())
         .clipShape(Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+        .geometryGroup()          // 1.23.165 尺寸和内容一起插值，展开/收起不再一顿一顿
+        .compositingGroup()
         .scaleEffect(stage == 0 ? 0.4 : 1, anchor: .leading)
         .opacity(stage == 0 ? 0 : 1)
         .task {
-            // slow open out of the X spot, hold, slow fold back into the X
+            // slow open out of the X spot, hold, slow fold back into the X（动画不变，改成无回弹弹簧更顺）
             try? await Task.sleep(nanoseconds: 250_000_000)
-            withAnimation(.easeInOut(duration: 1.0)) { stage = 2 }
+            withAnimation(.spring(duration: 1.0, bounce: 0)) { stage = 2 }
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            withAnimation(.easeInOut(duration: 1.0)) { stage = 3 }
+            withAnimation(.spring(duration: 1.0, bounce: 0)) { stage = 3 }
             try? await Task.sleep(nanoseconds: 1_100_000_000)
             onDone()
         }
@@ -1772,6 +1788,25 @@ struct VideoQualityBadge: View {
         }
     }
     var body: some View {
+        Content(q: q)
+        .padding(.horizontal, 6).frame(height: 28)
+        .background(Capsule().fill(.ultraThinMaterial))
+        .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+        .fixedSize()
+        .allowsHitTesting(false)
+    }
+
+    /// 1.23.165 徽章内容（开播动态徽章里也用）
+    struct Content: View {
+      let q: PlayerController.VideoQuality
+      private var rangeColor: Color {
+        switch q.range {
+        case "杜比视界": return Color(red: 0.75, green: 0.55, blue: 1)
+        case "", "SDR": return .white
+        default: return Color(red: 1, green: 0.8, blue: 0.3)
+        }
+      }
+      var body: some View {
         HStack(spacing: 6) {
             if !q.res.isEmpty {
                 Text(q.res == "4K" ? "4K" : q.res.replacingOccurrences(of: "p", with: "P"))
@@ -1791,10 +1826,7 @@ struct VideoQualityBadge: View {
                 Text("· " + q.rate).font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.8)).lineLimit(1)
             }
         }
-        .padding(.horizontal, 6).frame(height: 28)
-        .background(Capsule().fill(.ultraThinMaterial))
-        .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
         .fixedSize()
-        .allowsHitTesting(false)
+      }
     }
 }
