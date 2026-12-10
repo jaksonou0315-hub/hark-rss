@@ -1052,7 +1052,7 @@ struct AllEpisodesSheet: View {
             List { Group {
                 if item.seasons.count > 1 {
                     Picker("季", selection: Binding(get: { season ?? item.seasons.first ?? 1 }, set: { season = $0 })) {
-                        ForEach(item.seasons, id: \.self) { Text(Self.seasonName($0)).tag($0) }
+                        ForEach(item.seasons, id: \.self) { Text(DetailView.seasonName($0)).tag($0) }
                     }
                     .pickerStyle(.segmented)
                 }
