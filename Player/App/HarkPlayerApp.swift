@@ -32,7 +32,7 @@ struct HarkPlayerApp: App {
                 }
             }
             .preferredColorScheme(.dark)
-            .sheet(item: $catPick.item) { CategorySheet(item: $0) }
+            .sheet(item: $catPick.pick) { CategorySheet(pick: $0) }
             .tint(.pink)
         }
     }

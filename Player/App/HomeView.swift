@@ -1420,15 +1420,12 @@ struct CategoryMenuItems: View {
         let _ = tick
         let cur = Groupings.category(item)
         let manual = Groupings.categoryOverride(item.id) != nil
-        if flat {
-            // 1.23.101：长按菜单只放一项，点了弹面板（长菜单会跳）
-            Button { let it = item; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { CategoryPicker.shared.item = it } } label: {
-                Label("移到分类（当前：\(cur.name)）", systemImage: "folder.badge.gearshape")
-            }
-        } else {
-            LockedMenu { items(cur: cur, manual: manual) } label: { Label("移到分类（当前：\(cur.name)）", systemImage: "folder.badge.gearshape") }
-                .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
+        // 1.23.183：长按和详情页 ⋯ 都只放一项，点了弹面板（长菜单会跳）
+        let _ = manual
+        Button { let it = item; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { CategoryPicker.shared.item = it } } label: {
+            Label("移到分类（当前：\(cur.name)）", systemImage: "folder.badge.gearshape")
         }
+        .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
     }
     /// 1.23.81：分组显示（影视 / 节目 / 厂牌），带图标
     static let groups: [(String, [Groupings.Category])] = [
@@ -2028,41 +2025,33 @@ struct ItemGridView: View {
     }
 
     private var selectionBar: some View {
-        LockedMenu {
-            if bl {
-                Section("BL 子分类") {
-                    ForEach(Groupings.BLSub.allCases, id: \.self) { c in
-                        Button("BL · " + c.name) { moveSub(c) }
-                    }
-                    Button { moveSub(nil) } label: { Label("BL 子分类改回自动", systemImage: "arrow.uturn.backward") }
-                }
-            }
-            if disney {
-                Section(studio.name + " 子分类") {
-                    ForEach(studio.subs, id: \.self) { c in
-                        Button(studio.name + " · " + studio.subName(c)) { moveDisney(c) }
-                    }
-                    Button { moveDisney(nil) } label: { Label(studio.name + " 子分类改回自动", systemImage: "arrow.uturn.backward") }
-                }
-            }
-            ForEach(Array(CategoryMenuItems.groups.enumerated()), id: \.offset) { _, g in
-                Section(g.0) {
-                    ForEach(g.1, id: \.self) { c in
-                        Button { move(to: c) } label: { Label(c.name, systemImage: c.icon) }
-                    }
-                }
-            }
-            Divider()
-            Button { move(to: nil) } label: { Label("恢复自动分类", systemImage: "arrow.uturn.backward") }
-        } label: {
+        // 1.23.183：多选移动改成和长按一样的分类面板（不再用长菜单）
+        Button { openMoveSheet() } label: {
             Label(selected.isEmpty ? "先选择影片" : "移到分类（\(selected.count) 部）", systemImage: "folder.badge.gearshape")
                 .font(.headline).frame(maxWidth: .infinity).frame(height: 54)
         }
+        .buttonStyle(.plain)
         .disabled(selected.isEmpty)
         .glass(in: Capsule(), interactive: true)
         .padding(.horizontal, 24).padding(.bottom, 30)
     }
 
+    private func openMoveSheet() {
+        var extras: [(String, [CategoryPick.Extra])] = []
+        if bl {
+            extras.append(("BL 子分类", Groupings.BLSub.allCases.map { c in
+                CategoryPick.Extra(name: c.name, icon: "heart") { moveSub(c) }
+            } + [CategoryPick.Extra(name: "改回自动", icon: "arrow.uturn.backward") { moveSub(nil) }]))
+        }
+        if disney {
+            let st = studio
+            extras.append((st.name + " 子分类", st.subs.map { c in
+                CategoryPick.Extra(name: st.subName(c), icon: "sparkles") { moveDisney(c) }
+            } + [CategoryPick.Extra(name: "改回自动", icon: "arrow.uturn.backward") { moveDisney(nil) }]))
+        }
+        CategoryPicker.shared.pick = CategoryPick(ids: Array(selected), showRestore: true, extras: extras,
+                                                  onPick: { c in move(to: c) })
+    }
     private func moveSub(_ c: Groupings.BLSub?) {
         let ids = Array(selected)
         Groupings.setBLSub(ids, c)
