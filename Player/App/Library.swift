@@ -1230,6 +1230,7 @@ final class LibraryStore: ObservableObject {
     /// 长按「重新扫描」 on a drive folder: relist it and everything under it now, rebuild, match what's new.
     func rescanDir(source: MediaSource, dir: RemoteFile?, newOnly: Bool = false, music: Bool = false) async {
         await waitLoaded()
+        ReadingStore.shared.rescanUnder(source: source, dir: dir)   // 1.23.189 阅读文件夹走阅读自己的队列重扫
         // 1.23.50：音乐 / 有声书 / 播客 / 环境音文件夹（含子文件夹）只交给音乐库扫，提示只在对应页面出现，不碰影视片库和首页
         let ms = MusicStore.shared
         if let mf = ms.owner(source, dir, inherited: music) { await ms.scan(mf); return }

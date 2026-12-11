@@ -2146,11 +2146,15 @@ struct LibrarySearchView: View {
     /// main thread until iOS killed the app (watchdog 0x8BADF00D, 2026-11-30).
     @State private var results: [LibraryItem] = []
     @State private var searchTask: Task<Void, Never>?
+    /// 1.23.189 阅读库（漫画 / 电子书）也一起搜，单独分区；点开直接进阅读器
+    @State private var readResults: [ReadBook] = []
+    @State private var readOpen: ReadOpen?
     private func runSearch() {
         searchTask?.cancel()
         let t = q.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { results = []; return }
+        guard !t.isEmpty else { results = []; readResults = []; return }
         let pool = library.items
+        let books = ReadingStore.shared.books
         searchTask = Task {
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
@@ -2166,6 +2170,7 @@ struct LibrarySearchView: View {
             }.value
             guard !Task.isCancelled else { return }
             results = r
+            readResults = await Task.detached(priority: .userInitiated) { ReadingSearch.match(books, t) }.value
         }
     }
 
@@ -2215,16 +2220,24 @@ struct LibrarySearchView: View {
                             }
                         }
                         .padding(16)
-                    } else if results.isEmpty {
+                    } else if results.isEmpty && readResults.isEmpty {
                         ContentUnavailableView.search(text: q).padding(.top, 60)
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)], spacing: 18) {
-                            ForEach(results) { it in
-                                NavigationLink(value: it) { PosterTile(item: it, width: 104) }.buttonStyle(.plain).categoryMenu(it)
-                                    .simultaneousGesture(TapGesture().onEnded { remember(q) })
+                        if !results.isEmpty {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)], spacing: 18) {
+                                ForEach(results) { it in
+                                    NavigationLink(value: it) { PosterTile(item: it, width: 104) }.buttonStyle(.plain).categoryMenu(it)
+                                        .simultaneousGesture(TapGesture().onEnded { remember(q) })
+                                }
+                            }
+                            .padding(16)
+                        }
+                        ForEach(ReadKind.allCases) { k in
+                            let bs = readResults.filter { $0.kind == k }
+                            if !bs.isEmpty {
+                                ReadingSearchSection(kind: k, books: bs) { b in remember(q); readOpen = ReadOpen(book: b, chapter: nil) }
                             }
                         }
-                        .padding(16)
                     }
                 }
                 .scrollDismissesKeyboard(.immediately)
@@ -2235,6 +2248,7 @@ struct LibrarySearchView: View {
             .onSubmit(of: .search) { remember(q) }
             .onAppear { if picks.isEmpty { shuffle() } }
             .onChange(of: library.items.count) { _, _ in if picks.isEmpty { shuffle() } }
+            .fullScreenCover(item: $readOpen) { o in ReadingReaderHost(open: o) }
             .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
             .navigationDestination(for: ShelfRoute.self) { r in
                 switch r {

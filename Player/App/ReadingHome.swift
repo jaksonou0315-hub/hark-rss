@@ -410,3 +410,59 @@ struct ReadingFoldersView: View {
         }
     }
 }
+
+// MARK: - 1.23.189 媒体库搜索里的「漫画」「电子书」分区
+
+enum ReadingSearch {
+    /// 书名 / 章节名 / 文件名，支持拼音全拼和首字母（PinyinKey）
+    static func match(_ books: [ReadBook], _ q: String) -> [ReadBook] {
+        let t = q.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return [] }
+        let qq = t.lowercased().filter { $0 != " " }
+        let py = !qq.isEmpty && qq.allSatisfy { $0.isASCII && ($0.isLetter) }
+        var out: [ReadBook] = []
+        for b in books {
+            if Task.isCancelled { break }
+            if b.title.localizedCaseInsensitiveContains(t)
+                || b.chapters.prefix(400).contains(where: { $0.file.name.localizedCaseInsensitiveContains(t) }) { out.append(b); continue }
+            if py {
+                let k = PinyinKey.key(b.title)
+                if !k.isEmpty && PinyinKey.match(k, qq) { out.append(b) }
+            }
+        }
+        return out.sorted { ReadExt.natural($0.title, $1.title) }
+    }
+}
+
+struct ReadingSearchSection: View {
+    let kind: ReadKind
+    let books: [ReadBook]
+    var open: (ReadBook) -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(kind.title).font(.title3.bold())
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12, alignment: .top)], spacing: 18) {
+                ForEach(books) { b in
+                    Button { open(b) } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ReadingCoverView(book: b)
+                                .aspectRatio(0.72, contentMode: .fit)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(alignment: .topTrailing) {
+                                    Text(b.isSeries ? "\(b.chapters.count)话" : b.format.badge)
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 7).frame(height: 20)
+                                        .glass(in: Capsule())
+                                        .padding(6)
+                                }
+                            Text(b.title).font(.subheadline).lineLimit(1)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.bottom, 16)
+    }
+}

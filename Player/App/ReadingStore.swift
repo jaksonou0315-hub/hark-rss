@@ -231,6 +231,101 @@ final class ReadingStore: ObservableObject {
 
     func rescanAll() { for f in folders { enqueue(f) } }
 
+    // MARK: 1.23.189 和文件源同步（删除源文件 / 重新扫描 / 文件夹类型胶囊）
+
+    /// 有层级路径的源（/a/b/c）才能按路径判断上下级；按 id 存路径的网盘只能比 id
+    private static func hier(_ f: RemoteFile) -> Bool { f.path.hasPrefix("/") && f.path.count > 1 }
+    /// child 就是 parent，或在 parent 下面
+    private static func within(_ child: RemoteFile, _ parent: RemoteFile) -> Bool {
+        if child.id == parent.id { return true }
+        guard parent.isDir, hier(parent), hier(child) else { return false }
+        let pre = parent.path.hasSuffix("/") ? parent.path : parent.path + "/"
+        return child.path.hasPrefix(pre)
+    }
+    /// 两个文件夹按路径能确定互不包含
+    private static func disjoint(_ a: RemoteFile, _ b: RemoteFile) -> Bool {
+        guard hier(a), hier(b) else { return false }
+        return !within(a, b) && !within(b, a)
+    }
+
+    /// 彻底移除一本：书 + 进度 + 书签 + 封面 + 下载的文件 / EPUB 解压 + 这本书的漫画设置
+    private func purge(_ b: ReadBook) {
+        progress[b.id] = nil; bookmarks[b.id] = nil
+        ReadingCovers.forget(b.id)
+        UserDefaults.standard.removeObject(forKey: "reading.fx.book." + b.id)
+        let files = b.chapters.filter { $0.format != .images }.map { ReadingFiles.localURL(b.sourceId, $0.file) }
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            for u in files {
+                try? fm.removeItem(at: u)
+                let ex = u.deletingLastPathComponent().appendingPathComponent("epub-" + u.deletingPathExtension().lastPathComponent, isDirectory: true)
+                try? fm.removeItem(at: ex)
+            }
+        }
+    }
+
+    /// 网盘上删掉了文件 / 文件夹：阅读库里对应的书（或其中几话）、阅读文件夹一起移除。返回移除的本数
+    @discardableResult
+    func forgetRemote(source: UUID, file: RemoteFile) -> Int {
+        let goneFolders = folders.filter { $0.sourceId == source && ($0.dir.map { Self.within($0, file) } ?? false) }
+        let goneFolderIds = Set(goneFolders.map(\.id))
+        var gone: [ReadBook] = []
+        var next: [ReadBook] = []
+        var trimmed = false
+        for var b in books {
+            guard b.sourceId == source else { next.append(b); continue }
+            if goneFolderIds.contains(b.folderId) || b.id.hasSuffix("|" + file.id) { gone.append(b); continue }
+            let keep = b.chapters.filter { !Self.within($0.file, file) }
+            if keep.isEmpty { gone.append(b); continue }
+            if keep.count != b.chapters.count {
+                let firstChanged = keep.first?.file.id != b.chapters.first?.file.id
+                b.chapters = keep
+                if firstChanged { ReadingCovers.forget(b.id) }
+                if var p = progress[b.id], p.chapter >= keep.count { p.chapter = keep.count - 1; progress[b.id] = p }
+                trimmed = true
+            }
+            next.append(b)
+        }
+        guard !gone.isEmpty || trimmed || !goneFolders.isEmpty else {
+            // 按 id 存路径的网盘看不出上下级：删的是文件夹，就把同一个源里可能包含它的阅读文件夹重扫一遍
+            if file.isDir, !Self.hier(file) { for f in folders where f.sourceId == source && !(f.dir.map { Self.disjoint($0, file) } ?? false) { enqueue(f) } }
+            return 0
+        }
+        folders.removeAll { goneFolderIds.contains($0.id) }
+        queue.removeAll { goneFolderIds.contains($0.id) }
+        books = next
+        for b in gone { purge(b) }
+        saveLibrary(); saveProgressSoon()
+        return gone.count
+    }
+
+    /// 文件源里重新扫描某个文件夹：它下面的阅读文件夹、或包含它的阅读文件夹，用阅读自己的队列重扫（新增 / 删掉的书随之更新）
+    @discardableResult
+    func rescanUnder(source: MediaSource, dir: RemoteFile?) -> Int {
+        var hit: [ReadFolder] = []
+        for f in folders where f.sourceId == source.id {
+            guard let d = dir, let fd = f.dir else { hit.append(f); continue }      // 整个源 / 阅读文件夹是根目录
+            if Self.within(fd, d) || Self.within(d, fd) { hit.append(f); continue }
+            // 按 id 的网盘：重扫的正好是某部漫画的文件夹 / 某一话
+            if books.contains(where: { $0.folderId == f.id && ($0.id.hasSuffix("|" + d.id) || $0.chapters.contains { $0.file.id == d.id }) }) { hit.append(f) }
+        }
+        for f in hit { enqueue(f) }
+        return hit.count
+    }
+
+    /// 文件夹类型胶囊：设为 漫画 / 电子书（nil = 移出阅读库）
+    @discardableResult
+    func setFolderKind(source: MediaSource, dir: RemoteFile?, kind: ReadKind?) -> String? {
+        let cur = folders.first { $0.sourceId == source.id && $0.dir?.id == dir?.id }
+        guard let kind else {
+            guard let cur else { return nil }
+            remove(cur)
+            return "已移出阅读库"
+        }
+        if cur?.kind == kind { return "已在阅读库（\(kind.title)）" }
+        return add(source: source, dir: dir, kind: kind)
+    }
+
     // MARK: own scan queue
 
     private var queue: [ReadFolder] = []
@@ -269,6 +364,9 @@ final class ReadingStore: ObservableObject {
         let fresh = found.map { b -> ReadBook in var b = b; if let o = old[b.id] { b.added = o.added }; return b }
         books.removeAll { $0.folderId == f.id }
         books.append(contentsOf: fresh)
+        // 1.23.189 重扫后不见了的书：封面缓存清掉（进度留着，文件回来还能接着读）
+        let keep = Set(fresh.map(\.id))
+        for id in old.keys where !keep.contains(id) { ReadingCovers.forget(id) }
         saveLibrary()
     }
 }

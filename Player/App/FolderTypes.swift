@@ -170,21 +170,24 @@ struct FolderTypeChip: View {
     var onPicked: (String, Int) -> Void     // 提示文字，跳到的文件源分段（0 影视 / 1 音乐）
     @ObservedObject private var favs = FolderFavorites.shared
     @ObservedObject private var music = MusicStore.shared
+    @ObservedObject private var reading = ReadingStore.shared     // 1.23.189 漫画 / 电子书
 
     var body: some View {
         let mk = music.folderKind(source, dir)
+        let rk = mk == nil ? reading.folderKind(source, dir) : nil
+        let other = mk != nil || rk != nil
         let rule = path.flatMap { FolderRules.own(source.id, $0) }
         let inheritedRule = rule == nil ? path.flatMap { FolderRules.effective(source.id, $0) } : nil
-        let title = mk?.title ?? (rule ?? inheritedRule)?.label ?? "自动识别"
-        let icon = mk?.icon ?? (rule ?? inheritedRule)?.icon ?? "wand.and.rays"
+        let title = mk?.title ?? rk?.title ?? (rule ?? inheritedRule)?.label ?? "自动识别"
+        let icon = mk?.icon ?? rk?.icon ?? (rule ?? inheritedRule)?.icon ?? "wand.and.rays"
         LockedMenu {
             Section("影视类型") {
                 Button { pickVideo(type: nil, keepBrand: true, rule: rule) } label: {
-                    Label("自动识别", systemImage: mk == nil && rule?.type == nil ? "checkmark" : "wand.and.rays")
+                    Label("自动识别", systemImage: !other && rule?.type == nil ? "checkmark" : "wand.and.rays")
                 }
                 ForEach(FolderVideoType.allCases) { t in
                     Button { pickVideo(type: t, keepBrand: true, rule: rule) } label: {
-                        Label(t.name, systemImage: mk == nil && rule?.type == t ? "checkmark" : t.icon)
+                        Label(t.name, systemImage: !other && rule?.type == t ? "checkmark" : t.icon)
                     }
                 }
             }
@@ -193,20 +196,25 @@ struct FolderTypeChip: View {
                     Button { pickAudio(k) } label: { Label(k.title, systemImage: mk == k ? "checkmark" : k.icon) }
                 }
             }
+            Section("阅读（放进阅读库）") {
+                ForEach(ReadKind.allCases) { k in
+                    Button { pickReading(k, rule: rule) } label: { Label(k.title, systemImage: rk == k ? "checkmark" : k.icon) }
+                }
+            }
             LockedMenu {
                 Button { pickBrand(nil, rule: rule) } label: { Label("无", systemImage: rule?.brand == nil ? "checkmark" : "circle") }
                 ForEach(FolderRules.brands, id: \.self) { b in
                     Button { pickBrand(b, rule: rule) } label: { Label(b.name, systemImage: rule?.brand == b ? "checkmark" : b.icon) }
                 }
             } label: { Label("归属：\(rule?.brand?.name ?? "无")", systemImage: "tag") }
-            .disabled(mk != nil)
+            .disabled(other)
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: icon).font(.system(size: 10, weight: .semibold))
                 if !compact { Text(title).font(.caption2.weight(.medium)).lineLimit(1) }
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 7, weight: .bold))
             }
-            .foregroundStyle(inheritedRule != nil && rule == nil && mk == nil ? Color.secondary : Color.accentColor)
+            .foregroundStyle(inheritedRule != nil && rule == nil && !other ? Color.secondary : Color.accentColor)
             .padding(.horizontal, 7).padding(.vertical, 4)
             .background(Capsule().fill(Color.accentColor.opacity(0.16)))
             .contentShape(Capsule())
@@ -224,12 +232,14 @@ struct FolderTypeChip: View {
         return favs.coverPath(source, dir)
     }
     private func pickVideo(type: FolderVideoType?, keepBrand: Bool, rule: FolderRule?) {
+        ReadingStore.shared.setFolderKind(source: source, dir: dir, kind: nil)     // 1.23.189 选影视类型 / 自动 = 移出阅读库
         guard let p = ensureVideo() else { return }
         let r = FolderRule(type: type, brand: keepBrand ? rule?.brand : nil)
         FolderRules.set(source.id, p, r)
         onPicked("「\(dir.name)」设为\(r.label)", 0)
     }
     private func pickBrand(_ b: Groupings.Category?, rule: FolderRule?) {
+        ReadingStore.shared.setFolderKind(source: source, dir: dir, kind: nil)
         guard let p = ensureVideo() else { return }
         let r = FolderRule(type: rule?.type, brand: b)
         FolderRules.set(source.id, p, r)
@@ -238,8 +248,18 @@ struct FolderTypeChip: View {
     private func pickAudio(_ k: MusicKind) {
         if let p = path { FolderRules.set(source.id, p, nil) }
         favs.setVideo(source, dir, on: false)
+        ReadingStore.shared.setFolderKind(source: source, dir: dir, kind: nil)
         let msg = music.addFolder(source: source, dir: dir, kind: k)
         onPicked("「\(dir.name)」\(msg)", 1)
+    }
+    /// 1.23.189 设为 漫画 / 电子书：和长按「添加到阅读库」一样加进阅读库；移出音乐库、清掉影视类型规则，
+    /// 影视收藏保留（行上的星标和胶囊才不会消失；漫画文件夹里没有视频，影视扫描找不到东西）。不跳转。
+    private func pickReading(_ k: ReadKind, rule: FolderRule?) {
+        if let f = MusicStore.folder(source.id, dir) { music.removeFolder(f) }
+        if favs.coverPath(source, dir) == nil { favs.setVideo(source, dir, on: true) }
+        if let p = favs.coverPath(source, dir), rule != nil { FolderRules.set(source.id, p, nil) }
+        let msg = ReadingStore.shared.setFolderKind(source: source, dir: dir, kind: k) ?? ""
+        onPicked("「\(dir.name)」\(msg)", 0)
     }
 }
 
