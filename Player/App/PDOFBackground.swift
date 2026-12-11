@@ -49,10 +49,10 @@ enum PDOF {
         }
         canvas = canvas.clampedToExtent()
         // 模糊：封面底边 0 → 80pt 内到最大 36pt，之后保持；封面本身完全清晰
+        // 1.23.205：模糊从封面底边上方 20pt 开始，接缝不再是一条线
         let ramp = { (len: CGFloat) -> CIImage? in
             let g = CIFilter.smoothLinearGradient()
-            g.point0 = CGPoint(x: 0, y: coverBottom + 20 * pt); g.color0   // 1.23.205：模糊从封面底边上方 20pt 开始，接缝不再是一条线
-            = CIColor(red: 0, green: 0, blue: 0)
+            g.point0 = CGPoint(x: 0, y: coverBottom + 20 * pt); g.color0 = CIColor(red: 0, green: 0, blue: 0)
             g.point1 = CGPoint(x: 0, y: coverBottom - len); g.color1 = CIColor(red: 1, green: 1, blue: 1)
             return g.outputImage?.cropped(to: rect)
         }
