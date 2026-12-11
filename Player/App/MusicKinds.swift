@@ -275,9 +275,8 @@ struct MusicSourcesList: View {
                     let fs = store.folders.filter { $0.k == k }
                     if !fs.isEmpty {
                         Section {
+                            NonStickyHeader { Text(k.title) }    // 1.23.178 不吸顶
                             ForEach(fs) { f in folderRow(f) }
-                        } header: {
-                            Text(k.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.7)).textCase(nil)
                         }
                         .listSectionSeparator(.hidden)
                     }

@@ -234,13 +234,11 @@ struct FavoriteSourcesView: View {
                     List { Group {
                         // 1.23.158 按网盘分组（同音乐页的分组标题）
                         ForEach(favGroups, id: \.0) { g in
+                            // 1.23.178 分组标题做成普通行：plain 列表的 section header 会吸顶，滑动时网盘名一直压在上面
                             Section {
+                                if let s = store.source(g.0) { NonStickyHeader { Label(s.name, systemImage: s.kind.icon) } }
                                 ForEach(g.1.map { favs.items[$0] }) { f in favRow(f) }
                                     .onMove { src, dst in favs.move(from: IndexSet(src.map { g.1[$0] }), to: dst < g.1.count ? g.1[dst] : g.1.last! + 1) }
-                            } header: {
-                                if let s = store.source(g.0) {
-                                    Label(s.name, systemImage: s.kind.icon).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.7)).textCase(nil)
-                                }
                             }
                             .listSectionSeparator(.hidden)
                         }
@@ -587,5 +585,22 @@ struct FrostPane: View {
             .overlay(r.fill(Color.white.opacity(0.12)))
             .overlay(r.strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
             .environment(\.colorScheme, .dark)
+    }
+}
+
+
+/// 1.23.178 不吸顶的分组标题（List 里的一行，跟着内容滚走）
+struct NonStickyHeader<C: View>: View {
+    @ViewBuilder var content: C
+    var body: some View {
+        content
+            .font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.7)).textCase(nil)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 2, trailing: 16))
+            .moveDisabled(true)
+            .deleteDisabled(true)
     }
 }
