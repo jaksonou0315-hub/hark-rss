@@ -39,7 +39,7 @@ enum ReadFormat: String, Codable {
     }
     static func ebook(_ f: RemoteFile) -> ReadFormat? {
         switch f.ext {
-        case "epub": return .epub
+        case "epub", "kepub": return .epub
         case "pdf": return .pdf
         case "txt": return .txt
         default: return nil
@@ -82,6 +82,8 @@ struct ReadBook: Codable, Hashable, Identifiable {
     var folderId: String
     var chapters: [ReadChapter]
     var added: Date
+    var author: String? = nil          // 1.23.194 EPUB OPF / PDF / Calibre metadata.opf
+    var coverFile: RemoteFile? = nil   // 1.23.194 Calibre cover.jpg
     var format: ReadFormat { chapters.first?.format ?? .zip }
     var isSeries: Bool { chapters.count > 1 }
 }
@@ -144,6 +146,30 @@ final class ReadingStore: ObservableObject {
         ReadDirs.set(folders)
         if let d = try? Data(contentsOf: Self.progFile), let p = try? dec.decode([String: ReadProgress].self, from: d) { progress = p }
         if let d = try? Data(contentsOf: Self.markFile), let m = try? dec.decode([String: [ReadBookmark]].self, from: d) { bookmarks = m }
+        // 1.23.194 一次性：清掉 123 把 .epub 报成文件夹时扫出来的 calibre_bookmarks 等假书，重扫受影响的阅读文件夹
+        let flag = "reading.calibre.fix.v1"
+        if !UserDefaults.standard.bool(forKey: flag) {
+            UserDefaults.standard.set(true, forKey: flag)
+            let bad = books.filter { $0.kind == .ebook && $0.chapters.contains { ReadingScanner.isSidecar($0.file.name) } }
+            if !bad.isEmpty {
+                let ids = Set(bad.map(\.id)), fids = Set(bad.map(\.folderId))
+                books.removeAll { ids.contains($0.id) }
+                saveLibrary()
+                let fs = folders.filter { fids.contains($0.id) }
+                ReadAfter.run(3) { [weak self] in fs.forEach { self?.enqueue($0) } }
+            }
+        }
+    }
+
+    /// 1.23.194 电子书作者 / 书名（EPUB OPF、PDF 元数据）
+    func setInfo(_ id: String, title: String?, author: String?) {
+        guard let i = books.firstIndex(where: { $0.id == id }) else { return }
+        var b = books[i]
+        if let a = author, !a.isEmpty, b.author == nil { b.author = a }
+        if let t = title?.trimmingCharacters(in: .whitespaces), !t.isEmpty, b.kind == .ebook, b.coverFile == nil { b.title = t }
+        guard b != books[i] else { return }
+        books[i] = b
+        saveLibrary()
     }
 
     private func saveLibrary() {
@@ -381,7 +407,8 @@ final class ReadingStore: ObservableObject {
                 saveProgressSoon()
             }
         }
-        books.removeAll { $0.folderId == f.id }
+        let freshIds = Set(fresh.map(\.id))
+        books.removeAll { $0.folderId == f.id || freshIds.contains($0.id) }   // 1.23.194 同一文件夹 / 文件加两次不重复
         books.append(contentsOf: fresh)
         // 1.23.189 重扫后不见了的书：封面缓存清掉（进度留着，文件回来还能接着读）
         let keep = Set(fresh.map(\.id))
@@ -430,6 +457,8 @@ enum ReadingScanner {
     private final class Acc {
         var entries: [Entry] = []
         var ebooks: [RemoteFile] = []
+        var parent: [String: String] = [:]                 // 电子书 id → 所在文件夹 id
+        var calibre: [String: (opf: RemoteFile?, cover: RemoteFile?)] = [:]
         var calls = 0
         var sid = UUID()
     }
@@ -448,10 +477,24 @@ enum ReadingScanner {
         var out: [ReadBook] = []
         let sid = f.sourceId
         if f.kind == .ebook {
+            var opfs = 0
+            var seen = Set<String>()
             for e in acc.ebooks {
-                guard let fmt = ReadFormat.ebook(e) else { continue }
-                out.append(ReadBook(id: "e|\(sid.uuidString)|\(e.id)", kind: .ebook, title: e.baseName, sourceId: sid, folderId: f.id,
-                                    chapters: [ReadChapter(title: e.baseName, file: e, format: fmt)], added: now))
+                let fmt = ReadFormat.ebook(e) ?? .epub
+                guard seen.insert(e.id).inserted else { continue }
+                var b = ReadBook(id: "e|\(sid.uuidString)|\(e.id)", kind: .ebook, title: ReadName.cleanBook(e.baseName), sourceId: sid, folderId: f.id,
+                                 chapters: [ReadChapter(title: e.baseName, file: e, format: fmt)], added: now)
+                // Calibre 书目录：metadata.opf 补书名 / 作者，cover.jpg 当封面
+                if let pid = acc.parent[e.id], let c = acc.calibre[pid] {
+                    b.coverFile = c.cover
+                    if let o = c.opf, opfs < 400, let d = try? await p.fetchData(o), let x = ReadXML.parse(d) {
+                        opfs += 1
+                        if let t = x.first("title")?.fullText.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { b.title = t }
+                        let a = x.all("creator").map { $0.fullText.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                        if !a.isEmpty { b.author = a.joined(separator: "、") }
+                    }
+                }
+                out.append(b)
             }
             return out
         }
@@ -531,8 +574,27 @@ enum ReadingScanner {
         let sorted = items.filter { !$0.name.hasPrefix(".") && $0.name != "__MACOSX" }.sorted { ReadExt.natural($0.name, $1.name) }
         let dirs = sorted.filter(\.isDir)
         let here = d.map { [$0] + chain } ?? chain
+        var skip = Set<String>()
         if kind == .ebook {
-            for f in sorted where !f.isDir && ReadFormat.ebook(f) != nil { acc.ebooks.append(f) }
+            // 1.23.194 解开的 EPUB 目录（有 mimetype / META-INF）= 一本书，不往里钻
+            if let d, depth > 0, Self.explodedEpub(sorted) { acc.ebooks.append(d); acc.parent[d.id] = chain.first?.id; return }
+            let names = Set(sorted.map { $0.name.lowercased() })
+            if let d, names.contains("metadata.opf") {
+                acc.calibre[d.id] = (sorted.first { $0.name.lowercased() == "metadata.opf" }, sorted.first { !$0.isDir && ["cover.jpg", "cover.jpeg", "cover.png"].contains($0.name.lowercased()) })
+            }
+            for f in sorted {
+                if Self.isSidecar(f.name) || f.name == "META-INF" { skip.insert(f.id); continue }
+                guard Self.bookExts.contains(f.ext) else { continue }
+                skip.insert(f.id)          // 书名结尾是 .epub / .pdf … 一律当文件，即使网盘报成文件夹
+                guard ReadFormat.ebook(f) != nil else { continue }     // mobi / azw3 暂不能读
+                var b = f
+                if f.isDir {
+                    // 真是文件夹且里面是解开的 EPUB → 保留文件夹（下载时整个拉下来）；否则按文件处理
+                    let inner = (try? await p.list(f)) ?? []
+                    if !Self.explodedEpub(inner) { b.isDir = false }
+                }
+                acc.ebooks.append(b); acc.parent[b.id] = d?.id
+            }
         } else {
             let hasImages = sorted.contains { !$0.isDir && ReadExt.isImage($0.name) }
             if hasImages, let d {
@@ -545,8 +607,17 @@ enum ReadingScanner {
         }
         if depth < 6 {
             // 1.23.190 子文件夹自己登记在阅读库（另一种：漫画 ⇄ 电子书，或同类的单独条目）→ 交给它自己的扫描，这里不进
-            for sub in dirs where ReadDirs.kind(acc.sid, sub.id) == nil { try await walk(p, sub, chain: here, depth: depth + 1, kind: kind, acc) }
+            for sub in dirs where ReadDirs.kind(acc.sid, sub.id) == nil && !skip.contains(sub.id) { try await walk(p, sub, chain: here, depth: depth + 1, kind: kind, acc) }
         }
+    }
+
+    static let bookExts: Set<String> = ["epub", "kepub", "mobi", "azw3", "azw", "pdf", "txt"]
+    nonisolated static func isSidecar(_ name: String) -> Bool {
+        let n = name.lowercased()
+        return n == "calibre_bookmarks.txt" || n == "metadata.opf" || n == ".caltrash" || n == "metadata.db" || n.hasPrefix("metadata_db_prefs") || n == "mimetype" || n == "container.xml"
+    }
+    static func explodedEpub(_ items: [RemoteFile]) -> Bool {
+        items.contains { $0.name.lowercased() == "mimetype" && !$0.isDir } || items.contains { $0.isDir && $0.name == "META-INF" }
     }
 
     /// 名字去掉数字、括号和「第 话 卷 vol ch」之后大多一样 → 同一部的不同话
@@ -595,6 +666,26 @@ enum ReadingFiles {
         let p = SourceStore.shared.provider(for: src)
         let t = Task<URL, Error> { @MainActor in
             defer { inflight[key] = nil }
+            if f.isDir {
+                // 1.23.194 网盘里是解开的 EPUB 目录：整个拉到 ReadEpub 的解压目录，再写占位文件
+                let root = u.deletingLastPathComponent().appendingPathComponent("epub-" + u.deletingPathExtension().lastPathComponent, isDirectory: true)
+                try? FileManager.default.removeItem(at: root)
+                var n = 0
+                func pull(_ d: RemoteFile, _ rel: String) async throws {
+                    for it in try await p.list(d) {
+                        n += 1; if n > 3000 { return }
+                        let r = rel.isEmpty ? it.name : rel + "/" + it.name
+                        if it.isDir { try await pull(it, r); continue }
+                        let to = root.appendingPathComponent(r)
+                        try? FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try await p.fetchData(it).write(to: to, options: .atomic)
+                    }
+                }
+                try await pull(f, "")
+                try Data().write(to: root.appendingPathComponent(".hark-done"))
+                try Data("exploded".utf8).write(to: u, options: .atomic)
+                return u
+            }
             if src.kind == .smb {
                 let d = try await p.fetchData(f)
                 try d.write(to: u, options: .atomic)
@@ -864,9 +955,14 @@ enum ReadingCovers {
         guard let c = b.chapters.first else { return nil }
         let px = 480
         do {
+            if let cf = b.coverFile {     // Calibre cover.jpg
+                let u = try await ReadingFiles.local(b.sourceId, cf)
+                if let i = await Task.detached(operation: { ReadImage.downsample(url: u, maxPixel: px) }).value { return i }
+            }
             switch c.format {
             case .images:
-                guard let first = try await ReadingFiles.images(b.sourceId, c.file).first else { return nil }
+                let imgs = try await ReadingFiles.images(b.sourceId, c.file)
+                guard let first = imgs.first(where: { $0.name.lowercased().hasPrefix("cover") }) ?? imgs.first else { return nil }
                 let u = try await ReadingFiles.local(b.sourceId, first)
                 return await Task.detached { ReadImage.downsample(url: u, maxPixel: px) }.value
             case .zip, .rar:
@@ -874,23 +970,31 @@ enum ReadingCovers {
                 let (img, ci) = await Task.detached { () -> (UIImage?, ReadComicInfo?) in
                     guard ReadZip.isZip(u), let z = try? ReadZip(url: u) else { return (nil, nil) }
                     let ci = z.comicInfo       // 1.23.193 顺便读 ComicInfo.xml
-                    guard let e = z.imageEntries.first, let d = try? z.data(e) else { return (nil, ci) }
+                    let ims = z.imageEntries       // 1.23.194 包里自带的 cover* 优先，其次第一页
+                    let e0 = ims.first { ($0.name as NSString).lastPathComponent.lowercased().hasPrefix("cover") } ?? ims.first
+                    guard let e = e0, let d = try? z.data(e) else { return (nil, ci) }
                     return (ReadImage.downsample(data: d, maxPixel: px), ci)
                 }.value
                 if let ci, b.kind == .comic, !b.id.contains("#") { ReadingMeta.shared.setComicInfo(b.id, ci) }
                 return img
             case .pdf:
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
-                return await Task.detached { () -> UIImage? in
-                    guard let doc = PDFDocument(url: u), let pg = doc.page(at: 0) else { return nil }
-                    return pg.thumbnail(of: CGSize(width: 320, height: 450), for: .mediaBox)
+                let (img, t, a) = await Task.detached { () -> (UIImage?, String?, String?) in
+                    guard let doc = PDFDocument(url: u), let pg = doc.page(at: 0) else { return (nil, nil, nil) }
+                    let at = doc.documentAttributes
+                    return (pg.thumbnail(of: CGSize(width: 320, height: 450), for: .mediaBox),
+                            at?[PDFDocumentAttribute.titleAttribute] as? String, at?[PDFDocumentAttribute.authorAttribute] as? String)
                 }.value
+                if b.kind == .ebook { ReadingStore.shared.setInfo(b.id, title: nil, author: a); _ = t }
+                return img
             case .epub:
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
-                return await Task.detached { () -> UIImage? in
-                    guard let z = try? ReadZip(url: u), let d = ReadEpub.coverData(z) else { return nil }
-                    return ReadImage.downsample(data: d, maxPixel: px)
+                let (img, a) = await Task.detached { () -> (UIImage?, String?) in
+                    guard let z = try? ReadZip(url: u) else { return (nil, nil) }
+                    return (ReadEpub.coverData(z).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(z))
                 }.value
+                if b.kind == .ebook { ReadingStore.shared.setInfo(b.id, title: nil, author: a) }
+                return img
             case .txt:
                 return nil
             }

@@ -12,7 +12,7 @@ enum ReadName {
     private static let brackets = re(#"\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）|\{[^}]*\}|〔[^〕]*〕"#)
     private static let groups = re(#"\S*(汉化组|漢化組|汉化|漢化|翻译组|翻譯組|字幕组|字幕組|扫图组|掃圖組|嵌字)\S*"#)
     private static let volch = re("第\\s*\(num)(\\.\\d+)?\\s*[话話回卷巻册冊集章部篇]|\(num)\\s*[话話卷巻册冊]|\\b(vol|volume|ch|chap|chapter|ep|episode|act|no)\\.?\\s*\\d+(\\.\\d+)?|#\\s*\\d+")
-    private static let markers = re(#"(完结|完結|全彩|無修正|无修正|无修|無修|dl版|单行本|單行本|单行|單行|连载|連載|番外篇?|特典|\bend\b|\bfinal\b|\bfin\b)"#)
+    private static let markers = re(#"(全一[话話]|全[0-9一二三四五六七八九十]+[话話卷巻]|序章|前篇|後篇|后篇|上卷|中卷|下卷|上[册冊巻]|下[册冊巻]|完结|完結|全彩|無修正|无修正|无修|無修|dl版|单行本|單行本|单行|單行|连载|連載|番外篇?|特典|\bend\b|\bfinal\b|\bfin\b)"#)
     private static let digits = re(#"(^|[\s_\-.~])\d{1,4}(\.\d+)?(?=$|[\s_\-.~])"#)
     private static let seps = re(#"[\s_\-.~·・,，、:：|]+"#)
 
@@ -45,6 +45,11 @@ enum ReadName {
         return String(h.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
     }
 
+    /// 1.23.194 电子书：只去掉扩展名、括号里的组名，不删数字
+    static func cleanBook(_ raw: String) -> String {
+        let s = sub(groups, sub(brackets, raw)).trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "-_.~")))
+        return s.isEmpty ? raw : s
+    }
     static func toHans(_ s: String) -> String { s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s }
     static func toHant(_ s: String) -> String { s.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? s }
 
@@ -315,6 +320,16 @@ final class ReadingMeta: ObservableObject {
     }
 
     func meta(_ id: String) -> ReadMeta? { metas[id] }
+    /// 1.23.194 书架 / 轮播显示名：清洗后的系列名 → ComicInfo Series → Bangumi 中文名（卷 / 话只放副标题）
+    static func displayTitle(_ b: ReadBook) -> String {
+        if b.kind == .ebook { return b.title }
+        let t = ReadName.clean(b.title)
+        if !t.isEmpty { return t }
+        let m = shared.meta(b.id)
+        if let s = m?.ci?.series.map(ReadName.clean), !s.isEmpty { return s }
+        if let n = m?.nameCN, !n.isEmpty { return n }
+        return b.title
+    }
 
     private var saveTask: Task<Void, Never>?
     private func save() {

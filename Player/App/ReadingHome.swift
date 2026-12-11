@@ -54,6 +54,7 @@ struct ReadingHomeView: View {
     @AppStorage("reading.tab") private var tab = 0
     @State private var open: ReadOpen?
     @State private var series: ReadBook?
+    @State private var moreRecent = false
     @Environment(\.dismiss) private var dismiss
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -94,6 +95,7 @@ struct ReadingHomeView: View {
         .foregroundStyle(.white)
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $series) { b in ReadingSeriesView(bookId: b.id) }
+        .navigationDestination(isPresented: $moreRecent) { ReadingRecentGrid(kind: kind) }
         .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
         .onAppear { ReadingNav.fromReading = true }
         .task(id: store.books.count) {
@@ -157,12 +159,13 @@ struct ReadingHomeView: View {
 
     @ViewBuilder private var continueSection: some View {
         let list = Array(store.continueList(kind).prefix(kind == .comic ? 13 : 3))
-        if kind == .comic, let first = list.first {
-            // 1.23.190 漫画「继续阅读」：大封面（斜放，后面叠一张深色点阵卡）+ 书名 / 章节 / 金色进度 + 金色大按钮
-            // 1.23.191 换了一本：卡片淡入淡出 + 轻微横移（只用 opacity / offset）
-            ZStack { comicHero(first.0, first.1).id(first.0.id).transition(heroSwap) }
-                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.85), value: first.0.id)
-            if list.count > 1 { recentReadRow(Array(list.dropFirst())) }
+        if kind == .comic {
+            // 1.23.194 漫画首页顶部：手动左右滑的轮播（不自动转），下面「最近在追」
+            let items: [(ReadBook, ReadProgress?)] = list.isEmpty
+                ? store.list(.comic).sorted { $0.added > $1.added }.prefix(6).map { ($0, nil) }
+                : list.prefix(8).map { ($0.0, Optional($0.1)) }
+            if !items.isEmpty { ComicCarousel(items: items) { tapBook($0, resume: true) } }
+            if !list.isEmpty { recentReadRow(list) }
         } else if !list.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("继续阅读").font(.title3.bold()).padding(.horizontal, 16)
@@ -229,7 +232,14 @@ struct ReadingHomeView: View {
     /// 1.23.190 漫画：其余在读的，横排
     private func recentReadRow(_ list: [(ReadBook, ReadProgress)]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("最近阅读").font(.title3.bold()).padding(.horizontal, 16)
+            HStack {
+                Text("最近在追").font(.title3.bold())
+                Spacer()
+                Button { moreRecent = true } label: {
+                    HStack(spacing: 2) { Text("更多"); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)) }
+                        .font(.subheadline).foregroundStyle(.white.opacity(0.7))
+                }.buttonStyle(.plain)
+            }.padding(.horizontal, 16)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(list, id: \.0.id) { item in
@@ -300,11 +310,13 @@ struct ReadingHomeView: View {
                 ForEach(sorted) { b in
                     Button { openCard(b) } label: {
                         VStack(alignment: .leading, spacing: 6) {
-                            ReadingCoverView(book: b)
-                                .aspectRatio(0.72, contentMode: .fit)
+                            // 1.23.194 固定 2:3 海报框，封面 fill + 裁切
+                            Color.clear.aspectRatio(2.0 / 3.0, contentMode: .fit)
+                                .overlay { ReadingCoverView(book: b) }
                                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                                 .overlay(alignment: .topTrailing) { ReadShelfBadge(book: b, unread: store.unread(b)) }
-                            Text(b.title).font(.subheadline).lineLimit(2)
+                            Text(ReadingMeta.displayTitle(b)).font(.subheadline).lineLimit(2)
+                            if let a = b.author { Text(a).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1) }
                             if b.isSeries {
                                 Text("\(b.chapters.count) \(ReadName.isVolume(b.chapters[0].title) ? "卷" : "话")")
                                     .font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
@@ -569,5 +581,110 @@ struct GoldPressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .opacity(configuration.isPressed && reduceMotion ? 0.85 : 1)
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+
+// MARK: - 1.23.194 漫画首页轮播（只能手动滑，不自动转）
+
+struct ComicCarousel: View {
+    let items: [(ReadBook, ReadProgress?)]
+    let onOpen: (ReadBook) -> Void
+    @State private var idx = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let gold = ReadingHomeView.gold
+
+    var body: some View {
+        TabView(selection: $idx) {
+            ForEach(items.indices, id: \.self) { i in page(i).tag(i) }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .frame(height: 250)
+    }
+
+    private func page(_ i: Int) -> some View {
+        let b = items[i].0, p = items[i].1
+        let r = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let meta = ReadingMeta.shared.meta(b.id)
+        let summary = [meta?.summary, meta?.ci?.summary].compactMap { $0 }.first { !$0.isEmpty }
+            ?? (p.map { ReadingHomeView.progressText(b, $0) } ?? "\(b.chapters.count) \(ReadName.isVolume(b.chapters[0].title) ? "卷" : "话")")
+        let tag = p == nil ? "新加入" : (p!.percent >= 0.999 ? "已读完" : "在读 \(Int(min(1, max(0, p!.percent)) * 100))%")
+        return HStack(alignment: .center, spacing: 16) {
+            ZStack {
+                if items.count > 1 {
+                    ReadingCoverView(book: items[(i + 1) % items.count].0)
+                        .frame(width: 120, height: 180).clipShape(r)
+                        .brightness(-0.25)
+                        .rotationEffect(.degrees(7)).offset(x: 28, y: -8)
+                }
+                ReadingCoverView(book: b)
+                    .frame(width: 128, height: 192).clipShape(r)
+                    .overlay(r.strokeBorder(.white.opacity(0.18), lineWidth: 0.6))
+                    .compositingGroup()
+                    .shadow(color: .black.opacity(0.5), radius: 14, x: 0, y: 10)
+                    .rotationEffect(.degrees(-5))
+            }
+            .frame(width: 170, height: 236)
+            .contentShape(Rectangle())
+            .onTapGesture { onOpen(b) }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(tag).font(.caption2.weight(.bold)).foregroundStyle(gold)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(gold.opacity(0.18)))
+                Text(ReadingMeta.displayTitle(b)).font(.system(size: 24, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
+                Text(summary).font(.footnote).foregroundStyle(.white.opacity(0.72)).lineLimit(2)
+                HStack(spacing: 4) {
+                    ForEach(items.indices, id: \.self) { j in
+                        Capsule().fill(j == idx ? gold : .white.opacity(0.3)).frame(width: j == idx ? 16 : 6, height: 3)
+                    }
+                }
+                .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: idx)
+                .padding(.vertical, 2)
+                Button { onOpen(b) } label: {
+                    HStack(spacing: 6) { Image(systemName: "play.fill").font(.caption); Text("继续阅读").font(.subheadline.weight(.bold)) }
+                        .foregroundStyle(Color(white: 0.1))
+                        .padding(.horizontal, 16).frame(height: 36)
+                        .background(Capsule().fill(gold))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(GoldPressStyle())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 20)
+    }
+}
+
+/// 1.23.194「最近在追 › 更多」
+struct ReadingRecentGrid: View {
+    let kind: ReadKind
+    @ObservedObject private var store = ReadingStore.shared
+    @State private var open: ReadOpen?
+    private let cols = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
+    var body: some View {
+        ZStack {
+            TimeMeshBackground()
+            ScrollView {
+                LazyVGrid(columns: cols, spacing: 16) {
+                    ForEach(store.continueList(kind), id: \.0.id) { item in
+                        Button { open = ReadOpen(book: item.0, chapter: nil) } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Color.clear.aspectRatio(2.0 / 3.0, contentMode: .fit)
+                                    .overlay { ReadingCoverView(book: item.0) }
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                Text(ReadingMeta.displayTitle(item.0)).font(.subheadline).lineLimit(2)
+                                Text(ReadingHomeView.progressText(item.0, item.1)).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(16)
+            }
+            .hideTopEdge()
+        }
+        .foregroundStyle(.white)
+        .navigationTitle("最近在追")
+        .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
     }
 }

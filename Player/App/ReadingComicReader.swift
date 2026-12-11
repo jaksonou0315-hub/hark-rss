@@ -386,16 +386,58 @@ final class ReadZoomScroll: UIScrollView, UIScrollViewDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    // 1.23.194 缩放回弹偏移修复：以前 zoomScale≤1 时（包括捏合回弹、transform 还没还原）直接改 iv.frame，
+    // 视图带着缩放 transform 改 frame 会把位置算歪，缩回来后整页偏到一边。现在只在静止且正好 1 倍时排版；
+    // 图片视图 = 图片按比例适配后的大小，用 contentInset 居中，放大后拖动只能在图片范围内。
+    private var atRest: Bool { !isZooming && !isZoomBouncing && abs(zoomScale - 1) < 0.001 }
+    private func fittedSize() -> CGSize {
+        guard let img = iv.image, img.size.width > 0, img.size.height > 0, bounds.width > 1, bounds.height > 1 else { return bounds.size }
+        let s = min(bounds.width / img.size.width, bounds.height / img.size.height)
+        return CGSize(width: floor(img.size.width * s), height: floor(img.size.height * s))
+    }
+    private func centerContent() {
+        let cs = contentSize
+        let ix = max(0, (bounds.width - cs.width) / 2), iy = max(0, (bounds.height - cs.height) / 2)
+        let ins = UIEdgeInsets(top: iy, left: ix, bottom: iy, right: ix)
+        if contentInset != ins { contentInset = ins }
+    }
+    private func resetLayout() {
+        let f = fittedSize()
+        iv.transform = .identity
+        iv.frame = CGRect(origin: .zero, size: f)
+        contentSize = f
+        centerContent()
+        contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        if zoomScale <= 1.001 { iv.frame = bounds; contentSize = bounds.size }
-        if bounds.size != lastSize { lastSize = bounds.size; if focus != nil { applyFocus(animated: false) } }
+        if bounds.size != lastSize {
+            lastSize = bounds.size
+            if atRest { resetLayout() }
+            if focus != nil { applyFocus(animated: false) }
+        } else if atRest, iv.frame.size != fittedSize() || iv.frame.origin != .zero {
+            resetLayout()
+        }
     }
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { iv }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { centerContent() }
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        guard scale <= 1.001 else { centerContent(); return }
+        // 缩回 1 倍：动画回到正中
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+            if self.zoomScale != 1 { self.setZoomScale(1, animated: false) }
+            self.resetLayout()
+        }
+    }
+    private func resetZoom(animated: Bool) {
+        if animated, zoomScale != 1 { setZoomScale(1, animated: true) }    // 结束时 scrollViewDidEndZooming 排回正中
+        else { if zoomScale != 1 { setZoomScale(1, animated: false) }; resetLayout() }
+    }
     func setImage(_ i: UIImage?) {
         if iv.image !== i {
             iv.image = i
-            if zoomScale != 1 { setZoomScale(1, animated: false) }
+            resetZoom(animated: false)
             if focus != nil { applyFocus(animated: false) }
         }
     }
@@ -411,10 +453,10 @@ final class ReadZoomScroll: UIScrollView, UIScrollViewDelegate {
     private func applyFocus(animated: Bool) {
         guard bounds.width > 1, bounds.height > 1 else { return }
         guard let f = focus, let img = iv.image, img.size.width > 0, img.size.height > 0 else {
-            if zoomScale != 1 { setZoomScale(1, animated: animated) }
+            resetZoom(animated: animated)
             return
         }
-        if zoomScale <= 1.001 { iv.frame = bounds }
+        if atRest { resetLayout() }
         let b = iv.bounds.size
         let sc = min(b.width / img.size.width, b.height / img.size.height)
         let dw = img.size.width * sc, dh = img.size.height * sc
@@ -424,9 +466,12 @@ final class ReadZoomScroll: UIScrollView, UIScrollViewDelegate {
         zoom(to: r, animated: animated)
     }
     @objc private func doubleTap(_ g: UITapGestureRecognizer) {
-        if zoomScale > 1.01 { setZoomScale(1, animated: true); return }
-        let p = g.location(in: iv)
-        let w = bounds.width / 2.5, h = bounds.height / 2.5
+        if zoomScale > 1.01 { resetZoom(animated: true); return }
+        // 以点按位置为中心放大 2.5 倍（点在图片外的黑边上就按最近的图片边缘）
+        let ib = iv.bounds
+        var p = g.location(in: iv)
+        p.x = min(max(p.x, ib.minX), ib.maxX); p.y = min(max(p.y, ib.minY), ib.maxY)
+        let w = ib.width / 2.5, h = ib.height / 2.5
         zoom(to: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h), animated: true)
     }
     @objc private func singleTap(_ g: UITapGestureRecognizer) {

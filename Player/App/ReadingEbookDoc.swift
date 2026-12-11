@@ -198,6 +198,15 @@ final class ReadEpub {
     }
 
     /// 封面图片（不解压整本：直接从压缩包里取）
+    /// 1.23.194 OPF dc:creator
+    static func author(_ z: ReadZip) -> String? {
+        var op = z.entries.first { $0.name.lowercased() == "meta-inf/container.xml" }.flatMap { try? z.data($0) }.flatMap { ReadXML.parse($0) }?.first("rootfile")?.attr("full-path")
+        if op == nil { op = z.entries.first { $0.name.lowercased().hasSuffix(".opf") }?.name }
+        guard let p = op, let e = z.entries.first(where: { $0.name == p }), let d = try? z.data(e), let x = ReadXML.parse(d) else { return nil }
+        let a = x.all("creator").map { $0.fullText.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return a.isEmpty ? nil : a.joined(separator: "、")
+    }
+
     static func coverData(_ z: ReadZip) -> Data? {
         func entry(_ path: String) -> ReadZip.Entry? { z.entries.first { $0.name == path } ?? z.entries.first { $0.name.lowercased() == path.lowercased() } }
         var opfPath: String?
