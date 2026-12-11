@@ -17,7 +17,7 @@ extension MusicStore {
         let files = Set(ts.filter(\.isCue).map { $0.sourceId.uuidString + ":" + $0.file.id })
         guard !files.isEmpty else { return ts }
         let have = Set(ts.map(\.id))
-        return ts + tracks.filter { $0.isCue && !have.contains($0.id) && files.contains($0.sourceId.uuidString + ":" + $0.file.id) }
+        return ts + MusicStore.allTracks.filter { $0.isCue && !have.contains($0.id) && files.contains($0.sourceId.uuidString + ":" + $0.file.id) }
     }
 
     func deleteGroups(_ ts: [MusicTrack]) -> [MusicDeleteGroup] {
@@ -65,7 +65,7 @@ extension MusicStore {
             for t in g.tracks {
                 if let w = fail[t.file.id] { failed.append((t.title, w)) } else { gone.insert(t.id) }
             }
-            purgeDeleted(gone)          // 每个来源删完就更新，别的来源失败也不影响
+            for st in MusicStore.stores { st.purgeDeleted(gone) }          // 每个来源删完就更新，别的来源失败也不影响（1.23.188：音乐 / 有声书各自的库）
         }
         return failed
     }
@@ -80,7 +80,7 @@ extension MusicStore {
             MusicOffline.shared.remove(t)
             try? FileManager.default.removeItem(at: Lyrics.cacheURL(t.id))
             if let c = t.cover, !c.hasPrefix("http"), !stillUsed.contains(c) {
-                try? FileManager.default.removeItem(at: Self.coverDir.appendingPathComponent(c))
+                try? FileManager.default.removeItem(at: coversDir.appendingPathComponent(c))
             }
         }
         tracks = kept

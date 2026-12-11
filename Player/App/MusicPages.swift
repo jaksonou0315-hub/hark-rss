@@ -207,6 +207,7 @@ struct RoundIcon: View {
 struct MusicAlbumView: View {
     var albumId: String
     @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var bookStore = MusicStore.books      // 1.23.188 标记为音乐的书在有声书库
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var job = MusicScrapeJob.shared

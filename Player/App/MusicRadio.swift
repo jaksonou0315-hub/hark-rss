@@ -30,9 +30,11 @@ final class RadioStore: ObservableObject {
     /// 首页大卡默认显示的台
     @Published private(set) var homeId: UUID?
     private struct Saved: Codable { var stations: [RadioStation]; var subs: [RadioSub]?; var homeId: UUID? }
-    private static var file: URL { MusicStore.dir.appendingPathComponent("radio.json") }
+    /// 1.23.188：电台自己的目录，旧的 Music/radio.json 第一次启动时复制过来
+    private static var file: URL { ChannelDirs.radio.appendingPathComponent("radio.json") }
 
     private init() {
+        ChannelDirs.adopt(MusicStore.dir.appendingPathComponent("radio.json"), Self.file)
         if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
             stations = s.stations; subs = s.subs ?? []; homeId = s.homeId
         }

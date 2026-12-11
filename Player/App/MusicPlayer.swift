@@ -166,9 +166,17 @@ final class MusicPlayer: ObservableObject {
         if playing, Date().timeIntervalSince(lastResumeSave) > 5 { saveResume() }
     }
 
+    /// 1.23.188：只有音乐 / 环境音记进音乐的「最近播放」和播放次数；有声书、播客、电台各自记自己的进度
+    private func notePlayed(_ t: MusicTrack) {
+        guard !RadioStore.isRadio(t), !PodcastStore.isPodcast(t) else { return }
+        let k = MusicStore.shared.kind(of: t)
+        guard k == .music || k == .ambient else { return }
+        MusicUserData.shared.played(t.id)
+    }
+
     /// 文件源里直接点音频文件：这个文件夹的音频当队列。
     func playFiles(source s: MediaSource, files: [RemoteFile], start: RemoteFile) {
-        let lib = Dictionary(MusicStore.shared.tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let lib = Dictionary(MusicStore.allTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let lrcs = MusicStore.lyricFiles(files)
         let tracks = files.filter(\.isAudio).map { f -> MusicTrack in
             if let t = lib[s.id.uuidString + ":" + f.id] { return t }
@@ -418,7 +426,7 @@ final class MusicPlayer: ObservableObject {
         activateSession()
         updateNowPlaying()
         startTimer()
-        MusicUserData.shared.played(tr.id)
+        notePlayed(tr)
         if lyricsFor != tr.id { lyrics = []; lyricsFor = nil }
         let p = SourceStore.shared.provider(for: s)
         Task { @MainActor in
@@ -544,7 +552,7 @@ final class MusicPlayer: ObservableObject {
             elapsed = 0
             quality = ""
             duration = queue[index].duration ?? 0
-            MusicUserData.shared.played(queue[index].id)
+            notePlayed(queue[index])
             lyrics = []; lyricsFor = nil
             attach(pl.item, asset: pl.asset, media: pl.media, track: queue[index])
             updateNowPlaying()
@@ -568,7 +576,7 @@ final class MusicPlayer: ObservableObject {
         if let a = item.asset as? AVURLAsset { applyMix(item, asset: a, track: nx, fadeIn: false) }
         elapsed = 0
         duration = nx.duration ?? max(0, item.duration.seconds.isFinite ? item.duration.seconds - ns : 0)
-        MusicUserData.shared.played(nx.id)
+        notePlayed(nx)
         lyrics = []; lyricsFor = nil
         loadLyrics(nx, asset: nil)
         if playing { av.play() }
@@ -924,7 +932,7 @@ final class MusicPlayer: ObservableObject {
             softVolume = -1
             elapsed = 0
             duration = queue[index].duration ?? 0
-            MusicUserData.shared.played(queue[index].id)
+            notePlayed(queue[index])
             lyrics = []; lyricsFor = nil
             loadLyrics(queue[index], asset: nil)
             readMPVQuality(c)
@@ -1000,7 +1008,7 @@ final class MusicPlayer: ObservableObject {
             }
             let dur = (try? await asset.load(.duration))?.seconds
             MusicStore.shared.applyTags(track.id, title: title, artist: artist, album: album, duration: dur.flatMap { $0.isFinite ? $0 : nil }, artwork: art)
-            if t == self.token, let u = MusicStore.shared.tracks.first(where: { $0.id == track.id }), self.queue.indices.contains(self.index),
+            if t == self.token, let u = MusicStore.track(track.id), self.queue.indices.contains(self.index),
                self.queue[self.index].id == u.id {
                 self.queue[self.index] = u
                 self.updateNowPlaying()
@@ -1119,7 +1127,7 @@ enum MusicCoverCache {
         if let i = cache.object(forKey: c as NSString) { return i }
         guard !c.hasPrefix("http") else { return nil }
         if bad.contains(c) { return nil }
-        guard let i = UIImage(contentsOfFile: MusicStore.coverDir.appendingPathComponent(c).path) else { return nil }
+        guard let i = UIImage(contentsOfFile: MusicStore.coverURL(c).path) else { return nil }
         // 1.23.65：标签里读坏的封面（解出来是雪花噪点）当作没有封面
         if looksLikeNoise(i) { bad.insert(c); return nil }
         cache.setObject(i, forKey: c as NSString)

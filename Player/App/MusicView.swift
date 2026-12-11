@@ -40,6 +40,8 @@ struct MusicHomeView: View {
     @State private var rgMode = MusicAudioPrefs.rgMode
     @State private var fade = MusicAudioPrefs.fade
     @ObservedObject private var store = MusicStore.shared
+    /// 1.23.188：有声书单独一个库（有声书页的书、扫描提示、菜单都看它）
+    @ObservedObject private var bookStore = MusicStore.books
     @ObservedObject private var player = MusicPlayer.shared
     @State private var tab = 5
     @State private var q = ""
@@ -64,9 +66,9 @@ struct MusicHomeView: View {
 
     var body: some View {
         Group {
-            if !store.loaded {
+            if !store.loaded || !bookStore.loaded {
                 ProgressView().tint(.white).controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)   // 1.23.93 不再是黑底一条色带
-            } else if store.tracks.isEmpty && store.folders.isEmpty && !radio && !podcast {
+            } else if MusicStore.allTracks.isEmpty && MusicStore.allFolders.isEmpty && !radio && !podcast {
                 ContentUnavailableView {
                     Label("音乐库是空的", systemImage: "music.note.list")
                 } description: {
@@ -127,10 +129,11 @@ struct MusicHomeView: View {
                         default: folderList
                         }
                         } else {
-                            if let s = store.scanning, store.showsNote(kind) {
+                            let ks = MusicStore.store(forKind: kind)
+                            if let s = ks.scanning, ks.showsNote(kind) {
                                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
-                            } else if let r = store.lastResult, store.showsNote(kind) {
-                                Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
+                            } else if let r = ks.lastResult, ks.showsNote(kind) {
+                                Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { ks.lastResult = nil }
                             }
                             if kind == .audiobook && q.isEmpty {
                                 AudiobookHome(books: store.books(.audiobook))
@@ -187,10 +190,10 @@ struct MusicHomeView: View {
                 LockedMenu {
                     if bookPage {
                         // 有声书页：只放有声书用得上的
-                        Button { Task { await store.continueTags(.audiobook) } } label: { Label("继续读取标签", systemImage: "tag") }
-                            .disabled(store.scanning != nil)
-                        Button { Task { await store.rescan(kind: .audiobook) } } label: { Label("重新扫描有声书文件夹", systemImage: "arrow.clockwise") }
-                            .disabled(store.scanning != nil)
+                        Button { Task { await bookStore.continueTags(.audiobook) } } label: { Label("继续读取标签", systemImage: "tag") }
+                            .disabled(bookStore.scanning != nil)
+                        Button { Task { await bookStore.rescan(kind: .audiobook) } } label: { Label("重新扫描有声书文件夹", systemImage: "arrow.clockwise") }
+                            .disabled(bookStore.scanning != nil)
                         Picker(selection: Binding(get: { player.bookRate }, set: { player.setBookRate($0) })) {
                             ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] as [Float], id: \.self) { Text(String(format: "%g 倍", Double($0))).tag($0) }
                         } label: { Label("默认播放速度", systemImage: "gauge.with.dots.needle.50percent") }
@@ -242,7 +245,7 @@ struct MusicHomeView: View {
     private var selectableKeys: [String] {
         switch tab {
         case 0: return store.albums.map(\.id)
-        case 3: return store.folders.map(\.id.uuidString)
+        case 3: return MusicStore.allFolders.map(\.id.uuidString)
         default: return store.musicTracks.prefix(3000).map(\.id)
         }
     }
@@ -252,7 +255,7 @@ struct MusicHomeView: View {
         case 0: return store.albums.filter { picked.contains($0.id) }.flatMap(\.tracks)
         case 3:
             let ids = Set(picked.compactMap(UUID.init(uuidString:)))
-            return store.tracks.filter { ids.contains($0.folderId) }
+            return MusicStore.allTracks.filter { ids.contains($0.folderId) }
         default: return store.tracks.filter { picked.contains($0.id) }
         }
     }
@@ -375,12 +378,12 @@ struct MusicHomeView: View {
 
     private var folderList: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(store.folders) { f in
+            ForEach(MusicStore.allFolders) { f in
                 HStack {
                     Image(systemName: f.k == .music ? "folder.fill" : f.k.icon).foregroundStyle(.orange).frame(width: 24)
                     VStack(alignment: .leading) {
                         Text(f.title).lineLimit(1)
-                        Text("\(store.tracks.filter { $0.folderId == f.id }.count) 首" + (f.scannedAt.map { " · 扫描于 " + $0.formatted(date: .abbreviated, time: .shortened) } ?? ""))
+                        Text("\(MusicStore.store(for: f).tracks.filter { $0.folderId == f.id }.count) 首" + (f.scannedAt.map { " · 扫描于 " + $0.formatted(date: .abbreviated, time: .shortened) } ?? ""))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -545,7 +548,7 @@ struct TrackMenu: View {
         // ③ 前往（播放页）
         if let t0 = single, onGoto != nil || onLyrics != nil {
             // 1.23.64：播放队列里的是旧副本，专辑分组可能已重算；用曲库里最新的这首定位专辑 / 艺术家
-            let t = MusicStore.shared.tracks.first { $0.id == t0.id } ?? t0
+            let t = MusicStore.track(t0.id) ?? t0
             Section {
                 if let onGoto {
                     if MusicStore.shared.kind(of: t) == .music {
@@ -628,13 +631,13 @@ struct OfflineCacheRow: View {
             Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green)
             VStack(alignment: .leading) {
                 Text("本机缓存")
-                Text("\(offline.cachedIds.count) 首 · " + ByteCountFormatter.string(fromByteCount: offline.totalBytes, countStyle: .file)
+                Text("\(offline.musicCachedIds.count) 首 · " + ByteCountFormatter.string(fromByteCount: offline.totalBytes, countStyle: .file)
                      + (offline.downloading.isEmpty ? "" : " · 正在缓存 \(offline.downloading.count) 首"))
                     .font(.caption).foregroundStyle(.secondary)
                 if let e = offline.lastError { Text(e).font(.caption).foregroundStyle(.red).lineLimit(2) }
             }
             Spacer()
-            Button("清空") { confirm = true }.disabled(offline.cachedIds.isEmpty)
+            Button("清空") { confirm = true }.disabled(offline.musicCachedIds.isEmpty)
         }
         .padding(12)
         .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 12))
@@ -654,7 +657,7 @@ struct MusicPlaylistsSection: View {
         VStack(alignment: .leading, spacing: 0) {
             row(.favorites, "我的收藏", "heart.fill", .pink, user.favorites.count)
             row(.recent, "最近播放", "clock.fill", .orange, user.recent.count)
-            row(.offline, "已缓存到本机", "arrow.down.circle.fill", .green, offline.cachedIds.count)
+            row(.offline, "已缓存到本机", "arrow.down.circle.fill", .green, offline.musicCachedIds.count)
             HStack {
                 Text("歌单").font(.headline)
                 Spacer()

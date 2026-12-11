@@ -42,9 +42,12 @@ final class PodcastStore: ObservableObject {
 
     @Published private(set) var shows: [PodcastShow] = []
     @Published private(set) var refreshing = false
-    private static var file: URL { MusicStore.dir.appendingPathComponent("podcasts.json") }
+    /// 1.23.188：播客自己的目录（订阅、收听进度），旧的 Music/podcasts.json 第一次启动时复制过来
+    nonisolated static var dir: URL { ChannelDirs.podcasts }
+    private static var file: URL { dir.appendingPathComponent("podcasts.json") }
 
     private init() {
+        ChannelDirs.adopt(MusicStore.dir.appendingPathComponent("podcasts.json"), Self.file)
         if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode([PodcastShow].self, from: d) { shows = s }
     }
 
@@ -420,7 +423,7 @@ struct PodcastEpisodeRow: View {
         .lockedContextMenu {
             if let d = episode.duration {
                 Button {
-                    MusicResume.shared.save(PodcastStore.shared.track(episode, show: show), pos: d, dur: d)
+                    MusicResume.podcasts.save(PodcastStore.shared.track(episode, show: show), pos: d, dur: d)
                 } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
             }
             Button { UIPasteboard.general.string = episode.url } label: { Label("拷贝音频地址", systemImage: "doc.on.doc") }
@@ -432,8 +435,8 @@ struct PodcastEpisodeRow: View {
         if showArt { parts.append(show.title) }
         if let d = episode.date { parts.append(d.formatted(.dateTime.year().month().day())) }
         if let d = episode.duration { parts.append(MusicTime.text(d)) }
-        if MusicResume.shared.finished(tid) { parts.append("已听完") }
-        else if let p = MusicResume.shared.progress(tid), p > 0.01 { parts.append("听到 \(Int(p * 100))%") }
+        if MusicResume.podcasts.finished(tid) { parts.append("已听完") }
+        else if let p = MusicResume.podcasts.progress(tid), p > 0.01 { parts.append("听到 \(Int(p * 100))%") }
         return parts.joined(separator: " · ")
     }
 }
@@ -521,7 +524,7 @@ struct PodcastShowView: View {
     /// 最近有进度、还没听完的那集；没有就放最新一集
     private func resumeLast(_ s: PodcastShow) {
         let ts = store.tracks(s)
-        let r = MusicResume.shared
+        let r = MusicResume.podcasts
         let i = ts.firstIndex { r.position($0.id) != nil } ?? ts.firstIndex { !r.finished($0.id) } ?? 0
         player.play(ts, start: i)
     }

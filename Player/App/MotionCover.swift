@@ -18,7 +18,7 @@ final class MotionCoverStore {
     /// 有本地 cover.mp4 就用本地的，否则查 Apple Music
     func url(for album: MusicAlbum) async -> URL? {
         if let m = album.tracks.lazy.compactMap(\.motionCover).first {
-            let u = MusicStore.coverDir.appendingPathComponent(m)
+            let u = MusicStore.coverURL(m)
             if FileManager.default.fileExists(atPath: u.path) { return u }
         }
         guard UserDefaults.standard.object(forKey: "music.motionCover.online") as? Bool ?? true else { return nil }

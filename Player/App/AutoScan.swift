@@ -37,12 +37,12 @@ final class AutoScan {
         guard Date().timeIntervalSince(launchedAt) >= 600 else { return }
         guard Date().timeIntervalSince(last) >= Double(m) * 60 else { return }
         let lib = LibraryStore.shared, music = MusicStore.shared
-        guard !lib.scanning, music.scanning == nil else { return }
+        guard !lib.scanning, MusicStore.stores.allSatisfy({ $0.scanning == nil }) else { return }
         running = true
         defer { running = false }
         last = Date()
         await lib.scanNewOnly(include115: false)
-        for f in music.folders {
+        for f in MusicStore.allFolders {       // 1.23.188 音乐库 + 有声书库，scan 交给各自的库
             if Task.isCancelled || !AppActivity.shared.active { break }
             guard let s = SourceStore.shared.source(f.sourceId), s.kind != .pan115 else { continue }
             await music.scan(f)

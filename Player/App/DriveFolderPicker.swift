@@ -39,7 +39,7 @@ final class DrivePickModel: ObservableObject {
                 list.append(PickedDir(dir: d, kind: .video(r)))
             }
         }
-        for f in MusicStore.shared.folders where f.sourceId == source.id {
+        for f in MusicStore.allFolders where f.sourceId == source.id {
             if let d = f.dir, !list.contains(where: { $0.id == d.id }) { list.append(PickedDir(dir: d, kind: .music(f.k))) }
         }
         picked = list
@@ -69,7 +69,7 @@ final class DrivePickModel: ObservableObject {
                 if let path = FolderFavorites.shared.coverPath(source, p.dir) { FolderRules.set(source.id, path, nil) }
                 FolderFavorites.shared.setVideo(source, p.dir, on: false)
             case .music:
-                if let f = MusicStore.shared.folders.first(where: { $0.sourceId == source.id && $0.dir?.id == p.dir.id }) { MusicStore.shared.removeFolder(f) }
+                if let f = MusicStore.folder(source.id, p.dir) { MusicStore.shared.removeFolder(f) }
             }
         }
         func set(_ p: PickedDir) {

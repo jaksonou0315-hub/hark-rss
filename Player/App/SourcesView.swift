@@ -722,7 +722,7 @@ struct SourceEditor: View {
         }
         // 1.23.47：网盘还没有选过任何目录 → 先选目录（参考用户录屏），选完再关
         let picked = FolderFavorites.shared.items.contains { $0.sourceId == source.id && $0.dir != nil }
-            || MusicStore.shared.folders.contains { $0.sourceId == source.id }
+            || MusicStore.allFolders.contains { $0.sourceId == source.id }
         if !source.kind.isMediaServer, source.kind != .local, source.isLoggedIn, !picked {
             pickDirs = true
             return

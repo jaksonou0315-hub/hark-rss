@@ -544,6 +544,8 @@ struct StorageDetailView: View {
             Row(id: "字幕缓存", dirs: [tmp.appendingPathComponent("subs")]),
             Row(id: "数据请求缓存", dirs: [sup.appendingPathComponent("tmdb-cache.json"), sup.appendingPathComponent("scan"), sup.appendingPathComponent("zh-names.json"), AudioProbe.file]),
             Row(id: "离线下载", dirs: [sup.appendingPathComponent("Downloads")]),
+            // 1.23.188 有声书单独的本机缓存（音乐的在音乐页「本机缓存」里清）
+            Row(id: "有声书本机缓存", dirs: [AudiobookStore.offlineDir]),
             Row(id: "刮削日志", dirs: [sup.appendingPathComponent("logs")]),
             Row(id: "AI 字幕模型", dirs: [sup.appendingPathComponent("Models")]),
             // 1.23.185 阅读单独的缓存
@@ -585,6 +587,7 @@ struct StorageDetailView: View {
         } message: {
             if ask?.id == "文档目录" { Text("会删除导入到本机文档目录的文件。") }
             else if ask?.id == "离线下载" { Text("已下载的视频会被删除。") }
+            else if ask?.id == "有声书本机缓存" { Text("缓存到本机的有声书章节会被删除，以后播放改为在线读取。") }
             else if ask?.id == "朗读人声模型" { Text("删除 Kokoro 人声模型（含下载了一半的包），电子书朗读改用系统语音；以后可在朗读设置里重新下载（约 348 MB）。") }
         }
         .alert("要清理全部缓存吗？", isPresented: $askAll) {
@@ -609,6 +612,7 @@ struct StorageDetailView: View {
                 } else { try? fm.removeItem(at: d) }
             }
         }
+        if list.contains(where: { $0.id == "有声书本机缓存" }) { MusicOffline.shared.reindex() }
         Task { await measure() }
     }
 

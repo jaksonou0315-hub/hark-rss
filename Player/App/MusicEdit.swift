@@ -68,7 +68,7 @@ struct MusicEditHost: ViewModifier {
                 Task {
                     if let d = try? await it.loadTransferable(type: Data.self) {
                         _ = MusicStore.shared.setAlbumCover(key, data: d, manual: true)
-                        MusicPlayer.shared.refreshInfo(MusicStore.shared.tracks.filter { $0.albumKey == key })
+                        MusicPlayer.shared.refreshInfo(MusicStore.allTracks.filter { $0.albumKey == key })
                     }
                     item = nil
                     c.photoFor = nil
@@ -81,6 +81,9 @@ extension MusicStore {
     /// 音乐单曲「编辑标签」：歌名 / 歌手 / 专辑 / 专辑艺人 / 年份 / 曲序 / 碟号 / 流派，之后读标签、重新扫描都不覆盖
     func editMusicTrack(_ id: String, title: String, artist: String, album: String, track: Int?,
                         albumArtist: String? = nil, year: Int? = nil, disc: Int? = nil, genre: String? = nil) {
+        if let o = MusicStore.store(ofTrack: id), o !== self {
+            o.editMusicTrack(id, title: title, artist: artist, album: album, track: track, albumArtist: albumArtist, year: year, disc: disc, genre: genre); return
+        }
         guard let j = tracks.firstIndex(where: { $0.id == id }) else { return }
         var t = tracks[j]
         t.title = title
@@ -201,7 +204,7 @@ struct MusicTrackEditSheet: View {
                 }
             }
             .onAppear {
-                let t = MusicStore.shared.tracks.first { $0.id == track.id } ?? track
+                let t = MusicStore.track(track.id) ?? track
                 title = t.title
                 artist = t.artist == "未知歌手" ? "" : t.artist
                 album = t.album

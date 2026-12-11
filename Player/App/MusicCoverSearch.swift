@@ -338,7 +338,7 @@ struct CoverPickerView: View {
 
     /// 同文件夹图片：沿音乐库文件夹按子文件夹名往下列（115 不列，防风控）
     private func loadFolder() async {
-        guard let t = albumObj?.tracks.first, let folder = MusicStore.shared.folders.first(where: { $0.id == t.folderId }),
+        guard let t = albumObj?.tracks.first, let folder = MusicStore.allFolders.first(where: { $0.id == t.folderId }),
               let s = SourceStore.shared.source(t.sourceId) else { folderNote = "找不到这张专辑所在的文件夹"; return }
         if s.kind == .pan115 { folderNote = "115 不支持（避免风控），请从相册选"; return }
         loadingFolder = true

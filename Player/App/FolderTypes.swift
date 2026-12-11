@@ -219,7 +219,7 @@ struct FolderTypeChip: View {
     private func ensureVideo() -> String? {
         // 已在影视收藏里（自己收藏或继承上级）就直接用它的路径
         if !music.contains(source, dir), let p = favs.coverPath(source, dir) { return p }
-        if let f = music.folders.first(where: { $0.sourceId == source.id && $0.dir?.id == dir.id }) { music.removeFolder(f) }
+        if let f = MusicStore.folder(source.id, dir) { music.removeFolder(f) }
         favs.setVideo(source, dir, on: true)
         return favs.coverPath(source, dir)
     }

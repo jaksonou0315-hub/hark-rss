@@ -43,13 +43,13 @@ final class FolderFavorites: ObservableObject {
         // 1.23.46：在音乐里浏览时、或这个文件夹已经在音乐库里，收藏只作用于音乐库，不加进影视媒体库
         if music || (d != nil && MusicStore.shared.contains(s, d)) {
             let ms = MusicStore.shared
-            if let f = ms.folders.first(where: { $0.sourceId == s.id && $0.dir?.id == d?.id }) { ms.removeFolder(f); return "已从音乐库移除" }
+            if let f = MusicStore.folder(s.id, d) { ms.removeFolder(f); return "已从音乐库移除" }
             return ms.addFolder(source: s, dir: d, kind: d.flatMap { Self.musicKind($0.name) } ?? .music) + "，在 文件源 › 音乐"
         }
         if let d, let k = Self.musicKind(d.name) {
             if items.contains(where: { $0.id == fid(s, d) }) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d); save() }
             let ms = MusicStore.shared
-            if let f = ms.folders.first(where: { $0.sourceId == s.id && $0.dir?.id == d.id }) { ms.removeFolder(f); return "已从音乐库移除" }
+            if let f = MusicStore.folder(s.id, d) { ms.removeFolder(f); return "已从音乐库移除" }
             return ms.addFolder(source: s, dir: d, kind: k) + "，在 文件源 › 音乐"
         }
         if items.contains(where: { $0.id == fid(s, d) }) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d); save(); return "已取消收藏，并从媒体库移除" }

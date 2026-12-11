@@ -75,6 +75,15 @@ final class MusicUserData: ObservableObject {
         changed()
     }
     func clearRecent() { recent = []; changed() }
+    /// 1.23.188：有声书 / 播客 / 电台不再记进音乐的最近播放和播放次数；以前记进来的清掉（收藏、歌单不动）
+    func dropHistory(_ drop: (String) -> Bool) {
+        let r = recent.filter { !drop($0) }
+        let p = plays.filter { !drop($0.key) }
+        let l = playLog.filter { !drop($0.id) }
+        guard r.count != recent.count || p.count != plays.count || l.count != playLog.count else { return }
+        recent = r; plays = p; playLog = l
+        changed()
+    }
 
     /// 1.23.65：扫描认出歌换了位置（新 id），收藏、最近、歌单、播放次数跟着换
     func remap(_ map: [String: String]) {
@@ -139,7 +148,7 @@ final class MusicUserData: ObservableObject {
 
     /// Tracks this device knows, in the list's order (a track on a drive not added here is skipped).
     func resolve(_ ids: [String]) -> [MusicTrack] {
-        let lib = Dictionary(MusicStore.shared.tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let lib = Dictionary(MusicStore.allTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return ids.compactMap { lib[$0] }
     }
 
@@ -296,6 +305,7 @@ final class MusicOffline: ObservableObject {
     private var queue: [MusicTrack] = []
     private var running = false
 
+    /// 音乐的本机缓存；有声书的在 Audiobooks/Offline（1.23.188 分开存，下载队列还是这一个）
     static let dir: URL = {
         let d = MusicStore.dir.appendingPathComponent("Offline", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
@@ -304,28 +314,53 @@ final class MusicOffline: ObservableObject {
         try? v.setResourceValues(rv)
         return d
     }()
+    static var bookDir: URL { AudiobookStore.offlineDir }
 
     private init() {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: Self.dir.path)) ?? []
-        index = Dictionary(names.map { (($0 as NSString).deletingPathExtension, $0) }, uniquingKeysWith: { a, _ in a })
+        index = Self.scan()
         cachedIds = []
         refreshIds()
     }
 
-    /// md5(track id) → file name
-    private var index: [String: String] = [:]
+    /// md5(track id) → 本机文件
+    private var index: [String: URL] = [:]
+    private static func scan() -> [String: URL] {
+        var out: [String: URL] = [:]
+        for d in [dir, bookDir] {
+            for n in (try? FileManager.default.contentsOfDirectory(atPath: d.path)) ?? [] where out[(n as NSString).deletingPathExtension] == nil {
+                out[(n as NSString).deletingPathExtension] = d.appendingPathComponent(n)
+            }
+        }
+        return out
+    }
+    /// 两个库读完 / 迁移挪过文件后重新索引
+    func reindex() { index = Self.scan(); refreshIds() }
+    /// 这首该缓存到哪个目录（有声书库里的 → 有声书缓存）
+    private func folder(for t: MusicTrack) -> URL { MusicStore.store(ofTrack: t.id) === MusicStore.books ? Self.bookDir : Self.dir }
+    /// 文件夹换了库：已缓存的文件挪到那个库的缓存目录
+    func relocate(_ ts: [MusicTrack]) {
+        let fm = FileManager.default
+        for t in ts {
+            let k = Hash.md5(t.offlineId)
+            guard let u = index[k] else { continue }
+            let dst = folder(for: t).appendingPathComponent(u.lastPathComponent)
+            guard dst != u, !fm.fileExists(atPath: dst.path), (try? fm.moveItem(at: u, to: dst)) != nil else { continue }
+            index[k] = dst
+        }
+    }
 
     func refreshIds() {
         let keys = Set(index.keys)
-        cachedIds = Set(MusicStore.shared.tracks.filter { keys.contains(Hash.md5($0.offlineId)) }.map(\.id))
+        cachedIds = Set(MusicStore.allTracks.filter { keys.contains(Hash.md5($0.offlineId)) }.map(\.id))
     }
 
     func localURL(_ t: MusicTrack) -> URL? {
-        guard let n = index[Hash.md5(t.offlineId)] else { return nil }
-        let u = Self.dir.appendingPathComponent(n)
+        guard let u = index[Hash.md5(t.offlineId)] else { return nil }
         return FileManager.default.fileExists(atPath: u.path) ? u : nil
     }
     func isCached(_ t: MusicTrack) -> Bool { index[Hash.md5(t.offlineId)] != nil }
+    /// 音乐库里已缓存的（音乐页的「本机缓存」只算音乐）
+    var musicCachedIds: Set<String> { cachedIds.intersection(MusicStore.shared.tracks.map(\.id)) }
 
     func download(_ tracks: [MusicTrack]) {
         var seen = Set<String>()
@@ -354,10 +389,10 @@ final class MusicOffline: ObservableObject {
                 }
                 let ext = t.file.ext.isEmpty ? (m.url.pathExtension.isEmpty ? "audio" : m.url.pathExtension) : t.file.ext
                 let name = Hash.md5(t.offlineId) + "." + ext
-                let dest = Self.dir.appendingPathComponent(name)
+                let dest = folder(for: t).appendingPathComponent(name)
                 try? FileManager.default.removeItem(at: dest)
                 try FileManager.default.moveItem(at: tmp, to: dest)
-                index[Hash.md5(t.offlineId)] = name
+                index[Hash.md5(t.offlineId)] = dest
                 refreshIds()
             } catch {
                 lastError = "「\(t.title)」缓存失败：\(error.localizedDescription)"
@@ -368,20 +403,23 @@ final class MusicOffline: ObservableObject {
     }
 
     func remove(_ t: MusicTrack) {
-        guard let n = index.removeValue(forKey: Hash.md5(t.offlineId)) else { return }
-        try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(n))
+        guard let u = index.removeValue(forKey: Hash.md5(t.offlineId)) else { return }
+        try? FileManager.default.removeItem(at: u)
         refreshIds()
     }
 
+    /// 音乐页「全部删除」：只删音乐的缓存（有声书的在设置 › 存储与缓存里单独清）
     func removeAll() {
-        for n in index.values { try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(n)) }
-        index = [:]
-        cachedIds = []
+        for (k, u) in index where u.deletingLastPathComponent().standardizedFileURL == Self.dir.standardizedFileURL {
+            try? FileManager.default.removeItem(at: u); index[k] = nil
+        }
+        refreshIds()
     }
 
+    /// 音乐缓存占用
     var totalBytes: Int64 {
-        index.values.reduce(Int64(0)) { sum, n in
-            let a = try? FileManager.default.attributesOfItem(atPath: Self.dir.appendingPathComponent(n).path)
+        index.values.filter { $0.deletingLastPathComponent().standardizedFileURL == Self.dir.standardizedFileURL }.reduce(Int64(0)) { sum, u in
+            let a = try? FileManager.default.attributesOfItem(atPath: u.path)
             return sum + ((a?[.size] as? NSNumber)?.int64Value ?? 0)
         }
     }
@@ -678,10 +716,13 @@ enum MusicOnline {
 
 
 // MARK: - 有声书 / 播客的收听进度（只存本机）
+// 1.23.188：分开存。有声书（含网盘里旧的播客文件夹）→ Audiobooks/resume.json；在线播客 → Podcasts/resume.json。
+// MusicResume.shared 是有声书的；传进来的是在线播客单集（id 以 pod: 开头）时自动转给 MusicResume.podcasts，播放器和播放页不用改。
 
 @MainActor
 final class MusicResume: ObservableObject {
-    static let shared = MusicResume()
+    static let shared = MusicResume(file: AudiobookStore.dir.appendingPathComponent("resume.json"))
+    static let podcasts = MusicResume(file: PodcastStore.dir.appendingPathComponent("resume.json"))
     struct Entry: Codable { var pos: Double; var dur: Double; var at: Date }
     private struct Saved: Codable { var items: [String: Entry]; var last: [String: String] }
     /// 1.23.28：不用 @Published。播放中每 5 秒的定时保存不通知界面（否则书架、书页每 5 秒重绘，长按菜单会乱跳），
@@ -690,43 +731,88 @@ final class MusicResume: ObservableObject {
     /// 专辑（书）→ 最近听的那一集
     private(set) var last: [String: String] = [:]
     private var saveTask: Task<Void, Never>?
-    private nonisolated static var file: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Music/resume.json")
+    private let file: URL
+
+    private init(file: URL) {
+        self.file = file
+        Self.splitLegacy()
+        if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: d) { items = s.items; last = s.last }
     }
 
-    private init() {
-        if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) { items = s.items; last = s.last }
+    /// 旧版本有声书和播客的进度在同一个 Music/resume.json：拆成两份（一次，旧文件留着）
+    private static func splitLegacy() {
+        let key = "channels.resume.split.v1"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        defer { UserDefaults.standard.set(true, forKey: key) }
+        let old = ChannelDirs.music.appendingPathComponent("resume.json")
+        guard let d = try? Data(contentsOf: old), let s = try? JSONDecoder().decode(Saved.self, from: d) else { return }
+        let bookFile = AudiobookStore.dir.appendingPathComponent("resume.json"), podFile = PodcastStore.dir.appendingPathComponent("resume.json")
+        let book = Saved(items: s.items.filter { !isPod($0.key) }, last: s.last.filter { !isPod($0.value) })
+        let pod = Saved(items: s.items.filter { isPod($0.key) }, last: s.last.filter { isPod($0.value) })
+        let enc = JSONEncoder()
+        if !FileManager.default.fileExists(atPath: bookFile.path), let x = try? enc.encode(book) { try? x.write(to: bookFile, options: .atomic) }
+        if !FileManager.default.fileExists(atPath: podFile.path), let x = try? enc.encode(pod) { try? x.write(to: podFile, options: .atomic) }
+    }
+    nonisolated static func isPod(_ id: String) -> Bool { id.hasPrefix("pod:") }
+    /// 在线播客单集交给播客自己的进度
+    private func route(_ id: String) -> MusicResume { self === Self.shared && Self.isPod(id) ? Self.podcasts : self }
+    private func notify() {
+        objectWillChange.send()
+        if self !== Self.shared { Self.shared.objectWillChange.send() }      // 播放页 / 目录观察的是 shared
     }
 
-    func finished(_ id: String) -> Bool { items[id].map { $0.dur > 0 && $0.dur - $0.pos < 20 } ?? false }
+    func finished(_ id: String) -> Bool {
+        let r = route(id); if r !== self { return r.finished(id) }
+        return items[id].map { $0.dur > 0 && $0.dur - $0.pos < 20 } ?? false
+    }
     /// 续播位置：没听过或已听完返回 nil
     func position(_ id: String) -> Double? {
+        let r = route(id); if r !== self { return r.position(id) }
         guard let e = items[id], e.pos > 5, !finished(id) else { return nil }
         return e.pos
     }
-    func progress(_ id: String) -> Double? { items[id].flatMap { $0.dur > 0 ? min(1, $0.pos / $0.dur) : nil } }
+    func progress(_ id: String) -> Double? {
+        let r = route(id); if r !== self { return r.progress(id) }
+        return items[id].flatMap { $0.dur > 0 ? min(1, $0.pos / $0.dur) : nil }
+    }
 
     func save(_ t: MusicTrack, pos: Double, dur: Double, quiet: Bool = false) {
+        let r = route(t.id); if r !== self { r.save(t, pos: pos, dur: dur, quiet: quiet); return }
         guard pos.isFinite, pos >= 0 else { return }
         let wasDone = finished(t.id)
         let newEntry = Entry(pos: pos, dur: dur.isFinite ? dur : 0, at: Date())
         // 换了一集、或者刚好听完 / 不再算听完：要让界面知道
         let visible = !quiet || last[t.albumKey] != t.id || items[t.id] == nil
             || wasDone != (newEntry.dur > 0 && newEntry.dur - newEntry.pos < 20)
-        if visible { objectWillChange.send() }
+        if visible { notify() }
         items[t.id] = newEntry
         last[t.albumKey] = t.id
         persist()
     }
-    func reset(_ ids: [String]) { objectWillChange.send(); for i in ids { items[i] = nil }; persist() }
+    func reset(_ ids: [String]) {
+        let pods = self === Self.shared ? ids.filter(Self.isPod) : []
+        if !pods.isEmpty { Self.podcasts.reset(pods) }
+        let mine = ids.filter { !pods.contains($0) }
+        guard !mine.isEmpty else { return }
+        notify(); for i in mine { items[i] = nil }; persist()
+    }
     /// 书改名后，「最近听到哪一集」跟着换 key
     func moveBook(_ old: String, to new: String) {
-        if let v = last.removeValue(forKey: old) { objectWillChange.send(); last[new] = v; persist() }
+        if let v = last.removeValue(forKey: old) { notify(); last[new] = v; persist() }
     }
-    func lastPlayed(_ ids: [String]) -> Date? { ids.compactMap { items[$0]?.at }.max() }
+    func lastPlayed(_ ids: [String]) -> Date? {
+        if self === Self.shared, ids.contains(where: Self.isPod) {
+            return [Self.podcasts.lastPlayed(ids.filter(Self.isPod)), ids.compactMap { items[$0]?.at }.max()].compactMap { $0 }.max()
+        }
+        return ids.compactMap { items[$0]?.at }.max()
+    }
     func markDone(_ ts: [MusicTrack]) {
-        objectWillChange.send()
-        for t in ts {
+        let pods = self === Self.shared ? ts.filter { Self.isPod($0.id) } : []
+        if !pods.isEmpty { Self.podcasts.markDone(pods) }
+        let mine = ts.filter { !(self === Self.shared && Self.isPod($0.id)) }
+        guard !mine.isEmpty else { return }
+        notify()
+        for t in mine {
             let d = max(1, t.duration ?? items[t.id]?.dur ?? 1)
             items[t.id] = Entry(pos: d, dur: d, at: Date())
         }
@@ -736,7 +822,7 @@ final class MusicResume: ObservableObject {
     private func persist() {
         saveTask?.cancel()
         let s = Saved(items: items, last: last)
-        let url = Self.file
+        let url = file
         saveTask = Task.detached(priority: .utility) {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             if Task.isCancelled { return }

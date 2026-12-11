@@ -167,20 +167,34 @@ struct MusicArtist: Identifiable {
 
 @MainActor
 final class MusicStore: ObservableObject {
-    static let shared = MusicStore()
+    /// 1.23.188：音乐（含环境音）和有声书分成两个独立的库（各自的文件夹、曲目、封面、扫描、读标签），播放器还是同一个。
+    /// 音乐 → Application Support/Music；有声书 → Application Support/Audiobooks（见 AudiobookStore.swift）
+    enum Channel { case music, audiobook }
+    static let shared = MusicStore(.music)
+    static let books = MusicStore(.audiobook)
+    let channel: Channel
+    var isBooks: Bool { channel == .audiobook }
 
-    @Published var folders: [MusicFolder] = [] { didSet { cache = [:]; owners = nil; kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }); MusicDirs.set(folders) } }
-    @Published var tracks: [MusicTrack] = [] { didSet { cache = [:]; owners = nil; rebuildPinyin(); ArtistAlias.shared.scheduleAuto(); MusicRegions.shared.schedule() } }
+    @Published var folders: [MusicFolder] = [] { didSet { kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }); Self.libraryChanged(self); MusicDirs.set(MusicStore.allFolders) } }
+    @Published var tracks: [MusicTrack] = [] { didSet { Self.libraryChanged(self); rebuildPinyin(); if !isBooks { ArtistAlias.shared.scheduleAuto(); MusicRegions.shared.schedule() } } }
     /// 1.23.24：文件夹套文件夹（例如整个网盘加成「音乐」，里面的「有声书」又单独加成有声书）时，
     /// 同一个文件只算在最里层那个文件夹，类型跟最里层走，不会两边都出现
-    private var owners: [String: UUID]?
+    nonisolated(unsafe) private static var owners: [String: UUID]?
+    /// 任一库的文件夹 / 曲目变了：两个库的分组缓存都失效（文件夹套文件夹、单本标记互移要跨库判断）
+    static func libraryChanged(_ who: MusicStore) {
+        owners = nil
+        who.cache = [:]
+        let other = who.isBooks ? shared : books
+        if other !== who { other.cache = [:] }
+    }
     private static func depth(_ f: MusicFolder) -> Int {
         guard let d = f.dir else { return 0 }
         let n = d.path.split(separator: "/").count
         return n > 0 ? n : 1
     }
     private func ownerMap() -> [String: UUID] {
-        if let o = owners { return o }
+        if let o = Self.owners { return o }
+        let folders = MusicStore.allFolders, tracks = MusicStore.allTracks
         // 1.23.27：有的网盘 path 不是完整路径，按层级判断会判错。改成：同一个文件出现在几个文件夹里时，
         // 归文件少的那个（里层文件夹一定比外层少）；一样多再看层级
         let dep = Dictionary(folders.map { ($0.id, Self.depth($0)) }, uniquingKeysWith: { a, _ in a })
@@ -193,17 +207,19 @@ final class MusicStore: ObservableObject {
             if let b = best[t.id], b.0 < n || (b.0 == n && b.1 >= d) { continue }
             best[t.id] = (n, d); o[t.id] = t.folderId
         }
-        owners = o
+        Self.owners = o
         return o
     }
+    /// 同一个文件在几个文件夹里时，它算在哪个文件夹（跨音乐库和有声书库）
+    func owningFolder(of trackId: String) -> UUID? { ownerMap()[trackId] }
     /// 这个文件夹下面又单独加进音乐库的子文件夹（扫描时跳过，交给它自己）
     private func childFolderDirIds(of folder: MusicFolder) -> Set<String> {
-        Set(folders.filter { $0.id != folder.id && $0.sourceId == folder.sourceId }.compactMap { $0.dir?.id })
+        Set(MusicStore.allFolders.filter { $0.id != folder.id && $0.sourceId == folder.sourceId }.compactMap { $0.dir?.id })
     }
     private var kindMap: [UUID: MusicKind] = [:]
     func kind(of t: MusicTrack) -> MusicKind {
         if PodcastStore.isPodcast(t) { return .podcast }
-        let k = kindMap[t.folderId] ?? .music
+        let k = MusicStore.books.kindMap[t.folderId] ?? MusicStore.shared.kindMap[t.folderId] ?? .music
         // 有声书里单本「标记为音乐」
         if k != .music, BookPrefs.shared.asMusic.contains(t.albumKey) { return .music }
         // 音乐里单张专辑「标记为有声书」
@@ -211,14 +227,14 @@ final class MusicStore: ObservableObject {
         return k
     }
     /// 文件夹本身的类型（不算单本 / 单张的标记）
-    func folderKind(of t: MusicTrack) -> MusicKind { kindMap[t.folderId] ?? .music }
-    /// 书的设置变了（标记为音乐 / 从 App 移除）：重新分组
-    func regroup() { cache = [:]; objectWillChange.send() }
+    func folderKind(of t: MusicTrack) -> MusicKind { MusicStore.books.kindMap[t.folderId] ?? MusicStore.shared.kindMap[t.folderId] ?? .music }
+    /// 书的设置变了（标记为音乐 / 从 App 移除）：重新分组（标记会让一本书在两个库之间显示，两边都刷新）
+    func regroup() { for s in MusicStore.stores { s.cache = [:]; s.objectWillChange.send() } }
     /// 改了书名 / 作者后旧 id → 新 id（打开着的页面跟过去）
     @Published var renamedBooks: [String: String] = [:]
     /// 音乐库里出现过的类型（音乐总在第一个）
     var kindsPresent: [MusicKind] {
-        let ks = Set(folders.map(\.k))
+        let ks = Set(MusicStore.allFolders.map(\.k))
         // 1.23.36：网盘播客不再显示（播客改成在线订阅，单独一个标签）
         return MusicKind.folderKinds.filter { $0 == .music || ks.contains($0) }
     }
@@ -241,14 +257,14 @@ final class MusicStore: ObservableObject {
                 }
             }
             let done = out
-            await MainActor.run { MusicStore.shared.pinyin = done }
+            await MainActor.run { self.pinyin = done }
         }
     }
 
     /// 支持原文、全拼、首字母（「zjl」「zhoujielun」都能搜到周杰伦）
     func matches(_ s: String, _ q: String) -> Bool {
         if q.isEmpty || s.localizedCaseInsensitiveContains(q) { return true }
-        guard let k = pinyin[s], !k.isEmpty else { return false }
+        guard let k = pinyin[s] ?? (isBooks ? MusicStore.shared : MusicStore.books).pinyin[s], !k.isEmpty else { return false }
         let qq = q.lowercased().filter { $0 != " " }
         return !qq.isEmpty && qq.allSatisfy({ $0.isASCII }) && PinyinKey.match(k, qq)
     }
@@ -261,6 +277,7 @@ final class MusicStore: ObservableObject {
     /// 1.23.50：这个网盘文件夹属于哪个音乐库文件夹（本身就是，或在它下面）。inherited：调用方已知它在音乐库里，按曲目路径再找一次
     func owner(_ s: MediaSource, _ dir: RemoteFile?, inherited: Bool) -> MusicFolder? {
         guard let dir else { return nil }
+        let folders = MusicStore.allFolders, tracks = MusicStore.allTracks, mvs = MusicStore.shared.mvs + MusicStore.books.mvs
         if let f = folders.first(where: { $0.sourceId == s.id && $0.dir?.id == dir.id }) { return f }
         func trim(_ p: String) -> String { p.hasSuffix("/") ? String(p.dropLast()) : p }
         let p = trim(dir.path)
@@ -278,29 +295,31 @@ final class MusicStore: ObservableObject {
     }
     /// 1.23.26：音乐库文件夹里的视频文件当 MV，单独存，不进歌曲 / 专辑 / 歌手的统计
     @Published var mvs: [MusicTrack] = []
-    nonisolated static var mvFile: URL { dir.appendingPathComponent("mvs.json") }
 
     private var cache: [MusicKind: (tracks: [MusicTrack], albums: [MusicAlbum], artists: [String: [MusicAlbum]])] = [:]
     private var saveTask: Task<Void, Never>?
 
+    /// 音乐库的目录（歌词缓存、收藏 / 歌单、离线缓存等音乐自己的数据也在这里）
     static let dir: URL = {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Music", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }()
+    /// 音乐库的封面目录（有声书的在 Audiobooks/Covers；按文件名找封面用 coverURL）
     static let coverDir: URL = {
         let d = dir.appendingPathComponent("Covers", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }()
-    /// 1.22.91–92 的整库单文件，读到就迁移
-    private nonisolated static var legacyFile: URL { dir.appendingPathComponent("music.json") }
-    private nonisolated static var foldersFile: URL { dir.appendingPathComponent("folders.json") }
-    private static let tracksDir: URL = {
-        let d = dir.appendingPathComponent("Tracks", isDirectory: true)
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d
-    }()
+    /// 这个库自己的目录：音乐 = Music，有声书 = Audiobooks
+    let root: URL
+    /// 这个库自己的封面目录
+    let coversDir: URL
+    private let tracksDir: URL
+    /// 1.22.91–92 的整库单文件，读到就迁移（只有音乐库有）
+    private var legacyFile: URL { root.appendingPathComponent("music.json") }
+    private var foldersFile: URL { root.appendingPathComponent("folders.json") }
+    var mvFile: URL { root.appendingPathComponent("mvs.json") }
 
     private struct Saved: Codable { var folders: [MusicFolder]; var tracks: [MusicTrack] }
 
@@ -309,45 +328,55 @@ final class MusicStore: ObservableObject {
     /// 每个来源上次写盘的内容指纹，没变就不重写
     private var savedSig: [UUID: UInt64] = [:]
 
-    private init() {
-        Task.detached(priority: .userInitiated) {
-            let r = MusicStore.readAll()
+    private init(_ channel: Channel) {
+        self.channel = channel
+        let fm = FileManager.default
+        root = channel == .music ? Self.dir : AudiobookStore.dir
+        coversDir = channel == .music ? Self.coverDir : AudiobookStore.coverDir
+        tracksDir = root.appendingPathComponent("Tracks", isDirectory: true)
+        try? fm.createDirectory(at: tracksDir, withIntermediateDirectories: true)
+        let paths = (legacy: legacyFile, folders: foldersFile, tracks: tracksDir, mvs: mvFile)
+        Task.detached(priority: .userInitiated) { [self] in
+            // 1.23.188：第一次启动新版本时把旧的合在一起的音乐库拆成 音乐 / 有声书 两个库（只做一次，旧文件留备份）
+            ChannelSplit.runIfNeeded()
+            let r = MusicStore.readAll(paths)
             await MainActor.run {
-                let me = MusicStore.shared
+                let me = self
                 // 读盘期间如果已经有新扫描结果，保留新的
                 if me.folders.isEmpty { me.folders = r.folders }
                 if me.tracks.isEmpty { me.tracks = r.tracks }
                 me.savedSig = r.sig
                 if me.mvs.isEmpty { me.mvs = r.mvs }
                 me.loaded = true
-                MusicOffline.shared.refreshIds()
+                MusicOffline.shared.reindex()
                 me.purgeOrphans()
-                // 1.23.33：已导入的歌按新规则重算专辑分组（不重扫网盘），旧 key 上的设置迁到新 key
+                // 1.23.33：已导入的歌按新规则重算专辑分组（不重扫网盘），旧 key 上的设置迁到新 key（有声书库没有音乐文件夹，不跑）
                 let regrouped = me.applyGrouping()
                 // 1.23.47：散装文件夹里被同一张图「乱套」的封面清掉，重新读取标签后换成歌曲自带封面
                 var all = me.tracks
                 let fixed = MusicStore.dropMixedFolderCovers(&all)
                 if fixed > 0 { me.tracks = all }
                 if r.migrated || regrouped || fixed > 0 { me.save() }
+                if me.isBooks { ChannelSplit.cleanMusicHistory() }
             }
         }
     }
 
-    private nonisolated static func readAll() -> (folders: [MusicFolder], tracks: [MusicTrack], sig: [UUID: UInt64], migrated: Bool, mvs: [MusicTrack]) {
+    private nonisolated static func readAll(_ paths: (legacy: URL, folders: URL, tracks: URL, mvs: URL)) -> (folders: [MusicFolder], tracks: [MusicTrack], sig: [UUID: UInt64], migrated: Bool, mvs: [MusicTrack]) {
         let dec = JSONDecoder()
-        let mvs = (try? Data(contentsOf: mvFile)).flatMap { try? dec.decode([MusicTrack].self, from: $0) } ?? []
-        if let d = try? Data(contentsOf: legacyFile), let s = try? dec.decode(Saved.self, from: d) {
-            try? FileManager.default.removeItem(at: legacyFile)
+        let mvs = (try? Data(contentsOf: paths.mvs)).flatMap { try? dec.decode([MusicTrack].self, from: $0) } ?? []
+        if let d = try? Data(contentsOf: paths.legacy), let s = try? dec.decode(Saved.self, from: d) {
+            try? FileManager.default.removeItem(at: paths.legacy)
             return (s.folders, s.tracks, [:], true, mvs)
         }
-        let folders = (try? Data(contentsOf: foldersFile)).flatMap { try? dec.decode([MusicFolder].self, from: $0) } ?? []
+        let folders = (try? Data(contentsOf: paths.folders)).flatMap { try? dec.decode([MusicFolder].self, from: $0) } ?? []
         var tracks: [MusicTrack] = []
         var sig: [UUID: UInt64] = [:]
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: tracksDir.path)) ?? []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: paths.tracks.path)) ?? []
         for n in names where n.hasSuffix(".json") {
             autoreleasepool {
                 guard let id = UUID(uuidString: String(n.dropLast(5))),
-                      let d = try? Data(contentsOf: tracksDir.appendingPathComponent(n)),
+                      let d = try? Data(contentsOf: paths.tracks.appendingPathComponent(n)),
                       let t = try? dec.decode([MusicTrack].self, from: d) else { return }
                 tracks += t
                 sig[id] = SyncDrive.fnv(d)
@@ -361,12 +390,13 @@ final class MusicStore: ObservableObject {
         guard loaded else { return }
         saveTask?.cancel()
         let folders = self.folders, tracks = self.tracks, old = savedSig, mvs = self.mvs
-        saveTask = Task.detached(priority: .utility) {
+        let foldersFile = self.foldersFile, mvFile = self.mvFile, tracksDir = self.tracksDir
+        saveTask = Task.detached(priority: .utility) { [self] in
             try? await Task.sleep(nanoseconds: 800_000_000)
             if Task.isCancelled { return }
             let enc = JSONEncoder()
-            if let d = try? enc.encode(folders) { try? d.write(to: MusicStore.foldersFile, options: .atomic) }
-            if let d = try? enc.encode(mvs) { try? d.write(to: MusicStore.mvFile, options: .atomic) }
+            if let d = try? enc.encode(folders) { try? d.write(to: foldersFile, options: .atomic) }
+            if let d = try? enc.encode(mvs) { try? d.write(to: mvFile, options: .atomic) }
             let groups = Dictionary(grouping: tracks, by: \.sourceId)
             var sig: [UUID: UInt64] = [:]
             for (id, ts) in groups {
@@ -375,15 +405,15 @@ final class MusicStore: ObservableObject {
                     let h = SyncDrive.fnv(d)
                     sig[id] = h
                     if old[id] != h {
-                        try? d.write(to: MusicStore.tracksDir.appendingPathComponent(id.uuidString + ".json"), options: .atomic)
+                        try? d.write(to: tracksDir.appendingPathComponent(id.uuidString + ".json"), options: .atomic)
                     }
                 }
             }
             for id in old.keys where groups[id] == nil {
-                try? FileManager.default.removeItem(at: MusicStore.tracksDir.appendingPathComponent(id.uuidString + ".json"))
+                try? FileManager.default.removeItem(at: tracksDir.appendingPathComponent(id.uuidString + ".json"))
             }
             let done = sig
-            await MainActor.run { MusicStore.shared.savedSig = done }
+            await MainActor.run { self.savedSig = done }
         }
     }
 
@@ -393,7 +423,10 @@ final class MusicStore: ObservableObject {
         if let c = cache[kind] { return c }
         let hidden = BookPrefs.shared.hiddenKeys
         let own = ownerMap()
-        let mine = tracks.filter { own[$0.id] == $0.folderId && self.kind(of: $0) == kind && (hidden.isEmpty || !hidden.contains($0.albumKey)) }
+        // 1.23.188：另一个库里被单独「标记为音乐 / 有声书」的那几本也显示在这边（数据还在原来的库里）
+        let marks = isBooks ? BookPrefs.shared.asBook : BookPrefs.shared.asMusic
+        let pool = marks.isEmpty ? tracks : tracks + (isBooks ? MusicStore.shared : MusicStore.books).tracks.filter { marks.contains($0.albumKey) }
+        let mine = pool.filter { own[$0.id] == $0.folderId && self.kind(of: $0) == kind && (hidden.isEmpty || !hidden.contains($0.albumKey)) }
         var groups: [String: [MusicTrack]] = [:]
         var order: [String] = []
         for t in mine {
@@ -421,7 +454,10 @@ final class MusicStore: ObservableObject {
     /// 只算音乐类型文件夹里的歌（有声书、播客、环境音不进专辑 / 歌手 / 歌曲）
     var musicTracks: [MusicTrack] { build().tracks }
     /// 有声书 / 播客 / 环境音：每个子文件夹（专辑名）一本
-    func books(_ k: MusicKind) -> [MusicAlbum] { build(k).albums }
+    func books(_ k: MusicKind) -> [MusicAlbum] {
+        let s = MusicStore.store(forKind: k)
+        return s === self ? build(k).albums : s.books(k)
+    }
     var artists: [MusicArtist] {
         build().artists.map { MusicArtist(name: $0.key, albums: $0.value) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -436,21 +472,28 @@ final class MusicStore: ObservableObject {
     }
 
     func album(_ id: String) -> MusicAlbum? {
-        for k in MusicKind.allCases { if let a = build(k).albums.first(where: { $0.id == id }) { return a } }
+        for k in MusicKind.allCases { if let a = MusicStore.store(forKind: k).build(k).albums.first(where: { $0.id == id }) { return a } }
         return nil
     }
 
     // MARK: folders
 
-    func contains(_ s: MediaSource, _ dir: RemoteFile?) -> Bool { folders.contains { $0.sourceId == s.id && $0.dir?.id == dir?.id } }
+    /// 音乐库或有声书库里有这个文件夹
+    func contains(_ s: MediaSource, _ dir: RemoteFile?) -> Bool { MusicStore.folder(s.id, dir) != nil }
 
     func folderKind(_ s: MediaSource, _ dir: RemoteFile?) -> MusicKind? {
-        folders.first { $0.sourceId == s.id && $0.dir?.id == dir?.id }?.k
+        MusicStore.folder(s.id, dir)?.k
     }
 
-    /// 返回给界面显示的提示
+    /// 返回给界面显示的提示。有声书加进有声书库，其他类型加进音乐库；已在另一个库里就改类型（整个文件夹搬过去）
     @discardableResult
     func addFolder(source s: MediaSource, dir: RemoteFile?, kind: MusicKind = .music) -> String {
+        if let f = MusicStore.folder(s.id, dir), MusicStore.store(for: f) !== self || MusicStore.store(forKind: f.k) !== MusicStore.store(forKind: kind) {
+            if f.k != kind { MusicStore.store(for: f).setKind(f, kind); return "已改为「\(kind.title)」" }
+            return MusicStore.store(for: f).addFolder(source: s, dir: dir, kind: kind)
+        }
+        let target = MusicStore.store(forKind: kind)
+        if target !== self { return target.addFolder(source: s, dir: dir, kind: kind) }
         if let i = folders.firstIndex(where: { $0.sourceId == s.id && $0.dir?.id == dir?.id }) {
             if folders[i].k != kind {
                 folders[i].kind = kind
@@ -469,9 +512,38 @@ final class MusicStore: ObservableObject {
     }
 
     func setKind(_ f: MusicFolder, _ k: MusicKind) {
+        let owner = MusicStore.store(for: f)
+        if owner !== self { owner.setKind(f, k); return }
         guard let i = folders.firstIndex(where: { $0.id == f.id }), folders[i].k != k else { return }
+        // 1.23.188：音乐 ⇄ 有声书：文件夹连同已扫到的曲目、封面、本机缓存一起搬到另一个库（不重扫）
+        let target = MusicStore.store(forKind: k)
+        if target !== self { moveFolder(folders[i], kind: k, to: target); return }
         folders[i].kind = k
         save()
+    }
+
+    /// 文件夹搬到另一个库：曲目 / MV 原样带过去，封面复制到那边的封面目录，本机缓存挪到那边的缓存目录
+    private func moveFolder(_ f: MusicFolder, kind k: MusicKind, to target: MusicStore) {
+        var nf = f
+        nf.kind = k
+        let ts = tracks.filter { $0.folderId == f.id }
+        let ms = mvs.filter { $0.folderId == f.id }
+        let fm = FileManager.default
+        for c in Set((ts + ms).flatMap { [$0.cover, $0.motionCover] }.compactMap { $0 }) where !c.hasPrefix("http") {
+            let src = coversDir.appendingPathComponent(c), dst = target.coversDir.appendingPathComponent(c)
+            if fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dst.path) { try? fm.copyItem(at: src, to: dst) }
+        }
+        folders.removeAll { $0.id == f.id }
+        tracks.removeAll { $0.folderId == f.id }
+        mvs.removeAll { $0.folderId == f.id }
+        save()
+        target.folders.append(nf)
+        target.tracks.append(contentsOf: ts)
+        target.mvs.append(contentsOf: ms)
+        target.applyGrouping()
+        target.save()
+        MusicOffline.shared.relocate(ts)
+        regroup()
     }
 
     /// 已移除的文件夹：正在进行的扫描 / 读标签看到就立刻停，不再写回
@@ -481,6 +553,7 @@ final class MusicStore: ObservableObject {
     /// 有声书「编辑标签」：书名 / 作者 / 演播 / 年份，之后读标签不覆盖。返回新的书 id
     @discardableResult
     func editBook(_ id: String, title: String, author: String, narrator: String, year: Int?) -> String {
+        if let o = MusicStore.store(ofAlbum: id), o !== self { return o.editBook(id, title: title, author: author, narrator: narrator, year: year) }
         var all = tracks
         var newKey = id
         var members: [String] = []
@@ -500,8 +573,11 @@ final class MusicStore: ObservableObject {
         if let m = members.first, let t = tracks.first(where: { $0.id == m }) { newKey = t.albumKey }
         save()
         if newKey != id {
-            renamedBooks[id] = newKey
-            for (k, v) in renamedBooks where v == id { renamedBooks[k] = newKey }
+            // 界面从哪个库读都能跟过去
+            for st in MusicStore.stores {
+                st.renamedBooks[id] = newKey
+                for (k, v) in st.renamedBooks where v == id { st.renamedBooks[k] = newKey }
+            }
         }
         MusicPlayer.shared.refreshInfo(tracks.filter { $0.albumKey == newKey })
         return newKey
@@ -509,6 +585,7 @@ final class MusicStore: ObservableObject {
 
     /// 有声书单集「编辑标签」：标题 / 演播，之后读标签不覆盖
     func editTrack(_ id: String, title: String, narrator: String) {
+        if let o = MusicStore.store(ofTrack: id), o !== self { o.editTrack(id, title: title, narrator: narrator); return }
         guard let j = tracks.firstIndex(where: { $0.id == id }) else { return }
         var t = tracks[j]
         t.title = title
@@ -521,6 +598,7 @@ final class MusicStore: ObservableObject {
 
     /// 「删除文件」：只从 App 里移除这本书（网盘上的文件不动；重新扫描也不再出现，可在书架菜单里恢复）
     func removeBookFromApp(_ id: String) {
+        if let o = MusicStore.store(ofAlbum: id), o !== self { o.removeBookFromApp(id); return }
         let ids = Set(tracks.filter { $0.albumKey == id }.map(\.id))
         MusicPlayer.shared.drop(ids)
         for t in tracks where ids.contains(t.id) { MusicOffline.shared.remove(t) }
@@ -536,6 +614,14 @@ final class MusicStore: ObservableObject {
 
     func removeFolders(_ fs: [MusicFolder]) {
         guard !fs.isEmpty else { return }
+        // 1.23.188：每个文件夹交给它所在的库移除
+        let mineOnly = fs.filter { MusicStore.store(for: $0) === self }
+        for st in MusicStore.stores where st !== self {
+            let theirs = fs.filter { MusicStore.store(for: $0) === st }
+            if !theirs.isEmpty { st.removeFolders(theirs) }
+        }
+        let fs = mineOnly
+        guard !fs.isEmpty else { return }
         let ids = Set(fs.map(\.id))
         removedFolders.formUnion(ids)
         let files = Set(tracks.filter { ids.contains($0.folderId) }.map { $0.sourceId.uuidString + ":" + $0.file.id })
@@ -545,7 +631,7 @@ final class MusicStore: ObservableObject {
         MusicPlayer.shared.drop(gone.union(goneMV.map(\.id)))
         for t in goneMV {
             MusicOffline.shared.remove(t)
-            if let c = t.cover, !c.hasPrefix("http") { try? FileManager.default.removeItem(at: Self.coverDir.appendingPathComponent(c)) }
+            if let c = t.cover, !c.hasPrefix("http") { try? FileManager.default.removeItem(at: coversDir.appendingPathComponent(c)) }
         }
         mvs.removeAll { ids.contains($0.folderId) }
         purgeDeleted(gone)      // 写盘在里面
@@ -554,7 +640,7 @@ final class MusicStore: ObservableObject {
 
     /// 文件源被删掉：它的音乐库文件夹一起移除
     func removeSource(_ id: UUID) {
-        removeFolders(folders.filter { $0.sourceId == id })
+        for st in MusicStore.stores { st.removeFolders(st.folders.filter { $0.sourceId == id }) }
     }
 
     /// 启动时：文件源已经不在的音乐库文件夹清掉（以前删文件源不会连带删音乐）
@@ -578,6 +664,8 @@ final class MusicStore: ObservableObject {
 
     /// 只重扫某一类（有声书页用）
     func rescan(kind: MusicKind) async {
+        let st = MusicStore.store(forKind: kind)
+        if st !== self { await st.rescan(kind: kind); return }
         for f in folders where f.k == kind { await scan(f) }
     }
 
@@ -596,6 +684,8 @@ final class MusicStore: ObservableObject {
 
     @discardableResult
     func scan(_ folder: MusicFolder, mode: MusicScanMode = .newOnly) async -> MusicScanTally? {
+        let st = MusicStore.store(for: folder)
+        if st !== self { return await st.scan(folder, mode: mode) }
         guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return nil }
         guard let s = SourceStore.shared.source(folder.sourceId) else { lastResult = "文件源已删除"; return nil }
         let p = SourceStore.shared.provider(for: s)
@@ -875,16 +965,16 @@ final class MusicStore: ObservableObject {
 
     private func saveMotion(_ p: SourceProvider, _ f: RemoteFile) async -> String? {
         let name = Hash.md5(p.source.id.uuidString + f.id + "\(f.meta["mtime"] ?? "")") + "." + f.ext
-        let url = Self.coverDir.appendingPathComponent(name)
+        let url = coversDir.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: url.path) { return name }
         guard let d = try? await p.fetchData(f), d.count > 1000 else { return nil }
-        try? FileManager.default.createDirectory(at: Self.coverDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: coversDir, withIntermediateDirectories: true)
         return (try? d.write(to: url)) != nil ? name : nil
     }
 
     private func saveCover(_ p: SourceProvider, _ f: RemoteFile) async -> String? {
         let name = Hash.md5(p.source.id.uuidString + f.id) + ".jpg"
-        let url = Self.coverDir.appendingPathComponent(name)
+        let url = coversDir.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: url.path) { return name }
         guard let d = try? await p.fetchData(f), let img = UIImage(data: d) else { return nil }
         let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
@@ -907,12 +997,13 @@ final class MusicStore: ObservableObject {
 
     /// artOverrides：标签里的封面替换文件夹里猜的图（手动选的封面不动）。单首（播放时）用。
     func applyTags(_ id: String, _ g: FileTags, artOverrides: Bool, persist: Bool) {
+        if let o = MusicStore.store(ofTrack: id), o !== self { o.applyTags(id, g, artOverrides: artOverrides, persist: persist); return }
         guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
         var t = tracks[i]
         let oldKey = t.albumKey
         var g = g
         if let a = g.art { g.art = Self.shrinkArt(a) }
-        Self.merge(&t, g, artOverrides: artOverrides)
+        Self.merge(&t, g, artOverrides: artOverrides, covers: coversDir)
         guard t != tracks[i] else { return }
         var all = tracks
         all[i] = t
@@ -936,7 +1027,7 @@ final class MusicStore: ObservableObject {
     }
 
     /// 把标签写进一首歌（不碰 tracks 数组）。g.art 要先用 shrinkArt 缩好。
-    private static func merge(_ t: inout MusicTrack, _ g: FileTags, artOverrides: Bool) {
+    private static func merge(_ t: inout MusicTrack, _ g: FileTags, artOverrides: Bool, covers coverDir: URL) {
         if let v = g.rgTrack { t.rgTrack = v }
         if let v = g.rgAlbum { t.rgAlbum = v }
         if let v = g.rgTrackPeak { t.rgTrackPeak = v }
@@ -1023,7 +1114,7 @@ final class MusicStore: ObservableObject {
             var g = g0
             if let major { MusicTagReader.redecode(&g, as: major) }
             let keep = (all[i].album, all[i].albumArtist, all[i].disc)
-            Self.merge(&all[i], g, artOverrides: false)
+            Self.merge(&all[i], g, artOverrides: false, covers: coversDir)
             // 有声书 / 播客：标签里的专辑名不拆书，仍按文件夹归成一本
             if spoken { all[i].album = keep.0; all[i].albumArtist = keep.1; all[i].disc = keep.2 }
         }   // 文件夹里的封面图优先
@@ -1042,6 +1133,8 @@ final class MusicStore: ObservableObject {
 
     /// 手动「重新读取标签」
     func readTags(_ folder: MusicFolder) async {
+        let st = MusicStore.store(for: folder)
+        if st !== self { await st.readTags(folder); return }
         guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return }
         guard let s = SourceStore.shared.source(folder.sourceId) else { lastResult = "文件源已删除"; return }
         guard s.kind != .pan115 else { lastResult = "115 容易风控，不批量读标签；播放时会读这首的标签"; return }
@@ -1057,6 +1150,8 @@ final class MusicStore: ObservableObject {
 
     /// 有声书首页「继续读取标签」/ 下拉：这个类型的所有文件夹里还没读过标签的文件接着读（115、Emby 跳过）
     func continueTags(_ kind: MusicKind) async {
+        let st = MusicStore.store(forKind: kind)
+        if st !== self { await st.continueTags(kind); return }
         guard scanning == nil else { lastResult = "正在扫描或读取标签，稍后再试"; return }
         activeKind = kind
         var total = 0, skipped115 = false
@@ -1080,6 +1175,7 @@ final class MusicStore: ObservableObject {
 
     /// 1.23.59（用户要求）：专辑 / 有声书内页 ⋯ 和单曲长按菜单的「重新读取标签」，只读这些文件
     func readTags(tracks list: [MusicTrack], title: String) async {
+        if let f = list.first, let st = MusicStore.store(folderId: f.folderId), st !== self { await st.readTags(tracks: list, title: title); return }
         guard scanning == nil else { lastResult = "正在扫描或读取标签，稍后再试"; return }
         guard !list.isEmpty else { return }
         activeKind = folders.first(where: { $0.id == list[0].folderId })?.k
@@ -1196,11 +1292,12 @@ final class MusicStore: ObservableObject {
     }
 
     func setAlbumCover(_ key: String, data d: Data, manual: Bool) -> Bool {
+        if let o = MusicStore.store(ofAlbum: key), o !== self { return o.setAlbumCover(key, data: d, manual: manual) }
         guard let img = UIImage(data: d) else { return false }
         let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
         guard let jpg = small.jpegData(compressionQuality: 0.85) else { return false }
         let name = Hash.md5("web:" + key + String(Date().timeIntervalSince1970)) + ".jpg"
-        do { try jpg.write(to: Self.coverDir.appendingPathComponent(name)) } catch { return false }
+        do { try jpg.write(to: coversDir.appendingPathComponent(name)) } catch { return false }
         var changed = false
         for j in tracks.indices where tracks[j].albumKey == key && (manual || tracks[j].cover == nil) {
             tracks[j].cover = name; changed = true

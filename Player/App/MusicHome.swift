@@ -166,7 +166,7 @@ struct MusicHomeSections: View {
           (0, "专辑", "square.stack.fill", "\(store.albums.count) 张")],
          [(6, "MV", "music.note.tv", "\(store.mvs.count) 个"),
           (4, "歌单", "music.note.list", "\(user.playlists.count) 个"),
-          (3, "文件夹", "folder.fill", "\(store.folders.count) 个")]]
+          (3, "文件夹", "folder.fill", "\(MusicStore.allFolders.count) 个")]]
     }
 
     var body: some View {

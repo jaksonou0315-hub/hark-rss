@@ -183,6 +183,7 @@ extension MusicStore {
     /// 写入刮削结果。wholeAlbum：同文件夹同专辑的其他歌一起改专辑名、专辑艺人、年份和封面。
     /// withCover = false 时不动封面（整张专辑刮削时封面最后统一处理）。
     func applyScrape(_ id: String, _ h: MusicSongHit, wholeAlbum: Bool, withCover: Bool = true, meta: Bool = true) async -> Bool {
+        if let o = MusicStore.store(ofTrack: id), o !== self { return await o.applyScrape(id, h, wholeAlbum: wholeAlbum, withCover: withCover, meta: meta) }
         var coverName: String?
         if withCover, let u = h.art { coverName = await Self.downloadArt(u, key: h.id + ":" + h.album) }
         guard let i = tracks.firstIndex(where: { $0.id == id }) else { return false }
@@ -276,7 +277,7 @@ final class MusicScrapeJob: ObservableObject {
             let album = top(picks.map { $0.1.album }.filter { !$0.isEmpty })
             let albumArtist = top(picks.map { $0.1.albumArtist }.filter { !$0.isEmpty })
             let year = top(picks.compactMap { $0.1.year })
-            let store = MusicStore.shared
+            let store = MusicStore.store(ofAlbum: a.id) ?? MusicStore.shared
             for p in picks {
                 var h = p.1
                 if let album { h.album = album }
@@ -320,7 +321,7 @@ struct MusicScrapeSheet: View {
     @State private var changed = false
 
     private var nothing: Bool { !wantMeta && !wantCover && !wantLyrics }
-    private var cur: MusicTrack { MusicStore.shared.tracks.first { $0.id == track.id } ?? track }
+    private var cur: MusicTrack { MusicStore.track(track.id) ?? track }
 
     var body: some View {
         NavigationStack {

@@ -4,7 +4,7 @@ import Speech
 import AVFoundation
 
 // MARK: - 有声书（1.23.16）
-// 书的设置（跳过片头片尾、在首页显示、归档、标记为音乐、从 App 移除）、书签都只存本机：Music/books.json
+// 书的设置（跳过片头片尾、在首页显示、归档、标记为音乐、从 App 移除）、书签都只存本机：Audiobooks/books.json（1.23.188 前在 Music/）
 // 有声书首页：继续收听 / 新增有声书 / 书架。播放页单独一套（AudiobookNowPlayingView）。
 // 文字稿：iPhone 本机语音识别（Speech 框架，能离线就离线），需要先把这一章缓存到本机。
 
@@ -29,11 +29,10 @@ final class BookPrefs: ObservableObject {
     private(set) var asBook: Set<String> = []
     private(set) var hiddenKeys: Set<String> = []
 
-    private nonisolated static var file: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Music/books.json")
-    }
+    private nonisolated static var file: URL { AudiobookStore.dir.appendingPathComponent("books.json") }
 
     private init() {
+        ChannelDirs.adopt(ChannelDirs.music.appendingPathComponent("books.json"), Self.file)
         if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
             books = s.books; marks = s.marks
         }
@@ -278,7 +277,7 @@ struct BookCoverPhotoPicker: ViewModifier {
                 Task {
                     if let d = try? await it.loadTransferable(type: Data.self) {
                         _ = MusicStore.shared.setAlbumCover(bookId, data: d, manual: true)
-                        MusicPlayer.shared.refreshInfo(MusicStore.shared.tracks.filter { $0.albumKey == bookId })
+                        MusicPlayer.shared.refreshInfo(MusicStore.allTracks.filter { $0.albumKey == bookId })
                     }
                     item = nil
                 }
@@ -495,7 +494,8 @@ struct MusicNowPlayingRoot: View {
 
 struct AudiobookNowPlayingView: View {
     @ObservedObject private var player = MusicPlayer.shared
-    @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var store = MusicStore.books      // 1.23.188 有声书库（扫描 / 读标签提示）
+    @ObservedObject private var musicStore = MusicStore.shared      // 标记为有声书的专辑还在音乐库，变了也要刷新
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var prefs = BookPrefs.shared
     @Environment(\.dismiss) private var dismiss
@@ -733,7 +733,7 @@ struct AudiobookNowPlayingView: View {
     /// 找这一章所在的书：先用曲库里这首现在的分组（读标签 / 合并季之后 key 会变），找不到就用播放队列拼一本，保证全书进度和剩余时间总能显示
     private func bookFor(_ t: MusicTrack?) -> MusicAlbum? {
         guard let t else { return nil }
-        let key = store.tracks.first(where: { $0.id == t.id })?.albumKey ?? t.albumKey
+        let key = MusicStore.track(t.id)?.albumKey ?? t.albumKey
         if let a = store.album(key) ?? store.album(t.albumKey) { return a }
         let q = player.queue
         guard !q.isEmpty else { return nil }
@@ -900,10 +900,17 @@ final class TranscriptJob: ObservableObject {
         String(format: "正在识别 %.1f%%", progress * 100) + (lines.isEmpty ? "" : "，已识别 \(lines.count) 句")
     }
 
+    /// 1.23.188：文字稿跟有声书走（Audiobooks/transcripts），旧的 Music/transcripts 第一次用到时整个挪过来
+    private nonisolated static let dir: URL = {
+        let fm = FileManager.default
+        let d = AudiobookStore.dir.appendingPathComponent("transcripts", isDirectory: true)
+        let old = ChannelDirs.music.appendingPathComponent("transcripts", isDirectory: true)
+        if !fm.fileExists(atPath: d.path), fm.fileExists(atPath: old.path) { try? fm.moveItem(at: old, to: d) }
+        try? fm.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
     nonisolated static func file(_ id: String) -> URL {
-        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Music/transcripts")
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d.appendingPathComponent(Hash.md5(id) + ".json")
+        dir.appendingPathComponent(Hash.md5(id) + ".json")
     }
     static func saved(_ id: String) -> [Line]? {
         guard let d = try? Data(contentsOf: file(id)) else { return nil }

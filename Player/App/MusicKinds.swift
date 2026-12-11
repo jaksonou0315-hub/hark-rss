@@ -62,6 +62,7 @@ enum BookProgress {
 struct MusicBookView: View {
     var albumId: String
     @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var bookStore = MusicStore.books      // 1.23.188 书在有声书库，变了也要刷新
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var resume = MusicResume.shared
     @State private var edit: MusicAlbum?
@@ -253,11 +254,12 @@ struct MusicAPISettingsView: View {
 /// 文件源 tab 的「音乐」一栏：已添加到音乐库的文件夹，按类型分组
 struct MusicSourcesList: View {
     @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var bookStore = MusicStore.books      // 1.23.188 有声书文件夹在有声书库
     @EnvironmentObject var sources: SourceStore
     var toast: (String) -> Void
 
     var body: some View {
-        if store.folders.isEmpty {
+        if MusicStore.allFolders.isEmpty {
             VStack(spacing: 14) {
                 Image(systemName: "music.note.list").font(.system(size: 46)).foregroundStyle(.secondary)
                 Text("还没有音乐文件夹").font(.headline)
@@ -267,12 +269,12 @@ struct MusicSourcesList: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List { Group {
-                if let s = store.scanning {
+                if let s = store.scanning ?? bookStore.scanning {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
                         .listRowBackground(Color.clear)
                 }
                 ForEach(MusicKind.allCases) { k in
-                    let fs = store.folders.filter { $0.k == k }
+                    let fs = MusicStore.allFolders.filter { $0.k == k }
                     if !fs.isEmpty {
                         Section {
                             NonStickyHeader { Text(k.title) }    // 1.23.178 不吸顶
@@ -296,7 +298,7 @@ struct MusicSourcesList: View {
                         .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(f.dir?.name ?? "\(s.name) 全部").font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text("\(s.name) · \(store.tracks.filter { $0.folderId == f.id }.count) 个音频").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text("\(s.name) · \(MusicStore.store(for: f).tracks.filter { $0.folderId == f.id }.count) 个音频").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     // 1.23.160 收藏标：实心星 = 已收藏；点一下取消收藏，从列表消失（同影视）

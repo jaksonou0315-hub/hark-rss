@@ -4,6 +4,7 @@ import SwiftUI
 
 struct MusicSearchView: View {
     @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var bookStore = MusicStore.books      // 1.23.188 搜有声书
     @ObservedObject private var player = MusicPlayer.shared
     @State private var q = ""
     @State private var songs: [MusicTrack] = []
