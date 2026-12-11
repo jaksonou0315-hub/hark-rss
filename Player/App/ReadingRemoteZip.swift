@@ -5,11 +5,15 @@ import UIKit
 // （EOCD + 中央目录）和需要的几个条目（第一张图 / ComicInfo.xml / OPF + 封面图）。
 // 源不支持 Range（没有 206）就返回 nil，调用方退回原来的整本下载。只在后台线程调用 data()（会阻塞等网络）。
 
-final class RemoteZip: @unchecked Sendable {
-    let entries: [ReadZip.Entry]
-    private let read: (UInt64, Int) -> Data?
+// 1.23.198 读取改成 async（不再用信号量占住并发线程池）；HTTP 分段用 bytes(for:) 先看响应头，不是 206 立即取消。
+// 只有 EPUB 的 Pack（同步接口）需要阻塞读：放在 GCD 线程上（RemoteZip.offPool），不占 Swift 并发线程。
 
-    private init(entries: [ReadZip.Entry], read: @escaping (UInt64, Int) -> Data?) {
+final class RemoteZip: @unchecked Sendable {
+    typealias Reader = @Sendable (UInt64, Int) async -> Data?
+    let entries: [ReadZip.Entry]
+    private let read: Reader
+
+    private init(entries: [ReadZip.Entry], read: @escaping Reader) {
         self.entries = entries
         self.read = read
     }
@@ -28,19 +32,12 @@ final class RemoteZip: @unchecked Sendable {
         guard !f.isDir, let src = SourceStore.shared.source(sid) else { return nil }
         let p = SourceStore.shared.provider(for: src)
         var size = UInt64(max(0, f.size))
-        let reader: (UInt64, Int) -> Data?
+        let reader: Reader
         var tail: Data?
         if let smb = p as? SMBProvider {
             guard size > 22 else { return nil }
             reader = { off, len in
-                let sem = DispatchSemaphore(value: 0)
-                var out: Data?
-                Task { @MainActor in
-                    out = try? await smb.readRange(f, off, len)
-                    sem.signal()
-                }
-                _ = sem.wait(timeout: .now() + 60)
-                return out
+                await Task { @MainActor in try? await smb.readRange(f, off, len) }.value
             }
         } else {
             guard let m = try? await p.playable(f) else { return nil }
@@ -49,9 +46,10 @@ final class RemoteZip: @unchecked Sendable {
                 size = end
                 let lock = NSLock()
                 reader = { off, len in
-                    lock.lock(); defer { lock.unlock() }
-                    guard (try? h.seek(toOffset: off)) != nil else { return nil }
-                    return h.readData(ofLength: len)
+                    lock.withLock { () -> Data? in
+                        guard (try? h.seek(toOffset: off)) != nil else { return nil }
+                        return h.readData(ofLength: len)
+                    }
                 }
             } else {
                 let url = m.url, headers = m.headers
@@ -74,23 +72,24 @@ final class RemoteZip: @unchecked Sendable {
                 reader = { off, len in
                     var q = URLRequest(url: url, timeoutInterval: 30)
                     for (k, v) in headers { q.setValue(v, forHTTPHeaderField: k) }
-                    q.setValue("bytes=\(off)-\(off + UInt64(max(len, 1)) - 1)", forHTTPHeaderField: "Range")
-                    let sem = DispatchSemaphore(value: 0)
-                    var out: Data?
-                    let t = session.dataTask(with: q) { d, resp, _ in
-                        if (resp as? HTTPURLResponse)?.statusCode == 206 { out = d }
-                        sem.signal()
-                    }
-                    t.resume()
-                    if sem.wait(timeout: .now() + 60) == .timedOut { t.cancel() }
-                    return out
+                    let n = max(len, 1)
+                    q.setValue("bytes=\(off)-\(off + UInt64(n) - 1)", forHTTPHeaderField: "Range")
+                    guard let res = try? await session.bytes(for: q) else { return nil }
+                    let (bytes, resp) = res
+                    guard (resp as? HTTPURLResponse)?.statusCode == 206 else { bytes.task.cancel(); return nil }   // 整个文件回来了：立刻断开
+                    var d = Data(); d.reserveCapacity(n)
+                    do { for try await b in bytes { d.append(b); if d.count >= n { break } } } catch { bytes.task.cancel(); return nil }
+                    bytes.task.cancel()
+                    return d
                 }
             }
         }
         let sz = size, tl = tail
         return await Task.detached(priority: .utility) { () -> RemoteZip? in
             let tailLen = Int(min(sz, 65_557))
-            guard sz >= 22, let td = tl ?? reader(sz - UInt64(tailLen), tailLen) else { return nil }
+            var td0 = tl
+            if td0 == nil { td0 = await reader(sz - UInt64(tailLen), tailLen) }
+            guard sz >= 22, let td = td0 else { return nil }
             let t = [UInt8](td)
             let base = sz - UInt64(t.count)
             var e = -1
@@ -107,7 +106,7 @@ final class RemoteZip: @unchecked Sendable {
                 let l = e - 20
                 guard l >= 0, ReadZip.u32(t, l) == 0x0706_4b50 else { return nil }
                 let recOff = ReadZip.u64(t, l + 8)
-                guard let rd = reader(recOff, 56) else { return nil }
+                guard let rd = await reader(recOff, 56) else { return nil }
                 let rec = [UInt8](rd)
                 guard rec.count >= 56, ReadZip.u32(rec, 0) == 0x0606_4b50 else { return nil }
                 total = ReadZip.u64(rec, 32); cdSize = ReadZip.u64(rec, 40); cdOff = ReadZip.u64(rec, 48)
@@ -118,7 +117,7 @@ final class RemoteZip: @unchecked Sendable {
                 let a = Int(cdOff - base)
                 cd = Array(t[a..<(a + Int(cdSize))])       // 中央目录已经在尾部里了
             } else {
-                guard let d = reader(cdOff, Int(cdSize)), d.count == Int(cdSize) else { return nil }
+                guard let d = await reader(cdOff, Int(cdSize)), d.count == Int(cdSize) else { return nil }
                 cd = [UInt8](d)
             }
             let list = ReadZip.parseCD(cd, total: total)
@@ -127,11 +126,11 @@ final class RemoteZip: @unchecked Sendable {
         }.value
     }
 
-    /// 阻塞读取一个条目（后台线程）
-    func data(_ e: ReadZip.Entry) -> Data? {
+    /// 读取一个条目
+    func data(_ e: ReadZip.Entry) async -> Data? {
         guard e.csize < 64 * 1024 * 1024 else { return nil }
         let slack = 1024
-        guard let d = read(e.offset, 30 + Int(e.csize) + slack), d.count >= 30 else { return nil }
+        guard let d = await read(e.offset, 30 + Int(e.csize) + slack), d.count >= 30 else { return nil }
         let h = [UInt8](d.prefix(30))
         guard ReadZip.u32(h, 0) == 0x0403_4b50 else { return nil }
         let skip = 30 + Int(ReadZip.u16(h, 26)) + Int(ReadZip.u16(h, 28))
@@ -139,7 +138,7 @@ final class RemoteZip: @unchecked Sendable {
         if skip + Int(e.csize) <= d.count {
             comp = d.subdata(in: (d.startIndex + skip)..<(d.startIndex + skip + Int(e.csize)))
         } else {
-            guard let x = read(e.offset + UInt64(skip), Int(e.csize)), x.count == Int(e.csize) else { return nil }
+            guard let x = await read(e.offset + UInt64(skip), Int(e.csize)), x.count == Int(e.csize) else { return nil }
             comp = x
         }
         return try? ReadZip.inflate(comp, e)
@@ -151,15 +150,30 @@ final class RemoteZip: @unchecked Sendable {
         }.sorted { ReadExt.natural($0.name, $1.name) }
     }
 
-    var comicInfo: ReadComicInfo? {
+    func comicInfo() async -> ReadComicInfo? {
         guard let e = entries.first(where: { ($0.name as NSString).lastPathComponent.lowercased() == "comicinfo.xml" }),
-              e.usize < 2_000_000, let d = data(e) else { return nil }
+              e.usize < 2_000_000, let d = await data(e) else { return nil }
         return ComicInfoParser.parse(d)
+    }
+
+    /// 同步读一个条目：只能在 GCD 线程（offPool 里）调用
+    func blockingData(_ e: ReadZip.Entry) -> Data? {
+        let sem = DispatchSemaphore(value: 0)
+        let box = Box()
+        Task.detached(priority: .utility) { box.v = await self.data(e); sem.signal() }
+        _ = sem.wait(timeout: .now() + 60)
+        return box.v
+    }
+    private final class Box: @unchecked Sendable { var v: Data? }
+
+    /// 在 GCD 线程上跑同步工作（里面可以用 blockingData），不占 Swift 并发线程池
+    static func offPool<T>(_ w: @escaping () -> T) async -> T {
+        await withCheckedContinuation { c in DispatchQueue.global(qos: .utility).async { c.resume(returning: w()) } }
     }
 }
 
 extension ReadEpub.Pack {
     static func remote(_ z: RemoteZip) -> ReadEpub.Pack {
-        ReadEpub.Pack(names: z.entries.map(\.name)) { n in z.entries.first { $0.name == n }.flatMap { z.data($0) } }
+        ReadEpub.Pack(names: z.entries.map(\.name)) { n in z.entries.first { $0.name == n }.flatMap { z.blockingData($0) } }
     }
 }

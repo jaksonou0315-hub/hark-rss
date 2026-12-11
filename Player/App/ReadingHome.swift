@@ -271,7 +271,7 @@ struct ReadingHomeView: View {
     static func progressText(_ b: ReadBook, _ p: ReadProgress) -> String {
         if b.kind == .comic {
             var parts: [String] = []
-            if b.isSeries, b.chapters.indices.contains(p.chapter) { parts.append(ReadName.label(b.chapters[p.chapter].title, series: b.title)) }
+            if b.isSeries, b.chapters.indices.contains(p.chapterIndex(in: b)) { parts.append(ReadName.label(b.chapters[p.chapterIndex(in: b)].title, series: b.title)) }
             if p.pages > 0 { parts.append("第\(p.page + 1)/\(p.pages)页") }
             return parts.isEmpty ? "\(Int(p.percent * 100))%" : parts.joined(separator: " · ")
         }
@@ -382,6 +382,9 @@ struct ReadingCoverView: View {
         }
         .task(id: book.id) {
             if let c = ReadingCovers.cached(book.id) { img = c; return }
+            // 1.23.198 没下载过的 PDF 漫画：先用 Bangumi 封面，不为封面整本下载
+            if book.kind == .comic, book.format == .pdf, let c = book.chapters.first, !ReadingFiles.isCached(book.sourceId, c.file),
+               let u = ReadingMeta.shared.meta(book.id)?.cover, let i = await BgmImages.load(u, maxPixel: 600) { img = i; return }
             img = await ReadingCovers.load(book)
             // 1.23.193 第一卷出不了封面：用 Bangumi 封面
             if img == nil, book.kind == .comic, let u = ReadingMeta.shared.meta(book.id)?.cover { img = await BgmImages.load(u, maxPixel: 600) }

@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import UIKit
 import MediaPlayer
 
 // MARK: - 阅读：朗读（AVSpeechSynthesizer）1.23.185 · Kokoro 离线人声 1.23.187
@@ -51,9 +52,18 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     private var pGen = 0
     private var pausedForPreview = false
 
+    private var idleRelease: Task<Void, Never>?
+
     private override init() {
         super.init()
         synth.delegate = self
+        // 1.23.198 内存警告：没在出声就释放 Kokoro 模型（约 800 MB，下次朗读时再加载）
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                let s = ReadingSpeech.shared
+                if !s.active || s.paused { KokoroEngine.shared.release() }
+            }
+        }
     }
 
     // MARK: settings
@@ -116,9 +126,19 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         if usingKokoro { kNode?.pause() } else { synth.pauseSpeaking(at: .word) }
         paused = true
         updateNowPlaying()
+        // 1.23.198 暂停超过 5 分钟：释放 Kokoro 模型（继续朗读时自动重新加载）
+        idleRelease?.cancel()
+        if usingKokoro {
+            idleRelease = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 300_000_000_000)
+                guard let self, !Task.isCancelled, self.paused else { return }
+                KokoroEngine.shared.release()
+            }
+        }
     }
     func resume() {
         guard active else { return }
+        idleRelease?.cancel(); idleRelease = nil
         stopPreview()
         try? AVAudioSession.sharedInstance().setActive(true)
         if usingKokoro {

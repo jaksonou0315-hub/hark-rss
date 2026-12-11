@@ -47,6 +47,7 @@ final class SourceStore: ObservableObject {
         LibraryStore.shared.removeSource(s.id)     // cascade: its library folders and items
         FolderFavorites.shared.purge(source: s.id)
         MusicStore.shared.removeSource(s.id)       // 1.23.35：音乐库里这个源的歌、缓存一起移除
+        ReadingStore.shared.removeSource(s.id)     // 1.23.198 阅读库里这个源的书、进度、信息、封面、下载的文件一起移除
     }
 
     /// Drop the cached provider so the next call rebuilds it from stored credentials (token refresh path).

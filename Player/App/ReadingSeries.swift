@@ -9,7 +9,7 @@ extension ReadingStore {
     func unread(_ b: ReadBook) -> Int {
         guard let p = prog(b.id) else { return b.chapters.count }
         if p.percent >= 0.999 { return 0 }
-        return max(0, b.chapters.count - min(b.chapters.count, p.chapter))
+        return max(0, b.chapters.count - min(b.chapters.count, p.chapterIndex(in: b)))
     }
 }
 
@@ -46,8 +46,8 @@ enum ReadVolume {
     enum State { case unread, reading(String), read }
     static func state(_ b: ReadBook, _ p: ReadProgress?, _ i: Int) -> State {
         guard let p else { return .unread }
-        if p.percent >= 0.999 || i < p.chapter { return .read }
-        if i == p.chapter { return .reading(p.pages > 0 ? "\(p.page + 1)/\(p.pages) 页" : "在读") }
+        if p.percent >= 0.999 || i < p.chapterIndex(in: b) { return .read }
+        if i == p.chapterIndex(in: b) { return .reading(p.pages > 0 ? "\(p.page + 1)/\(p.pages) 页" : "在读") }
         return .unread
     }
     static func downloaded(_ b: ReadBook, _ c: ReadChapter) -> Bool {
@@ -235,7 +235,7 @@ struct ReadingSeriesView: View {
                             .padding(.horizontal, 20)
                         }
                         .scrollIndicators(.hidden)
-                        .onAppear { if let p, let f = sec.idx.first, sec.idx.contains(p.chapter), p.chapter > f + 1 { proxy.scrollTo(p.chapter, anchor: .leading) } }
+                        .onAppear { if let p, let f = sec.idx.first, sec.idx.contains(p.chapterIndex(in: b)), p.chapterIndex(in: b) > f + 1 { proxy.scrollTo(p.chapterIndex(in: b), anchor: .leading) } }
                     }
                 }
             }

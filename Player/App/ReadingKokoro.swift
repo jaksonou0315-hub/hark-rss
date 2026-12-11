@@ -213,7 +213,8 @@ final class ReadingKokoro: ObservableObject {
                     me.phase = .failed("解压失败：\(msg)。请重新下载。")
                 } else {
                     me.phase = .ready
-                    UserDefaults.standard.set(1, forKey: "reading.ttsEngine")   // 下好就切到 Kokoro
+                    // 下好就切到 Kokoro（1.23.198 内存小于 6 GB 的设备默认仍用系统语音，Kokoro 常驻约 800 MB）
+                    if ProcessInfo.processInfo.physicalMemory >= 6 * 1024 * 1024 * 1024 { UserDefaults.standard.set(1, forKey: "reading.ttsEngine") }
                 }
                 me.measure()
             }

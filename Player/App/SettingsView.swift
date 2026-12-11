@@ -553,6 +553,8 @@ struct StorageDetailView: View {
             Row(id: "阅读文件缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-files")]),
             Row(id: "阅读翻译缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate")]),
             // 1.23.193 漫画 Bangumi 封面图（信息本身在 Application Support/Reading/meta.json，不算缓存）
+            // 1.23.198 阅读的全部缓存一次清（文件、封面、在线封面、翻译、上色）；平时按 3 GB / 300 MB 上限自动清最久没用的
+            Row(id: "清除阅读缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-files"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-covers"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),
             Row(id: "阅读在线封面", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm")]),
             // 1.23.197 漫画 AI 上色后的页面
             Row(id: "漫画上色缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),
@@ -607,6 +609,7 @@ struct StorageDetailView: View {
             if r.id == "海报缓存" { PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset(); continue }
             if r.id == "阅读封面" { ReadingCovers.clearMemory() }
             if r.id == "阅读在线封面" { BgmImages.clearMemory() }
+            if r.id == "清除阅读缓存" { ReadingCovers.clearMemory(); BgmImages.clearMemory(); ReadingCache.clearAll(); continue }
             if r.id == "朗读人声模型" { ReadingKokoro.shared.deleteModel(); continue }
             for d in r.dirs {
                 var isDir: ObjCBool = false

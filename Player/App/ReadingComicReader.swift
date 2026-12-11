@@ -111,9 +111,11 @@ final class ReadComicVM: ObservableObject {
         let p = ReadingStore.shared.prog(book.id)
         let def = UserDefaults.standard.string(forKey: "reading.comicDir") ?? "rtl"
         direction = p?.direction ?? def
-        let c = max(0, min(chapter ?? p?.chapter ?? 0, book.chapters.count - 1))
+        // 1.23.198 进度先按章节文件 id 定位（重新分组 / 增删话后下标会变）
+        let pc = p?.chapterIndex(in: book)
+        let c = max(0, min(chapter ?? pc ?? 0, book.chapters.count - 1))
         self.chapter = c
-        if let p, p.chapter == c { startPage = p.page } else { startPage = 0 }
+        if let p, pc == c { startPage = p.page } else { startPage = 0 }
         let (f, rem) = ReadComicFXStore.load(book.id)
         fx = f; fxRemembered = rem
     }
@@ -124,7 +126,8 @@ final class ReadComicVM: ObservableObject {
     var chapterTitle: String { book.chapters.indices.contains(chapter) ? book.chapters[chapter].title : "" }
     var title: String { book.isSeries ? "\(book.title) · \(ReadName.label(chapterTitle, series: book.title))" : book.title }
     var hasPrev: Bool { chapter > 0 }
-    var hasNext: Bool { chapter + 1 < book.chapters.count }
+    /// 1.23.198 「下一卷 / 下一话」不跨分段（单行本读完不自动跳进番外）
+    var hasNext: Bool { chapter + 1 < book.chapters.count && book.chapters[chapter + 1].section == book.chapters[chapter].section }
     /// 1.23.193 系列按卷：读完一卷接着下一卷
     var isVolumeUnit: Bool { book.chapters.indices.contains(chapter) && ReadName.isVolume(book.chapters[chapter].title) }
     var nextLabel: String { book.chapters.indices.contains(chapter + 1) ? ReadName.label(book.chapters[chapter + 1].title, series: book.title) : "" }
@@ -153,11 +156,16 @@ final class ReadComicVM: ObservableObject {
                 guard ReadZip.isZip(url) else {
                     throw AppError.message(ch.format == .rar ? "暂不支持 RAR（CBR）格式。可以把它转成 CBZ / ZIP 后再添加。" : "不是有效的 ZIP / CBZ 文件")
                 }
-                let z = try await Task.detached { try ReadZip(url: url) }.value
+                let z: ReadZip
+                do { z = try await Task.detached { try ReadZip(url: url) }.value }
+                catch { ReadingFiles.invalidate(book.sourceId, ch.file); throw error }     // 1.23.198 坏缓存删掉，下次重新下载
                 src = ReadZipPages(zip: z, entries: z.imageEntries)
             case .pdf:
                 let url = try await ReadingFiles.local(book.sourceId, ch.file)
-                guard let doc = PDFDocument(url: url) else { throw AppError.message("PDF 打不开") }
+                // 1.23.198 PDF 在后台线程打开；打不开就删缓存
+                guard let doc = await Task.detached(priority: .userInitiated, operation: { ReadBox(PDFDocument(url: url)) }).value.v else {
+                    ReadingFiles.invalidate(book.sourceId, ch.file); throw AppError.message("PDF 打不开")
+                }
                 src = ReadPDFPages(doc: doc)
             case .epub, .txt:
                 throw AppError.message("这是电子书格式")
@@ -648,6 +656,7 @@ struct ReadingComicReader: View {
         .task(id: "\(vm.gen)-\(vm.page)-\(vm.fx.panel)-\(vm.fx.renderSig)-\(vm.direction)-\(vm.loading)") { await loadPanels() }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; vm.save(); ReadingStore.shared.touch() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in vm.save(); ReadingStore.shared.flushNow() }   // 1.23.198
         .sheet(isPresented: $showTOC) { toc }
         .sheet(isPresented: $showTranslate) { ReadTranslateSheet(vm: vm) }
         .sheet(isPresented: $showGesture) { ReadGestureSheet(vm: vm) }

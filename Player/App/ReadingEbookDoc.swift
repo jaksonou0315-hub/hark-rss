@@ -293,17 +293,53 @@ struct ReadTxtChapter: Hashable {
 }
 
 enum ReadTxt {
+    /// 1.23.198 编码识别：BOM → 无 BOM 的 UTF-16（看 0x00 分布）→ UTF-8 → GBK / Big5 按常用字命中率打分；去掉残留的 BOM
     static func decode(_ d: Data) -> String {
+        var s = detect(d)
+        if s.hasPrefix("\u{FEFF}") { s.removeFirst() }
+        return s
+    }
+    private static func detect(_ d: Data) -> String {
         let b = [UInt8](d.prefix(4))
         if b.count >= 3, b[0] == 0xEF, b[1] == 0xBB, b[2] == 0xBF { return String(decoding: d.dropFirst(3), as: UTF8.self) }
-        if b.count >= 2, b[0] == 0xFF, b[1] == 0xFE, let s = String(data: d, encoding: .utf16LittleEndian) { return s }
-        if b.count >= 2, b[0] == 0xFE, b[1] == 0xFF, let s = String(data: d, encoding: .utf16BigEndian) { return s }
+        if b.count >= 2, b[0] == 0xFF, b[1] == 0xFE, let s = String(data: d.dropFirst(2), encoding: .utf16LittleEndian) { return s }
+        if b.count >= 2, b[0] == 0xFE, b[1] == 0xFF, let s = String(data: d.dropFirst(2), encoding: .utf16BigEndian) { return s }
+        // 无 BOM UTF-16：ASCII / 换行在一侧是 0x00
+        let sample = [UInt8](d.prefix(8192))
+        if sample.count >= 64 {
+            var ze = 0, zo = 0
+            for (i, x) in sample.enumerated() where x == 0 { if i % 2 == 0 { ze += 1 } else { zo += 1 } }
+            let half = sample.count / 2
+            if zo > half / 5, ze < half / 50, let s = String(data: d, encoding: .utf16LittleEndian) { return s }
+            if ze > half / 5, zo < half / 50, let s = String(data: d, encoding: .utf16BigEndian) { return s }
+        }
         if let s = String(data: d, encoding: .utf8) { return s }
         let gb = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
-        if let s = String(data: d, encoding: gb) { return s }
         let big5 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.big5.rawValue)))
-        if let s = String(data: d, encoding: big5) { return s }
-        return String(data: d, encoding: .isoLatin1) ?? String(decoding: d, as: UTF8.self)
+        let g = String(data: d, encoding: gb)
+        let t = String(data: d, encoding: big5)
+        switch (g, t) {
+        case let (g?, t?): return score(t) > score(g) ? t : g
+        case let (g?, nil): return g
+        case let (nil, t?): return t
+        default: return String(data: d, encoding: .isoLatin1) ?? String(decoding: d, as: UTF8.self)
+        }
+    }
+    /// 常用字（简 + 繁）
+    private static let common: Set<Character> = {
+        let hans = "的一是不了在人有我他这个们中来上大为和国地到以说时要就出会可也你对生能而子那得于着下自之年过发后作里用道行所然家种事成方多经么去法学如都同现当没动面起看定天分还进好小部其些主样理心她本前开但因只从想实日者意无力它与长把机十民第公此已工使情明性知全三又关点正业外将两高间由问很最重并物手应向头文体相见被利什二等产或新己制身果加西月话合回特代内信表化老给世位次度门任常先海通教儿原东声提立及比员解水名真论处走义各入几口认条平气题活更别打女变四神总何电数安少报才结反受目太量再感建务做接必场件计管期直资命山金指许统区保至队形社便空决治展马科司五基眼书非则听白却界达光放强即像难且权思王象完设色路记南品住告类求据程北边死张该交规万取拉格望觉术领共确传师观清今切让识候带导争运笑飞风步改收根干造言联持组每车亲极林服快办议往元士证近失转夫令准布始怎呢存未远叫台单影具罗字爱击流备兵连调深商算质团集百需价花华城石级整府离况请技际约示复病息究线似官火断精满支视消越器容照须九增研写称八功吗包片史委乎查轻易早曾除农找装广显吧阿李标谈吃图念六引历首医局突专费号尽另周较注语仅考落青随选列武红响虽推势参希古众构房半节土投某案黑维革划敌致陈律足态护七兴派孩验责营星够章音跟志底站严巴例防族供效续施留讲型料终答紧黄绝奇察母京段依批群项故按河米围江织害斗双境客纪采举杀攻父苏密低朝友诉止细愿千值仍男钱破网热助倒育属坐帝限船脸职速刻乐否刚威毛状率甚独球般普怕弹校苦创假久错承印晚兰试股拿脑预谁益阳若哪微尼继送急血惊伤素药适波夜省初喜卫源食险待述陆习置居劳财环排福纳欢雷警获模充负云停木游龙树疑层冷射略范竟句室异激汉村策演简卡罪判担州静退既衣您宗积余痛检差富灵协角占配征修皮挥胜降阶审沉坚善妈刘读啊超免压银买皇养怀执副乱抗犯追帮宣佛岁航优怪香著田铁控左右份穿艺背阵草脚概恶块顿敢守酒岛托央户烈洋哥索胡款靠评版宝座释景顾弟登货互付伯慢欧换闻危忙核暗姐介坏讨丽良序升监临亮露永呼味野架域沙掉括鱼杂误吉减编楚肯测败屋跑梦散温困剑渐封救贵枪缺楼县"
+        var set = Set(hans)
+        for c in ReadName.toHant(hans) { set.insert(c) }
+        return set
+    }()
+    private static func score(_ s: String) -> Double {
+        var hit = 0, cjk = 0
+        for c in s.prefix(20_000) {
+            guard let u = c.unicodeScalars.first?.value, u >= 0x3400 else { continue }
+            cjk += 1
+            if common.contains(c) { hit += 1 }
+        }
+        return cjk == 0 ? 0 : Double(hit) / Double(cjk)
     }
 
     static let headingPattern = #"(?m)^[ \t\u3000]*((第[0-9０-９零〇一二三四五六七八九十百千万两]+[章回节節卷集部篇话話][^\n]{0,40})|((Chapter|CHAPTER)\s+[0-9IVXLCivxlc]+[^\n]{0,40})|((序章|序言|楔子|引子|尾声|尾聲|后记|後記|番外)[^\n]{0,30}))[ \t\u3000]*$"#

@@ -26,7 +26,25 @@ enum ReadName {
     }
 
     /// 只剩系列名（可能是空串：文件名只有卷 / 话编号）
+    // 1.23.198 clean / norm 结果缓存（繁简 ICU 转换很贵，扫描分组时同一名字反复算）
+    private static let cacheLock = NSLock()
+    nonisolated(unsafe) private static var cleanCache: [String: String] = [:]
+    nonisolated(unsafe) private static var normCache: [String: String] = [:]
     static func clean(_ raw: String) -> String {
+        cacheLock.lock(); let hit = cleanCache[raw]; cacheLock.unlock()
+        if let hit { return hit }
+        let v = cleanRaw(raw)
+        cacheLock.lock(); if cleanCache.count > 20_000 { cleanCache.removeAll() }; cleanCache[raw] = v; cacheLock.unlock()
+        return v
+    }
+    static func norm(_ s: String) -> String {
+        cacheLock.lock(); let hit = normCache[s]; cacheLock.unlock()
+        if let hit { return hit }
+        let v = normRaw(s)
+        cacheLock.lock(); if normCache.count > 20_000 { normCache.removeAll() }; normCache[s] = v; cacheLock.unlock()
+        return v
+    }
+    private static func cleanRaw(_ raw: String) -> String {
         let s = cleanKeep(raw)
         // 1.23.195 清完只剩标记词（短篇 / 后记 / 动画化 / 第二季完…）→ 不算名字
         if s.isEmpty { return "" }
@@ -64,7 +82,7 @@ enum ReadName {
     }
 
     /// 比较用：繁 → 简、小写、只留字母数字
-    static func norm(_ s: String) -> String {
+    private static func normRaw(_ s: String) -> String {
         let w = s.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? s
         let h = w.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? w
         return String(h.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
@@ -80,10 +98,12 @@ enum ReadName {
 
     /// 卷 / 话排序：卷在前，按编号；没编号的排最后
     static func order(_ t: String) -> (Int, Double) {
-        let l = t.lowercased()
-        let isVol = l.range(of: #"第\s*[0-9０-９零〇一二三四五六七八九十百千]+\s*[卷巻册冊部]|vol|volume|[0-9]\s*[卷巻册冊]"#, options: .regularExpression) != nil
+        // 1.23.198 先去掉 [汉化组] (2019) 之类的标签，免得标签里的数字当成卷号；vol 按词边界（不误中 revolution）
+        let stripped = sub(brackets, t, " ").trimmingCharacters(in: .whitespaces)
+        let l = (stripped.isEmpty ? t : stripped).lowercased()
+        let isVol = l.range(of: #"第\s*[0-9０-９零〇一二三四五六七八九十百千]+\s*[卷巻册冊部]|\bvol(ume)?\b|\bvol\.?\s*\d|[0-9]\s*[卷巻册冊]"#, options: .regularExpression) != nil
         let rank = isVol ? 0 : 1
-        let pats = [#"第\s*([0-9０-９]+(\.\d+)?)"#, #"(?:vol|volume|ch|chap|chapter|ep|#)\.?\s*([0-9]+(\.\d+)?)"#, #"([0-9]+(\.\d+)?)"#]
+        let pats = [#"第\s*([0-9０-９]+(\.\d+)?)"#, #"(?:\bvol|\bvolume|\bch|\bchap|\bchapter|\bep|#)\.?\s*([0-9]+(\.\d+)?)"#, #"([0-9]+(\.\d+)?)"#]
         for p in pats {
             if let r = try? NSRegularExpression(pattern: p, options: .caseInsensitive),
                let m = r.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)), m.numberOfRanges > 1,
@@ -228,7 +248,12 @@ enum BgmAPI {
         await gate.wait()
         var r = req
         r.setValue(ua, forHTTPHeaderField: "User-Agent")
-        let (d, resp) = try await session.data(for: r)
+        var (d, resp) = try await session.data(for: r)
+        if let h = resp as? HTTPURLResponse, h.statusCode == 429 || h.statusCode == 503 {
+            await gate.backoff(h.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 10)
+            await gate.wait()
+            (d, resp) = try await session.data(for: r)
+        }
         guard let code = (resp as? HTTPURLResponse)?.statusCode, code < 400 else {
             throw AppError.message("Bangumi 请求失败（\((resp as? HTTPURLResponse)?.statusCode ?? 0)）")
         }
@@ -339,11 +364,15 @@ enum BgmAPI {
 
 actor BgmGate {
     private var last = Date.distantPast
+    /// 1.23.198 先占时隙再睡（并发调用不会同时醒来）
     func wait() async {
-        let gap = Date().timeIntervalSince(last)
-        if gap < 1.1 { try? await Task.sleep(nanoseconds: UInt64((1.1 - gap) * 1_000_000_000)) }
-        last = Date()
+        let slot = max(Date(), last.addingTimeInterval(1.1))
+        last = slot
+        let d = slot.timeIntervalSinceNow
+        if d > 0 { try? await Task.sleep(nanoseconds: UInt64(d * 1_000_000_000)) }
     }
+    /// 429 / Retry-After：后面的请求一起往后推
+    func backoff(_ sec: Double) { last = max(last, Date().addingTimeInterval(min(max(sec, 2), 120))) }
 }
 
 // MARK: - 信息库
@@ -366,10 +395,11 @@ final class ReadingMeta: ObservableObject {
     /// 1.23.194 书架 / 轮播显示名：清洗后的系列名 → ComicInfo Series → Bangumi 中文名（卷 / 话只放副标题）
     static func displayTitle(_ b: ReadBook) -> String {
         if b.kind == .ebook { return b.title }
+        let m = shared.meta(b.id)
+        // 1.23.198 ComicInfo.xml 的 Series 优先于文件名
+        if let s = m?.ci?.series.map(ReadName.clean), !s.isEmpty { return s }
         let t = ReadName.clean(b.title)
         if !t.isEmpty { return t }
-        let m = shared.meta(b.id)
-        if let s = m?.ci?.series.map(ReadName.clean), !s.isEmpty { return s }
         if let n = m?.nameCN, !n.isEmpty { return n }
         return b.title
     }
@@ -500,6 +530,26 @@ final class ReadingMeta: ObservableObject {
         if m.ci == nil { m.ci = ci } else { return }
         metas[bookId] = m
         save()
+        // 1.23.198 新拿到 Series：没手动锁定的按 Series 重新补全
+        if let sr = ci.series, !sr.isEmpty, !m.locked, ReadName.norm(sr) != ReadName.norm(ReadingStore.shared.book(bookId)?.title ?? "") {
+            enqueue(bookId, sr, force: true, front: false)
+        }
+    }
+
+    /// 1.23.198 书 id 变了（重新分组）：信息搬到新 id
+    func migrate(_ from: String, _ to: String) {
+        guard from != to, let m = metas[from] else { return }
+        if metas[to] == nil || (m.locked && metas[to]?.locked != true) { metas[to] = m }
+        metas[from] = nil
+        queue.removeAll { $0.0 == from }
+        save()
+    }
+    /// 1.23.198 书被移除：信息一起删
+    func forget(_ ids: [String]) {
+        var changed = false
+        for id in ids where metas[id] != nil { metas[id] = nil; changed = true }
+        let s = Set(ids); queue.removeAll { s.contains($0.0) }
+        if changed { save() }
     }
 }
 

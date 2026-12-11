@@ -32,11 +32,11 @@ enum ReadFormat: String, Codable {
     static func comic(_ f: RemoteFile) -> ReadFormat? {
         switch f.ext {
         case "cbz", "zip": return .zip
-        case "cbr", "rar": return .rar
         case "pdf": return .pdf
-        default: return nil
+        default: return nil       // 1.23.198 CBR / RAR 暂不能解压：扫描时跳过（不入库、不下载）
         }
     }
+    static func isUnsupportedComic(_ f: RemoteFile) -> Bool { !f.isDir && (f.ext == "cbr" || f.ext == "rar") }
     static func ebook(_ f: RemoteFile) -> ReadFormat? {
         switch f.ext {
         case "epub", "kepub": return .epub
@@ -106,6 +106,12 @@ struct ReadProgress: Codable, Hashable {
     var percent: Double = 0    // 整本 0…1
     var updated = Date()
     var direction: String? = nil   // 漫画：rtl / ltr / vertical / double
+    var chapterFileId: String? = nil   // 1.23.198 章节文件 id：重新分组 / 增删话后先按它定位
+    /// 按 chapterFileId 找章节，找不到再用下标
+    func chapterIndex(in b: ReadBook) -> Int {
+        if let fid = chapterFileId, let i = b.chapters.firstIndex(where: { $0.file.id == fid }) { return i }
+        return min(max(0, chapter), max(0, b.chapters.count - 1))
+    }
 }
 
 struct ReadBookmark: Codable, Hashable, Identifiable {
@@ -147,6 +153,19 @@ final class ReadingStore: ObservableObject {
         ReadDirs.set(folders)
         if let d = try? Data(contentsOf: Self.progFile), let p = try? dec.decode([String: ReadProgress].self, from: d) { progress = p }
         if let d = try? Data(contentsOf: Self.markFile), let m = try? dec.decode([String: [ReadBookmark]].self, from: d) { bookmarks = m }
+        ReadingCache.trimSoon(delay: 20)      // 1.23.198 启动后按上限清一次
+        // 1.23.198 一次性：CBR / RAR 暂不支持，从阅读库里拿掉（以后扫描也跳过）
+        if !UserDefaults.standard.bool(forKey: "reading.cbr.drop.v1") {
+            UserDefaults.standard.set(true, forKey: "reading.cbr.drop.v1")
+            var changed = false
+            books = books.compactMap { b in
+                guard b.chapters.contains(where: { $0.format == .rar }) else { return b }
+                changed = true
+                var n = b; n.chapters.removeAll { $0.format == .rar }
+                return n.chapters.isEmpty ? nil : n
+            }
+            if changed { saveLibrary() }
+        }
         // 1.23.194 一次性：清掉 123 把 .epub 报成文件夹时扫出来的 calibre_bookmarks 等假书，重扫受影响的阅读文件夹
         let flag = "reading.calibre.fix.v1"
         if !UserDefaults.standard.bool(forKey: flag) {
@@ -206,6 +225,7 @@ final class ReadingStore: ObservableObject {
     func prog(_ id: String) -> ReadProgress? { progress[id] }
     func setProgress(_ id: String, _ p: ReadProgress) {
         var p = p; p.updated = Date()
+        if let b = book(id), b.chapters.indices.contains(p.chapter) { p.chapterFileId = b.chapters[p.chapter].file.id }
         progress[id] = p
         saveProgressSoon()
     }
@@ -220,6 +240,13 @@ final class ReadingStore: ObservableObject {
     func touch() { objectWillChange.send() }
 
     func marks(_ id: String) -> [ReadBookmark] { bookmarks[id] ?? [] }
+    /// 1.23.198 退到后台：进度 / 书签立即写盘
+    func flushNow() {
+        progSave?.cancel()
+        let p = progress, m = bookmarks
+        if let d = try? JSONEncoder().encode(p) { try? d.write(to: Self.progFile, options: .atomic) }
+        if let d = try? JSONEncoder().encode(m) { try? d.write(to: Self.markFile, options: .atomic) }
+    }
     func addMark(_ id: String, _ m: ReadBookmark) { bookmarks[id, default: []].append(m); saveProgressSoon() }
     func removeMark(_ id: String, _ mid: UUID) { bookmarks[id]?.removeAll { $0.id == mid }; saveProgressSoon() }
 
@@ -258,6 +285,19 @@ final class ReadingStore: ObservableObject {
         saveLibrary()
     }
 
+    /// 1.23.198 文件源被删除：这个源的阅读文件夹、书、进度、书签、信息、封面、下载的文件全部清掉
+    func removeSource(_ sid: UUID) {
+        let gone = books.filter { $0.sourceId == sid }
+        folders.removeAll { $0.sourceId == sid }
+        queue.removeAll { $0.sourceId == sid }
+        books.removeAll { $0.sourceId == sid }
+        for b in gone { purge(b) }
+        let tag = "|" + sid.uuidString + "|"
+        for k in progress.keys where k.contains(tag) { progress[k] = nil }
+        for k in bookmarks.keys where k.contains(tag) { bookmarks[k] = nil }
+        saveLibrary(); saveProgressSoon()
+    }
+
     func removeBook(_ b: ReadBook) {
         books.removeAll { $0.id == b.id }
         progress[b.id] = nil; bookmarks[b.id] = nil
@@ -288,8 +328,14 @@ final class ReadingStore: ObservableObject {
     private func purge(_ b: ReadBook) {
         progress[b.id] = nil; bookmarks[b.id] = nil
         ReadingCovers.forget(b.id)
+        ReadingMeta.shared.forget([b.id])
         UserDefaults.standard.removeObject(forKey: "reading.fx.book." + b.id)
-        let files = b.chapters.filter { $0.format != .images }.map { ReadingFiles.localURL(b.sourceId, $0.file) }
+        Self.deleteFiles(b)
+    }
+    /// 下载的文件 / EPUB 解压目录
+    private static func deleteFiles(_ b: ReadBook) {
+        var files = b.chapters.filter { $0.format != .images }.map { ReadingFiles.localURL(b.sourceId, $0.file) }
+        if let cf = b.coverFile { files.append(ReadingFiles.localURL(b.sourceId, cf)) }
         Task.detached(priority: .utility) {
             let fm = FileManager.default
             for u in files {
@@ -381,9 +427,13 @@ final class ReadingStore: ObservableObject {
             guard let src = SourceStore.shared.source(f.sourceId) else { continue }
             let p = SourceStore.shared.provider(for: src)
             do {
-                let found = try await ReadingScanner.scan(p, f)
-                merge(found, f)
-                status = "「\(f.name)」：\(found.count) 本"
+                let r = try await ReadingScanner.scan(p, f)
+                let found = r.books
+                merge(found, f, complete: r.complete)
+                var st = "「\(f.name)」：\(found.count) 本"
+                if !r.complete { st += "（部分子文件夹没读到，已保留原有的书）" }
+                if r.unsupported > 0 { st += "，\(r.unsupported) 个 CBR/RAR 暂不支持" }
+                status = st
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
             } catch {
                 status = "扫描失败：\(error.localizedDescription)"
@@ -394,7 +444,7 @@ final class ReadingStore: ObservableObject {
         scanning = false
     }
 
-    private func merge(_ found: [ReadBook], _ f: ReadFolder) {
+    private func merge(_ found: [ReadBook], _ f: ReadFolder, complete: Bool) {
         guard folders.contains(where: { $0.id == f.id }) else { return }   // 扫描期间被移除了
         let old = Dictionary(books.filter { $0.folderId == f.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let fresh = found.map { b -> ReadBook in var b = b; if let o = old[b.id] { b.added = o.added }; return b }
@@ -416,13 +466,47 @@ final class ReadingStore: ObservableObject {
             }
         }
         let freshIds = Set(fresh.map(\.id))
+        // 1.23.198 书 id 变了（重新分组 / 改名）：按共同的章节文件把进度、书签、信息、封面、漫画设置搬到新 id
+        var owner: [String: String] = [:]
+        for b in fresh { for c in b.chapters { owner[c.file.id] = b.id } }
+        var moved = Set<String>()
+        for (oid, ob) in old where !freshIds.contains(oid) {
+            guard let nid = ob.chapters.lazy.compactMap({ owner[$0.file.id] }).first else { continue }
+            moved.insert(oid)
+            migrate(oid, nid, fresh.first { $0.id == nid })
+        }
+        // 1.23.198 子文件夹没列出来（扫描不完整）：只增不删，旧书保留
+        let kept = complete ? [] : old.values.filter { !freshIds.contains($0.id) && !moved.contains($0.id) }
         books.removeAll { $0.folderId == f.id || freshIds.contains($0.id) }   // 1.23.194 同一文件夹 / 文件加两次不重复
-        books.append(contentsOf: fresh)
-        // 1.23.189 重扫后不见了的书：封面缓存清掉（进度留着，文件回来还能接着读）
-        let keep = Set(fresh.map(\.id))
-        for id in old.keys where !keep.contains(id) { ReadingCovers.forget(id) }
+        books.append(contentsOf: fresh + kept)
+        // 1.23.189 重扫后不见了的书：封面、下载的文件清掉（进度留着，文件回来还能接着读）
+        if complete {
+            for (id, ob) in old where !freshIds.contains(id) && !moved.contains(id) { ReadingCovers.forget(id); Self.deleteFiles(ob) }
+        }
         saveLibrary()
         if f.kind == .comic { ReadingMeta.shared.autoFill(fresh) }
+    }
+
+    private func migrate(_ from: String, _ to: String, _ nb: ReadBook?) {
+        if var p = progress[from] {
+            if progress[to] == nil || (progress[to]!.updated < p.updated) {
+                if let nb, let fid = p.chapterFileId, let i = nb.chapters.firstIndex(where: { $0.file.id == fid }) { p.chapter = i }
+                progress[to] = p
+            }
+            progress[from] = nil
+        }
+        if let m = bookmarks[from] { bookmarks[to, default: []] += m; bookmarks[from] = nil }
+        ReadingMeta.shared.migrate(from, to)
+        let fm = FileManager.default
+        let a = ReadingCovers.file(from), b = ReadingCovers.file(to)
+        if fm.fileExists(atPath: a.path) { if !fm.fileExists(atPath: b.path) { try? fm.moveItem(at: a, to: b) } else { try? fm.removeItem(at: a) } }
+        ReadingCovers.forget(from, disk: false)
+        let ud = UserDefaults.standard
+        if let v = ud.object(forKey: "reading.fx.book." + from) {
+            if ud.object(forKey: "reading.fx.book." + to) == nil { ud.set(v, forKey: "reading.fx.book." + to) }
+            ud.removeObject(forKey: "reading.fx.book." + from)
+        }
+        saveProgressSoon()
     }
 }
 
@@ -469,13 +553,17 @@ enum ReadingScanner {
         var calibre: [String: (opf: RemoteFile?, cover: RemoteFile?)] = [:]
         var calls = 0
         var sid = UUID()
+        var incomplete = false      // 1.23.198 有子文件夹列表出错 / 超过上限没走完
+        var unsupported = 0         // 1.23.198 跳过的 CBR / RAR
     }
+    struct Result { var books: [ReadBook]; var complete: Bool; var unsupported: Int }
 
-    static func scan(_ p: SourceProvider, _ f: ReadFolder) async throws -> [ReadBook] {
+    static func scan(_ p: SourceProvider, _ f: ReadFolder) async throws -> Result {
         let acc = Acc()
         acc.sid = f.sourceId
         if let d = f.dir, !d.isDir {
             // 直接添加的单个文件
+            if f.kind == .comic, ReadFormat.isUnsupportedComic(d) { acc.unsupported += 1 }
             if f.kind == .comic, let fmt = ReadFormat.comic(d) { acc.entries.append(Entry(chapter: ReadChapter(title: d.baseName, file: d, format: fmt), chain: [])) }
             if f.kind == .ebook, ReadFormat.ebook(d) != nil { acc.ebooks.append(d) }
         } else {
@@ -504,9 +592,12 @@ enum ReadingScanner {
                 }
                 out.append(b)
             }
-            return out
+            return Result(books: out, complete: !acc.incomplete, unsupported: 0)
         }
-        for g in group(acc.entries, f) {
+        // 1.23.198 分组（大量 clean / norm）放到后台线程
+        let es = acc.entries
+        let groups = await Task.detached(priority: .userInitiated) { group(es, f) }.value
+        for g in groups {
             let chs = ReadName.sortSectioned(g.chapters)
             if chs.count > 1 {
                 out.append(ReadBook(id: "c|\(sid.uuidString)|\(g.key)", kind: .comic, title: g.title, sourceId: sid, folderId: f.id, chapters: chs, added: now))
@@ -514,14 +605,14 @@ enum ReadingScanner {
                 out.append(ReadBook(id: "c|\(sid.uuidString)|\(c.file.id)", kind: .comic, title: g.title, sourceId: sid, folderId: f.id, chapters: [c], added: now))
             }
         }
-        return out
+        return Result(books: out, complete: !acc.incomplete, unsupported: acc.unsupported)
     }
 
     /// 1.23.193 按系列合并：
     /// - 文件名只剩卷 / 话编号 → 归到最近一个有名字的上级文件夹（「戀影漸藍/1 第01話.cbz」「戀影漸藍/第01話/1.cbz」都算「戀影漸藍」）
     /// - 同一个文件夹里的几本名字去掉编号后大多一样 → 文件夹就是系列（文件夹名清洗后当书名）
     /// - 文件夹里是不同的书 → 按去掉编号后的文件名分组；只有一本的照常单独显示
-    private static func group(_ es: [Entry], _ f: ReadFolder) -> [(key: String, title: String, chapters: [ReadChapter])] {
+    nonisolated private static func group(_ es: [Entry], _ f: ReadFolder) -> [(key: String, title: String, chapters: [ReadChapter])] {
         let rootTitle = ReadName.clean(f.name).isEmpty ? f.name : ReadName.clean(f.name)
         /// 最近一个名字清洗后不为空的文件夹
         func home(_ chain: [RemoteFile]) -> (key: String, title: String, isRoot: Bool) {
@@ -606,9 +697,9 @@ enum ReadingScanner {
 
     private static func walk(_ p: SourceProvider, _ d: RemoteFile?, chain: [RemoteFile], depth: Int, kind: ReadKind, _ acc: Acc) async throws {
         acc.calls += 1
-        if acc.calls > 3000 { return }
+        if acc.calls > 3000 { acc.incomplete = true; return }
         let items: [RemoteFile]
-        do { items = try await p.list(d) } catch { if depth == 0 { throw error } else { return } }
+        do { items = try await p.list(d) } catch { if depth == 0 { throw error } else { acc.incomplete = true; return } }
         let sorted = items.filter { !$0.name.hasPrefix(".") && $0.name != "__MACOSX" }.sorted { ReadExt.natural($0.name, $1.name) }
         let dirs = sorted.filter(\.isDir)
         let here = d.map { [$0] + chain } ?? chain
@@ -628,8 +719,12 @@ enum ReadingScanner {
                 var b = f
                 if f.isDir {
                     // 真是文件夹且里面是解开的 EPUB → 保留文件夹（下载时整个拉下来）；否则按文件处理
-                    let inner = (try? await p.list(f)) ?? []
-                    if !Self.explodedEpub(inner) { b.isDir = false }
+                    // 1.23.198 网盘报了大小的（123 把 .epub 报成文件夹但带 size）直接当文件，不再多列一次；列的话计入上限
+                    if f.size > 0 || acc.calls >= 3000 { b.isDir = false } else {
+                        acc.calls += 1
+                        let inner = (try? await p.list(f)) ?? []
+                        if !Self.explodedEpub(inner) { b.isDir = false }
+                    }
                 }
                 acc.ebooks.append(b); acc.parent[b.id] = d?.id
             }
@@ -639,7 +734,14 @@ enum ReadingScanner {
                 // 图片文件夹 = 一话；归到上级（添加的就是这个文件夹时它自己算一部）
                 acc.entries.append(Entry(chapter: ReadChapter(title: d.name, file: d, format: .images), chain: depth == 0 ? [d] : chain))
             }
-            for f in sorted where !f.isDir {
+            for f0 in sorted {
+                var f = f0
+                // 1.23.198 网盘把 .cbz 报成文件夹：当文件处理，不往里钻
+                if f.isDir {
+                    guard f.ext == "cbz" else { continue }
+                    f.isDir = false; skip.insert(f0.id)
+                }
+                if ReadFormat.isUnsupportedComic(f) { acc.unsupported += 1; continue }
                 if let fmt = ReadFormat.comic(f) { acc.entries.append(Entry(chapter: ReadChapter(title: f.baseName, file: f, format: fmt), chain: here)) }
             }
         }
@@ -680,7 +782,7 @@ enum ReadingFiles {
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }()
-    private static let session: URLSession = {
+    nonisolated private static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 60
         c.timeoutIntervalForResource = 3600
@@ -694,69 +796,133 @@ enum ReadingFiles {
         return dir.appendingPathComponent(ReadExt.hash(sid.uuidString + "|" + f.id) + "." + e)
     }
 
-    /// 1.23.196 已下载到本地缓存
+    /// 1.23.196 已下载到本地缓存（1.23.198 网盘报了大小的要大小一致）
     nonisolated static func isCached(_ sid: UUID, _ f: RemoteFile) -> Bool {
         let u = localURL(sid, f)
-        return ((try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? NSNumber)?.int64Value ?? 0) > 0
+        let n = (try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? NSNumber)?.int64Value ?? 0
+        guard n > 0 else { return false }
+        return f.isDir || f.size <= 0 || n == f.size
+    }
+
+    /// 1.23.198 解析失败：删掉缓存（下次重新下载）
+    nonisolated static func invalidate(_ sid: UUID, _ f: RemoteFile) {
+        let u = localURL(sid, f)
+        try? FileManager.default.removeItem(at: u)
+        try? FileManager.default.removeItem(at: u.deletingLastPathComponent().appendingPathComponent("epub-" + u.deletingPathExtension().lastPathComponent, isDirectory: true))
+    }
+
+    /// 1.23.198 下载结果校验：大小 == 网盘报的大小，压缩包 / PDF 看魔数（错误页 / 截断的不缓存）
+    nonisolated static func valid(_ u: URL, _ f: RemoteFile) -> Bool {
+        let n = (try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? NSNumber)?.int64Value ?? 0
+        guard n > 0 else { return false }
+        if f.size > 0, n != f.size { return false }
+        guard let h = try? FileHandle(forReadingFrom: u) else { return false }
+        defer { try? h.close() }
+        let head = [UInt8](h.readData(ofLength: 1024))
+        switch f.ext {
+        case "cbz", "zip", "epub", "kepub": return head.count >= 2 && head[0] == 0x50 && head[1] == 0x4B
+        case "pdf": return Data(head).range(of: Data("%PDF".utf8)) != nil
+        default: return true
+        }
     }
 
     /// 下载到本地缓存（已有就直接用）
     static func local(_ sid: UUID, _ f: RemoteFile) async throws -> URL {
         let u = localURL(sid, f)
-        if let s = try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? NSNumber, s.int64Value > 0 { return u }
+        if isCached(sid, f) { ReadingCache.touch(u); return u }
         let key = u.lastPathComponent
         if let t = inflight[key] { return try await t.value }
         guard let src = SourceStore.shared.source(sid) else { throw AppError.message("文件源已不存在") }
         let p = SourceStore.shared.provider(for: src)
-        let t = Task<URL, Error> { @MainActor in
-            defer { inflight[key] = nil }
-            if f.isDir {
-                // 1.23.194 网盘里是解开的 EPUB 目录：整个拉到 ReadEpub 的解压目录，再写占位文件
-                let root = u.deletingLastPathComponent().appendingPathComponent("epub-" + u.deletingPathExtension().lastPathComponent, isDirectory: true)
-                try? FileManager.default.removeItem(at: root)
-                var n = 0
-                func pull(_ d: RemoteFile, _ rel: String) async throws {
-                    for it in try await p.list(d) {
-                        n += 1; if n > 3000 { return }
-                        let r = rel.isEmpty ? it.name : rel + "/" + it.name
-                        if it.isDir { try await pull(it, r); continue }
-                        let to = root.appendingPathComponent(r)
-                        try? FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-                        try await p.fetchData(it).write(to: to, options: .atomic)
-                    }
+        let smb = p as? SMBProvider
+        // 1.23.198 网盘调用照旧在主线程发起（只 await，不阻塞），读写文件全部放到后台线程
+        let t = Task<URL, Error> { @MainActor in try await fetch(p, smb, f, u) }
+        inflight[key] = t
+        defer { inflight[key] = nil }
+        let r = try await t.value
+        ReadingCache.trimSoon(delay: 5)
+        return r
+    }
+
+    private static func io<T: Sendable>(_ w: @escaping () throws -> T) async throws -> T {
+        try await Task.detached(priority: .utility) { try w() }.value
+    }
+    private static func fetch(_ p: SourceProvider, _ smb: SMBProvider?, _ f: RemoteFile, _ u: URL) async throws -> URL {
+        let fm = FileManager.default
+        if f.isDir {
+            // 1.23.194 网盘里是解开的 EPUB 目录：整个拉到 ReadEpub 的解压目录，再写占位文件
+            let root = u.deletingLastPathComponent().appendingPathComponent("epub-" + u.deletingPathExtension().lastPathComponent, isDirectory: true)
+            try? fm.removeItem(at: root)
+            var n = 0
+            var truncated = false
+            func pull(_ d: RemoteFile, _ rel: String) async throws {
+                for it in try await p.list(d) {
+                    n += 1; if n > 3000 { truncated = true; return }
+                    let r = rel.isEmpty ? it.name : rel + "/" + it.name
+                    if it.isDir { try await pull(it, r); continue }
+                    let to = root.appendingPathComponent(r)
+                    let d = try await p.fetchData(it)
+                    try await io { try? FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try d.write(to: to, options: .atomic) }
                 }
-                try await pull(f, "")
-                try Data().write(to: root.appendingPathComponent(".hark-done"))
-                try Data("exploded".utf8).write(to: u, options: .atomic)
-                return u
             }
-            if src.kind == .smb {
-                let d = try await p.fetchData(f)
-                try d.write(to: u, options: .atomic)
-                return u
-            }
-            let m = try await p.playable(f)
-            if m.url.isFileURL {
-                try? FileManager.default.removeItem(at: u)
-                try FileManager.default.copyItem(at: m.url, to: u)
-                return u
-            }
-            var r = URLRequest(url: m.url)
-            for (k, v) in m.headers { r.setValue(v, forHTTPHeaderField: k) }
-            let (tmp, resp) = try await session.download(for: r)
-            if let code = (resp as? HTTPURLResponse)?.statusCode, code >= 400 {
-                try? FileManager.default.removeItem(at: tmp)
-                // 有的源直链不给下载，退回 fetchData
-                let d = try await p.fetchData(f)
-                try d.write(to: u, options: .atomic)
-                return u
-            }
-            try? FileManager.default.removeItem(at: u)
-            try FileManager.default.moveItem(at: tmp, to: u)
+            try await pull(f, "")
+            // 1.23.198 超过 3000 项没拉完：不写完成标记，下次重来
+            guard !truncated else { throw AppError.message("这本书的文件太多（超过 3000 个），没能完整下载") }
+            try await io { try Data().write(to: root.appendingPathComponent(".hark-done")); try Data("exploded".utf8).write(to: u, options: .atomic) }
             return u
         }
-        inflight[key] = t
-        return try await t.value
+        let part = u.appendingPathExtension("part")
+        try? fm.removeItem(at: part)
+        defer { try? fm.removeItem(at: part) }
+        func finish() async throws -> URL {
+            try await io {
+                let fm = FileManager.default
+                guard valid(part, f) else { try? fm.removeItem(at: part); throw AppError.message("下载的文件不完整或不是有效的「\(f.ext.uppercased())」，请稍后再试") }
+                try? fm.removeItem(at: u)
+                try fm.moveItem(at: part, to: u)
+                return u
+            }
+        }
+        if let smb {
+            // 1.23.198 SMB 分块读、边读边写盘（不把整本读进内存）
+            if f.size > 0 {
+                fm.createFile(atPath: part.path, contents: nil)
+                let h = try FileHandle(forWritingTo: part)
+                defer { try? h.close() }
+                var off: UInt64 = 0
+                let total = UInt64(f.size), chunk = 4 * 1024 * 1024
+                while off < total {
+                    try Task.checkCancellation()
+                    let d = try await smb.readRange(f, off, Int(min(UInt64(chunk), total - off)))
+                    guard !d.isEmpty else { break }
+                    try await io { try h.write(contentsOf: d) }
+                    off += UInt64(d.count)
+                }
+                try? h.close()
+            } else {
+                let d = try await smb.fetchData(f)
+                try await io { try d.write(to: part, options: .atomic) }
+            }
+            return try await finish()
+        }
+        let m = try await p.playable(f)
+        if m.url.isFileURL {
+            let src = m.url
+            try await io { try FileManager.default.copyItem(at: src, to: part) }
+            return try await finish()
+        }
+        var r = URLRequest(url: m.url)
+        for (k, v) in m.headers { r.setValue(v, forHTTPHeaderField: k) }
+        let (tmp, resp) = try await session.download(for: r)
+        if let code = (resp as? HTTPURLResponse)?.statusCode, code >= 400 {
+            try? fm.removeItem(at: tmp)
+            // 有的源直链不给下载，退回 fetchData（在后台线程写盘）
+            let d = try await p.fetchData(f)
+            try await io { try d.write(to: part, options: .atomic) }
+            return try await finish()
+        }
+        try fm.moveItem(at: tmp, to: part)
+        return try await finish()
     }
 
     /// 图片文件夹：列出图片（自然排序）
@@ -965,8 +1131,9 @@ enum ReadingCovers {
         guard cached(b.id) == nil else { return }
         Task { @MainActor in _ = await load(b) }
     }
-    private static var tail: Task<Void, Never>?
     private static var pending: Set<String> = []
+    private static var running = 0
+    private static let maxRunning = 2
 
     nonisolated static func file(_ id: String) -> URL { dir.appendingPathComponent(ReadExt.hash(id) + ".jpg") }
 
@@ -978,13 +1145,14 @@ enum ReadingCovers {
         return i
     }
 
-    static func forget(_ id: String) {
+    static func forget(_ id: String, disk: Bool = true) {
         mem.removeObject(forKey: id as NSString)
-        try? FileManager.default.removeItem(at: file(id))
+        if disk { try? FileManager.default.removeItem(at: file(id)) }
     }
     static func clearMemory() { mem.removeAllObjects(); failed = [:] }
 
-    /// 一本一本排队生成（自己的队列，不占影视 / 音乐的）
+    /// 1.23.198 有界队列（最多 2 本同时生成，自己的队列，不占影视 / 音乐的）：
+    /// 在调用方的任务里跑，书架格子离屏（.task 取消）时排队中的直接出队、生成中的跟着取消；单本 90 秒超时
     static func load(_ b: ReadBook) async -> UIImage? {
         if let i = cached(b.id) { return i }
         if let t = failed[b.id], Date().timeIntervalSince(t) < 120 { return nil }
@@ -994,24 +1162,37 @@ enum ReadingCovers {
             return cached(b.id)
         }
         pending.insert(b.id)
-        let prev = tail
-        let t = Task { @MainActor in
-            await prev?.value
-            defer { pending.remove(b.id) }
-            if let img = await make(b) {
-                let f = file(b.id)
-                let jpg = img.jpegData(compressionQuality: 0.82)
-                _ = await Task.detached(priority: .utility) { () -> Bool in (try? jpg?.write(to: f, options: .atomic)) != nil }.value
-                mem.setObject(img, forKey: b.id as NSString)
-                failed[b.id] = nil
-                NotificationCenter.default.post(name: ready, object: b.id)
-            } else {
-                failed[b.id] = Date()
-            }
+        defer { pending.remove(b.id) }
+        while running >= maxRunning {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if Task.isCancelled { return nil }
         }
-        tail = t
-        await t.value
-        return cached(b.id)
+        running += 1
+        defer { running -= 1 }
+        let img: UIImage? = await withTaskGroup(of: UIImage?.self) { g in
+            g.addTask { @MainActor in await make(b) }
+            g.addTask { try? await Task.sleep(nanoseconds: 90_000_000_000); return nil }
+            let first = await g.next() ?? nil
+            g.cancelAll()
+            return first
+        }
+        if let img {
+            let f = file(b.id)
+            let jpg = img.jpegData(compressionQuality: 0.82)
+            _ = await Task.detached(priority: .utility) { () -> Bool in (try? jpg?.write(to: f, options: .atomic)) != nil }.value
+            mem.setObject(img, forKey: b.id as NSString)
+            failed[b.id] = nil
+            NotificationCenter.default.post(name: ready, object: b.id)
+        } else if !Task.isCancelled {
+            failed[b.id] = Date()
+        }
+        return cached(b.id) ?? img
+    }
+
+    /// 1.23.198 封面要不要整本下载：已下载 / 打开过 / 小于 50 MB 才下；否则只用 Range（不行就用 Bangumi 封面）
+    private static func allowFull(_ b: ReadBook, _ f: RemoteFile) -> Bool {
+        if ReadingFiles.isCached(b.sourceId, f) || ReadingStore.shared.prog(b.id) != nil { return true }
+        return f.size > 0 && f.size < 50 * 1024 * 1024
     }
 
     private static func make(_ b: ReadBook) async -> UIImage? {
@@ -1031,16 +1212,17 @@ enum ReadingCovers {
             case .zip, .rar:
                 // 1.23.196 没下载过：先用 Range 只读目录 + 封面图 + ComicInfo.xml，不支持再整本下载
                 if !ReadingFiles.isCached(b.sourceId, c.file), let rz = await RemoteZip.open(b.sourceId, c.file) {
-                    let (img, ci) = await Task.detached(priority: .utility) { () -> (UIImage?, ReadComicInfo?) in
-                        let ci = rz.comicInfo
-                        let ims = rz.imageEntries
-                        let e0 = ims.first { ($0.name as NSString).lastPathComponent.lowercased().hasPrefix("cover") } ?? ims.first
-                        guard let e = e0, let d = rz.data(e) else { return (nil, ci) }
-                        return (ReadImage.downsample(data: d, maxPixel: px), ci)
-                    }.value
+                    let ci = await rz.comicInfo()
+                    let ims = rz.imageEntries
+                    let e0 = ims.first { ($0.name as NSString).lastPathComponent.lowercased().hasPrefix("cover") } ?? ims.first
+                    var img: UIImage?
+                    if let e = e0, let d = await rz.data(e) {
+                        img = await Task.detached(priority: .utility) { ReadImage.downsample(data: d, maxPixel: px) }.value
+                    }
                     if let ci, b.kind == .comic, !b.id.contains("#") { ReadingMeta.shared.setComicInfo(b.id, ci) }
                     if let img { return img }
                 }
+                guard allowFull(b, c.file) else { return nil }
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
                 let (img, ci) = await Task.detached { () -> (UIImage?, ReadComicInfo?) in
                     guard ReadZip.isZip(u), let z = try? ReadZip(url: u) else { return (nil, nil) }
@@ -1053,6 +1235,7 @@ enum ReadingCovers {
                 if let ci, b.kind == .comic, !b.id.contains("#") { ReadingMeta.shared.setComicInfo(b.id, ci) }
                 return img
             case .pdf:
+                guard allowFull(b, c.file) else { return nil }
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
                 let (img, t, a) = await Task.detached { () -> (UIImage?, String?, String?) in
                     guard let doc = PDFDocument(url: u), let pg = doc.page(at: 0) else { return (nil, nil, nil) }
@@ -1064,13 +1247,14 @@ enum ReadingCovers {
                 return img
             case .epub:
                 if !c.file.isDir, !ReadingFiles.isCached(b.sourceId, c.file), let rz = await RemoteZip.open(b.sourceId, c.file) {
-                    let (img, a) = await Task.detached(priority: .utility) { () -> (UIImage?, String?) in
+                    let (img, a) = await RemoteZip.offPool { () -> (UIImage?, String?) in
                         let k = ReadEpub.Pack.remote(rz)
                         return (ReadEpub.coverData(k).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k))
-                    }.value
+                    }
                     if b.kind == .ebook, a != nil { ReadingStore.shared.setInfo(b.id, title: nil, author: a) }
                     if let img { return img }
                 }
+                guard c.file.isDir || allowFull(b, c.file) else { return nil }
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
                 let (img, a) = await Task.detached { () -> (UIImage?, String?) in
                     // 1.23.195 压缩包 / 网盘里解开的 EPUB 目录 / 已解压目录都能取封面
@@ -1106,5 +1290,74 @@ struct ReadingAddMenu: View {
                 }
             }
         } label: { Label("添加到阅读库", systemImage: "books.vertical") }
+    }
+}
+
+// MARK: - 1.23.198 阅读缓存上限（LRU，按修改时间；命中时 touch）
+
+/// 1.23.198 把非 Sendable 的对象（PDFDocument 等）从后台任务带回来
+final class ReadBox<T>: @unchecked Sendable { let v: T; init(_ v: T) { self.v = v } }
+
+enum ReadingCache {
+    static let filesCap: Int64 = 3 * 1024 * 1024 * 1024
+    static let coversCap: Int64 = 300 * 1024 * 1024
+    static let bgmCap: Int64 = 300 * 1024 * 1024
+    private static let q = DispatchQueue(label: "reading.cache.trim", qos: .utility)
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var scheduled = false
+
+    static func touch(_ u: URL) {
+        q.async { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path) }
+    }
+    static func trimSoon(delay: Double) {
+        lock.lock(); if scheduled { lock.unlock(); return }; scheduled = true; lock.unlock()
+        q.asyncAfter(deadline: .now() + delay) {
+            lock.lock(); scheduled = false; lock.unlock()
+            trim(ReadingFiles.dir, cap: filesCap)
+            trim(ReadingCovers.dir, cap: coversCap)
+            trim(BgmImages.dir, cap: bgmCap)
+        }
+    }
+    /// 「阅读缓存（全部）」：文件、封面、在线封面、翻译、上色
+    static func clearAll() {
+        let fm = FileManager.default
+        let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        for d in [ReadingFiles.dir, ReadingCovers.dir, BgmImages.dir, caches.appendingPathComponent("reading-translate"), caches.appendingPathComponent("reading-colorize")] {
+            for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: u) }
+        }
+    }
+    private static func size(_ u: URL, _ isDir: Bool) -> Int64 {
+        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
+        if !isDir { return Int64((try? u.resourceValues(forKeys: keys))?.totalFileAllocatedSize ?? 0) }
+        var t: Int64 = 0
+        if let e = FileManager.default.enumerator(at: u, includingPropertiesForKeys: Array(keys)) {
+            for case let f as URL in e { t += Int64((try? f.resourceValues(forKeys: keys))?.totalFileAllocatedSize ?? 0) }
+        }
+        return t
+    }
+    /// 顶层条目按修改时间从旧到新删，直到总量 ≤ cap；EPUB 文件和它的解压目录（epub-<名字>）一起算一起删
+    static func trim(_ dir: URL, cap: Int64) {
+        let fm = FileManager.default
+        guard let list = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey]) else { return }
+        struct Item { var urls: [URL]; var bytes: Int64; var date: Date }
+        var items: [String: Item] = [:]
+        var total: Int64 = 0
+        for u in list where u.pathExtension != "part" {
+            let v = try? u.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
+            let isDir = v?.isDirectory ?? false
+            let name = u.lastPathComponent
+            let key = isDir && name.hasPrefix("epub-") ? String(name.dropFirst(5)) : (name as NSString).deletingPathExtension
+            let n = size(u, isDir)
+            total += n
+            let d = v?.contentModificationDate ?? .distantPast
+            if var it = items[key] { it.urls.append(u); it.bytes += n; it.date = max(it.date, d); items[key] = it }
+            else { items[key] = Item(urls: [u], bytes: n, date: d) }
+        }
+        guard total > cap else { return }
+        for it in items.values.sorted(by: { $0.date < $1.date }) {
+            for u in it.urls { try? fm.removeItem(at: u) }
+            total -= it.bytes
+            if total <= cap { break }
+        }
     }
 }

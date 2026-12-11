@@ -372,7 +372,9 @@ final class ReadEbookVM: ObservableObject {
             ReadingCovers.retry(book)      // 1.23.195 下载好了：封面没出来就再生成一次
             switch c.format {
             case .epub:
-                let e = try await Task.detached(priority: .userInitiated) { try ReadEpub.open(url) }.value
+                let e: ReadEpub
+                do { e = try await Task.detached(priority: .userInitiated) { try ReadEpub.open(url) }.value }
+                catch { ReadingFiles.invalidate(book.sourceId, c.file); throw error }     // 1.23.198 坏缓存删掉
                 doc = .epub(e); toc = e.toc; count = e.spine.count
             case .txt:
                 let chs = try await Task.detached(priority: .userInitiated) { try ReadTxt.load(url) }.value
@@ -380,7 +382,10 @@ final class ReadEbookVM: ObservableObject {
                 toc = chs.enumerated().map { ReadTocItem(title: $0.element.title, chapter: $0.offset) }
                 count = chs.count
             case .pdf:
-                guard let d = PDFDocument(url: url) else { throw AppError.message("PDF 打不开") }
+                // 1.23.198 PDF 在后台线程打开；打不开就删缓存
+                guard let d = await Task.detached(priority: .userInitiated, operation: { ReadBox(PDFDocument(url: url)) }).value.v else {
+                    ReadingFiles.invalidate(book.sourceId, c.file); throw AppError.message("PDF 打不开")
+                }
                 doc = .pdf(d); count = d.pageCount
                 var items: [ReadTocItem] = []
                 func walk(_ o: PDFOutline, _ level: Int) {
@@ -474,14 +479,22 @@ final class ReadEbookVM: ObservableObject {
         let t = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, let doc else { return [] }
         if case .pdf(let d) = doc {
-            var out: [ReadSearchHit] = []
-            for s in d.findString(t, withOptions: .caseInsensitive).prefix(200) {
-                guard let pg = s.pages.first else { continue }
-                let ctx = (s.copy() as? PDFSelection) ?? s
-                ctx.extendForLineBoundaries()
-                out.append(ReadSearchHit(chapter: d.index(for: pg), fraction: 0, snippet: (ctx.string ?? t).trimmingCharacters(in: .whitespacesAndNewlines)))
-            }
-            return out
+            // 1.23.198 PDF 搜索放到后台线程；繁简两种写法都搜
+            let terms = Array(Set([t, ReadName.toHans(t), ReadName.toHant(t)]))
+            let box = ReadBox(d)
+            return await Task.detached(priority: .userInitiated) { () -> [ReadSearchHit] in
+                let d = box.v
+                var out: [ReadSearchHit] = []
+                for term in terms {
+                    for s in d.findString(term, withOptions: .caseInsensitive).prefix(200) where out.count < 200 {
+                        guard let pg = s.pages.first else { continue }
+                        let ctx = (s.copy() as? PDFSelection) ?? s
+                        ctx.extendForLineBoundaries()
+                        out.append(ReadSearchHit(chapter: d.index(for: pg), fraction: 0, snippet: (ctx.string ?? term).trimmingCharacters(in: .whitespacesAndNewlines)))
+                    }
+                }
+                return out.sorted { $0.chapter < $1.chapter }
+            }.value
         }
         let n = count
         let getText: @Sendable (Int) -> String
@@ -492,11 +505,16 @@ final class ReadEbookVM: ObservableObject {
         }
         return await Task.detached(priority: .userInitiated) { () -> [ReadSearchHit] in
             var out: [ReadSearchHit] = []
+            // 1.23.198 繁简归一：正文和关键词都转成简体再比（转换后长度不变才用，片段仍取原文）
+            let tn = ReadName.toHans(t)
             for i in 0..<n {
                 let s = getText(i) as NSString
+                let hn = ReadName.toHans(s as String) as NSString
+                let hay = hn.length == s.length ? hn : s
+                let key = hn.length == s.length ? tn : t
                 var r = NSRange(location: 0, length: s.length)
                 while out.count < 300 {
-                    let f = s.range(of: t, options: .caseInsensitive, range: r)
+                    let f = hay.range(of: key, options: .caseInsensitive, range: r)
                     if f.location == NSNotFound { break }
                     let a = max(0, f.location - 18), b = min(s.length, f.location + f.length + 24)
                     let snip = s.substring(with: NSRange(location: a, length: b - a)).replacingOccurrences(of: "\n", with: " ")
@@ -605,6 +623,7 @@ struct ReadingEbookReader: View {
             ReadingSpeech.shared.stop()
             ReadingStore.shared.touch()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in vm.save(); ReadingStore.shared.flushNow() }   // 1.23.198
         .sheet(isPresented: $showTOC) { tocSheet }
         .sheet(isPresented: $showVoice, onDismiss: voiceClosed) {
             ReadingVoiceSheet().presentationDetents([.medium, .large])
