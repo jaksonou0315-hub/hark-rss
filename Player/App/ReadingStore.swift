@@ -159,6 +159,13 @@ final class ReadingStore: ObservableObject {
                 ReadAfter.run(3) { [weak self] in fs.forEach { self?.enqueue($0) } }
             }
         }
+        // 1.23.195 一次性：漫画按新的系列名规则重新分组（重扫全部漫画文件夹；进度按系列接上）
+        let flag2 = "reading.comic.regroup.v2"
+        if !UserDefaults.standard.bool(forKey: flag2) {
+            UserDefaults.standard.set(true, forKey: flag2)
+            let fs = folders.filter { $0.kind == .comic }
+            if !fs.isEmpty { ReadAfter.run(4) { [weak self] in fs.forEach { self?.enqueue($0) } } }
+        }
     }
 
     /// 1.23.194 电子书作者 / 书名（EPUB OPF、PDF 元数据）
@@ -558,11 +565,26 @@ enum ReadingScanner {
                 if out[b.h.key] != nil { out[b.h.key]!.title = title }
                 for (e, _) in only { put(b.h.key, title, e.chapter) }
             } else {
-                for n in cores { for (e, c) in byCore[n] ?? [] { put(b.h.key + "|" + n, c, e.chapter) } }
+                // 1.23.195 不在根上：名字里含文件夹名（或文件夹名含它）的都算这部漫画
+                let fn = ReadName.norm(b.h.title)
+                for n in cores {
+                    let same = !b.h.isRoot && fn.count >= 2 && (n.hasPrefix(fn) || fn.hasPrefix(n) || n.contains(fn))
+                    for (e, c) in byCore[n] ?? [] {
+                        if same { put(b.h.key, b.h.title, e.chapter) } else { put(b.h.key + "|" + n, c, e.chapter) }
+                    }
+                }
             }
         }
+        // 1.23.195 不同文件夹 / 分组里规整后同名的（繁简、全半角、大小写、标点空格）合成一部
         var result: [(key: String, title: String, chapters: [ReadChapter])] = []
-        for k in order { if let v = out[k] { result.append((key: k, title: v.title, chapters: v.chapters)) } }
+        var byNorm: [String: Int] = [:]
+        for k in order {
+            guard let v = out[k] else { continue }
+            let n = ReadName.norm(v.title)
+            if !n.isEmpty, let i = byNorm[n] { result[i].chapters += v.chapters; continue }
+            if !n.isEmpty { byNorm[n] = result.count }
+            result.append((key: k, title: v.title, chapters: v.chapters))
+        }
         return result
     }
 
@@ -904,7 +926,14 @@ enum ReadingCovers {
         return d
     }()
     private static let mem: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 120; return c }()
-    private static var failed: Set<String> = []
+    private static var failed: [String: Date] = [:]      // 1.23.195 失败 2 分钟后可重试（不再整次启动都不试）
+    static let ready = Notification.Name("ReadingCovers.ready")
+    /// 阅读器下载完 / 解压完一本书后调用：清失败记录，重新生成，书架收到通知刷新
+    static func retry(_ b: ReadBook) {
+        failed[b.id] = nil
+        guard cached(b.id) == nil else { return }
+        Task { @MainActor in _ = await load(b) }
+    }
     private static var tail: Task<Void, Never>?
     private static var pending: Set<String> = []
 
@@ -922,12 +951,13 @@ enum ReadingCovers {
         mem.removeObject(forKey: id as NSString)
         try? FileManager.default.removeItem(at: file(id))
     }
-    static func clearMemory() { mem.removeAllObjects(); failed = [] }
+    static func clearMemory() { mem.removeAllObjects(); failed = [:] }
 
     /// 一本一本排队生成（自己的队列，不占影视 / 音乐的）
     static func load(_ b: ReadBook) async -> UIImage? {
         if let i = cached(b.id) { return i }
-        if failed.contains(b.id) || b.format == .txt { return nil }
+        if let t = failed[b.id], Date().timeIntervalSince(t) < 120 { return nil }
+        if b.format == .txt { return nil }
         if pending.contains(b.id) {
             while pending.contains(b.id) { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return nil } }
             return cached(b.id)
@@ -942,8 +972,10 @@ enum ReadingCovers {
                 let jpg = img.jpegData(compressionQuality: 0.82)
                 _ = await Task.detached(priority: .utility) { () -> Bool in (try? jpg?.write(to: f, options: .atomic)) != nil }.value
                 mem.setObject(img, forKey: b.id as NSString)
+                failed[b.id] = nil
+                NotificationCenter.default.post(name: ready, object: b.id)
             } else {
-                failed.insert(b.id)
+                failed[b.id] = Date()
             }
         }
         tail = t
@@ -990,8 +1022,9 @@ enum ReadingCovers {
             case .epub:
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
                 let (img, a) = await Task.detached { () -> (UIImage?, String?) in
-                    guard let z = try? ReadZip(url: u) else { return (nil, nil) }
-                    return (ReadEpub.coverData(z).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(z))
+                    // 1.23.195 压缩包 / 网盘里解开的 EPUB 目录 / 已解压目录都能取封面
+                    guard let k = ReadEpub.Pack.open(u) else { return (nil, nil) }
+                    return (ReadEpub.coverData(k).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k))
                 }.value
                 if b.kind == .ebook { ReadingStore.shared.setInfo(b.id, title: nil, author: a) }
                 return img

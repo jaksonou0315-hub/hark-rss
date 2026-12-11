@@ -197,35 +197,91 @@ final class ReadEpub {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 封面图片（不解压整本：直接从压缩包里取）
-    /// 1.23.194 OPF dc:creator
-    static func author(_ z: ReadZip) -> String? {
-        var op = z.entries.first { $0.name.lowercased() == "meta-inf/container.xml" }.flatMap { try? z.data($0) }.flatMap { ReadXML.parse($0) }?.first("rootfile")?.attr("full-path")
-        if op == nil { op = z.entries.first { $0.name.lowercased().hasSuffix(".opf") }?.name }
-        guard let p = op, let e = z.entries.first(where: { $0.name == p }), let d = try? z.data(e), let x = ReadXML.parse(d) else { return nil }
+    /// 1.23.195 封面 / 作者：压缩包和解开的目录走同一套（names = 包内全部路径，read = 按路径取数据）
+    struct Pack {
+        var names: [String]
+        var read: (String) -> Data?
+        func find(_ path: String) -> String? {
+            let p = path.removingPercentEncoding ?? path
+            if names.contains(p) { return p }
+            let l = p.lowercased()
+            return names.first { $0.lowercased() == l }
+        }
+        func data(_ path: String) -> Data? { find(path).flatMap(read) }
+        static func zip(_ z: ReadZip) -> Pack {
+            Pack(names: z.entries.map(\.name)) { n in z.entries.first { $0.name == n }.flatMap { try? z.data($0) } }
+        }
+        static func dir(_ root: URL) -> Pack {
+            let all = (FileManager.default.enumerator(atPath: root.path)?.compactMap { $0 as? String } ?? []).filter { !$0.hasPrefix(".") }
+            return Pack(names: all) { n in FileManager.default.contents(atPath: root.appendingPathComponent(n).path) }
+        }
+        /// 本地文件 → 包（EPUB 压缩包，或网盘里解开的 EPUB 目录 / 已解压目录）
+        static func open(_ file: URL) -> Pack? {
+            let root = file.deletingLastPathComponent().appendingPathComponent("epub-" + file.deletingPathExtension().lastPathComponent, isDirectory: true)
+            if FileManager.default.fileExists(atPath: root.appendingPathComponent(".hark-done").path) { return dir(root) }
+            if let z = try? ReadZip(url: file) { return zip(z) }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: file.path, isDirectory: &isDir), isDir.boolValue { return dir(file) }
+            return nil
+        }
+        var opfPath: String? {
+            if let d = data("META-INF/container.xml"), let x = ReadXML.parse(d), let p = x.first("rootfile")?.attr("full-path"), find(p) != nil { return find(p) }
+            return names.first { $0.lowercased().hasSuffix(".opf") }
+        }
+        var isImage: (String) -> Bool { { ["jpg", "jpeg", "png", "gif", "webp", "bmp"].contains(($0 as NSString).pathExtension.lowercased()) } }
+    }
+
+    static func author(_ z: ReadZip) -> String? { author(Pack.zip(z)) }
+    static func author(_ k: Pack) -> String? {
+        guard let p = k.opfPath, let d = k.data(p), let x = ReadXML.parse(d) else { return nil }
         let a = x.all("creator").map { $0.fullText.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         return a.isEmpty ? nil : a.joined(separator: "、")
     }
+    static func title(_ k: Pack) -> String? {
+        guard let p = k.opfPath, let d = k.data(p), let x = ReadXML.parse(d) else { return nil }
+        let t = x.first("title")?.fullText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return t.isEmpty ? nil : t
+    }
 
-    static func coverData(_ z: ReadZip) -> Data? {
-        func entry(_ path: String) -> ReadZip.Entry? { z.entries.first { $0.name == path } ?? z.entries.first { $0.name.lowercased() == path.lowercased() } }
-        var opfPath: String?
-        if let c = entry("META-INF/container.xml"), let d = try? z.data(c), let x = ReadXML.parse(d) { opfPath = x.first("rootfile")?.attr("full-path") }
-        if opfPath == nil { opfPath = z.entries.first { $0.name.lowercased().hasSuffix(".opf") }?.name }
-        if let op = opfPath, let oe = entry(op), let od = try? z.data(oe), let opf = ReadXML.parse(od) {
+    static func coverData(_ z: ReadZip) -> Data? { coverData(Pack.zip(z)) }
+
+    /// 顺序：OPF meta cover（id 或直接路径）→ properties=cover-image → guide type=cover（页面里第一张图）→ id/href 带 cover 的图片
+    /// → 第一个 spine 页面里的第一张图 → 名字带 cover 的图片 → 第一张够大的图
+    static func coverData(_ k: Pack) -> Data? {
+        func imgIn(_ page: String) -> Data? {
+            guard let d = k.data(page) else { return nil }
+            if k.isImage(page) { return d }
+            guard let h = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) else { return nil }
+            let pat = #"(?:<img[^>]*?\ssrc|<image[^>]*?(?:xlink:)?href)\s*=\s*["']([^"']+)["']"#
+            guard let r = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) else { return nil }
+            for m in r.matches(in: h, range: NSRange(h.startIndex..., in: h)) {
+                guard let rr = Range(m.range(at: 1), in: h) else { continue }
+                let src = String(h[rr]).components(separatedBy: "#")[0]
+                if let d = k.data(resolve(dirOf(page), src)) { return d }
+            }
+            return nil
+        }
+        if let op = k.opfPath, let od = k.data(op), let opf = ReadXML.parse(od) {
             let base = dirOf(op)
             let items = opf.all("item")
-            var href: String?
-            if let cid = opf.all("meta").first(where: { $0.attr("name") == "cover" })?.attr("content"),
-               let it = items.first(where: { $0.attr("id") == cid }) { href = it.attr("href") }
-            if href == nil { href = items.first(where: { ($0.attr("properties") ?? "").contains("cover-image") })?.attr("href") }
-            if href == nil {
-                href = items.first(where: { ($0.attr("id") ?? "").lowercased().contains("cover") && ($0.attr("media-type") ?? "").hasPrefix("image") })?.attr("href")
+            func href(_ it: ReadXMLNode?) -> String? { it?.attr("href").map { resolve(base, $0) } }
+            var cands: [String] = []
+            if let cid = opf.all("meta").first(where: { ($0.attr("name") ?? "").lowercased() == "cover" })?.attr("content") {
+                if let h = href(items.first { $0.attr("id") == cid }) { cands.append(h) } else { cands.append(resolve(base, cid)) }
             }
-            if let h = href, let e = entry(resolve(base, h)), let d = try? z.data(e) { return d }
+            if let h = href(items.first { ($0.attr("properties") ?? "").contains("cover-image") }) { cands.append(h) }
+            for r in opf.all("reference") where (r.attr("type") ?? "").lowercased().contains("cover") {
+                if let h = r.attr("href") { cands.append(resolve(base, h.components(separatedBy: "#")[0])) }
+            }
+            if let h = href(items.first { (($0.attr("id") ?? "") + ($0.attr("href") ?? "")).lowercased().contains("cover") && ($0.attr("media-type") ?? "").hasPrefix("image") }) { cands.append(h) }
+            if let h = href(items.first { ($0.attr("id") ?? "").lowercased().contains("cover") && ($0.attr("media-type") ?? "").contains("html") }) { cands.append(h) }
+            if let first = opf.first("spine")?.all("itemref").first?.attr("idref"), let h = href(items.first { $0.attr("id") == first }) { cands.append(h) }
+            for c in cands { if let d = imgIn(c), d.count > 1024 { return d } }
         }
-        if let e = z.imageEntries.first(where: { $0.name.lowercased().contains("cover") }) ?? z.imageEntries.first { return try? z.data(e) }
-        return nil
+        let imgs = k.names.filter(k.isImage)
+        if let n = imgs.first(where: { ($0 as NSString).lastPathComponent.lowercased().contains("cover") }), let d = k.read(n) { return d }
+        for n in imgs.prefix(8) { if let d = k.read(n), d.count > 8 * 1024 { return d } }
+        return imgs.first.flatMap(k.read)
     }
 }
 

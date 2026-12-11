@@ -11,8 +11,12 @@ enum ReadName {
     private static let num = "[0-9０-９零〇一二三四五六七八九十百千两兩]+"
     private static let brackets = re(#"\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）|\{[^}]*\}|〔[^〕]*〕"#)
     private static let groups = re(#"\S*(汉化组|漢化組|汉化|漢化|翻译组|翻譯組|字幕组|字幕組|扫图组|掃圖組|嵌字)\S*"#)
-    private static let volch = re("第\\s*\(num)(\\.\\d+)?\\s*[话話回卷巻册冊集章部篇]|\(num)\\s*[话話卷巻册冊]|\\b(vol|volume|ch|chap|chapter|ep|episode|act|no)\\.?\\s*\\d+(\\.\\d+)?|#\\s*\\d+")
+    private static let volch = re("第\\s*\(num)(\\.\\d+)?\\s*[话話回卷巻册冊集章部篇季]|第\\s*[0-9]+(?![0-9])|季\\s*\(num)|\(num)\\s*[话話卷巻册冊]|\\b(vol|volume|ch|chap|chapter|ep|episode|act|no)\\.?\\s*\\d+(\\.\\d+)?|#\\s*\\d+")
     private static let markers = re(#"(全一[话話]|全[0-9一二三四五六七八九十]+[话話卷巻]|序章|前篇|後篇|后篇|上卷|中卷|下卷|上[册冊巻]|下[册冊巻]|完结|完結|全彩|無修正|无修正|无修|無修|dl版|单行本|單行本|单行|單行|连载|連載|番外篇?|特典|\bend\b|\bfinal\b|\bfin\b)"#)
+    /// 1.23.195 附属 / 标记词：只当后缀或卷信息去掉，永远不当书名（清完只剩这些 = 空，用上级文件夹名）
+    private static let extras = re(#"(短篇集?|中篇|长篇|長篇|读切|讀切|单话|單話|番外|特别篇|特別篇|特装版|特裝版|爱藏版|愛藏版|新装版|新裝版|完全版|豪华版|豪華版|后记|後記|后日谈|後日談|前言|序言|尾声|尾聲|附录|附錄|彩页|彩頁|扉页|扉頁|插图|插圖|插画|插畫|贺图|賀圖|贺图|设定资料集?|設定資料集?|设定集|設定集|设定|設定|资料|資料|原画集?|原畫集?|画集|畫集|动画化|動畫化|动画|動畫|场景|場景|道具|服装|服裝|人物|角色|合集|合辑|合輯|封面|特典|广告|廣告)"#)
+    private static let tailExtras = re(#"(短篇集?|番外篇?|特别篇|特別篇|后记|後記|爱藏版|愛藏版|新装版|新裝版|完全版|豪华版|豪華版)$"#)
+    private static let tailNum = re(#"(?<=[\p{Han}\p{Hiragana}\p{Katakana}A-Za-z])[0-9０-９]{1,3}$"#)
     private static let digits = re(#"(^|[\s_\-.~])\d{1,4}(\.\d+)?(?=$|[\s_\-.~])"#)
     private static let seps = re(#"[\s_\-.~·・,，、:：|]+"#)
 
@@ -23,7 +27,25 @@ enum ReadName {
 
     /// 只剩系列名（可能是空串：文件名只有卷 / 话编号）
     static func clean(_ raw: String) -> String {
-        var s = raw
+        let s = cleanKeep(raw)
+        // 1.23.195 清完只剩标记词（短篇 / 后记 / 动画化 / 第二季完…）→ 不算名字
+        if s.isEmpty { return "" }
+        var t = sub(extras, s, " ")
+        t = sub(seps, t, " ").trimmingCharacters(in: .whitespaces)
+        if t.isEmpty || ["完", "季", "话", "話", "卷", "集", "篇", "上", "下", "中", "版"].contains(t) { return "" }
+        // 只在末尾的标记词才去掉（「XX短篇集」→「XX」），名字中间的保留
+        if let r = tailExtras, let m = r.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), let rr = Range(m.range, in: s), rr.upperBound == s.endIndex {
+            let head = sub(seps, String(s[..<rr.lowerBound]), " ").trimmingCharacters(in: .whitespaces)
+            if head.count >= 2 { return head }
+        }
+        return s
+    }
+
+    /// 名字是不是只有标记词（短篇 / 后记 / 第2季完 …）
+    static func isMarkerOnly(_ raw: String) -> Bool { clean(raw).isEmpty }
+
+    private static func cleanKeep(_ raw: String) -> String {
+        var s = raw.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? raw
         if s.lowercased().hasSuffix(".cbz") || s.lowercased().hasSuffix(".zip") || s.lowercased().hasSuffix(".cbr") || s.lowercased().hasSuffix(".pdf") {
             s = (s as NSString).deletingPathExtension
         }
@@ -33,6 +55,8 @@ enum ReadName {
         s = sub(markers, s)
         // 数字两侧有分隔符才删（保留「86」这种书名本身的数字要看情况：两侧都是分隔符 / 开头结尾才删）
         for _ in 0..<2 { s = sub(digits, s, " ") }
+        s = s.trimmingCharacters(in: .whitespaces)
+        s = sub(tailNum, s, "")          // 1.23.195「地狱老师爱藏版03」「很荣幸能负责教育01」末尾紧贴的编号
         s = sub(seps, s, " ")
         s = s.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "-_.~·")))
         if s.allSatisfy({ $0.isNumber || $0 == " " }) { return "" }
@@ -41,7 +65,8 @@ enum ReadName {
 
     /// 比较用：繁 → 简、小写、只留字母数字
     static func norm(_ s: String) -> String {
-        let h = s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s
+        let w = s.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? s
+        let h = w.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? w
         return String(h.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
     }
 

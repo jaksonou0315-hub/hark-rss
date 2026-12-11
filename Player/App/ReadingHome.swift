@@ -366,22 +366,55 @@ struct ReadingCoverView: View {
             if let img {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
-                Rectangle().fill(.clear).glassCard(16)
-                if book.format == .txt || book.format == .epub {
-                    Text(book.title).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(4)
-                        .foregroundStyle(.white.opacity(0.9)).padding(10)
+                if book.kind == .ebook {
+                    ReadingTitleCover(title: book.title, author: book.author)      // 1.23.195 没封面：生成书名封面，不留空白
                 } else {
+                    Rectangle().fill(.clear).glassCard(16)
                     Image(systemName: "photo.on.rectangle").font(.title2).foregroundStyle(.white.opacity(0.6))
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
+        .onReceive(NotificationCenter.default.publisher(for: ReadingCovers.ready)) { n in
+            if (n.object as? String) == book.id, let c = ReadingCovers.cached(book.id) { img = c }
+        }
         .task(id: book.id) {
             if let c = ReadingCovers.cached(book.id) { img = c; return }
             img = await ReadingCovers.load(book)
             // 1.23.193 第一卷出不了封面：用 Bangumi 封面
             if img == nil, book.kind == .comic, let u = ReadingMeta.shared.meta(book.id)?.cover { img = await BgmImages.load(u, maxPixel: 600) }
+        }
+    }
+}
+
+/// 1.23.195 电子书没有封面时的书名封面：按书名取色的 2:3 色卡 + 书名 + 作者
+struct ReadingTitleCover: View {
+    var title: String
+    var author: String?
+    private var hue: Double {
+        var h: UInt64 = 1469598103934665603
+        for u in title.unicodeScalars { h = (h ^ UInt64(u.value)) &* 1099511628211 }
+        return Double(h % 360) / 360
+    }
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color(hue: hue, saturation: 0.45, brightness: 0.62), Color(hue: hue, saturation: 0.55, brightness: 0.30)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Rectangle().fill(.white.opacity(0.18)).frame(width: max(3, w * 0.035)).padding(.leading, w * 0.07)
+                VStack(alignment: .leading, spacing: w * 0.05) {
+                    Rectangle().fill(.white.opacity(0.7)).frame(width: w * 0.22, height: 1.5)
+                    Text(title).font(.system(size: max(11, w * 0.13), weight: .bold, design: .serif))
+                        .foregroundStyle(.white).lineLimit(5).minimumScaleFactor(0.6)
+                    Spacer(minLength: 0)
+                    if let a = author, !a.isEmpty {
+                        Text(a).font(.system(size: max(9, w * 0.075), weight: .medium)).foregroundStyle(.white.opacity(0.78)).lineLimit(2)
+                    }
+                }
+                .padding(.leading, w * 0.18).padding(.trailing, w * 0.08).padding(.vertical, w * 0.12)
+            }
         }
     }
 }
@@ -626,7 +659,11 @@ struct ComicCarousel: View {
             }
             .frame(width: 170, height: 236)
             .contentShape(Rectangle())
-            .onTapGesture { onOpen(b) }
+            .onTapGesture {
+                // 1.23.195 点封面 = 换到下一本（后面露出的那张），打开用「▶ 继续阅读」
+                guard items.count > 1 else { return }
+                withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.86)) { idx = (i + 1) % items.count }
+            }
             VStack(alignment: .leading, spacing: 8) {
                 Text(tag).font(.caption2.weight(.bold)).foregroundStyle(gold)
                     .padding(.horizontal, 8).padding(.vertical, 3)

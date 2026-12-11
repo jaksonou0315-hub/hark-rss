@@ -369,6 +369,7 @@ final class ReadEbookVM: ObservableObject {
         guard let c = book.chapters.first else { error = "文件不存在"; loading = false; return }
         do {
             let url = try await ReadingFiles.local(book.sourceId, c.file)
+            ReadingCovers.retry(book)      // 1.23.195 下载好了：封面没出来就再生成一次
             switch c.format {
             case .epub:
                 let e = try await Task.detached(priority: .userInitiated) { try ReadEpub.open(url) }.value
