@@ -326,8 +326,8 @@ struct EditInfoView: View {
             .sheet(isPresented: $showRules) { NamingRulesView() }
             .sheet(item: $pickerFor) { p in
                 switch p {
-                case .season(let id, let n):   // 1.23.155 季选择含第 0 季（特别篇）
-                    NumberGridPicker(title: "选择季", unit: "季", count: n, current: pickSeason, from: 0) { v in
+                case .season(let id, let n):   // 1.23.175 只有 TMDB 真有特别篇（第 0 季有集）才列出
+                    NumberGridPicker(title: "选择季", unit: "季", count: n, current: pickSeason, from: hasSpecials(id) ? 0 : 1) { v in
                         pickSeason = v; pickEpisode = 1; Task { await loadEpisodes(id, v) }
                     }
                 case .episode(_, let n):
@@ -385,9 +385,12 @@ struct EditInfoView: View {
         .padding(.top, 4)
         .task(id: m.id) {
             if seasonCount[m.id] == nil, let d = await TMDB.details(id: m.id, tv: true) { seasonCount[m.id] = d.seasonCount ?? 1 }
+            await loadEpisodes(m.id, 0)
+            if pickSeason == 0 && !hasSpecials(m.id) { pickSeason = 1 }
             await loadEpisodes(m.id, pickSeason)
         }
     }
+    private func hasSpecials(_ id: Int) -> Bool { (episodeCount["\(id)|0"] ?? 0) > 0 }
 
     private func loadEpisodes(_ id: Int, _ sn: Int) async {
         let key = "\(id)|\(sn)"

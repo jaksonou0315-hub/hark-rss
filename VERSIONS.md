@@ -526,3 +526,4 @@
 - 1.23.172 (359): 短剧漫剧改用 BrandPageView(studio: .short)：顶部大海报轮播 + 短剧/AI剧/漫剧分类行 + 透明底 logo（Studio.short.logo = brand-duanju-clear）；去掉 1.23.171 的 ItemGridView 标题 logo。
 - 1.23.173 (360): 首页卡顿：匹配并发 8→5；元数据合并刷新 4→15 秒；匹配中保存按忙碌节奏（30 秒）。
 - 1.23.174 (361)：卡死根因——存盘时 mergeDuplicateShows 在主线程对同 TMDB id 的条目两两 canMerge（每次拆 id、建 Set），被系统 0x8BADF00D 杀。改为每条只解析一次+缓存比较，且条目/匹配没变化时跳过。
+- 1.23.175 (362)：编辑信息季选择只在 TMDB 第 0 季真有集时显示「特别篇」；没有特别篇时默认选到的第 0 季改回第 1 季。
