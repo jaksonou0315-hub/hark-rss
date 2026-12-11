@@ -93,6 +93,52 @@ enum ReadName {
         let s = sub(groups, sub(brackets, raw)).trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "-_.~")))
         return s.isEmpty ? raw : s
     }
+    /// 1.23.203 电子书分卷：去掉卷号（1권 / 第1卷 / 2巻 / 上册 / vol.1 / 末尾编号）和외전 / 番外 / 外传，只剩系列名
+    private static let bookVol = re(#"第\s*[0-9０-９零〇一二三四五六七八九十百两兩]+\s*[卷巻册冊部集话話篇]|[0-9０-９一二三四五六七八九十]+\s*(권|화|巻|卷|册|冊|부|편)|\b(vol|volume|book|part|tome)\.?\s*[0-9]+|외전|번외|番外篇?|外传|外傳|特别篇|特別篇|[上中下][册冊卷巻]|完结篇|完結篇"#)
+    private static let bookTail = re(#"((^|[\s_\-.#~·])[0-9]{1,3}|(^|[\s_\-.·])[上中下]|(?<=[\p{Han}\p{Hangul}\p{Hiragana}\p{Katakana}])[0-9]{1,2})$"#)
+    private static let bookExtra = re(#"외전|번외|番外|外传|外傳|特别篇|特別篇"#)
+    static func bookCore(_ title: String) -> String {
+        var s = sub(brackets, title.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? title, " ")
+        s = sub(bookVol, s, " ")
+        for _ in 0..<2 {
+            s = s.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "-_.~·,，、:：")))
+            s = sub(bookTail, s, "")
+        }
+        s = sub(seps, s, " ").trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "-_.~·")))
+        return s
+    }
+    static func isExtraVolume(_ title: String) -> Bool {
+        guard let r = bookExtra else { return false }
+        return r.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)) != nil
+    }
+    /// 1.23.203 拉丁文名字开头至少两个词一样（且后面还有别的词）的分成一组；只返回 ≥2 个不同名字的组
+    struct PrefixCluster { var title: String; var idx: [Int]; var count: Int { idx.count } }
+    static func prefixClusters(_ titles: [String]) -> [PrefixCluster] {
+        func words(_ t: String) -> [String] {
+            t.split(whereSeparator: { $0 == " " }).map(String.init)
+        }
+        func fold(_ w: String) -> String { w.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil).lowercased() }
+        func latin(_ w: String) -> Bool { w.unicodeScalars.contains { CharacterSet.letters.contains($0) } && w.unicodeScalars.allSatisfy { $0.value < 0x250 } }
+        var order: [String] = []
+        var byKey: [String: [Int]] = [:]
+        for (i, t) in titles.enumerated() {
+            let ws = words(t)
+            guard ws.count >= 3, latin(ws[0]), latin(ws[1]) else { continue }
+            let k = fold(ws[0]) + " " + fold(ws[1])
+            guard k.count >= 6 else { continue }
+            if byKey[k] == nil { order.append(k) }
+            byKey[k, default: []].append(i)
+        }
+        var out: [PrefixCluster] = []
+        for k in order {
+            guard let idx = byKey[k], Set(idx.map { fold(titles[$0]) }).count >= 2 else { continue }
+            let ws = idx.map { words(titles[$0]) }
+            var n = 2
+            while ws.allSatisfy({ $0.count > n + 1 }) && Set(ws.map { fold($0[n]) }).count == 1 { n += 1 }
+            out.append(PrefixCluster(title: ws[0].prefix(n).joined(separator: " "), idx: idx))
+        }
+        return out
+    }
     static func toHans(_ s: String) -> String { s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s }
     static func toHant(_ s: String) -> String { s.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? s }
 

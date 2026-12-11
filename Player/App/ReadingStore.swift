@@ -186,6 +186,14 @@ final class ReadingStore: ObservableObject {
             let fs = folders.filter { $0.kind == .comic }
             if !fs.isEmpty { ReadAfter.run(4) { [weak self] in fs.forEach { self?.enqueue($0) } } }
         }
+        // 1.23.203 一次性：漫画同文件夹共同前缀合并（Carnet de Voyage …）、电子书同名多格式 / 分卷合并；进度、书签按文件 id 搬过去
+        let flag3 = "reading.regroup.v4"
+        if !UserDefaults.standard.bool(forKey: flag3) {
+            UserDefaults.standard.set(true, forKey: flag3)
+            UserDefaults.standard.set(true, forKey: flag2)
+            let fs = folders
+            if !fs.isEmpty { ReadAfter.run(5) { [weak self] in fs.forEach { self?.enqueue($0) } } }
+        }
     }
 
     /// 1.23.194 电子书作者 / 书名（EPUB OPF、PDF 元数据）
@@ -227,9 +235,25 @@ final class ReadingStore: ObservableObject {
         var p = p; p.updated = Date()
         if let b = book(id), b.chapters.indices.contains(p.chapter) { p.chapterFileId = b.chapters[p.chapter].file.id }
         progress[id] = p
+        rollUp(id, p)
         saveProgressSoon()
     }
-    func clearProgress(_ id: String) { progress[id] = nil; saveProgressSoon(); objectWillChange.send() }
+    func clearProgress(_ id: String) {
+        progress[id] = nil
+        if book(id)?.kind == .ebook { for k in progress.keys where k.hasPrefix(id + "#") { progress[k] = nil } }   // 1.23.203 电子书系列：各卷进度一起清
+        saveProgressSoon(); objectWillChange.send()
+    }
+    /// 1.23.203 电子书系列：某一卷（id = 系列 id#文件 id）的进度 → 系列进度（当前卷 + 整体百分比）
+    private func rollUp(_ vid: String, _ p: ReadProgress) {
+        guard let h = vid.range(of: "#") else { return }
+        let sid = String(vid[..<h.lowerBound]), fid = String(vid[h.upperBound...])
+        guard let s = book(sid), s.kind == .ebook, s.isSeries, let i = s.chapters.firstIndex(where: { $0.file.id == fid }) else { return }
+        var q = progress[sid] ?? ReadProgress()
+        q.chapter = i; q.chapterFileId = fid; q.fraction = 0; q.page = 0; q.pages = 0
+        q.percent = min(1, (Double(i) + min(1, p.percent)) / Double(s.chapters.count))
+        q.updated = p.updated
+        progress[sid] = q
+    }
     func markFinished(_ b: ReadBook) {
         var p = progress[b.id] ?? ReadProgress()
         p.chapter = max(0, b.chapters.count - 1); p.percent = 1; p.fraction = 1
@@ -429,7 +453,7 @@ final class ReadingStore: ObservableObject {
             do {
                 let r = try await ReadingScanner.scan(p, f)
                 let found = r.books
-                merge(found, f, complete: r.complete)
+                merge(found, f, complete: r.complete, alias: r.alias)
                 var st = "「\(f.name)」：\(found.count) 本"
                 if !r.complete { st += "（部分子文件夹没读到，已保留原有的书）" }
                 if r.unsupported > 0 { st += "，\(r.unsupported) 个 CBR/RAR 暂不支持" }
@@ -444,7 +468,7 @@ final class ReadingStore: ObservableObject {
         scanning = false
     }
 
-    private func merge(_ found: [ReadBook], _ f: ReadFolder, complete: Bool) {
+    private func merge(_ found: [ReadBook], _ f: ReadFolder, complete: Bool, alias: [String: String] = [:]) {
         guard folders.contains(where: { $0.id == f.id }) else { return }   // 扫描期间被移除了
         let old = Dictionary(books.filter { $0.folderId == f.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let fresh = found.map { b -> ReadBook in var b = b; if let o = old[b.id] { b.added = o.added }; return b }
@@ -468,12 +492,16 @@ final class ReadingStore: ObservableObject {
         let freshIds = Set(fresh.map(\.id))
         // 1.23.198 书 id 变了（重新分组 / 改名）：按共同的章节文件把进度、书签、信息、封面、漫画设置搬到新 id
         var owner: [String: String] = [:]
-        for b in fresh { for c in b.chapters { owner[c.file.id] = b.id } }
+        // 1.23.203 电子书系列：旧的单本进度搬到「系列 id#文件 id」那一卷；同书其它格式的文件跟着选中的那个
+        let ebookSeries = f.kind == .ebook
+        for b in fresh { for c in b.chapters { owner[c.file.id] = (ebookSeries && b.chapters.count > 1) ? b.id + "#" + c.file.id : b.id } }
+        for (alt, keep) in alias { if owner[alt] == nil, let o = owner[keep] { owner[alt] = o } }
         var moved = Set<String>()
         for (oid, ob) in old where !freshIds.contains(oid) {
-            guard let nid = ob.chapters.lazy.compactMap({ owner[$0.file.id] }).first else { continue }
+            guard let nid = ob.chapters.lazy.compactMap({ owner[$0.file.id] }).first, nid != oid else { continue }
             moved.insert(oid)
-            migrate(oid, nid, fresh.first { $0.id == nid })
+            migrate(oid, nid, ebookSeries ? nil : fresh.first { $0.id == nid })
+            if ebookSeries, let p = progress[nid] { rollUp(nid, p) }
         }
         // 1.23.198 子文件夹没列出来（扫描不完整）：只增不删，旧书保留
         let kept = complete ? [] : old.values.filter { !freshIds.contains($0.id) && !moved.contains($0.id) }
@@ -556,7 +584,7 @@ enum ReadingScanner {
         var incomplete = false      // 1.23.198 有子文件夹列表出错 / 超过上限没走完
         var unsupported = 0         // 1.23.198 跳过的 CBR / RAR
     }
-    struct Result { var books: [ReadBook]; var complete: Bool; var unsupported: Int }
+    struct Result { var books: [ReadBook]; var complete: Bool; var unsupported: Int; var alias: [String: String] = [:] }
 
     static func scan(_ p: SourceProvider, _ f: ReadFolder) async throws -> Result {
         let acc = Acc()
@@ -592,7 +620,8 @@ enum ReadingScanner {
                 }
                 out.append(b)
             }
-            return Result(books: out, complete: !acc.incomplete, unsupported: 0)
+            let (merged, alias) = groupEbooks(out, sid)
+            return Result(books: merged, complete: !acc.incomplete, unsupported: 0, alias: alias)
         }
         // 1.23.198 分组（大量 clean / norm）放到后台线程
         let es = acc.entries
@@ -606,6 +635,77 @@ enum ReadingScanner {
             }
         }
         return Result(books: out, complete: !acc.incomplete, unsupported: acc.unsupported)
+    }
+
+    /// 1.23.203 电子书合并：
+    /// - 同一本书的多个文件（epub / azw3 / pdf / txt，或不同文件夹里的副本）→ 一张卡，打开时用最好的格式（epub > azw3/mobi > pdf > txt）
+    /// - 分卷（1권 2권…、第1卷、上下册、vol.1、외전 / 番外 / 外传）→ 一部系列，详情页列出各卷，每卷打开自己的文件
+    /// 返回 alias：没选中的格式文件 id → 选中的文件 id（迁移旧进度用）
+    nonisolated static func groupEbooks(_ bs: [ReadBook], _ sid: UUID) -> ([ReadBook], [String: String]) {
+        func rank(_ b: ReadBook) -> Int {
+            guard let c = b.chapters.first else { return 9 }
+            switch c.file.ext {
+            case "epub", "kepub": return c.file.isDir ? 1 : 0
+            case "azw3", "azw", "mobi": return 2
+            case "pdf": return 3
+            default: return 4
+            }
+        }
+        var alias: [String: String] = [:]
+        // 1) 同名（规整后）同作者 → 一本
+        var volOrder: [String] = []
+        var vols: [String: [ReadBook]] = [:]
+        for b in bs {
+            let n = ReadName.norm(b.title)
+            let k = n.isEmpty ? "id:" + b.id : n + "|" + ReadName.norm(b.author ?? "")
+            // 作者未知的并到同名已有作者的那组
+            let key = (b.author == nil ? volOrder.first { $0.hasPrefix(n + "|") && !n.isEmpty } : nil) ?? k
+            if vols[key] == nil { volOrder.append(key) }
+            vols[key, default: []].append(b)
+        }
+        var singles: [ReadBook] = []
+        for k in volOrder {
+            guard let g = vols[k], !g.isEmpty else { continue }
+            let best = g.enumerated().min { (rank($0.1), $0.0) < (rank($1.1), $1.0) }!.1
+            var nb = best
+            if nb.author == nil { nb.author = g.compactMap(\.author).first }
+            if nb.coverFile == nil { nb.coverFile = g.compactMap(\.coverFile).first }
+            for o in g where o.id != best.id { if let a = o.chapters.first?.file.id, let bf = best.chapters.first?.file.id { alias[a] = bf } }
+            singles.append(nb)
+        }
+        // 2) 去掉卷号 / 外传标记后同名 → 系列
+        var sOrder: [String] = []
+        var series: [String: (title: String, items: [ReadBook])] = [:]
+        for b in singles {
+            let core = ReadName.bookCore(b.title)
+            let n = ReadName.norm(core)
+            let key = n.isEmpty ? "id:" + b.id : n + "|" + ReadName.norm(b.author ?? "")
+            let k2 = (b.author == nil && !key.hasPrefix("id:") ? sOrder.first { $0.hasPrefix(n + "|") } : nil) ?? key
+            if series[k2] == nil { sOrder.append(k2); series[k2] = (core, []) }
+            series[k2]!.items.append(b)
+        }
+        var out: [ReadBook] = []
+        for k in sOrder {
+            guard let g = series[k] else { continue }
+            if g.items.count == 1 { out.append(g.items[0]); continue }
+            let sorted = g.items.sorted { a, b in
+                let x = ReadName.order(a.title), y = ReadName.order(b.title)
+                let xa = ReadName.isExtraVolume(a.title), ya = ReadName.isExtraVolume(b.title)
+                if xa != ya { return !xa }
+                return x != y ? (x.1 < y.1) : ReadExt.natural(a.title, b.title)
+            }
+            let chs = sorted.compactMap { b -> ReadChapter? in
+                guard var c = b.chapters.first else { return nil }
+                c.title = b.title
+                return c
+            }
+            let f0 = sorted[0]
+            var sb = ReadBook(id: "e|\(sid.uuidString)|s|" + ReadExt.hash(k), kind: .ebook, title: g.title, sourceId: sid, folderId: f0.folderId, chapters: chs, added: f0.added)
+            sb.author = sorted.compactMap(\.author).first
+            sb.coverFile = f0.coverFile
+            out.append(sb)
+        }
+        return (out, alias)
     }
 
     /// 1.23.193 按系列合并：
@@ -666,9 +766,21 @@ enum ReadingScanner {
                 if out[b.h.key] != nil { out[b.h.key]!.title = title }
                 for (e, _) in only { put(b.h.key, title, e.chapter, e, b.h.key) }
             } else {
+                // 1.23.203 同一文件夹里的几本开头两个词以上一样（「Carnet de Voyage L'Inde」「Carnet de Voyage La Chine」…）→ 同一部
+                let pre = ReadName.prefixClusters(named.map(\.1))
+                if !b.h.isRoot, let top = pre.max(by: { $0.count < $1.count }), Double(top.count) >= Double(named.count) * 0.6 {
+                    for (e, _) in b.items where !ReadName.clean(e.chapter.title).isEmpty { put(b.h.key, b.h.title, e.chapter, e, b.h.key) }
+                    continue
+                }
+                var inPre: [Int: String] = [:]      // named 下标 → 前缀
+                for c in pre { for i in c.idx { inPre[i] = c.title } }
+                for (i, it) in named.enumerated() {
+                    if let t = inPre[i] { put(b.h.key + "|p|" + ReadName.norm(t), t, it.0.chapter, it.0, b.h.key) }
+                }
+                let rest = Set(named.indices.filter { inPre[$0] == nil }.map { ReadName.norm(named[$0].1) })
                 // 1.23.195 不在根上：名字里含文件夹名（或文件夹名含它）的都算这部漫画
                 let fn = ReadName.norm(b.h.title)
-                for n in cores {
+                for n in cores where rest.contains(n) {
                     let same = !b.h.isRoot && fn.count >= 2 && (n.hasPrefix(fn) || fn.hasPrefix(n) || n.contains(fn))
                     for (e, c) in byCore[n] ?? [] {
                         if same { put(b.h.key, b.h.title, e.chapter, e, b.h.key) } else { put(b.h.key + "|" + n, c, e.chapter, e, b.h.key) }
@@ -937,6 +1049,11 @@ enum ReadingFiles {
 // MARK: - 图片缩小（ImageIO，内存有上限）
 
 enum ReadImage {
+    /// 1.23.203 能不能解成图（只看头，不解码像素）
+    static func canDecode(_ data: Data) -> Bool {
+        guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return false }
+        return CGImageSourceGetCount(src) > 0 && CGImageSourceCopyPropertiesAtIndex(src, 0, nil) != nil
+    }
     static func downsample(data: Data, maxPixel: Int) -> UIImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         return make(src, maxPixel)
@@ -1246,20 +1363,26 @@ enum ReadingCovers {
                 if b.kind == .ebook { ReadingStore.shared.setInfo(b.id, title: nil, author: a); _ = t }
                 return img
             case .epub:
-                if !c.file.isDir, !ReadingFiles.isCached(b.sourceId, c.file), let rz = await RemoteZip.open(b.sourceId, c.file) {
+                // 1.23.203 网盘 EPUB 一律先 Range 读中央目录取封面（失败重试一次），解不出图再整本下载（不再卡 50 MB / 打开过）
+                var rz0: RemoteZip?
+                if !c.file.isDir, !ReadingFiles.isCached(b.sourceId, c.file) {
+                    rz0 = await RemoteZip.open(b.sourceId, c.file)
+                    if rz0 == nil, !Task.isCancelled { try? await Task.sleep(nanoseconds: 800_000_000); rz0 = await RemoteZip.open(b.sourceId, c.file) }
+                }
+                if let rz = rz0 {
                     let (img, a) = await RemoteZip.offPool { () -> (UIImage?, String?) in
                         let k = ReadEpub.Pack.remote(rz)
-                        return (ReadEpub.coverData(k).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k))
+                        return (ReadEpub.coverData(k, ok: { ReadImage.canDecode($0) }).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k))
                     }
                     if b.kind == .ebook, a != nil { ReadingStore.shared.setInfo(b.id, title: nil, author: a) }
                     if let img { return img }
                 }
-                guard c.file.isDir || allowFull(b, c.file) else { return nil }
+                guard c.file.isDir || allowFull(b, c.file) || c.file.size <= 0 || c.file.size < 300 * 1024 * 1024 else { return nil }
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
                 let (img, a) = await Task.detached { () -> (UIImage?, String?) in
                     // 1.23.195 压缩包 / 网盘里解开的 EPUB 目录 / 已解压目录都能取封面
                     guard let k = ReadEpub.Pack.open(u) else { return (nil, nil) }
-                    return (ReadEpub.coverData(k).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k))
+                    return (ReadEpub.coverData(k, ok: { ReadImage.canDecode($0) }).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k))
                 }.value
                 if b.kind == .ebook { ReadingStore.shared.setInfo(b.id, title: nil, author: a) }
                 return img

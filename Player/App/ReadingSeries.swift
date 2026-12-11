@@ -43,6 +43,15 @@ enum ReadVolume {
         let c = b.chapters[i]
         return ReadBook(id: b.id + "#" + c.file.id, kind: b.kind, title: c.title, sourceId: b.sourceId, folderId: b.folderId, chapters: [c], added: b.added)
     }
+    /// 1.23.203 电子书系列的某一卷：自己的文件、自己的进度（id = 系列 id#文件 id，进度汇总回系列）
+    @MainActor static func ebook(_ b: ReadBook, _ chapter: Int?) -> ReadBook {
+        guard b.kind == .ebook, b.isSeries else { return b }
+        let i = chapter ?? ReadingStore.shared.prog(b.id)?.chapterIndex(in: b) ?? 0
+        let c = b.chapters[min(max(0, i), b.chapters.count - 1)]
+        var v = ReadBook(id: b.id + "#" + c.file.id, kind: .ebook, title: c.title, sourceId: b.sourceId, folderId: b.folderId, chapters: [c], added: b.added)
+        v.author = b.author
+        return v
+    }
     enum State { case unread, reading(String), read }
     static func state(_ b: ReadBook, _ p: ReadProgress?, _ i: Int) -> State {
         guard let p else { return .unread }

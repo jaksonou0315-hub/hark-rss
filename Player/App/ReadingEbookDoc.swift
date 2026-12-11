@@ -247,17 +247,21 @@ final class ReadEpub {
 
     /// 顺序：OPF meta cover（id 或直接路径）→ properties=cover-image → guide type=cover（页面里第一张图）→ id/href 带 cover 的图片
     /// → 第一个 spine 页面里的第一张图 → 名字带 cover 的图片 → 第一张够大的图
-    static func coverData(_ k: Pack) -> Data? {
+    static func coverData(_ k: Pack, ok: @escaping (Data) -> Bool = { _ in true }) -> Data? {
+        // 1.23.203 每个候选都要能解码成图才算（以前第一个候选是坏图 / SVG / 太小就直接失败，后面的不试了）
+        var tried = Set<String>()
+        func good(_ d: Data?) -> Data? { guard let d, d.count > 512, ok(d) else { return nil }; return d }
         func imgIn(_ page: String) -> Data? {
+            guard tried.insert(page).inserted else { return nil }
             guard let d = k.data(page) else { return nil }
-            if k.isImage(page) { return d }
+            if k.isImage(page) { return good(d) }
             guard let h = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) else { return nil }
             let pat = #"(?:<img[^>]*?\ssrc|<image[^>]*?(?:xlink:)?href)\s*=\s*["']([^"']+)["']"#
             guard let r = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) else { return nil }
             for m in r.matches(in: h, range: NSRange(h.startIndex..., in: h)) {
                 guard let rr = Range(m.range(at: 1), in: h) else { continue }
                 let src = String(h[rr]).components(separatedBy: "#")[0]
-                if let d = k.data(resolve(dirOf(page), src)) { return d }
+                if let d = good(k.data(resolve(dirOf(page), src))) { return d }
             }
             return nil
         }
@@ -276,12 +280,13 @@ final class ReadEpub {
             if let h = href(items.first { (($0.attr("id") ?? "") + ($0.attr("href") ?? "")).lowercased().contains("cover") && ($0.attr("media-type") ?? "").hasPrefix("image") }) { cands.append(h) }
             if let h = href(items.first { ($0.attr("id") ?? "").lowercased().contains("cover") && ($0.attr("media-type") ?? "").contains("html") }) { cands.append(h) }
             if let first = opf.first("spine")?.all("itemref").first?.attr("idref"), let h = href(items.first { $0.attr("id") == first }) { cands.append(h) }
-            for c in cands { if let d = imgIn(c), d.count > 1024 { return d } }
+            for c in cands { if let d = imgIn(c) { return d } }
         }
-        let imgs = k.names.filter(k.isImage)
-        if let n = imgs.first(where: { ($0 as NSString).lastPathComponent.lowercased().contains("cover") }), let d = k.read(n) { return d }
-        for n in imgs.prefix(8) { if let d = k.read(n), d.count > 8 * 1024 { return d } }
-        return imgs.first.flatMap(k.read)
+        let imgs = k.names.filter(k.isImage).filter { !$0.contains("__MACOSX") }
+        let named = imgs.filter { let l = ($0 as NSString).lastPathComponent.lowercased(); return l.contains("cover") || l.contains("表紙") || l.contains("封面") || l.contains("표지") || l.hasPrefix("front") }
+        for n in named.prefix(4) where !tried.contains(n) { tried.insert(n); if let d = good(k.read(n)) { return d } }
+        for n in imgs.prefix(8) where !tried.contains(n) { tried.insert(n); if let d = k.read(n), d.count > 8 * 1024, ok(d) { return d } }
+        return imgs.first.flatMap { good(k.read($0)) }
     }
 }
 

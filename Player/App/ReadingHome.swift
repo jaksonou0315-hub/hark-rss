@@ -347,12 +347,12 @@ struct ReadingHomeView: View {
     }
 
     private func tapBook(_ b: ReadBook, resume: Bool) {
-        if b.kind == .comic, b.isSeries, store.prog(b.id) == nil { series = b; return }
+        if b.isSeries, store.prog(b.id) == nil { series = b; return }
         open = ReadOpen(book: b, chapter: nil)
     }
     /// 1.23.193 书架卡片：漫画系列进详情页（卷与章节 / 详细信息），单本直接读
     private func openCard(_ b: ReadBook) {
-        if b.kind == .comic, b.isSeries { series = b; return }
+        if b.isSeries { series = b; return }   // 1.23.203 电子书分卷也进详情页
         open = ReadOpen(book: b, chapter: nil)
     }
 }
@@ -399,7 +399,7 @@ struct ReadingReaderHost: View {
         if open.book.kind == .comic {
             ReadingComicReader(book: open.book, chapter: open.chapter)
         } else {
-            ReadingEbookReader(book: open.book)
+            ReadingEbookReader(book: ReadVolume.ebook(open.book, open.chapter))
         }
     }
 }
