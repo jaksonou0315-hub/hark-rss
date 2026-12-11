@@ -10,12 +10,12 @@ struct ParsedName {
 
 enum NameParser {
     private static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p, options: [.caseInsensitive]) }
-    private static let seasonEp = re(#"[Ss](\d{1,2})[ ._-]?[Ee][Pp]?(\d{1,4})"#)
+    private static let seasonEp = re(#"[Ss](\d{1,3})[ ._-]?[Ee][Pp]?(\d{1,4})"#)
     private static let xEp = re(#"(?<![0-9])(\d{1,2})x(\d{2,3})(?![0-9])"#)
     private static let cnEp = re(#"第\s*([0-9一二三四五六七八九十百零]+)\s*[集话話期]"#)
     private static let epOnly = re(#"(?<![A-Za-z0-9])(?:EP?|Episode[ ._]?)(\d{1,4})(?![0-9])"#)
     private static let cnSeason = re(#"第\s*([0-9一二三四五六七八九十]+)\s*季"#)
-    private static let enSeason = re(#"(?<![A-Za-z])(?:Season[ ._]?|S)(\d{1,2})(?![0-9])"#)
+    private static let enSeason = re(#"(?<![A-Za-z])(?:Season[ ._]?|S)(\d{1,3})(?![0-9])"#)
     private static let yearRe = re(#"(?<![0-9])((?:19|20)\d{2})(?![0-9pPiIxX])"#)
     private static let brackets = re(#"[\[【(（][^\]】)）]*[\]】)）]"#)
     private static let tags = re(#"(?<![A-Za-z0-9])(2160p|1080p|1080i|720p|480p|4k|uhd|bluray|blu-ray|bdrip|brrip|web-?dl|webrip|hdtv|hdrip|dvdrip|x26[45]|h\.?26[45]|hevc|avc|remux|hdr10?\+?|dv|dolby|dts(-hd)?|truehd|atmos|aac|ac3|ddp?5\.1|10bit|60fps|complete|国语|中字|双语|简繁|内封|内嵌)(?![A-Za-z0-9])"#)
@@ -350,7 +350,7 @@ enum TMDB {
     static func queryVariants(_ raw: String) -> [String] {
         func clean(_ s: String) -> String {
             var t = s
-            for pat in [#"(?i)\bS\d{1,2}(E\d+)?\b"#, #"(?i)\bseason\s*\d+"#, #"第[一二三四五六七八九十\d]+[季部]"#, #"(?i)\b(complete|全集|国语|粤语|中字|双语|未删减|TVB)\b"#, #"[\[【(（].*?[\]】)）]"#] {
+            for pat in [#"(?i)\bS\d{1,3}(E\d+)?\b"#, #"(?i)\bseason\s*\d+"#, #"第[一二三四五六七八九十\d]+[季部]"#, #"(?i)\b(complete|全集|国语|粤语|中字|双语|未删减|TVB)\b"#, #"[\[【(（].*?[\]】)）]"#] {
                 t = t.replacingOccurrences(of: pat, with: " ", options: .regularExpression)
             }
             return NameParser.cleanTitle(t.replacingOccurrences(of: "-", with: " "))

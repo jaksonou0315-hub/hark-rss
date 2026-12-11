@@ -74,7 +74,7 @@ final class LibraryStore: ObservableObject {
     nonisolated static func folderKeys(_ it: LibraryItem) -> (own: String, parent: String)? {
         guard let f = it.files.first else { return nil }
         var comps = f.file.path.split(separator: "/").map(String.init)
-        if let last = comps.last, last.range(of: #"(?i)^(season\s*\d+|s\d{1,2}|specials?)$|第[0-9一二三四五六七八九十]+季"#, options: .regularExpression) != nil {
+        if let last = comps.last, last.range(of: #"(?i)^(season\s*\d+|s\d{1,3}|specials?)$|第[0-9一二三四五六七八九十]+季"#, options: .regularExpression) != nil {
             comps.removeLast()
         }
         let src = f.sourceId.uuidString + ":"
@@ -933,7 +933,7 @@ final class LibraryStore: ObservableObject {
         var skippedSeason = false
         for p in parents {
             let n = p.trimmingCharacters(in: .whitespaces)
-            if n.range(of: #"^(season\s*\d+|s\d{1,2}|第.{1,3}季|specials?|sp|extras?|特典|花絮)$"#, options: [.regularExpression, .caseInsensitive]) != nil { skippedSeason = true; continue }
+            if n.range(of: #"^(season\s*\d+|s\d{1,3}|第.{1,3}季|specials?|sp|extras?|特典|花絮)$"#, options: [.regularExpression, .caseInsensitive]) != nil { skippedSeason = true; continue }
             if TMDB.idInPath(n) != nil { return n }
             guard mixedName else { return nil }
             if n.range(of: #"(19|20)\d{2}"#, options: .regularExpression) != nil { return n }
@@ -1420,7 +1420,7 @@ final class LibraryStore: ObservableObject {
     private func relistSeasons(_ src: MediaSource, db: SnapshotDB, parents: [DirSnap]) async {
         let ids = Set(parents.compactMap { $0.dir?.id })
         let shows = db.dirs.values.filter { $0.children.contains { ids.contains($0.id) } }
-        let seasonRe = try? NSRegularExpression(pattern: "^(season ?\\d+|s\\d{1,2}|第.{1,3}季|specials?)$", options: [.caseInsensitive])
+        let seasonRe = try? NSRegularExpression(pattern: "^(season ?\\d+|s\\d{1,3}|第.{1,3}季|specials?)$", options: [.caseInsensitive])
         for show in shows.prefix(2) {
             guard let list = try? await ScanCenter.shared.browse(src, show.dir) else { continue }
             for d in list where d.isDir && !ids.contains(d.id) {
