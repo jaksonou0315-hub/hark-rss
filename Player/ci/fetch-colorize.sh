@@ -9,8 +9,8 @@ if [ ! -f Frameworks/ort/.v$OV ]; then
   curl -fsSL --retry 3 -o /tmp/ort.zip "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v$OV/onnxruntime-ios-static-xcframework-$OV.xcframework.zip"
   unzip -q -o /tmp/ort.zip -d /tmp/ort-x
   XF=$(find /tmp/ort-x -maxdepth 3 -name "onnxruntime.xcframework" -type d | head -1)
-  H=$(dirname "$(find /tmp/ort-x -name onnxruntime_c_api.h | head -1)")
   mv "$XF" Frameworks/ort/onnxruntime.xcframework
+  H=$(dirname "$(find Frameworks/ort/onnxruntime.xcframework/ios-arm64 -name onnxruntime_c_api.h | head -1)")
   mkdir -p Frameworks/ort/Headers; cp "$H"/*.h Frameworks/ort/Headers/
   rm -rf /tmp/ort.zip /tmp/ort-x
   touch Frameworks/ort/.v$OV
