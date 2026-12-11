@@ -23,6 +23,8 @@ jobs:
           echo "Using $X"; sudo xcode-select -s "$X"; xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Fetch sherpa-onnx (Kokoro read-aloud)
+        run: bash ci/fetch-sherpa.sh
       - name: Generate project
         run: xcodegen generate
       - uses: actions/cache@v4

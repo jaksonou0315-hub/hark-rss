@@ -511,7 +511,7 @@ struct StorageCard: View {
             let video = size(fm.temporaryDirectory)
             let images = size(caches)
             let downloads = size(sup.appendingPathComponent("Downloads"))
-            let ai = size(sup.appendingPathComponent("Models")) + size(sup.appendingPathComponent("Fonts"))
+            let ai = size(sup.appendingPathComponent("Models")) + size(sup.appendingPathComponent("Fonts")) + size(sup.appendingPathComponent("Reading/tts"))
             let lib = ["library.json", "tmdb-cache.json", "scan"].reduce(Int64(0)) { $0 + size(sup.appendingPathComponent($1)) }
                 + ((try? fm.attributesOfItem(atPath: sup.appendingPathComponent("library.json").path)[.size] as? Int64) ?? 0) * 0
             let other = max(0, all - video - images - downloads - ai - lib)
@@ -550,6 +550,8 @@ struct StorageDetailView: View {
             Row(id: "阅读封面", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-covers")]),
             Row(id: "阅读文件缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-files")]),
             Row(id: "阅读翻译缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate")]),
+            // 1.23.187 电子书朗读 Kokoro 离线人声（不算缓存，「清理全部缓存」不删）
+            Row(id: "朗读人声模型", dirs: [sup.appendingPathComponent("Reading/tts")]),
         ]
     }
     private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存"]
@@ -583,6 +585,7 @@ struct StorageDetailView: View {
         } message: {
             if ask?.id == "文档目录" { Text("会删除导入到本机文档目录的文件。") }
             else if ask?.id == "离线下载" { Text("已下载的视频会被删除。") }
+            else if ask?.id == "朗读人声模型" { Text("删除 Kokoro 人声模型（含下载了一半的包），电子书朗读改用系统语音；以后可在朗读设置里重新下载（约 348 MB）。") }
         }
         .alert("要清理全部缓存吗？", isPresented: $askAll) {
             Button("取消", role: .cancel) {}
@@ -596,6 +599,7 @@ struct StorageDetailView: View {
             if r.id == "图片缓存" { URLCache.shared.removeAllCachedResponses() }
             if r.id == "海报缓存" { PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset(); continue }
             if r.id == "阅读封面" { ReadingCovers.clearMemory() }
+            if r.id == "朗读人声模型" { ReadingKokoro.shared.deleteModel(); continue }
             for d in r.dirs {
                 var isDir: ObjCBool = false
                 guard fm.fileExists(atPath: d.path, isDirectory: &isDir) else { continue }

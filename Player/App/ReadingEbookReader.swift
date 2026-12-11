@@ -548,6 +548,8 @@ struct ReadingEbookReader: View {
     @State private var toast: String?
     @State private var slider: Double = 0
     @State private var sliding = false
+    @State private var showVoice = false
+    @State private var voiceSnap = ""
 
     init(book: ReadBook) { _vm = StateObject(wrappedValue: ReadEbookVM(book: book)) }
 
@@ -603,6 +605,10 @@ struct ReadingEbookReader: View {
             ReadingStore.shared.touch()
         }
         .sheet(isPresented: $showTOC) { tocSheet }
+        .sheet(isPresented: $showVoice, onDismiss: voiceClosed) {
+            ReadingVoiceSheet().presentationDetents([.medium, .large])
+        }
+        .onChange(of: tts.notice) { _, m in if let m { toast = m; tts.notice = nil } }
         .sheet(isPresented: $showSearch) { ReadingSearchSheet(vm: vm) { hit, term in
             showSearch = false
             vm.show(hit.chapter, hit.fraction, find: term)
@@ -688,11 +694,15 @@ struct ReadingEbookReader: View {
                 }
                 .disabled(vm.isPDF)
                 pill(tts.active ? "停止" : "朗读", icon: tts.active ? "stop.fill" : "speaker.wave.2.fill", on: tts.active) { toggleSpeech() }
+                    .contextMenu {
+                        Button { openVoice() } label: { Label("朗读设置（引擎 / 人声 / 语速）", systemImage: "person.wave.2") }
+                    }
             }
             if tts.active {
                 HStack(spacing: 10) {
-                    pill(tts.paused ? "继续" : "暂停", icon: tts.paused ? "play.fill" : "pause.fill", on: false) { tts.toggle() }
+                    pill(tts.preparing ? "准备中" : (tts.paused ? "继续" : "暂停"), icon: tts.paused ? "play.fill" : "pause.fill", on: false) { tts.toggle() }
                     pill("下一章", icon: "forward.fill", on: false) { if vm.nextChapter() { speakCurrent() } }
+                    pill("人声", icon: "person.wave.2", on: tts.usingKokoro) { openVoice() }
                 }
             }
             Slider(value: $slider, in: 0...1, onEditingChanged: { editing in
@@ -728,7 +738,24 @@ struct ReadingEbookReader: View {
 
     private func toggleSpeech() {
         if tts.active { tts.stop(); return }
+        if ReadingSpeech.engineChoice == 1 && !ReadingKokoro.shared.isReady { toast = "Kokoro 人声还没下载，先用系统语音（长按「朗读」可设置）" }
         speakCurrent()
+    }
+
+    private static func voiceKey() -> String {
+        let d = UserDefaults.standard
+        return "\(d.integer(forKey: "reading.ttsEngine"))|\(ReadingKokoro.shared.isReady)|\(ReadingSpeech.speed)"
+    }
+    private func openVoice() {
+        voiceSnap = Self.voiceKey()
+        showVoice = true
+    }
+    /// 换了引擎（或系统语音改了语速）且正在朗读：从当前页重新读；Kokoro 的音色 / 语速在后面几句自动生效
+    private func voiceClosed() {
+        let now = Self.voiceKey()
+        guard tts.active, !tts.paused, now != voiceSnap else { return }
+        let engineChanged = now.split(separator: "|").prefix(2) != voiceSnap.split(separator: "|").prefix(2)
+        if engineChanged || !tts.usingKokoro { speakCurrent() }
     }
     private func speakCurrent() {
         let s = ReadingSpeech.shared

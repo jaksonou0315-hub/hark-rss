@@ -22,8 +22,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.23.186"
-    CURRENT_PROJECT_VERSION: "373"
+    MARKETING_VERSION: "1.23.187"
+    CURRENT_PROJECT_VERSION: "374"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
@@ -43,6 +43,11 @@ targets:
         product: MPVKit
       - package: CXXTagLib
         product: taglib
+      # 1.23.187 电子书朗读 Kokoro 离线人声：sherpa-onnx（Apache-2.0）动态库（内含 onnxruntime），CI 构建前由 ci/fetch-sherpa.sh 下载
+      - framework: Frameworks/SherpaOnnxC.xcframework
+        embed: true
+      # 人声模型 tar.bz2 在本机解压
+      - sdk: libbz2.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ouyanghong.harkplayer

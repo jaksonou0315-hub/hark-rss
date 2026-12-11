@@ -27,6 +27,7 @@ command -v brew >/dev/null || fail "没有 Homebrew，请先安装：/bin/bash -
 command -v xcodegen >/dev/null || { echo "安装 xcodegen…"; brew install xcodegen || fail "brew install xcodegen 失败"; }
 
 echo "▶ 3/7 生成工程"
+bash ci/fetch-sherpa.sh || fail "下载 sherpa-onnx 失败"
 xcodegen generate || fail "xcodegen generate 失败"
 
 echo "▶ 4/7 解析 Swift 包（首次较慢，之后用 build/SourcePackages 缓存）"
