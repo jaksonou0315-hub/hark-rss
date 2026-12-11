@@ -96,6 +96,11 @@ struct ReadingHomeView: View {
         .navigationDestination(item: $series) { b in ReadingSeriesView(bookId: b.id) }
         .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
         .onAppear { ReadingNav.fromReading = true }
+        .task(id: store.books.count) {
+            // 1.23.193 漫画在线补全（Bangumi）：后台排队、限速，不挡界面
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            ReadingMeta.shared.autoFill(store.list(.comic))
+        }
     }
 
     // MARK: header
@@ -256,7 +261,7 @@ struct ReadingHomeView: View {
     static func progressText(_ b: ReadBook, _ p: ReadProgress) -> String {
         if b.kind == .comic {
             var parts: [String] = []
-            if b.isSeries, b.chapters.indices.contains(p.chapter) { parts.append(b.chapters[p.chapter].title) }
+            if b.isSeries, b.chapters.indices.contains(p.chapter) { parts.append(ReadName.label(b.chapters[p.chapter].title, series: b.title)) }
             if p.pages > 0 { parts.append("第\(p.page + 1)/\(p.pages)页") }
             return parts.isEmpty ? "\(Int(p.percent * 100))%" : parts.joined(separator: " · ")
         }
@@ -270,7 +275,7 @@ struct ReadingHomeView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(recent) { b in
-                        Button { tapBook(b, resume: true) } label: {
+                        Button { openCard(b) } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 ReadingCoverView(book: b).frame(width: 112, height: 150)
                                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -293,19 +298,17 @@ struct ReadingHomeView: View {
             Text(kind == .comic ? "全部漫画" : "全部电子书").font(.title3.bold()).padding(.horizontal, 16)
             LazyVGrid(columns: cols, spacing: 16) {
                 ForEach(sorted) { b in
-                    Button { tapBook(b, resume: true) } label: {
+                    Button { openCard(b) } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             ReadingCoverView(book: b)
                                 .aspectRatio(0.72, contentMode: .fit)
                                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                .overlay(alignment: .topTrailing) {
-                                    Text(b.isSeries ? "\(b.chapters.count)话" : b.format.badge)
-                                        .font(.caption2.weight(.semibold))
-                                        .padding(.horizontal, 7).frame(height: 20)
-                                        .glass(in: Capsule())
-                                        .padding(6)
-                                }
-                            Text(b.title).font(.subheadline).lineLimit(1)
+                                .overlay(alignment: .topTrailing) { ReadShelfBadge(book: b, unread: store.unread(b)) }
+                            Text(b.title).font(.subheadline).lineLimit(2)
+                            if b.isSeries {
+                                Text("\(b.chapters.count) \(ReadName.isVolume(b.chapters[0].title) ? "卷" : "话")")
+                                    .font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                            }
                         }
                     }
                     .buttonStyle(.plain)
@@ -319,7 +322,7 @@ struct ReadingHomeView: View {
     @ViewBuilder private func bookMenu(_ b: ReadBook) -> some View {
         Section {
             Button { tapBook(b, resume: true) } label: { Label("继续阅读", systemImage: "book") }
-            if b.isSeries { Button { series = b } label: { Label("查看全部章节", systemImage: "list.bullet") } }
+            if b.kind == .comic { Button { series = b } label: { Label(b.isSeries ? "卷与章节 · 详细信息" : "详细信息", systemImage: "info.circle") } }
             Button { store.clearProgress(b.id); open = ReadOpen(book: b, chapter: 0) } label: { Label("从头阅读", systemImage: "arrow.counterclockwise") }
         }
         Section {
@@ -333,6 +336,11 @@ struct ReadingHomeView: View {
 
     private func tapBook(_ b: ReadBook, resume: Bool) {
         if b.kind == .comic, b.isSeries, store.prog(b.id) == nil { series = b; return }
+        open = ReadOpen(book: b, chapter: nil)
+    }
+    /// 1.23.193 书架卡片：漫画系列进详情页（卷与章节 / 详细信息），单本直接读
+    private func openCard(_ b: ReadBook) {
+        if b.kind == .comic, b.isSeries { series = b; return }
         open = ReadOpen(book: b, chapter: nil)
     }
 }
@@ -360,71 +368,9 @@ struct ReadingCoverView: View {
         .task(id: book.id) {
             if let c = ReadingCovers.cached(book.id) { img = c; return }
             img = await ReadingCovers.load(book)
+            // 1.23.193 第一卷出不了封面：用 Bangumi 封面
+            if img == nil, book.kind == .comic, let u = ReadingMeta.shared.meta(book.id)?.cover { img = await BgmImages.load(u, maxPixel: 600) }
         }
-    }
-}
-
-/// 漫画系列：章节列表
-struct ReadingSeriesView: View {
-    let bookId: String
-    @ObservedObject private var store = ReadingStore.shared
-    @State private var open: ReadOpen?
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            TimeMeshBackground()
-            if let b = store.book(bookId) {
-                let p = store.prog(b.id)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        HStack {
-                            Button { dismiss() } label: { Image(systemName: "chevron.left").font(.headline).frame(width: 44, height: 44) }
-                                .glass(in: Circle(), interactive: true)
-                            Spacer()
-                        }
-                        HStack(alignment: .bottom, spacing: 16) {
-                            ReadingCoverView(book: b).frame(width: 110, height: 150).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(b.title).font(.title2.bold()).lineLimit(2)
-                                Text("共 \(b.chapters.count) 话 · \(b.format.badge)").font(.subheadline).foregroundStyle(.white.opacity(0.75))
-                                Button { open = ReadOpen(book: b, chapter: nil) } label: {
-                                    Text(p == nil ? "开始阅读" : "继续 \(b.chapters.indices.contains(p!.chapter) ? b.chapters[p!.chapter].title : "")")
-                                        .font(.subheadline.weight(.semibold)).lineLimit(1)
-                                        .padding(.horizontal, 16).frame(height: 38)
-                                }
-                                .buttonStyle(.plain)
-                                .glass(in: Capsule(), interactive: true)
-                            }
-                        }
-                        LazyVStack(spacing: 0) {
-                            ForEach(Array(b.chapters.enumerated()), id: \.element.id) { i, c in
-                                Button { open = ReadOpen(book: b, chapter: i) } label: {
-                                    HStack {
-                                        Text(c.title).font(.body).lineLimit(1)
-                                        Spacer()
-                                        if p?.chapter == i { Image(systemName: "bookmark.fill").foregroundStyle(.yellow) }
-                                        else if let p, i < p.chapter { Text("已读").font(.caption).foregroundStyle(.white.opacity(0.5)) }
-                                    }
-                                    .padding(.horizontal, 16).frame(height: 50)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                if i < b.chapters.count - 1 { Divider().overlay(.white.opacity(0.12)).padding(.leading, 16) }
-                            }
-                        }
-                        .glassCard(20)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 120)
-                }
-                .scrollIndicators(.hidden)
-                .hideTopEdge()
-            }
-        }
-        .foregroundStyle(.white)
-        .toolbar(.hidden, for: .navigationBar)
-        .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
     }
 }
 

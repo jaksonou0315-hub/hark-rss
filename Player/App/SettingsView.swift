@@ -552,13 +552,15 @@ struct StorageDetailView: View {
             Row(id: "阅读封面", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-covers")]),
             Row(id: "阅读文件缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-files")]),
             Row(id: "阅读翻译缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate")]),
+            // 1.23.193 漫画 Bangumi 封面图（信息本身在 Application Support/Reading/meta.json，不算缓存）
+            Row(id: "阅读在线封面", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm")]),
             // 1.23.187 电子书朗读 Kokoro 离线人声（不算缓存，「清理全部缓存」不删）
             Row(id: "朗读人声模型", dirs: [sup.appendingPathComponent("Reading/tts")]),
         ]
     }
-    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存"]
+    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面"]
     /// 图片缓存（整个 Caches）里不算、不清这些自己有一行的目录
-    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate"]
+    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
@@ -602,6 +604,7 @@ struct StorageDetailView: View {
             if r.id == "图片缓存" { URLCache.shared.removeAllCachedResponses() }
             if r.id == "海报缓存" { PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset(); continue }
             if r.id == "阅读封面" { ReadingCovers.clearMemory() }
+            if r.id == "阅读在线封面" { BgmImages.clearMemory() }
             if r.id == "朗读人声模型" { ReadingKokoro.shared.deleteModel(); continue }
             for d in r.dirs {
                 var isDir: ObjCBool = false
@@ -639,12 +642,13 @@ struct StorageDetailView: View {
             let posters = size(PosterCache.dir)
             let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             let readCovers = size(caches.appendingPathComponent("reading-covers")), readFiles = size(caches.appendingPathComponent("reading-files"))
+            let readBgm = size(caches.appendingPathComponent("reading-bgm")), readTr = size(caches.appendingPathComponent("reading-translate"))
             for i in out.indices {
                 for d in out[i].dirs { let (b, n) = size(d); out[i].bytes += b; out[i].count += n }
                 if out[i].id == "视频缓存" { out[i].bytes = max(0, out[i].bytes - subs) }
                 if out[i].id == "图片缓存" {
-                    out[i].bytes = max(0, out[i].bytes - posters.0 - readCovers.0 - readFiles.0)
-                    out[i].count = max(0, out[i].count - posters.1 - readCovers.1 - readFiles.1)
+                    out[i].bytes = max(0, out[i].bytes - posters.0 - readCovers.0 - readFiles.0 - readBgm.0 - readTr.0)
+                    out[i].count = max(0, out[i].count - posters.1 - readCovers.1 - readFiles.1 - readBgm.1 - readTr.1)
                 }
             }
             return out

@@ -364,12 +364,30 @@ final class ReadingStore: ObservableObject {
         guard folders.contains(where: { $0.id == f.id }) else { return }   // 扫描期间被移除了
         let old = Dictionary(books.filter { $0.folderId == f.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let fresh = found.map { b -> ReadBook in var b = b; if let o = old[b.id] { b.added = o.added }; return b }
+        // 1.23.193 以前每一卷 / 每一话单独一本：合成系列后把最近读的那一卷的进度接过来
+        let sidStr = f.sourceId.uuidString
+        for b in fresh where b.chapters.count > 1 && progress[b.id] == nil {
+            var best: (Int, ReadProgress)?
+            for (i, c) in b.chapters.enumerated() {
+                if let p = progress["c|\(sidStr)|\(c.file.id)"], p.updated > (best?.1.updated ?? .distantPast) { best = (i, p) }
+            }
+            if let bb = best {
+                let i = bb.0, p = bb.1
+                var n = p
+                n.chapter = i; n.fraction = 0
+                let inner = p.pages > 0 ? Double(p.page + 1) / Double(p.pages) : p.percent
+                n.percent = min(1, (Double(i) + inner) / Double(b.chapters.count))
+                progress[b.id] = n
+                saveProgressSoon()
+            }
+        }
         books.removeAll { $0.folderId == f.id }
         books.append(contentsOf: fresh)
         // 1.23.189 重扫后不见了的书：封面缓存清掉（进度留着，文件回来还能接着读）
         let keep = Set(fresh.map(\.id))
         for id in old.keys where !keep.contains(id) { ReadingCovers.forget(id) }
         saveLibrary()
+        if f.kind == .comic { ReadingMeta.shared.autoFill(fresh) }
     }
 }
 
@@ -407,16 +425,13 @@ enum ReadDirs {
 
 @MainActor
 enum ReadingScanner {
+    /// 1.23.193 一话 / 一卷 + 它所在的文件夹链（最近的在前）
+    private struct Entry { var chapter: ReadChapter; var chain: [RemoteFile] }
     private final class Acc {
-        var groups: [(key: String, dir: RemoteFile?, chapters: [ReadChapter])] = []
+        var entries: [Entry] = []
         var ebooks: [RemoteFile] = []
         var calls = 0
         var sid = UUID()
-        func add(_ c: ReadChapter, group dir: RemoteFile?) {
-            let k = dir?.id ?? "/"
-            if let i = groups.firstIndex(where: { $0.key == k }) { groups[i].chapters.append(c) }
-            else { groups.append((k, dir, [c])) }
-        }
     }
 
     static func scan(_ p: SourceProvider, _ f: ReadFolder) async throws -> [ReadBook] {
@@ -424,10 +439,10 @@ enum ReadingScanner {
         acc.sid = f.sourceId
         if let d = f.dir, !d.isDir {
             // 直接添加的单个文件
-            if f.kind == .comic, let fmt = ReadFormat.comic(d) { acc.add(ReadChapter(title: d.baseName, file: d, format: fmt), group: d) }
+            if f.kind == .comic, let fmt = ReadFormat.comic(d) { acc.entries.append(Entry(chapter: ReadChapter(title: d.baseName, file: d, format: fmt), chain: [])) }
             if f.kind == .ebook, ReadFormat.ebook(d) != nil { acc.ebooks.append(d) }
         } else {
-            try await walk(p, f.dir, parent: nil, depth: 0, kind: f.kind, acc)
+            try await walk(p, f.dir, chain: [], depth: 0, kind: f.kind, acc)
         }
         let now = Date()
         var out: [ReadBook] = []
@@ -440,42 +455,97 @@ enum ReadingScanner {
             }
             return out
         }
-        for g in acc.groups {
-            let chs = g.chapters.sorted { ReadExt.natural($0.title, $1.title) }
-            if chs.count > 1, seriesLike(chs.map(\.title)) {
-                let name = g.dir?.name ?? f.name
-                out.append(ReadBook(id: "c|\(sid.uuidString)|\(g.key)", kind: .comic, title: name, sourceId: sid, folderId: f.id, chapters: chs, added: now))
-            } else {
-                for c in chs {
-                    out.append(ReadBook(id: "c|\(sid.uuidString)|\(c.file.id)", kind: .comic, title: c.title, sourceId: sid, folderId: f.id, chapters: [c], added: now))
-                }
+        for g in group(acc.entries, f) {
+            let chs = ReadName.sortChapters(g.chapters)
+            if chs.count > 1 {
+                out.append(ReadBook(id: "c|\(sid.uuidString)|\(g.key)", kind: .comic, title: g.title, sourceId: sid, folderId: f.id, chapters: chs, added: now))
+            } else if let c = chs.first {
+                out.append(ReadBook(id: "c|\(sid.uuidString)|\(c.file.id)", kind: .comic, title: g.title, sourceId: sid, folderId: f.id, chapters: [c], added: now))
             }
         }
         return out
     }
 
-    private static func walk(_ p: SourceProvider, _ d: RemoteFile?, parent: RemoteFile?, depth: Int, kind: ReadKind, _ acc: Acc) async throws {
+    /// 1.23.193 按系列合并：
+    /// - 文件名只剩卷 / 话编号 → 归到最近一个有名字的上级文件夹（「戀影漸藍/1 第01話.cbz」「戀影漸藍/第01話/1.cbz」都算「戀影漸藍」）
+    /// - 同一个文件夹里的几本名字去掉编号后大多一样 → 文件夹就是系列（文件夹名清洗后当书名）
+    /// - 文件夹里是不同的书 → 按去掉编号后的文件名分组；只有一本的照常单独显示
+    private static func group(_ es: [Entry], _ f: ReadFolder) -> [(key: String, title: String, chapters: [ReadChapter])] {
+        let rootTitle = ReadName.clean(f.name).isEmpty ? f.name : ReadName.clean(f.name)
+        /// 最近一个名字清洗后不为空的文件夹
+        func home(_ chain: [RemoteFile]) -> (key: String, title: String, isRoot: Bool) {
+            for d in chain {
+                let t = ReadName.clean(d.name)
+                if !t.isEmpty { return (d.id, t, f.dir?.id == d.id) }
+            }
+            return (f.dir?.id ?? "/", rootTitle, true)
+        }
+        var order: [String] = []
+        var out: [String: (title: String, chapters: [ReadChapter])] = [:]
+        func put(_ key: String, _ title: String, _ c: ReadChapter) {
+            if out[key] == nil { order.append(key); out[key] = (title, []) }
+            out[key]!.chapters.append(c)
+        }
+        var buckets: [String: (h: (key: String, title: String, isRoot: Bool), items: [(Entry, String)])] = [:]
+        var bucketOrder: [String] = []
+        for e in es {
+            let h = home(e.chain)
+            if buckets[h.key] == nil { bucketOrder.append(h.key); buckets[h.key] = (h, []) }
+            buckets[h.key]!.items.append((e, ReadName.clean(e.chapter.title)))
+        }
+        for k in bucketOrder {
+            guard let b = buckets[k] else { continue }
+            let named = b.items.filter { !$0.1.isEmpty }
+            for (e, c) in b.items where c.isEmpty {
+                put(b.h.key, b.h.title, e.chapter)       // 只有编号
+            }
+            guard !named.isEmpty else { continue }
+            // 按去掉编号后的名字分组
+            var cores: [String] = []
+            var byCore: [String: [(Entry, String)]] = [:]
+            for it in named {
+                let n = ReadName.norm(it.1)
+                if byCore[n] == nil { cores.append(n) }
+                byCore[n, default: []].append(it)
+            }
+            if cores.count == 1, let only = byCore[cores[0]] {
+                // 整个文件夹是一部：文件夹名当书名（在添加的根文件夹里就用文件名里的系列名）
+                let lone = only.count == 1 && named.count == b.items.count      // 文件夹里就这一本：照常用它自己的名字
+                let title = (b.h.isRoot || lone) ? only[0].1 : b.h.title
+                if out[b.h.key] != nil { out[b.h.key]!.title = title }
+                for (e, _) in only { put(b.h.key, title, e.chapter) }
+            } else {
+                for n in cores { for (e, c) in byCore[n] ?? [] { put(b.h.key + "|" + n, c, e.chapter) } }
+            }
+        }
+        var result: [(key: String, title: String, chapters: [ReadChapter])] = []
+        for k in order { if let v = out[k] { result.append((key: k, title: v.title, chapters: v.chapters)) } }
+        return result
+    }
+
+    private static func walk(_ p: SourceProvider, _ d: RemoteFile?, chain: [RemoteFile], depth: Int, kind: ReadKind, _ acc: Acc) async throws {
         acc.calls += 1
         if acc.calls > 3000 { return }
         let items: [RemoteFile]
         do { items = try await p.list(d) } catch { if depth == 0 { throw error } else { return } }
         let sorted = items.filter { !$0.name.hasPrefix(".") && $0.name != "__MACOSX" }.sorted { ReadExt.natural($0.name, $1.name) }
         let dirs = sorted.filter(\.isDir)
+        let here = d.map { [$0] + chain } ?? chain
         if kind == .ebook {
             for f in sorted where !f.isDir && ReadFormat.ebook(f) != nil { acc.ebooks.append(f) }
         } else {
             let hasImages = sorted.contains { !$0.isDir && ReadExt.isImage($0.name) }
             if hasImages, let d {
-                // 图片文件夹 = 一话；同一个上级文件夹下的几话合成一部（添加的就是这个文件夹时它自己算一部）
-                acc.add(ReadChapter(title: d.name, file: d, format: .images), group: depth == 0 ? d : parent)
+                // 图片文件夹 = 一话；归到上级（添加的就是这个文件夹时它自己算一部）
+                acc.entries.append(Entry(chapter: ReadChapter(title: d.name, file: d, format: .images), chain: depth == 0 ? [d] : chain))
             }
             for f in sorted where !f.isDir {
-                if let fmt = ReadFormat.comic(f) { acc.add(ReadChapter(title: f.baseName, file: f, format: fmt), group: d) }
+                if let fmt = ReadFormat.comic(f) { acc.entries.append(Entry(chapter: ReadChapter(title: f.baseName, file: f, format: fmt), chain: here)) }
             }
         }
         if depth < 6 {
             // 1.23.190 子文件夹自己登记在阅读库（另一种：漫画 ⇄ 电子书，或同类的单独条目）→ 交给它自己的扫描，这里不进
-            for sub in dirs where ReadDirs.kind(acc.sid, sub.id) == nil { try await walk(p, sub, parent: d, depth: depth + 1, kind: kind, acc) }
+            for sub in dirs where ReadDirs.kind(acc.sid, sub.id) == nil { try await walk(p, sub, chain: here, depth: depth + 1, kind: kind, acc) }
         }
     }
 
@@ -801,10 +871,14 @@ enum ReadingCovers {
                 return await Task.detached { ReadImage.downsample(url: u, maxPixel: px) }.value
             case .zip, .rar:
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
-                return await Task.detached { () -> UIImage? in
-                    guard ReadZip.isZip(u), let z = try? ReadZip(url: u), let e = z.imageEntries.first, let d = try? z.data(e) else { return nil }
-                    return ReadImage.downsample(data: d, maxPixel: px)
+                let (img, ci) = await Task.detached { () -> (UIImage?, ReadComicInfo?) in
+                    guard ReadZip.isZip(u), let z = try? ReadZip(url: u) else { return (nil, nil) }
+                    let ci = z.comicInfo       // 1.23.193 顺便读 ComicInfo.xml
+                    guard let e = z.imageEntries.first, let d = try? z.data(e) else { return (nil, ci) }
+                    return (ReadImage.downsample(data: d, maxPixel: px), ci)
                 }.value
+                if let ci, b.kind == .comic, !b.id.contains("#") { ReadingMeta.shared.setComicInfo(b.id, ci) }
+                return img
             case .pdf:
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
                 return await Task.detached { () -> UIImage? in

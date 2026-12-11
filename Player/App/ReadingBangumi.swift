@@ -1,0 +1,517 @@
+import SwiftUI
+import UIKit
+
+// MARK: - 1.23.193 漫画：系列名清洗 + Bangumi 在线补全 + ComicInfo.xml
+// 阅读自己的通道：信息存 Application Support/Reading/meta.json，Bangumi 封面图缓存 Caches/reading-bgm。
+// 不读写影视 / 音乐 / 有声书的数据。
+
+/// 文件名 / 文件夹名清洗：去掉卷 / 话编号、汉化组、[..]【..】(..) 标签
+enum ReadName {
+    private static func re(_ p: String) -> NSRegularExpression? { try? NSRegularExpression(pattern: p, options: [.caseInsensitive]) }
+    private static let num = "[0-9０-９零〇一二三四五六七八九十百千两兩]+"
+    private static let brackets = re(#"\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）|\{[^}]*\}|〔[^〕]*〕"#)
+    private static let groups = re(#"\S*(汉化组|漢化組|汉化|漢化|翻译组|翻譯組|字幕组|字幕組|扫图组|掃圖組|嵌字)\S*"#)
+    private static let volch = re("第\\s*\(num)(\\.\\d+)?\\s*[话話回卷巻册冊集章部篇]|\(num)\\s*[话話卷巻册冊]|\\b(vol|volume|ch|chap|chapter|ep|episode|act|no)\\.?\\s*\\d+(\\.\\d+)?|#\\s*\\d+")
+    private static let markers = re(#"(完结|完結|全彩|無修正|无修正|无修|無修|dl版|单行本|單行本|单行|單行|连载|連載|番外篇?|特典|\bend\b|\bfinal\b|\bfin\b)"#)
+    private static let digits = re(#"(^|[\s_\-.~])\d{1,4}(\.\d+)?(?=$|[\s_\-.~])"#)
+    private static let seps = re(#"[\s_\-.~·・,，、:：|]+"#)
+
+    private static func sub(_ r: NSRegularExpression?, _ s: String, _ t: String = " ") -> String {
+        guard let r else { return s }
+        return r.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: t)
+    }
+
+    /// 只剩系列名（可能是空串：文件名只有卷 / 话编号）
+    static func clean(_ raw: String) -> String {
+        var s = raw
+        if s.lowercased().hasSuffix(".cbz") || s.lowercased().hasSuffix(".zip") || s.lowercased().hasSuffix(".cbr") || s.lowercased().hasSuffix(".pdf") {
+            s = (s as NSString).deletingPathExtension
+        }
+        s = sub(brackets, s)
+        s = sub(groups, s)
+        s = sub(volch, s)
+        s = sub(markers, s)
+        // 数字两侧有分隔符才删（保留「86」这种书名本身的数字要看情况：两侧都是分隔符 / 开头结尾才删）
+        for _ in 0..<2 { s = sub(digits, s, " ") }
+        s = sub(seps, s, " ")
+        s = s.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "-_.~·")))
+        if s.allSatisfy({ $0.isNumber || $0 == " " }) { return "" }
+        return s
+    }
+
+    /// 比较用：繁 → 简、小写、只留字母数字
+    static func norm(_ s: String) -> String {
+        let h = s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s
+        return String(h.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
+    }
+
+    static func toHans(_ s: String) -> String { s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s }
+    static func toHant(_ s: String) -> String { s.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? s }
+
+    /// 卷 / 话排序：卷在前，按编号；没编号的排最后
+    static func order(_ t: String) -> (Int, Double) {
+        let l = t.lowercased()
+        let isVol = l.range(of: #"第\s*[0-9０-９零〇一二三四五六七八九十百千]+\s*[卷巻册冊部]|vol|volume|[0-9]\s*[卷巻册冊]"#, options: .regularExpression) != nil
+        let rank = isVol ? 0 : 1
+        let pats = [#"第\s*([0-9０-９]+(\.\d+)?)"#, #"(?:vol|volume|ch|chap|chapter|ep|#)\.?\s*([0-9]+(\.\d+)?)"#, #"([0-9]+(\.\d+)?)"#]
+        for p in pats {
+            if let r = try? NSRegularExpression(pattern: p, options: .caseInsensitive),
+               let m = r.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)), m.numberOfRanges > 1,
+               let rr = Range(m.range(at: 1), in: l) {
+                let n = String(l[rr]).applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? String(l[rr])
+                if let d = Double(n) { return (rank, d) }
+            }
+        }
+        if let cn = chineseNumber(l) { return (rank, cn) }
+        return (rank, .greatestFiniteMagnitude)
+    }
+
+    private static func chineseNumber(_ s: String) -> Double? {
+        guard let r = s.range(of: "第[零〇一二三四五六七八九十百两兩]+", options: .regularExpression) else { return nil }
+        let map: [Character: Int] = ["零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9]
+        var total = 0, cur = 0
+        for ch in s[r].dropFirst() {
+            if let v = map[ch] { cur = v }
+            else if ch == "十" { total += max(1, cur) * 10; cur = 0 }
+            else if ch == "百" { total += max(1, cur) * 100; cur = 0 }
+        }
+        return Double(total + cur)
+    }
+
+    static func sortChapters(_ cs: [ReadChapter]) -> [ReadChapter] {
+        cs.sorted { a, b in
+            let x = order(a.title), y = order(b.title)
+            if x.0 != y.0 { return x.0 < y.0 }
+            if x.1 != y.1 { return x.1 < y.1 }
+            return ReadExt.natural(a.title, b.title)
+        }
+    }
+
+    /// 卷 / 话显示名：去掉标签和系列名
+    static func label(_ title: String, series: String) -> String {
+        var s = sub(brackets, title)
+        s = sub(groups, s)
+        if !series.isEmpty { s = s.replacingOccurrences(of: series, with: " ") }
+        s = sub(seps, s, " ").trimmingCharacters(in: .whitespaces)
+        return s.isEmpty ? title : s
+    }
+
+    static func isVolume(_ t: String) -> Bool { order(t).0 == 0 }
+}
+
+// MARK: - 信息
+
+struct ReadComment: Codable, Hashable, Identifiable {
+    var id: Int
+    var user: String
+    var rate: Int
+    var text: String
+    var date: Date?
+}
+
+struct ReadComicInfo: Codable, Hashable {
+    var series: String?
+    var title: String?
+    var summary: String?
+    var writer: String?
+    var penciller: String?
+    var genre: String?
+    var tags: String?
+    var year: String?
+    var count: String?
+    var isEmpty: Bool { [series, title, summary, writer, penciller, genre, tags, year].allSatisfy { ($0 ?? "").isEmpty } }
+}
+
+struct ReadMeta: Codable, Hashable {
+    enum State: Int, Codable { case none = 0, matched = 1, notFound = 2, failed = 3 }
+    var state: State = .none
+    var subject: Int?
+    var name: String?
+    var nameCN: String?
+    var cover: String?
+    var summary: String?
+    var authors: [String] = []
+    var score: Double?
+    var votes: Int?
+    var rank: Int?
+    var tags: [String] = []
+    var date: String?
+    var volumes: Int?
+    var comments: [ReadComment] = []
+    var commentsOK = false
+    var locked = false          // 手动匹配：自动补全不改它
+    var fetched: Date?
+    var ci: ReadComicInfo?      // ComicInfo.xml（优先于 Bangumi，不被覆盖）
+
+    var displaySummary: String? { (ci?.summary).flatMap { $0.isEmpty ? nil : $0 } ?? summary }
+    var displayAuthors: String? {
+        let c = [ci?.writer, ci?.penciller].compactMap { $0 }.filter { !$0.isEmpty }
+        if !c.isEmpty { return Array(NSOrderedSet(array: c)).compactMap { $0 as? String }.joined(separator: " / ") }
+        return authors.isEmpty ? nil : authors.joined(separator: " / ")
+    }
+    var displayName: String? { nameCN.flatMap { $0.isEmpty ? nil : $0 } ?? name }
+}
+
+struct BgmCandidate: Identifiable, Hashable {
+    var id: Int
+    var name: String
+    var nameCN: String
+    var image: String?
+    var date: String?
+    var volumes: Int?
+    var series: Bool
+    var aliases: [String]
+    var title: String { nameCN.isEmpty ? name : nameCN }
+    var year: String? { date.map { String($0.prefix(4)) } }
+}
+
+// MARK: - Bangumi 客户端（串行、限速）
+
+enum BgmAPI {
+    static let ua = "HarkPlayer/1.23 (github.com/jaksonou0315-hub)"
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 20
+        c.httpCookieStorage = nil
+        c.httpAdditionalHeaders = ["User-Agent": ua, "Accept": "application/json"]
+        return URLSession(configuration: c)
+    }()
+    private static let gate = BgmGate()
+
+    static func json(_ req: URLRequest) async throws -> Any {
+        await gate.wait()
+        var r = req
+        r.setValue(ua, forHTTPHeaderField: "User-Agent")
+        let (d, resp) = try await session.data(for: r)
+        guard let code = (resp as? HTTPURLResponse)?.statusCode, code < 400 else {
+            throw AppError.message("Bangumi 请求失败（\((resp as? HTTPURLResponse)?.statusCode ?? 0)）")
+        }
+        return try JSONSerialization.jsonObject(with: d)
+    }
+
+    static func search(_ keyword: String, limit: Int = 12) async throws -> [BgmCandidate] {
+        var r = URLRequest(url: URL(string: "https://api.bgm.tv/v0/search/subjects?limit=\(limit)")!)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["keyword": keyword, "filter": ["type": [1]]])
+        let o = try await json(r) as? [String: Any]
+        let list = o?["data"] as? [[String: Any]] ?? []
+        return list.compactMap { x in
+            guard let id = x["id"] as? Int else { return nil }
+            let imgs = x["images"] as? [String: Any]
+            let info = x["infobox"] as? [[String: Any]] ?? []
+            return BgmCandidate(id: id, name: x["name"] as? String ?? "", nameCN: x["name_cn"] as? String ?? "",
+                                image: (imgs?["common"] as? String) ?? (imgs?["small"] as? String),
+                                date: x["date"] as? String, volumes: x["volumes"] as? Int, series: x["series"] as? Bool ?? false,
+                                aliases: infoValues(info, ["别名", "中文名"]))
+        }
+    }
+
+    static func infoValues(_ info: [[String: Any]], _ keys: [String]) -> [String] {
+        var out: [String] = []
+        for it in info {
+            guard let k = it["key"] as? String, keys.contains(k) else { continue }
+            if let v = it["value"] as? String { out.append(v) }
+            else if let arr = it["value"] as? [[String: Any]] { out.append(contentsOf: arr.compactMap { $0["v"] as? String }) }
+        }
+        return out.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func detail(_ id: Int, into m: inout ReadMeta) async throws {
+        let o = try await json(URLRequest(url: URL(string: "https://api.bgm.tv/v0/subjects/\(id)")!)) as? [String: Any] ?? [:]
+        m.subject = id
+        m.name = o["name"] as? String
+        m.nameCN = o["name_cn"] as? String
+        m.summary = (o["summary"] as? String)?.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let imgs = o["images"] as? [String: Any]
+        m.cover = (imgs?["large"] as? String) ?? (o["image"] as? String)
+        let info = o["infobox"] as? [[String: Any]] ?? []
+        var authors = infoValues(info, ["作者", "作画", "原作", "脚本"])
+        authors = authors.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        m.authors = authors
+        let rating = o["rating"] as? [String: Any]
+        let sc = (rating?["score"] as? Double) ?? Double(rating?["score"] as? Int ?? 0)
+        m.score = sc > 0 ? sc : nil
+        m.votes = rating?["total"] as? Int
+        m.rank = (rating?["rank"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+        m.tags = (o["tags"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }.prefix(12).map { $0 }
+        m.date = o["date"] as? String
+        m.volumes = (o["volumes"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+        m.state = .matched
+        m.fetched = Date()
+    }
+
+    /// 短评：next.bgm.tv 的 p1 接口（网页用的，不是正式 v0 API，可能变；失败就没有短评）
+    static func comments(_ id: Int) async -> [ReadComment]? {
+        guard let o = try? await json(URLRequest(url: URL(string: "https://next.bgm.tv/p1/subjects/\(id)/comments?limit=20&offset=0")!)) as? [String: Any],
+              let list = o["data"] as? [[String: Any]] else { return nil }
+        return list.compactMap { x in
+            guard let cid = x["id"] as? Int, let t = x["comment"] as? String, !t.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+            let u = x["user"] as? [String: Any]
+            let ts = (x["updatedAt"] as? Double) ?? Double(x["updatedAt"] as? Int ?? 0)
+            return ReadComment(id: cid, user: u?["nickname"] as? String ?? "", rate: x["rate"] as? Int ?? 0, text: t,
+                               date: ts > 0 ? Date(timeIntervalSince1970: ts) : nil)
+        }.prefix(10).map { $0 }
+    }
+
+    /// 名字相似度 0…1
+    static func similarity(_ q: String, _ c: BgmCandidate) -> Double {
+        let a = ReadName.norm(q)
+        guard !a.isEmpty else { return 0 }
+        var best = 0.0
+        for n in [c.name, c.nameCN] + c.aliases {
+            let b = ReadName.norm(ReadName.clean(n).isEmpty ? n : ReadName.clean(n))
+            guard !b.isEmpty else { continue }
+            var s = 0.0
+            if a == b { s = 1 }
+            else if a.contains(b) || b.contains(a) {
+                let r = Double(min(a.count, b.count)) / Double(max(a.count, b.count))
+                s = r >= 0.5 ? 0.7 + 0.25 * r : r
+            } else { s = dice(a, b) }
+            best = max(best, s)
+        }
+        return best + (c.series ? 0.05 : 0)
+    }
+
+    private static func dice(_ a: String, _ b: String) -> Double {
+        func grams(_ s: String) -> [String: Int] {
+            let c = Array(s)
+            guard c.count > 1 else { return [s: 1] }
+            var g: [String: Int] = [:]
+            for i in 0..<(c.count - 1) { g[String(c[i...i + 1]), default: 0] += 1 }
+            return g
+        }
+        let x = grams(a), y = grams(b)
+        var inter = 0
+        for (k, v) in x { inter += min(v, y[k] ?? 0) }
+        let tot = x.values.reduce(0, +) + y.values.reduce(0, +)
+        return tot == 0 ? 0 : 2 * Double(inter) / Double(tot)
+    }
+}
+
+actor BgmGate {
+    private var last = Date.distantPast
+    func wait() async {
+        let gap = Date().timeIntervalSince(last)
+        if gap < 1.1 { try? await Task.sleep(nanoseconds: UInt64((1.1 - gap) * 1_000_000_000)) }
+        last = Date()
+    }
+}
+
+// MARK: - 信息库
+
+@MainActor
+final class ReadingMeta: ObservableObject {
+    static let shared = ReadingMeta()
+    @Published private(set) var metas: [String: ReadMeta] = [:]
+    @Published private(set) var busy: Set<String> = []
+
+    private static var file: URL { ReadingStore.dir.appendingPathComponent("meta.json") }
+    private var queue: [(String, String, Bool)] = []    // (bookId, title, force)
+    private var running = false
+
+    private init() {
+        if let d = try? Data(contentsOf: Self.file), let m = try? JSONDecoder().decode([String: ReadMeta].self, from: d) { metas = m }
+    }
+
+    func meta(_ id: String) -> ReadMeta? { metas[id] }
+
+    private var saveTask: Task<Void, Never>?
+    private func save() {
+        saveTask?.cancel()
+        saveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard let self, !Task.isCancelled else { return }
+            let m = self.metas, f = Self.file
+            Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(m) { try? d.write(to: f, options: .atomic) } }
+        }
+    }
+
+    /// 书架出现 / 扫描完：没补全过的漫画排队（一次一本，限速）
+    func autoFill(_ books: [ReadBook]) {
+        for b in books where b.kind == .comic {
+            let m = metas[b.id]
+            if m == nil || m?.state == ReadMeta.State.none || (m?.state == .failed && (m?.fetched ?? .distantPast) < Date().addingTimeInterval(-6 * 3600)) {
+                enqueue(b.id, b.title, force: false, front: false)
+            }
+        }
+    }
+
+    /// 「重试在线补全」
+    func retry(_ b: ReadBook) { enqueue(b.id, b.title, force: true, front: true) }
+
+    private func enqueue(_ id: String, _ title: String, force: Bool, front: Bool) {
+        if let i = queue.firstIndex(where: { $0.0 == id }) {
+            if force { queue[i].2 = true }
+            if front { let x = queue.remove(at: i); queue.insert(x, at: 0) }
+        } else if front { queue.insert((id, title, force), at: 0) } else { queue.append((id, title, force)) }
+        guard !running else { return }
+        running = true
+        Task { await run() }
+    }
+
+    private func run() async {
+        while !queue.isEmpty {
+            let (id, title, force) = queue.removeFirst()
+            busy.insert(id)
+            await fill(id, title, force: force)
+            busy.remove(id)
+        }
+        running = false
+    }
+
+    private func fill(_ id: String, _ title: String, force: Bool) async {
+        var m = metas[id] ?? ReadMeta()
+        // 手动匹配过：只按那个条目刷新，不重新搜索
+        if m.locked, let sid = m.subject {
+            guard force else { return }
+            do { try await BgmAPI.detail(sid, into: &m); m.locked = true } catch { setFailed(id); return }
+            if let c = await BgmAPI.comments(sid) { m.comments = c; m.commentsOK = true }
+            commit(id, m); return
+        }
+        let base = (m.ci?.series).flatMap { $0.isEmpty ? nil : ReadName.clean($0) } ?? ReadName.clean(title)
+        let q = base.isEmpty ? title : base
+        var variants: [String] = []
+        for v in [q, ReadName.toHans(q), ReadName.toHant(q)] where !v.isEmpty && !variants.contains(v) { variants.append(v) }
+        var best: (BgmCandidate, Double)?
+        do {
+            for v in variants {
+                let list = try await BgmAPI.search(v)
+                for c in list {
+                    let s = BgmAPI.similarity(q, c)
+                    if s >= 0.62, s > (best?.1 ?? 0) { best = (c, s) }
+                }
+                if let b = best, b.1 >= 0.95 { break }
+            }
+        } catch { setFailed(id); return }
+        guard let pick = best?.0 else {
+            var n = metas[id] ?? ReadMeta()
+            if !n.locked { n.state = .notFound; n.fetched = Date() }
+            commit(id, n); return
+        }
+        do { try await BgmAPI.detail(pick.id, into: &m) } catch { setFailed(id); return }
+        if let c = await BgmAPI.comments(pick.id) { m.comments = c; m.commentsOK = true }
+        // 期间被手动匹配了：不覆盖
+        if metas[id]?.locked == true { return }
+        m.ci = metas[id]?.ci
+        commit(id, m)
+    }
+
+    private func setFailed(_ id: String) {
+        var n = metas[id] ?? ReadMeta()
+        if n.state != .matched { n.state = .failed }
+        n.fetched = Date()
+        commit(id, n)
+    }
+
+    private func commit(_ id: String, _ m: ReadMeta) {
+        var m = m
+        if m.ci == nil { m.ci = metas[id]?.ci }
+        metas[id] = m
+        save()
+    }
+
+    /// 手动匹配：锁定这个条目
+    func lock(_ bookId: String, _ c: BgmCandidate) async {
+        busy.insert(bookId)
+        defer { busy.remove(bookId) }
+        queue.removeAll { $0.0 == bookId }
+        var m = ReadMeta()
+        m.ci = metas[bookId]?.ci
+        m.locked = true
+        m.subject = c.id; m.name = c.name; m.nameCN = c.nameCN; m.cover = c.image; m.state = .matched
+        metas[bookId] = m
+        do { try await BgmAPI.detail(c.id, into: &m) } catch {}
+        if let cm = await BgmAPI.comments(c.id) { m.comments = cm; m.commentsOK = true }
+        m.locked = true
+        commit(bookId, m)
+    }
+
+    /// 解除手动匹配（之后可再自动补全）
+    func unlock(_ b: ReadBook) {
+        var m = metas[b.id] ?? ReadMeta()
+        m.locked = false; m.state = .none
+        metas[b.id] = m; save()
+        retry(b)
+    }
+
+    /// ComicInfo.xml（只填空着的字段，已有的不改）
+    func setComicInfo(_ bookId: String, _ ci: ReadComicInfo) {
+        guard !ci.isEmpty else { return }
+        var m = metas[bookId] ?? ReadMeta()
+        if m.ci == nil { m.ci = ci } else { return }
+        metas[bookId] = m
+        save()
+    }
+}
+
+// MARK: - ComicInfo.xml
+
+final class ComicInfoParser: NSObject, XMLParserDelegate {
+    private var vals: [String: String] = [:]
+    private var cur = ""
+    private var text = ""
+    static func parse(_ d: Data) -> ReadComicInfo? {
+        let me = ComicInfoParser()
+        let p = XMLParser(data: d)
+        p.delegate = me
+        guard p.parse() || !me.vals.isEmpty else { return nil }
+        let v = me.vals
+        func g(_ k: String) -> String? { v[k].flatMap { $0.isEmpty ? nil : $0 } }
+        return ReadComicInfo(series: g("Series"), title: g("Title"), summary: g("Summary"), writer: g("Writer"), penciller: g("Penciller"),
+                             genre: g("Genre"), tags: g("Tags"), year: g("Year"), count: g("Count"))
+    }
+    func parser(_ parser: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) { cur = e; text = "" }
+    func parser(_ parser: XMLParser, foundCharacters s: String) { text += s }
+    func parser(_ parser: XMLParser, didEndElement e: String, namespaceURI: String?, qualifiedName: String?) {
+        if e == cur { vals[e] = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        cur = ""; text = ""
+    }
+}
+
+extension ReadZip {
+    var comicInfo: ReadComicInfo? {
+        guard let e = entries.first(where: { ($0.name as NSString).lastPathComponent.lowercased() == "comicinfo.xml" }),
+              e.usize < 2_000_000, let d = try? data(e) else { return nil }
+        return ComicInfoParser.parse(d)
+    }
+}
+
+// MARK: - Bangumi 封面图缓存（Caches/reading-bgm）
+
+@MainActor
+enum BgmImages {
+    nonisolated static let dir: URL = {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    private static let mem: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 40; return c }()
+    nonisolated static func file(_ url: String) -> URL { dir.appendingPathComponent(ReadExt.hash(url) + ".jpg") }
+    static func clearMemory() { mem.removeAllObjects() }
+
+    static func cached(_ url: String) -> UIImage? {
+        if let i = mem.object(forKey: url as NSString) { return i }
+        let f = file(url)
+        guard let i = UIImage(contentsOfFile: f.path) else { return nil }
+        mem.setObject(i, forKey: url as NSString)
+        return i
+    }
+
+    static func load(_ url: String, maxPixel: Int = 1200) async -> UIImage? {
+        if let i = cached(url) { return i }
+        guard let u = URL(string: url) else { return nil }
+        var r = URLRequest(url: u)
+        r.setValue(BgmAPI.ua, forHTTPHeaderField: "User-Agent")
+        guard let res = try? await URLSession.shared.data(for: r), ((res.1 as? HTTPURLResponse)?.statusCode ?? 500) < 400 else { return nil }
+        let d = res.0
+        let f = file(url)
+        let img = await Task.detached(priority: .utility) { () -> UIImage? in
+            guard let i = ReadImage.downsample(data: d, maxPixel: maxPixel) else { return nil }
+            try? i.jpegData(compressionQuality: 0.85)?.write(to: f, options: .atomic)
+            return i
+        }.value
+        if let img { mem.setObject(img, forKey: url as NSString) }
+        return img
+    }
+}

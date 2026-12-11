@@ -122,9 +122,12 @@ final class ReadComicVM: ObservableObject {
     var isDouble: Bool { direction.hasSuffix("2") }
     var isRTL: Bool { direction.hasPrefix("rtl") }
     var chapterTitle: String { book.chapters.indices.contains(chapter) ? book.chapters[chapter].title : "" }
-    var title: String { book.isSeries ? "\(book.title) · \(chapterTitle)" : book.title }
+    var title: String { book.isSeries ? "\(book.title) · \(ReadName.label(chapterTitle, series: book.title))" : book.title }
     var hasPrev: Bool { chapter > 0 }
     var hasNext: Bool { chapter + 1 < book.chapters.count }
+    /// 1.23.193 系列按卷：读完一卷接着下一卷
+    var isVolumeUnit: Bool { book.chapters.indices.contains(chapter) && ReadName.isVolume(book.chapters[chapter].title) }
+    var nextLabel: String { book.chapters.indices.contains(chapter + 1) ? ReadName.label(book.chapters[chapter + 1].title, series: book.title) : "" }
 
     /// startPage: nil = 第 0 页，-1 = 最后一页
     func open(_ c: Int, at start: Int?) async {
@@ -680,10 +683,14 @@ struct ReadingComicReader: View {
 
     @ViewBuilder private var chapterEnd: some View {
         VStack(spacing: 12) {
-            Text(vm.hasNext ? "本话完" : "已经是最后一话").font(.footnote).foregroundStyle(.gray)
+            Text(vm.hasNext ? (vm.isVolumeUnit ? "本卷完" : "本话完") : (vm.isVolumeUnit ? "已经是最后一卷" : "已经是最后一话")).font(.footnote).foregroundStyle(.gray)
             if vm.hasNext {
                 Button { Task { await vm.open(vm.chapter + 1, at: 0); vPos = 0 } } label: {
-                    Text("下一话").font(.headline).padding(.horizontal, 30).frame(height: 44)
+                    VStack(spacing: 2) {
+                        Text(vm.isVolumeUnit ? "下一卷" : "下一话").font(.headline)
+                        Text(vm.nextLabel).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                    }
+                    .padding(.horizontal, 30).frame(height: 54)
                 }
                 .buttonStyle(.plain).foregroundStyle(.white)
                 .glass(in: Capsule(), interactive: true)
@@ -709,7 +716,7 @@ struct ReadingComicReader: View {
         if panelActive && panelIdx + 1 < panelRects.count { panelIdx += 1; return }
         wantLastPanel = false
         if vm.page + step < vm.count { withAnimation { vm.page += step } }
-        else if vm.hasNext { Task { await vm.open(vm.chapter + 1, at: 0) } }
+        else if vm.hasNext { toast = "\(vm.isVolumeUnit ? "下一卷" : "下一话")：\(vm.nextLabel)"; Task { await vm.open(vm.chapter + 1, at: 0) } }
         else { toast = "已经是最后一页" }
     }
     private func goPrev() {
