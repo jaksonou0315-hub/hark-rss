@@ -156,7 +156,17 @@ enum HTTP {
             var req = r; req.url = u
             req.timeoutInterval = 10
             do {
-                let out = try await send(req)
+                // V9 TMDB 统一限速（令牌桶约 4 次/秒）+ 429 / 5xx 按 Retry-After 退避重试 2 次
+                await TMDBGate.shared.acquire()
+                var out = try await send(req)
+                var tries = 0
+                while (out.1.statusCode == 429 || out.1.statusCode >= 500), tries < 2, !Task.isCancelled {
+                    tries += 1
+                    let wait = min(10, max(1, HTTPStatusError.retryAfter(out.1).map(Double.init) ?? Double(tries * 2)))
+                    try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                    await TMDBGate.shared.acquire()
+                    out = try await send(req)
+                }
                 if host != first { ScanLog.log(.net, "TMDB 改用 \(host)（\(first) 连不上）") }
                 TMDBHost.current = host
                 return out
@@ -212,4 +222,21 @@ extension Dictionary where Key == String, Value == Any {
     }
     func dict(_ k: String) -> [String: Any]? { self[k] as? [String: Any] }
     func arr(_ k: String) -> [[String: Any]] { self[k] as? [[String: Any]] ?? [] }
+}
+
+
+/// V9 TMDB 请求令牌桶：桶容量 8，每 0.25 秒补一个；所有 TMDB 调用共用
+actor TMDBGate {
+    static let shared = TMDBGate()
+    private var tokens = 8.0
+    private var last = Date()
+    func acquire() async {
+        while !Task.isCancelled {
+            let now = Date()
+            tokens = min(8, tokens + now.timeIntervalSince(last) * 4)
+            last = now
+            if tokens >= 1 { tokens -= 1; break }
+            try? await Task.sleep(nanoseconds: UInt64((1 - tokens) / 4 * 1_000_000_000))
+        }
+    }
 }

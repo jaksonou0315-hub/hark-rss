@@ -182,6 +182,9 @@ enum LocalNFO {
         guard let d = try? await p.fetchData(f), !d.isEmpty else { return nil }
         let dest = PosterCache.file(u)
         try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // V12 另存一份到 Application Support，系统清缓存后不丢
+        try? FileManager.default.createDirectory(at: PosterCache.durableDir, withIntermediateDirectories: true)
+        try? d.write(to: PosterCache.durable(u), options: .atomic)
         return (try? d.write(to: dest, options: .atomic)) != nil ? u : nil
     }
 

@@ -67,7 +67,24 @@ enum SubtitleService {
     }
 
     /// Decode any subtitle bytes (UTF-8 / UTF-16 / GB18030 / Big5) and save as UTF-8 temp file.
+    /// V20 tmp/subs 定期清理：每次启动第一次用到时删 3 天前的字幕副本（后台线程）
+    private static var cleaned = false
+    static func cleanTempOnce() {
+        guard !cleaned else { return }
+        cleaned = true
+        DispatchQueue.global(qos: .utility).async {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("subs", isDirectory: true)
+            let cut = Date().addingTimeInterval(-3 * 86_400)
+            for u in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+                let d = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                if d < cut { try? fm.removeItem(at: u) }
+            }
+        }
+    }
+
     static func saveTemp(_ data: Data, name: String) throws -> URL {
+        cleanTempOnce()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("subs", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var ext = (name as NSString).pathExtension.lowercased()

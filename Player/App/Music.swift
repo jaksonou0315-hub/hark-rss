@@ -176,7 +176,10 @@ final class MusicStore: ObservableObject {
     var isBooks: Bool { channel == .audiobook }
 
     @Published var folders: [MusicFolder] = [] { didSet { kindMap = Dictionary(folders.map { ($0.id, $0.k) }, uniquingKeysWith: { a, _ in a }); Self.libraryChanged(self); MusicDirs.set(MusicStore.allFolders) } }
-    @Published var tracks: [MusicTrack] = [] { didSet { Self.libraryChanged(self); rebuildPinyin(); if !isBooks { ArtistAlias.shared.scheduleAuto(); MusicRegions.shared.schedule() } } }
+    /// A16 曲目 id 索引（store(ofTrack:) 用），tracks 变了才重建
+    private var idIndexCache: Set<String>?
+    var idIndex: Set<String> { if let c = idIndexCache { return c }; let c = Set(tracks.map(\.id)); idIndexCache = c; return c }
+    @Published var tracks: [MusicTrack] = [] { didSet { idIndexCache = nil; Self.libraryChanged(self); rebuildPinyin(); if !isBooks { ArtistAlias.shared.scheduleAuto(); MusicRegions.shared.schedule() } } }
     /// 1.23.24：文件夹套文件夹（例如整个网盘加成「音乐」，里面的「有声书」又单独加成有声书）时，
     /// 同一个文件只算在最里层那个文件夹，类型跟最里层走，不会两边都出现
     nonisolated(unsafe) private static var owners: [String: UUID]?
@@ -743,6 +746,7 @@ final class MusicStore: ObservableObject {
             let foundIds = Set(found.map(\.id))
             var gone = old.values.filter { !foundIds.contains($0.id) && !$0.isCue }
             var remap: [String: String] = [:]
+            var remapPairs: [(old: MusicTrack, new: MusicTrack)] = []
             func takeGone(_ t: MusicTrack) -> MusicTrack? {
                 guard !t.isCue else { return nil }
                 var j: Int?
@@ -765,6 +769,7 @@ final class MusicStore: ObservableObject {
                         m.id = t.id; m.file = t.file; m.lyrics = t.lyrics; m.dir = t.dir
                         if m.cover == nil { m.cover = t.cover }
                         remap[o.id] = t.id
+                        remapPairs.append((o, m))
                         tally.updated += 1
                         return m
                     }
@@ -803,7 +808,20 @@ final class MusicStore: ObservableObject {
             tracks.removeAll { $0.folderId == folder.id }
             tracks.append(contentsOf: merged)
             applyGrouping()
-            if !remap.isEmpty { MusicUserData.shared.remap(remap) }
+            if !remap.isEmpty {
+                MusicUserData.shared.remap(remap)
+                // A7 续播进度、最近一集、歌词缓存、音质探测缓存、本机离线缓存一起换 id
+                MusicResume.shared.remap(remap)
+                MusicOffline.shared.remap(remapPairs)
+                let fm = FileManager.default
+                var probe = false
+                for (o, n) in remap {
+                    let a = Lyrics.cacheURL(o), b = Lyrics.cacheURL(n)
+                    if fm.fileExists(atPath: a.path), !fm.fileExists(atPath: b.path) { try? fm.moveItem(at: a, to: b) }
+                    if let f = AudioProbe.cache[o], AudioProbe.cache[n] == nil { AudioProbe.cache[n] = f; probe = true }
+                }
+                if probe, let f = AudioProbe.cache.first { AudioProbe.store(f.key, f.value) }
+            }
             // MV：读过标签的保留标签里的歌名 / 歌手
             let oldMV = Dictionary(mvs.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let mergedMV = foundMV.map { t -> MusicTrack in

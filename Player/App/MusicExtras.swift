@@ -333,6 +333,20 @@ final class MusicOffline: ObservableObject {
         }
         return out
     }
+    /// A7 歌换了位置：已缓存的文件改成新 id 对应的文件名
+    func remap(_ pairs: [(old: MusicTrack, new: MusicTrack)]) {
+        let fm = FileManager.default
+        var moved = false
+        for p in pairs {
+            let k1 = Hash.md5(p.old.offlineId), k2 = Hash.md5(p.new.offlineId)
+            guard k1 != k2, index[k2] == nil, let u = index[k1] else { continue }
+            let ext = u.pathExtension
+            let dst = u.deletingLastPathComponent().appendingPathComponent(ext.isEmpty ? k2 : k2 + "." + ext)
+            guard (try? fm.moveItem(at: u, to: dst)) != nil else { continue }
+            index[k1] = nil; index[k2] = dst; moved = true
+        }
+        if moved { refreshIds() }
+    }
     /// 两个库读完 / 迁移挪过文件后重新索引
     func reindex() { index = Self.scan(); refreshIds() }
     /// 这首该缓存到哪个目录（有声书库里的 → 有声书缓存）
@@ -349,9 +363,17 @@ final class MusicOffline: ObservableObject {
         }
     }
 
+    /// A16 offlineId → md5 记住，不每次全库重算
+    private var md5Memo: [String: String] = [:]
+    private func key(_ t: MusicTrack) -> String {
+        let o = t.offlineId
+        if let k = md5Memo[o] { return k }
+        let k = Hash.md5(o); md5Memo[o] = k; return k
+    }
     func refreshIds() {
         let keys = Set(index.keys)
-        cachedIds = Set(MusicStore.allTracks.filter { keys.contains(Hash.md5($0.offlineId)) }.map(\.id))
+        guard !keys.isEmpty else { cachedIds = []; return }
+        cachedIds = Set(MusicStore.allTracks.filter { keys.contains(key($0)) }.map(\.id))
     }
 
     func localURL(_ t: MusicTrack) -> URL? {
@@ -817,6 +839,17 @@ final class MusicResume: ObservableObject {
             items[t.id] = Entry(pos: d, dur: d, at: Date())
         }
         persist()
+    }
+
+    /// A7 歌换了位置（新 id）：续播位置和「最近一集」跟着换
+    func remap(_ map: [String: String]) {
+        guard !map.isEmpty else { return }
+        var hit = false
+        for (o, n) in map where o != n {
+            if let e = items.removeValue(forKey: o) { if items[n] == nil { items[n] = e }; hit = true }
+        }
+        for (k, v) in last { if let n = map[v] { last[k] = n; hit = true } }
+        if hit { persist(); notify() }
     }
 
     /// A10 进后台：同步写盘（不等 1 秒防抖）

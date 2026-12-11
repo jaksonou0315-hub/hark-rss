@@ -150,6 +150,11 @@ final class PlayerController: NSObject, ObservableObject {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         PlaybackFocus.shared.claimVideo(self, controller: self)   // 1.23.199 V2 视频单独占有遥控和 Now Playing
+        if bgObs == nil {
+            bgObs = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.saveResumeNow() }
+            }
+        }
         let provider = SourceStore.shared.provider(for: request.source)
         do {
             let p: PlayableMedia
@@ -205,6 +210,14 @@ final class PlayerController: NSObject, ObservableObject {
         buffering = false
     }
 
+    private var lastResumeSave = Date.distantPast
+    private var bgObs: NSObjectProtocol?
+    /// V19 暂停、拖动、进后台各存一次
+    func saveResumeNow() {
+        lastResumeSave = Date()
+        guard let k = playable?.resumeKey, timeMs > 10_000, !ended, didResume || !AppSettings.shared.resumePlayback else { return }
+        Resume.set(k, timeMs, total: lengthMs)
+    }
     private var reopenTries = 0
     private var reopening = false
     private var pendingReseek: Int32?
@@ -306,8 +319,8 @@ final class PlayerController: NSObject, ObservableObject {
                 engine.seek(ms: ms)
                 toast = "已从 \(Self.fmt(ms)) 继续播放"
             }
-        } else if let k = playable?.resumeKey, timeMs > 0, Int(timeMs) % 5000 < 450 {
-            Resume.set(k, timeMs, total: lengthMs)
+        } else if timeMs > 0, Date().timeIntervalSince(lastResumeSave) >= 5 {
+            saveResumeNow()                                   // V19 按时间间隔存（以前按 timeMs 取模，倍速 / 卡顿会漏存）
         }
         refreshTracks()
         if !didBadge, Date().timeIntervalSince(startedAt) > 1.0 { didBadge = true; computeBadges() }
@@ -574,14 +587,14 @@ final class PlayerController: NSObject, ObservableObject {
 
     // MARK: controls
     func toggle() {
-        if engine.isPlaying { engine.pause() } else {
+        if engine.isPlaying { engine.pause(); saveResumeNow() } else {
             if ended { engine.seek(ms: 0); ended = false }
             engine.play()
         }
         isPlaying.toggle()
     }
-    func skip(_ s: Int32) { engine.jump(seconds: s) }
-    func seek(_ p: Float) { engine.seek(position: p); position = p }
+    func skip(_ s: Int32) { engine.jump(seconds: s); lastResumeSave = Date.distantPast }
+    func seek(_ p: Float) { engine.seek(position: p); position = p; lastResumeSave = Date.distantPast }   // V19 拖动后下个刷新立即存
     func selectSub(_ id: Int32) { engine.selectSub(id); currentSub = id }
     func selectAudio(_ id: Int32) { engine.selectAudio(id); currentAudio = id }
     func setRate(_ r: Float) { engine.setRate(r); rate = r }
@@ -653,6 +666,7 @@ final class PlayerController: NSObject, ObservableObject {
         timer?.invalidate()
         timer = nil
         engine.stop()
+        if let o = bgObs { NotificationCenter.default.removeObserver(o); bgObs = nil }
         PlaybackFocus.shared.releaseVideo(self)
     }
 

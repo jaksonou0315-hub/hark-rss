@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import MediaPlayer
+import Network
 import UIKit
 import VLCKitSPM
 
@@ -93,6 +94,9 @@ final class MusicPlayer: ObservableObject {
     private var history: [Int] = []          // shuffle: where 上一首 goes back to
     /// CUE 分轨：这一轨在整轨文件里的起点 / 终点（普通文件为 0 / nil）
     private var failObs: [NSObjectProtocol] = []
+    /// A11 电台当前歌名（ICY StreamTitle / HLS ID3）
+    @Published private(set) var radioNowTitle: String?
+    private let radioMeta = RadioMetaReader()
     private var cueOffset: Double = 0
     private var cueEndAt: Double?
     /// MPV / VLC 的淡入淡出用音量模拟，记上次设的值，没变就不设
@@ -268,6 +272,8 @@ final class MusicPlayer: ObservableObject {
 
     func next(auto: Bool = false) {
         guard !queue.isEmpty else { return }
+        // A11 电台断流 / 结束：退避重连同一个台，不跳台
+        if auto, isLive, !sleepChapterEnd { reconnectRadio(); return }
         // A9 睡眠「本章结束」：先停，指到下一章但不加载（继续播放时才 load，不会先响一下）
         if auto && sleepChapterEnd {
             sleepChapterEnd = false; sleepAt = nil
@@ -299,7 +305,7 @@ final class MusicPlayer: ObservableObject {
 
     func previous() {
         guard !queue.isEmpty else { return }
-        if elapsed > 3 { seek(0); return }
+        if elapsed > 3, !isLive { seek(0); return }          // A11 直播没有「回到开头」
         if mode == .shuffle, let h = history.popLast() { index = h }
         else { index = index > 0 ? index - 1 : queue.count - 1 }
         load()
@@ -373,6 +379,8 @@ final class MusicPlayer: ObservableObject {
     func resume() {
         guard current != nil else { return }
         if av == nil && vlc == nil && !mpvActive { load(); return }
+        // A11 直播暂停后继续：重新连到最新位置（不放暂停时缓冲的旧内容）
+        if isLive, pausedAt != nil { pausedAt = nil; playing = true; load(reload: true); return }
         // A3 暂停很久（签名链接多半已过期）：重新取地址再接着放
         if let p = pausedAt, Date().timeIntervalSince(p) > 1200, elapsed > 1 {
             pausedAt = nil
@@ -393,7 +401,48 @@ final class MusicPlayer: ObservableObject {
         updateNowPlaying()
     }
 
+    func setRadioTitle(_ t: String) {
+        guard isLive, radioNowTitle != t else { return }
+        radioNowTitle = t
+        updateNowPlaying()
+    }
+    /// A11 当前是电台直播
+    var isLive: Bool { current.map { RadioStore.isRadio($0) } ?? false }
+    private var radioRetries = 0
+    private var radioRetryTask: Task<Void, Never>?
+    private var pathMonitor: NWPathMonitor?
+    private func reconnectRadio() {
+        guard let tr = current else { return }
+        radioRetryTask?.cancel()
+        radioRetries += 1
+        guard radioRetries <= 8 else { radioRetries = 0; loading = false; playing = false; error = "电台连不上，稍后再试"; updateNowPlaying(); return }
+        let delay = min(30.0, pow(2.0, Double(radioRetries - 1)))
+        if pathMonitor == nil {                    // A11 网络恢复时立刻重连，不等退避
+            let m = NWPathMonitor()
+            m.pathUpdateHandler = { p in
+                guard p.status == .satisfied else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated {
+                    let me = MusicPlayer.shared
+                    guard me.radioRetryTask != nil, me.isLive, me.playing else { return }
+                    me.radioRetryTask?.cancel(); me.radioRetryTask = nil
+                    me.load(reload: true)
+                } }
+            }
+            m.start(queue: .global(qos: .utility))
+            pathMonitor = m
+        }
+        loading = true
+        let id = tr.id
+        radioRetryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard let self, !Task.isCancelled, self.current?.id == id, self.playing else { return }
+            self.radioRetryTask = nil
+            self.load(reload: true)
+        }
+    }
+
     func seek(_ sec: Double) {
+        guard !isLive else { return }                    // A11 直播不能拖动
         let s = max(0, sec)
         let pos = s + cueOffset          // CUE 分轨：换算成整轨文件里的位置
         if let av { av.seek(to: CMTime(seconds: pos, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
@@ -455,7 +504,7 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func load(reload: Bool = false) {
-        if !reload { reloadTries = 0; reseekAt = nil }
+        if !reload { reloadTries = 0; reseekAt = nil; radioRetries = 0; radioRetryTask?.cancel(); radioRetryTask = nil; radioNowTitle = nil }
         stopEngines()
         let t = UUID()
         token = t
@@ -551,6 +600,7 @@ final class MusicPlayer: ObservableObject {
         // CUE 分轨到终点先停住：下一轨是同一文件的接着放（不重新加载），否则正常切
         player.actionAtItemEnd = track.isCue ? .pause : .advance
         av = player
+        if RadioStore.isRadio(track) { radioMeta.attach(item) }     // A11 读 ICY / HLS 里的当前歌名
         applyMix(item, asset: asset, track: track, fadeIn: true)
         attach(item, asset: asset, media: m, track: track)
         if cueOffset > 0 {
@@ -599,7 +649,7 @@ final class MusicPlayer: ObservableObject {
             MainActor.assumeIsolated {
                 let me = MusicPlayer.shared
                 guard t == me.token, me.avItem === item else { return }
-                if let tr = me.current, RadioStore.isRadio(tr) { return }
+                if me.isLive { me.reconnectRadio(); return }   // A11
                 if !me.reloadAt(me.elapsed) { me.loading = false; me.playing = false; me.error = "播放中断：网络出错" ; me.updateNowPlaying() }
             }
         }]
@@ -707,6 +757,10 @@ final class MusicPlayer: ObservableObject {
                   let fd = (try? await tr.load(.formatDescriptions))?.first,
                   let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fd)?.pointee,
                   self.avItem === id else { return }
+            // A17 输出采样率跟着源走（44.1k 的歌不被重采样到 48k；设备不支持时系统自己取最近的）
+            if asbd.mSampleRate >= 8000, abs(AVAudioSession.sharedInstance().sampleRate - asbd.mSampleRate) > 1 {
+                try? AVAudioSession.sharedInstance().setPreferredSampleRate(asbd.mSampleRate)
+            }
             let q = Self.qualityParts(sub: CMFormatDescriptionGetMediaSubType(fd), asbd: asbd, ext: ext)
             let br = Int((try? await tr.load(.estimatedDataRate)) ?? 0) / 1000
             self.setQuality(codec: q.codec, bits: q.bits, sr: q.sr, ch: q.ch, kbps: br)
@@ -1110,6 +1164,7 @@ final class MusicPlayer: ObservableObject {
 
     private func tick() {
         elapsedAt = Date()
+        if radioRetries > 0, isLive, playing, !loading, elapsed > 20 { radioRetries = 0 }   // A11 连上稳定后清零退避
         defer { resumeTick(); sleepTick(); outroTick() }
         if let av, let item = av.currentItem {
             let e = item.currentTime().seconds
@@ -1172,6 +1227,12 @@ final class MusicPlayer: ObservableObject {
             guard let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             m.seek(e.positionTime); return .success
         }
+        // A18 有声书 / 播客：锁屏 / CarPlay 改倍速
+        c.changePlaybackRateCommand.supportedPlaybackRates = [0.75, 1.0, 1.25, 1.5, 2.0]
+        add(c.changePlaybackRateCommand) { m, e in
+            guard m.spokenSkip != nil, let e = e as? MPChangePlaybackRateCommandEvent else { return .noActionableNowPlayingItem }
+            m.setBookRate(e.playbackRate); return .success
+        }
         // A18 有声书 / 播客：锁屏 ±15 秒
         add(c.skipForwardCommand) { m, e in
             guard m.spokenSkip != nil else { return .noActionableNowPlayingItem }
@@ -1194,6 +1255,11 @@ final class MusicPlayer: ObservableObject {
             MPNowPlayingInfoPropertyPlaybackRate: playing && !loading ? Double(effRate) : 0.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
+        if RadioStore.isRadio(t) {                         // A11
+            info[MPNowPlayingInfoPropertyIsLiveStream] = true
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = nil
+            if let n = radioNowTitle, !n.isEmpty { info[MPMediaItemPropertyTitle] = n; info[MPMediaItemPropertyArtist] = t.title }
+        }
         if !t.album.isEmpty { info[MPMediaItemPropertyAlbumTitle] = t.album }
         if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
         if let img = MusicCoverCache.image(t.cover) {
@@ -1303,5 +1369,24 @@ enum MusicAudioPrefs {
         var g = pow(10, db / 20)
         if let peak, peak > 0 { g = min(g, 1 / peak) }
         return g
+    }
+}
+
+
+/// A11 电台元数据：AVPlayerItemMetadataOutput 推送的 ICY StreamTitle / HLS timed metadata
+final class RadioMetaReader: NSObject, AVPlayerItemMetadataOutputPushDelegate {
+    private var output: AVPlayerItemMetadataOutput?
+    @MainActor func attach(_ item: AVPlayerItem) {
+        let o = AVPlayerItemMetadataOutput(identifiers: nil)
+        o.setDelegate(self, queue: .main)
+        item.add(o)
+        output = o
+    }
+    func metadataOutput(_ output: AVPlayerItemMetadataOutput, didOutputTimedMetadataGroups groups: [AVTimedMetadataGroup], from track: AVPlayerItemTrack?) {
+        let items = groups.flatMap(\.items)
+        let title = items.first(where: { $0.identifier == .icyMetadataStreamTitle })?.stringValue
+            ?? items.first(where: { $0.commonKey == .commonKeyTitle })?.stringValue
+        guard let t = title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return }
+        MainActor.assumeIsolated { MusicPlayer.shared.setRadioTitle(t) }
     }
 }

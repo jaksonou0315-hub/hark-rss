@@ -129,6 +129,7 @@ final class PlaybackFocus {
             c.skipForwardCommand.preferredIntervals = [NSNumber(value: s)]
             c.skipBackwardCommand.preferredIntervals = [NSNumber(value: s)]
         }
+        c.changePlaybackRateCommand.isEnabled = owner == .music && skip != nil
         c.nextTrackCommand.isEnabled = owner != .video
         c.previousTrackCommand.isEnabled = owner != .video
     }

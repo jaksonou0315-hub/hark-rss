@@ -165,7 +165,22 @@ final class PosterCache {
     }()
     nonisolated static func isBackdrop(_ u: URL) -> Bool { u.absoluteString.contains("/w1280") || u.absoluteString.contains("/w780") }
     nonisolated static func maxPixel(_ u: URL) -> Int { isBackdrop(u) ? PosterSpec.backdropPixel : PosterSpec.displayPixel }
-    nonisolated static func networkURL(_ u: URL) -> URL { u }
+    nonisolated static func networkURL(_ u: URL) -> URL { viaProxy(u, Hosts.proxied) }
+    /// V11 TMDB 图片直连失败就改走 https://wsrv.nl/?url=…，记住哪个能用（存 UserDefaults）
+    final class Hosts: @unchecked Sendable {
+        private static let lock = NSLock()
+        private static var v = UserDefaults.standard.bool(forKey: "img.wsrv")
+        static var proxied: Bool {
+            get { lock.lock(); defer { lock.unlock() }; return v }
+            set { lock.lock(); let ch = v != newValue; v = newValue; lock.unlock(); if ch { UserDefaults.standard.set(newValue, forKey: "img.wsrv") } }
+        }
+    }
+    nonisolated static func proxyable(_ u: URL) -> Bool { (u.host ?? "").hasSuffix("tmdb.org") }
+    nonisolated static func viaProxy(_ u: URL, _ on: Bool) -> URL {
+        guard on, proxyable(u), let q = u.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
+              let p = URL(string: "https://wsrv.nl/?url=" + q) else { return u }
+        return p
+    }
     nonisolated static func file(_ u: URL) -> URL {
         // FNV-1a 64 of the URL string: stable across launches (Hasher is seeded per process)
         var h: UInt64 = 0xcbf29ce484222325
@@ -181,20 +196,33 @@ final class PosterCache {
         return UIImage(cgImage: cg)
     }
     /// Disk → display-size image. A file that no longer decodes is deleted so the next load downloads it again.
+    /// V12 本地 NFO 图片另存一份在 Application Support（系统清 Caches 后从这里补回，不用重读网盘）
+    nonisolated static let durableDir: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("nfo-images", isDirectory: true)
+    nonisolated static func durable(_ u: URL) -> URL { durableDir.appendingPathComponent(file(u).lastPathComponent) }
     nonisolated static func readDisk(_ u: URL) -> UIImage? {
         let f = file(u)
-        guard let d = try? Data(contentsOf: f) else { return nil }
+        var data = try? Data(contentsOf: f)
+        if data == nil, !(u.scheme ?? "").hasPrefix("http"), let b = try? Data(contentsOf: durable(u)) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? b.write(to: f, options: .atomic)
+            data = b
+        }
+        guard let d = data else { return nil }
         if let img = downsample(d, maxPixel: maxPixel(u)) { return img }
         try? FileManager.default.removeItem(at: f)
         ScanLog.fail(.poster, "本地图片损坏，已删除等待重下：\(u.absoluteString)")
         return nil
     }
-    nonisolated static func onDisk(_ u: URL) -> Bool { FileManager.default.fileExists(atPath: file(u).path) }
+    nonisolated static func onDisk(_ u: URL) -> Bool {
+        FileManager.default.fileExists(atPath: file(u).path) || (!(u.scheme ?? "").hasPrefix("http") && FileManager.default.fileExists(atPath: durable(u).path))
+    }
     /// Network fetch → display-size image; the validated file goes to disk. Never touches the memory cache.
     nonisolated static func fetch(_ u: URL, attempts: Int = 3, background: Bool = false) async -> UIImage? {
         for attempt in 0..<attempts {
             if Task.isCancelled { return nil }
-            var r = URLRequest(url: networkURL(u), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            // V11 奇数次重试换另一条路（直连 ↔ wsrv.nl），成功的那条记下来以后优先
+            let useProxy = attempt % 2 == 0 ? Hosts.proxied : !Hosts.proxied
+            var r = URLRequest(url: viaProxy(u, useProxy), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
             r.setValue("image/*", forHTTPHeaderField: "Accept")
             r.networkServiceType = background ? .background : .responsiveData
             if let (d, resp) = try? await (background ? bgSession : session).data(for: r),
@@ -206,6 +234,7 @@ final class PosterCache {
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     try? out.write(to: file(u), options: .atomic)
                 }
+                if proxyable(u), useProxy != Hosts.proxied { Hosts.proxied = useProxy }
                 ScrapeFailures.shared.clear(.image(u))
                 Task { @MainActor in PosterBus.ready(u) }
                 return img

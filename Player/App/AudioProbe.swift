@@ -23,11 +23,19 @@ enum AudioProbe {
         guard let d = try? Data(contentsOf: file), let v = try? JSONDecoder().decode([String: AudioInfo].self, from: d) else { return [:] }
         return v
     }()
+    @MainActor private static var writeTask: Task<Void, Never>?
+    /// A15 上限 8000 条（超了随机丢掉一部分旧的）；编码和写盘放后台、合并 2 秒内的多次写
     @MainActor static func store(_ id: String, _ i: AudioInfo) {
         cache[id] = i
-        if let d = try? JSONEncoder().encode(cache) {
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? d.write(to: file, options: .atomic)
+        if cache.count > 8000 { for k in cache.keys.prefix(cache.count - 6000) where k != id { cache[k] = nil } }
+        writeTask?.cancel()
+        let snap = cache, url = file
+        writeTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if Task.isCancelled { return }
+            guard let d = try? JSONEncoder().encode(snap) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? d.write(to: url, options: .atomic)
         }
     }
 
@@ -105,6 +113,7 @@ enum AudioProbe {
                 walk(d, from: p + h, to: p + size, info: &sub, timescale: ts, mdur: du)
                 if let s = sub, info == nil { info = s }
             case "mdhd":
+                guard p + h + 28 <= to else { break }                 // A15 越界检查（截断 / 损坏的文件头）
                 let v = d[p + h]
                 if v == 1 { ts = be(d, p + h + 20, 4); du = be(d, p + h + 24, 8) } else { ts = be(d, p + h + 12, 4); du = be(d, p + h + 16, 4) }
             case "stsd":

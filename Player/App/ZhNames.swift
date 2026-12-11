@@ -49,11 +49,19 @@ final class ZhNames: @unchecked Sendable {
     static func hasCJK(_ s: String) -> Bool {
         s.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) }
     }
+    /// V20 已经是想要的中文：有日文假名的不算；要简体（zh-CN/SG）时繁体名也不算，仍去取 zh-CN 译名
+    static func alreadyWanted(_ s: String) -> Bool {
+        guard hasCJK(s) else { return false }
+        if s.unicodeScalars.contains(where: { (0x3040...0x30FF).contains($0.value) }) { return false }
+        let lang = AppSettings.shared.tmdbLanguage.lowercased()
+        if lang == "zh-cn" || lang == "zh-sg" || lang == "zh" { return ReadName.toHans(s) == s }
+        return true
+    }
     static var wantsChinese: Bool { AppSettings.shared.tmdbLanguage.lowercased().hasPrefix("zh") }
 
     /// A matched film / show whose title came back non-Chinese: use its zh translation when TMDB has one.
     static func localized(_ m: TMDBMatch) async -> TMDBMatch {
-        guard wantsChinese, m.id > 0, !hasCJK(m.title) else { return m }
+        guard wantsChinese, m.id > 0, !alreadyWanted(m.title) else { return m }
         var out = m
         let key = "\(m.kind):\(m.id)"
         let c = shared.cached(key)

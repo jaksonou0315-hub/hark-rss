@@ -64,7 +64,7 @@ extension MusicStore {
     }
     /// 这首在哪个库（同一个文件在两个库的文件夹里都有时，归文件夹套文件夹规则判定的那个）
     static func store(ofTrack id: String) -> MusicStore? {
-        let inBooks = books.tracks.contains { $0.id == id }, inMusic = shared.tracks.contains { $0.id == id }
+        let inBooks = books.idIndex.contains(id), inMusic = shared.idIndex.contains(id)   // A16
         if inBooks && inMusic, let fid = shared.owningFolder(of: id), let s = store(folderId: fid) { return s }
         return inBooks ? books : inMusic ? shared : nil
     }
