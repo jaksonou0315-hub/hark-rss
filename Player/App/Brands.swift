@@ -161,6 +161,7 @@ struct BrandPageView: View {
         .onAppear { rebuild() }
         .onReceive(library.$items.debounce(for: .seconds(1.5), scheduler: RunLoop.main)) { _ in rebuild() }
         .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in rebuild() }
+        .onReceive(NotificationCenter.default.publisher(for: .itemEdited)) { _ in pending = false; Groupings.invalidateCaches(); rebuild() }
         .onReceive(NotificationCenter.default.publisher(for: .menuGateFlush)) { _ in
             if pending { pending = false; rebuild() }
         }

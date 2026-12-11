@@ -1096,6 +1096,8 @@ final class LibraryStore: ObservableObject {
             it.dbId = nil; it.dbRating = nil; it.dbIntro = nil; it.dbGenres = nil
         }
         items[j] = it
+        Groupings.invalidateCaches()
+        NotificationCenter.default.post(name: .itemEdited, object: nil)
         save()
         Task { await enrichDouban() }
         if m != nil { await fillEpisodes(itemId) }

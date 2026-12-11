@@ -1399,6 +1399,8 @@ struct HeroCarousel: View {
 
 extension Notification.Name {
     static let categoryChanged = Notification.Name("lib.categoryChanged")
+    /// 1.23.176 编辑信息保存后：列表页立刻用新片库刷新（不等 2 秒防抖、不被 MenuGate 挡住）
+    static let itemEdited = Notification.Name("lib.itemEdited")
     static let menuGateFlush = Notification.Name("home.menuGateFlush")
 }
 
@@ -1842,7 +1844,14 @@ struct ItemGridView: View {
         .navigationBarBackButtonHidden(selecting || subTabName != nil)
         .foregroundStyle(.white)
         .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
-        .onAppear { if pool.isEmpty { pool = library.items; recompute() } }
+        .onAppear {
+            if pool.isEmpty { pool = library.items; recompute() }
+            else if !selecting, let p = stalePool { pool = p; stalePool = nil; recompute() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .itemEdited)) { _ in
+            guard !selecting else { return }
+            stalePool = nil; pool = library.items; recompute()
+        }
         .onReceive(LibraryStore.shared.$items.dropFirst().debounce(for: .seconds(2), scheduler: RunLoop.main)) { xs in
             // while picking films to move, keep the wall still: a library publish (sync / enrich) rebuilt the
             // grid and threw the scroll back to the top. The fresh pool is applied when 选择 ends.
