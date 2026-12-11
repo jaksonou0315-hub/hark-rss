@@ -539,7 +539,7 @@ struct MusicScrapeResults: View {
         Task {
             let ok = await MusicStore.shared.applyScrape(track.id, h, wholeAlbum: wholeAlbum, withCover: cover, meta: meta)
             applying = false
-            if ok { applied.insert(h.id); changed = true } else { failed = true }
+            if ok { applied.insert(h.id); changed = true; close() } else { failed = true }   // 1.23.209：点选即写入并关掉，不用再点确认
         }
     }
 }

@@ -578,6 +578,16 @@ struct TrackMenu: View {
                         Button { MusicScrapeJob.shared.run(album) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
                             .disabled(MusicScrapeJob.shared.albumId != nil)
                     }
+                    // 1.23.209（用户要求）：专辑 ⋯ 里也能单独手动刮削某一首
+                    if album.tracks.count == 1, let t = album.tracks.first {
+                        Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削元数据（手动选）", systemImage: "magnifyingglass") }
+                    } else if !album.tracks.isEmpty {
+                        Menu {
+                            ForEach(album.tracks, id: \.id) { t in
+                                Button(t.title.isEmpty ? "未知歌曲" : t.title) { MusicEditCenter.shared.show(.scrape(t)) }
+                            }
+                        } label: { Label("刮削单曲元数据（手动选）", systemImage: "magnifyingglass") }
+                    }
                     Button { MusicEditCenter.shared.pickCover(album.id) } label: { Label("更换封面（相册）", systemImage: "photo") }
                     Button { MusicEditCenter.shared.show(.onlineCover(album)) } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
                 } else if let t = single {

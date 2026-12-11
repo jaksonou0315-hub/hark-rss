@@ -561,3 +561,4 @@
 - 1.23.207 (394): 音乐 Cover Flow 停稳时按偏移量算最近一张重新居中（onScrollPhaseChange idle）。
 - 1.23.208 (395): 音乐顶部 Cover Flow 改为 Stand-alone：不用 ScrollView，按位置自排版+DragGesture+弹簧吸附整数位，中间永远正对，两侧 60° 叠放；取代 1.23.207 与 CoverFlowSnap。
 - 1.23.208 build 出包（含 204–208）
+- 1.23.209 (396): 音乐刮削手动结果点选即写入并关闭；专辑 ⋯ 加「刮削元数据（手动选）」/单曲列表子菜单。
