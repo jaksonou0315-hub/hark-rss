@@ -168,6 +168,7 @@ enum Groupings {
         UserDefaults.standard.set(d, forKey: catKey)
         invalidateCaches()
         NotificationCenter.default.post(name: .categoryChanged, object: nil)
+        NotificationCenter.default.post(name: .userMoved, object: nil)
     }
     @MainActor static func setCategory(_ id: String, _ c: Category?) {
         var d = (UserDefaults.standard.dictionary(forKey: catKey) as? [String: String]) ?? [:]
@@ -175,6 +176,7 @@ enum Groupings {
         UserDefaults.standard.set(d, forKey: catKey)
         invalidateCaches()
         NotificationCenter.default.post(name: .categoryChanged, object: nil)
+        NotificationCenter.default.post(name: .userMoved, object: nil)
     }
     /// BL 子分类：电影 / 电视剧 / 短剧 / 动画 / 综艺
     // MARK: region sub-tabs
@@ -900,9 +902,9 @@ struct HomeView: View {
         withTransaction(t) { shelves.cont = Groupings.continueWatching(library.items) }
     }
 
-    private func rebuild(force: Bool = false) {
+    private func rebuild(force: Bool = false, gate: Bool = true) {
         // Long-press menu open (or just closing): swapping the shelves under it made the lift/dismiss stutter.
-        if MenuGate.busy { MenuGate.pending = true; return }
+        if gate, MenuGate.busy { MenuGate.pending = true; return }
         if !force, library.scanning || library.dirScan != nil || library.enrichLeft > 0, Date().timeIntervalSince(lastBuild) < 15 { return }
         // 1.23.68：在后台时不重排（以前退到后台还在主线程跑分类正则，系统等 5 秒杀进程）
         if UIApplication.shared.applicationState == .background { bgDirty = true; return }
@@ -1004,6 +1006,10 @@ struct HomeView: View {
             .onReceive(library.$items.debounce(for: .seconds(1.5), scheduler: RunLoop.main)) { _ in rebuild() }
             .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in
                 MenuGate.pending = true; MenuGate.flushSoon()
+            }
+            // 1.23.180 用户手动移动分类走单独通道：不经 MenuGate，等面板收起后直接重建首页
+            .onReceive(NotificationCenter.default.publisher(for: .userMoved)) { _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { MenuGate.pending = false; rebuild(force: true, gate: false) }
             }
             .onReceive(NotificationCenter.default.publisher(for: .menuGateFlush)) { _ in
                 if MenuGate.pending, !MenuGate.busy { MenuGate.pending = false; rebuild(force: true) }
@@ -1401,6 +1407,7 @@ extension Notification.Name {
     static let categoryChanged = Notification.Name("lib.categoryChanged")
     /// 1.23.176 编辑信息保存后：列表页立刻用新片库刷新（不等 2 秒防抖、不被 MenuGate 挡住）
     static let itemEdited = Notification.Name("lib.itemEdited")
+    static let userMoved = Notification.Name("lib.userMoved")   // 1.23.180
     static let menuGateFlush = Notification.Name("home.menuGateFlush")
 }
 
