@@ -216,19 +216,28 @@ struct ReadingSeriesView: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 20)
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(Array(b.chapters.enumerated()), id: \.element.id) { i, c in
-                            Button { open = ReadOpen(book: b, chapter: i) } label: { volumeCard(b, p, i, c) }
-                                .buttonStyle(.plain)
-                                .id(i)
-                        }
+            // 1.23.196 系列文件夹下有子文件夹（单行本 / 连载 / 番外…）→ 按子文件夹分段
+            let secs = ReadSections.of(b)
+            ForEach(Array(secs.enumerated()), id: \.offset) { _, sec in
+                VStack(alignment: .leading, spacing: 8) {
+                    if secs.count > 1 {
+                        Text(sec.name).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.75)).padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal) {
+                            LazyHStack(alignment: .top, spacing: 14) {
+                                ForEach(sec.idx, id: \.self) { i in
+                                    Button { open = ReadOpen(book: b, chapter: i) } label: { volumeCard(b, p, i, b.chapters[i]) }
+                                        .buttonStyle(.plain)
+                                        .id(i)
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                        }
+                        .scrollIndicators(.hidden)
+                        .onAppear { if let p, let f = sec.idx.first, sec.idx.contains(p.chapter), p.chapter > f + 1 { proxy.scrollTo(p.chapter, anchor: .leading) } }
+                    }
                 }
-                .scrollIndicators(.hidden)
-                .onAppear { if let p, p.chapter > 1 { proxy.scrollTo(p.chapter, anchor: .leading) } }
             }
         }
     }
@@ -415,6 +424,10 @@ struct ReadingChapterListView: View {
                         }
                         LazyVStack(spacing: 0) {
                             ForEach(Array(b.chapters.enumerated()), id: \.element.id) { i, c in
+                                if let h = ReadSections.header(b, i) {
+                                    Text(h).font(.headline).foregroundStyle(.white.opacity(0.8))
+                                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, i == 0 ? 0 : 14).padding(.bottom, 6)
+                                }
                                 Button { open = ReadOpen(book: b, chapter: i) } label: {
                                     HStack(spacing: 12) {
                                         ReadingCoverView(book: ReadVolume.book(b, i)).frame(width: 44, height: 62)
@@ -532,5 +545,25 @@ struct ReadingMatchSheet: View {
         } catch {
             self.error = "搜索失败：\(error.localizedDescription)"
         }
+    }
+}
+
+/// 1.23.196 系列里的子文件夹分段（单行本 / 连载 / 番外…），没有子文件夹 = 一段
+enum ReadSections {
+    struct Sec { var name: String; var idx: [Int] }
+    static func of(_ b: ReadBook) -> [Sec] {
+        var out: [Sec] = []
+        for (i, c) in b.chapters.enumerated() {
+            let n = c.section ?? "正篇"
+            if let l = out.last, l.name == n { out[out.count - 1].idx.append(i) } else { out.append(Sec(name: n, idx: [i])) }
+        }
+        return out
+    }
+    /// 列表页：这一项是一段的开头就返回段名（只有一段时不显示）
+    static func header(_ b: ReadBook, _ i: Int) -> String? {
+        guard b.chapters.contains(where: { $0.section != nil }) else { return nil }
+        let n = b.chapters[i].section ?? "正篇"
+        if i > 0, (b.chapters[i - 1].section ?? "正篇") == n { return nil }
+        return n
     }
 }

@@ -444,14 +444,29 @@ struct ReadingFoldersView: View {
 
 enum ReadingSearch {
     /// 书名 / 章节名 / 文件名，支持拼音全拼和首字母（PinyinKey）
-    static func match(_ books: [ReadBook], _ q: String) -> [ReadBook] {
+    /// 1.23.196 Bangumi 原名 / 中文名 / ComicInfo 系列名也能搜（主线程取，搜索在后台）
+    @MainActor static func extraNames(_ books: [ReadBook]) -> [String: [String]] {
+        var o: [String: [String]] = [:]
+        for b in books {
+            guard let m = ReadingMeta.shared.meta(b.id) else { continue }
+            let n = [m.name, m.nameCN, m.ci?.series].compactMap { $0 }.filter { !$0.isEmpty }
+            if !n.isEmpty { o[b.id] = n }
+        }
+        return o
+    }
+    static func match(_ books: [ReadBook], _ q: String, extra: [String: [String]] = [:]) -> [ReadBook] {
         let t = q.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return [] }
         let qq = t.lowercased().filter { $0 != " " }
         let py = !qq.isEmpty && qq.allSatisfy { $0.isASCII && ($0.isLetter) }
+        let nq = ReadName.norm(t)
         var out: [ReadBook] = []
         for b in books {
             if Task.isCancelled { break }
+            // 1.23.196 繁简互通：两边都转成简体规整后比较（书名 / 显示名 / 章节文件名）
+            let nb = [b.title, b.author ?? ""] + (extra[b.id] ?? [])
+            if !nq.isEmpty, nb.contains(where: { ReadName.norm($0).contains(nq) })
+                || b.chapters.prefix(400).contains(where: { ReadName.norm($0.file.name).contains(nq) }) { out.append(b); continue }
             if b.title.localizedCaseInsensitiveContains(t)
                 || b.chapters.prefix(400).contains(where: { $0.file.name.localizedCaseInsensitiveContains(t) }) { out.append(b); continue }
             if py {

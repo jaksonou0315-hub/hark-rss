@@ -14,7 +14,7 @@ enum ReadName {
     private static let volch = re("第\\s*\(num)(\\.\\d+)?\\s*[话話回卷巻册冊集章部篇季]|第\\s*[0-9]+(?![0-9])|季\\s*\(num)|\(num)\\s*[话話卷巻册冊]|\\b(vol|volume|ch|chap|chapter|ep|episode|act|no)\\.?\\s*\\d+(\\.\\d+)?|#\\s*\\d+")
     private static let markers = re(#"(全一[话話]|全[0-9一二三四五六七八九十]+[话話卷巻]|序章|前篇|後篇|后篇|上卷|中卷|下卷|上[册冊巻]|下[册冊巻]|完结|完結|全彩|無修正|无修正|无修|無修|dl版|单行本|單行本|单行|單行|连载|連載|番外篇?|特典|\bend\b|\bfinal\b|\bfin\b)"#)
     /// 1.23.195 附属 / 标记词：只当后缀或卷信息去掉，永远不当书名（清完只剩这些 = 空，用上级文件夹名）
-    private static let extras = re(#"(短篇集?|中篇|长篇|長篇|读切|讀切|单话|單話|番外|特别篇|特別篇|特装版|特裝版|爱藏版|愛藏版|新装版|新裝版|完全版|豪华版|豪華版|后记|後記|后日谈|後日談|前言|序言|尾声|尾聲|附录|附錄|彩页|彩頁|扉页|扉頁|插图|插圖|插画|插畫|贺图|賀圖|贺图|设定资料集?|設定資料集?|设定集|設定集|设定|設定|资料|資料|原画集?|原畫集?|画集|畫集|动画化|動畫化|动画|動畫|场景|場景|道具|服装|服裝|人物|角色|合集|合辑|合輯|封面|特典|广告|廣告)"#)
+    private static let extras = re(#"(短篇集?|中篇|长篇|長篇|读切|讀切|单话|單話|番外|特别篇|特別篇|特装版|特裝版|爱藏版|愛藏版|新装版|新裝版|完全版|豪华版|豪華版|后记|後記|后日谈|後日談|前言|序言|尾声|尾聲|附录|附錄|彩页|彩頁|扉页|扉頁|插图|插圖|插画|插畫|贺图|賀圖|贺图|设定资料集?|設定資料集?|设定集|設定集|设定|設定|资料|資料|原画集?|原畫集?|画集|畫集|动画化|動畫化|动画|動畫|场景|場景|道具|服装|服裝|人物|角色|合集|合辑|合輯|封面|特典|广告|廣告|外传|外傳|杂志版?|雜誌版?|生肉|熟肉|彩色版?|黑白版?|扫图|掃圖)"#)
     private static let tailExtras = re(#"(短篇集?|番外篇?|特别篇|特別篇|后记|後記|爱藏版|愛藏版|新装版|新裝版|完全版|豪华版|豪華版)$"#)
     private static let tailNum = re(#"(?<=[\p{Han}\p{Hiragana}\p{Katakana}A-Za-z])[0-9０-９]{1,3}$"#)
     private static let digits = re(#"(^|[\s_\-.~])\d{1,4}(\.\d+)?(?=$|[\s_\-.~])"#)
@@ -106,6 +106,22 @@ enum ReadName {
             else if ch == "百" { total += max(1, cur) * 100; cur = 0 }
         }
         return Double(total + cur)
+    }
+
+    /// 1.23.196 有子文件夹分段：段内按编号，段按 单行本 → 连载 → 其他 → 番外；只有一段就不分段
+    static func sortSectioned(_ cs: [ReadChapter]) -> [ReadChapter] {
+        let names = Array(Set(cs.map { $0.section ?? "" }))
+        if names.count <= 1 { return sortChapters(cs.map { var c = $0; c.section = nil; return c }) }
+        func rank(_ n: String) -> Int {
+            if n.isEmpty { return 0 }
+            let h = norm(n)
+            if h.contains("单行") { return 1 }
+            if h.contains("连载") { return 2 }
+            if h.contains("番外") || h.contains("短篇") || h.contains("特典") || h.contains("画集") { return 4 }
+            return 3
+        }
+        let ordered = names.sorted { rank($0) != rank($1) ? rank($0) < rank($1) : ReadExt.natural($0, $1) }
+        return ordered.flatMap { n in sortChapters(cs.filter { ($0.section ?? "") == n }) }
     }
 
     static func sortChapters(_ cs: [ReadChapter]) -> [ReadChapter] {
@@ -233,10 +249,12 @@ enum BgmAPI {
             return BgmCandidate(id: id, name: x["name"] as? String ?? "", nameCN: x["name_cn"] as? String ?? "",
                                 image: (imgs?["common"] as? String) ?? (imgs?["small"] as? String),
                                 date: x["date"] as? String, volumes: x["volumes"] as? Int, series: x["series"] as? Bool ?? false,
-                                aliases: infoValues(info, ["别名", "中文名"]))
+                                aliases: infoValues(info, Self.aliasKeys))
         }
     }
 
+    /// 1.23.196 比较用的全部名字（infobox 里的别名，繁简两种写法都算）
+    static let aliasKeys = ["别名", "別名", "中文名", "简体中文名", "繁体中文名", "繁體中文名", "原名", "日文名", "英文名", "其他名称", "其它名称"]
     static func infoValues(_ info: [[String: Any]], _ keys: [String]) -> [String] {
         var out: [String] = []
         for it in info {

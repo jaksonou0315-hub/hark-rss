@@ -72,6 +72,7 @@ struct ReadChapter: Codable, Hashable, Identifiable {
     var title: String
     var file: RemoteFile       // 压缩包 / PDF / 电子书文件，或者图片文件夹
     var format: ReadFormat
+    var section: String? = nil     // 1.23.196 系列文件夹下的子文件夹名（单行本 / 连载 / 番外…）
 }
 
 struct ReadBook: Codable, Hashable, Identifiable {
@@ -160,7 +161,7 @@ final class ReadingStore: ObservableObject {
             }
         }
         // 1.23.195 一次性：漫画按新的系列名规则重新分组（重扫全部漫画文件夹；进度按系列接上）
-        let flag2 = "reading.comic.regroup.v2"
+        let flag2 = "reading.comic.regroup.v3"     // 1.23.196 v3：子文件夹分段
         if !UserDefaults.standard.bool(forKey: flag2) {
             UserDefaults.standard.set(true, forKey: flag2)
             let fs = folders.filter { $0.kind == .comic }
@@ -506,7 +507,7 @@ enum ReadingScanner {
             return out
         }
         for g in group(acc.entries, f) {
-            let chs = ReadName.sortChapters(g.chapters)
+            let chs = ReadName.sortSectioned(g.chapters)
             if chs.count > 1 {
                 out.append(ReadBook(id: "c|\(sid.uuidString)|\(g.key)", kind: .comic, title: g.title, sourceId: sid, folderId: f.id, chapters: chs, added: now))
             } else if let c = chs.first {
@@ -530,9 +531,18 @@ enum ReadingScanner {
             }
             return (f.dir?.id ?? "/", rootTitle, true)
         }
+        /// 1.23.196 这一话在系列文件夹下的哪个子文件夹（系列文件夹的直接子文件夹名）
+        func section(_ e: Entry, _ hk: String) -> String? {
+            guard let i = e.chain.firstIndex(where: { $0.id == hk }), i > 0 else { return nil }
+            return e.chain[i - 1].name
+        }
+        var rawName: [String: String] = [:]
+        for e in es { for d in e.chain { rawName[d.id] = d.name } }
         var order: [String] = []
         var out: [String: (title: String, chapters: [ReadChapter])] = [:]
-        func put(_ key: String, _ title: String, _ c: ReadChapter) {
+        func put(_ key: String, _ title: String, _ c0: ReadChapter, _ e: Entry? = nil, _ hk: String? = nil) {
+            var c = c0
+            if let e, let hk { c.section = section(e, hk) }
             if out[key] == nil { order.append(key); out[key] = (title, []) }
             out[key]!.chapters.append(c)
         }
@@ -547,7 +557,7 @@ enum ReadingScanner {
             guard let b = buckets[k] else { continue }
             let named = b.items.filter { !$0.1.isEmpty }
             for (e, c) in b.items where c.isEmpty {
-                put(b.h.key, b.h.title, e.chapter)       // 只有编号
+                put(b.h.key, b.h.title, e.chapter, e, b.h.key)       // 只有编号
             }
             guard !named.isEmpty else { continue }
             // 按去掉编号后的名字分组
@@ -563,14 +573,14 @@ enum ReadingScanner {
                 let lone = only.count == 1 && named.count == b.items.count      // 文件夹里就这一本：照常用它自己的名字
                 let title = (b.h.isRoot || lone) ? only[0].1 : b.h.title
                 if out[b.h.key] != nil { out[b.h.key]!.title = title }
-                for (e, _) in only { put(b.h.key, title, e.chapter) }
+                for (e, _) in only { put(b.h.key, title, e.chapter, e, b.h.key) }
             } else {
                 // 1.23.195 不在根上：名字里含文件夹名（或文件夹名含它）的都算这部漫画
                 let fn = ReadName.norm(b.h.title)
                 for n in cores {
                     let same = !b.h.isRoot && fn.count >= 2 && (n.hasPrefix(fn) || fn.hasPrefix(n) || n.contains(fn))
                     for (e, c) in byCore[n] ?? [] {
-                        if same { put(b.h.key, b.h.title, e.chapter) } else { put(b.h.key + "|" + n, c, e.chapter) }
+                        if same { put(b.h.key, b.h.title, e.chapter, e, b.h.key) } else { put(b.h.key + "|" + n, c, e.chapter, e, b.h.key) }
                     }
                 }
             }
@@ -581,7 +591,13 @@ enum ReadingScanner {
         for k in order {
             guard let v = out[k] else { continue }
             let n = ReadName.norm(v.title)
-            if !n.isEmpty, let i = byNorm[n] { result[i].chapters += v.chapters; continue }
+            if !n.isEmpty, let i = byNorm[n] {
+                // 1.23.196 别的文件夹（「XX 番外」）并进来：没分段的按它的文件夹名分段
+                let fk = String(k.split(separator: "|").first ?? Substring(k))
+                let sec = fk != result[i].key ? rawName[fk] : nil
+                result[i].chapters += v.chapters.map { var c = $0; if c.section == nil { c.section = sec }; return c }
+                continue
+            }
             if !n.isEmpty { byNorm[n] = result.count }
             result.append((key: k, title: v.title, chapters: v.chapters))
         }
@@ -676,6 +692,12 @@ enum ReadingFiles {
     nonisolated static func localURL(_ sid: UUID, _ f: RemoteFile) -> URL {
         let e = f.ext.isEmpty ? "bin" : f.ext
         return dir.appendingPathComponent(ReadExt.hash(sid.uuidString + "|" + f.id) + "." + e)
+    }
+
+    /// 1.23.196 已下载到本地缓存
+    nonisolated static func isCached(_ sid: UUID, _ f: RemoteFile) -> Bool {
+        let u = localURL(sid, f)
+        return ((try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? NSNumber)?.int64Value ?? 0) > 0
     }
 
     /// 下载到本地缓存（已有就直接用）
@@ -825,6 +847,11 @@ final class ReadZip: @unchecked Sendable {
         guard cdSize < 512 * 1024 * 1024 else { throw AppError.message("压缩包目录过大") }
         try fh.seek(toOffset: cdOff)
         let cd = [UInt8](fh.readData(ofLength: Int(cdSize)))
+        entries = Self.parseCD(cd, total: total)
+    }
+
+    /// 1.23.196 中央目录解析（本地文件和远程 Range 读取共用）
+    static func parseCD(_ cd: [UInt8], total: UInt64) -> [Entry] {
         var p = 0
         var list: [Entry] = []
         list.reserveCapacity(Int(min(total, 100_000)))
@@ -854,7 +881,7 @@ final class ReadZip: @unchecked Sendable {
             list.append(Entry(name: name, method: method, csize: csize, usize: usize, offset: off))
             p += 46 + n + x + c
         }
-        entries = list
+        return list
     }
     deinit { try? fh.close() }
 
@@ -873,6 +900,10 @@ final class ReadZip: @unchecked Sendable {
         let start = e.offset + 30 + UInt64(Self.u16(h, 26)) + UInt64(Self.u16(h, 28))
         try fh.seek(toOffset: start)
         let comp = fh.readData(ofLength: Int(e.csize))
+        return try Self.inflate(comp, e)
+    }
+
+    static func inflate(_ comp: Data, _ e: Entry) throws -> Data {
         if e.method == 0 { return comp }
         guard e.method == 8 else { throw AppError.message("不支持的压缩方式（\(e.method)）") }
         if e.usize == 0 { return Data() }
@@ -998,6 +1029,18 @@ enum ReadingCovers {
                 let u = try await ReadingFiles.local(b.sourceId, first)
                 return await Task.detached { ReadImage.downsample(url: u, maxPixel: px) }.value
             case .zip, .rar:
+                // 1.23.196 没下载过：先用 Range 只读目录 + 封面图 + ComicInfo.xml，不支持再整本下载
+                if !ReadingFiles.isCached(b.sourceId, c.file), let rz = await RemoteZip.open(b.sourceId, c.file) {
+                    let (img, ci) = await Task.detached(priority: .utility) { () -> (UIImage?, ReadComicInfo?) in
+                        let ci = rz.comicInfo
+                        let ims = rz.imageEntries
+                        let e0 = ims.first { ($0.name as NSString).lastPathComponent.lowercased().hasPrefix("cover") } ?? ims.first
+                        guard let e = e0, let d = rz.data(e) else { return (nil, ci) }
+                        return (ReadImage.downsample(data: d, maxPixel: px), ci)
+                    }.value
+                    if let ci, b.kind == .comic, !b.id.contains("#") { ReadingMeta.shared.setComicInfo(b.id, ci) }
+                    if let img { return img }
+                }
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
                 let (img, ci) = await Task.detached { () -> (UIImage?, ReadComicInfo?) in
                     guard ReadZip.isZip(u), let z = try? ReadZip(url: u) else { return (nil, nil) }
@@ -1020,6 +1063,14 @@ enum ReadingCovers {
                 if b.kind == .ebook { ReadingStore.shared.setInfo(b.id, title: nil, author: a); _ = t }
                 return img
             case .epub:
+                if !c.file.isDir, !ReadingFiles.isCached(b.sourceId, c.file), let rz = await RemoteZip.open(b.sourceId, c.file) {
+                    let (img, a) = await Task.detached(priority: .utility) { () -> (UIImage?, String?) in
+                        let k = ReadEpub.Pack.remote(rz)
+                        return (ReadEpub.coverData(k).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k))
+                    }.value
+                    if b.kind == .ebook, a != nil { ReadingStore.shared.setInfo(b.id, title: nil, author: a) }
+                    if let img { return img }
+                }
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
                 let (img, a) = await Task.detached { () -> (UIImage?, String?) in
                     // 1.23.195 压缩包 / 网盘里解开的 EPUB 目录 / 已解压目录都能取封面

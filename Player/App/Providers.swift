@@ -185,6 +185,14 @@ final class SMBProvider: SourceProvider {
         let d: Data = try await m.contents(atPath: sub, range: Range<UInt64>?.none, progress: nil)
         return d
     }
+
+    /// 1.23.196 阅读封面：按偏移只读一段
+    func readRange(_ file: RemoteFile, _ off: UInt64, _ len: Int) async throws -> Data {
+        let (shareName, sub) = split(file.path)
+        let m = try await connect(shareName)
+        let d: Data = try await m.contents(atPath: sub, range: off..<(off + UInt64(max(len, 1))), progress: nil)
+        return d
+    }
 }
 
 // MARK: - WebDAV

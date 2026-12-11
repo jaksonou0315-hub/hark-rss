@@ -2155,6 +2155,7 @@ struct LibrarySearchView: View {
         guard !t.isEmpty else { results = []; readResults = []; return }
         let pool = library.items
         let books = ReadingStore.shared.books
+        let bgmNames = ReadingSearch.extraNames(books)
         searchTask = Task {
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
@@ -2170,7 +2171,7 @@ struct LibrarySearchView: View {
             }.value
             guard !Task.isCancelled else { return }
             results = r
-            readResults = await Task.detached(priority: .userInitiated) { ReadingSearch.match(books, t) }.value
+            readResults = await Task.detached(priority: .userInitiated) { ReadingSearch.match(books, t, extra: bgmNames) }.value
         }
     }
 
