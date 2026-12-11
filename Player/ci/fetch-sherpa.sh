@@ -3,6 +3,7 @@
 # 太大不进 git；CI 和本地出包都在 xcodegen 之前跑一次
 set -euo pipefail
 cd "$(dirname "$0")/.."            # → Player/
+bash ci/fetch-colorize.sh          # 1.23.197 漫画 AI 上色（ONNX Runtime + 模型）
 V=2.0.4
 URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/xcframework/sherpa-onnx-v$V-ios-shared-onnxruntime-static.xcframework.zip"
 if [ -f Frameworks/SherpaOnnxC.xcframework/.v$V ]; then echo "sherpa-onnx $V already present"; exit 0; fi

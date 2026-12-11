@@ -554,13 +554,15 @@ struct StorageDetailView: View {
             Row(id: "阅读翻译缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate")]),
             // 1.23.193 漫画 Bangumi 封面图（信息本身在 Application Support/Reading/meta.json，不算缓存）
             Row(id: "阅读在线封面", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm")]),
+            // 1.23.197 漫画 AI 上色后的页面
+            Row(id: "漫画上色缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),
             // 1.23.187 电子书朗读 Kokoro 离线人声（不算缓存，「清理全部缓存」不删）
             Row(id: "朗读人声模型", dirs: [sup.appendingPathComponent("Reading/tts")]),
         ]
     }
-    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面"]
+    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存"]
     /// 图片缓存（整个 Caches）里不算、不清这些自己有一行的目录
-    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm"]
+    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
@@ -642,13 +644,13 @@ struct StorageDetailView: View {
             let posters = size(PosterCache.dir)
             let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             let readCovers = size(caches.appendingPathComponent("reading-covers")), readFiles = size(caches.appendingPathComponent("reading-files"))
-            let readBgm = size(caches.appendingPathComponent("reading-bgm")), readTr = size(caches.appendingPathComponent("reading-translate"))
+            let readBgm = size(caches.appendingPathComponent("reading-bgm")), readTr = size(caches.appendingPathComponent("reading-translate")), readCol = size(caches.appendingPathComponent("reading-colorize"))
             for i in out.indices {
                 for d in out[i].dirs { let (b, n) = size(d); out[i].bytes += b; out[i].count += n }
                 if out[i].id == "视频缓存" { out[i].bytes = max(0, out[i].bytes - subs) }
                 if out[i].id == "图片缓存" {
-                    out[i].bytes = max(0, out[i].bytes - posters.0 - readCovers.0 - readFiles.0 - readBgm.0 - readTr.0)
-                    out[i].count = max(0, out[i].count - posters.1 - readCovers.1 - readFiles.1 - readBgm.1 - readTr.1)
+                    out[i].bytes = max(0, out[i].bytes - posters.0 - readCovers.0 - readFiles.0 - readBgm.0 - readTr.0 - readCol.0)
+                    out[i].count = max(0, out[i].count - posters.1 - readCovers.1 - readFiles.1 - readBgm.1 - readTr.1 - readCol.1)
                 }
             }
             return out

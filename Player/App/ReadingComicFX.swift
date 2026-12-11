@@ -8,7 +8,7 @@ import NaturalLanguage
 import CryptoKit
 
 // MARK: - 漫画阅读器工具 1.23.186
-// 画质增强 / 智能裁边 / 漫画上色（色调映射）/ 滤镜 / 分镜 / AI 漫画翻译（Vision 端侧 OCR + Apple 本地翻译或 AI 翻译）。
+// 画质增强 / 智能裁边 / 漫画上色（1.23.197 起 ColorUNet-Manga 端侧 AI）/ 滤镜 / 分镜 / AI 漫画翻译（Vision 端侧 OCR + Apple 本地翻译或 AI 翻译）。
 // 单独通道：设置存 UserDefaults reading.fx.*，翻译结果缓存 Caches/reading-translate（JSON），不碰影视 / 音乐 / 有声书和字幕的数据。
 
 // MARK: 设置（每本书记住）
@@ -109,7 +109,7 @@ enum ReadFX {
     }
 
     /// 顺序：翻译贴字 → 裁边 → 画质增强 → 上色 / 滤镜
-    static func process(_ img: UIImage, fx: ReadComicFX, overlay: ReadTrPage?) -> UIImage {
+    static func process(_ img: UIImage, fx: ReadComicFX, overlay: ReadTrPage?, colorKey: String? = nil) -> UIImage {
         var base = img
         if let o = overlay, o.blocks.contains(where: { !$0.dst.isEmpty }) { base = ReadTrRender.draw(img, o) }
         guard fx.needsRender, let cg = cgOf(base) else { return base }
@@ -120,8 +120,21 @@ enum ReadFX {
             ci = ci.cropped(to: cr).transformed(by: CGAffineTransform(translationX: -cr.minX, y: -cr.minY))
         }
         if fx.enhance { ci = enhance(ci) }
+        // 1.23.197 漫画上色：ColorUNet-Manga 端侧 AI 上色（模型随 app 打包；没有模型时退回旧的色调映射）
+        var aiColored = false
+        if fx.colorize, ReadColorize.available {
+            let e0 = ci.extent.integral
+            if e0.width > 0, let c0 = ctx.createCGImage(ci, from: e0), let col = ReadColorize.shared.colorize(c0, key: colorKey) {
+                var ni = CIImage(cgImage: col)
+                if col.width != Int(e0.width) || col.height != Int(e0.height) {
+                    ni = ni.transformed(by: CGAffineTransform(scaleX: e0.width / CGFloat(col.width), y: e0.height / CGFloat(col.height)))
+                }
+                ci = ni
+                aiColored = true
+            }
+        }
         if fx.filter != "none" { ci = style(ci, fx.filter, fx.strength) }
-        else if fx.colorize { ci = style(ci, "colorize", fx.strength) }
+        else if fx.colorize && !aiColored { ci = style(ci, "colorize", fx.strength) }
         let ext = ci.extent.integral
         guard ext.width > 0, let out = ctx.createCGImage(ci, from: ext) else { return base }
         return UIImage(cgImage: out, scale: img.scale, orientation: .up)

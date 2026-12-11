@@ -264,11 +264,26 @@ final class ReadComicVM: ObservableObject {
         let key = "\(gen)-\(i)-\(px)-\(f.renderSig)-\(hasOv ? "t" : "")" as NSString
         if let c = processed.object(forKey: key) { return c }
         let g = gen
-        let out = await Task.detached(priority: .userInitiated) { ReadFX.process(base, fx: f, overlay: hasOv ? ov : nil) }.value
+        let ck: String? = f.colorize ? "\(book.id)|\(chapter)|\(i)|\(px)|\(f.renderSig)|\(hasOv ? "t" : "")" : nil
+        if f.colorize && i == page { colorizeAhead(i, px: px) }
+        let out = await Task.detached(priority: .userInitiated) { ReadFX.process(base, fx: f, overlay: hasOv ? ov : nil, colorKey: ck) }.value
         if g == gen {
             processed.setObject(out, forKey: key, cost: Int(out.size.width * out.scale * out.size.height * out.scale * 4))
         }
         return out
+    }
+
+    /// 1.23.197 上色开着时后台先上后面 1–2 页（ReadColorize 内部一次只跑一页）
+    private var colorAhead: Set<Int> = []
+    private func colorizeAhead(_ i: Int, px: Int) {
+        guard ReadColorize.available, i + 1 < count else { return }
+        for j in (i + 1)...min(count - 1, i + 2) where !colorAhead.contains(j) {
+            colorAhead.insert(j)
+            Task(priority: .utility) { [weak self] in
+                _ = await self?.display(j, px: px)
+                self?.colorAhead.remove(j)
+            }
+        }
     }
 
     /// 分镜：这一页的格子（0…1，按阅读顺序）
