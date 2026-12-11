@@ -92,6 +92,7 @@ final class MusicPlayer: ObservableObject {
     private var commandsReady = false
     private var history: [Int] = []          // shuffle: where 上一首 goes back to
     /// CUE 分轨：这一轨在整轨文件里的起点 / 终点（普通文件为 0 / nil）
+    private var failObs: [NSObjectProtocol] = []
     private var cueOffset: Double = 0
     private var cueEndAt: Double?
     /// MPV / VLC 的淡入淡出用音量模拟，记上次设的值，没变就不设
@@ -101,21 +102,12 @@ final class MusicPlayer: ObservableObject {
     private static let vlcOnly: Set<String> = ["ape", "dsf", "dff", "wma", "ogg", "oga", "opus", "wv", "tak", "mka", "dts", "thd", "mlp"]
 
     private init() {
-        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
-            guard let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-            MainActor.assumeIsolated {
-                let me = MusicPlayer.shared
-                if type == .began { me.pause() }
-                else if let o = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt,
-                        AVAudioSession.InterruptionOptions(rawValue: o).contains(.shouldResume) { me.resume() }
-            }
-        }
+        // 1.23.199 来电等中断改由 PlaybackFocus 统一处理（记下中断前是否在放，只恢复当时在放的播放者）
         // 拔耳机 / 断开蓝牙：暂停（系统音乐 App 的做法）
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { n in
             guard let raw = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
-            MainActor.assumeIsolated { MusicPlayer.shared.pause() }
+            MainActor.assumeIsolated { if MusicPlayer.shared.playing { MusicPlayer.shared.pause() } }
         }
     }
 
@@ -156,6 +148,11 @@ final class MusicPlayer: ObservableObject {
         MusicResume.shared.save(tr, pos: elapsed, dur: duration, quiet: true)
     }
     private func resumeTick() {
+        // A3 重新取地址 / 换引擎之后跳回原来的位置（所有类型都适用）
+        if let at = reseekAt, !loading, duration > 0 {
+            reseekAt = nil
+            if at > 1, at < duration - 2 { seek(at) }
+        }
         guard let tr = current, MusicStore.shared.kind(of: tr).spoken, !loading else { return }
         if let ps = pendingSeek {
             guard duration > 0 else { return }
@@ -345,6 +342,7 @@ final class MusicPlayer: ObservableObject {
 
     func pause() {
         if pendingSeek == nil { saveResume() }
+        pausedAt = Date()
         av?.pause()
         if vlc?.isPlaying == true { vlc?.pause() }
         if mpvActive { mpv?.setFlag("pause", true) }
@@ -355,6 +353,15 @@ final class MusicPlayer: ObservableObject {
     func resume() {
         guard current != nil else { return }
         if av == nil && vlc == nil && !mpvActive { load(); return }
+        // A3 暂停很久（签名链接多半已过期）：重新取地址再接着放
+        if let p = pausedAt, Date().timeIntervalSince(p) > 1200, elapsed > 1 {
+            pausedAt = nil
+            reloadTries = 0
+            let pos = elapsed
+            playing = true
+            if reloadAt(pos) { return }
+        }
+        pausedAt = nil
         activateSession()
         av?.defaultRate = effRate
         av?.play()
@@ -377,6 +384,13 @@ final class MusicPlayer: ObservableObject {
 
     /// The video player is taking over.
     func stopForVideo() { if playing { pause() } }
+    /// 1.23.199 别的播放者（视频 / 朗读）claim 了焦点
+    func yieldFocus() { if playing { pause() } }
+    /// 有声书 / 播客：锁屏显示 ±15 秒
+    var spokenSkip: Double? {
+        guard let t = current, MusicStore.shared.kind(of: t).spoken, !RadioStore.isRadio(t) else { return nil }
+        return 15
+    }
 
     // MARK: engines
 
@@ -385,11 +399,14 @@ final class MusicPlayer: ObservableObject {
         try? sess.setCategory(.playback, mode: .default, policy: .longFormAudio)
         try? sess.setActive(true)
         setupCommands()
+        PlaybackFocus.shared.claim(.music)
+        PlaybackFocus.shared.configureCommands()
     }
 
     private func stopEngines() {
         statusObs?.invalidate(); statusObs = nil
         if let e = endObs { NotificationCenter.default.removeObserver(e); endObs = nil }
+        failObs.forEach { NotificationCenter.default.removeObserver($0) }; failObs = []
         preloadTask?.cancel(); preloadTask = nil
         preloadObs?.invalidate(); preloadObs = nil
         preload = nil
@@ -400,7 +417,24 @@ final class MusicPlayer: ObservableObject {
         mpvActive = false; mpvStarted = false; mpvNext = nil
     }
 
-    private func load() {
+    /// A3 网盘链接过期 / 播放中断：重新要播放地址（不走预加载缓存）后跳回的位置
+    private var reseekAt: Double?
+    private var reloadTries = 0
+    private var pausedAt: Date?
+    /// A3 播放中途出错：有限次重新取地址，从出错处接着放
+    private func reloadAt(_ pos: Double) -> Bool {
+        guard let tr = current, !RadioStore.isRadio(tr), MusicOffline.shared.localURL(tr) == nil, reloadTries < 2 else { return false }
+        reloadTries += 1
+        let n = reloadTries
+        load(reload: true)
+        reloadTries = n
+        pendingSeek = nil
+        reseekAt = pos
+        return true
+    }
+
+    private func load(reload: Bool = false) {
+        if !reload { reloadTries = 0; reseekAt = nil }
         stopEngines()
         let t = UUID()
         token = t
@@ -426,7 +460,7 @@ final class MusicPlayer: ObservableObject {
         activateSession()
         updateNowPlaying()
         startTimer()
-        notePlayed(tr)
+        if !reload { notePlayed(tr) }
         if lyricsFor != tr.id { lyrics = []; lyricsFor = nil }
         let p = SourceStore.shared.provider(for: s)
         Task { @MainActor in
@@ -517,8 +551,11 @@ final class MusicPlayer: ObservableObject {
                 let me = MusicPlayer.shared
                 guard t == me.token, me.avItem === item else { return }
                 if st == .failed {
-                    // 系统打不开 → MPV
+                    // A3 已经放了一段才失败：多半是链接过期，先重新取地址；否则系统打不开 → MPV（带上当前位置）
+                    let pos = me.elapsed
+                    if pos > 3, me.reloadAt(pos) { return }
                     me.stopEngines()
+                    if pos > 1 { me.reseekAt = pos }
                     me.startMPV(m)
                 } else if st == .readyToPlay {
                     me.loading = false
@@ -535,6 +572,16 @@ final class MusicPlayer: ObservableObject {
                 if t == me.token, me.avItem === item { me.itemEnded() }
             }
         }
+        // A3 中途断流（链接过期 / 网络断开）：重新取地址接着放，不当成放完
+        failObs.forEach { NotificationCenter.default.removeObserver($0) }
+        failObs = [NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let me = MusicPlayer.shared
+                guard t == me.token, me.avItem === item else { return }
+                if let tr = me.current, RadioStore.isRadio(tr) { return }
+                if !me.reloadAt(me.elapsed) { me.loading = false; me.playing = false; me.error = "播放中断：网络出错" ; me.updateNowPlaying() }
+            }
+        }]
         readTags(asset, track: track, token: t)
         loadLyrics(track, asset: track.isCue ? nil : asset)   // 整轨文件的内嵌歌词不属于某一轨
     }
@@ -1082,20 +1129,39 @@ final class MusicPlayer: ObservableObject {
         guard !commandsReady else { return }
         commandsReady = true
         let c = MPRemoteCommandCenter.shared()
-        c.playCommand.addTarget { _ in MainActor.assumeIsolated { MusicPlayer.shared.resume() }; return .success }
-        c.pauseCommand.addTarget { _ in MainActor.assumeIsolated { MusicPlayer.shared.pause() }; return .success }
-        c.togglePlayPauseCommand.addTarget { _ in MainActor.assumeIsolated { MusicPlayer.shared.toggle() }; return .success }
-        c.nextTrackCommand.addTarget { _ in MainActor.assumeIsolated { MusicPlayer.shared.next() }; return .success }
-        c.previousTrackCommand.addTarget { _ in MainActor.assumeIsolated { MusicPlayer.shared.previous() }; return .success }
-        c.changePlaybackPositionCommand.addTarget { e in
+        // 1.23.199 只有自己是当前播放者时才响应；视频 / 朗读在放时返回 noActionableNowPlayingItem
+        func add(_ cmd: MPRemoteCommand, _ act: @escaping @MainActor (MusicPlayer, MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus) {
+            cmd.addTarget { e in
+                MainActor.assumeIsolated {
+                    let me = MusicPlayer.shared
+                    guard PlaybackFocus.shared.owner == .music, me.current != nil else { return .noActionableNowPlayingItem }
+                    return act(me, e)
+                }
+            }
+        }
+        add(c.playCommand) { m, _ in m.resume(); return .success }
+        add(c.pauseCommand) { m, _ in m.pause(); return .success }
+        add(c.togglePlayPauseCommand) { m, _ in m.toggle(); return .success }
+        add(c.nextTrackCommand) { m, _ in m.next(); return .success }
+        add(c.previousTrackCommand) { m, _ in m.previous(); return .success }
+        add(c.changePlaybackPositionCommand) { m, e in
             guard let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            let t = e.positionTime
-            MainActor.assumeIsolated { MusicPlayer.shared.seek(t) }
-            return .success
+            m.seek(e.positionTime); return .success
+        }
+        // A18 有声书 / 播客：锁屏 ±15 秒
+        add(c.skipForwardCommand) { m, e in
+            guard m.spokenSkip != nil else { return .noActionableNowPlayingItem }
+            m.seek(m.elapsed + ((e as? MPSkipIntervalCommandEvent)?.interval ?? 15)); return .success
+        }
+        add(c.skipBackwardCommand) { m, e in
+            guard m.spokenSkip != nil else { return .noActionableNowPlayingItem }
+            m.seek(max(0, m.elapsed - ((e as? MPSkipIntervalCommandEvent)?.interval ?? 15))); return .success
         }
     }
 
     private func updateNowPlaying() {
+        // A2 只有自己是（或没人是）当前播放者时才写锁屏，不覆盖视频 / 朗读
+        guard PlaybackFocus.shared.allows(.music) else { return }
         guard let t = current else { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; return }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: t.title,

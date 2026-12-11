@@ -512,6 +512,7 @@ final class MPVEngine: MediaEngine {
             else if k.caseInsensitiveCompare("Referer") == .orderedSame { core.set("referrer", v) }
             else { hdrs.append("\(k): \(v)") }
         }
+        core.command(["change-list", "http-header-fields", "clr", ""])   // 1.23.199 断流重开时不叠加重复的请求头
         for h in hdrs { core.command(["change-list", "http-header-fields", "append", h]) }
         MPVGuard.mark("loadfile")
         core.command(["loadfile", p.url.isFileURL ? p.url.path : p.url.absoluteString, "replace"])

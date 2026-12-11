@@ -149,6 +149,7 @@ final class PlayerController: NSObject, ObservableObject {
     func start() async {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
+        PlaybackFocus.shared.claimVideo(self, controller: self)   // 1.23.199 V2 视频单独占有遥控和 Now Playing
         let provider = SourceStore.shared.provider(for: request.source)
         do {
             let p: PlayableMedia
@@ -204,6 +205,29 @@ final class PlayerController: NSObject, ObservableObject {
         buffering = false
     }
 
+    private var reopenTries = 0
+    private var reopening = false
+    private var pendingReseek: Int32?
+    private func reopenAfterBreak() {
+        reopening = true
+        reopenTries += 1
+        let at = timeMs
+        buffering = true
+        if let k = playable?.resumeKey { Resume.set(k, at, total: lengthMs) }
+        let provider = SourceStore.shared.provider(for: request.source)
+        let file = request.file
+        Task { @MainActor [weak self] in
+            let p = try? await DownloadStore.shared.playable(provider, file)
+            guard let self, self.timer != nil else { return }
+            self.reopening = false
+            guard let p else { self.fail("网络中断，重新获取播放地址失败"); return }
+            self.playable = p
+            self.startedAt = Date()
+            self.pendingReseek = at
+            self.engine.open(p)
+        }
+    }
+
     private func startTimer() {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
@@ -214,14 +238,22 @@ final class PlayerController: NSObject, ObservableObject {
     private func tick() {
         let st = engine.state
         let playing = engine.isPlaying
-        if isPlaying != playing { isPlaying = playing }
+        if isPlaying != playing { isPlaying = playing; PlaybackFocus.shared.videoNowPlaying(self) }
+        else if playing, Int(engine.timeMs) % 10_000 < 450 { PlaybackFocus.shared.videoNowPlaying(self) }
         let buf = (st == .opening || st == .buffering) && !playing
         if buf != buffering { buffering = buf }
         let nt = engine.timeMs
         if nt != timeMs { timeMs = nt }
         if !secondaryCues.isEmpty { let l = SubCueParser.line(secondaryCues, at: nt - Int32(subDelayMs)); if l != secondaryLine { secondaryLine = l } }
         let nl = engine.lengthMs
-        if nl != lengthMs { lengthMs = nl }
+        if nl != lengthMs, nl > 0 || !reopening { lengthMs = nl }
+        if reopening { return }
+        // V1 断流后重开：等新连接能播了再跳回断开处
+        if let at = pendingReseek, playing, engine.lengthMs > 0 {
+            pendingReseek = nil
+            engine.seek(ms: at)
+            toast = "网络中断，已从 \(Self.fmt(at)) 处继续"
+        }
         if lengthMs > 0 { let p = engine.position; if p != position { position = p } }
         let limit: TimeInterval = request.source.kind == .pan115 ? 20 : 45
         let timedOut = st == .opening && !playing && Date().timeIntervalSince(startedAt) > limit
@@ -232,6 +264,12 @@ final class PlayerController: NSObject, ObservableObject {
             Self.handoverNote = "苹果内核打不开（" + (av.errorText ?? (timedOut ? "超时" : "未知")) + "），已换 MPV/VLC"
             stop()
             f(request)
+            return
+        }
+        // V1 提前 EOF（VLC/MPV 断流、签名链接过期 403/410）不算播完：重新取链接，从断开处继续
+        if !(engine is AVEngine), reopenTries < 3, errorText == nil, timeMs > 10_000,
+           (st == .error || (st == .ended && lengthMs > 0 && timeMs < lengthMs - 5000)) {
+            reopenAfterBreak()
             return
         }
         if st == .error, errorText == nil {
@@ -615,6 +653,7 @@ final class PlayerController: NSObject, ObservableObject {
         timer?.invalidate()
         timer = nil
         engine.stop()
+        PlaybackFocus.shared.releaseVideo(self)
     }
 
     static func fmt(_ ms: Int32) -> String {

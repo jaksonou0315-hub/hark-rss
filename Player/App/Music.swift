@@ -711,8 +711,14 @@ final class MusicStore: ObservableObject {
             guard !stopped(folder.id) else { lastResult = "「\(folder.title)」已移除，扫描已停止"; return nil }
             // 没变的末级文件夹没重列：里面的歌原样保留
             if !skipped.isEmpty {
-                found += tracks.filter { $0.folderId == folder.id && skipped.contains($0.dir ?? "") }
-                foundMV += mvs.filter { $0.folderId == folder.id && skipped.contains($0.dir ?? "") }
+                // A4 子目录也算（列表失败 / 到上限的文件夹整棵保留）；已读到的不重复加
+                func kept(_ d: String?) -> Bool {
+                    guard let d else { return false }
+                    return skipped.contains(d) || skipped.contains { d.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
+                }
+                let have = Set(found.map(\.id)), haveMV = Set(foundMV.map(\.id))
+                found += tracks.filter { $0.folderId == folder.id && kept($0.dir) && !have.contains($0.id) }
+                foundMV += mvs.filter { $0.folderId == folder.id && kept($0.dir) && !haveMV.contains($0.id) }
             }
             // keep tags this device already read from the files
             let old = Dictionary(tracks.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -837,7 +843,8 @@ final class MusicStore: ObservableObject {
             }
             if slow && listed > 0 { try? await Task.sleep(nanoseconds: 1_200_000_000) }      // 115 风控
             let files: [RemoteFile]
-            do { files = try await p.list(dir) } catch { if listed == 0 { throw error }; continue }
+            // A4 某个子文件夹临时列不出（限流 / 网络）：当成「没重列」，保留里面原来的歌，不当删除
+            do { files = try await p.list(dir) } catch { if listed == 0 { throw error }; skipped.insert(Self.dirKey(names)); continue }
             listed += 1
             if listed % 5 == 0 { scanning = "\(folder.title)（已看 \(listed) 个文件夹，\(out.count) 首）" }
             let subdirs = files.filter { $0.isDir && !$0.name.hasPrefix(".") && !skipDirs.contains($0.id) }
@@ -876,7 +883,15 @@ final class MusicStore: ObservableObject {
             var cueTracks: [MusicTrack] = []
             for cue in files where !cue.isDir && cue.ext == "cue" {
                 if slow { try? await Task.sleep(nanoseconds: 1_200_000_000) }
-                guard let d = try? await p.fetchData(cue), let text = MusicCue.decode(d), let sheet = MusicCue.parse(text) else { continue }
+                guard let d = try? await p.fetchData(cue), let text = MusicCue.decode(d), let sheet = MusicCue.parse(text) else {
+                    // A4 .cue 这次读不到：保留原来拆好的分轨，整轨文件不单独列出
+                    let key = Self.dirKey(names)
+                    let prev = tracks.filter { $0.folderId == folder.id && $0.isCue && $0.dir == key && audio.contains(where: { a in $0.file.id == a.id }) }
+                    cueTracks += prev
+                    let ids = Set(prev.map(\.file.id))
+                    audio.removeAll { ids.contains($0.id) }
+                    continue
+                }
                 var used: Set<String> = []
                 for (ct, end) in sheet.ranges() {
                     guard let a = MusicCue.match(ct.file, cue: cue, audio: audio) else { continue }
@@ -930,6 +945,8 @@ final class MusicStore: ObservableObject {
                 out.append(t)
             }
         }
+        // A4 到了 20000 个文件夹上限还没列完的：保留原来的歌，不删
+        for (_, n) in queue { skipped.insert(Self.dirKey(n)) }
         return (out, mvOut, newStamps, skipped)
     }
 

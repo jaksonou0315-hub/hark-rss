@@ -20,6 +20,9 @@ enum NameParser {
     private static let brackets = re(#"[\[【(（][^\]】)）]*[\]】)）]"#)
     private static let tags = re(#"(?<![A-Za-z0-9])(2160p|1080p|1080i|720p|480p|4k|uhd|bluray|blu-ray|bdrip|brrip|web-?dl|webrip|hdtv|hdrip|dvdrip|x26[45]|h\.?26[45]|hevc|avc|remux|hdr10?\+?|dv|dolby|dts(-hd)?|truehd|atmos|aac|ac3|ddp?5\.1|10bit|60fps|complete|国语|中字|双语|简繁|内封|内嵌)(?![A-Za-z0-9])"#)
     private static let leadingNumber = re(#"^\s*(\d{1,3})\s*$"#)
+    /// V5 「Show - 05」「[Group] Show - 05 [1080p]」式集号
+    private static let dashEp = re(#"\s-\s(\d{1,3})(?:v\d)?(?![0-9])(?=\s|\[|\(|【|$)"#)
+    private static let specialsDir = re(#"^\s*(?:specials?|sp|sps|extras?|特别篇|特別篇|特典|番外|OVA)\s*$"#)
 
     static func cnNumber(_ s: String) -> Int? {
         if let n = Int(s) { return n }
@@ -87,12 +90,20 @@ enum NameParser {
             episode = group(m, 1, original).flatMap { Int($0) }; markCut(m)
         } else if let m = first(leadingNumber, original) {
             episode = group(m, 1, original).flatMap { Int($0) }; markCut(m)
+        } else if let m = first(dashEp, original) {
+            episode = group(m, 1, original).flatMap { Int($0) }; markCut(m)
         }
         if let m = first(cnSeason, original) {
             if season == nil { season = group(m, 1, original).flatMap { cnNumber($0) } }
             markCut(m)
         }
-        if let m = first(yearRe, original) {
+        // V5 年份：优先括号里的，否则取最后一个（片名里本身带年份如「2046 (2004)」）
+        let yms = yearRe.matches(in: original, range: NSRange(original.startIndex..., in: original))
+        let ym = yms.first(where: { m in
+            guard let r = Range(m.range, in: original), r.lowerBound > original.startIndex else { return false }
+            return "([（【".contains(original[original.index(before: r.lowerBound)])
+        }) ?? yms.last
+        if let m = ym {
             year = group(m, 1, original).flatMap { Int($0) }
             // a leading year ("2012.mkv") is a title, not a year
             if let r = Range(m.range, in: original), r.lowerBound != original.startIndex { markCut(m) } else if original.count <= 5 { year = nil }
@@ -134,6 +145,13 @@ enum NameParser {
                     if year == nil { year = parsedParent.year }
                     break
                 }
+            }
+        }
+        // V5 季文件夹（Season 2 / 第二季 / Specials）始终参与：文件名里没有季号时用最近的季文件夹
+        if season == nil, episode != nil {
+            for p in parents.prefix(2) {
+                if first(specialsDir, p) != nil { season = 0; break }
+                if let m = first(cnSeason, p) ?? first(enSeason, p), let n = group(m, 1, p).flatMap({ cnNumber($0) }) { season = n; break }
             }
         }
         if episode != nil && season == nil { season = 1 }

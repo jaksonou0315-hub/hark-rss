@@ -739,7 +739,7 @@ final class LibraryStore: ObservableObject {
         defer { refreshingOnline = false; progress = ""; ScanLog.log(.info, "刷新在线影视数据结束") }
         TMDBCache.shared.clearSeasons()
         var xs = items
-        for i in xs.indices {
+        for i in xs.indices where (xs[i].tmdbId ?? 0) >= 0 {             // V4 本地 NFO 条目（tmdbId<0）不清，免得丢本地分集信息
             xs[i].keywords = nil                                     // enrich() refetches details for these
             if xs[i].isTV { for j in xs[i].files.indices where xs[i].files[j].episode != nil { xs[i].files[j].episodeTitle = nil; xs[i].files[j].still = nil } }
         }
@@ -776,6 +776,9 @@ final class LibraryStore: ObservableObject {
 
     func scan(force: Bool = true, manual: Bool = false) async {
         await waitLoaded()
+        // V3 源列表还没从磁盘恢复时先等（最多 15 秒），没恢复就不扫，免得把条目当成不存在删掉
+        for _ in 0..<30 where !SourceStore.shared.restored { try? await Task.sleep(nanoseconds: 500_000_000) }
+        guard SourceStore.shared.restored else { return }
         if manual { ScrapeFailures.shared.reset() }
         if scanning { rescanPending = true; pendingForce = pendingForce || force; return }
         var f = force
@@ -1019,9 +1022,11 @@ final class LibraryStore: ObservableObject {
                     item.collectionId = prev.collectionId; item.collectionName = prev.collectionName; item.collectionPoster = prev.collectionPoster
                     item.regions = prev.regions; item.lang = prev.lang
                     item.dbId = prev.dbId; item.dbRating = prev.dbRating; item.dbIntro = prev.dbIntro; item.dbGenres = prev.dbGenres
+                    item.logo = item.logo ?? prev.logo; item.nfoTmdb = item.nfoTmdb ?? prev.nfoTmdb      // V4
                     for i in item.files.indices {
                         if let pf = prev.files.first(where: { $0.id == item.files[i].id }) {
                             item.files[i].episodeTitle = pf.episodeTitle; item.files[i].still = pf.still
+                            item.files[i].episodeOverview = item.files[i].episodeOverview ?? pf.episodeOverview
                             if item.files[i].episode == nil, pf.episode != nil {          // 编辑信息里手动指定的季/集
                                 item.files[i].season = pf.season; item.files[i].episode = pf.episode
                             }
@@ -1209,9 +1214,12 @@ final class LibraryStore: ObservableObject {
     private func liveMergeDir(source: MediaSource, dir: RemoteFile?, name: String) async {
         let all = await ScanCenter.shared.snapshotFound(folders.filter { $0.sourceId == source.id })
         let dirPath = dir?.path ?? ""
+        // V6 归属按目录边界判断（「/影视/美剧」不再匹配「/影视/美剧2」）；没有路径的网盘才退回按文件夹名 / id
+        func under(_ path: String) -> Bool { path == dirPath || path.hasPrefix(dirPath.hasSuffix("/") ? dirPath : dirPath + "/") }
         let f = dir == nil ? all : all.filter { x in
-            (!dirPath.isEmpty && x.file.path.hasPrefix(dirPath)) || x.parents.contains(name) || x.folder.dir.id == dir?.id
+            dirPath.isEmpty ? (x.parents.contains(name) || x.folder.dir.id == dir?.id) : (under(x.file.path) || x.folder.dir.id == dir?.id)
         }
+        let fIds = Set(f.map(\.file.id))
         guard !f.isEmpty else { return }
         let current = items
         var (built, _) = await Task.detached(priority: .utility) { Self.buildItems(f, current: current) }.value
@@ -1265,9 +1273,12 @@ final class LibraryStore: ObservableObject {
         // whole library (90k+ files, several copies) for one folder pushed memory past 6 GB (jetsam, 2026-11-29)
         let all = await center.snapshotFound(folders.filter { $0.sourceId == source.id })
         let dirPath = dir?.path ?? ""
+        // V6 归属按目录边界判断（「/影视/美剧」不再匹配「/影视/美剧2」）；没有路径的网盘才退回按文件夹名 / id
+        func under(_ path: String) -> Bool { path == dirPath || path.hasPrefix(dirPath.hasSuffix("/") ? dirPath : dirPath + "/") }
         let f = dir == nil ? all : all.filter { x in
-            (!dirPath.isEmpty && x.file.path.hasPrefix(dirPath)) || x.parents.contains(name) || x.folder.dir.id == dir?.id
+            dirPath.isEmpty ? (x.parents.contains(name) || x.folder.dir.id == dir?.id) : (under(x.file.path) || x.folder.dir.id == dir?.id)
         }
+        let fIds = Set(f.map(\.file.id))
         let current = items
         var (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
         built = keepOtherSourceFiles(built, source: source.id)
@@ -1276,8 +1287,29 @@ final class LibraryStore: ObservableObject {
             lf.sourceId == source.id && (dir == nil || (lf.file.meta["dirPath"] ?? "").contains("/\(name)") || lf.file.path.contains("/\(name)/") || (!(dir?.path.isEmpty ?? true) && lf.file.path.hasPrefix(dir!.path)))
         } }.map(\.id))
         let removedUnder = Set(items(under: source, dir: dir).map(\.id))
-        var next = items.filter { !touched.contains($0.id) && !removedUnder.contains($0.id) }
-        next.insert(contentsOf: built.filter { touched.contains($0.id) }, at: 0)
+        // V6 同源但不在这个目录下的文件一律保留（以前同一部剧跨两个文件夹时，重扫其中一个会删掉另一个里的集）
+        func isUnder(_ lf: LibraryFile) -> Bool {
+            guard dir != nil, lf.sourceId == source.id else { return dir == nil && lf.sourceId == source.id }
+            if !dirPath.isEmpty, !lf.file.path.isEmpty { return under(lf.file.path) }
+            return fIds.contains(lf.file.id)
+        }
+        var outside: [String: [LibraryFile]] = [:]
+        for it in items where touched.contains(it.id) || removedUnder.contains(it.id) {
+            let keep = it.files.filter { !isUnder($0) }
+            if !keep.isEmpty { outside[it.id] = keep }
+        }
+        var rebuilt = built.filter { touched.contains($0.id) }
+        for i in rebuilt.indices {
+            guard let keep = outside.removeValue(forKey: rebuilt[i].id) else { continue }
+            let have = Set(rebuilt[i].files.map(\.id))
+            rebuilt[i].files += keep.filter { !have.contains($0.id) }
+        }
+        var next = items.compactMap { it -> LibraryItem? in
+            if !touched.contains(it.id) && !removedUnder.contains(it.id) { return it }
+            guard !touched.contains(it.id), let keep = outside[it.id] else { return nil }
+            var x = it; x.files = keep; return x
+        }
+        next.insert(contentsOf: rebuilt, at: 0)
         items = next
         save()
         let nb = built.filter { touched.contains($0.id) }
@@ -1482,9 +1514,22 @@ final class LibraryStore: ObservableObject {
                 cur.title = item.title; cur.originalTitle = item.originalTitle; cur.year = item.year; cur.overview = item.overview
                 cur.poster = item.poster; cur.backdrop = item.backdrop; cur.rating = item.rating; cur.tmdbId = item.tmdbId
                 cur.genres = item.genres; cur.kind = item.kind
+                // V4 其余元数据字段一起带上（以前漏了 logo / nfoTmdb / 豆瓣 id / 分级等，本地 NFO 信息会丢）
+                cur.certification = item.certification ?? cur.certification
+                cur.countries = item.countries ?? cur.countries
+                cur.keywords = item.keywords ?? cur.keywords
+                cur.collectionId = item.collectionId ?? cur.collectionId
+                cur.collectionName = item.collectionName ?? cur.collectionName
+                cur.collectionPoster = item.collectionPoster ?? cur.collectionPoster
+                cur.regions = item.regions ?? cur.regions
+                cur.lang = item.lang ?? cur.lang
+                cur.logo = item.logo ?? cur.logo
+                cur.nfoTmdb = item.nfoTmdb ?? cur.nfoTmdb
+                if cur.dbId == nil { cur.dbId = item.dbId; cur.dbRating = item.dbRating ?? cur.dbRating; cur.dbIntro = item.dbIntro ?? cur.dbIntro; cur.dbGenres = item.dbGenres ?? cur.dbGenres }
                 for i in cur.files.indices {
-                    if let f = item.files.first(where: { $0.id == cur.files[i].id }), f.episodeTitle != nil {
-                        cur.files[i].episodeTitle = f.episodeTitle; cur.files[i].still = f.still
+                    if let f = item.files.first(where: { $0.id == cur.files[i].id }) {
+                        if f.episodeTitle != nil { cur.files[i].episodeTitle = f.episodeTitle; cur.files[i].still = f.still }
+                        if f.episodeOverview != nil { cur.files[i].episodeOverview = f.episodeOverview }
                     }
                 }
                 xs[j] = cur

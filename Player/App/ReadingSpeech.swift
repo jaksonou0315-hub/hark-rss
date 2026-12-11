@@ -141,6 +141,7 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         idleRelease?.cancel(); idleRelease = nil
         stopPreview()
         try? AVAudioSession.sharedInstance().setActive(true)
+        PlaybackFocus.shared.claim(.speech)
         if usingKokoro {
             if let e = kEngine, !e.isRunning { try? e.start() }
             kNode?.play()
@@ -151,6 +152,8 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         updateNowPlaying()
     }
     func toggle() { pausedForPreview = false; paused ? resume() : pause() }
+    /// 1.23.199 别的播放者 claim 了焦点：朗读暂停（不结束，回来可继续）
+    func yieldFocus() { if active && !paused { pause() } }
 
     func stop() {
         stopPreview()
@@ -185,18 +188,18 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 
     private func begin() {
         active = true
-        MusicPlayer.shared.stopForVideo()     // 音乐在放就先暂停（同看视频时的做法）
         let s = AVAudioSession.sharedInstance()
         try? s.setCategory(.playback, mode: .spokenAudio, options: [])
         try? s.setActive(true)
+        PlaybackFocus.shared.claim(.speech)   // 1.23.199 全局当前播放者：音乐 / 视频让出
         let c = MPRemoteCommandCenter.shared()
         func add(_ cmd: MPRemoteCommand, _ act: @escaping @MainActor () -> Void) {
             let t = cmd.addTarget { _ in
                 MainActor.assumeIsolated {
+                    guard PlaybackFocus.shared.owner == .speech else { return .noActionableNowPlayingItem }
                     act()
-                    ReadingSpeech.shared.guardOthers()
+                    return .success
                 }
-                return .success
             }
             tokens.append((cmd, t))
         }
@@ -207,27 +210,16 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         add(c.previousTrackCommand) { ReadingSpeech.shared.onPrev?() }
     }
 
-    /// 音乐播放器自己的锁屏 target 也会收到同一下按键：朗读期间不让音乐跟着恢复，并把锁屏信息改回朗读
-    private func guardOthers() {
-        ReadAfter.run(0.2) {
-            let me = ReadingSpeech.shared
-            guard me.active else { return }
-            if MusicPlayer.shared.playing { MusicPlayer.shared.pause() }
-            me.updateNowPlaying()
-        }
-    }
-
     private func end() {
         for (cmd, t) in tokens { cmd.removeTarget(t) }
         tokens = []
         active = false
         paused = false
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        PlaybackFocus.shared.release(.speech)
     }
 
     private func updateNowPlaying() {
-        guard active else { return }
+        guard active, PlaybackFocus.shared.owner == .speech else { return }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: nowTitle,
             MPMediaItemPropertyArtist: usingKokoro ? "朗读 · Kokoro 人声" : "朗读",
@@ -357,7 +349,7 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         stopPreview()
         if active && !paused { pause(); pausedForPreview = true }
         if !active {
-            MusicPlayer.shared.stopForVideo()
+            MusicPlayer.shared.yieldFocus()
             let s = AVAudioSession.sharedInstance()
             try? s.setCategory(.playback, mode: .spokenAudio, options: [])
             try? s.setActive(true)

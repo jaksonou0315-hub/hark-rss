@@ -453,7 +453,11 @@ final class ScanCenter: ObservableObject {
         var out = ScanOutcome()
         let bySource = Dictionary(grouping: folders, by: \.sourceId)
         for (sid, fs) in bySource {
-            guard let src = SourceStore.shared.source(sid) else { continue }
+            // V3 源没读出来（启动还没恢复 / 读取失败）：记为失败文件夹，保留旧条目，绝不当成「空」删光
+            guard let src = SourceStore.shared.source(sid) else {
+                out.failedFolders.formUnion(fs.map(\.id.uuidString))
+                continue
+            }
             cancelled.remove(sid)
             if src.kind.isMediaServer {
                 await collectServer(src, fs, into: &out, progress: progress)

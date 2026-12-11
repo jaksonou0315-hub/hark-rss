@@ -117,6 +117,7 @@ final class NativePlayerModel: ObservableObject {
     func start() async {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
         try? AVAudioSession.sharedInstance().setActive(true)
+        PlaybackFocus.shared.claimVideo(self, controller: nil)   // 1.23.199 V2
         let provider = SourceStore.shared.provider(for: request.source)
         do {
             let p: PlayableMedia
@@ -235,6 +236,7 @@ final class NativePlayerModel: ObservableObject {
         // player view down, and AVPlayer threw from _removeAllLayersAndVideoTargets (闪退 on closing).
         guard !stopped else { return }
         stopped = true
+        PlaybackFocus.shared.releaseVideo(self)
         if let k = resumeKey, player.currentTime().seconds > 10 {
             let d = player.currentItem?.duration.seconds ?? 0
             if d.isFinite, d - player.currentTime().seconds < 5 { Resume.clear(k) } else { Resume.set(k, Int32(player.currentTime().seconds * 1000), total: Int32((d.isFinite ? d : 0) * 1000)) }

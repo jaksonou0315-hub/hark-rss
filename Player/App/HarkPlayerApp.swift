@@ -76,7 +76,7 @@ struct RootView: View {
         // 切到搜索时音乐页会消失，所以只在不在搜索标签时更新
         .onChange(of: music.pages) { _, p in if tab != 4 { searchMusic = tab == 0 && !p.isEmpty } }
         .onChange(of: favNav.inFolder) { _, v in if tab == 1 { favSearch = v } }
-        .onChange(of: router.request?.id) { _, v in if v != nil { MusicPlayer.shared.stopForVideo() } }   // 看视频时音乐暂停
+        .onChange(of: router.request?.id) { _, v in if v != nil { PlaybackFocus.shared.claim(.video) } else { PlaybackFocus.shared.release(.video) } }   // 1.23.199 看视频时音乐 / 朗读让出，关掉后交还
         .minimizingTabBar()
         .modifier(MusicAccessory(active: music.active))
         .modifier(MusicDeleteHost())
