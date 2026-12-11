@@ -1195,7 +1195,8 @@ struct HomeView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(items.prefix(30)) { it in
-                            NavigationLink(value: it) { WideTile(item: it) }.buttonStyle(.plain).categoryMenu(it)
+                            // 1.23.206：点「最近更新」进不了详情页 → 直接压入导航栈，整张卡可点
+                            Button { path.append(it) } label: { WideTile(item: it).contentShape(Rectangle()) }.buttonStyle(.plain).categoryMenu(it)
                         }
                     }
                     .padding(.horizontal, 16)
