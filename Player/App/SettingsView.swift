@@ -546,9 +546,14 @@ struct StorageDetailView: View {
             Row(id: "离线下载", dirs: [sup.appendingPathComponent("Downloads")]),
             Row(id: "刮削日志", dirs: [sup.appendingPathComponent("logs")]),
             Row(id: "AI 字幕模型", dirs: [sup.appendingPathComponent("Models")]),
+            // 1.23.185 阅读单独的缓存
+            Row(id: "阅读封面", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-covers")]),
+            Row(id: "阅读文件缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-files")]),
         ]
     }
-    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存"]
+    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存"]
+    /// 图片缓存（整个 Caches）里不算、不清这些自己有一行的目录
+    private static let ownRows: Set<String> = ["reading-covers", "reading-files"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
@@ -567,7 +572,7 @@ struct StorageDetailView: View {
             } footer: { Text("长按或点按某一项可单独清理。") }
             Section {
                 Button(role: .destructive) { askAll = true } label: { Text("清理全部缓存").frame(maxWidth: .infinity) }
-            } footer: { Text("清理海报、图片、视频、字幕和数据请求缓存（清掉海报后首页会重新下载）；文档、下载和 AI 模型不受影响。") }
+            } footer: { Text("清理海报、图片、视频、字幕、阅读和数据请求缓存（清掉海报后首页会重新下载）；文档、下载和 AI 模型不受影响。") }
         }.glassRows() }.glassPage()
         .navigationTitle("存储与缓存").navigationBarTitleDisplayMode(.inline)
         .task { await measure() }
@@ -589,12 +594,13 @@ struct StorageDetailView: View {
         for r in list {
             if r.id == "图片缓存" { URLCache.shared.removeAllCachedResponses() }
             if r.id == "海报缓存" { PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset(); continue }
+            if r.id == "阅读封面" { ReadingCovers.clearMemory() }
             for d in r.dirs {
                 var isDir: ObjCBool = false
                 guard fm.fileExists(atPath: d.path, isDirectory: &isDir) else { continue }
                 if isDir.boolValue {
                     // 图片缓存 = Caches minus the poster folder, which has its own row
-                    for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent != PosterCache.dir.lastPathComponent { try? fm.removeItem(at: u) }
+                    for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent != PosterCache.dir.lastPathComponent && !(r.id == "图片缓存" && Self.ownRows.contains(u.lastPathComponent)) { try? fm.removeItem(at: u) }
                 } else { try? fm.removeItem(at: d) }
             }
         }
@@ -622,10 +628,15 @@ struct StorageDetailView: View {
             var out = StorageDetailView.kinds()
             let subs = size(fm.temporaryDirectory.appendingPathComponent("subs")).0
             let posters = size(PosterCache.dir)
+            let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            let readCovers = size(caches.appendingPathComponent("reading-covers")), readFiles = size(caches.appendingPathComponent("reading-files"))
             for i in out.indices {
                 for d in out[i].dirs { let (b, n) = size(d); out[i].bytes += b; out[i].count += n }
                 if out[i].id == "视频缓存" { out[i].bytes = max(0, out[i].bytes - subs) }
-                if out[i].id == "图片缓存" { out[i].bytes = max(0, out[i].bytes - posters.0); out[i].count = max(0, out[i].count - posters.1) }
+                if out[i].id == "图片缓存" {
+                    out[i].bytes = max(0, out[i].bytes - posters.0 - readCovers.0 - readFiles.0)
+                    out[i].count = max(0, out[i].count - posters.1 - readCovers.1 - readFiles.1)
+                }
             }
             return out
         }.value

@@ -264,6 +264,7 @@ struct FolderView: View {
                 Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
             }
             MusicAddMenu(source: target.source, dir: f) { toast = $0 }
+            ReadingAddMenu(source: target.source, dir: f) { toast = $0 }   // 1.23.185 阅读
         }
     }
 
@@ -419,6 +420,9 @@ struct FolderView: View {
             .lockedContextMenu {
                 if f.isVideo {
                     Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+                }
+                if ReadExt.isReadable(f) {
+                    ReadingAddMenu(source: target.source, dir: f) { toast = $0 }   // 1.23.185 单个漫画 / 电子书文件
                 }
                 deleteSection(f)
             }

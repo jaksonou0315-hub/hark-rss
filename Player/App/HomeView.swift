@@ -993,6 +993,12 @@ struct HomeView: View {
                 case .brand(let b): BrandPageView(studio: b)
                 }
             }
+            .navigationDestination(for: ReadingRoute.self) { _ in ReadingHomeView() }
+            .onReceive(NotificationCenter.default.publisher(for: .readingOpenMusic)) { _ in
+                ReadingNav.fromReading = false
+                if !path.isEmpty { path.removeLast() }
+                path.append(ShelfRoute.music)
+            }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
             .sheet(isPresented: $showPending) { PendingMatchView().environmentObject(library) }
             // progress only feeds the 继续观看 row: refresh that row alone, and not at all while the player is up
@@ -1015,7 +1021,11 @@ struct HomeView: View {
                 if MenuGate.pending, !MenuGate.busy { MenuGate.pending = false; rebuild(force: true) }
             }
             .onReceive(marks.objectWillChange.debounce(for: .seconds(0.3), scheduler: RunLoop.main)) { _ in rebuild() }
-            .onAppear { rebuild(force: true) }
+            .onAppear {
+                // 1.23.185 从阅读页返回：阅读走单独的通道，不重排首页
+                if ReadingNav.fromReading { ReadingNav.fromReading = false; return }
+                rebuild(force: true)
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 if bgDirty { bgDirty = false; rebuild(force: true) }
             }
@@ -1048,6 +1058,12 @@ struct HomeView: View {
             }
             .glass(in: Circle(), interactive: true)
             .accessibilityLabel("音乐")
+            // 1.23.185 阅读（漫画 + 电子书）：单独的通道，进出不重排媒体库首页
+            Button { ReadingNav.fromReading = true; path.append(ReadingRoute.home) } label: {
+                Image(systemName: "book").font(.headline).frame(width: 44, height: 44)
+            }
+            .glass(in: Circle(), interactive: true)
+            .accessibilityLabel("阅读")
             LockedMenu {
                 // 1.23.50 整理：扫描 → 整理
                 Section {

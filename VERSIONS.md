@@ -536,3 +536,4 @@
 - 1.23.182 (369)：文件源 ⋯ 菜单加「重新扫描」；「删除源文件…」出现在长按（文件夹/文件）、子文件夹右上角 ⋯（收藏那一层不出）、搜索收藏结果长按（另有重新扫描）。SourceDelete.swift，LibraryStore.forgetRemote。
 - 1.23.183 (370): 多选「移到分类」与详情页 ⋯「移到分类」统一改为 CategorySheet 分类面板（CategoryPick：ids/当前/BL·厂牌子分类/onPick），不再用长菜单。
 - 1.23.184 (371): 音乐 Cover Flow 停歪修复——viewAligned+负间距改为 CoverFlowSnap 固定步长(side*0.72)吸附，左右边距用实际宽度。
+- 1.23.185 (372): 阅读（漫画 + 电子书）。媒体库右上角 📖 进入，页内顶部 影视/音乐/阅读 切换器 + 漫画/电子书 玻璃标签；文件源长按「添加到阅读库 › 漫画/电子书」。单独通道：Application Support/Reading（库/进度/书签）、Caches/reading-covers（JPEG 封面）、Caches/reading-files（下载 + EPUB 解压），自己的扫描队列；存储与缓存加「阅读封面」「阅读文件缓存」两行。漫画 CBZ/ZIP、PDF、图片文件夹（RAR 未支持，ZIP 伪装的 CBR 可开）；电子书 EPUB/PDF/TXT（GBK 自动识别、按章节标题切章），朗读 AVSpeechSynthesizer。Reading*.swift。

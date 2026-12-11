@@ -1,0 +1,412 @@
+import SwiftUI
+import UIKit
+
+// MARK: - 阅读首页（媒体库右上角 → 阅读）1.23.185
+// 只观察 ReadingStore，不观察 LibraryStore / MusicStore；背景直接用 TimeMeshBackground（VideoBackdrop 会观察片库）。
+
+enum ReadingRoute: Hashable { case home }
+
+extension Notification.Name {
+    /// 阅读页顶部切换器点「音乐」：媒体库导航栈换成音乐页
+    static let readingOpenMusic = Notification.Name("reading.openMusic")
+}
+
+enum ReadingNav {
+    /// 从阅读页回到媒体库首页时不重排首页（阅读走单独的通道，进出不触发影视刷新）
+    @MainActor static var fromReading = false
+}
+
+struct ReadOpen: Identifiable, Hashable {
+    var book: ReadBook
+    var chapter: Int?
+    var id: String { book.id + "|\(chapter ?? -1)" }
+}
+
+/// 页面顶部：影视 / 音乐 / 阅读
+struct ReadingSwitcher: View {
+    var onVideo: () -> Void
+    var onMusic: () -> Void
+    var body: some View {
+        HStack(spacing: 2) {
+            seg("影视", "movieclapper", on: false, onVideo)
+            Rectangle().fill(.white.opacity(0.25)).frame(width: 0.7, height: 18)
+            seg("音乐", "music.note", on: false, onMusic)
+            seg("阅读", "book", on: true) {}
+        }
+        .padding(4)
+        .glass(in: Capsule())
+    }
+    private func seg(_ t: String, _ icon: String, on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 5) { Image(systemName: icon); Text(t) }
+                .font(.subheadline.weight(on ? .semibold : .regular))
+                .padding(.horizontal, 11).frame(height: 34)
+                .background { if on { Capsule().fill(.white.opacity(0.28)) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white.opacity(on ? 1 : 0.85))
+    }
+}
+
+struct ReadingHomeView: View {
+    @ObservedObject private var store = ReadingStore.shared
+    @AppStorage("reading.tab") private var tab = 0
+    @State private var open: ReadOpen?
+    @State private var series: ReadBook?
+    @State private var showFolders = false
+    @Environment(\.dismiss) private var dismiss
+
+    private var kind: ReadKind { tab == 0 ? .comic : .ebook }
+    private let cols = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            TimeMeshBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    header
+                    tabs
+                    if let s = store.status {
+                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.footnote).lineLimit(1) }
+                            .padding(.horizontal, 14).frame(height: 36).glass(in: Capsule())
+                            .padding(.horizontal, 16)
+                    }
+                    let all = store.list(kind)
+                    if all.isEmpty {
+                        empty
+                    } else {
+                        continueSection
+                        recentSection(all)
+                        allSection(all)
+                    }
+                }
+                .padding(.top, 8)
+                .padding(.bottom, 120)
+            }
+            .scrollIndicators(.hidden)
+            .hideTopEdge()
+        }
+        .foregroundStyle(.white)
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $series) { b in ReadingSeriesView(bookId: b.id) }
+        .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
+        .sheet(isPresented: $showFolders) { ReadingFoldersView() }
+        .onAppear { ReadingNav.fromReading = true }
+    }
+
+    // MARK: header
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            Text("阅读").font(.system(size: 40, weight: .bold))
+            Spacer(minLength: 8)
+            ReadingSwitcher(onVideo: { dismiss() }, onMusic: { NotificationCenter.default.post(name: .readingOpenMusic, object: nil) })
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 2) {
+                ForEach(ReadKind.allCases) { k in
+                    let on = kind == k
+                    Button { tab = k == .comic ? 0 : 1 } label: {
+                        Text(k.title).font(.headline.weight(on ? .bold : .regular))
+                            .frame(width: 92, height: 38)
+                            .background { if on { Capsule().fill(.white.opacity(0.3)) } }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white.opacity(on ? 1 : 0.7))
+                }
+            }
+            .padding(4)
+            .glass(in: Capsule())
+            Spacer()
+            LockedMenu {
+                Section {
+                    Button { showFolders = true } label: { Label("管理阅读文件夹", systemImage: "folder.badge.gearshape") }
+                    Button { store.rescanAll() } label: { Label("重新扫描阅读库", systemImage: "arrow.clockwise") }
+                }
+            } label: {
+                Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
+            }
+            .glass(in: Circle(), interactive: true)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var empty: some View {
+        VStack(spacing: 12) {
+            Image(systemName: kind == .comic ? "book.pages" : "books.vertical").font(.system(size: 46)).foregroundStyle(.white.opacity(0.8))
+            Text(kind == .comic ? "还没有漫画" : "还没有电子书").font(.headline)
+            Text(kind == .comic
+                 ? "到「文件源」里长按放漫画的文件夹，选「添加到阅读库」→「漫画」。支持 CBZ / ZIP、PDF 和图片文件夹。"
+                 : "到「文件源」里长按放电子书的文件夹，选「添加到阅读库」→「电子书」。支持 EPUB、PDF 和 TXT。")
+                .font(.footnote).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .glassCard(22)
+        .padding(.horizontal, 16)
+        .padding(.top, 30)
+    }
+
+    // MARK: sections
+
+    @ViewBuilder private var continueSection: some View {
+        let list = Array(store.continueList(kind).prefix(3))
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("继续阅读").font(.title3.bold()).padding(.horizontal, 16)
+                ForEach(list, id: \.0.id) { item in
+                    Button { tapBook(item.0, resume: true) } label: { continueCard(item.0, item.1) }
+                        .buttonStyle(.plain)
+                        .lockedContextMenu { bookMenu(item.0) }
+                }
+            }
+        }
+    }
+
+    private func continueCard(_ b: ReadBook, _ p: ReadProgress) -> some View {
+        HStack(spacing: 14) {
+            ReadingCoverView(book: b).frame(width: 64, height: 84).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 8) {
+                Text(b.title).font(.title3.weight(.semibold)).lineLimit(1)
+                Text(Self.progressText(b, p)).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                ProgressView(value: min(1, max(0, p.percent))).tint(.white)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .glassCard(22)
+        .padding(.horizontal, 16)
+        .contentShape(Rectangle())
+    }
+
+    static func progressText(_ b: ReadBook, _ p: ReadProgress) -> String {
+        if b.kind == .comic {
+            var parts: [String] = []
+            if b.isSeries, b.chapters.indices.contains(p.chapter) { parts.append(b.chapters[p.chapter].title) }
+            if p.pages > 0 { parts.append("第\(p.page + 1)/\(p.pages)页") }
+            return parts.isEmpty ? "\(Int(p.percent * 100))%" : parts.joined(separator: " · ")
+        }
+        return "已读 \(Int((p.percent * 100).rounded()))%"
+    }
+
+    private func recentSection(_ all: [ReadBook]) -> some View {
+        let recent = Array(all.sorted { $0.added > $1.added }.prefix(12))
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("最近添加").font(.title3.bold()).padding(.horizontal, 16)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(recent) { b in
+                        Button { tapBook(b, resume: true) } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ReadingCoverView(book: b).frame(width: 112, height: 150)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                Text(b.title).font(.subheadline).lineLimit(1).frame(width: 112, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .lockedContextMenu { bookMenu(b) }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func allSection(_ all: [ReadBook]) -> some View {
+        let sorted = all.sorted { ReadExt.natural($0.title, $1.title) }
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(kind == .comic ? "全部漫画" : "全部电子书").font(.title3.bold()).padding(.horizontal, 16)
+            LazyVGrid(columns: cols, spacing: 16) {
+                ForEach(sorted) { b in
+                    Button { tapBook(b, resume: true) } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ReadingCoverView(book: b)
+                                .aspectRatio(0.72, contentMode: .fit)
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay(alignment: .topTrailing) {
+                                    Text(b.isSeries ? "\(b.chapters.count)话" : b.format.badge)
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 7).frame(height: 20)
+                                        .glass(in: Capsule())
+                                        .padding(6)
+                                }
+                            Text(b.title).font(.subheadline).lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .lockedContextMenu { bookMenu(b) }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder private func bookMenu(_ b: ReadBook) -> some View {
+        Section {
+            Button { tapBook(b, resume: true) } label: { Label("继续阅读", systemImage: "book") }
+            if b.isSeries { Button { series = b } label: { Label("查看全部章节", systemImage: "list.bullet") } }
+            Button { store.clearProgress(b.id); open = ReadOpen(book: b, chapter: 0) } label: { Label("从头阅读", systemImage: "arrow.counterclockwise") }
+        }
+        Section {
+            Button { store.markFinished(b) } label: { Label("标为已读完", systemImage: "checkmark.circle") }
+            Button { store.clearProgress(b.id) } label: { Label("清除阅读进度", systemImage: "eraser") }
+        }
+        Section {
+            Button(role: .destructive) { store.removeBook(b) } label: { Label("从阅读库移除", systemImage: "trash") }
+        }
+    }
+
+    private func tapBook(_ b: ReadBook, resume: Bool) {
+        if b.kind == .comic, b.isSeries, store.prog(b.id) == nil { series = b; return }
+        open = ReadOpen(book: b, chapter: nil)
+    }
+}
+
+/// 封面：阅读自己的封面缓存
+struct ReadingCoverView: View {
+    let book: ReadBook
+    @State private var img: UIImage?
+    var body: some View {
+        ZStack {
+            if let img {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else {
+                Rectangle().fill(.clear).glassCard(16)
+                if book.format == .txt || book.format == .epub {
+                    Text(book.title).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(4)
+                        .foregroundStyle(.white.opacity(0.9)).padding(10)
+                } else {
+                    Image(systemName: "photo.on.rectangle").font(.title2).foregroundStyle(.white.opacity(0.6))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .task(id: book.id) {
+            if let c = ReadingCovers.cached(book.id) { img = c; return }
+            img = await ReadingCovers.load(book)
+        }
+    }
+}
+
+/// 漫画系列：章节列表
+struct ReadingSeriesView: View {
+    let bookId: String
+    @ObservedObject private var store = ReadingStore.shared
+    @State private var open: ReadOpen?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            TimeMeshBackground()
+            if let b = store.book(bookId) {
+                let p = store.prog(b.id)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack {
+                            Button { dismiss() } label: { Image(systemName: "chevron.left").font(.headline).frame(width: 44, height: 44) }
+                                .glass(in: Circle(), interactive: true)
+                            Spacer()
+                        }
+                        HStack(alignment: .bottom, spacing: 16) {
+                            ReadingCoverView(book: b).frame(width: 110, height: 150).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(b.title).font(.title2.bold()).lineLimit(2)
+                                Text("共 \(b.chapters.count) 话 · \(b.format.badge)").font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                                Button { open = ReadOpen(book: b, chapter: nil) } label: {
+                                    Text(p == nil ? "开始阅读" : "继续 \(b.chapters.indices.contains(p!.chapter) ? b.chapters[p!.chapter].title : "")")
+                                        .font(.subheadline.weight(.semibold)).lineLimit(1)
+                                        .padding(.horizontal, 16).frame(height: 38)
+                                }
+                                .buttonStyle(.plain)
+                                .glass(in: Capsule(), interactive: true)
+                            }
+                        }
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(b.chapters.enumerated()), id: \.element.id) { i, c in
+                                Button { open = ReadOpen(book: b, chapter: i) } label: {
+                                    HStack {
+                                        Text(c.title).font(.body).lineLimit(1)
+                                        Spacer()
+                                        if p?.chapter == i { Image(systemName: "bookmark.fill").foregroundStyle(.yellow) }
+                                        else if let p, i < p.chapter { Text("已读").font(.caption).foregroundStyle(.white.opacity(0.5)) }
+                                    }
+                                    .padding(.horizontal, 16).frame(height: 50)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                if i < b.chapters.count - 1 { Divider().overlay(.white.opacity(0.12)).padding(.leading, 16) }
+                            }
+                        }
+                        .glassCard(20)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 120)
+                }
+                .scrollIndicators(.hidden)
+                .hideTopEdge()
+            }
+        }
+        .foregroundStyle(.white)
+        .toolbar(.hidden, for: .navigationBar)
+        .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
+    }
+}
+
+/// 漫画 / 电子书阅读器入口
+struct ReadingReaderHost: View {
+    let open: ReadOpen
+    var body: some View {
+        if open.book.kind == .comic {
+            ReadingComicReader(book: open.book, chapter: open.chapter)
+        } else {
+            ReadingEbookReader(book: open.book)
+        }
+    }
+}
+
+/// 阅读库文件夹管理
+struct ReadingFoldersView: View {
+    @ObservedObject private var store = ReadingStore.shared
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                Group {
+                    if store.folders.isEmpty {
+                        Text("还没有添加文件夹。到「文件源」里长按文件夹，选「添加到阅读库」。").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(store.folders) { f in
+                        HStack(spacing: 12) {
+                            Image(systemName: f.kind.icon).frame(width: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(f.name).lineLimit(1)
+                                Text("\(f.sourceName) · \(f.kind.title) · \(store.books.filter { $0.folderId == f.id }.count) 本").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .swipeActions {
+                            Button(role: .destructive) { store.remove(f) } label: { Label("移除", systemImage: "trash") }
+                            Button { store.enqueue(f) } label: { Label("扫描", systemImage: "arrow.clockwise") }.tint(.blue)
+                        }
+                    }
+                }
+                .glassRows()
+            }
+            .scrollContentBackground(.hidden).hideTopEdge()
+            .background { TimeMeshBackground() }
+            .navigationTitle("阅读文件夹")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+            }
+        }
+    }
+}

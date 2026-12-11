@@ -1,0 +1,299 @@
+import Foundation
+
+// MARK: - 阅读：EPUB / TXT 解析（只给阅读用）
+
+struct ReadTocItem: Hashable, Identifiable {
+    var id: String { "\(chapter)|\(level)|\(title)" }
+    var title: String
+    var chapter: Int
+    var level: Int = 0
+}
+
+/// 小型 XML 树（container.xml / OPF / nav / NCX）
+final class ReadXMLNode {
+    let name: String
+    let attrs: [String: String]
+    var children: [ReadXMLNode] = []
+    var text = ""
+    weak var parent: ReadXMLNode?
+    init(name: String, attrs: [String: String]) { self.name = name; self.attrs = attrs }
+
+    func attr(_ k: String) -> String? { attrs[k.lowercased()] }
+    func all(_ n: String) -> [ReadXMLNode] {
+        var out: [ReadXMLNode] = []
+        func go(_ x: ReadXMLNode) { for c in x.children { if c.name == n { out.append(c) }; go(c) } }
+        go(self)
+        return out
+    }
+    func first(_ n: String) -> ReadXMLNode? { all(n).first }
+    var fullText: String { text + children.map(\.fullText).joined() }
+    func depth(of n: String) -> Int { var d = 0; var p = parent; while let x = p { if x.name == n { d += 1 }; p = x.parent }; return d }
+}
+
+final class ReadXML: NSObject, XMLParserDelegate {
+    private var root: ReadXMLNode?
+    private var stack: [ReadXMLNode] = []
+
+    static func parse(_ d: Data) -> ReadXMLNode? {
+        var data = d
+        // XHTML 里常见的 HTML 实体 XMLParser 不认识，先换成数字实体
+        if var s = String(data: d, encoding: .utf8) {
+            for (k, v) in ["&nbsp;": "&#160;", "&copy;": "&#169;", "&mdash;": "&#8212;", "&ndash;": "&#8211;", "&hellip;": "&#8230;",
+                           "&ldquo;": "&#8220;", "&rdquo;": "&#8221;", "&lsquo;": "&#8216;", "&rsquo;": "&#8217;", "&middot;": "&#183;"] {
+                s = s.replacingOccurrences(of: k, with: v)
+            }
+            data = Data(s.utf8)
+        }
+        let x = ReadXML()
+        let p = XMLParser(data: data)
+        p.delegate = x
+        p.shouldProcessNamespaces = false
+        p.shouldResolveExternalEntities = false
+        _ = p.parse()
+        return x.root
+    }
+
+    private static func local(_ n: String) -> String {
+        (n.split(separator: ":").last.map(String.init) ?? n).lowercased()
+    }
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+        var a: [String: String] = [:]
+        for (k, v) in attributeDict { a[Self.local(k)] = v; a[k.lowercased()] = v }
+        let n = ReadXMLNode(name: Self.local(elementName), attrs: a)
+        n.parent = stack.last
+        if let p = stack.last { p.children.append(n) } else { root = n }
+        stack.append(n)
+    }
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        stack.last?.text += string
+    }
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        _ = stack.popLast()
+    }
+}
+
+// MARK: - EPUB
+
+final class ReadEpub {
+    let root: URL
+    var title: String = ""
+    var spine: [URL] = []
+    var toc: [ReadTocItem] = []
+
+    private init(root: URL) { self.root = root }
+
+    /// 相对路径解析（处理 ../ 和 %20）
+    static func resolve(_ base: String, _ href: String) -> String {
+        let h = (href.components(separatedBy: "#").first ?? href).removingPercentEncoding ?? href
+        var parts = base.isEmpty ? [] : base.split(separator: "/").map(String.init)
+        for c in h.split(separator: "/").map(String.init) {
+            if c == "." || c.isEmpty { continue }
+            if c == ".." { if !parts.isEmpty { parts.removeLast() } } else { parts.append(c) }
+        }
+        return parts.joined(separator: "/")
+    }
+    static func dirOf(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
+
+    /// 解压（已经解压过就直接用）并解析
+    static func open(_ file: URL) throws -> ReadEpub {
+        let fm = FileManager.default
+        let root = file.deletingLastPathComponent().appendingPathComponent("epub-" + file.deletingPathExtension().lastPathComponent, isDirectory: true)
+        let marker = root.appendingPathComponent(".hark-done")
+        if !fm.fileExists(atPath: marker.path) {
+            try? fm.removeItem(at: root)
+            let z = try ReadZip(url: file)
+            try z.extractAll(to: root)
+            try Data().write(to: marker)
+        }
+        let e = ReadEpub(root: root)
+        try e.parse()
+        return e
+    }
+
+    private func parse() throws {
+        let fm = FileManager.default
+        var opfPath = ""
+        if let d = fm.contents(atPath: root.appendingPathComponent("META-INF/container.xml").path),
+           let x = ReadXML.parse(d), let rf = x.first("rootfile"), let p = rf.attr("full-path") {
+            opfPath = p
+        } else if let any = fm.enumerator(atPath: root.path)?.compactMap({ $0 as? String }).first(where: { $0.lowercased().hasSuffix(".opf") }) {
+            opfPath = any
+        }
+        guard !opfPath.isEmpty, let od = fm.contents(atPath: root.appendingPathComponent(opfPath).path), let opf = ReadXML.parse(od) else {
+            throw AppError.message("EPUB 文件结构无法识别")
+        }
+        let base = Self.dirOf(opfPath)
+        title = opf.first("title")?.fullText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var items: [String: (href: String, type: String, props: String)] = [:]
+        for it in opf.all("item") {
+            guard let id = it.attr("id"), let href = it.attr("href") else { continue }
+            items[id] = (Self.resolve(base, href), it.attr("media-type") ?? "", it.attr("properties") ?? "")
+        }
+        var paths: [String] = []
+        let spineNode = opf.first("spine")
+        for ref in spineNode?.all("itemref") ?? [] {
+            if let id = ref.attr("idref"), let it = items[id] { paths.append(it.href) }
+        }
+        if paths.isEmpty {
+            paths = items.values.filter { $0.type.contains("html") }.map { $0.href }.sorted { ReadExt.natural($0, $1) }
+        }
+        spine = paths.map { root.appendingPathComponent($0) }
+        guard !spine.isEmpty else { throw AppError.message("EPUB 里没有章节") }
+        func index(_ path: String) -> Int? { paths.firstIndex(of: path) }
+
+        // nav（EPUB3）
+        if let nav = items.values.first(where: { $0.props.contains("nav") }),
+           let d = fm.contents(atPath: root.appendingPathComponent(nav.href).path), let x = ReadXML.parse(d) {
+            let navs = x.all("nav")
+            let tocNav = navs.first { ($0.attr("type") ?? "").contains("toc") } ?? navs.first
+            let navBase = Self.dirOf(nav.href)
+            for a in tocNav?.all("a") ?? [] {
+                guard let href = a.attr("href"), let i = index(Self.resolve(navBase, href)) else { continue }
+                let t = a.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !t.isEmpty { toc.append(ReadTocItem(title: t, chapter: i, level: max(0, a.depth(of: "ol") - 1))) }
+            }
+        }
+        // NCX（EPUB2）
+        if toc.isEmpty {
+            let ncxId = spineNode?.attr("toc")
+            let ncx = ncxId.flatMap { items[$0] } ?? items.values.first { $0.type.contains("ncx") }
+            if let ncx, let d = fm.contents(atPath: root.appendingPathComponent(ncx.href).path), let x = ReadXML.parse(d) {
+                let nb = Self.dirOf(ncx.href)
+                for np in x.all("navpoint") {
+                    guard let src = np.children.first(where: { $0.name == "content" })?.attr("src"), let i = index(Self.resolve(nb, src)) else { continue }
+                    let t = np.children.first(where: { $0.name == "navlabel" })?.fullText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if !t.isEmpty { toc.append(ReadTocItem(title: t, chapter: i, level: np.depth(of: "navpoint"))) }
+                }
+            }
+        }
+        if toc.isEmpty {
+            toc = spine.indices.map { ReadTocItem(title: "第 \($0 + 1) 节", chapter: $0) }
+        }
+    }
+
+    func chapterTitle(_ i: Int) -> String {
+        toc.last(where: { $0.chapter <= i })?.title ?? title
+    }
+
+    /// 章节纯文本（搜索 / 朗读）
+    func plainText(_ i: Int) -> String {
+        guard spine.indices.contains(i), let d = FileManager.default.contents(atPath: spine[i].path) else { return "" }
+        let s = String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
+        return Self.strip(s)
+    }
+
+    static func strip(_ html: String) -> String {
+        var s = html
+        for p in [#"(?is)<head.*?</head>"#, #"(?is)<script.*?</script>"#, #"(?is)<style.*?</style>"#] {
+            s = s.replacingOccurrences(of: p, with: "", options: .regularExpression)
+        }
+        s = s.replacingOccurrences(of: #"(?i)<br\s*/?>|</p>|</div>|</h[1-6]>|</li>"#, with: "\n", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+        for (k, v) in ["&nbsp;": " ", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#160;": " ", "&apos;": "'", "&amp;": "&"] {
+            s = s.replacingOccurrences(of: k, with: v)
+        }
+        s = s.replacingOccurrences(of: #"\n[ \t\u3000]*\n+"#, with: "\n", options: .regularExpression)
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 封面图片（不解压整本：直接从压缩包里取）
+    static func coverData(_ z: ReadZip) -> Data? {
+        func entry(_ path: String) -> ReadZip.Entry? { z.entries.first { $0.name == path } ?? z.entries.first { $0.name.lowercased() == path.lowercased() } }
+        var opfPath: String?
+        if let c = entry("META-INF/container.xml"), let d = try? z.data(c), let x = ReadXML.parse(d) { opfPath = x.first("rootfile")?.attr("full-path") }
+        if opfPath == nil { opfPath = z.entries.first { $0.name.lowercased().hasSuffix(".opf") }?.name }
+        if let op = opfPath, let oe = entry(op), let od = try? z.data(oe), let opf = ReadXML.parse(od) {
+            let base = dirOf(op)
+            let items = opf.all("item")
+            var href: String?
+            if let cid = opf.all("meta").first(where: { $0.attr("name") == "cover" })?.attr("content"),
+               let it = items.first(where: { $0.attr("id") == cid }) { href = it.attr("href") }
+            if href == nil { href = items.first(where: { ($0.attr("properties") ?? "").contains("cover-image") })?.attr("href") }
+            if href == nil {
+                href = items.first(where: { ($0.attr("id") ?? "").lowercased().contains("cover") && ($0.attr("media-type") ?? "").hasPrefix("image") })?.attr("href")
+            }
+            if let h = href, let e = entry(resolve(base, h)), let d = try? z.data(e) { return d }
+        }
+        if let e = z.imageEntries.first(where: { $0.name.lowercased().contains("cover") }) ?? z.imageEntries.first { return try? z.data(e) }
+        return nil
+    }
+}
+
+// MARK: - TXT
+
+struct ReadTxtChapter: Hashable {
+    var title: String
+    var text: String
+}
+
+enum ReadTxt {
+    static func decode(_ d: Data) -> String {
+        let b = [UInt8](d.prefix(4))
+        if b.count >= 3, b[0] == 0xEF, b[1] == 0xBB, b[2] == 0xBF { return String(decoding: d.dropFirst(3), as: UTF8.self) }
+        if b.count >= 2, b[0] == 0xFF, b[1] == 0xFE, let s = String(data: d, encoding: .utf16LittleEndian) { return s }
+        if b.count >= 2, b[0] == 0xFE, b[1] == 0xFF, let s = String(data: d, encoding: .utf16BigEndian) { return s }
+        if let s = String(data: d, encoding: .utf8) { return s }
+        let gb = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+        if let s = String(data: d, encoding: gb) { return s }
+        let big5 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.big5.rawValue)))
+        if let s = String(data: d, encoding: big5) { return s }
+        return String(data: d, encoding: .isoLatin1) ?? String(decoding: d, as: UTF8.self)
+    }
+
+    static let headingPattern = #"(?m)^[ \t\u3000]*((第[0-9０-９零〇一二三四五六七八九十百千万两]+[章回节節卷集部篇话話][^\n]{0,40})|((Chapter|CHAPTER)\s+[0-9IVXLCivxlc]+[^\n]{0,40})|((序章|序言|楔子|引子|尾声|尾聲|后记|後記|番外)[^\n]{0,30}))[ \t\u3000]*$"#
+
+    static func load(_ url: URL) throws -> [ReadTxtChapter] {
+        let d = try Data(contentsOf: url, options: .mappedIfSafe)
+        let s = decode(d).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        return split(s)
+    }
+
+    static func split(_ s: String) -> [ReadTxtChapter] {
+        let ns = s as NSString
+        var out: [ReadTxtChapter] = []
+        if let re = try? NSRegularExpression(pattern: headingPattern) {
+            let ms = re.matches(in: s, range: NSRange(location: 0, length: ns.length))
+            if ms.count >= 2 {
+                let pre = ns.substring(to: ms[0].range.location).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !pre.isEmpty { out.append(ReadTxtChapter(title: "开始", text: pre)) }
+                for (i, m) in ms.enumerated() {
+                    let title = ns.substring(with: m.range).trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{3000}")))
+                    let start = m.range.location + m.range.length
+                    let end = i + 1 < ms.count ? ms[i + 1].range.location : ns.length
+                    let body = end > start ? ns.substring(with: NSRange(location: start, length: end - start)) : ""
+                    out.append(ReadTxtChapter(title: title, text: body))
+                }
+                return out
+            }
+        }
+        // 没有章节标题：按约 6000 字切
+        var idx = 0, n = 1
+        let len = ns.length
+        while idx < len {
+            var end = min(len, idx + 6000)
+            if end < len {
+                let r = ns.range(of: "\n", options: [], range: NSRange(location: end, length: min(800, len - end)))
+                if r.location != NSNotFound { end = r.location + 1 }
+            }
+            out.append(ReadTxtChapter(title: "第 \(n) 部分", text: ns.substring(with: NSRange(location: idx, length: end - idx))))
+            idx = end; n += 1
+        }
+        if out.isEmpty { out.append(ReadTxtChapter(title: "正文", text: s)) }
+        return out
+    }
+
+    static func esc(_ s: String) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+    }
+
+    static func html(_ c: ReadTxtChapter, css: String) -> String {
+        var h = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no\"><style id=\"hark-read\">\(css)</style></head><body><h2 class=\"hark-ch\">\(esc(c.title))</h2>"
+        for line in c.text.split(separator: "\n") {
+            let t = line.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{3000}")))
+            if !t.isEmpty { h += "<p>\(esc(t))</p>" }
+        }
+        h += "</body></html>"
+        return h
+    }
+}

@@ -202,6 +202,7 @@ struct FavoriteSourcesView: View {
                     toast = "正在只扫新增 \(f.title)…"
                     Task { await library.rescanDir(source: s, dir: f.dir, newOnly: true); toast = "已扫完新增 \(f.title)" }
                 } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
+                ReadingAddMenu(source: s, dir: f.dir) { toast = $0 }   // 1.23.185 阅读
               }
               Section {
                 Button(role: .destructive) { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: { Label("取消收藏", systemImage: "star.slash") }
