@@ -1,12 +1,12 @@
 #!/bin/bash
-# 1.23.197 漫画 AI 上色：ONNX Runtime 1.20.0 静态库（MIT，CocoaPods onnxruntime-c 包）+ ColorUNet-Manga-61M fp16 模型（MIT）
+# 1.23.197 漫画 AI 上色：ONNX Runtime 1.30.0 iOS 静态 xcframework（MIT，csukuangfj/onnxruntime-libs 预编译；官方 download.onnxruntime.ai 证书坏）+ ColorUNet-Manga-61M fp16 模型（MIT）
 # 都不进 git；CI / 本地出包在 xcodegen 之前跑（由 fetch-sherpa.sh 末尾调用）
 set -euo pipefail
 cd "$(dirname "$0")/.."            # → Player/
-OV=1.20.0
+OV=1.30.0
 if [ ! -f Frameworks/ort/.v$OV ]; then
   rm -rf Frameworks/ort /tmp/ort-x; mkdir -p Frameworks/ort /tmp/ort-x
-  curl -fsSL --retry 3 -o /tmp/ort.zip "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-$OV.zip"
+  curl -fsSL --retry 3 -o /tmp/ort.zip "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v$OV/onnxruntime-ios-static-xcframework-$OV.xcframework.zip"
   unzip -q -o /tmp/ort.zip -d /tmp/ort-x
   XF=$(find /tmp/ort-x -maxdepth 3 -name "onnxruntime.xcframework" -type d | head -1)
   H=$(dirname "$(find /tmp/ort-x -name onnxruntime_c_api.h | head -1)")
