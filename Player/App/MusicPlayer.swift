@@ -103,6 +103,18 @@ final class MusicPlayer: ObservableObject {
 
     private init() {
         // 1.23.199 来电等中断改由 PlaybackFocus 统一处理（记下中断前是否在放，只恢复当时在放的播放者）
+        // A10 进后台：先存当前进度并立即写盘（后台任务保护），不靠 1 秒防抖
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                var bg = UIBackgroundTaskIdentifier.invalid
+                bg = UIApplication.shared.beginBackgroundTask(withName: "music-resume") { UIApplication.shared.endBackgroundTask(bg); bg = .invalid }
+                let me = MusicPlayer.shared
+                if me.pendingSeek == nil { me.saveResume() }
+                MusicResume.shared.flushNow()
+                MusicResume.podcasts.flushNow()
+                if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
+            }
+        }
         // 拔耳机 / 断开蓝牙：暂停（系统音乐 App 的做法）
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { n in
             guard let raw = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
@@ -256,9 +268,16 @@ final class MusicPlayer: ObservableObject {
 
     func next(auto: Bool = false) {
         guard !queue.isEmpty else { return }
-        let stopAfter = auto && sleepChapterEnd
-        if stopAfter { sleepChapterEnd = false; sleepAt = nil }
-        defer { if stopAfter { pause() } }
+        // A9 睡眠「本章结束」：先停，指到下一章但不加载（继续播放时才 load，不会先响一下）
+        if auto && sleepChapterEnd {
+            sleepChapterEnd = false; sleepAt = nil
+            if let tr = current, MusicStore.shared.kind(of: tr).spoken { MusicResume.shared.save(tr, pos: duration, dur: duration) }
+            stopEngines()
+            playing = false
+            if mode != .repeatOne, index + 1 < queue.count { history.append(index); index += 1; elapsed = 0; duration = queue[index].duration ?? 0 }
+            updateNowPlaying()
+            return
+        }
         if pendingSeek == nil { saveResume() }
         if auto && mode == .repeatOne { load(); return }
         history.append(index)
@@ -347,6 +366,7 @@ final class MusicPlayer: ObservableObject {
         if vlc?.isPlaying == true { vlc?.pause() }
         if mpvActive { mpv?.setFlag("pause", true) }
         playing = false
+        timer?.invalidate(); timer = nil          // A20 暂停时停掉 0.1–0.5 秒的刷新计时器（省电）
         updateNowPlaying()
     }
 
@@ -367,7 +387,8 @@ final class MusicPlayer: ObservableObject {
         av?.play()
         vlc?.play()
         if vlc != nil { vlc?.rate = effRate }
-        if mpvActive { mpv?.setFlag("pause", false); startTimer() }
+        if mpvActive { mpv?.setFlag("pause", false) }
+        startTimer()
         playing = true
         updateNowPlaying()
     }
@@ -493,7 +514,7 @@ final class MusicPlayer: ObservableObject {
 
     /// 1.23.36 播客单集：直接放 RSS 里的音频地址，接着上次听到的位置
     private func loadPodcast(_ tr: MusicTrack) {
-        guard let u = URL(string: tr.file.path) else { playing = false; error = "单集地址无效"; return }
+        guard let u = PodcastStore.url(tr.file.path) else { playing = false; error = "单集地址无效"; return }
         pendingSeek = MusicResume.shared.position(tr.id)
         loading = true
         playing = true
@@ -587,6 +608,7 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func itemEnded() {
+        if sleepChapterEnd { next(auto: true); return }   // A9
         if continueCue() { return }
         if mode != .repeatOne, let pl = preload, let av, av.items().contains(pl.item), queue.indices.contains(pl.index) {
             // AVQueuePlayer 已经接着放下一首：只换界面和锁屏信息
@@ -648,6 +670,8 @@ final class MusicPlayer: ObservableObject {
         let tr = queue[ni]
         // CUE 分轨要跳起点，不提前排
         guard !tr.isCue, current?.isCue != true else { return }
+        // A8 有声书 / 播客下一章要跳片头、接续进度：不预加载，到时候按普通方式加载
+        guard !MusicStore.shared.kind(of: tr).spoken, !PodcastStore.isPodcast(tr) else { return }
         guard !Self.vlcOnly.contains(tr.file.ext), let s = SourceStore.shared.source(tr.sourceId) else { return }
         let p = SourceStore.shared.provider(for: s)
         let t = token

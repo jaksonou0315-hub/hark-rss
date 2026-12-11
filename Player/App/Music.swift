@@ -325,6 +325,10 @@ final class MusicStore: ObservableObject {
 
     /// 后台读完之前为 false（曲库页显示加载中，不会被当成空库）
     @Published private(set) var loaded = false
+    /// A5 启动时有库文件解不开：这次不清理孤儿、不覆盖 folders.json 为空
+    private var damaged = false
+    /// A5 等库从磁盘读完（最多 20 秒）
+    func waitLoaded() async { for _ in 0..<80 where !loaded { try? await Task.sleep(nanoseconds: 250_000_000) } }
     /// 每个来源上次写盘的内容指纹，没变就不重写
     private var savedSig: [UUID: UInt64] = [:]
 
@@ -342,14 +346,16 @@ final class MusicStore: ObservableObject {
             let r = MusicStore.readAll(paths)
             await MainActor.run {
                 let me = self
-                // 读盘期间如果已经有新扫描结果，保留新的
-                if me.folders.isEmpty { me.folders = r.folders }
-                if me.tracks.isEmpty { me.tracks = r.tracks }
+                // A5 读盘期间已经有的内容（新扫描 / 新加文件夹）和盘上的合并，内存里的优先，不再二选一
+                let hf = Set(me.folders.map(\.id)), ht = Set(me.tracks.map(\.id)), hm = Set(me.mvs.map(\.id))
+                me.folders += r.folders.filter { !hf.contains($0.id) }
+                me.tracks += r.tracks.filter { !ht.contains($0.id) }
                 me.savedSig = r.sig
-                if me.mvs.isEmpty { me.mvs = r.mvs }
+                me.mvs += r.mvs.filter { !hm.contains($0.id) }
+                me.damaged = r.damaged
                 me.loaded = true
                 MusicOffline.shared.reindex()
-                me.purgeOrphans()
+                if !r.damaged { me.purgeOrphans() }          // A5 解码失败绝不清理
                 // 1.23.33：已导入的歌按新规则重算专辑分组（不重扫网盘），旧 key 上的设置迁到新 key（有声书库没有音乐文件夹，不跑）
                 let regrouped = me.applyGrouping()
                 // 1.23.47：散装文件夹里被同一张图「乱套」的封面清掉，重新读取标签后换成歌曲自带封面
@@ -362,14 +368,21 @@ final class MusicStore: ObservableObject {
         }
     }
 
-    private nonisolated static func readAll(_ paths: (legacy: URL, folders: URL, tracks: URL, mvs: URL)) -> (folders: [MusicFolder], tracks: [MusicTrack], sig: [UUID: UInt64], migrated: Bool, mvs: [MusicTrack]) {
+    /// A5 damaged = 有文件在但解不开（≠ 不存在）：这次启动不做任何清理
+    private nonisolated static func readAll(_ paths: (legacy: URL, folders: URL, tracks: URL, mvs: URL)) -> (folders: [MusicFolder], tracks: [MusicTrack], sig: [UUID: UInt64], migrated: Bool, mvs: [MusicTrack], damaged: Bool) {
         let dec = JSONDecoder()
-        let mvs = (try? Data(contentsOf: paths.mvs)).flatMap { try? dec.decode([MusicTrack].self, from: $0) } ?? []
+        var damaged = false
+        let mvd = try? Data(contentsOf: paths.mvs)
+        let mvs = mvd.flatMap { try? dec.decode([MusicTrack].self, from: $0) } ?? []
+        if mvd != nil, mvs.isEmpty, (try? dec.decode([MusicTrack].self, from: mvd!)) == nil { damaged = true }
         if let d = try? Data(contentsOf: paths.legacy), let s = try? dec.decode(Saved.self, from: d) {
             try? FileManager.default.removeItem(at: paths.legacy)
-            return (s.folders, s.tracks, [:], true, mvs)
+            return (s.folders, s.tracks, [:], true, mvs, damaged)
         }
-        let folders = (try? Data(contentsOf: paths.folders)).flatMap { try? dec.decode([MusicFolder].self, from: $0) } ?? []
+        let fd = try? Data(contentsOf: paths.folders)
+        let fdec = fd.flatMap { try? dec.decode([MusicFolder].self, from: $0) }
+        if fd != nil, fdec == nil { damaged = true }
+        let folders = fdec ?? []
         var tracks: [MusicTrack] = []
         var sig: [UUID: UInt64] = [:]
         let names = (try? FileManager.default.contentsOfDirectory(atPath: paths.tracks.path)) ?? []
@@ -377,12 +390,12 @@ final class MusicStore: ObservableObject {
             autoreleasepool {
                 guard let id = UUID(uuidString: String(n.dropLast(5))),
                       let d = try? Data(contentsOf: paths.tracks.appendingPathComponent(n)),
-                      let t = try? dec.decode([MusicTrack].self, from: d) else { return }
+                      let t = try? dec.decode([MusicTrack].self, from: d) else { damaged = true; return }
                 tracks += t
                 sig[id] = SyncDrive.fnv(d)
             }
         }
-        return (folders, tracks, sig, false, mvs)
+        return (folders, tracks, sig, false, mvs, damaged)
     }
 
     /// 按来源分文件写，只重写内容变了的来源
@@ -390,12 +403,12 @@ final class MusicStore: ObservableObject {
         guard loaded else { return }
         saveTask?.cancel()
         let folders = self.folders, tracks = self.tracks, old = savedSig, mvs = self.mvs
-        let foldersFile = self.foldersFile, mvFile = self.mvFile, tracksDir = self.tracksDir
+        let foldersFile = self.foldersFile, mvFile = self.mvFile, tracksDir = self.tracksDir, dmg = self.damaged
         saveTask = Task.detached(priority: .utility) { [self] in
             try? await Task.sleep(nanoseconds: 800_000_000)
             if Task.isCancelled { return }
             let enc = JSONEncoder()
-            if let d = try? enc.encode(folders) { try? d.write(to: foldersFile, options: .atomic) }
+            if !(folders.isEmpty && dmg), let d = try? enc.encode(folders) { try? d.write(to: foldersFile, options: .atomic) }
             if let d = try? enc.encode(mvs) { try? d.write(to: mvFile, options: .atomic) }
             let groups = Dictionary(grouping: tracks, by: \.sourceId)
             var sig: [UUID: UInt64] = [:]
@@ -687,6 +700,8 @@ final class MusicStore: ObservableObject {
     func scan(_ folder: MusicFolder, mode: MusicScanMode = .newOnly) async -> MusicScanTally? {
         let st = MusicStore.store(for: folder)
         if st !== self { return await st.scan(folder, mode: mode) }
+        await waitLoaded()                       // A5 库没读完不扫，免得扫描结果和读盘结果互相覆盖
+        guard loaded else { lastResult = "曲库还在读取，稍后再试"; return nil }
         guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return nil }
         guard let s = SourceStore.shared.source(folder.sourceId) else { lastResult = "文件源已删除"; return nil }
         let p = SourceStore.shared.provider(for: s)
@@ -881,6 +896,8 @@ final class MusicStore: ObservableObject {
             guard !audio.isEmpty else { continue }
             // CUE 整轨：读同目录的 .cue，拆成虚拟分轨，原整轨文件不再单独列出
             var cueTracks: [MusicTrack] = []
+            var cueDoneFiles: [RemoteFile] = []
+            var cueDone: Set<String> = []          // A14 两个 .cue 指向同一整轨（如 GBK 版 + UTF-8 版）只拆一次
             for cue in files where !cue.isDir && cue.ext == "cue" {
                 if slow { try? await Task.sleep(nanoseconds: 1_200_000_000) }
                 guard let d = try? await p.fetchData(cue), let text = MusicCue.decode(d), let sheet = MusicCue.parse(text) else {
@@ -894,7 +911,7 @@ final class MusicStore: ObservableObject {
                 }
                 var used: Set<String> = []
                 for (ct, end) in sheet.ranges() {
-                    guard let a = MusicCue.match(ct.file, cue: cue, audio: audio) else { continue }
+                    guard let a = MusicCue.match(ct.file, cue: cue, audio: audio + cueDoneFiles), !cueDone.contains(a.id) else { continue }
                     used.insert(a.id)
                     var t = Self.parse(a, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
                     t.dir = Self.dirKey(names)
@@ -914,6 +931,8 @@ final class MusicStore: ObservableObject {
                     if folder.k.spoken { Self.bookify(&t, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name) }
                     cueTracks.append(t)
                 }
+                cueDoneFiles += audio.filter { used.contains($0.id) }
+                cueDone.formUnion(used)
                 audio.removeAll { used.contains($0.id) }
             }
             let lrcs = Self.lyricFiles(files)

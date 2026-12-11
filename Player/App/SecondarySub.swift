@@ -6,7 +6,7 @@ struct SubCue { let start: Int32; let end: Int32; let text: String }
 enum SubCueParser {
     static func parse(url: URL) -> [SubCue] {
         guard let d = try? Data(contentsOf: url) else { return [] }
-        let s = String(data: d, encoding: .utf8) ?? String(data: d, encoding: String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))) ?? String(decoding: d, as: UTF8.self)
+        let s = SubtitleService.decode(d) ?? String(decoding: d, as: UTF8.self)   // V15
         let ext = url.pathExtension.lowercased()
         return (ext == "ass" || ext == "ssa" ? ass(s) : srt(s)).sorted { $0.start < $1.start }
     }

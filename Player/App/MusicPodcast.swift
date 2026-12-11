@@ -81,7 +81,7 @@ final class PodcastStore: ObservableObject {
     @discardableResult
     func subscribe(_ feed: String, artwork: String? = nil) async throws -> UUID {
         let f = feed.trimmed
-        guard let u = URL(string: f), u.scheme?.hasPrefix("http") == true else { throw URLError(.badURL) }
+        guard let u = Self.url(f), u.scheme?.hasPrefix("http") == true else { throw URLError(.badURL) }
         if let id = subscribed(f) { return id }
         var s = try await Self.fetch(f)
         if s.artwork == nil { s.artwork = artwork }
@@ -96,6 +96,15 @@ final class PodcastStore: ObservableObject {
         var s = try await Self.fetch(old.feed)
         s.id = old.id
         if s.artwork == nil { s.artwork = old.artwork }
+        // A12 刷新与旧列表合并：同一集（同 id 或同地址去掉参数）沿用旧 id，进度不丢；新 feed 里没了的旧集保留
+        let oldByURL = Dictionary(old.episodes.map { (Self.stripQuery($0.url), $0.id) }, uniquingKeysWith: { a, _ in a })
+        let oldIds = Set(old.episodes.map(\.id))
+        for i in s.episodes.indices where !oldIds.contains(s.episodes[i].id) {
+            if let oid = oldByURL[Self.stripQuery(s.episodes[i].url)] { s.episodes[i].id = oid }
+        }
+        let newIds = Set(s.episodes.map(\.id))
+        s.episodes += old.episodes.filter { !newIds.contains($0.id) }
+        s.episodes.sort { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
         if let i = shows.firstIndex(where: { $0.id == id }) { shows[i] = s; save() }
     }
 
@@ -111,8 +120,14 @@ final class PodcastStore: ObservableObject {
         save()
     }
 
+    nonisolated static func stripQuery(_ u: String) -> String { u.split(separator: "?", maxSplits: 1).first.map(String.init) ?? u }
+    /// A12 带中文 / 空格的地址先百分号编码
+    nonisolated static func url(_ s: String) -> URL? {
+        URL(string: s) ?? s.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed.union(CharacterSet(charactersIn: "#%"))).flatMap { URL(string: $0) }
+    }
+
     nonisolated static func fetch(_ feed: String) async throws -> PodcastShow {
-        guard let u = URL(string: feed) else { throw URLError(.badURL) }
+        guard let u = url(feed) else { throw URLError(.badURL) }
         var req = URLRequest(url: u, timeoutInterval: 25)
         req.setValue("HarkPlayer/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
         let (d, _) = try await URLSession.shared.data(for: req)
@@ -121,7 +136,7 @@ final class PodcastStore: ObservableObject {
     }
 
     func track(_ e: PodcastEpisode, show: PodcastShow) -> MusicTrack {
-        let u = URL(string: e.url)
+        let u = Self.url(e.url)
         let ext = u?.pathExtension.isEmpty == false ? u!.pathExtension : "mp3"
         let name = e.title.replacingOccurrences(of: "/", with: " ") + "." + ext
         let f = RemoteFile(id: e.url, name: name, path: e.url, isDir: false)
@@ -180,6 +195,16 @@ private final class RSSParser: NSObject, XMLParserDelegate {
                 let t = (a["type"] ?? "").lowercased()
                 if ep["enclosure"] == nil || t.hasPrefix("audio") { ep["enclosure"] = u }
             }
+        case "link" where inItem && (a["rel"] ?? "").lowercased() == "enclosure":     // A12 Atom
+            if let u = a["href"], !u.isEmpty {
+                let t = (a["type"] ?? "").lowercased()
+                if ep["enclosure"] == nil || t.hasPrefix("audio") { ep["enclosure"] = u }
+            }
+        case "media:content" where inItem:                                              // A12 Media RSS
+            if let u = a["url"], !u.isEmpty {
+                let t = (a["type"] ?? "").lowercased(), m = (a["medium"] ?? "").lowercased()
+                if ep["enclosure"] == nil, t.hasPrefix("audio") || m == "audio" || t.isEmpty && m.isEmpty { ep["enclosure"] = u }
+            }
         default: break
         }
     }
@@ -196,13 +221,17 @@ private final class RSSParser: NSObject, XMLParserDelegate {
                 inItem = false
                 if let u = ep["enclosure"] {
                     let title = ep["title"].flatMap { $0.isEmpty ? nil : $0 } ?? "单集"
-                    var id = ep["guid"].flatMap { $0.isEmpty ? nil : $0 } ?? u
+                    // A12 没有 GUID：用去掉参数的地址当 id（签名参数每次刷新都变）
+                    var id = ep["guid"].flatMap { $0.isEmpty ? nil : $0 } ?? PodcastStore.stripQuery(u)
                     if seen.contains(id) { id = u }
                     guard seen.insert(id).inserted else { break }
                     episodes.append(PodcastEpisode(id: id, title: title, url: u, date: Self.date(ep["pubdate"]),
                                                    duration: Self.duration(ep["itunes:duration"]),
                                                    summary: Self.plain(ep["itunes:summary"] ?? ep["description"]), image: epImage))
                 }
+            case "id": if ep["guid"] == nil { ep["guid"] = v }                     // A12 Atom
+            case "published", "updated": if ep["pubdate"] == nil { ep["pubdate"] = v }
+            case "summary", "content": if ep["description"] == nil { ep["description"] = v }
             case "title", "guid", "pubdate", "itunes:duration", "description", "itunes:summary":
                 if ep[n] == nil || n == "title" && ep[n]?.isEmpty == true { ep[n] = v }
             default: break
@@ -222,12 +251,16 @@ private final class RSSParser: NSObject, XMLParserDelegate {
     }
 
     private static let fmts: [DateFormatter] = ["EEE, dd MMM yyyy HH:mm:ss Z", "EEE, d MMM yyyy HH:mm:ss Z", "dd MMM yyyy HH:mm:ss Z",
-                                                 "EEE, dd MMM yyyy HH:mm Z", "EEE, dd MMM yyyy HH:mm:ss zzz", "yyyy-MM-dd'T'HH:mm:ssZ"].map {
+                                                 "EEE, dd MMM yyyy HH:mm Z", "EEE, d MMM yyyy HH:mm Z", "d MMM yyyy HH:mm:ss Z",
+                                                 "EEE, dd MMM yyyy HH:mm:ss zzz", "EEE, d MMM yyyy HH:mm:ss zzz", "yyyy-MM-dd'T'HH:mm:ssZ",
+                                                 "yyyy-MM-dd'T'HH:mm:ss.SSSZ", "yyyy-MM-dd'T'HH:mm:ss.SSSSSSZ", "yyyy-MM-dd"].map {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = $0; return f
     }
     static func date(_ s: String?) -> Date? {
         guard let s, !s.isEmpty else { return nil }
         for f in fmts { if let d = f.date(from: s) { return d } }
+        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = iso.date(from: s) { return d }
         return nil
     }
     static func duration(_ s: String?) -> Double? {

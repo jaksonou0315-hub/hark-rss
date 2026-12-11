@@ -75,7 +75,7 @@ extension MusicStore {
         let removed = tracks.filter { ids.contains($0.id) }
         guard !removed.isEmpty else { return }
         let kept = tracks.filter { !ids.contains($0.id) }
-        let stillUsed = Set(kept.compactMap(\.cover))
+        let stillUsed = Set(kept.compactMap(\.cover) + mvs.compactMap(\.cover))   // A20 MV 还在用的封面不删
         for t in removed {
             MusicOffline.shared.remove(t)
             try? FileManager.default.removeItem(at: Lyrics.cacheURL(t.id))

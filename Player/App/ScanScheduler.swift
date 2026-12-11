@@ -189,7 +189,7 @@ final class SnapshotDB {
     private(set) var dirs: [String: DirSnap] = [:]
     private var dirty = false
 
-    private static let folder: URL = {
+    nonisolated private static let folder: URL = {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("scan", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
@@ -198,7 +198,14 @@ final class SnapshotDB {
 
     init(sourceId: UUID) {
         self.sourceId = sourceId
-        if let d = try? Data(contentsOf: url), let v = try? JSONDecoder().decode([String: DirSnap].self, from: d) { dirs = v }
+        if let v = Self.read(sourceId) { dirs = v }
+    }
+    init(sourceId: UUID, dirs: [String: DirSnap]) { self.sourceId = sourceId; self.dirs = dirs }
+    /// V18 读盘 + 解码（几十 MB 的快照）可以在后台线程做
+    nonisolated static func read(_ id: UUID) -> [String: DirSnap]? {
+        let u = folder.appendingPathComponent("\(id.uuidString).json")
+        guard let d = try? Data(contentsOf: u) else { return nil }
+        return try? JSONDecoder().decode([String: DirSnap].self, from: d)
     }
 
     static func key(_ dir: RemoteFile?) -> String { dir?.id ?? "__root__" }
@@ -383,6 +390,13 @@ final class ScanCenter: ObservableObject {
         gateMs[s.id] = delay
         return g
     }
+    /// V18 扫描开始前在后台把快照读进来，之后 db() 直接命中，不在主线程解码
+    func warmDBs(_ ids: [UUID]) async {
+        for id in Set(ids) where dbs[id] == nil {
+            let v = await Task.detached(priority: .utility) { SnapshotDB.read(id) }.value
+            if dbs[id] == nil { dbs[id] = SnapshotDB(sourceId: id, dirs: v ?? [:]) }
+        }
+    }
     func db(_ id: UUID) -> SnapshotDB {
         if let d = dbs[id] { return d }
         let d = SnapshotDB(sourceId: id)
@@ -451,6 +465,7 @@ final class ScanCenter: ObservableObject {
     func collect(_ folders: [LibraryFolder], force: Bool, resume: Bool = false, counts: @escaping (Int, Int, Int) -> Void = { _, _, _ in },
                  progress: @escaping (String) -> Void) async -> ScanOutcome {
         var out = ScanOutcome()
+        await warmDBs(folders.map(\.sourceId))
         let bySource = Dictionary(grouping: folders, by: \.sourceId)
         for (sid, fs) in bySource {
             // V3 源没读出来（启动还没恢复 / 读取失败）：记为失败文件夹，保留旧条目，绝不当成「空」删光

@@ -105,7 +105,7 @@ enum LocalNFO {
         guard let p = await MainActor.run(body: { SourceStore.shared.source(f.sourceId).map { SourceStore.shared.provider(for: $0) } }) else { return nil }
         var out = it
         if let nf = dec("art.nfo"), let d = try? await p.fetchData(nf),
-           let x = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16) {
+           let x = Optional(ReadTxt.detect(d)) {
             if let t = tag(x, "title"), !t.isEmpty { out.title = t }
             if let t = tag(x, "originaltitle"), !t.isEmpty { out.originalTitle = t }
             if let t = tag(x, "plot") ?? tag(x, "outline"), !t.isEmpty { out.overview = t }
@@ -144,7 +144,7 @@ enum LocalNFO {
         for i in out.files.indices {
             let lf = out.files[i]
             if !onlyMissing, let nf = dec(lf.file, "art.epnfo"), let d = try? await p.fetchData(nf),
-               let x = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16),
+               let x = Optional(ReadTxt.detect(d)),
                x.range(of: "<episodedetails", options: .caseInsensitive) != nil {
                 if let t = tag(x, "title"), !t.isEmpty { out.files[i].episodeTitle = t }
                 if let t = tag(x, "plot") ?? tag(x, "outline"), !t.isEmpty { out.files[i].episodeOverview = t }
@@ -165,7 +165,7 @@ enum LocalNFO {
               let nf = f.file.meta["art.nfo"].flatMap({ $0.data(using: .utf8) }).flatMap({ try? JSONDecoder().decode(RemoteFile.self, from: $0) }),
               let p = await MainActor.run(body: { SourceStore.shared.source(f.sourceId).map { SourceStore.shared.provider(for: $0) } }),
               let d = try? await p.fetchData(nf),
-              let x = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16) else { return nil }
+              let x = Optional(ReadTxt.detect(d)) else { return nil }
         if let re = try? NSRegularExpression(pattern: "<uniqueid[^>]*type=\"tmdb\"[^>]*>\\s*(\\d+)\\s*</uniqueid>", options: .caseInsensitive),
            let m = re.firstMatch(in: x, range: NSRange(x.startIndex..., in: x)), let r = Range(m.range(at: 1), in: x), let v = Int(x[r]), v > 0 { return v }
         return tag(x, "tmdbid").flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil }

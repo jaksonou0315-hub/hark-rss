@@ -31,6 +31,10 @@ struct CueSheet {
 
 enum MusicCue {
     static func decode(_ d: Data) -> String? {
+        // A14 无 BOM 时 GBK / Big5 按常用字打分（以前先试 GB18030，繁体 CUE 会被解成乱码）
+        if !d.starts(with: [0xEF, 0xBB, 0xBF]), !d.starts(with: [0xFF, 0xFE]), !d.starts(with: [0xFE, 0xFF]), String(data: d, encoding: .utf8) == nil {
+            let s = ReadTxt.detect(d); return s.hasPrefix("\u{FEFF}") ? String(s.dropFirst()) : s
+        }
         if d.starts(with: [0xEF, 0xBB, 0xBF]) { return String(data: d.dropFirst(3), encoding: .utf8) }
         if d.starts(with: [0xFF, 0xFE]) || d.starts(with: [0xFE, 0xFF]) { return String(data: d, encoding: .utf16) }
         if let s = String(data: d, encoding: .utf8) { return s }
@@ -110,7 +114,7 @@ enum MusicCue {
 
     /// CUE 里写的 FILE 名对应目录里的哪个音频文件：同名 → 同名不同扩展名（cue 写 .wav 实际是 .flac）→ cue 和音频同名
     static func match(_ name: String, cue: RemoteFile, audio: [RemoteFile]) -> RemoteFile? {
-        let n = (name as NSString).lastPathComponent.lowercased()
+        let n = (name.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent.lowercased()   // A14 Windows 反斜杠路径
         if let f = audio.first(where: { $0.name.lowercased() == n }) { return f }
         let base = (n as NSString).deletingPathExtension
         if let f = audio.first(where: { $0.baseName.lowercased() == base }) { return f }

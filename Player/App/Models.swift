@@ -259,7 +259,8 @@ enum Resume {
         NotificationCenter.default.post(name: .resumeChanged, object: nil)
     }
     static func clear(_ key: String) {
-        d.removeObject(forKey: "resume." + key); d.removeObject(forKey: "resume.total." + key); d.removeObject(forKey: "resume.at." + key)
+        // V16 留墓碑（ms=0, at=现在）：同步时比对时间，别的设备上的旧进度不会再把它写回来
+        d.set(0, forKey: "resume." + key); d.removeObject(forKey: "resume.total." + key); d.set(Date(), forKey: "resume.at." + key)
         DispatchQueue.main.async { ItemMarks.shared.watched.insert(key) }
         NotificationCenter.default.post(name: .resumeChanged, object: nil)
     }

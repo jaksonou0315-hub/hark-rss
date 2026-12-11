@@ -819,6 +819,13 @@ final class MusicResume: ObservableObject {
         persist()
     }
 
+    /// A10 进后台：同步写盘（不等 1 秒防抖）
+    func flushNow() {
+        guard saveTask != nil else { return }
+        saveTask?.cancel(); saveTask = nil
+        if let d = try? JSONEncoder().encode(Saved(items: items, last: last)) { try? d.write(to: file, options: .atomic) }
+    }
+
     private func persist() {
         saveTask?.cancel()
         let s = Saved(items: items, last: last)

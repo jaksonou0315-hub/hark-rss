@@ -299,7 +299,8 @@ enum ReadTxt {
         if s.hasPrefix("\u{FEFF}") { s.removeFirst() }
         return s
     }
-    private static func detect(_ d: Data) -> String {
+    /// 1.23.199 也给字幕 / NFO / CUE / M3U 共用（GBK/Big5 打分、无 BOM UTF-16、去 BOM）
+    static func detect(_ d: Data) -> String {
         let b = [UInt8](d.prefix(4))
         if b.count >= 3, b[0] == 0xEF, b[1] == 0xBB, b[2] == 0xBF { return String(decoding: d.dropFirst(3), as: UTF8.self) }
         if b.count >= 2, b[0] == 0xFF, b[1] == 0xFE, let s = String(data: d.dropFirst(2), encoding: .utf16LittleEndian) { return s }

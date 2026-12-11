@@ -66,7 +66,7 @@ final class RadioStore: ObservableObject {
     func refresh(_ id: UUID) async throws -> Int {
         guard let sub = subs.first(where: { $0.id == id }), let u = URL(string: sub.url) else { return 0 }
         let (d, _) = try await URLSession.shared.data(from: u)
-        let text = String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
+        let text = MusicCue.decode(d) ?? String(decoding: d, as: UTF8.self)   // A14 M3U 编码检测（GBK/Big5）
         let parsed = Self.parse(text).map { var s = $0; s.subId = id; return s }
         guard !parsed.isEmpty else { throw URLError(.cannotParseResponse) }
         let old = Dictionary(stations.filter { $0.subId == id }.map { ($0.url, $0.id) }, uniquingKeysWith: { a, _ in a })

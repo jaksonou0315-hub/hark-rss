@@ -7,7 +7,7 @@ enum MetaPrefs {
 
     // 元数据和封面
     static var autoFetch: Bool { bool("meta.autoFetch", true) }
-    static var localFirst: Bool { bool("meta.localFirst", false) }
+    static var localFirst: Bool { bool("meta.localFirst", true) }   // V13 默认本地 NFO 优先
     /// 1.23.170 刮削流水线分层开关（暂无界面）：豆瓣兜底按用户要求默认关；Bangumi 动画兜底默认开
     static var layerDouban: Bool { bool("meta.layer.douban", false) }
     static var layerBangumi: Bool { bool("meta.layer.bangumi", true) }
@@ -71,7 +71,7 @@ private struct ChoiceRow: View {
 
 struct MetadataSettingsView: View {
     @AppStorage("meta.autoFetch") private var autoFetch = true
-    @AppStorage("meta.localFirst") private var localFirst = false
+    @AppStorage("meta.localFirst") private var localFirst = true
     @AppStorage(MetaSource.key) private var source = "tmdb"
     private let showOpts = [("on", "开启"), ("movie", "仅电影显示"), ("tv", "仅电视剧显示"), ("off", "关闭")]
     var body: some View {

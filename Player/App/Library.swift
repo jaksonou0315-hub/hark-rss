@@ -688,6 +688,7 @@ final class LibraryStore: ObservableObject {
         await waitLoaded()
         // runs for every source: Douban's 「同性」 genre is what files Thai / Chinese BL under BL
         guard !doubanRunning else { return }
+        guard MetaPrefs.layerDouban || Douban.douban else { return }   // V14 豆瓣关着就不去请求豆瓣
         doubanRunning = true
         defer { doubanRunning = false }
         let todo = items.filter { $0.dbGenres == nil && $0.tmdbId != nil }
@@ -1253,6 +1254,7 @@ final class LibraryStore: ObservableObject {
         lastResult = nil
         defer { progress = ""; dirScan = nil }
         let center = ScanCenter.shared
+        await center.warmDBs([source.id])   // V18
         center.newOnly = newOnly
         let run = CrawlRunHandle.make(center: center, source: source, db: center.db(source.id), gate: center.gate(source), force: !newOnly) { [weak self] m in self?.progress = m; self?.dirScan = "\(newOnly ? "只扫新增" : "重新扫描")「\(name)」"; self?.live.line = m }
         // 1.23.38：边扫边出现，每 5 秒把已读到的合并进片库（只增改，不删；删除在扫完后统一处理）

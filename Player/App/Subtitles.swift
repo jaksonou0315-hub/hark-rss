@@ -83,13 +83,11 @@ enum SubtitleService {
         return url
     }
 
+    /// V15 字幕编码：BOM / 无 BOM UTF-16 / UTF-8 / GBK 与 Big5 按常用字打分，结果去掉 U+FEFF
     static func decode(_ d: Data) -> String? {
-        if let s = String(data: d, encoding: .utf8) { return s }
-        if d.starts(with: [0xFF, 0xFE]) || d.starts(with: [0xFE, 0xFF]), let s = String(data: d, encoding: .utf16) { return s }
-        let gb = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
-        if let s = String(data: d, encoding: gb) { return s }
-        let big5 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.big5.rawValue)))
-        return String(data: d, encoding: big5)
+        guard !d.isEmpty else { return nil }
+        let s = ReadTxt.detect(d)
+        return s.hasPrefix("\u{FEFF}") ? String(s.dropFirst()) : s
     }
 
     // MARK: online search

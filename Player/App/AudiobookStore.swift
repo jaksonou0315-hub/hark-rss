@@ -116,22 +116,36 @@ enum ChannelSplit {
                 try fm.moveItem(at: tmp, to: backup)
             } catch { return }      // 备份不成功就不动旧数据，下次启动再试
         }
-        // 2) 从备份读出全部文件夹和曲目
+        // 2) A6 读当前文件（重试时备份之后新加的歌不丢）；当前文件读不出才用备份。坏的分源文件跳过并记下，绝不覆盖 / 删除它
         let dec = JSONDecoder()
         var folders: [MusicFolder] = [], tracks: [MusicTrack] = []
-        if let d = try? Data(contentsOf: backup.appendingPathComponent("music.json")), let s = try? dec.decode(Saved.self, from: d) {
-            folders = s.folders; tracks = s.tracks
-        } else {
-            if let d = try? Data(contentsOf: backup.appendingPathComponent("folders.json")) {
-                guard let f = try? dec.decode([MusicFolder].self, from: d) else { return }
-                folders = f
+        var badFiles = Set<String>()
+        func readAll(_ root: URL, folders fURL: URL, tracks tURL: URL, legacy lURL: URL) -> Bool {
+            if let d = try? Data(contentsOf: lURL), let s = try? dec.decode(Saved.self, from: d) {
+                folders = s.folders; tracks = s.tracks; return true
             }
-            let td = backup.appendingPathComponent("Tracks", isDirectory: true)
-            for n in ((try? fm.contentsOfDirectory(atPath: td.path)) ?? []) where n.hasSuffix(".json") {
-                guard let d = try? Data(contentsOf: td.appendingPathComponent(n)), let t = try? dec.decode([MusicTrack].self, from: d) else { return }
+            guard let d = try? Data(contentsOf: fURL), let f = try? dec.decode([MusicFolder].self, from: d) else { return false }
+            folders = f; tracks = []; badFiles = []
+            for n in ((try? fm.contentsOfDirectory(atPath: tURL.path)) ?? []) where n.hasSuffix(".json") {
+                guard let d = try? Data(contentsOf: tURL.appendingPathComponent(n)), let t = try? dec.decode([MusicTrack].self, from: d) else {
+                    badFiles.insert(n); NSLog("Hark 有声书拆分：跳过读不出的 %@", n); continue
+                }
                 tracks += t
             }
+            return true
         }
+        // 备份和当前文件合并（当前的优先）：上次中途失败时当前文件可能缺有声书，备份补回；备份之后新加的歌也保留
+        var okB = readAll(backup, folders: backup.appendingPathComponent("folders.json"), tracks: backup.appendingPathComponent("Tracks", isDirectory: true),
+                          legacy: backup.appendingPathComponent("music.json"))
+        let bF = folders, bT = tracks
+        badFiles = []
+        let okC = readAll(music, folders: oldFolders, tracks: oldTracks, legacy: legacy)
+        if !okC { folders = []; tracks = [] }
+        okB = okB || okC
+        guard okB else { return }
+        let haveF = Set(folders.map(\.id)), haveT = Set(tracks.map(\.id))
+        folders += bF.filter { !haveF.contains($0.id) }
+        tracks += bT.filter { !haveT.contains($0.id) }
         let bookIds = Set(folders.filter { $0.k == .audiobook }.map(\.id))
         guard !bookIds.isEmpty else {      // 没有有声书文件夹：音乐库原样不动，备份也不用留
             try? fm.removeItem(at: backup)
@@ -141,18 +155,25 @@ enum ChannelSplit {
         let bookTracks = tracks.filter { bookIds.contains($0.folderId) }, musicTracks = tracks.filter { !bookIds.contains($0.folderId) }
         // 3) 写有声书库，读回来核对
         let enc = JSONEncoder()
+        // A6 先在临时目录写完整、读回核对，再整体替换
         let bt = books.appendingPathComponent("Tracks", isDirectory: true)
-        try? fm.removeItem(at: bt)
-        try? fm.createDirectory(at: bt, withIntermediateDirectories: true)
-        guard let fd = try? enc.encode(bookFolders), (try? fd.write(to: books.appendingPathComponent("folders.json"), options: .atomic)) != nil else { return }
+        let btTmp = books.appendingPathComponent("Tracks.tmp", isDirectory: true)
+        try? fm.removeItem(at: btTmp)
+        guard (try? fm.createDirectory(at: btTmp, withIntermediateDirectories: true)) != nil else { return }
         for (sid, ts) in Dictionary(grouping: bookTracks, by: \.sourceId) {
-            guard let d = try? enc.encode(ts), (try? d.write(to: bt.appendingPathComponent(sid.uuidString + ".json"), options: .atomic)) != nil else { return }
+            guard let d = try? enc.encode(ts), (try? d.write(to: btTmp.appendingPathComponent(sid.uuidString + ".json"), options: .atomic)) != nil else { return }
         }
         var back = 0
-        for n in ((try? fm.contentsOfDirectory(atPath: bt.path)) ?? []) where n.hasSuffix(".json") {
-            back += (try? Data(contentsOf: bt.appendingPathComponent(n))).flatMap { try? dec.decode([MusicTrack].self, from: $0) }?.count ?? 0
+        for n in ((try? fm.contentsOfDirectory(atPath: btTmp.path)) ?? []) where n.hasSuffix(".json") {
+            back += (try? Data(contentsOf: btTmp.appendingPathComponent(n))).flatMap { try? dec.decode([MusicTrack].self, from: $0) }?.count ?? 0
         }
         guard back == bookTracks.count else { return }
+        guard let fd = try? enc.encode(bookFolders), (try? fd.write(to: books.appendingPathComponent("folders.json"), options: .atomic)) != nil else { return }
+        if fm.fileExists(atPath: bt.path) {
+            guard (try? fm.replaceItemAt(bt, withItemAt: btTmp)) != nil else { return }
+        } else {
+            guard (try? fm.moveItem(at: btTmp, to: bt)) != nil else { return }
+        }
         // 4) 有声书的封面复制一份到有声书库；已缓存到本机的章节挪到有声书的缓存目录
         let oldCovers = music.appendingPathComponent("Covers", isDirectory: true)
         for c in Set(bookTracks.flatMap { [$0.cover, $0.motionCover] }.compactMap { $0 }) where !c.hasPrefix("http") {
@@ -165,16 +186,25 @@ enum ChannelSplit {
             let dst = AudiobookStore.offlineDir.appendingPathComponent(n)
             if !fm.fileExists(atPath: dst.path) { try? fm.moveItem(at: oldOffline.appendingPathComponent(n), to: dst) }
         }
-        // 5) 音乐库只留音乐 / 环境音
-        guard let md = try? enc.encode(musicFolders), (try? md.write(to: oldFolders, options: .atomic)) != nil else { return }
-        try? fm.createDirectory(at: oldTracks, withIntermediateDirectories: true)
+        // 5) 音乐库只留音乐 / 环境音：曲目先写进临时目录（读不出的坏文件原样带过去），完整后再换掉，最后才写 folders.json
         let groups = Dictionary(grouping: musicTracks, by: \.sourceId)
+        let mtTmp = music.appendingPathComponent("Tracks.tmp", isDirectory: true)
+        try? fm.removeItem(at: mtTmp)
+        guard (try? fm.createDirectory(at: mtTmp, withIntermediateDirectories: true)) != nil else { return }
         for (sid, ts) in groups {
-            guard let d = try? enc.encode(ts), (try? d.write(to: oldTracks.appendingPathComponent(sid.uuidString + ".json"), options: .atomic)) != nil else { return }
+            let n = sid.uuidString + ".json"
+            if badFiles.contains(n) { continue }
+            guard let d = try? enc.encode(ts), (try? d.write(to: mtTmp.appendingPathComponent(n), options: .atomic)) != nil else { return }
         }
-        for n in ((try? fm.contentsOfDirectory(atPath: oldTracks.path)) ?? []) where n.hasSuffix(".json") {
-            if let id = UUID(uuidString: String(n.dropLast(5))), groups[id] == nil { try? fm.removeItem(at: oldTracks.appendingPathComponent(n)) }
+        for n in badFiles where fm.fileExists(atPath: oldTracks.appendingPathComponent(n).path) {
+            guard (try? fm.copyItem(at: oldTracks.appendingPathComponent(n), to: mtTmp.appendingPathComponent(n))) != nil else { return }
         }
+        if fm.fileExists(atPath: oldTracks.path) {
+            guard (try? fm.replaceItemAt(oldTracks, withItemAt: mtTmp)) != nil else { return }
+        } else {
+            guard (try? fm.moveItem(at: mtTmp, to: oldTracks)) != nil else { return }
+        }
+        guard let md = try? enc.encode(musicFolders), (try? md.write(to: oldFolders, options: .atomic)) != nil else { return }
         try? fm.removeItem(at: legacy)
         ud.set(true, forKey: flagKey)
         // 备份 Music/PreSplit 先留着（以后的版本再清）
