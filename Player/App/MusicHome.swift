@@ -394,62 +394,72 @@ struct MusicHomeSections: View {
     }
 }
 
-/// Cover Flow：中间一张正对，两边的斜着叠在一起，下面带倒影；点两边的先转到中间，点中间的进专辑
+/// 1.23.208 Cover Flow（Stand-alone，用户要求）：不再借 ScrollView，自己按「当前位置」排版 + 拖动手势 + 弹簧吸附，
+/// 停下一定是整数位置 → 中间那张永远正对。中间平放，两边转 60° 紧紧叠在一起，下面带倒影；点两边的转到中间，点中间的进专辑。
 struct MusicCoverFlow: View {
     var albums: [MusicAlbum]
     @Binding var current: String?
-    @State private var flowX: CGFloat = 0
+    @State private var pos: CGFloat = 0        // 停下时的整数位置
+    @State private var drag: CGFloat = 0       // 拖动中的偏移（单位：张）
 
     var body: some View {
         let side: CGFloat = Device.isPad ? 300 : 220
         let refl = side * 0.32
-        let curIdx = albums.firstIndex { $0.id == current } ?? 0
+        let unit = side * 0.45                     // 手指移动多少 pt 算一张
+        let p = pos + drag
         GeometryReader { geo in
-        let w = geo.size.width
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: -side * 0.28) {
+            let cx = geo.size.width / 2
+            ZStack {
                 ForEach(Array(albums.enumerated()), id: \.element.id) { i, a in
-                    item(a, side: side, refl: refl)
-                        .visualEffect { c, proxy in
-                            let mid = proxy.frame(in: .scrollView).midX
-                            let width = proxy.bounds(of: .scrollView)?.width ?? 0
-                            // 1.23.65：以相邻两张的间距为单位：0 = 正中间；两侧缩小、倾斜、渐隐（不再叠成硬边）
-                            let d = (mid - width / 2) / (side * 0.72)
-                            let k = max(-2, min(2, d))
-                            let k1 = max(-1, min(1, k))
-                            return c
-                                .rotation3DEffect(.degrees(Double(-k1) * 38), axis: (x: 0, y: 1, z: 0),
-                                                  anchor: .center, perspective: 0.5)
-                                .scaleEffect(1 - abs(k) * 0.17)
-                                .opacity(1 - abs(k) * 0.33)
-                        }
-                        .zIndex(-Double(abs(i - curIdx)))
-                        .id(a.id)
+                    let d = CGFloat(i) - p
+                    if abs(d) < 7 {
+                        let s: CGFloat = d < 0 ? -1 : 1
+                        let a1 = min(abs(d), 1)
+                        let x = abs(d) <= 1 ? d * side * 0.62 : s * (side * 0.62 + (abs(d) - 1) * side * 0.2)
+                        item(a, idx: i, side: side, refl: refl)
+                            .rotation3DEffect(.degrees(Double(-s * a1 * 60)), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.45)
+                            .scaleEffect(1 - a1 * 0.12)
+                            .opacity(1 - max(0, abs(d) - 3) * 0.3)
+                            .position(x: cx + x, y: (side + refl) / 2 + 8)
+                            .zIndex(-Double(abs(d)))
+                    }
                 }
             }
-            .scrollTargetLayout()
-        }
-        // 1.23.184：viewAligned 遇到负间距会停歪（用户 12-11 录屏），改成按固定步长吸附到正中间
-        .contentMargins(.horizontal, max(16, (w - side) / 2), for: .scrollContent)
-        .scrollTargetBehavior(CoverFlowSnap(step: side * 0.72, count: albums.count))
-        .scrollPosition(id: $current, anchor: .center)
-        // 1.23.207：停下后有时停在两张中间（用户 IMG_5309）→ 停稳时按偏移量算最近一张，再居中对齐
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x + $0.contentInsets.leading } action: { _, x in flowX = x }
-        .onScrollPhaseChange { _, ph in
-            guard ph == .idle, !albums.isEmpty else { return }
-            let i = Int((flowX / (side * 0.72)).rounded())
-            let id = albums[min(max(0, i), albums.count - 1)].id
-            withAnimation(.easeOut(duration: 0.25)) { current = nil }
-            DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.25)) { current = id } }
-        }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
+            .frame(width: geo.size.width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { v in
+                        guard abs(v.translation.width) > abs(v.translation.height) || drag != 0 else { return }
+                        drag = -v.translation.width / unit
+                    }
+                    .onEnded { v in
+                        guard drag != 0 else { return }
+                        let t = (pos - v.predictedEndTranslation.width / unit).rounded()
+                        go(to: Int(t), animated: true)
+                    }
+            )
         }
         .frame(height: side + refl + 24)
-        .onAppear { if current == nil { current = albums.first?.id } }
+        .onAppear {
+            if current == nil { current = albums.first?.id }
+            pos = CGFloat(albums.firstIndex { $0.id == current } ?? 0)
+        }
+        .onChange(of: current) { _, id in
+            if drag == 0, let i = albums.firstIndex(where: { $0.id == id }), CGFloat(i) != pos {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { pos = CGFloat(i) }
+            }
+        }
     }
 
-    @ViewBuilder private func item(_ a: MusicAlbum, side: CGFloat, refl: CGFloat) -> some View {
+    private func go(to i: Int, animated: Bool) {
+        guard !albums.isEmpty else { return }
+        let k = min(max(0, i), albums.count - 1)
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { pos = CGFloat(k); drag = 0 }
+        current = albums[k].id
+    }
+
+    @ViewBuilder private func item(_ a: MusicAlbum, idx: Int, side: CGFloat, refl: CGFloat) -> some View {
         let art = VStack(spacing: 2) {
             MusicCover(cover: a.cover, size: side, corner: 6, gen: (a.title, a.artist))
             // 倒影
@@ -465,20 +475,9 @@ struct MusicCoverFlow: View {
                 .buttonStyle(.plain)
                 .lockedContextMenu { MusicAlbumMenu(album: a) }
         } else {
-            Button { withAnimation(.easeInOut(duration: 0.35)) { current = a.id } } label: { art }
+            Button { go(to: idx, animated: true) } label: { art }
                 .buttonStyle(.plain)
         }
-    }
-}
-
-/// Cover Flow 吸附：每张间距固定 = step，停在离预测终点最近的一张（正中间）
-struct CoverFlowSnap: ScrollTargetBehavior {
-    let step: CGFloat
-    let count: Int
-    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        guard step > 0, count > 0 else { return }
-        let i = (target.rect.minX / step).rounded()
-        target.rect.origin.x = min(max(0, i), CGFloat(count - 1)) * step
     }
 }
 
