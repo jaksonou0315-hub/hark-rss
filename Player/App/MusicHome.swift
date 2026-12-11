@@ -398,6 +398,7 @@ struct MusicHomeSections: View {
 struct MusicCoverFlow: View {
     var albums: [MusicAlbum]
     @Binding var current: String?
+    @State private var flowX: CGFloat = 0
 
     var body: some View {
         let side: CGFloat = Device.isPad ? 300 : 220
@@ -432,6 +433,15 @@ struct MusicCoverFlow: View {
         .contentMargins(.horizontal, max(16, (w - side) / 2), for: .scrollContent)
         .scrollTargetBehavior(CoverFlowSnap(step: side * 0.72, count: albums.count))
         .scrollPosition(id: $current, anchor: .center)
+        // 1.23.207：停下后有时停在两张中间（用户 IMG_5309）→ 停稳时按偏移量算最近一张，再居中对齐
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x + $0.contentInsets.leading } action: { _, x in flowX = x }
+        .onScrollPhaseChange { _, ph in
+            guard ph == .idle, !albums.isEmpty else { return }
+            let i = Int((flowX / (side * 0.72)).rounded())
+            let id = albums[min(max(0, i), albums.count - 1)].id
+            withAnimation(.easeOut(duration: 0.25)) { current = nil }
+            DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.25)) { current = id } }
+        }
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
         }
