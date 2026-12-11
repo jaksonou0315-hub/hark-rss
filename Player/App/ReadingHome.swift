@@ -56,6 +56,10 @@ struct ReadingHomeView: View {
     @State private var series: ReadBook?
     @Environment(\.dismiss) private var dismiss
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var heroSwap: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(x: 28)), removal: .opacity.combined(with: .offset(x: -28)))
+    }
     private var kind: ReadKind { tab == 0 ? .comic : .ebook }
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
 
@@ -150,7 +154,9 @@ struct ReadingHomeView: View {
         let list = Array(store.continueList(kind).prefix(kind == .comic ? 13 : 3))
         if kind == .comic, let first = list.first {
             // 1.23.190 漫画「继续阅读」：大封面（斜放，后面叠一张深色点阵卡）+ 书名 / 章节 / 金色进度 + 金色大按钮
-            comicHero(first.0, first.1)
+            // 1.23.191 换了一本：卡片淡入淡出 + 轻微横移（只用 opacity / offset）
+            ZStack { comicHero(first.0, first.1).id(first.0.id).transition(heroSwap) }
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.85), value: first.0.id)
             if list.count > 1 { recentReadRow(Array(list.dropFirst())) }
         } else if !list.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
@@ -184,34 +190,14 @@ struct ReadingHomeView: View {
 
     private func comicHero(_ b: ReadBook, _ p: ReadProgress) -> some View {
         let pct = min(1, max(0, p.percent))
-        let r = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return VStack(alignment: .leading, spacing: 22) {
             Button { tapBook(b, resume: true) } label: {
                 HStack(alignment: .center, spacing: 16) {
-                    ZStack {
-                        r.fill(Color(white: 0.09))
-                            .overlay(ReadDots().clipShape(r))
-                            .overlay(r.strokeBorder(.white.opacity(0.14), lineWidth: 0.6))
-                            .frame(width: 136, height: 190)
-                            .rotationEffect(.degrees(5))
-                            .offset(x: 20, y: -10)
-                            .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 6)
-                        ReadingCoverView(book: b)
-                            .frame(width: 136, height: 190)
-                            .clipShape(r)
-                            .overlay(r.strokeBorder(.white.opacity(0.18), lineWidth: 0.6))
-                            .rotationEffect(.degrees(-6))
-                            .shadow(color: .black.opacity(0.5), radius: 14, x: 0, y: 10)
-                    }
-                    .frame(width: 176, height: 226)
+                    ComicHeroCards(book: b)
                     VStack(alignment: .leading, spacing: 10) {
                         Text(b.title).font(.system(size: 26, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
                         Text(Self.progressText(b, p)).font(.headline.weight(.semibold)).foregroundStyle(Self.gold).lineLimit(1)
-                        Capsule().fill(.white.opacity(0.18)).frame(height: 4)
-                            .overlay(alignment: .leading) {
-                                GeometryReader { g in Capsule().fill(Self.gold).frame(width: max(8, g.size.width * pct)) }
-                            }
-                            .padding(.top, 4)
+                        GoldProgress(pct: pct).padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -230,7 +216,7 @@ struct ReadingHomeView: View {
                 .shadow(color: Self.gold.opacity(0.35), radius: 14, x: 0, y: 6)
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(GoldPressStyle())
         }
         .padding(.horizontal, 20)
     }
@@ -565,5 +551,77 @@ struct ReadDots: View {
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - 1.23.191 继续阅读大卡动画（只动 transform / opacity；无计时器；尊重「减弱动态效果」）
+
+/// 封面 + 后面的点阵卡：出现时点阵卡从封面后面扇出，封面从正放轻轻浮起落到 -6°
+struct ComicHeroCards: View {
+    let book: ReadBook
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    var body: some View {
+        let r = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let on = shown || reduceMotion
+        ZStack {
+            r.fill(Color(white: 0.09))
+                .overlay(ReadDots().clipShape(r))
+                .overlay(r.strokeBorder(.white.opacity(0.14), lineWidth: 0.6))
+                .frame(width: 136, height: 190)
+                .drawingGroup()
+                .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 6)
+                .rotationEffect(.degrees(on ? 5 : -6))
+                .offset(x: on ? 20 : 0, y: on ? -10 : 0)
+                .opacity(on ? 1 : 0)
+            ReadingCoverView(book: book)
+                .frame(width: 136, height: 190)
+                .clipShape(r)
+                .overlay(r.strokeBorder(.white.opacity(0.18), lineWidth: 0.6))
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.5), radius: 14, x: 0, y: 10)
+                .rotationEffect(.degrees(on ? -6 : 0))
+                .offset(y: on ? 0 : 8)
+                .scaleEffect(on ? 1 : 0.97)
+        }
+        .frame(width: 176, height: 226)
+        .onAppear {
+            guard !reduceMotion, !shown else { return }
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.8).delay(0.05)) { shown = true }
+        }
+    }
+}
+
+/// 金色细进度条：出现时从 0 填到当前进度（scaleEffect，不改布局）
+struct GoldProgress: View {
+    let pct: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    var body: some View {
+        let v = (shown || reduceMotion) ? max(0.02, pct) : 0.0001
+        Capsule().fill(.white.opacity(0.18)).frame(height: 4)
+            .overlay {
+                Capsule().fill(ReadingHomeView.gold)
+                    .scaleEffect(x: v, y: 1, anchor: .leading)
+            }
+            .clipShape(Capsule())
+            .onAppear {
+                guard !reduceMotion, !shown else { return }
+                withAnimation(.spring(response: 0.7, dampingFraction: 0.9).delay(0.15)) { shown = true }
+            }
+            .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.9), value: pct)
+    }
+}
+
+/// 按下缩到 0.97
+struct GoldPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .opacity(configuration.isPressed && reduceMotion ? 0.85 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
