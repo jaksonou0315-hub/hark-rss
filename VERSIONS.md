@@ -560,3 +560,4 @@
 - 1.23.206 (393): 首页「最近更新」卡片改为 Button+path.append，整卡可点进详情页。hero 随机换海报+点击进详情保持。
 - 1.23.207 (394): 音乐 Cover Flow 停稳时按偏移量算最近一张重新居中（onScrollPhaseChange idle）。
 - 1.23.208 (395): 音乐顶部 Cover Flow 改为 Stand-alone：不用 ScrollView，按位置自排版+DragGesture+弹簧吸附整数位，中间永远正对，两侧 60° 叠放；取代 1.23.207 与 CoverFlowSnap。
+- 1.23.208 build 出包（含 204–208）
