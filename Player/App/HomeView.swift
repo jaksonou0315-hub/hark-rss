@@ -1315,8 +1315,9 @@ struct HeroCarousel: View {
         // VidHub: poster fills the width and its bottom (dots) sits at ≈1.47 × width from the screen top
         // iPad: a wide backdrop banner instead of a cropped full-width poster
         if Device.isPad { let s = Device.windowSize; return max(360, min(s.width * 0.56, s.height * 0.62)) + safeTop }
+        // 1.23.204（用户 IMG_5308）：海报按 2:3 完整显示，顶边贴屏幕顶，不再上移裁掉标题
         let s = UIScreen.main.bounds
-        return min(min(s.width, s.height) * 1.47, max(s.height, s.width) * 0.72) + safeTop
+        return min(s.width, s.height) * 1.58
     }
 
     var body: some View {
@@ -1363,10 +1364,11 @@ struct HeroCarousel: View {
             let u = Device.isPad ? (it.backdrop ?? d?.posterHi ?? it.poster) : (d?.posterHi ?? it.poster ?? it.backdrop)
             ZStack(alignment: .top) {
                 PosterImage(url: u, title: "")
-                    .frame(width: width, height: heroH)
+                    .frame(width: width, height: Device.isPad ? heroH : min(heroH, width * 1.5))
                     .clipped()
             }
             .frame(width: width, height: heroH, alignment: .top)
+            .background(HomeStyle.bg)
             .clipped()
                 .overlay(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.45),
                                                 .init(color: HomeStyle.bg.opacity(0.85), location: 0.78), .init(color: HomeStyle.bg, location: 1)],
