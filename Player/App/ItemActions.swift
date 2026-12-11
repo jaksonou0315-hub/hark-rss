@@ -345,7 +345,8 @@ struct EditInfoView: View {
                 selected = item.tmdbId ?? (library.overrides[item.id] != nil ? -1 : nil)
                 let o = library.overrides[item.id]
                 let f = item.files.first
-                pickSeason = o?.season ?? f?.season ?? 1
+                let s0 = o?.season ?? f?.season ?? 1
+                pickSeason = s0 == 0 ? 1 : s0      // 1.23.175 默认不选特别篇
                 pickEpisode = o?.episode ?? f?.episode ?? 1
                 await search()
             }
