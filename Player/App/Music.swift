@@ -886,7 +886,7 @@ final class MusicStore: ObservableObject {
                 guard let d = try? await p.fetchData(cue), let text = MusicCue.decode(d), let sheet = MusicCue.parse(text) else {
                     // A4 .cue 这次读不到：保留原来拆好的分轨，整轨文件不单独列出
                     let key = Self.dirKey(names)
-                    let prev = tracks.filter { $0.folderId == folder.id && $0.isCue && $0.dir == key && audio.contains(where: { a in $0.file.id == a.id }) }
+                    let prev = tracks.filter { t in t.folderId == folder.id && t.isCue && t.dir == key && audio.contains(where: { a in t.file.id == a.id }) }
                     cueTracks += prev
                     let ids = Set(prev.map(\.file.id))
                     audio.removeAll { ids.contains($0.id) }
