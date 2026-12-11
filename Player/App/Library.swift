@@ -1151,6 +1151,21 @@ final class LibraryStore: ObservableObject {
         save()
     }
 
+    /// 1.23.182 网盘上删掉了文件 / 文件夹：媒体库里对应的文件（同一个文件，或在这个文件夹路径下）一起移除
+    func forgetRemote(source: UUID, file: RemoteFile) {
+        let pre = file.path.hasSuffix("/") ? file.path : file.path + "/"
+        var changed = false
+        for j in items.indices {
+            let n = items[j].files.count
+            items[j].files.removeAll { $0.sourceId == source && ($0.file.id == file.id || (file.isDir && !file.path.isEmpty && $0.file.path.hasPrefix(pre))) }
+            if items[j].files.count != n { changed = true }
+        }
+        guard changed else { return }
+        items.removeAll { $0.files.isEmpty }
+        Groupings.invalidateCaches()
+        save()
+    }
+
     /// Hide every file of a source whose folder path (meta dirPath) is `np` or below; returns the hidden ids.
     func removeFiles(source: UUID, under np: String) -> [String] {
         var hit: [String] = []

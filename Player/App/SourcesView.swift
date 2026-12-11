@@ -94,6 +94,8 @@ struct FolderView: View {
     @State private var showPick = false
     @State private var pushDir: RemoteFile?
     @State private var opening: String?
+    @State private var delTarget: RemoteFile?      // 1.23.182 删除源文件确认
+    @Environment(\.dismiss) private var dismissView
     @ObservedObject private var favs = FolderFavorites.shared
 
     private var smart: Bool { currentSource.extra["smartFolders"] == "1" }
@@ -216,6 +218,17 @@ struct FolderView: View {
                     }
                     MusicAddMenu(source: target.source, dir: target.dir, title: "将此文件夹添加到音乐库") { toast = $0 }
                     Toggle(isOn: $showAll) { Label("显示全部文件", systemImage: "doc.on.doc") }
+                    // 1.23.182 重新扫描当前文件夹；删除源文件只在子文件夹（不是收藏的那一层）出现
+                    if let d = target.dir {
+                        Button {
+                            let mu = target.music || MusicDirs.contains(currentSource.id, d.id)
+                            toast = "正在重新扫描 \(d.name)…"
+                            Task { await library.rescanDir(source: currentSource, dir: d, music: mu); await load(); toast = "已重新扫描 \(d.name)" }
+                        } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+                        if !favs.contains(target.source, d, music: target.music) {
+                            Button(role: .destructive) { delTarget = d } label: { Label("删除源文件…", systemImage: "trash") }
+                        }
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
@@ -227,6 +240,19 @@ struct FolderView: View {
         .confirmationDialog("选择要编辑匹配的影片", isPresented: $showPick, titleVisibility: .visible) {
             ForEach(pickList.prefix(15)) { it in Button(it.year.map { "\(it.title) (\($0))" } ?? it.title) { editItem = it } }
         }
+        .alert(delTarget.map(SourceDelete.title) ?? "", isPresented: Binding(get: { delTarget != nil }, set: { if !$0 { delTarget = nil } })) {
+            Button("删除", role: .destructive) {
+                guard let f = delTarget else { return }
+                delTarget = nil
+                let here = f.id == target.dir?.id
+                Task {
+                    let msg = await SourceDelete.run(currentSource, f)
+                    if msg.hasPrefix("已删除") { files.removeAll { $0.id == f.id }; if here { dismissView() } }
+                    toast = msg
+                }
+            }
+            Button("取消", role: .cancel) { delTarget = nil }
+        } message: { Text(SourceDelete.message) }
     }
 
     /// 长按文件夹：收藏、加进影视媒体库或音乐库（音乐库里的文件夹不出「添加到媒体库」）
@@ -370,6 +396,7 @@ struct FolderView: View {
                     Section { Button { pushDir = f } label: { Label("打开文件夹", systemImage: "folder") } }
                     folderLibraryActions(f)
                     folderActions(f)
+                    deleteSection(f)
                 }
         } else if f.isDir {
             NavigationLink(value: BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id))) { label() }
@@ -377,6 +404,7 @@ struct FolderView: View {
                 .lockedContextMenu {
                     folderLibraryActions(f)
                     folderActions(f)
+                    deleteSection(f)
                 }
         } else {
             Button {
@@ -392,7 +420,15 @@ struct FolderView: View {
                 if f.isVideo {
                     Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
                 }
+                deleteSection(f)
             }
+        }
+    }
+
+    /// 1.23.182 长按：删除源文件（网盘上也删）
+    @ViewBuilder private func deleteSection(_ f: RemoteFile) -> some View {
+        if !target.source.kind.isMediaServer {
+            Section { Button(role: .destructive) { let x = f; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { delTarget = x } } label: { Label("删除源文件…", systemImage: "trash") } }
         }
     }
 

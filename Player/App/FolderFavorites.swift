@@ -465,6 +465,8 @@ struct FavoriteFilesSearchView: View {
     @State private var q = ""
     @State private var hits: [FavoriteFileHit] = []
     @State private var indexing: String?
+    @State private var toast: String?
+    @State private var delHit: FavoriteFileHit?     // 1.23.182
 
     var body: some View {
         NavigationStack {
@@ -485,15 +487,35 @@ struct FavoriteFilesSearchView: View {
                         if h.file.isDir {
                             NavigationLink(value: BrowseTarget(source: h.source, dir: h.file)) { row(h) }
                                 .listRowBackground(Color.clear)
+                                .lockedContextMenu { hitMenu(h) }
                         } else {
                             Button { router.play(PlayRequest(source: h.source, file: h.file, siblings: h.siblings)) } label: { row(h) }
                                 .buttonStyle(.plain).listRowBackground(Color.clear)
+                                .lockedContextMenu { hitMenu(h) }
                         }
                     }
                 }.glassRows() }.glassPage()
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.immediately)
             }
+            .overlay(alignment: .bottom) {
+                if let t = toast {
+                    Text(t).font(.footnote).padding(.horizontal, 16).padding(.vertical, 10).glass(in: Capsule()).padding(.bottom, 90)
+                        .task(id: t) { try? await Task.sleep(nanoseconds: 2_500_000_000); if toast == t { toast = nil } }
+                }
+            }
+            .alert(delHit.map { SourceDelete.title($0.file) } ?? "", isPresented: Binding(get: { delHit != nil }, set: { if !$0 { delHit = nil } })) {
+                Button("删除", role: .destructive) {
+                    guard let h = delHit else { return }
+                    delHit = nil
+                    Task {
+                        let msg = await SourceDelete.run(h.source, h.file)
+                        if msg.hasPrefix("已删除") { hits.removeAll { $0.id == h.id } }
+                        toast = msg
+                    }
+                }
+                Button("取消", role: .cancel) { delHit = nil }
+            } message: { Text(SourceDelete.message) }
             .navigationTitle("搜索收藏")
             .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0) }
             .searchable(text: $q, prompt: "收藏文件夹里的文件名")
@@ -509,6 +531,19 @@ struct FavoriteFilesSearchView: View {
                 }
             }
         }
+    }
+
+    /// 1.23.182 搜索结果长按：重新扫描 / 删除源文件
+    @ViewBuilder private func hitMenu(_ h: FavoriteFileHit) -> some View {
+        if h.file.isDir {
+            Section {
+                Button {
+                    toast = "正在重新扫描 \(h.file.name)…"
+                    Task { await LibraryStore.shared.rescanDir(source: h.source, dir: h.file, music: MusicDirs.contains(h.source.id, h.file.id)); toast = "已重新扫描 \(h.file.name)"; refresh() }
+                } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+            }
+        }
+        Section { Button(role: .destructive) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { delHit = h } } label: { Label("删除源文件…", systemImage: "trash") } }
     }
 
     private func row(_ h: FavoriteFileHit) -> some View {
