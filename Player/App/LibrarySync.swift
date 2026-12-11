@@ -475,7 +475,8 @@ final class LibrarySync: ObservableObject {
             } else if mine, snap.device == device {
                 return false
             }
-            apply(snap, to: s)
+            // 1.23.202 V8：片库正在扫描 / 重建时不整表替换 items，等它结束再套用
+            await lib.serialItemsOp { [weak self] in self?.apply(snap, to: s) }
             setSynced(id, at: snap.updatedAt, sig: await signature(s))
             setStatus("已从「\(s.name)」读取片库（\(snap.items.count) 个条目）")
             return true

@@ -759,34 +759,37 @@ final class LibraryStore: ObservableObject {
     func scanNewOnly(include115: Bool = true) async {
         await waitLoaded()
         guard !scanning else { return }
-        skip115 = !include115
-        ScanCenter.shared.newOnly = true
-        await scan(force: false)
-        ScanCenter.shared.newOnly = false
-        skip115 = false
+        await scan(force: false, newOnly: true, skip115: !include115)
     }
     /// 1.23.65 全盘重新扫描：不碰 115（115 只在增量扫描或文件源里手动扫），115 的片用上次的列表保留
     func scanFullExcept115() async {
         await waitLoaded()
         guard !scanning else { return }
-        skip115 = true
-        await scan(force: true, manual: true)
-        skip115 = false
+        await scan(force: true, manual: true, skip115: true)
     }
-    private var skip115 = false
+    /// V8：排队中的下一轮要不要「只扫新增」「跳过 115」——只有排队的每一次都要求时才成立
+    private var pendingNewOnly = true
+    private var pendingSkip115 = true
 
-    func scan(force: Bool = true, manual: Bool = false) async {
+    func scan(force: Bool = true, manual: Bool = false, newOnly: Bool = false, skip115: Bool = false) async {
         await waitLoaded()
         // V3 源列表还没从磁盘恢复时先等（最多 15 秒），没恢复就不扫，免得把条目当成不存在删掉
         for _ in 0..<30 where !SourceStore.shared.restored { try? await Task.sleep(nanoseconds: 500_000_000) }
         guard SourceStore.shared.restored else { return }
         if manual { ScrapeFailures.shared.reset() }
-        if scanning { rescanPending = true; pendingForce = pendingForce || force; return }
-        var f = force
+        if scanning {
+            if !rescanPending { pendingNewOnly = true; pendingSkip115 = true }
+            rescanPending = true; pendingForce = pendingForce || force
+            pendingNewOnly = pendingNewOnly && newOnly; pendingSkip115 = pendingSkip115 && skip115
+            return
+        }
+        var f = force, n = newOnly, k = skip115
         repeat {
             rescanPending = false
-            await scanOnce(force: f)
+            await scanOnce(force: f, newOnly: n, skip115: k)
             f = pendingForce; pendingForce = false
+            n = pendingNewOnly && !f; k = pendingSkip115
+            pendingNewOnly = true; pendingSkip115 = true
         } while rescanPending
     }
 
@@ -821,7 +824,7 @@ final class LibraryStore: ObservableObject {
         refreshCounts()
     }
 
-    private func scanOnce(force: Bool) async {
+    private func scanOnce(force: Bool, newOnly: Bool = false, skip115: Bool = false) async {
         scanning = true
         scanFound = 0; scanDone = 0; foldersLeft = 0; foldersRead = 0; matching = true
         crawlActive = true
@@ -837,11 +840,11 @@ final class LibraryStore: ObservableObject {
         }
         let before = Set(items.flatMap { $0.files.map(\.id) })
         let beforeItems = Set(items.map(\.id))
-        let newOnlyRun = ScanCenter.shared.newOnly
+        let startItems = items   // V7 迁移改了路径的文件用
+        let newOnlyRun = newOnly
         // 跳过 115 时不再把 115 的文件夹整个拿掉（那样片会从片库消失），而是只用上次的列表、不发请求
         let folderSnapshot = folders
-        ScanCenter.shared.snapshotOnly = skip115 ? Set(SourceStore.shared.sources.filter { $0.kind == .pan115 }.map(\.id)) : []
-        defer { ScanCenter.shared.snapshotOnly = [] }
+        let snapOnly115: Set<UUID> = skip115 ? Set(SourceStore.shared.sources.filter { $0.kind == .pan115 }.map(\.id)) : []
         let scanT0 = Date()
         ScanLog.log(.scan, "开始\(force ? "完整" : "增量")扫描：\(folderSnapshot.count) 个文件夹，现有 \(items.count) 部")
 
@@ -868,7 +871,7 @@ final class LibraryStore: ObservableObject {
         }
         let matcher = Task { @MainActor [weak self] in await self?.matchLoop() }
 
-        let outcome = await ScanCenter.shared.collect(folderSnapshot, force: force, resume: false, counts: { [weak self] found, left, read in
+        let outcome = await ScanCenter.shared.collect(folderSnapshot, force: force, resume: false, newOnly: newOnlyRun, snapshotOnly: snapOnly115, counts: { [weak self] found, left, read in
             self?.foldersLeft = left
             self?.foldersRead = read
             if let self, found > self.scanFound { self.scanFound = found }
@@ -893,6 +896,7 @@ final class LibraryStore: ObservableObject {
         }
         let newFileCount = Set(newItems.flatMap { $0.files.map(\.id) }).subtracting(before).count
         staged = [:]; stagedOrder = []
+        VideoIdMigration.migrate(old: startItems, new: newItems)   // V7
         publish(newItems, keepMissing: false)
         lastScan = Date()
         UserDefaults.standard.set(lastScan, forKey: "lib.lastScan")
@@ -947,6 +951,7 @@ final class LibraryStore: ObservableObject {
         var order: [String] = []
         let excluded = LibraryStore.excludedFiles()
         let splits = LibraryStore.splitFiles()
+        let exSigs = VideoIdMigration.excludedSigs()
         // 同名不同年的剧 (大叔的爱 2021 / 2025) stay apart: a show's key gets its year only when one title has several years
         var tvYears: [String: Set<Int>] = [:]
         // a partial rebuild (one folder) sees only some years of a title: seed with the years already in the library
@@ -962,6 +967,8 @@ final class LibraryStore: ObservableObject {
         // whole 90k-file pass, every few seconds during a scan (jetsam at 6 GB, 2026-11-29/30)
         for f in found { autoreleasepool {
             if excluded.contains(f.source.id.uuidString + ":" + f.file.id) { return }
+            // V7 移除过的文件改了路径（id 变了）仍保持移除：签名对上、且当时的 id 还在移除名单里
+            if !exSigs.isEmpty, let sg = VideoIdMigration.sig(f.source.id, f.file), let oid = exSigs[sg], excluded.contains(oid) { return }
             var p: ParsedName
             if let series = f.file.meta["series"] {          // Emby/Jellyfin episode
                 p = ParsedName(title: series, year: nil, season: f.file.meta["season"].flatMap { Int($0) }, episode: f.file.meta["episode"].flatMap { Int($0) })
@@ -1031,6 +1038,10 @@ final class LibraryStore: ObservableObject {
                             if item.files[i].episode == nil, pf.episode != nil {          // 编辑信息里手动指定的季/集
                                 item.files[i].season = pf.season; item.files[i].episode = pf.episode
                             }
+                            // V10 上次按 TMDB 每季集数把绝对集号换算过的，保留换算结果
+                            if let a = pf.file.meta["absEp"], a == item.files[i].episode.map(String.init), (item.files[i].season ?? 1) == 1 {
+                                item.files[i].season = pf.season; item.files[i].episode = pf.episode; item.files[i].file.meta["absEp"] = a
+                            }
                         }
                     }
                 }
@@ -1057,6 +1068,26 @@ final class LibraryStore: ObservableObject {
         var match: TMDBMatch?
         var season: Int? = nil                              // 编辑信息里手动指定的第几季 / 第几集（剧集）
         var episode: Int? = nil
+    }
+
+    /// V10 动画绝对集号 → S/E：按 TMDB 每季集数（不含第 0 季）依次减。只动季号为空或 1 的文件，返回改了几集。
+    nonisolated static func mapAbsolute(_ it: inout LibraryItem, _ st: [Int: Int]) -> Int {
+        let regular = st.filter { $0.key > 0 }.sorted { $0.key < $1.key }
+        guard regular.count > 1, regular.first?.key == 1, let s1 = st[1] else { return 0 }
+        let cand = it.files.indices.filter { (it.files[$0].season ?? 1) == 1 && it.files[$0].episode != nil && it.files[$0].file.meta["absEp"] == nil }
+        let total = regular.reduce(0) { $0 + $1.value }
+        guard let maxE = cand.compactMap({ it.files[$0].episode }).max(), maxE > s1, maxE <= total else { return 0 }
+        var n = 0
+        for i in cand {
+            guard let abs = it.files[i].episode, abs > 0 else { continue }
+            var e = abs, sn = 1
+            for (s, c) in regular { if e <= c { sn = s; break }; e -= c }
+            guard sn != 1 else { if it.files[i].season == nil { it.files[i].season = 1 }; continue }
+            it.files[i].season = sn; it.files[i].episode = e; it.files[i].file.meta["absEp"] = String(abs)
+            it.files[i].episodeTitle = nil; it.files[i].still = nil
+            n += 1
+        }
+        return n
     }
 
     /// Pin season / episode on an item's files (sorted by name; episode counts up from the chosen one).
@@ -1144,6 +1175,7 @@ final class LibraryStore: ObservableObject {
         var ex = Self.excludedFiles()
         for f in it.files { ex.insert(f.id) }
         UserDefaults.standard.set(Array(ex), forKey: "lib.excluded")
+        VideoIdMigration.rememberExcluded(it.files)   // V7
         items.removeAll { $0.id == itemId }
         save()
     }
@@ -1255,8 +1287,7 @@ final class LibraryStore: ObservableObject {
         defer { progress = ""; dirScan = nil }
         let center = ScanCenter.shared
         await center.warmDBs([source.id])   // V18
-        center.newOnly = newOnly
-        let run = CrawlRunHandle.make(center: center, source: source, db: center.db(source.id), gate: center.gate(source), force: !newOnly) { [weak self] m in self?.progress = m; self?.dirScan = "\(newOnly ? "只扫新增" : "重新扫描")「\(name)」"; self?.live.line = m }
+        let run = CrawlRunHandle.make(center: center, source: source, db: center.db(source.id), gate: center.gate(source), force: !newOnly, newOnly: newOnly) { [weak self] m in self?.progress = m; self?.dirScan = "\(newOnly ? "只扫新增" : "重新扫描")「\(name)」"; self?.live.line = m }
         // 1.23.38：边扫边出现，每 5 秒把已读到的合并进片库（只增改，不删；删除在扫完后统一处理）
         let livePub = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -1268,7 +1299,6 @@ final class LibraryStore: ObservableObject {
         }
         await run(dir)
         livePub.cancel()
-        center.newOnly = false
         center.db(source.id).flush()
         let before = Set(items.map(\.id))
         // only this source's folders, and only files under the rescanned folder: assembling and rebuilding the
@@ -1312,6 +1342,7 @@ final class LibraryStore: ObservableObject {
             var x = it; x.files = keep; return x
         }
         next.insert(contentsOf: rebuilt, at: 0)
+        VideoIdMigration.migrate(old: items, new: next)   // V7
         items = next
         save()
         let nb = built.filter { touched.contains($0.id) }
@@ -1415,6 +1446,20 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// 1.23.202 V8：单部重扫 / 重列对 items 的整表重建串行化，并先等正在跑的全库扫描结束（最多 5 分钟），
+    /// 免得用扫描前的旧 items 覆盖扫描结果、或两次重建互相覆盖。
+    private var itemsOpTail: Task<Void, Never>?
+    func serialItemsOp(_ body: @escaping @MainActor () async -> Void) async {
+        let prev = itemsOpTail
+        let t = Task { @MainActor [weak self] in
+            await prev?.value
+            for _ in 0..<600 where self?.scanning == true { try? await Task.sleep(nanoseconds: 500_000_000) }
+            await body()
+        }
+        itemsOpTail = t
+        await t.value
+    }
+
     /// List the item's folders (and their metadata/ sub-folder) again and rebuild items from the fresh listings.
     private func relistFolders(of it: LibraryItem) async {
         let fileIds = Set(it.files.map(\.file.id))
@@ -1430,12 +1475,15 @@ final class LibraryStore: ObservableObject {
         }
         // rebuild from the item's own sources only (the whole library at once is a big memory spike)
         let sids = Set(it.files.map(\.sourceId))
-        let f = await ScanCenter.shared.snapshotFound(folders.filter { sids.contains($0.sourceId) })
-        let current = items
-        var (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
-        for sid in sids { built = keepOtherSourceFiles(built, source: sid) }
-        let have = Set(built.map(\.id))
-        items = built + items.filter { !have.contains($0.id) }
+        await serialItemsOp { [weak self] in
+            guard let self else { return }
+            let f = await ScanCenter.shared.snapshotFound(self.folders.filter { sids.contains($0.sourceId) })
+            let current = self.items
+            var (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
+            for sid in sids { built = self.keepOtherSourceFiles(built, source: sid) }
+            let have = Set(built.map(\.id))
+            self.items = built + self.items.filter { !have.contains($0.id) }
+        }
     }
 
     @discardableResult
@@ -1458,12 +1506,15 @@ final class LibraryStore: ObservableObject {
         }
         // rebuild from the item's own sources only (the whole library at once is a big memory spike)
         let sids = Set(it.files.map(\.sourceId))
-        let f = await ScanCenter.shared.snapshotFound(folders.filter { sids.contains($0.sourceId) })
-        let current = items
-        var (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
-        for sid in sids { built = keepOtherSourceFiles(built, source: sid) }
-        let have = Set(built.map(\.id))
-        items = built + items.filter { !have.contains($0.id) }
+        await serialItemsOp { [weak self] in
+            guard let self else { return }
+            let f = await ScanCenter.shared.snapshotFound(self.folders.filter { sids.contains($0.sourceId) })
+            let current = self.items
+            var (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
+            for sid in sids { built = self.keepOtherSourceFiles(built, source: sid) }
+            let have = Set(built.map(\.id))
+            self.items = built + self.items.filter { !have.contains($0.id) }
+        }
         // force a fresh match unless the user pinned one — the same lookup a scan uses, so a show matched from
         // local NFO re-reads its nfo files and per-episode thumbnails (it used to only try TMDB and give up)
         guard let j = items.firstIndex(where: { $0.id == itemId }) else { save(); return "重新扫描完成" }
@@ -1530,6 +1581,7 @@ final class LibraryStore: ObservableObject {
                 if cur.dbId == nil { cur.dbId = item.dbId; cur.dbRating = item.dbRating ?? cur.dbRating; cur.dbIntro = item.dbIntro ?? cur.dbIntro; cur.dbGenres = item.dbGenres ?? cur.dbGenres }
                 for i in cur.files.indices {
                     if let f = item.files.first(where: { $0.id == cur.files[i].id }) {
+                        if f.file.meta["absEp"] != nil { cur.files[i].season = f.season; cur.files[i].episode = f.episode; cur.files[i].file.meta["absEp"] = f.file.meta["absEp"] }   // V10
                         if f.episodeTitle != nil { cur.files[i].episodeTitle = f.episodeTitle; cur.files[i].still = f.still }
                         if f.episodeOverview != nil { cur.files[i].episodeOverview = f.episodeOverview }
                     }
@@ -1608,7 +1660,7 @@ final class LibraryStore: ObservableObject {
                 if let item = result, (item.tmdbId ?? 0) > 0 { PendingMatches.shared.clear(id) }
                 refreshPending()
                 if let item = result, Self.matchComplete(item) { ScrapeFailures.shared.clear(.match(id)) }
-                else if netErr, result == nil || (result?.tmdbId ?? 0) == 0 { netMissed.insert(id) }   // 网络失败：不记账，稍后重试
+                else if netErr { netMissed.insert(id) }   // 网络失败（含 V9 分季信息取不到）：不记账，稍后重试
                 else if overrides[id]?.match == nil { ScrapeFailures.shared.fail(.match(id)) }
                 if let item = result { applyLookup(id, item) } else { reveal(id) }
                 if Date().timeIntervalSince(metaFlushAt) > 15 && !MenuGate.isOpen { flushMeta() }     // 1.23.173：4 → 15 秒，少重排首页
@@ -1682,13 +1734,26 @@ final class LibraryStore: ObservableObject {
                 pinEpisodes(&item, season: sn, episode: manual.episode)
             }
         }
-        if item.isTV, let tid = item.tmdbId {
+        if item.isTV, let tid = item.tmdbId, tid > 0 {
+            // V10 动画绝对集号（第 37 集 = S02E12）：没手动指定季的，按 TMDB 每季集数换算
+            if manual?.season == nil,
+               let maxE = item.files.filter({ ($0.season ?? 1) == 1 && $0.file.meta["absEp"] == nil }).compactMap(\.episode).max(), maxE > 13,
+               !item.files.contains(where: { ($0.season ?? 1) >= 2 && $0.file.meta["absEp"] == nil }),
+               let st = await TMDB.tvStructure(tid) {
+                let n = Self.mapAbsolute(&item, st)
+                if n > 0 { ScanLog.log(.match, "\(label) 绝对集号按 TMDB 分季换算了 \(n) 集") }
+            }
             let missing = Set(item.files.filter { $0.episodeTitle == nil && $0.episode != nil }.compactMap { $0.season })
             typealias Eps = [Int: (name: String, still: URL?, overview: String?)]
             let seasons = await withTaskGroup(of: (Int, Eps).self) { g -> [Int: Eps] in
-                for sn in missing { g.addTask { (sn, await TMDB.season(tvId: tid, season: sn)) } }
+                // V9 一部剧最多同时取 2 季（几十季的长剧不再一下子打几十个请求）
                 var out: [Int: Eps] = [:]
-                for await (sn, eps) in g { out[sn] = eps }
+                var it = missing.sorted().makeIterator(), running = 0
+                while running < 2, let sn = it.next() { g.addTask { (sn, await TMDB.season(tvId: tid, season: sn)) }; running += 1 }
+                while let (sn, eps) = await g.next() {
+                    out[sn] = eps
+                    if let nx = it.next() { g.addTask { (nx, await TMDB.season(tvId: tid, season: nx)) } }
+                }
                 return out
             }
             for sn in missing where (seasons[sn] ?? [:]).isEmpty { ScanLog.fail(.match, "\(label) 第 \(sn) 季分集信息取不到（TMDB \(tid)）") }
@@ -1712,8 +1777,9 @@ final class LibraryStore: ObservableObject {
             st.poster = item.poster; st.backdrop = item.backdrop; st.rating = item.rating; st.tmdbId = item.tmdbId
             st.genres = item.genres; st.kind = item.kind
             for i in st.files.indices {
-                if let f = item.files.first(where: { $0.id == st.files[i].id }), f.episodeTitle != nil {
-                    st.files[i].episodeTitle = f.episodeTitle; st.files[i].still = f.still; st.files[i].episodeOverview = f.episodeOverview
+                if let f = item.files.first(where: { $0.id == st.files[i].id }) {
+                    if f.file.meta["absEp"] != nil { st.files[i].season = f.season; st.files[i].episode = f.episode; st.files[i].file.meta["absEp"] = f.file.meta["absEp"] }   // V10
+                    if f.episodeTitle != nil { st.files[i].episodeTitle = f.episodeTitle; st.files[i].still = f.still; st.files[i].episodeOverview = f.episodeOverview }
                 }
             }
             staged[id] = st

@@ -357,11 +357,7 @@ struct ScanOutcome {
 
 @MainActor
 final class ScanCenter: ObservableObject {
-    /// 只扫新增文件: list every folder never listed and every folder that holds sub-folders (so new folders anywhere
-    /// are found), but skip already-listed leaf folders that are still fresh. Set around one crawl.
-    var newOnly = false
-    /// 1.23.65：这些文件源本次不发请求，只用上次的列表（全盘扫描时的 115、自动扫描时的 115）
-    var snapshotOnly: Set<UUID> = []
+    // 1.23.202 V8：newOnly / snapshotOnly 不再是全局开关，随每次 collect / CrawlRun 传参（并发的单文件夹重扫不再互相串）
     static let shared = ScanCenter()
     @Published private(set) var stats: [UUID: GateStats] = [:]
     private var gates: [UUID: SourceGate] = [:]
@@ -462,7 +458,7 @@ final class ScanCenter: ObservableObject {
 
     /// Crawl every library folder and return the videos found.
     /// force = list every dir now; otherwise only dirs whose snapshot is missing or past its adaptive TTL.
-    func collect(_ folders: [LibraryFolder], force: Bool, resume: Bool = false, counts: @escaping (Int, Int, Int) -> Void = { _, _, _ in },
+    func collect(_ folders: [LibraryFolder], force: Bool, resume: Bool = false, newOnly: Bool = false, snapshotOnly: Set<UUID> = [], counts: @escaping (Int, Int, Int) -> Void = { _, _, _ in },
                  progress: @escaping (String) -> Void) async -> ScanOutcome {
         var out = ScanOutcome()
         await warmDBs(folders.map(\.sourceId))
@@ -478,7 +474,8 @@ final class ScanCenter: ObservableObject {
                 await collectServer(src, fs, into: &out, progress: progress)
                 continue
             }
-            let run = CrawlRun(center: self, source: src, db: db(sid), gate: gate(src), force: force, progress: progress)
+            let run = CrawlRun(center: self, source: src, db: db(sid), gate: gate(src), force: force,
+                               newOnly: newOnly, snapOnly: snapshotOnly.contains(sid), progress: progress)
             run.resumeWindow = resume ? 900 : 0
             let base = out.found.count
             let listedBase = out.listed + out.skipped
@@ -619,9 +616,9 @@ final class ScanCenter: ObservableObject {
 /// Lets other files start a one-folder crawl without exposing CrawlRun.
 enum CrawlRunHandle {
     @MainActor static func make(center: ScanCenter, source: MediaSource, db: SnapshotDB, gate: SourceGate, force: Bool = false,
-                                progress: @escaping (String) -> Void) -> (RemoteFile?) async -> Void {
+                                newOnly: Bool = false, progress: @escaping (String) -> Void) -> (RemoteFile?) async -> Void {
         { dir in
-            let run = CrawlRun(center: center, source: source, db: db, gate: gate, force: force, progress: progress)
+            let run = CrawlRun(center: center, source: source, db: db, gate: gate, force: force, newOnly: newOnly, snapOnly: false, progress: progress)
             run.enqueue(dir: dir, depth: 0, type: .userTriggered)
             await run.run()
         }
@@ -649,10 +646,11 @@ private final class CrawlRun {
     var videos = 0
     var counts: (Int, Int, Int) -> Void = { _, _, _ in }
 
-    init(center: ScanCenter, source: MediaSource, db: SnapshotDB, gate: SourceGate, force: Bool, progress: @escaping (String) -> Void) {
+    init(center: ScanCenter, source: MediaSource, db: SnapshotDB, gate: SourceGate, force: Bool,
+         newOnly: Bool = false, snapOnly: Bool = false, progress: @escaping (String) -> Void) {
         self.center = center; self.source = source; self.db = db; self.gate = gate; self.force = force; self.progress = progress
-        self.newOnly = center.newOnly
-        self.snapOnly = center.snapshotOnly.contains(source.id)
+        self.newOnly = newOnly
+        self.snapOnly = snapOnly
     }
     let newOnly: Bool
     let snapOnly: Bool

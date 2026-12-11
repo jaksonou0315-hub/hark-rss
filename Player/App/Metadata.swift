@@ -430,7 +430,11 @@ enum TMDB {
         if let c = TMDBCache.shared.season(key) {
             return Dictionary(uniqueKeysWithValues: c.map { ($0.key, (name: $0.value.name, still: $0.value.still, overview: $0.value.overview)) })
         }
-        guard let r = request("/tv/\(tvId)/season/\(season)", [:]), let o = try? await HTTP.json(r) else { return [:] }
+        guard let r = request("/tv/\(tvId)/season/\(season)", [:]) else { return [:] }
+        let o: [String: Any]
+        do { o = try await HTTP.json(r) }
+        catch let e as HTTPStatusError where e.code == 404 { return [:] }      // 这季 TMDB 上没有：不是网络问题
+        catch { netFlag?.set(); return [:] }      // V9 分季信息取不到 = 网络失败，matchLoop 不记失败账本、稍后重试
         var out: [Int: (name: String, still: URL?, overview: String?)] = [:]
         var store: [Int: TMDBCache.Ep] = [:]
         for e in o.arr("episodes") {
