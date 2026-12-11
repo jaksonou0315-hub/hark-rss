@@ -45,6 +45,7 @@ struct CategorySheet: View {
             }
             .navigationTitle("移到分类（当前：\(cur.name)）").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+            .onAppear { MenuGate.reset() }   // 1.23.179
         }
         .presentationDetents([.medium, .large])
     }

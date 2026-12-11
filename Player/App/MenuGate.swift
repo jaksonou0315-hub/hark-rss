@@ -41,6 +41,15 @@ enum MenuGate {
         }
     }
 
+    /// 1.23.179：长按菜单点了「移到分类」后菜单已收起，但系统有时不回调关闭 → 一直 busy，首页 40 秒内不刷新（移动完还在原地）。
+    /// 弹出分类面板时强制解锁。
+    static func reset() {
+        guard openCount > 0 else { return }
+        openCount = 0; frozen = false; closedAt = .distantPast
+        watchdog?.cancel(); watchdog = nil
+        drain(); flushSoon()
+    }
+
     static func closed() {
         openCount = max(0, openCount - 1)
         if openCount == 0 { frozen = false; closedAt = Date(); watchdog?.cancel(); watchdog = nil; drain(); flushSoon() }
