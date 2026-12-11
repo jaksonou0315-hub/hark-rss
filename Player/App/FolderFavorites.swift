@@ -176,7 +176,7 @@ struct FavoriteSourcesView: View {
     /// 1.23.158：按网盘（文件源）分组，组内保持收藏顺序；值是 favs.items 的下标
     private var favGroups: [(UUID, [Int])] {
         var order: [UUID] = []; var m: [UUID: [Int]] = [:]
-        for (i, f) in favs.items.enumerated() where store.source(f.sourceId) != nil && !isReadingFav(f) {
+        for (i, f) in favs.items.enumerated() where store.source(f.sourceId) != nil && !favs.isReadingFav(f) {
             if m[f.sourceId] == nil { order.append(f.sourceId) }
             m[f.sourceId, default: []].append(i)
         }
