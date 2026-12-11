@@ -303,6 +303,7 @@ final class LibraryStore: ObservableObject {
     /// （剧集例外：季不重叠，说明是同一部剧按季分了文件夹）
     nonisolated static func canMerge(_ a: LibraryItem, _ b: LibraryItem) -> Bool {
         let x = keyInfo(a.id), y = keyInfo(b.id)
+        if a.isTV && b.isTV && namedLike(a) && namedLike(b) { return true }   // 1.23.181
         if let k1 = x.kind, let k2 = y.kind, k1 != k2 { return false }
         // 1.23.103：来自不同网盘的同一个 TMDB id → 同一部，合到一个详情页（各网盘作为版本）
         if Set(a.files.map(\.sourceId)).isDisjoint(with: Set(b.files.map(\.sourceId))) { return true }
@@ -317,8 +318,17 @@ final class LibraryStore: ObservableObject {
 
     /// 1.23.174：之前每次存盘都对同 TMDB id 的条目两两调 canMerge（每次都拆 id 字符串、建网盘 Set），
     /// 几千部「其他」匹配到同一个 id 时主线程卡 10 秒以上被系统杀（0x8BADF00D）。现在每个条目只解析一次，比较只用缓存。
-    private struct MergeInfo { let kind: String?; let year: Int?; let title: String; var srcs: Set<UUID> }
+    private struct MergeInfo { let kind: String?; let year: Int?; let title: String; var srcs: Set<UUID>; var named = false }
+    /// 1.23.181：扫描键里的片名含匹配到的剧名（去空格/标点、小写）
+    nonisolated static func namedLike(_ it: LibraryItem) -> Bool {
+        func n(_ s: String) -> String { String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }) }
+        let t = n(it.title), k = n(titleKey(it.id))
+        return t.count >= 2 && k.contains(t)
+    }
     private static func mergeOK(_ x: MergeInfo, _ y: MergeInfo, _ xTV: Bool, _ yTV: Bool) -> Bool {
+        // 1.23.181：两边都已匹配成同一部剧集 → 一律合并（百家讲坛 各讲座文件夹没有 SxxEyy，扫描键是 movie:，以前被「片名不同」挡住）
+        // 只在两边的文件夹名都含剧名时（防止几千部乱匹配的「其他」被合成一部）
+        if xTV && yTV && x.named && y.named { return true }
         if let k1 = x.kind, let k2 = y.kind, k1 != k2 { return false }
         if x.srcs.isDisjoint(with: y.srcs) { return true }
         if x.kind == "movie", y.kind == "movie", x.year == nil || y.year == nil, x.title != y.title { return false }
@@ -344,7 +354,7 @@ final class LibraryStore: ObservableObject {
             if !tv && !mergeMovies { continue }
             let t = tv ? t0 : -t0
             let ki = Self.keyInfo(merged[i].id)
-            let me = MergeInfo(kind: ki.kind, year: ki.year, title: Self.titleKey(merged[i].id), srcs: Set(merged[i].files.map(\.sourceId)))
+            let me = MergeInfo(kind: ki.kind, year: ki.year, title: Self.titleKey(merged[i].id), srcs: Set(merged[i].files.map(\.sourceId)), named: tv && Self.namedLike(merged[i]))
             if let k = first[t]?.first(where: { Self.mergeOK(info[$0]!, me, merged[$0].isTV, tv) }) {
                 let have = Set(merged[k].files.map(\.id))
                 merged[k].files += merged[i].files.filter { !have.contains($0.id) }
