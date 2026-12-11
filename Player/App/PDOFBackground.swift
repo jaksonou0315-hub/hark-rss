@@ -11,7 +11,7 @@ enum PDOF {
 
     @MainActor static func image(cover: String?, size: CGSize) async -> UIImage? {
         guard let c = cover, !c.isEmpty, size.width > 0 else { return nil }
-        let key = "v2|\(c)|\(Int(size.width))x\(Int(size.height))" as NSString
+        let key = "v3|\(c)|\(Int(size.width))x\(Int(size.height))" as NSString
         if let v = cache.object(forKey: key) { return v }
         var img = MusicCoverCache.image(c)
         if img == nil, c.hasPrefix("http"), let u = URL(string: c) { img = await MusicCoverCache.load(u) }
@@ -39,7 +39,10 @@ enum PDOF {
         // 1.23.138：封面下方 = 封面底部 20% 条带上下翻转后拉伸铺满到底
         var canvas = top
         if coverBottom > 1 {
-            let strip = sq.cropped(to: CGRect(x: 0, y: 0, width: W, height: W * 0.2))
+            // 1.23.205：跳过封面最底 2% 的边线，避免翻转后出现一条硬分割线
+            let e0 = W * 0.02
+            let strip = sq.cropped(to: CGRect(x: 0, y: e0, width: W, height: W * 0.2))
+                .transformed(by: CGAffineTransform(translationX: 0, y: -e0))
                 .transformed(by: CGAffineTransform(scaleX: 1, y: -coverBottom / (W * 0.2)))
                 .transformed(by: CGAffineTransform(translationX: 0, y: coverBottom))
             canvas = top.composited(over: strip)
@@ -48,7 +51,8 @@ enum PDOF {
         // 模糊：封面底边 0 → 80pt 内到最大 36pt，之后保持；封面本身完全清晰
         let ramp = { (len: CGFloat) -> CIImage? in
             let g = CIFilter.smoothLinearGradient()
-            g.point0 = CGPoint(x: 0, y: coverBottom); g.color0 = CIColor(red: 0, green: 0, blue: 0)
+            g.point0 = CGPoint(x: 0, y: coverBottom + 20 * pt); g.color0   // 1.23.205：模糊从封面底边上方 20pt 开始，接缝不再是一条线
+            = CIColor(red: 0, green: 0, blue: 0)
             g.point1 = CGPoint(x: 0, y: coverBottom - len); g.color1 = CIColor(red: 1, green: 1, blue: 1)
             return g.outputImage?.cropped(to: rect)
         }
