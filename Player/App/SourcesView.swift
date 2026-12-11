@@ -318,8 +318,8 @@ struct FolderView: View {
         HStack(spacing: 0) {
             if showsChip(f) {
                 FolderTypeChip(source: target.source, dir: f, path: favs.coverPath(target.source, f), compact: grid) { msg, section in
-                    toast = msg
-                    NotificationCenter.default.post(name: .showSourcesSection, object: section)
+                    toast = msg     // 1.23.177 选完类型留在当前文件夹，不再跳回文件源首页（用户：为什么总要跳）
+                    _ = section
                 }
                 .frame(maxWidth: grid ? 44 : 96, alignment: .trailing)
             }
