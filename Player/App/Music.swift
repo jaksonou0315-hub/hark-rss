@@ -488,6 +488,7 @@ final class MusicStore: ObservableObject {
     /// 返回给界面显示的提示。有声书加进有声书库，其他类型加进音乐库；已在另一个库里就改类型（整个文件夹搬过去）
     @discardableResult
     func addFolder(source s: MediaSource, dir: RemoteFile?, kind: MusicKind = .music) -> String {
+        ReadChannel.leaveReading(s, dir)     // 1.23.190 加进音乐库 = 移出阅读库
         if let f = MusicStore.folder(s.id, dir), MusicStore.store(for: f) !== self || MusicStore.store(forKind: f.k) !== MusicStore.store(forKind: kind) {
             if f.k != kind { MusicStore.store(for: f).setKind(f, kind); return "已改为「\(kind.title)」" }
             return MusicStore.store(for: f).addFolder(source: s, dir: dir, kind: kind)

@@ -417,6 +417,7 @@ final class LibraryStore: ObservableObject {
     var shows: [LibraryItem] { items.filter { $0.isTV }.sorted { $0.added > $1.added } }
 
     func addFolder(source: MediaSource, dir: RemoteFile) {
+        ReadChannel.leaveReading(source, dir)     // 1.23.190 加进影视媒体库 = 移出阅读库
         guard !folders.contains(where: { f in
             f.sourceId == source.id && (f.dir.id == dir.id || f.dir.meta["root"] == "1"
                 || (!f.dir.path.isEmpty && dir.path.hasPrefix(f.dir.path.hasSuffix("/") ? f.dir.path : f.dir.path + "/")))
@@ -1231,6 +1232,8 @@ final class LibraryStore: ObservableObject {
     func rescanDir(source: MediaSource, dir: RemoteFile?, newOnly: Bool = false, music: Bool = false) async {
         await waitLoaded()
         ReadingStore.shared.rescanUnder(source: source, dir: dir)   // 1.23.189 阅读文件夹走阅读自己的队列重扫
+        // 1.23.190 阅读文件夹（或在它下面）只交给阅读扫描，影视不读
+        if let dir, ReadDirs.covers(source.id, dir) { return }
         // 1.23.50：音乐 / 有声书 / 播客 / 环境音文件夹（含子文件夹）只交给音乐库扫，提示只在对应页面出现，不碰影视片库和首页
         let ms = MusicStore.shared
         if let mf = ms.owner(source, dir, inherited: music) { await ms.scan(mf); return }

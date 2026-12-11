@@ -54,6 +54,7 @@ final class FolderFavorites: ObservableObject {
         }
         if items.contains(where: { $0.id == fid(s, d) }) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d); save(); return "已取消收藏，并从媒体库移除" }
         else {
+            ReadChannel.leaveReading(s, d)     // 1.23.190 收藏到影视 = 移出阅读库
             restoreSub(fid(s, d))
             items.append(FavoriteFolder(sourceId: s.id, dir: d, title: d?.name ?? s.name))
             // A new favourite also goes into the media library and gets scanned right away (only the new folder).
@@ -72,14 +73,24 @@ final class FolderFavorites: ObservableObject {
             remove(f)
         }
     }
+    /// 1.23.190 以前（1.23.189）设成漫画 / 电子书的文件夹还留在影视收藏里：移出影视收藏和媒体库，只留在阅读库
+    func migrateReading(_ store: SourceStore) {
+        for f in items {
+            guard let d = f.dir, ReadDirs.contains(f.sourceId, d.id) else { continue }
+            remove(f)
+        }
+        let lib = LibraryStore.shared
+        for f in lib.folders where f.dir.isDir && f.dir.meta["root"] != "1" && ReadDirs.contains(f.sourceId, f.dir.id) { lib.removeFolder(f) }
+    }
     /// 多设备同步: favourites another device made on this drive (no scan: their films come with the snapshot).
     func adoptSynced(_ favs: [FavoriteFolder]) {
         let have = Set(items.map(\.id))
-        let add = favs.filter { !have.contains($0.id) && Self.musicKind($0.dir?.name) == nil }
+        let add = favs.filter { !have.contains($0.id) && Self.musicKind($0.dir?.name) == nil && !isReadingFav($0) }
         guard !add.isEmpty else { return }
         items += add
         save()
     }
+    func isReadingFav(_ f: FavoriteFolder) -> Bool { f.dir.map { ReadDirs.contains(f.sourceId, $0.id) } ?? false }
     func remove(_ f: FavoriteFolder) { items.removeAll { $0.id == f.id }; unlink(f.sourceId, f.dir); save() }
     /// 取消收藏 also takes that folder (and its films) out of the media library.
     private func unlink(_ sid: UUID, _ d: RemoteFile?) {
@@ -98,6 +109,7 @@ final class FolderFavorites: ObservableObject {
     /// name path of a folder that is a favourite or sits inside one (nil = not covered)
     func coverPath(_ s: MediaSource, _ d: RemoteFile?) -> String? {
         let k = fid(s, d)
+        if let d, ReadDirs.contains(s.id, d.id) { return nil }      // 1.23.190 阅读文件夹不算影视收藏，子文件夹也不继承
         if let f = items.first(where: { $0.id == k }) { return "/" + (d?.name ?? f.title).trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
         if removedSubs[k] != nil { return nil }
         return covered[k]
@@ -127,6 +139,7 @@ final class FolderFavorites: ObservableObject {
     func setVideo(_ s: MediaSource, _ d: RemoteFile, on: Bool) {
         let k = fid(s, d)
         if on {
+            ReadChannel.leaveReading(s, d)     // 1.23.190
             guard !items.contains(where: { $0.id == k }) else { return }
             restoreSub(k)
             items.append(FavoriteFolder(sourceId: s.id, dir: d, title: d.name))
@@ -155,7 +168,7 @@ struct FavoriteSourcesView: View {
     @State private var editItem: LibraryItem?
     @State private var pickList: [LibraryItem] = []
     @State private var showPick = false
-    /// 0 影视（收藏的文件夹）/ 1 音乐（音乐库文件夹）
+    /// 0 影视（收藏的文件夹）/ 1 音乐（音乐库文件夹）/ 2 阅读（阅读库文件夹）
     @AppStorage("sources.section") private var section = 0
     /// 1.23.60：右下角 ＋ 弹出「添加来源」玻璃面板
     @State private var showAddSheet = false
@@ -163,7 +176,7 @@ struct FavoriteSourcesView: View {
     /// 1.23.158：按网盘（文件源）分组，组内保持收藏顺序；值是 favs.items 的下标
     private var favGroups: [(UUID, [Int])] {
         var order: [UUID] = []; var m: [UUID: [Int]] = [:]
-        for (i, f) in favs.items.enumerated() where store.source(f.sourceId) != nil {
+        for (i, f) in favs.items.enumerated() where store.source(f.sourceId) != nil && !isReadingFav(f) {
             if m[f.sourceId] == nil { order.append(f.sourceId) }
             m[f.sourceId, default: []].append(i)
         }
@@ -217,10 +230,12 @@ struct FavoriteSourcesView: View {
             ZStack {
                 AuroraBackground()
                 VStack(spacing: 0) {
-                Picker("", selection: $section) { Text("影视").tag(0); Text("音乐").tag(1) }
+                Picker("", selection: $section) { Text("影视").tag(0); Text("音乐").tag(1); Text("阅读").tag(2) }   // 1.23.190 阅读
                     .pickerStyle(.segmented).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
                 if section == 1 {
                     MusicSourcesList { toast = $0 }
+                } else if section == 2 {
+                    ReadingSourcesList { toast = $0 }
                 } else if favs.items.isEmpty {
                     VStack(spacing: 14) {
                         Image(systemName: "star.square.on.square").font(.system(size: 46)).foregroundStyle(.secondary)
@@ -271,7 +286,7 @@ struct FavoriteSourcesView: View {
                 }
             }
             .toolbar { if section == 0 && !favs.items.isEmpty { ToolbarItem(placement: .topBarTrailing) { ZhEditButton() } } }
-            .task { favs.migrateMusic(store) }
+            .task { favs.migrateMusic(store); favs.migrateReading(store) }
             .sheet(item: $editing) { SourceEditor(source: $0) }
             .onReceive(NotificationCenter.default.publisher(for: .showSourcesSection)) { n in
                 // 1.23.48：星标旁选了类型 → 回到文件源首页对应分段（影视 / 音乐）
@@ -638,5 +653,100 @@ struct NonStickyHeader<C: View>: View {
             .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 2, trailing: 16))
             .moveDisabled(true)
             .deleteDisabled(true)
+    }
+}
+
+
+// MARK: - 1.23.190 文件源 › 阅读：阅读库的文件夹（漫画 / 电子书），按网盘分组，同影视的小卡片
+
+struct ReadingSourcesList: View {
+    @ObservedObject private var reading = ReadingStore.shared
+    @EnvironmentObject var sources: SourceStore
+    var toast: (String) -> Void
+
+    private var groups: [(UUID, [ReadFolder])] {
+        var order: [UUID] = []; var m: [UUID: [ReadFolder]] = [:]
+        for f in reading.folders where sources.source(f.sourceId) != nil {
+            if m[f.sourceId] == nil { order.append(f.sourceId) }
+            m[f.sourceId, default: []].append(f)
+        }
+        return order.map { ($0, m[$0]!) }
+    }
+
+    var body: some View {
+        if reading.folders.isEmpty {
+            VStack(spacing: 14) {
+                Image(systemName: "books.vertical").font(.system(size: 46)).foregroundStyle(.secondary)
+                Text("还没有阅读文件夹").font(.headline)
+                Text("进入已添加的网盘，在放漫画或电子书的文件夹上长按，选「添加到阅读库」，或在星标旁的胶囊里选「漫画」「电子书」。")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List { Group {
+                if let s = reading.status {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.footnote).lineLimit(1) }
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(groups, id: \.0) { g in
+                    Section {
+                        if let s = sources.source(g.0) { NonStickyHeader { Label(s.name, systemImage: s.kind.icon) } }
+                        ForEach(g.1) { f in row(f) }
+                    }
+                    .listSectionSeparator(.hidden)
+                }
+            } }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    @ViewBuilder private func card(_ f: ReadFolder, _ s: MediaSource) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: f.kind.icon).font(.title3).foregroundStyle(s.kind.tint)
+                .frame(width: 36, height: 36)
+                .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(f.dir == nil ? "\(s.name) 全部" : f.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text("\(f.kind.title) · \(reading.books.filter { $0.folderId == f.id }.count) 本").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Button { reading.remove(f); toast("已从阅读库移除") } label: {
+                Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("移出阅读库")
+        }
+    }
+
+    @ViewBuilder private func row(_ f: ReadFolder) -> some View {
+        if let s = sources.source(f.sourceId) {
+            Group {
+                if f.dir?.isDir ?? true {
+                    NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) { card(f, s) }
+                } else {
+                    card(f, s)
+                }
+            }
+            .swipeActions {
+                Button(role: .destructive) { reading.remove(f); toast("已从阅读库移除") } label: { Label("移除", systemImage: "trash") }
+            }
+            .lockedContextMenu {
+                Section {
+                    Button { reading.enqueue(f); toast("正在重新扫描 \(f.name)") } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+                }
+                Section("作为") {
+                    ForEach(ReadKind.allCases) { k in
+                        Button { toast(reading.setFolderKind(source: s, dir: f.dir, kind: k) ?? "") } label: {
+                            Label(k.title, systemImage: f.kind == k ? "checkmark" : k.icon)
+                        }
+                    }
+                }
+                Section {
+                    Button(role: .destructive) { reading.remove(f); toast("已从阅读库移除") } label: { Label("从阅读库移除", systemImage: "trash") }
+                }
+            }
+            .glassListRow(compact: true)
+        }
     }
 }

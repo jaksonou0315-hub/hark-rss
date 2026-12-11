@@ -97,6 +97,7 @@ struct FolderView: View {
     @State private var delTarget: RemoteFile?      // 1.23.182 删除源文件确认
     @Environment(\.dismiss) private var dismissView
     @ObservedObject private var favs = FolderFavorites.shared
+    @ObservedObject private var reading = ReadingStore.shared     // 1.23.190 阅读文件夹的星标 / 胶囊
 
     private var smart: Bool { currentSource.extra["smartFolders"] == "1" }
     @State private var smartMap: [String: LibraryItem] = [:]
@@ -326,7 +327,9 @@ struct FolderView: View {
     // MARK: 1.23.48 星标继承 + 类型胶囊
     /// 当前文件夹在收藏里（影视收藏或其子目录、音乐库文件夹或其子目录）→ 里面的子文件夹和文件都显示实心星
     private var hereCovered: Bool { target.music || favs.coverPath(target.source, target.dir) != nil }
-    private func directFav(_ f: RemoteFile) -> Bool { f.isDir && favs.contains(target.source, f, music: target.music) }
+    private func directFav(_ f: RemoteFile) -> Bool { f.isDir && (favs.contains(target.source, f, music: target.music) || isReadingDir(f)) }
+    /// 1.23.190 阅读库文件夹（漫画 / 电子书）：星标实心，胶囊显示阅读类型，点星 = 移出阅读库
+    private func isReadingDir(_ f: RemoteFile) -> Bool { !target.music && f.isDir && reading.folderKind(target.source, f) != nil }
     private func inheritedStar(_ f: RemoteFile) -> Bool {
         if f.isDir { favs.cover(target.source, parent: target.dir, kids: [f]) }
         if directFav(f) { return false }
@@ -365,6 +368,7 @@ struct FolderView: View {
                 if target.music { toast = "在音乐库的文件夹里，要移除请取消上一级的收藏"; return }
                 favs.removeSub(target.source, f); toast = "已移除收藏，这个文件夹的影片已从媒体库移除"; return
             }
+            if isReadingDir(f) { toast = reading.setFolderKind(source: target.source, dir: f, kind: nil) ?? ""; return }
             toast = favs.toggle(target.source, f, music: target.music)
         } label: {
             Image(systemName: on ? "star.fill" : "star")
@@ -380,10 +384,13 @@ struct FolderView: View {
 
     private func favButton(_ f: RemoteFile) -> some View {
         Button {
+            if isReadingDir(f) { toast = reading.setFolderKind(source: target.source, dir: f, kind: nil) ?? ""; return }
             if !target.music, favs.isInherited(target.source, f) { favs.removeSub(target.source, f); toast = "已移除收藏，这个文件夹的影片已从媒体库移除"; return }
             toast = favs.toggle(target.source, f, music: target.music)
         } label: {
-            favs.contains(target.source, f, music: target.music) || (!target.music && favs.isInherited(target.source, f)) ? Label("取消收藏", systemImage: "star.slash") : Label("收藏", systemImage: "star")
+            if isReadingDir(f) { Label("移出阅读库", systemImage: "star.slash") }
+            else if favs.contains(target.source, f, music: target.music) || (!target.music && favs.isInherited(target.source, f)) { Label("取消收藏", systemImage: "star.slash") }
+            else { Label("收藏", systemImage: "star") }
         }
     }
 

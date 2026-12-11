@@ -167,7 +167,7 @@ struct FolderTypeChip: View {
     /// 名字路径（FolderFavorites.coverPath）；nil = 不在影视收藏里
     let path: String?
     var compact = false
-    var onPicked: (String, Int) -> Void     // 提示文字，跳到的文件源分段（0 影视 / 1 音乐）
+    var onPicked: (String, Int) -> Void     // 提示文字，所属的文件源分段（0 影视 / 1 音乐 / 2 阅读）
     @ObservedObject private var favs = FolderFavorites.shared
     @ObservedObject private var music = MusicStore.shared
     @ObservedObject private var reading = ReadingStore.shared     // 1.23.189 漫画 / 电子书
@@ -252,18 +252,37 @@ struct FolderTypeChip: View {
         let msg = music.addFolder(source: source, dir: dir, kind: k)
         onPicked("「\(dir.name)」\(msg)", 1)
     }
-    /// 1.23.189 设为 漫画 / 电子书：和长按「添加到阅读库」一样加进阅读库；移出音乐库、清掉影视类型规则，
-    /// 影视收藏保留（行上的星标和胶囊才不会消失；漫画文件夹里没有视频，影视扫描找不到东西）。不跳转。
+    /// 1.23.190 设为 漫画 / 电子书：加进阅读库（ReadingStore.add 会把它移出影视收藏和音乐库），只在 文件源 › 阅读 出现，
+    /// 影视扫描不再进这个文件夹。不跳转。
     private func pickReading(_ k: ReadKind, rule: FolderRule?) {
-        if let f = MusicStore.folder(source.id, dir) { music.removeFolder(f) }
-        if favs.coverPath(source, dir) == nil { favs.setVideo(source, dir, on: true) }
-        if let p = favs.coverPath(source, dir), rule != nil { FolderRules.set(source.id, p, nil) }
+        if let p = path, rule != nil { FolderRules.set(source.id, p, nil) }
         let msg = ReadingStore.shared.setFolderKind(source: source, dir: dir, kind: k) ?? ""
-        onPicked("「\(dir.name)」\(msg)", 0)
+        onPicked("「\(dir.name)」\(msg)", 2)
+    }
+}
+
+/// 1.23.190 频道互斥：一个文件夹只属于 影视 / 音乐 / 阅读 其中一个
+@MainActor
+enum ReadChannel {
+    /// 进阅读库之前：移出音乐库、移出影视收藏（直接收藏的取消；收藏里的子文件夹按「移除子文件夹」处理，片子从媒体库拿掉）
+    static func leaveOthers(_ s: MediaSource, _ d: RemoteFile?) {
+        guard let d, d.isDir else { return }      // 整盘 / 单个文件不动别的频道
+        if let f = MusicStore.folder(s.id, d) { MusicStore.shared.removeFolder(f) }
+        let favs = FolderFavorites.shared
+        if favs.items.contains(where: { $0.sourceId == s.id && $0.dir?.id == d.id }) { favs.setVideo(s, d, on: false) }
+        else if favs.coverPath(s, d) != nil { favs.removeSub(s, d) }
+        // 直接「添加到媒体库」的影视文件夹（不在收藏里）也拿掉
+        let lib = LibraryStore.shared
+        for f in lib.folders where f.sourceId == s.id && f.dir.id == d.id { lib.removeFolder(f) }
+    }
+    /// 进影视 / 音乐之前：移出阅读库
+    static func leaveReading(_ s: MediaSource, _ d: RemoteFile?) {
+        guard let d, d.isDir, ReadDirs.contains(s.id, d.id) else { return }
+        ReadingStore.shared.setFolderKind(source: s, dir: d, kind: nil)
     }
 }
 
 extension Notification.Name {
-    /// object: Int 分段（0 影视 / 1 音乐）。文件源回到首页并切到这个分段
+    /// object: Int 分段（0 影视 / 1 音乐 / 2 阅读）。文件源回到首页并切到这个分段
     static let showSourcesSection = Notification.Name("sources.showSection")
 }

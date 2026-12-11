@@ -121,7 +121,7 @@ final class ReadingStore: ObservableObject {
     static let shared = ReadingStore()
 
     @Published private(set) var books: [ReadBook] = []
-    @Published private(set) var folders: [ReadFolder] = []
+    @Published private(set) var folders: [ReadFolder] = [] { didSet { ReadDirs.set(folders) } }
     @Published private(set) var status: String?
     /// 进度不发布（阅读时每翻一页都改，不让书架跟着重绘）；关掉阅读器时 touch() 一次
     private(set) var progress: [String: ReadProgress] = [:]
@@ -141,6 +141,7 @@ final class ReadingStore: ObservableObject {
     private init() {
         let dec = JSONDecoder()
         if let d = try? Data(contentsOf: Self.libFile), let s = try? dec.decode(Saved.self, from: d) { folders = s.folders; books = s.books }
+        ReadDirs.set(folders)
         if let d = try? Data(contentsOf: Self.progFile), let p = try? dec.decode([String: ReadProgress].self, from: d) { progress = p }
         if let d = try? Data(contentsOf: Self.markFile), let m = try? dec.decode([String: [ReadBookmark]].self, from: d) { bookmarks = m }
     }
@@ -202,6 +203,7 @@ final class ReadingStore: ObservableObject {
 
     @discardableResult
     func add(source: MediaSource, dir: RemoteFile?, kind: ReadKind) -> String {
+        ReadChannel.leaveOthers(source, dir)     // 1.23.190 一个文件夹只属于一个频道：进阅读库 = 移出影视收藏 / 音乐库
         let f = ReadFolder(sourceId: source.id, sourceName: source.name, dir: dir, kind: kind)
         if let i = folders.firstIndex(where: { $0.id == f.id }) {
             folders[i] = f
@@ -371,6 +373,36 @@ final class ReadingStore: ObservableObject {
     }
 }
 
+// MARK: - 1.23.190 阅读文件夹登记（线程安全，影视扫描在后台线程也要查）
+
+enum ReadDirs {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var map: [String: ReadKind] = [:]
+    nonisolated(unsafe) private static var paths: [UUID: [(String, ReadKind)]] = [:]
+    static func set(_ fs: [ReadFolder]) {
+        var m: [String: ReadKind] = [:]; var ps: [UUID: [(String, ReadKind)]] = [:]
+        for f in fs { guard let d = f.dir, d.isDir else { continue }      // 整盘 / 单个文件不算
+            m[f.sourceId.uuidString + ":" + d.id] = f.kind
+            if d.path.hasPrefix("/"), d.path.count > 1 { ps[f.sourceId, default: []].append((d.path.hasSuffix("/") ? d.path : d.path + "/", f.kind)) }
+        }
+        lock.lock(); map = m; paths = ps; lock.unlock()
+    }
+    /// 这个文件夹本身登记成了 漫画 / 电子书
+    static func kind(_ source: UUID, _ dirId: String) -> ReadKind? {
+        lock.lock(); defer { lock.unlock() }
+        return map[source.uuidString + ":" + dirId]
+    }
+    static func contains(_ source: UUID, _ dirId: String) -> Bool { kind(source, dirId) != nil }
+    /// 本身或在某个阅读文件夹下面（按 id 存路径的网盘只能看本身）
+    static func covers(_ source: UUID, _ dir: RemoteFile) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if map[source.uuidString + ":" + dir.id] != nil { return true }
+        guard dir.path.hasPrefix("/"), let ps = paths[source] else { return false }
+        let me = dir.path.hasSuffix("/") ? dir.path : dir.path + "/"
+        return ps.contains { me.hasPrefix($0.0) }
+    }
+}
+
 // MARK: - Scanner
 
 @MainActor
@@ -379,6 +411,7 @@ enum ReadingScanner {
         var groups: [(key: String, dir: RemoteFile?, chapters: [ReadChapter])] = []
         var ebooks: [RemoteFile] = []
         var calls = 0
+        var sid = UUID()
         func add(_ c: ReadChapter, group dir: RemoteFile?) {
             let k = dir?.id ?? "/"
             if let i = groups.firstIndex(where: { $0.key == k }) { groups[i].chapters.append(c) }
@@ -388,6 +421,7 @@ enum ReadingScanner {
 
     static func scan(_ p: SourceProvider, _ f: ReadFolder) async throws -> [ReadBook] {
         let acc = Acc()
+        acc.sid = f.sourceId
         if let d = f.dir, !d.isDir {
             // 直接添加的单个文件
             if f.kind == .comic, let fmt = ReadFormat.comic(d) { acc.add(ReadChapter(title: d.baseName, file: d, format: fmt), group: d) }
@@ -440,7 +474,8 @@ enum ReadingScanner {
             }
         }
         if depth < 6 {
-            for sub in dirs { try await walk(p, sub, parent: d, depth: depth + 1, kind: kind, acc) }
+            // 1.23.190 子文件夹自己登记在阅读库（另一种：漫画 ⇄ 电子书，或同类的单独条目）→ 交给它自己的扫描，这里不进
+            for sub in dirs where ReadDirs.kind(acc.sid, sub.id) == nil { try await walk(p, sub, parent: d, depth: depth + 1, kind: kind, acc) }
         }
     }
 

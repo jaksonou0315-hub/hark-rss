@@ -464,7 +464,7 @@ final class ScanCenter: ObservableObject {
             let base = out.found.count
             let listedBase = out.listed + out.skipped
             run.counts = { found, left, read in counts(base + found, left, listedBase + read) }
-            for f in fs where f.dir.isDir {
+            for f in fs where f.dir.isDir && !ReadDirs.covers(sid, f.dir) {     // 1.23.190 阅读文件夹不爬
                 run.enqueue(dir: f.dir.meta["root"] == "1" ? nil : f.dir, depth: 0, type: .userTriggered)
             }
             await run.run()
@@ -527,6 +527,7 @@ final class ScanCenter: ObservableObject {
     /// Walk the snapshot tree (no network) and turn it into found videos.
     nonisolated private static func assemble(_ src: MediaSource, _ folder: LibraryFolder, _ db: [String: DirSnap], lang: String,
                                              rootKey: String, rootParents: [String], into found: inout [ScanFound]) {
+        if folder.dir.meta["root"] != "1", ReadDirs.covers(src.id, folder.dir) { return }     // 1.23.190 阅读文件夹不出影片
         var stack: [(String, [String], Int, [[RemoteFile]])] = [(rootKey, rootParents, 0, [])]
         var seen = Set<String>()
         while let top = stack.popLast() { autoreleasepool {
@@ -544,7 +545,7 @@ final class ScanCenter: ObservableObject {
             }
             for f in kids {
                 if f.isDir {
-                    if depth < ScanRules.maxDepth, !ScanRules.skipDir(f.name), !ScanRules.isDiscDir(f.name), !MusicDirs.contains(src.id, f.id) {
+                    if depth < ScanRules.maxDepth, !ScanRules.skipDir(f.name), !ScanRules.isDiscDir(f.name), !MusicDirs.contains(src.id, f.id), !ReadDirs.contains(src.id, f.id) {
                         stack.append((f.id, [f.name] + parents, depth + 1, Array(([kids] + anc).prefix(2))))
                     }
                 } else if f.isVideo, !ScanRules.skipFile(f) {
@@ -805,7 +806,7 @@ private final class CrawlRun {
                 enqueue(dir: c, depth: job.depth + 1, type: .backgroundDelta, discLevel: c.name.lowercased() == "bdmv" ? 1 : 2)
                 continue
             }
-            guard job.depth + 1 <= ScanRules.maxDepth, !ScanRules.skipDir(c.name), !MusicDirs.contains(source.id, c.id) else { continue }   // 1.23.46 音乐库文件夹不进影视扫描
+            guard job.depth + 1 <= ScanRules.maxDepth, !ScanRules.skipDir(c.name), !MusicDirs.contains(source.id, c.id), !ReadDirs.contains(source.id, c.id) else { continue }   // 1.23.190 阅读文件夹不进影视扫描   // 1.23.46 音乐库文件夹不进影视扫描
             enqueue(dir: c, depth: job.depth + 1, type: .backgroundDelta)
         }
     }

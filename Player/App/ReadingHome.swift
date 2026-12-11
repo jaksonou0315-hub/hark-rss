@@ -54,7 +54,6 @@ struct ReadingHomeView: View {
     @AppStorage("reading.tab") private var tab = 0
     @State private var open: ReadOpen?
     @State private var series: ReadBook?
-    @State private var showFolders = false
     @Environment(\.dismiss) private var dismiss
 
     private var kind: ReadKind { tab == 0 ? .comic : .ebook }
@@ -85,35 +84,36 @@ struct ReadingHomeView: View {
                 .padding(.bottom, 120)
             }
             .scrollIndicators(.hidden)
+            .refreshable { store.rescanAll() }      // 1.23.190 下拉 = 重新扫描阅读库（右上角菜单去掉了）
             .hideTopEdge()
         }
         .foregroundStyle(.white)
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $series) { b in ReadingSeriesView(bookId: b.id) }
         .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
-        .sheet(isPresented: $showFolders) { ReadingFoldersView() }
         .onAppear { ReadingNav.fromReading = true }
     }
 
     // MARK: header
 
+    /// 1.23.190 右上角的 影视 / 音乐 / 阅读 切换和 ⋯ 菜单去掉：返回用左滑；管理文件夹在 文件源 › 阅读；重扫用下拉
     private var header: some View {
         HStack(alignment: .center) {
             Text("阅读").font(.system(size: 40, weight: .bold))
             Spacer(minLength: 8)
-            ReadingSwitcher(onVideo: { dismiss() }, onMusic: { NotificationCenter.default.post(name: .readingOpenMusic, object: nil) })
         }
         .padding(.horizontal, 16)
     }
 
+    /// 1.23.190 漫画 / 电子书 胶囊：细长（矮一点、每段更宽）
     private var tabs: some View {
         HStack(spacing: 12) {
             HStack(spacing: 2) {
                 ForEach(ReadKind.allCases) { k in
                     let on = kind == k
                     Button { tab = k == .comic ? 0 : 1 } label: {
-                        Text(k.title).font(.headline.weight(on ? .bold : .regular))
-                            .frame(width: 92, height: 38)
+                        Text(k.title).font(.subheadline.weight(on ? .semibold : .regular))
+                            .frame(width: 124, height: 28)
                             .background { if on { Capsule().fill(.white.opacity(0.3)) } }
                             .contentShape(Capsule())
                     }
@@ -121,18 +121,9 @@ struct ReadingHomeView: View {
                     .foregroundStyle(.white.opacity(on ? 1 : 0.7))
                 }
             }
-            .padding(4)
+            .padding(3)
             .glass(in: Capsule())
             Spacer()
-            LockedMenu {
-                Section {
-                    Button { showFolders = true } label: { Label("管理阅读文件夹", systemImage: "folder.badge.gearshape") }
-                    Button { store.rescanAll() } label: { Label("重新扫描阅读库", systemImage: "arrow.clockwise") }
-                }
-            } label: {
-                Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
-            }
-            .glass(in: Circle(), interactive: true)
         }
         .padding(.horizontal, 16)
     }
@@ -156,8 +147,12 @@ struct ReadingHomeView: View {
     // MARK: sections
 
     @ViewBuilder private var continueSection: some View {
-        let list = Array(store.continueList(kind).prefix(3))
-        if !list.isEmpty {
+        let list = Array(store.continueList(kind).prefix(kind == .comic ? 13 : 3))
+        if kind == .comic, let first = list.first {
+            // 1.23.190 漫画「继续阅读」：大封面（斜放，后面叠一张深色点阵卡）+ 书名 / 章节 / 金色进度 + 金色大按钮
+            comicHero(first.0, first.1)
+            if list.count > 1 { recentReadRow(Array(list.dropFirst())) }
+        } else if !list.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("继续阅读").font(.title3.bold()).padding(.horizontal, 16)
                 ForEach(list, id: \.0.id) { item in
@@ -183,6 +178,93 @@ struct ReadingHomeView: View {
         .glassCard(22)
         .padding(.horizontal, 16)
         .contentShape(Rectangle())
+    }
+
+    static let gold = Color(red: 0.851, green: 0.639, blue: 0.227)     // #D9A33A
+
+    private func comicHero(_ b: ReadBook, _ p: ReadProgress) -> some View {
+        let pct = min(1, max(0, p.percent))
+        let r = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return VStack(alignment: .leading, spacing: 22) {
+            Button { tapBook(b, resume: true) } label: {
+                HStack(alignment: .center, spacing: 16) {
+                    ZStack {
+                        r.fill(Color(white: 0.09))
+                            .overlay(ReadDots().clipShape(r))
+                            .overlay(r.strokeBorder(.white.opacity(0.14), lineWidth: 0.6))
+                            .frame(width: 136, height: 190)
+                            .rotationEffect(.degrees(5))
+                            .offset(x: 20, y: -10)
+                            .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 6)
+                        ReadingCoverView(book: b)
+                            .frame(width: 136, height: 190)
+                            .clipShape(r)
+                            .overlay(r.strokeBorder(.white.opacity(0.18), lineWidth: 0.6))
+                            .rotationEffect(.degrees(-6))
+                            .shadow(color: .black.opacity(0.5), radius: 14, x: 0, y: 10)
+                    }
+                    .frame(width: 176, height: 226)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(b.title).font(.system(size: 26, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
+                        Text(Self.progressText(b, p)).font(.headline.weight(.semibold)).foregroundStyle(Self.gold).lineLimit(1)
+                        Capsule().fill(.white.opacity(0.18)).frame(height: 4)
+                            .overlay(alignment: .leading) {
+                                GeometryReader { g in Capsule().fill(Self.gold).frame(width: max(8, g.size.width * pct)) }
+                            }
+                            .padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .lockedContextMenu { bookMenu(b) }
+            Button { tapBook(b, resume: true) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "play.fill").font(.headline)
+                    Text("继续阅读").font(.title3.weight(.bold))
+                }
+                .foregroundStyle(Color(white: 0.1))
+                .frame(maxWidth: .infinity).frame(height: 56)
+                .background(Capsule().fill(Self.gold))
+                .shadow(color: Self.gold.opacity(0.35), radius: 14, x: 0, y: 6)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    /// 1.23.190 漫画：其余在读的，横排
+    private func recentReadRow(_ list: [(ReadBook, ReadProgress)]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("最近阅读").font(.title3.bold()).padding(.horizontal, 16)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(list, id: \.0.id) { item in
+                        Button { tapBook(item.0, resume: true) } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ReadingCoverView(book: item.0).frame(width: 112, height: 150)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(alignment: .bottom) {
+                                        Capsule().fill(.white.opacity(0.2)).frame(height: 3)
+                                            .overlay(alignment: .leading) {
+                                                GeometryReader { g in Capsule().fill(Self.gold).frame(width: max(4, g.size.width * min(1, max(0, item.1.percent)))) }
+                                            }
+                                            .padding(.horizontal, 8).padding(.bottom, 6)
+                                    }
+                                Text(item.0.title).font(.subheadline).lineLimit(1).frame(width: 112, alignment: .leading)
+                                Text(Self.progressText(item.0, item.1)).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1).frame(width: 112, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .lockedContextMenu { bookMenu(item.0) }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .scrollIndicators(.hidden)
+        }
     }
 
     static func progressText(_ b: ReadBook, _ p: ReadProgress) -> String {
@@ -464,5 +546,24 @@ struct ReadingSearchSection: View {
             }
         }
         .padding(.horizontal, 16).padding(.bottom, 16)
+    }
+}
+
+/// 1.23.190 深色点阵（继续阅读大封面后面那张卡）
+struct ReadDots: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let step: CGFloat = 7
+            var y: CGFloat = 4
+            while y < size.height {
+                var x: CGFloat = 4
+                while x < size.width {
+                    ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.6, height: 1.6)), with: .color(.white.opacity(0.22)))
+                    x += step
+                }
+                y += step
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
