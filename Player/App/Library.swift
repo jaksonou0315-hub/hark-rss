@@ -688,7 +688,7 @@ final class LibraryStore: ObservableObject {
         await waitLoaded()
         // runs for every source: Douban's 「同性」 genre is what files Thai / Chinese BL under BL
         guard !doubanRunning else { return }
-        guard MetaPrefs.layerDouban || Douban.douban else { return }   // V14 豆瓣关着就不去请求豆瓣
+        guard MetaPrefs.layerDouban || MetaSource.douban else { return }   // V14 豆瓣关着就不去请求豆瓣
         doubanRunning = true
         defer { doubanRunning = false }
         let todo = items.filter { $0.dbGenres == nil && $0.tmdbId != nil }
