@@ -401,9 +401,10 @@ struct MusicCoverFlow: View {
 
     var body: some View {
         let side: CGFloat = Device.isPad ? 300 : 220
-        let w = Device.windowSize.width
         let refl = side * 0.32
         let curIdx = albums.firstIndex { $0.id == current } ?? 0
+        GeometryReader { geo in
+        let w = geo.size.width
         ScrollView(.horizontal) {
             LazyHStack(spacing: -side * 0.28) {
                 ForEach(Array(albums.enumerated()), id: \.element.id) { i, a in
@@ -427,11 +428,13 @@ struct MusicCoverFlow: View {
             }
             .scrollTargetLayout()
         }
+        // 1.23.184：viewAligned 遇到负间距会停歪（用户 12-11 录屏），改成按固定步长吸附到正中间
         .contentMargins(.horizontal, max(16, (w - side) / 2), for: .scrollContent)
-        .scrollTargetBehavior(.viewAligned)
-        .scrollPosition(id: $current)
+        .scrollTargetBehavior(CoverFlowSnap(step: side * 0.72, count: albums.count))
+        .scrollPosition(id: $current, anchor: .center)
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
+        }
         .frame(height: side + refl + 24)
         .onAppear { if current == nil { current = albums.first?.id } }
     }
@@ -455,6 +458,17 @@ struct MusicCoverFlow: View {
             Button { withAnimation(.easeInOut(duration: 0.35)) { current = a.id } } label: { art }
                 .buttonStyle(.plain)
         }
+    }
+}
+
+/// Cover Flow 吸附：每张间距固定 = step，停在离预测终点最近的一张（正中间）
+struct CoverFlowSnap: ScrollTargetBehavior {
+    let step: CGFloat
+    let count: Int
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        guard step > 0, count > 0 else { return }
+        let i = (target.rect.minX / step).rounded()
+        target.rect.origin.x = min(max(0, i), CGFloat(count - 1)) * step
     }
 }
 

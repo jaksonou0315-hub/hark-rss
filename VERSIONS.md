@@ -535,3 +535,4 @@
 - 1.23.181 (368)：同 TMDB 剧集且两边文件夹名都含剧名时一律合并（百家讲坛各讲座以前因扫描键为 movie:、片名不同不合）。
 - 1.23.182 (369)：文件源 ⋯ 菜单加「重新扫描」；「删除源文件…」出现在长按（文件夹/文件）、子文件夹右上角 ⋯（收藏那一层不出）、搜索收藏结果长按（另有重新扫描）。SourceDelete.swift，LibraryStore.forgetRemote。
 - 1.23.183 (370): 多选「移到分类」与详情页 ⋯「移到分类」统一改为 CategorySheet 分类面板（CategoryPick：ids/当前/BL·厂牌子分类/onPick），不再用长菜单。
+- 1.23.184 (371): 音乐 Cover Flow 停歪修复——viewAligned+负间距改为 CoverFlowSnap 固定步长(side*0.72)吸附，左右边距用实际宽度。
