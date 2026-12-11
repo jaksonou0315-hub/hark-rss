@@ -84,6 +84,23 @@ final class ReadComicVM: ObservableObject {
     private var loadingKeys: [String: Task<UIImage?, Never>] = [:]
     let startPage: Int?
 
+    // 1.23.186 工具：每本书记住的设置、出图缓存、分镜、翻译
+    @Published private(set) var fx: ReadComicFX
+    @Published private(set) var fxRemembered: Bool
+    @Published private(set) var trReady: Set<Int> = []
+    @Published var trStatus: String?
+    @Published var notice: String?
+    let tr = ReadTrBroker()
+    private var trMem: [Int: ReadTrPage] = [:]
+    private var trTasks: [Int: Task<Void, Never>] = [:]
+    private let processed: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 120 * 1024 * 1024
+        c.countLimit = 10
+        return c
+    }()
+    private var panelCache: [String: [CGRect]] = [:]
+
     static let fullPx: Int = {
         let b = UIScreen.main.bounds
         return min(2600, Int(max(b.width, b.height) * UIScreen.main.scale))
@@ -97,6 +114,8 @@ final class ReadComicVM: ObservableObject {
         let c = max(0, min(chapter ?? p?.chapter ?? 0, book.chapters.count - 1))
         self.chapter = c
         if let p, p.chapter == c { startPage = p.page } else { startPage = 0 }
+        let (f, rem) = ReadComicFXStore.load(book.id)
+        fx = f; fxRemembered = rem
     }
 
     var isVertical: Bool { direction == "vertical" }
@@ -114,7 +133,8 @@ final class ReadComicVM: ObservableObject {
         let g = gen
         loading = true; error = nil
         source = nil; count = 0
-        cache.removeAllObjects(); thumbs.removeAllObjects()
+        cache.removeAllObjects(); thumbs.removeAllObjects(); processed.removeAllObjects(); panelCache = [:]
+        resetTranslation()
         loadingKeys.values.forEach { $0.cancel() }; loadingKeys = [:]
         chapter = c
         let ch = book.chapters[c]
@@ -147,6 +167,7 @@ final class ReadComicVM: ObservableObject {
             loading = false
             save()
             prefetch()
+            translateAround()
         } catch {
             guard g == gen else { return }
             self.error = error.localizedDescription
@@ -184,7 +205,7 @@ final class ReadComicVM: ObservableObject {
         guard count > 0 else { return }
         let px = isDouble ? Self.fullPx * 2 / 3 : Self.fullPx
         for i in max(0, page - 2)...min(count - 1, page + 3) where i != page {
-            Task { _ = await self.image(i, px: px) }
+            Task { _ = await self.display(i, px: px) }
         }
     }
 
@@ -194,6 +215,140 @@ final class ReadComicVM: ObservableObject {
         p.chapter = chapter; p.page = page; p.pages = count; p.direction = direction
         p.percent = min(1, (Double(chapter) + Double(page + 1) / Double(count)) / Double(max(1, book.chapters.count)))
         ReadingStore.shared.setProgress(book.id, p)
+    }
+
+    // MARK: 1.23.186 工具
+
+    func updateFX(_ m: (inout ReadComicFX) -> Void) {
+        let old = fx
+        var f = fx
+        m(&f)
+        guard f != old else { return }
+        fx = f
+        ReadComicFXStore.save(f, book.id)
+        fxRemembered = true
+        fxChanged(from: old)
+    }
+
+    private func fxChanged(from old: ReadComicFX) {
+        if old.trSig != fx.trSig { resetTranslation() }
+        if fx.translate { translateAround() } else { trStatus = nil }
+    }
+
+    func applyFXToAll() {
+        ReadComicFXStore.applyAll(fx)
+        fxRemembered = false
+        notice = "已应用到所有书"
+    }
+
+    func resetFX() {
+        let old = fx
+        fx = ReadComicFXStore.reset(book.id)
+        fxRemembered = false
+        fxChanged(from: old)
+        notice = "已恢复默认设置"
+    }
+
+    func viewSig(_ i: Int) -> String { fx.renderSig + (fx.translate && trReady.contains(i) ? "-t" : "") }
+
+    /// 显示用的图：原图 + 翻译贴字 + 裁边 / 增强 / 上色 / 滤镜（后台算，内存缓存）
+    func display(_ i: Int, px: Int) async -> UIImage? {
+        guard let base = await image(i, px: px) else { return nil }
+        let f = fx
+        let ov: ReadTrPage? = f.translate ? trMem[i] : nil
+        let hasOv = ov?.blocks.contains { !$0.dst.isEmpty } ?? false
+        guard f.needsRender || hasOv else { return base }
+        let key = "\(gen)-\(i)-\(px)-\(f.renderSig)-\(hasOv ? "t" : "")" as NSString
+        if let c = processed.object(forKey: key) { return c }
+        let g = gen
+        let out = await Task.detached(priority: .userInitiated) { ReadFX.process(base, fx: f, overlay: hasOv ? ov : nil) }.value
+        if g == gen {
+            processed.setObject(out, forKey: key, cost: Int(out.size.width * out.scale * out.size.height * out.scale * 4))
+        }
+        return out
+    }
+
+    /// 分镜：这一页的格子（0…1，按阅读顺序）
+    func panels(_ i: Int, px: Int) async -> [CGRect] {
+        let key = "\(gen)-\(i)-\(px)-\(fx.renderSig)-\(fx.panel)-\(isRTL)"
+        if let p = panelCache[key] { return p }
+        guard let img = await display(i, px: px), let cg = ReadFX.cgOf(img) else { return [] }
+        let rtl = isRTL, precise = fx.panel == "precise"
+        let r = await Task.detached(priority: .userInitiated) { ReadFX.panels(cg, rtl: rtl, precise: precise) }.value
+        panelCache[key] = r
+        return r
+    }
+
+    private func resetTranslation() {
+        trTasks.values.forEach { $0.cancel() }
+        trTasks = [:]; trMem = [:]; trReady = []; trStatus = nil
+    }
+
+    private func trKey(_ i: Int) -> String { "\(book.id)|\(chapter)|\(i)|\(fx.trSig)" }
+
+    /// 当前页 + 后面一两页（预取）
+    func translateAround() {
+        guard fx.translate, count > 0 else { return }
+        for i in page...min(count - 1, page + (isDouble ? 3 : 1)) { requestTranslate(i) }
+    }
+
+    func retranslateCurrent() {
+        guard count > 0 else { return }
+        let i = page
+        try? FileManager.default.removeItem(at: ReadTrCache.file(trKey(i)))
+        trTasks[i]?.cancel(); trTasks[i] = nil
+        trMem[i] = nil; trReady.remove(i)
+        if !fx.translate { updateFX { $0.translate = true } } else { requestTranslate(i) }
+    }
+
+    func requestTranslate(_ i: Int) {
+        guard fx.translate, i >= 0, i < count, trMem[i] == nil, trTasks[i] == nil else { return }
+        let g = gen, key = trKey(i), f = fx
+        trTasks[i] = Task { @MainActor in
+            defer { if g == self.gen && f.trSig == self.fx.trSig { self.trTasks[i] = nil } }
+            if let cached = await ReadTrCache.load(key) {
+                self.finishTranslate(i, cached, g, f)
+                return
+            }
+            guard let img = await self.image(i, px: Self.fullPx), let cg = ReadFX.cgOf(img) else { return }
+            guard g == self.gen, !Task.isCancelled else { return }
+            if i == self.page { self.trStatus = "正在识别文字…" }
+            var blocks = await Task.detached(priority: .userInitiated) { ReadOCR.recognize(cg, source: f.trSource) }.value
+            guard g == self.gen, !Task.isCancelled else { return }
+            if !blocks.isEmpty {
+                if i == self.page { self.trStatus = "正在翻译…" }
+                let texts = blocks.map(\.src)
+                do {
+                    let out: [String]
+                    if f.trEngine == "ai" {
+                        out = try await ReadTrEngine.ai(texts, target: f.trTarget)
+                    } else {
+                        let src = f.trSource == "auto" ? ReadOCR.guess(texts) : f.trSource
+                        if let src, src == f.trTarget || (src.hasPrefix("zh") && f.trTarget.hasPrefix("zh") && src == f.trTarget) {
+                            out = texts.map { _ in "" }   // 已经是目标语言，不贴字
+                        } else {
+                            out = try await self.tr.translate(texts, source: src, target: f.trTarget)
+                        }
+                    }
+                    for k in blocks.indices where k < out.count { blocks[k].dst = out[k] }
+                } catch {
+                    guard g == self.gen, !Task.isCancelled else { return }
+                    if i == self.page { self.trStatus = "翻译失败：" + error.localizedDescription }
+                    return
+                }
+            }
+            guard g == self.gen, !Task.isCancelled else { return }
+            let pg = ReadTrPage(blocks: blocks)
+            ReadTrCache.save(pg, key)
+            self.finishTranslate(i, pg, g, f)
+        }
+    }
+
+    private func finishTranslate(_ i: Int, _ p: ReadTrPage, _ g: Int, _ f: ReadComicFX) {
+        guard g == gen, f.trSig == fx.trSig else { return }
+        trMem[i] = p
+        trReady.insert(i)
+        if i == page { trStatus = p.blocks.isEmpty ? "这一页没有识别到文字" : nil }
     }
 
     func setDirection(_ d: String) {
@@ -213,7 +368,7 @@ final class ReadZoomScroll: UIScrollView, UIScrollViewDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         delegate = self
-        minimumZoomScale = 1; maximumZoomScale = 4
+        minimumZoomScale = 1; maximumZoomScale = 6
         showsVerticalScrollIndicator = false; showsHorizontalScrollIndicator = false
         contentInsetAdjustmentBehavior = .never
         backgroundColor = .clear
@@ -231,10 +386,39 @@ final class ReadZoomScroll: UIScrollView, UIScrollViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         if zoomScale <= 1.001 { iv.frame = bounds; contentSize = bounds.size }
+        if bounds.size != lastSize { lastSize = bounds.size; if focus != nil { applyFocus(animated: false) } }
     }
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { iv }
     func setImage(_ i: UIImage?) {
-        if iv.image !== i { iv.image = i; if zoomScale != 1 { setZoomScale(1, animated: false) } }
+        if iv.image !== i {
+            iv.image = i
+            if zoomScale != 1 { setZoomScale(1, animated: false) }
+            if focus != nil { applyFocus(animated: false) }
+        }
+    }
+
+    // 1.23.186 分镜：放大到某一格（0…1，相对图片）
+    private var focus: CGRect?
+    private var lastSize: CGSize = .zero
+    func setFocus(_ f: CGRect?) {
+        guard f != focus else { return }
+        focus = f
+        applyFocus(animated: true)
+    }
+    private func applyFocus(animated: Bool) {
+        guard bounds.width > 1, bounds.height > 1 else { return }
+        guard let f = focus, let img = iv.image, img.size.width > 0, img.size.height > 0 else {
+            if zoomScale != 1 { setZoomScale(1, animated: animated) }
+            return
+        }
+        if zoomScale <= 1.001 { iv.frame = bounds }
+        let b = iv.bounds.size
+        let sc = min(b.width / img.size.width, b.height / img.size.height)
+        let dw = img.size.width * sc, dh = img.size.height * sc
+        let ox = (b.width - dw) / 2, oy = (b.height - dh) / 2
+        var r = CGRect(x: ox + f.minX * dw, y: oy + f.minY * dh, width: f.width * dw, height: f.height * dh)
+        r = r.insetBy(dx: -r.width * 0.03, dy: -r.height * 0.03)
+        zoom(to: r, animated: animated)
     }
     @objc private func doubleTap(_ g: UITapGestureRecognizer) {
         if zoomScale > 1.01 { setZoomScale(1, animated: true); return }
@@ -250,9 +434,10 @@ final class ReadZoomScroll: UIScrollView, UIScrollViewDelegate {
 
 struct ReadZoomImage: UIViewRepresentable {
     let image: UIImage?
+    var focus: CGRect? = nil
     var onTap: (CGPoint, CGSize) -> Void
     func makeUIView(context: Context) -> ReadZoomScroll { let v = ReadZoomScroll(frame: .zero); v.onTap = onTap; return v }
-    func updateUIView(_ v: ReadZoomScroll, context: Context) { v.onTap = onTap; v.setImage(image) }
+    func updateUIView(_ v: ReadZoomScroll, context: Context) { v.onTap = onTap; v.setImage(image); v.setFocus(focus) }
 }
 
 struct ReadComicPageView: View {
@@ -260,20 +445,22 @@ struct ReadComicPageView: View {
     let index: Int
     let gen: Int
     let px: Int
+    var sig = ""
+    var focus: CGRect? = nil
     var zoom = true
     var onTap: (CGPoint, CGSize) -> Void
     @State private var img: UIImage?
     var body: some View {
         ZStack {
             if zoom {
-                ReadZoomImage(image: img, onTap: onTap)
+                ReadZoomImage(image: img, focus: focus, onTap: onTap)
             } else if let img {
                 Image(uiImage: img).resizable().scaledToFit()
             }
             if img == nil { ProgressView().tint(.gray) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: "\(gen)-\(index)-\(px)") { img = await vm.image(index, px: px) }
+        .task(id: "\(gen)-\(index)-\(px)-\(sig)") { if let i = await vm.display(index, px: px) { img = i } }
     }
 }
 
@@ -282,6 +469,7 @@ struct ReadComicStripPage: View {
     let index: Int
     let gen: Int
     let width: CGFloat
+    var sig = ""
     @State private var img: UIImage?
     var body: some View {
         Group {
@@ -292,7 +480,7 @@ struct ReadComicStripPage: View {
                 ProgressView().tint(.gray).frame(width: width, height: width * 1.4)
             }
         }
-        .task(id: "\(gen)-\(index)") { img = await vm.image(index, px: min(ReadComicVM.fullPx, Int(width * UIScreen.main.scale))) }
+        .task(id: "\(gen)-\(index)-\(sig)") { if let i = await vm.display(index, px: min(ReadComicVM.fullPx, Int(width * UIScreen.main.scale))) { img = i } }
     }
 }
 
@@ -324,6 +512,15 @@ struct ReadingComicReader: View {
     @State private var slider: Double = 0
     @State private var sliding = false
     @State private var toast: String?
+    // 1.23.186
+    @State private var showFilter = false
+    @State private var showTranslate = false
+    @State private var showGesture = false
+    @State private var showThumbs = false
+    @State private var panelRects: [CGRect] = []
+    @State private var panelIdx = 0
+    @State private var wantLastPanel = false
+    @State private var markTick = 0
 
     init(book: ReadBook, chapter: Int?) {
         _vm = StateObject(wrappedValue: ReadComicVM(book: book, chapter: chapter))
@@ -333,6 +530,7 @@ struct ReadingComicReader: View {
         GeometryReader { geo in
             ZStack {
                 (whiteBG ? Color.white : Color.black).ignoresSafeArea()
+                ReadTranslateHost(broker: vm.tr)
                 if vm.loading {
                     ProgressView("正在打开…").tint(.gray).foregroundStyle(.gray)
                 } else if let e = vm.error {
@@ -353,6 +551,22 @@ struct ReadingComicReader: View {
                     }
                     .transition(.opacity)
                 }
+                if let st = vm.trStatus, !chrome {
+                    VStack {
+                        Label(st, systemImage: st.hasPrefix("正在") ? "character.bubble" : "exclamationmark.bubble")
+                            .font(.caption).foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .glass(in: Capsule())
+                            .padding(.top, 8)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                    .task(id: st) {
+                        guard !st.hasPrefix("正在") else { return }
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        if vm.trStatus == st { vm.trStatus = nil }
+                    }
+                }
                 if let t = toast {
                     Text(t).font(.footnote).padding(.horizontal, 16).padding(.vertical, 10).glass(in: Capsule())
                         .task(id: t) { try? await Task.sleep(nanoseconds: 1_600_000_000); if toast == t { toast = nil } }
@@ -364,11 +578,38 @@ struct ReadingComicReader: View {
         .task { await vm.open(vm.chapter, at: vm.startPage) }
         .onChange(of: vm.page) { _, p in
             if !sliding { slider = Double(p) }
-            vm.save(); vm.prefetch()
+            panelRects = []
+            vm.save(); vm.prefetch(); vm.translateAround()
         }
+        .onChange(of: vm.notice) { _, n in if let n { toast = n; vm.notice = nil } }
+        .task(id: "\(vm.gen)-\(vm.page)-\(vm.fx.panel)-\(vm.fx.renderSig)-\(vm.direction)-\(vm.loading)") { await loadPanels() }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; vm.save(); ReadingStore.shared.touch() }
         .sheet(isPresented: $showTOC) { toc }
+        .sheet(isPresented: $showTranslate) { ReadTranslateSheet(vm: vm) }
+        .sheet(isPresented: $showGesture) { ReadGestureSheet(vm: vm) }
+    }
+
+    // MARK: 分镜
+
+    private var panelActive: Bool { vm.fx.panel != "off" && !vm.isVertical && !vm.isDouble && !panelRects.isEmpty }
+
+    private func loadPanels() async {
+        guard !vm.loading, vm.error == nil, vm.fx.panel != "off", !vm.isVertical, !vm.isDouble, vm.count > 0 else {
+            panelRects = []; panelIdx = 0; wantLastPanel = false
+            return
+        }
+        let p = vm.page
+        let r = await vm.panels(p, px: ReadComicVM.fullPx)
+        guard p == vm.page, !Task.isCancelled else { return }
+        panelIdx = wantLastPanel ? max(0, r.count - 1) : 0
+        wantLastPanel = false
+        panelRects = r
+    }
+
+    private func focus(for i: Int) -> CGRect? {
+        guard panelActive, i == vm.page else { return nil }
+        return panelRects[min(max(0, panelIdx), panelRects.count - 1)]
     }
 
     // MARK: content
@@ -378,7 +619,7 @@ struct ReadingComicReader: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(0..<vm.count, id: \.self) { i in
-                        ReadComicStripPage(vm: vm, index: i, gen: vm.gen, width: size.width).id(i)
+                        ReadComicStripPage(vm: vm, index: i, gen: vm.gen, width: size.width, sig: vm.viewSig(i)).id(i)
                     }
                     chapterEnd
                 }
@@ -417,7 +658,7 @@ struct ReadingComicReader: View {
         } else {
             TabView(selection: $vm.page) {
                 ForEach(0..<vm.count, id: \.self) { i in
-                    ReadComicPageView(vm: vm, index: i, gen: vm.gen, px: ReadComicVM.fullPx) { loc, s in tap(loc, s) }
+                    ReadComicPageView(vm: vm, index: i, gen: vm.gen, px: ReadComicVM.fullPx, sig: vm.viewSig(i), focus: focus(for: i)) { loc, s in tap(loc, s) }
                         .environment(\.layoutDirection, .leftToRight)
                         .tag(i)
                 }
@@ -431,7 +672,7 @@ struct ReadingComicReader: View {
 
     @ViewBuilder private func half(_ i: Int) -> some View {
         if i < vm.count {
-            ReadComicPageView(vm: vm, index: i, gen: vm.gen, px: ReadComicVM.fullPx * 2 / 3, zoom: false) { _, _ in }
+            ReadComicPageView(vm: vm, index: i, gen: vm.gen, px: ReadComicVM.fullPx * 2 / 3, sig: vm.viewSig(i), zoom: false) { _, _ in }
         } else {
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -453,7 +694,11 @@ struct ReadingComicReader: View {
 
     private func tap(_ p: CGPoint, _ s: CGSize) {
         let x = p.x / max(1, s.width)
-        if chrome || (x > 0.3 && x < 0.7) { withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() }; return }
+        if chrome { withAnimation(.easeInOut(duration: 0.2)) { chrome = false; showFilter = false }; return }
+        if (x > 0.3 && x < 0.7) || !(vm.fx.tapTurn || panelActive) {
+            withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() }
+            return
+        }
         let forward = (x >= 0.7) != vm.isRTL
         forward ? goNext() : goPrev()
     }
@@ -461,127 +706,183 @@ struct ReadingComicReader: View {
     private var step: Int { vm.isDouble ? 2 : 1 }
 
     private func goNext() {
+        if panelActive && panelIdx + 1 < panelRects.count { panelIdx += 1; return }
+        wantLastPanel = false
         if vm.page + step < vm.count { withAnimation { vm.page += step } }
         else if vm.hasNext { Task { await vm.open(vm.chapter + 1, at: 0) } }
         else { toast = "已经是最后一页" }
     }
     private func goPrev() {
+        if panelActive && panelIdx > 0 { panelIdx -= 1; return }
+        wantLastPanel = vm.fx.panel != "off"
         if vm.page - step >= 0 { withAnimation { vm.page -= step } }
         else if vm.page > 0 { withAnimation { vm.page = 0 } }
         else if vm.hasPrev { Task { await vm.open(vm.chapter - 1, at: -1) } }
-        else { toast = "已经是第一页" }
+        else { wantLastPanel = false; toast = "已经是第一页" }
     }
     private func jump(_ i: Int) {
+        guard vm.count > 0 else { return }
         let t = max(0, min(vm.count - 1, i))
+        wantLastPanel = false
         vm.page = vm.isDouble ? t - t % 2 : t
         if vm.isVertical { vPos = vm.page }
     }
 
     // MARK: chrome
 
-    private var topBar: some View {
-        HStack(spacing: 6) {
-            Button { dismiss() } label: { Image(systemName: "chevron.left").font(.title3.weight(.semibold)).frame(width: 44, height: 44) }
-            Spacer(minLength: 4)
-            Text(vm.title).font(.headline).lineLimit(1)
-            Spacer(minLength: 4)
-            Button { showTOC = true } label: { Image(systemName: "list.bullet").font(.title3).frame(width: 44, height: 44) }
-                .disabled(vm.book.chapters.count < 2 && vm.count == 0)
-            LockedMenu {
-                Section("背景") {
-                    Button { whiteBG = false } label: { Label("黑色", systemImage: whiteBG ? "circle" : "checkmark.circle.fill") }
-                    Button { whiteBG = true } label: { Label("白色", systemImage: whiteBG ? "checkmark.circle.fill" : "circle") }
-                }
-                Section {
-                    Toggle("阅读时屏幕常亮", isOn: $keepAwake)
-                }
-            } label: {
-                Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
-            }
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .padding(.horizontal, 8)
-        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .padding(.horizontal, 12)
-        .padding(.top, 4)
-        .onChange(of: keepAwake) { _, v in UIApplication.shared.isIdleTimerDisabled = v }
+    private var percent: Int {
+        guard vm.count > 0 else { return 0 }
+        let v = (Double(vm.chapter) + Double(vm.page + 1) / Double(vm.count)) / Double(max(1, vm.book.chapters.count))
+        return Int((min(1, v) * 100).rounded())
     }
 
-    private var bottomPanel: some View {
-        VStack(spacing: 14) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 10) {
-                        ForEach(0..<vm.count, id: \.self) { i in
-                            ReadComicThumb(vm: vm, index: i, gen: vm.gen)
-                                .frame(width: 54, height: 76)
-                                .overlay { if i == vm.page { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white, lineWidth: 2) } }
-                                .onTapGesture { jump(i) }
-                                .id(i)
-                        }
-                    }
-                    .padding(.horizontal, 4)
+    private var pageMark: ReadBookmark? {
+        _ = markTick
+        return ReadingStore.shared.marks(vm.book.id).first { $0.chapter == vm.chapter && $0.page == vm.page }
+    }
+
+    private func toggleMark() {
+        guard vm.count > 0 else { return }
+        if let m = pageMark {
+            ReadingStore.shared.removeMark(vm.book.id, m.id)
+            toast = "已取消收藏这一页"
+        } else {
+            let label = (vm.book.isSeries ? vm.chapterTitle + " · " : "") + "第 \(vm.page + 1) 页"
+            ReadingStore.shared.addMark(vm.book.id, ReadBookmark(chapter: vm.chapter, fraction: Double(vm.page) / Double(max(1, vm.count)), page: vm.page, label: label))
+            toast = "已收藏这一页"
+        }
+        markTick += 1
+    }
+
+    private func circleButton(_ icon: String, tint: Color = .white, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: icon).font(.body.weight(.semibold)).foregroundStyle(tint)
+                .frame(width: 44, height: 44).contentShape(Circle())
+                .glass(in: Circle(), interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            circleButton("xmark") { dismiss() }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(vm.book.isSeries ? vm.chapterTitle : vm.book.title).font(.headline).foregroundStyle(.white).lineLimit(1)
+                if vm.count > 0 {
+                    Text("第 \(vm.page + 1) / \(vm.count) 页 · \(percent)%").font(.caption.monospacedDigit()).foregroundStyle(readGold).lineLimit(1)
                 }
-                .scrollIndicators(.hidden)
-                .frame(height: 80)
-                .environment(\.layoutDirection, vm.isRTL && !vm.isVertical ? .rightToLeft : .leftToRight)
-                .onAppear { proxy.scrollTo(vm.page, anchor: .center) }
-                .onChange(of: vm.page) { _, p in withAnimation { proxy.scrollTo(p, anchor: .center) } }
             }
-            Text("\((sliding ? Int(slider) : vm.page) + 1) / \(vm.count)")
-                .font(.headline.monospacedDigit())
-                .padding(.horizontal, 16).frame(height: 32)
-                .glass(in: Capsule())
+            Spacer(minLength: 4)
+            circleButton("chevron.down") { showTOC = true }
+                .disabled(vm.book.chapters.count < 2 && vm.count == 0)
+            circleButton(pageMark != nil ? "heart.fill" : "heart", tint: pageMark != nil ? readGold : .white) { toggleMark() }
+                .disabled(vm.count == 0)
+            circleButton("photo.on.rectangle.angled", tint: showFilter || vm.fx.filter != "none" ? readGold : .white) {
+                withAnimation(.easeInOut(duration: 0.2)) { showFilter.toggle() }
+            }
+            .disabled(vm.count == 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, 18)
+        .background {
+            LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private var bottomPanel: some View {
+        if showFilter {
+            ReadFilterBar(vm: vm) { withAnimation(.easeInOut(duration: 0.2)) { showFilter = false } }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else {
+            VStack(spacing: 10) {
+                if showThumbs { thumbStrip }
+                pageBar
+                ReadComicToolsPanel(vm: vm,
+                                    onFilter: { withAnimation(.easeInOut(duration: 0.2)) { showFilter = true } },
+                                    onTranslate: { showTranslate = true },
+                                    onGesture: { showGesture = true })
+                    .padding(14)
+                    .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
+            .transition(.opacity)
+        }
+    }
+
+    private func stepButton(_ back: Bool) -> some View {
+        Button { jump(vm.page + (back ? -10 : 10)) } label: {
+            HStack(spacing: 2) {
+                if back { Image(systemName: "chevron.backward.2") }
+                Text("10")
+                if !back { Image(systemName: "chevron.forward.2") }
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 10).frame(height: 32)
+            .contentShape(Capsule())
+            .glass(in: Capsule(), interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var pageBar: some View {
+        HStack(spacing: 10) {
+            stepButton(true)
+            HStack(spacing: 0) {
+                Text("\((sliding ? Int(slider) : vm.page) + 1)").foregroundStyle(readGold)
+                Text(" / \(vm.count)").foregroundStyle(.white.opacity(0.7))
+            }
+            .font(.subheadline.monospacedDigit())
+            .fixedSize()
             if vm.count > 1 {
                 Slider(value: $slider, in: 0...Double(vm.count - 1), step: 1, onEditingChanged: { editing in
                     sliding = editing
                     if !editing { jump(Int(slider)) }
                 })
-                .tint(.white)
-                .environment(\.layoutDirection, vm.isRTL && !vm.isVertical ? .rightToLeft : .leftToRight)
+                .tint(readGold)
                 .onAppear { slider = Double(vm.page) }
+            } else {
+                Spacer()
             }
-            HStack(spacing: 8) {
-                modeButton("右→左", on: vm.isRTL && !vm.isVertical) { vm.setDirection(vm.isDouble ? "rtl2" : "rtl") }
-                modeButton("左→右", on: !vm.isRTL && !vm.isVertical) { vm.setDirection(vm.isDouble ? "ltr2" : "ltr") }
-                modeButton("竖向滚动", on: vm.isVertical) { vm.setDirection("vertical") }
-                modeButton("双页", on: vm.isDouble) {
-                    if vm.isDouble { vm.setDirection(vm.isRTL ? "rtl" : "ltr") }
-                    else { vm.setDirection(vm.isVertical || vm.isRTL ? "rtl2" : "ltr2") }
+            stepButton(false)
+            Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 22)
+            Button { withAnimation(.easeInOut(duration: 0.2)) { showThumbs.toggle() } } label: {
+                Image(systemName: "list.bullet.rectangle").font(.body)
+                    .foregroundStyle(showThumbs ? readGold : .white)
+                    .frame(width: 36, height: 36).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 52)
+        .glass(in: Capsule())
+    }
+
+    private var thumbStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 10) {
+                    ForEach(0..<vm.count, id: \.self) { i in
+                        ReadComicThumb(vm: vm, index: i, gen: vm.gen)
+                            .frame(width: 54, height: 76)
+                            .overlay { if i == vm.page { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(readGold, lineWidth: 2) } }
+                            .onTapGesture { jump(i) }
+                            .id(i)
+                    }
                 }
+                .padding(.horizontal, 10)
             }
-            HStack(spacing: 12) {
-                chapterButton("上一话", enabled: vm.hasPrev) { Task { await vm.open(vm.chapter - 1, at: 0); vPos = 0 } }
-                chapterButton("下一话", enabled: vm.hasNext) { Task { await vm.open(vm.chapter + 1, at: 0); vPos = 0 } }
-            }
+            .scrollIndicators(.hidden)
+            .frame(height: 96)
+            .environment(\.layoutDirection, vm.isRTL && !vm.isVertical ? .rightToLeft : .leftToRight)
+            .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .onAppear { proxy.scrollTo(vm.page, anchor: .center) }
+            .onChange(of: vm.page) { _, p in withAnimation { proxy.scrollTo(p, anchor: .center) } }
         }
-        .foregroundStyle(.white)
-        .padding(16)
-        .glass(in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 6)
-    }
-
-    private func modeButton(_ t: String, on: Bool, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            Text(t).font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity).frame(height: 38)
-                .background { if on { Capsule().fill(.white.opacity(0.3)) } }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .glass(in: Capsule(), interactive: true)
-    }
-
-    private func chapterButton(_ t: String, enabled: Bool, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            Text(t).font(.headline).frame(maxWidth: .infinity).frame(height: 46).contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .glass(in: Capsule(), interactive: true)
-        .opacity(enabled ? 1 : 0.4)
-        .disabled(!enabled)
     }
 
     private var toc: some View {

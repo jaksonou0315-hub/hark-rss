@@ -549,11 +549,12 @@ struct StorageDetailView: View {
             // 1.23.185 阅读单独的缓存
             Row(id: "阅读封面", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-covers")]),
             Row(id: "阅读文件缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-files")]),
+            Row(id: "阅读翻译缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate")]),
         ]
     }
-    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存"]
+    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存"]
     /// 图片缓存（整个 Caches）里不算、不清这些自己有一行的目录
-    private static let ownRows: Set<String> = ["reading-covers", "reading-files"]
+    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
