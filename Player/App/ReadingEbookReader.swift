@@ -697,6 +697,8 @@ struct ReadingEbookReader: View {
     @State private var slider: Double = 0
     @State private var sliding = false
     @State private var voiceSnap = ""
+    @State private var voiceSample = ""
+    @State private var voiceTick = 0
     @State private var title = ""
     @State private var renaming = false
     @State private var newTitle = ""
@@ -746,6 +748,7 @@ struct ReadingEbookReader: View {
         .persistentSystemOverlays(.hidden)
         .task {
             title = vm.book.title
+            ReadVoicePref.bookId = vm.book.id
             vm.configure(style)
             vm.web.onTap = { x in tap(x) }
             vm.pdf.onTap = { x in tap(x) }
@@ -759,6 +762,7 @@ struct ReadingEbookReader: View {
         .onDisappear {
             vm.save()
             ReadingSpeech.shared.stop()
+            ReadVoicePref.bookId = nil
             ReadingStore.shared.touch()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in vm.save(); ReadingStore.shared.flushNow() }   // 1.23.198
@@ -767,7 +771,8 @@ struct ReadingEbookReader: View {
             ReadingLookSheet(isPDF: vm.isPDF).presentationDetents([.height(560), .large])
         }
         .sheet(isPresented: $showListen, onDismiss: listenClosed) {
-            ReadingListenSheet().presentationDetents([.large])
+            ReadingVoicePlaza(bookId: vm.book.id, sample: voiceSample) { playTapped() }
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showMore, onDismiss: runMore) {
             ReadingMoreSheet(title: title, sub: "已读 \(Int((vm.percent * 100).rounded()))% · \(vm.chapterTitle)", marked: vm.markTick >= 0 && vm.currentMark != nil) { k in pendingMore = k }
@@ -841,13 +846,8 @@ struct ReadingEbookReader: View {
     // MARK: 听书条
 
     private var playing: Bool { tts.active && !tts.paused }
-    private var voiceInitial: String {
-        switch engine {
-        case 2: return String(EdgeVoices.info(EdgeVoices.current).name.prefix(1))
-        case 1: return ReadingKokoro.shared.isReady ? String(KokoroVoices.title(ReadingSpeech.voice).prefix(1)) : "K"
-        default: return "声"
-        }
-    }
+    /// 1.23.242 当前声音（本书专用优先）
+    private var curVoice: ReadVoice { _ = engine; _ = voiceTick; return ReadVoiceCatalog.current }
 
     private var listenBar: some View {
         VStack(spacing: 8) {
@@ -862,8 +862,7 @@ struct ReadingEbookReader: View {
             .foregroundStyle(t.fg.opacity(0.6))
             HStack {
                 Button { openListen() } label: {
-                    Text(voiceInitial).font(.headline.bold()).foregroundStyle(.white)
-                        .frame(width: 44, height: 44).background(Circle().fill(Color(red: 0.47, green: 0.67, blue: 0.86)))
+                    ReadVoiceAvatar(v: curVoice, size: 44)
                 }
                 Spacer()
                 Button { tts.skip(-1) } label: { Image(systemName: "gobackward").font(.title2).frame(width: 44, height: 44) }
@@ -960,9 +959,22 @@ struct ReadingEbookReader: View {
     }
     private func openListen() {
         voiceSnap = Self.voiceKey()
+        voiceSample = Self.firstSentence(tts.active ? (tts.sentence ?? "") : vm.speechText())
         showListen = true
     }
+    /// 试听「本书当前这句」：取第一句（最多 60 字）
+    private static func firstSentence(_ t: String) -> String {
+        let s = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        var out = ""
+        for ch in s {
+            out.append(ch)
+            if "。！？!?…\n".contains(ch) && out.count >= 6 { break }
+            if out.count >= 60 { break }
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     private func listenClosed() {
+        voiceTick += 1
         // 1.23.236 换音色 / 引擎由 ReadingSpeech 当场处理（从当前句重读），这里不再重读
         ReadingSpeech.shared.settingsClosed()
     }

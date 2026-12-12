@@ -26,31 +26,44 @@ private extension UIColor {
     }
 }
 
+// MARK: 1.23.242 电子书面板一律「纸张主题磨砂」：书页模糊 + 暖白半透明，顶边细高光（不再跟随阅读主题）
+
+enum ReadPaper {
+    static let tint = Color(red: 0.94, green: 0.91, blue: 0.84)
+    /// 标签 / 未选中按钮
+    static let chip = Color.white.opacity(0.55)
+    /// 选中
+    static let on = Color(red: 0.11, green: 0.11, blue: 0.12)
+    /// 当前声音行 / 选中行
+    static let current = Color(red: 0.91, green: 0.79, blue: 0.76).opacity(0.75)
+    static let red = Color(red: 0.89, green: 0.24, blue: 0.36)
+    static var frost: some View {
+        ZStack(alignment: .top) {
+            Rectangle().fill(.ultraThinMaterial)
+            tint.opacity(0.72)
+            LinearGradient(colors: [Color.white.opacity(0.85), Color.white.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 1.2)
+        }
+        .environment(\.colorScheme, .light)
+    }
+}
+
 struct ReadPanelMod: ViewModifier {
-    @AppStorage("reading.theme") private var theme = 1
     func body(content: Content) -> some View {
-        let t = ReadTheme(rawValue: theme) ?? .white
         content
             .scrollContentBackground(.hidden)
-            .background(t.panelBG.ignoresSafeArea())
-            .environment(\.colorScheme, t.dark ? .dark : .light)
-            .presentationBackground(t.panelBG)
+            .background(ReadPaper.frost.ignoresSafeArea())
+            .environment(\.colorScheme, .light)
+            .presentationBackground { ReadPaper.frost }
     }
 }
 
 struct ReadRowsMod: ViewModifier {
-    @AppStorage("reading.theme") private var theme = 1
-    func body(content: Content) -> some View {
-        content.listRowBackground((ReadTheme(rawValue: theme) ?? .white).cardBG)
-    }
+    func body(content: Content) -> some View { content.listRowBackground(ReadPaper.chip) }
 }
 
 struct ReadCardMod<S: Shape>: ViewModifier {
     let shape: S
-    @AppStorage("reading.theme") private var theme = 1
-    func body(content: Content) -> some View {
-        content.background((ReadTheme(rawValue: theme) ?? .white).cardBG, in: shape)
-    }
+    func body(content: Content) -> some View { content.background(ReadPaper.chip, in: shape) }
 }
 
 extension View {
@@ -217,7 +230,7 @@ struct ReadSpeedRuler: View {
                         .foregroundStyle(abs(v - value) < 0.01 ? Color.primary : Color.secondary)
                         .position(x: CGFloat((v - 0.5) / 1.5) * w, y: 10)
                 }
-                Capsule().fill(Color.accentColor).frame(width: 3, height: 24)
+                Capsule().fill(ReadPaper.red).frame(width: 3, height: 24)
                     .position(x: CGFloat((value - 0.5) / 1.5) * w, y: 34)
             }
             .contentShape(Rectangle())
@@ -341,99 +354,155 @@ struct ListenPanelSheet: View {
     @AppStorage("reading.hlMode") private var hlMode = 0
     @AppStorage("reading.sleepSel") private var sleepSel = 0
     @State private var pickBGM = false
-    @Environment(\.dismiss) private var dismiss
+    @State private var askCustom = false
+    @State private var customText = ""
 
     private var title: String {
         switch kind { case .sleep: return "定时关闭"; case .loop: return "循环播放"; case .bgm: return "背景音乐"; case .follow: return "跟读显示" }
     }
 
     var body: some View {
-        NavigationStack {
-          VStack(spacing: 0) {
-            ReadPanelHeader(title: title) { dismiss() }
-            List {
-                Group { content }.readRows()
-            }
-            .scrollContentBackground(.hidden).hideTopEdge()
-          }
-            .readPanel()
-            .toolbar(.hidden, for: .navigationBar)
-            .fileImporter(isPresented: $pickBGM, allowedContentTypes: [.audio]) { r in
-                if case .success(let u) = r { bgm.importFile(u) }
-            }
+        VStack(spacing: 0) {
+            ReadSheetTitle(title: title) { trail }
+            ScrollView { content.padding(.horizontal, 20).padding(.bottom, 20) }
         }
+        .readPanel()
+        .fileImporter(isPresented: $pickBGM, allowedContentTypes: [.audio]) { r in
+            if case .success(let u) = r { bgm.importFile(u) }
+        }
+        .alert("自定义定时", isPresented: $askCustom) {
+            TextField("分钟", text: $customText).keyboardType(.numberPad)
+            Button("取消", role: .cancel) {}
+            Button("开始") {
+                if let m = Int(customText.trimmingCharacters(in: .whitespaces)), m > 0 { sleepSel = min(m, 1440); tts.setSleep(min(m, 1440)) }
+            }
+        } message: { Text("多少分钟后停止朗读") }
+        .onAppear { if kind == .sleep && tts.sleepEnd == nil && !tts.sleepChapter { sleepSel = 0 } }
+    }
+
+    @ViewBuilder private var trail: some View {
+        switch kind {
+        case .sleep:
+            if let e = tts.sleepEnd {
+                TimelineView(.periodic(from: .now, by: 1)) { c in
+                    let r = max(0, Int(e.timeIntervalSince(c.date)))
+                    Text(String(format: "剩 %d:%02d", r / 60, r % 60)).font(.headline.monospacedDigit()).foregroundStyle(ReadPaper.red)
+                }
+            } else if tts.sleepChapter {
+                Text("本章完").font(.headline).foregroundStyle(ReadPaper.red)
+            }
+        case .bgm:
+            if bgm.file != nil { Toggle("", isOn: $bgm.on).labelsHidden() }
+        default: EmptyView()
+        }
+    }
+
+    private func optionRow(_ t: String, on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack {
+                Text(t).font(.body.weight(.semibold))
+                Spacer()
+                if on { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(ReadPaper.red) }
+            }
+            .padding(.horizontal, 22).frame(height: 52)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? ReadPaper.current : ReadPaper.chip))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private var content: some View {
         switch kind {
         case .sleep:
-            Section {
-                HStack(spacing: 8) {
-                    ForEach([0, -1, 30, 60, 90], id: \.self) { m in
-                        let t = m == 0 ? "关闭" : (m < 0 ? "本章完" : "\(m)分")
-                        Button { sleepSel = m; tts.setSleep(m) } label: {
-                            Text(t).font(.subheadline.weight(.medium))
-                                .foregroundStyle(sleepSel == m ? Color.white : Color.primary)
-                                .frame(maxWidth: .infinity).frame(height: 34)
-                                .background(Capsule().fill(sleepSel == m ? Color.primary.opacity(0.85) : Color.secondary.opacity(0.12)))
-                        }
-                        .buttonStyle(.plain)
-                    }
+            let presets = [0, -1, 15, 30, 60, 90]
+            VStack(spacing: 10) {
+                ForEach(presets, id: \.self) { m in
+                    optionRow(m == 0 ? "不开启" : (m < 0 ? "读完本章" : "\(m) 分钟"), on: sleepSel == m) { sleepSel = m; tts.setSleep(m) }
                 }
-                if let e = tts.sleepEnd {
-                    Text("将在 \(e.formatted(date: .omitted, time: .shortened)) 停止朗读").font(.footnote).foregroundStyle(.secondary)
+                optionRow(sleepSel > 0 && !presets.contains(sleepSel) ? "自定义 · \(sleepSel) 分钟" : "自定义", on: sleepSel > 0 && !presets.contains(sleepSel)) {
+                    customText = ""; askCustom = true
                 }
             }
         case .loop:
-            Section {
-                ForEach([(1, "本句循环"), (2, "本章循环"), (0, "不开启")], id: \.0) { item in
-                    Button { loop = item.0 } label: {
-                        HStack {
-                            Text(item.1)
-                            Spacer()
-                            if loop == item.0 { Image(systemName: "checkmark").foregroundStyle(.tint) }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+            VStack(spacing: 10) {
+                ForEach([(0, "不开启"), (1, "本句循环"), (2, "本章循环")], id: \.0) { item in
+                    optionRow(item.1, on: loop == item.0) { loop = item.0 }
                 }
             }
         case .bgm:
-            Section {
-                if let f = bgm.file {
-                    Toggle(isOn: $bgm.on) { Text(f).lineLimit(1) }
-                    HStack(spacing: 10) {
-                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                        Slider(value: $bgm.volume, in: 0...1)
-                        Text("\(Int((bgm.volume * 100).rounded()))%").font(.footnote.monospacedDigit()).frame(width: 40, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    Image(systemName: "music.note").font(.title2).foregroundStyle(.white)
+                        .frame(width: 52, height: 52).background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(red: 0.78, green: 0.70, blue: 0.90)))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(bgm.file ?? "还没有背景音乐").font(.headline).lineLimit(1)
+                        Text("循环播放 · 跟朗读同起同停").font(.caption).foregroundStyle(.secondary)
                     }
-                    Button { pickBGM = true } label: { Label("换一首", systemImage: "music.note") }
-                    Button(role: .destructive) { bgm.removeFile() } label: { Label("移除背景音乐", systemImage: "trash") }
-                } else {
-                    Button { pickBGM = true } label: { Label("选择音乐文件", systemImage: "music.note") }
-                }
-            } footer: { Text("朗读时循环播放，暂停 / 停止朗读时一起停。") }
-        case .follow:
-            Section {
-                Toggle("播放跟随翻页", isOn: $follow)
-                HStack {
-                    Text("高亮颜色")
                     Spacer()
+                    Button(bgm.file == nil ? "选择" : "换一首") { pickBGM = true }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(ReadPaper.red).buttonStyle(.plain)
+                }
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(ReadPaper.chip))
+                if bgm.file != nil {
+                    HStack {
+                        Text("音量").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(Int((bgm.volume * 100).rounded()))%").font(.headline.monospacedDigit())
+                    }
+                    .padding(.horizontal, 6).padding(.top, 6)
+                    Slider(value: $bgm.volume, in: 0...1).tint(ReadPaper.on).padding(.horizontal, 6)
+                    Button { bgm.removeFile() } label: {
+                        Text("移除背景音乐").font(.headline).foregroundStyle(ReadPaper.red)
+                            .frame(maxWidth: .infinity).frame(height: 54)
+                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(ReadPaper.chip))
+                    }
+                    .buttonStyle(.plain).padding(.top, 8)
+                }
+            }
+        case .follow:
+            VStack(alignment: .leading, spacing: 14) {
+                followPreview
+                Toggle(isOn: $follow) { Text("播放跟随翻页").font(.headline) }.padding(.horizontal, 6)
+                Text("高亮颜色").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
+                HStack(spacing: 20) {
                     ForEach(ReadHL.palette.indices, id: \.self) { i in
-                        Circle().fill(hexColor(ReadHL.palette[i].0)).frame(width: 24, height: 24)
-                            .padding(3)
-                            .overlay { if hlColor == i { Circle().stroke(hexColor(ReadHL.palette[i].0), lineWidth: 2) } }
+                        Circle().fill(hexColor(ReadHL.palette[i].0)).frame(width: 40, height: 40)
+                            .padding(4)
+                            .overlay { if hlColor == i { Circle().stroke(hexColor(ReadHL.palette[i].0), lineWidth: 2.5) } }
                             .onTapGesture { hlColor = i }
                     }
                 }
-                HStack {
-                    Text("段落标识")
-                    Spacer()
-                    Picker("", selection: $hlMode) { Text("底色").tag(0); Text("下划线").tag(1); Text("左竖条").tag(2) }
-                        .pickerStyle(.segmented).frame(maxWidth: 210)
+                .padding(.horizontal, 2)
+                Text("段落标识").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
+                HStack(spacing: 10) {
+                    ForEach(Array(["底色", "下划线", "左竖条"].enumerated()), id: \.offset) { i, t in
+                        ReadChip(title: t, on: hlMode == i, height: 50) { hlMode = i }
+                    }
                 }
             }
         }
+    }
+
+    /// 跟读实时预览：中间一句按当前颜色 / 标识样式高亮
+    private var followPreview: some View {
+        let c = hexColor(ReadHL.palette[max(0, min(hlColor, ReadHL.palette.count - 1))].0)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("他把车停进地下二层，")
+            Text("熄了火却没有下车。")
+                .padding(.horizontal, hlMode == 2 ? 6 : 3).padding(.vertical, 2)
+                .background {
+                    if hlMode == 0 { RoundedRectangle(cornerRadius: 4).fill(c.opacity(0.22)) }
+                }
+                .overlay(alignment: .bottom) { if hlMode == 1 { Rectangle().fill(c).frame(height: 2) } }
+                .overlay(alignment: .leading) { if hlMode == 2 { Rectangle().fill(c).frame(width: 3) } }
+            Text("手机屏幕亮了一下。")
+        }
+        .font(.system(.body, design: .serif))
+        .foregroundStyle(Color(red: 0.2, green: 0.2, blue: 0.2))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(red: 0.98, green: 0.96, blue: 0.92)))
     }
 }
 

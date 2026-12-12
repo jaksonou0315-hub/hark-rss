@@ -29,6 +29,7 @@ enum EdgeVoices {
         V(id: "ja-JP-NanamiNeural", name: "七海 Nanami", desc: "日文女声"),
     ]
     static var current: String {
+        if let o = ReadVoicePref.override, o.hasPrefix("e:") { let v = String(o.dropFirst(2)); if all.contains(where: { $0.id == v }) { return v } }
         let v = UserDefaults.standard.string(forKey: "reading.edgeVoice") ?? ""
         return all.contains { $0.id == v } ? v : all[0].id
     }

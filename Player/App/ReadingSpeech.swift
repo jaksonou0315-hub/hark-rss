@@ -92,12 +92,16 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 
     // MARK: settings
 
-    static var engineChoice: Int { UserDefaults.standard.integer(forKey: "reading.ttsEngine") }
+    static var engineChoice: Int {
+        if let o = ReadVoicePref.override { return o.hasPrefix("e:") ? 2 : (o.hasPrefix("k:") ? 1 : 0) }
+        return UserDefaults.standard.integer(forKey: "reading.ttsEngine")
+    }
     static var speed: Double {
         let v = UserDefaults.standard.double(forKey: "reading.ttsSpeed")
         return v > 0 ? min(2, max(0.5, v)) : 1
     }
     static var voice: Int {
+        if let o = ReadVoicePref.override, o.hasPrefix("k:"), let v = Int(o.dropFirst(2)), KokoroVoices.names.indices.contains(v) { return v }
         let v = UserDefaults.standard.object(forKey: "reading.kokoroVoice") as? Int ?? KokoroVoices.defaultVoice
         return KokoroVoices.names.indices.contains(v) ? v : KokoroVoices.defaultVoice
     }
@@ -195,6 +199,23 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         }
     }
 
+    /// 1.23.242 ±15 秒：按约每秒 4.5 字 × 倍速换算成句数（至少一句）
+    func skipSeconds(_ sec: Double) {
+        guard active else { return }
+        let list = usingKokoro ? kSentences : sSentences
+        let cur = usingKokoro ? kCur : sCur
+        guard !list.isEmpty else { return }
+        let want = abs(sec) * 4.5 * Self.speed
+        var n = 0, acc = 0.0
+        var i = cur
+        while acc < want {
+            i += sec < 0 ? -1 : 1
+            guard i >= 0, i < list.count else { break }
+            acc += Double(list[i].count); n += 1
+        }
+        skip(sec < 0 ? -max(1, n) : max(1, n))
+    }
+
     /// 定时关闭：0 关闭，-1 本章读完，其余为分钟
     func setSleep(_ m: Int) {
         sleepTask?.cancel(); sleepTask = nil
@@ -245,7 +266,8 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     private var voiceSig = ""
     private static var voiceSignature: String {
         let d = UserDefaults.standard
-        return "\(engineChoice)|\(d.string(forKey: "reading.edgeVoice") ?? "")|\(voice)|\(ReadingKokoro.shared.isReady)"
+        _ = d
+        return "\(engineChoice)|\(EdgeVoices.current)|\(voice)|\(ReadingKokoro.shared.isReady)"
     }
     func voiceChanged() {
         guard active else { return }
@@ -541,6 +563,49 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             u.rate = Self.systemRate
             previewSynth.speak(u)
             ReadAfter.run(6) { ReadingSpeech.shared.previewing = false }
+        }
+    }
+
+    /// 1.23.242 声音详情试听：指定声音（s / k:sid / e:id）读指定文字
+    func previewWith(_ vid: String, text: String) {
+        stopPreview()
+        if active && !paused { pause(); pausedForPreview = true }
+        if !active {
+            MusicPlayer.shared.yieldFocus()
+            let s = AVAudioSession.sharedInstance()
+            try? s.setCategory(.playback, mode: .spokenAudio, options: [])
+            try? s.setActive(true)
+        }
+        previewing = true
+        pGen += 1
+        let gen = pGen, sp = Self.speed
+        if vid.hasPrefix("e:") {
+            let v = String(vid.dropFirst(2))
+            Task.detached(priority: .userInitiated) {
+                let r = await EdgeTTS.shared.synth(text, voice: v, speed: sp)
+                await MainActor.run {
+                    let me = ReadingSpeech.shared
+                    guard me.pGen == gen else { return }
+                    guard let r, !r.0.isEmpty else { me.previewing = false; me.notice = "Edge 人声连接失败（需要联网）"; return }
+                    me.playPreview(r.0, sr: Double(r.1), gen: gen)
+                }
+            }
+        } else if vid.hasPrefix("k:"), let sid = Int(vid.dropFirst(2)) {
+            guard ReadingKokoro.shared.isReady else { previewing = false; notice = "Kokoro 人声模型还没下载"; return }
+            KokoroEngine.shared.synth(text, sid: sid, speed: Float(sp)) { samples, sr in
+                Task { @MainActor in
+                    let me = ReadingSpeech.shared
+                    guard me.pGen == gen else { return }
+                    guard let samples, !samples.isEmpty else { me.previewing = false; if samples == nil { me.notice = "Kokoro 人声加载失败" }; return }
+                    me.playPreview(samples, sr: Double(sr), gen: gen)
+                }
+            }
+        } else {
+            let u = AVSpeechUtterance(string: text)
+            u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+            u.rate = Self.systemRate
+            previewSynth.speak(u)
+            ReadAfter.run(max(4, Double(text.count) / 4.5 / sp + 1)) { if ReadingSpeech.shared.pGen == gen { ReadingSpeech.shared.previewing = false } }
         }
     }
 
