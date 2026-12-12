@@ -345,6 +345,7 @@ final class ArtistAlias: ObservableObject {
                 if let l = mbLang(a["locale"] as? String) ?? guess(n) { tags[norm(n)] = l }
             }
             if tags[norm(an)] == nil, let l = guess(an) { tags[norm(an)] = l }
+            MusicBio.saveInfo(x)   // 1.23.223 出生 / 国家 / 流派，顺带存
             return (Array(ns), tags, x["id"] as? String, x["disambiguation"] as? String)
         }
         return ([], [:], nil, nil)

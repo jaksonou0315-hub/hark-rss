@@ -1,0 +1,318 @@
+import SwiftUI
+
+/// 1.23.223 歌手简介 / 专辑简介（只在打开歌手页 / 专辑页时查，不批量）。
+/// 主源网易云音乐（名字对得上才用），歌手备用维基百科（MBID → Wikidata → zh/en 摘要，8 秒超时静默失败）。
+/// 出生 / 国家 / 流派来自 MusicBrainz（别名查询时顺带存在 music.artistMBInfo，不另外请求）。
+/// 缓存 Caches/music-bio：命中 30 天，查无 7 天。
+struct MusicBioResult: Codable {
+    var text: String?
+    var source: String?
+    var at: Date
+}
+
+enum MusicBio {
+    static let infoKey = "music.artistMBInfo"   // MBID → ["begin": 年, "country": 代码, "tags": "pop|country"]
+    static var dir: URL {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("music-bio", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    static var ua: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1"
+        return "HarkPlayer/\(v) (jaksonou0315@gmail.com)"
+    }
+
+    // MARK: cache
+    private static func cached(_ key: String) -> MusicBioResult? {
+        let u = dir.appendingPathComponent(Hash.md5(key) + ".json")
+        guard let d = try? Data(contentsOf: u), let r = try? JSONDecoder().decode(MusicBioResult.self, from: d) else { return nil }
+        let ttl: Double = r.text == nil ? 7 * 86400 : 30 * 86400
+        return Date().timeIntervalSince(r.at) < ttl ? r : nil
+    }
+    private static func store(_ key: String, _ r: MusicBioResult) {
+        if let d = try? JSONEncoder().encode(r) { try? d.write(to: dir.appendingPathComponent(Hash.md5(key) + ".json"), options: .atomic) }
+    }
+
+    // MARK: net
+    private static func get(_ url: URL, timeout: Double = 15, lang: String? = nil, netease: Bool = false) async -> Any? {
+        await MusicBioGate.shared.wait(host: url.host ?? "", gap: netease ? 0.5 : 1.0)
+        var req = URLRequest(url: url, timeoutInterval: timeout)
+        req.setValue(ua, forHTTPHeaderField: "User-Agent")
+        if netease { req.setValue("https://music.163.com/", forHTTPHeaderField: "Referer") }
+        if let lang { req.setValue(lang, forHTTPHeaderField: "Accept-Language") }
+        for attempt in 0..<2 {
+            guard let (d, r) = try? await URLSession.shared.data(for: req), let h = r as? HTTPURLResponse else { return nil }
+            if h.statusCode == 429 || h.statusCode >= 500 {
+                if attempt == 0 { try? await Task.sleep(nanoseconds: 2_000_000_000); continue }
+                return nil
+            }
+            guard h.statusCode == 200 else { return nil }
+            return try? JSONSerialization.jsonObject(with: d)
+        }
+        return nil
+    }
+    private static func url(_ base: String, _ q: [String: String]) -> URL? {
+        var c = URLComponents(string: base)
+        c?.queryItems = q.map { URLQueryItem(name: $0.key, value: $0.value) }
+        return c?.url
+    }
+
+    /// 去 HTML、转简体、收拾空行
+    static func clean(_ s: String) -> String {
+        var t = s.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)
+        t = t.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        for (a, b) in ["&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'"] { t = t.replacingOccurrences(of: a, with: b) }
+        t = t.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? t
+        t = t.replacingOccurrences(of: "\n\\s*\n+", with: "\n", options: .regularExpression)
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private static func n(_ s: String) -> String {
+        (s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s).lowercased()
+            .folding(options: [.widthInsensitive, .diacriticInsensitive], locale: nil)
+            .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
+    }
+
+    /// 这位歌手的所有写法（主名 + 别名 + 显示名），规整后
+    @MainActor static func names(_ artist: String) -> Set<String> {
+        let c = ArtistAlias.canon(artist)
+        var s: Set<String> = [n(artist), n(c), n(ArtistAlias.display(c))]
+        for a in ArtistAlias.shared.names(of: c) { s.insert(n(a)) }
+        return s.filter { !$0.isEmpty }
+    }
+
+    // MARK: artist
+    @MainActor static func artist(_ name: String) async -> MusicBioResult {
+        let canon = ArtistAlias.canon(name)
+        let key = "artist|" + canon.lowercased()
+        if let c = cached(key) { return c }
+        let want = names(canon)
+        let mbid = ArtistAlias.shared.mbids[canon.lowercased()]
+        let query = ArtistAlias.display(canon)
+        var r = MusicBioResult(text: nil, source: nil, at: Date())
+        if let t = await neteaseArtist(query, want: want) ?? (query != canon ? await neteaseArtist(canon, want: want) : nil) {
+            r.text = t; r.source = "网易云音乐"
+        } else if let mbid, let t = await wikiArtist(mbid) {
+            r.text = t; r.source = "维基百科"
+        }
+        store(key, r)
+        return r
+    }
+
+    private static func neteaseArtist(_ q: String, want: Set<String>) async -> String? {
+        guard let u = url("https://music.163.com/api/search/get/web", ["s": q, "type": "100", "limit": "10", "offset": "0"]),
+              let o = await get(u, netease: true) as? [String: Any], let res = o["result"] as? [String: Any],
+              let list = res["artists"] as? [[String: Any]] else { return nil }
+        let hits = list.filter { a in
+            var ns = [a["name"] as? String ?? ""] + ((a["alias"] as? [String]) ?? []) + ((a["alia"] as? [String]) ?? [])
+            if let t = a["trans"] as? String { ns.append(t) }
+            return ns.contains { !$0.isEmpty && want.contains(n($0)) }
+        }
+        guard hits.count == 1, let id = hits[0]["id"] else { return nil }   // 对不上或有两个同名就不显示
+        guard let u2 = url("https://music.163.com/api/artist/introduction", ["id": "\(id)"]),
+              let d = await get(u2, netease: true) as? [String: Any] else { return nil }
+        var parts: [String] = []
+        if let b = d["briefDesc"] as? String, !b.trimmed.isEmpty { parts.append(b) }
+        for x in (d["introduction"] as? [[String: Any]]) ?? [] {
+            let ti = (x["ti"] as? String) ?? "", tx = (x["txt"] as? String) ?? ""
+            if !tx.trimmed.isEmpty { parts.append(ti.trimmed.isEmpty ? tx : ti + "\n" + tx) }
+        }
+        let t = clean(parts.joined(separator: "\n\n"))
+        return t.isEmpty ? nil : t
+    }
+
+    private static func wikiArtist(_ mbid: String) async -> String? {
+        guard let u = url("https://www.wikidata.org/w/api.php", ["action": "query", "list": "search", "srsearch": "haswbstatement:P434=\(mbid)", "format": "json"]),
+              let o = await get(u, timeout: 8) as? [String: Any], let q = ((o["query"] as? [String: Any])?["search"] as? [[String: Any]])?.first?["title"] as? String,
+              let u2 = url("https://www.wikidata.org/w/api.php", ["action": "wbgetentities", "ids": q, "props": "sitelinks", "sitefilter": "zhwiki|enwiki", "format": "json"]),
+              let e = await get(u2, timeout: 8) as? [String: Any],
+              let sl = ((e["entities"] as? [String: Any])?[q] as? [String: Any])?["sitelinks"] as? [String: Any] else { return nil }
+        for (site, host, lang) in [("zhwiki", "zh.wikipedia.org", "zh-cn"), ("enwiki", "en.wikipedia.org", "en")] {
+            guard let title = (sl[site] as? [String: Any])?["title"] as? String,
+                  let enc = title.replacingOccurrences(of: " ", with: "_").addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                  let u3 = URL(string: "https://\(host)/api/rest_v1/page/summary/\(enc)"),
+                  let s = await get(u3, timeout: 8, lang: lang) as? [String: Any], let ex = s["extract"] as? String else { continue }
+            let t = clean(ex)
+            if !t.isEmpty { return t }
+        }
+        return nil
+    }
+
+    // MARK: album
+    @MainActor static func album(_ title: String, artist: String) async -> MusicBioResult {
+        let key = "album|" + title.lowercased() + "|" + ArtistAlias.canon(artist).lowercased()
+        if let c = cached(key) { return c }
+        var r = MusicBioResult(text: nil, source: nil, at: Date())
+        let want = names(artist), t0 = n(title)
+        if !t0.isEmpty, let t = await neteaseAlbum(title + " " + ArtistAlias.display(ArtistAlias.canon(artist)), title: t0, want: want) {
+            r.text = t; r.source = "网易云音乐"
+        }
+        store(key, r)
+        return r
+    }
+
+    private static func neteaseAlbum(_ q: String, title: String, want: Set<String>) async -> String? {
+        guard let u = url("https://music.163.com/api/search/get/web", ["s": q, "type": "10", "limit": "10", "offset": "0"]),
+              let o = await get(u, netease: true) as? [String: Any], let res = o["result"] as? [String: Any],
+              let list = res["albums"] as? [[String: Any]] else { return nil }
+        let hit = list.first { a in
+            guard n(a["name"] as? String ?? "") == title else { return false }
+            var ars = ((a["artists"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
+            if let one = (a["artist"] as? [String: Any])?["name"] as? String { ars.append(one) }
+            return ars.contains { want.contains(n($0)) }
+        }
+        guard let id = hit?["id"], let u2 = URL(string: "https://music.163.com/api/v1/album/\(id)"),
+              let d = await get(u2, netease: true) as? [String: Any], let al = d["album"] as? [String: Any],
+              let desc = al["description"] as? String else { return nil }
+        let t = clean(desc)
+        return t.isEmpty ? nil : t
+    }
+
+    // MARK: MusicBrainz 资料（已存的）
+    @MainActor static func facts(_ name: String) -> (born: String?, genres: String?) {
+        guard let mbid = ArtistAlias.shared.mbids[ArtistAlias.canon(name).lowercased()],
+              let all = UserDefaults.standard.dictionary(forKey: infoKey) as? [String: [String: String]], let i = all[mbid] else { return (nil, nil) }
+        var born: [String] = []
+        if let b = i["begin"], let y = Int(b.prefix(4)) { born.append("\(y)年") }
+        if let c = i["country"], !c.isEmpty, let z = Locale(identifier: "zh_CN").localizedString(forRegionCode: c) { born.append(z) }
+        let tags = (i["tags"] ?? "").split(separator: "|").map(String.init).filter { !$0.isEmpty }.prefix(2).map { genreZh[$0.lowercased()] ?? $0 }
+        return (born.isEmpty ? nil : born.joined(separator: " · "), tags.isEmpty ? nil : tags.joined(separator: " · "))
+    }
+    static let genreZh: [String: String] = [
+        "pop": "流行", "rock": "摇滚", "country": "乡村", "j-pop": "日本流行", "k-pop": "韩国流行", "mandopop": "华语流行",
+        "c-pop": "华语流行", "cantopop": "粤语流行", "hip hop": "嘻哈", "rap": "说唱", "electronic": "电子", "r&b": "节奏布鲁斯",
+        "rnb": "节奏布鲁斯", "folk": "民谣", "jazz": "爵士", "classical": "古典", "metal": "金属", "heavy metal": "重金属",
+        "indie": "独立", "indie pop": "独立流行", "indie rock": "独立摇滚", "soundtrack": "原声", "singer-songwriter": "创作歌手",
+        "dance": "舞曲", "dance-pop": "舞曲流行", "ballad": "抒情", "soul": "灵魂乐", "blues": "布鲁斯", "punk": "朋克",
+        "alternative rock": "另类摇滚", "alternative": "另类", "anime": "动画", "j-rock": "日本摇滚", "synth-pop": "合成器流行",
+        "funk": "放克", "reggae": "雷鬼", "latin": "拉丁", "edm": "电子舞曲", "house": "浩室", "ambient": "氛围", "new age": "新世纪",
+    ]
+    /// MusicBrainz 别名查询的结果里顺带存（ArtistAlias.mbAliases 调用）
+    static func saveInfo(_ x: [String: Any]) {
+        guard let id = x["id"] as? String else { return }
+        var i: [String: String] = [:]
+        if let b = (x["life-span"] as? [String: Any])?["begin"] as? String { i["begin"] = b }
+        if let c = x["country"] as? String { i["country"] = c }
+        let tags = ((x["tags"] as? [[String: Any]]) ?? []).sorted { ($0["count"] as? Int ?? 0) > ($1["count"] as? Int ?? 0) }.compactMap { $0["name"] as? String }
+        if !tags.isEmpty { i["tags"] = tags.prefix(4).joined(separator: "|") }
+        guard !i.isEmpty else { return }
+        var all = (UserDefaults.standard.dictionary(forKey: infoKey) as? [String: [String: String]]) ?? [:]
+        all[id] = i
+        UserDefaults.standard.set(all, forKey: infoKey)
+    }
+    static func clearCache() {
+        try? FileManager.default.removeItem(at: dir)
+    }
+}
+
+actor MusicBioGate {
+    static let shared = MusicBioGate()
+    private var last: [String: Date] = [:]
+    func wait(host: String, gap: Double) async {
+        let now = Date()
+        let next = max(now, (last[host] ?? .distantPast).addingTimeInterval(gap))
+        last[host] = next
+        let d = next.timeIntervalSince(now)
+        if d > 0 { try? await Task.sleep(nanoseconds: UInt64(d * 1_000_000_000)) }
+    }
+}
+
+// MARK: 界面
+
+private struct BioFullSheet: View {
+    var title: String
+    var text: String
+    var source: String?
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(text).font(.body).lineSpacing(5).textSelection(.enabled)
+                    if let source { Text("来源：" + source).font(.caption).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+            }
+            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .background(TimeMeshBackground())
+        }
+        .environment(\.colorScheme, .dark)
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// 歌手页底部「关于」卡；没有简介整块不显示
+struct ArtistAboutCard: View {
+    var name: String
+    @State private var r: MusicBioResult?
+    @State private var full = false
+    var body: some View {
+        Group {
+            if let t = r?.text {
+                let f = MusicBio.facts(name)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("关于").font(.title2.bold()).padding(.horizontal, 20).padding(.top, 30).padding(.bottom, 12)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Button { full = true } label: {
+                            Text(t).font(.subheadline).lineSpacing(4).lineLimit(4).multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .overlay(alignment: .bottomTrailing) {
+                                    Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(.pink)
+                                        .padding(.leading, 18)
+                                        .background(LinearGradient(colors: [.clear, Color(white: 0.12)], startPoint: .leading, endPoint: UnitPoint(x: 0.3, y: 0.5)))
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        if f.born != nil || f.genres != nil {
+                            Divider().overlay(Color.white.opacity(0.1))
+                            HStack(alignment: .top) {
+                                if let b = f.born { fact("出生", b) }
+                                if let g = f.genres { fact("流派", g) }
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.horizontal, 16)
+                    Text("来源：" + ([r?.source].compactMap { $0 } + (f.born != nil || f.genres != nil ? ["MusicBrainz"] : [])).joined(separator: " · "))
+                        .font(.caption2).foregroundStyle(.white.opacity(0.45)).padding(.horizontal, 20).padding(.top, 8)
+                }
+                .sheet(isPresented: $full) { BioFullSheet(title: ArtistAlias.display(name), text: t, source: r?.source) }
+            }
+        }
+        .task(id: name) { r = await MusicBio.artist(name) }
+    }
+    private func fact(_ k: String, _ v: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(k).font(.caption).foregroundStyle(.white.opacity(0.5))
+            Text(v).font(.subheadline.weight(.medium))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// 专辑页播放键下两行简介；没有就不显示
+struct AlbumBlurb: View {
+    var title: String
+    var artist: String
+    @State private var r: MusicBioResult?
+    @State private var full = false
+    var body: some View {
+        Group {
+            if let t = r?.text {
+                Button { full = true } label: {
+                    HStack(alignment: .lastTextBaseline, spacing: 6) {
+                        Text(t).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(2).lineSpacing(3)
+                            .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                        Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(.pink)
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 20).padding(.top, 16)
+                .sheet(isPresented: $full) { BioFullSheet(title: title, text: t, source: r?.source) }
+            }
+        }
+        .task(id: title + "|" + artist) { r = await MusicBio.album(title, artist: artist) }
+    }
+}

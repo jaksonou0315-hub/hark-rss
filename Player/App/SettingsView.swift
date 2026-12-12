@@ -563,11 +563,12 @@ struct StorageDetailView: View {
             // 1.23.213 听书背景音乐、导入的阅读字体（不算缓存）
             // 1.23.219 阅读元数据在线请求缓存（AniList / Open Library / Google Books）
             Row(id: "阅读元数据缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-net")]),
+            Row(id: "歌手与专辑简介", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("music-bio")]),
             Row(id: "听书背景音乐", dirs: [sup.appendingPathComponent("Reading/listen-bgm")]),
             Row(id: "阅读导入字体", dirs: [sup.appendingPathComponent("Reading/fonts")]),
         ]
     }
-    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存", "阅读元数据缓存"]
+    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存", "阅读元数据缓存", "歌手与专辑简介"]
     /// 图片缓存（整个 Caches）里不算、不清这些自己有一行的目录
     private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }

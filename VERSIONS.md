@@ -623,3 +623,9 @@
 - 外部 ID：music.artistMBID（主名 → MBID，MusicBrainz 原有查询顺带取，含 disambiguation 存 music.artistMBDisamb）、music.artistAppleId（主名 → Apple artistId）。
 - 同名不同人：同一歌手名下专辑的 MBID 不同 → 分成两位，名字后加「（disambiguation）」；没 MBID 证据的照旧。自动别名合并两边都有 MBID 且不同就不合并；手动优先。
 - 合唱：ARTISTS 多值优先，否则按分隔符拆，拆出的每个名字都得是库里已有歌手 / 别名（整体乐队名不拆）；歌出现在每位成员歌手页的合作区；成员都在库里的合唱名不再单列在歌手列表。专辑仍归专辑歌手一位，歌曲标签不改。
+
+## 1.23.223 (410) — 歌手简介 / 专辑简介
+- MusicBio.swift：打开歌手页 / 专辑页才查。主源网易云音乐（search/get/web 搜歌手 type=100 → artist/introduction；专辑 type=10「专辑名 歌手」→ v1/album description），歌手名（含别名、繁简）唯一对上、专辑还要专辑名一致才用。歌手备用维基百科（MBID → Wikidata P434 → zhwiki zh-cn / enwiki REST summary，8 秒超时静默）。
+- 出生 / 国家 / 流派：MusicBrainz 别名查询时顺带存 music.artistMBInfo（life-span begin、country、tags 前两个译中文），不加请求。
+- 缓存 Caches/music-bio：命中 30 天，查无 7 天；UA 同 219，网易云 0.5 秒 / 其他 1 秒一次，429/5xx 退避一次。去 HTML、转简体。
+- 界面：歌手页底部「关于」卡（4 行 + 更多全文 sheet；出生、流派两栏没有就不显示；卡下来源）；专辑页播放键下两行简介 + 更多。没简介整块不显示。存储与缓存加「歌手与专辑简介」。

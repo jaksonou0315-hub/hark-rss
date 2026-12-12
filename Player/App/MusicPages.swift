@@ -266,6 +266,7 @@ struct MusicAlbumView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 20).padding(.top, 20)
+                    AlbumBlurb(title: a.title, artist: a.artist)   // 1.23.223 专辑简介
                     let multiDisc = Set(a.tracks.map { $0.disc ?? 1 }).count > 1
                     VStack(spacing: 0) {
                         ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
@@ -502,6 +503,7 @@ struct MusicArtistView: View {
                         .padding(.horizontal, 16)
                     }
                 }
+                ArtistAboutCard(name: name)   // 1.23.223 歌手简介
             }
             .padding(.bottom, 120)
         }
