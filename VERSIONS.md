@@ -629,3 +629,9 @@
 - 出生 / 国家 / 流派：MusicBrainz 别名查询时顺带存 music.artistMBInfo（life-span begin、country、tags 前两个译中文），不加请求。
 - 缓存 Caches/music-bio：命中 30 天，查无 7 天；UA 同 219，网易云 0.5 秒 / 其他 1 秒一次，429/5xx 退避一次。去 HTML、转简体。
 - 界面：歌手页底部「关于」卡（4 行 + 更多全文 sheet；出生、流派两栏没有就不显示；卡下来源）；专辑页播放键下两行简介 + 更多。没简介整块不显示。存储与缓存加「歌手与专辑简介」。
+
+## 1.23.224 (411) — 在线歌词多来源
+- MusicLyricSources.swift（LyricSrc）：自定义接口 →（歌名/歌手含谚文时 Bugs）→ 网易云 → QQ 音乐 → 酷狗 → LRCLIB → Genius；无中日韩文字的歌 LRCLIB 提到网易云前。
+- 匹配：歌名去括号后缀、繁简归一 + 歌手（含 ArtistAlias 别名）一致 + 时长差 ≤3 秒；同一来源有逐字优先逐字。
+- 网易云 lrc / yrc 逐字 / tlyric 翻译，JSON 元信息行转普通行（作词作曲保留）；QQ lrc + 翻译（QRC 逐字未做：需 QQ 自有 DES 变体解密）；酷狗 KRC 解密（异或 + zlib）逐字 + language 翻译；Bugs 逐行；Genius 页面歌词容器纯文字兜底（8 秒超时）。
+- 逐字转增强 LRC，翻译写成同时间戳第二行。触发不变（仅点在线搜索）。刮削页手动搜索合并五家，来源标「· 逐字」。UA/限速同 MusicBio。

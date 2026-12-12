@@ -615,7 +615,8 @@ enum MusicOnline {
     /// 先自定义接口，再 LRCLIB
     static func lyrics(_ t: MusicTrack) async -> String? {
         if !customLyricsURL.isEmpty, let s = await customLyrics(title: t.title, artist: t.artist, album: t.album, duration: t.duration) { return s }
-        return await lrclib(t)
+        // 1.23.224 自定义接口 →（韩文 Bugs）→ 网易云 → QQ → 酷狗 → LRCLIB（无中日韩文字时提到网易云前）→ Genius
+        return await LyricSrc.auto(t) { await lrclib(t) }
     }
 
     /// 自定义封面接口：直接返回图片，或 JSON 里给图片地址

@@ -524,8 +524,9 @@ struct MusicScrapeResults: View {
         guard on else { return [] }
         async let a = MusicOnline.lrclibSearch(term, limit: limit)
         async let b = MusicOnline.customLyricsHit(title: title, artist: artist, album: t.album, duration: t.duration)
-        let x = await a, y = await b
-        return x + (y.map { [$0] } ?? [])
+        async let c = LyricSrc.manual(term)   // 1.23.224 网易云 / QQ / 酷狗 / Bugs / Genius
+        let x = await a, y = await b, z = await c
+        return (y.map { [$0] } ?? []) + z + x
     }
 
     private static func metaFound(_ on: Bool, _ term: String, _ limit: Int, _ title: String, _ artist: String, _ t: MusicTrack) async -> [MusicSongHit] {
