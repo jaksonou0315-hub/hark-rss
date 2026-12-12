@@ -944,7 +944,7 @@ enum ReadingScanner {
         for k in order {
             guard let v = out[k] else { continue }
             let n = ReadName.norm(v.title)
-            if !n.isEmpty, let i = byNorm[n] {
+            if !n.isEmpty, let i = byNorm[n] ?? ReadName.extraBase(n).flatMap({ byNorm[$0] }) {
                 // 1.23.196 别的文件夹（「XX 番外」）并进来：没分段的按它的文件夹名分段
                 let fk = String(k.split(separator: "|").first ?? Substring(k))
                 let sec = fk != result[i].key ? rawName[fk] : nil
@@ -954,7 +954,15 @@ enum ReadingScanner {
             if !n.isEmpty { byNorm[n] = result.count }
             result.append((key: k, title: v.title, chapters: v.chapters))
         }
-        return result
+        // 1.23.233 「增补」那部排在本体前面：本体来了再把它并过去，本体当标题
+        var drop = Set<Int>()
+        for (j, r) in result.enumerated() {
+            guard let b = ReadName.extraBase(ReadName.norm(r.title)), let i = byNorm[b], i != j, !drop.contains(i), !drop.contains(j) else { continue }
+            let fk = String(r.key.split(separator: "|").first ?? Substring(r.key))
+            result[i].chapters += r.chapters.map { var c = $0; if c.section == nil { c.section = rawName[fk] ?? r.title }; return c }
+            drop.insert(j)
+        }
+        return result.enumerated().filter { !drop.contains($0.offset) }.map(\.element)
     }
 
     private static func walk(_ p: SourceProvider, _ d: RemoteFile?, chain: [RemoteFile], depth: Int, kind: ReadKind, _ acc: Acc) async throws {

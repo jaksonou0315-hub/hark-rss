@@ -652,3 +652,4 @@
 - 1.23.230 (417): 字幕 / 歌词存回网盘（DriveSave.swift 单独通道）：在线/AI 字幕存「视频同名.online|ai.ext」，在线歌词存「歌曲同名.lrc」，同名不覆盖；id 型网盘列表加 meta pid（重扫后生效）；115 上传抽成 Pan115SyncIO.upload；WebDAV/SMB putFile。
 - 1.23.231 (418): 123 云盘下载缺 Etag 时先按文件 id 调 /file/info 补 Etag/S3KeyFlag（电子书报「请输入 Etag」）。
 - 1.23.232 (419): 漫画/电子书 删除源文件（ReadingDelete.swift：书架长按 + 系列详情 ⋯；系列删全部卷/话，跨来源按各自源，全部成功才移出阅读库）。
+- 1.23.233 (420): 漫画/电子书「本体 + 增补/番外/外传/特别篇/新装版/完全版/画集…」并成一部，增补部分作为分段（ReadName.extraBase；电子书 bookVol 加 增补/新装版/完全版/爱藏版）。

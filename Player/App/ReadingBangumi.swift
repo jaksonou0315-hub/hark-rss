@@ -94,9 +94,15 @@ enum ReadName {
         return s.isEmpty ? raw : s
     }
     /// 1.23.203 电子书分卷：去掉卷号（1권 / 第1卷 / 2巻 / 上册 / vol.1 / 末尾编号）和외전 / 番外 / 外传，只剩系列名
-    private static let bookVol = re(#"第\s*[0-9０-９零〇一二三四五六七八九十百两兩]+\s*[卷巻册冊部集话話篇]|[0-9０-９一二三四五六七八九十]+\s*(권|화|巻|卷|册|冊|부|편)|\b(vol|volume|book|part|tome)\.?\s*[0-9]+|외전|번외|番外篇?|外传|外傳|特别篇|特別篇|[上中下][册冊卷巻]|完结篇|完結篇"#)
+    private static let bookVol = re(#"第\s*[0-9０-９零〇一二三四五六七八九十百两兩]+\s*[卷巻册冊部集话話篇]|[0-9０-９一二三四五六七八九十]+\s*(권|화|巻|卷|册|冊|부|편)|\b(vol|volume|book|part|tome)\.?\s*[0-9]+|외전|번외|番外篇?|外传|外傳|特别篇|特別篇|[上中下][册冊卷巻]|完结篇|完結篇|增补版?|增補版?|新装版|新裝版|完全版|爱藏版|愛藏版"#)
     private static let bookTail = re(#"((^|[\s_\-.#~·])[0-9]{1,3}|(^|[\s_\-.·])[上中下]|(?<=[\p{Han}\p{Hangul}\p{Hiragana}\p{Katakana}])[0-9]{1,2})$"#)
-    private static let bookExtra = re(#"외전|번외|番外|外传|外傳|特别篇|特別篇"#)
+    private static let bookExtra = re(#"외전|번외|番外|外传|外傳|特别篇|特別篇|增补|增補"#)
+    /// 1.23.233 漫画：名字是「另一部 + 增补 / 番外 / 外传 / 特别篇 / 新装版 / 完全版 / 画集…」→ 返回那一部的规整名
+    private static let extraTails: [String] = ["增补版", "增补", "番外篇", "番外", "外传", "特别篇", "新装版", "完全版", "爱藏版", "画集", "设定集", "短篇集", "后日谈"].map { normRaw($0) }
+    static func extraBase(_ n: String) -> String? {
+        for t in extraTails where n.hasSuffix(t) && n.count - t.count >= 2 { return String(n.dropLast(t.count)) }
+        return nil
+    }
     static func bookCore(_ title: String) -> String {
         var s = sub(brackets, title.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? title, " ")
         s = sub(bookVol, s, " ")
