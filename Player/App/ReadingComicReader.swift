@@ -155,7 +155,14 @@ final class ReadComicVM: ObservableObject {
                 let url = try await ReadingFiles.local(sid, ch.file)
                 // 有的 .cbr 其实是 ZIP，照样能开
                 guard ReadZip.isZip(url) else {
-                    throw AppError.message(ch.format == .rar ? "暂不支持 RAR（CBR）格式。可以把它转成 CBZ / ZIP 后再添加。" : "不是有效的 ZIP / CBZ 文件")
+                    // 1.23.217 RAR / CBR（RAR4 / RAR5）
+                    guard ReadRar.isRar(url) else { throw AppError.message("不是有效的 ZIP / CBZ / RAR 文件") }
+                    let r: ReadRar
+                    do { r = try await Task.detached { try ReadRar(url: url) }.value }
+                    catch let e as ReadRarError { throw AppError.message(e.errorDescription ?? "RAR 打不开") }
+                    guard !r.imageEntries.isEmpty else { throw AppError.message("RAR 里没有图片") }
+                    src = ReadRarPages(rar: r)
+                    break
                 }
                 let z: ReadZip
                 do { z = try await Task.detached { try ReadZip(url: url) }.value }

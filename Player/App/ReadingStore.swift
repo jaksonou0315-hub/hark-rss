@@ -33,10 +33,12 @@ enum ReadFormat: String, Codable {
         switch f.ext {
         case "cbz", "zip": return .zip
         case "pdf": return .pdf
-        default: return nil       // 1.23.198 CBR / RAR 暂不能解压：扫描时跳过（不入库、不下载）
+        case "cbr", "rar": return .rar      // 1.23.217 用系统 libarchive 读 RAR4 / RAR5
+        default: return nil
         }
     }
-    static func isUnsupportedComic(_ f: RemoteFile) -> Bool { !f.isDir && (f.ext == "cbr" || f.ext == "rar") }
+    /// 1.23.217 RAR 已支持：只有分卷的后续卷（.part2.rar / .r00）不入库
+    static func isUnsupportedComic(_ f: RemoteFile) -> Bool { !f.isDir && ReadRar.looksMultiVolume(f.name) }
     static func ebook(_ f: RemoteFile) -> ReadFormat? {
         switch f.ext {
         case "epub", "kepub": return .epub
@@ -589,10 +591,11 @@ final class ReadingStore: ObservableObject {
                     let st = ReadingMeta.shared.meta(b.id)?.state
                     ReadImport.shared.book(b, b.kind == .comic && (st == nil || st == ReadMeta.State.none) ? .searchingMetadata : .completed)
                 }
+                for n in r.skipped { ReadImport.shared.file(n, f, error: ReadRarError.multiVolume.errorDescription ?? "分卷 RAR") }
                 ReadImport.shared.folder(f, .completed)
                 var st = "「\(f.name)」：\(found.count) 本"
                 if !r.complete { st += "（部分子文件夹没读到，已保留原有的书）" }
-                if r.unsupported > 0 { st += "，\(r.unsupported) 个 CBR/RAR 暂不支持" }
+                if r.unsupported > 0 { st += "，跳过 \(r.unsupported) 个分卷 RAR" }
                 status = st
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
             } catch {
@@ -720,17 +723,18 @@ enum ReadingScanner {
         var calls = 0
         var sid = UUID()
         var incomplete = false      // 1.23.198 有子文件夹列表出错 / 超过上限没走完
-        var unsupported = 0         // 1.23.198 跳过的 CBR / RAR
+        var unsupported = 0         // 1.23.198 跳过的 CBR / RAR（1.23.217 起只剩分卷 RAR 的后续卷）
+        var skipped: [String] = []
     }
-    struct Result { var books: [ReadBook]; var complete: Bool; var unsupported: Int; var alias: [String: String] = [:] }
+    struct Result { var books: [ReadBook]; var complete: Bool; var unsupported: Int; var alias: [String: String] = [:]; var skipped: [String] = [] }
 
     static func scan(_ p: SourceProvider, _ f: ReadFolder) async throws -> Result {
         let acc = Acc()
         acc.sid = f.sourceId
         if let d = f.dir, !d.isDir {
             // 直接添加的单个文件
-            if f.kind == .comic, ReadFormat.isUnsupportedComic(d) { acc.unsupported += 1 }
-            if f.kind == .comic, let fmt = ReadFormat.comic(d) { acc.entries.append(Entry(chapter: ReadChapter(title: d.baseName, file: d, format: fmt), chain: [])) }
+            if f.kind == .comic, ReadFormat.isUnsupportedComic(d) { acc.unsupported += 1; acc.skipped.append(d.name) }
+            else if f.kind == .comic, let fmt = ReadFormat.comic(d) { acc.entries.append(Entry(chapter: ReadChapter(title: d.baseName, file: d, format: fmt), chain: [])) }
             if f.kind == .ebook, ReadFormat.ebook(d) != nil { acc.ebooks.append(d) }
         } else {
             try await walk(p, f.dir, chain: [], depth: 0, kind: f.kind, acc)
@@ -772,7 +776,7 @@ enum ReadingScanner {
                 out.append(ReadBook(id: "c|\(sid.uuidString)|\(c.file.id)", kind: .comic, title: g.title, sourceId: sid, folderId: f.id, chapters: [c], added: now))
             }
         }
-        return Result(books: out, complete: !acc.incomplete, unsupported: acc.unsupported)
+        return Result(books: out, complete: !acc.incomplete, unsupported: acc.unsupported, skipped: acc.skipped)
     }
 
     /// 1.23.203 电子书合并：
@@ -991,7 +995,7 @@ enum ReadingScanner {
                     guard f.ext == "cbz" else { continue }
                     f.isDir = false; skip.insert(f0.id)
                 }
-                if ReadFormat.isUnsupportedComic(f) { acc.unsupported += 1; continue }
+                if ReadFormat.isUnsupportedComic(f) { acc.unsupported += 1; acc.skipped.append(f.name); continue }
                 if let fmt = ReadFormat.comic(f) { acc.entries.append(Entry(chapter: ReadChapter(title: f.baseName, file: f, format: fmt), chain: here)) }
             }
         }
@@ -1488,6 +1492,26 @@ enum ReadingCovers {
                 }
                 guard allowFull(b, c.file) else { return nil }
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
+                // 1.23.217 RAR / CBR
+                if !ReadZip.isZip(u) {
+                    let res = await Task.detached { () -> (UIImage?, ReadComicInfo?, String?) in
+                        do {
+                            let r = try ReadRar(url: u)
+                            if r.imageEntries.isEmpty { throw ReadRarError.empty }
+                            let ci = r.comicInfoData.flatMap { ComicInfoParser.parse($0) }
+                            var got: [UIImage] = []
+                            for e in ReadCoverPick.candidates(r.imageEntries, name: { $0.name }) {
+                                guard let d = try? r.data(e), let i = ReadImage.downsample(data: d, maxPixel: px) else { continue }
+                                got.append(i)
+                                if ReadCoverPick.grade(i) == 2 { break }
+                            }
+                            return (ReadCoverPick.best(got), ci, nil)
+                        } catch { return (nil, nil, error.localizedDescription) }
+                    }.value
+                    if let ci = res.1, b.kind == .comic, !b.id.contains("#") { ReadingMeta.shared.setComicInfo(b.id, ci) }
+                    if let err = res.2 { ReadImport.shared.update(bookId: b0.id, .failed, error: err) }
+                    return res.0
+                }
                 let (img, ci) = await Task.detached { () -> (UIImage?, ReadComicInfo?) in
                     guard ReadZip.isZip(u), let z = try? ReadZip(url: u) else { return (nil, nil) }
                     let ci = z.comicInfo       // 1.23.193 顺便读 ComicInfo.xml

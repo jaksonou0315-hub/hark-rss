@@ -22,8 +22,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.23.216"
-    CURRENT_PROJECT_VERSION: "403"
+    MARKETING_VERSION: "1.23.217"
+    CURRENT_PROJECT_VERSION: "404"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
@@ -58,6 +58,8 @@ targets:
       - sdk: CoreML.framework
       # 人声模型 tar.bz2 在本机解压
       - sdk: libbz2.tbd
+      # 1.23.217 漫画 RAR / CBR：系统 libarchive
+      - sdk: libarchive.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ouyanghong.harkplayer

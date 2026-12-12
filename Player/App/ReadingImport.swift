@@ -62,6 +62,10 @@ final class ReadImport: ObservableObject {
         let name = b.chapters.count == 1 ? (b.chapters[0].file.name) : b.title
         put(Item(id: "b|" + b.id, name: name, kind: b.kind, stage: stage, error: error, bookId: b.id, folderId: b.folderId))
     }
+    /// 扫描时跳过的文件（分卷 RAR 等）：直接记为失败
+    func file(_ name: String, _ f: ReadFolder, error: String) {
+        put(Item(id: "x|" + f.id + "|" + name, name: name, kind: f.kind, stage: .failed, error: error, bookId: nil, folderId: f.id))
+    }
     /// 只更新已经在列表里的书（资料补全进度）
     func update(bookId: String, _ stage: ImportStage, error: String? = nil) {
         guard let i = items.firstIndex(where: { $0.bookId == bookId }) else { return }

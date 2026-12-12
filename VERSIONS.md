@@ -591,3 +591,8 @@
 - ReadingImport.swift：ImportStage（queued/copying/parsing/searchingMetadata/matching/downloadingCover/saving/completed/failed），对用户显示 排队 / 读取中 / 补全资料 / 完成 / 失败。
 - 阅读首页扫描进度胶囊可点，弹出「扫描详情」sheet：进行中 / 失败 / 已完成分组（有条目才显示），每行小封面 + 文件名 + 状态胶囊，失败行写原因 + 重试。
 - 胶囊在扫描结束后：有补全资料中显示「正在补全资料 N 本」，有失败显示「N 项扫描失败」。网盘 / SMB / WebDAV 直读，无复制阶段，从读取中开始。只在本次运行内记录。
+
+## 1.23.217 (404) — 漫画 RAR / CBR
+- ReadingRar.swift：系统 libarchive（libarchive.tbd + App/ReadArchive.h 声明）读 RAR4 / RAR5，流式按需读取（游标往后读，回翻才重开），不整包解压；图片自然排序，跳过 __MACOSX / 隐藏文件 / 路径穿越。
+- 扫描恢复 .cbr / .rar 入库；分卷后续卷（.part2.rar / .r00）跳过并在扫描详情记失败原因；加密 / 打不开的 RAR 在生成封面时把原因写进扫描详情。
+- 阅读器 .rar 分支用 ReadRarPages；封面 / ComicInfo.xml 与 CBZ 同一套（ReadCoverPick）。远程文件按现有下载缓存后再读。
