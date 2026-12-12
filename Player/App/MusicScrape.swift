@@ -21,6 +21,10 @@ struct MusicSongHit: Identifiable, Hashable {
     var score = 0
     /// 和本地时长相差的秒数（两边都知道时）
     var diff: Double?
+    /// 1.23.225 流派 / BPM / 调性（SoundCloud、Beatport 有时给）
+    var genre: String? = nil
+    var bpm: Int? = nil
+    var key: String? = nil
 }
 
 /// MusicBrainz 要求每秒最多 1 次请求：全局排队
@@ -134,7 +138,7 @@ enum MusicScrape {
     static func clock(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
 
     static func norm(_ s: String) -> String {
-        s.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber }
+        (s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s).lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber }
     }
 
     private static func near(_ a: String, _ b: String, full: Int, part: Int) -> Int {
@@ -168,14 +172,41 @@ enum MusicScrape {
 
     /// Apple Music + MusicBrainz，按分数排好
     static func search(term: String, title: String, artist: String, album: String, duration: Double?,
-                       limit: Int = 15, mbTitle: String? = nil, mbArtist: String? = nil) async -> [MusicSongHit] {
-        async let a = itunes(term.trimmed.isEmpty ? title : term, limit: limit)
-        // 1.23.148 MusicBrainz 全局限速（1.1 秒一次），后台在跑歌手别名 / 整张专辑刮削时会排很久，
-        // 国内连 MusicBrainz 也常常很慢 → 搜索页一直转圈。手动搜索最多等它 8 秒，超时就只用 iTunes 的结果。
-        async let b = within(8) { await musicBrainz(title: mbTitle ?? title, artist: mbArtist ?? artist, album: album, limit: limit) }
-        let all = await a + (b ?? [])
-        return all.map { score($0, title: title, artist: artist, album: album, duration: duration) }
-            .sorted { $0.score != $1.score ? $0.score > $1.score : ($0.diff ?? 99) < ($1.diff ?? 99) }
+                       limit: Int = 15, mbTitle: String? = nil, mbArtist: String? = nil, manual: Bool = false) async -> [MusicSongHit] {
+        // 1.23.225 多来源：按歌曲文字排固定顺序（中文 网易云→QQ→Apple→Deezer→MB；韩文 Bugs→Melon→Genie→VIBE→Apple→网易云→MB；
+        // 其他 Apple→Deezer→MB→网易云；兜底 YouTube Music→SoundCloud→JioSaavn→Beatport）。
+        // 自动：按顺序查，某一家出了确定的结果就停；手动：全部并发（每家最多等 8 秒），合并后按分数排，同分按来源顺序。
+        let q = term.trimmed.isEmpty ? title : term
+        let names = await MainActor.run { LyricSrc.artistWant(artist) }
+        let o = MetaSrc.order(title + " " + artist + " " + album, title: mbTitle ?? title, artist: mbArtist ?? artist)
+        let fns = o.main + o.fallback
+        func rank(_ hs: [MusicSongHit]) -> [MusicSongHit] {
+            hs.map { h in
+                // 歌手是别名（含繁简）也算对上
+                let alias = artist != "未知歌手" && (names.contains(LyricSrc.normName(h.artist)) || LyricSrc.split(h.artist).contains { names.contains(LyricSrc.normName($0)) })
+                return score(h, title: title, artist: alias ? h.artist : artist, album: album, duration: duration)
+            }
+        }
+        var all: [MusicSongHit] = []
+        if manual {
+            all = await withTaskGroup(of: (Int, [MusicSongHit]).self) { g in
+                for (i, f) in fns.enumerated() { g.addTask { (i, await within(8) { await f(q, limit) } ?? []) } }
+                var r: [(Int, [MusicSongHit])] = []
+                for await x in g { r.append(x) }
+                return r.sorted { $0.0 < $1.0 }.flatMap(\.1)
+            }
+            all = rank(all)
+        } else {
+            for f in fns {
+                let hs = rank(await within(10) { await f(q, limit) } ?? [])
+                all += hs
+                if hs.contains(where: confident) { break }
+            }
+        }
+        return all.enumerated().sorted { a, b in
+            a.element.score != b.element.score ? a.element.score > b.element.score
+                : (a.element.diff ?? 99) != (b.element.diff ?? 99) ? (a.element.diff ?? 99) < (b.element.diff ?? 99) : a.offset < b.offset
+        }.map(\.element)
     }
 }
 
@@ -210,6 +241,7 @@ extension MusicStore {
         }
         all[i].title = h.title
         if !h.artist.isEmpty { all[i].artist = h.artist }
+        if let g = h.genre, !g.isEmpty { all[i].genre = g }   // 1.23.225
         if let n = h.track, n > 0 { all[i].track = n }
         if let n = h.disc, n > 0 { all[i].disc = n }
         fillAlbum(&all[i])
@@ -532,7 +564,7 @@ struct MusicScrapeResults: View {
     private static func metaFound(_ on: Bool, _ term: String, _ limit: Int, _ title: String, _ artist: String, _ t: MusicTrack) async -> [MusicSongHit] {
         guard on else { return [] }
         return await MusicScrape.search(term: term, title: t.title, artist: t.artist, album: t.album, duration: t.duration,
-                                        limit: limit, mbTitle: title, mbArtist: artist)
+                                        limit: limit, mbTitle: title, mbArtist: artist, manual: true)
     }
 
     private func apply(_ h: MusicSongHit) {

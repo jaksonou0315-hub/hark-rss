@@ -18,13 +18,18 @@ enum LyricSrc {
 
     // MARK: 网络（UA / 限速同 1.23.219）
     static func data(_ u: URL, timeout: Double = 12, referer: String? = nil, headers: [String: String] = [:]) async -> Data? {
-        await MusicBioGate.shared.wait(host: u.host ?? "", gap: 0.5)
+        let host = u.host ?? ""
+        guard await NetHealth.shared.ok(host) else { return nil }   // 1.23.225 连不上的暂停 10 分钟，网络变化恢复
+        await MusicBioGate.shared.wait(host: host, gap: 0.5)
         var r = URLRequest(url: u, timeoutInterval: timeout)
         r.setValue(MusicBio.ua, forHTTPHeaderField: "User-Agent")
         if let referer { r.setValue(referer, forHTTPHeaderField: "Referer") }
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
         for attempt in 0..<2 {
-            guard let (d, resp) = try? await URLSession.shared.data(for: r), let h = resp as? HTTPURLResponse else { return nil }
+            guard let (d, resp) = try? await URLSession.shared.data(for: r), let h = resp as? HTTPURLResponse else {
+                await NetHealth.shared.report(host, success: false); return nil
+            }
+            await NetHealth.shared.report(host, success: true)
             if h.statusCode == 429 || h.statusCode >= 500 { if attempt == 0 { try? await Task.sleep(nanoseconds: 1_500_000_000); continue }; return nil }
             return h.statusCode == 200 ? d : nil
         }
@@ -299,6 +304,33 @@ enum LyricSrc {
         return out.isEmpty ? nil : Got(text: out.joined(separator: "\n"), word: false)
     }
 
+    // MARK: Melon（纯文字）、Naver VIBE（有同步歌词就用同步）— 1.23.225
+    static func melonSearch(_ q: String, n: Int = 10) async -> [Cand] {
+        await MetaSrc.melon(q, n).map { Cand(source: "Melon", key: String($0.id.dropFirst(6)), title: $0.title, artists: [$0.artist], duration: nil) }
+    }
+    static func melonLyric(_ c: Cand) async -> Got? {
+        guard let u = url("https://www.melon.com/song/lyricInfo.json", [("songId", c.key)]),
+              let o = await json(u, timeout: 10, referer: "https://www.melon.com/") as? [String: Any], let l = o["lyric"] as? String else { return nil }
+        let t = htmlUnescape(l.replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)).trimmed
+        return t.isEmpty ? nil : Got(text: t, word: false)
+    }
+    static func vibeSearch(_ q: String, n: Int = 10) async -> [Cand] {
+        await MetaSrc.vibe(q, n).map { Cand(source: "VIBE", key: String($0.id.dropFirst(5)), title: $0.title, artists: $0.artist.components(separatedBy: " / "), duration: $0.duration) }
+    }
+    static func vibeLyric(_ c: Cand) async -> Got? {
+        guard let u = URL(string: "https://apis.naver.com/vibeWeb/musicapiweb/vibe/v4/lyric/\(c.key)"), let o = await json(u, timeout: 10) else { return nil }
+        var ds: [[String: Any]] = []; MetaSrc.dicts(o, having: "syncLyric", into: &ds)
+        if let sl = ds.first?["syncLyric"] as? [String: Any], let st = sl["startTimeIndex"] as? [Double], let cs = sl["contents"] as? [[String: Any]] {
+            let texts = cs.first.flatMap { $0["text"] as? [String] } ?? []
+            let lines = zip(st, texts).map { "[\(ts($0.0))]" + $0.1 }
+            if !lines.isEmpty { return Got(text: lines.joined(separator: "\n"), word: false) }
+        }
+        var nl: [[String: Any]] = []; MetaSrc.dicts(o, having: "normalLyric", into: &nl)
+        if let t = ((nl.first?["normalLyric"] as? [String: Any])?["text"] as? String)?.trimmed, !t.isEmpty { return Got(text: t, word: false) }
+        return nil
+    }
+
     // MARK: Genius（纯文字兜底，8 秒超时）
     static func geniusSearch(_ q: String, n: Int = 5) async -> [Cand] {
         guard let u = url("https://genius.com/api/search/multi", [("q", q), ("per_page", "\(n)")]),
@@ -349,6 +381,9 @@ enum LyricSrc {
     static let kugou: (Search, Fetch) = ({ await kugouSearch($0, n: $1) }, { await kugouLyric($0) })
     static let bugs: (Search, Fetch) = ({ await bugsSearch($0, n: $1) }, { await bugsLyric($0) })
     static let genius: (Search, Fetch) = ({ await geniusSearch($0, n: $1) }, { await geniusLyric($0) })
+    static let melon: (Search, Fetch) = ({ await melonSearch($0, n: $1) }, { await melonLyric($0) })
+    static let vibe: (Search, Fetch) = ({ await vibeSearch($0, n: $1) }, { await vibeLyric($0) })
+    static func timed(_ s: String) -> Bool { s.range(of: #"(?m)^\[\d{1,3}:\d{1,2}"#, options: .regularExpression) != nil }
 
     static func best(_ src: (Search, Fetch), title: String, artist: String, want: Set<String>, duration: Double?) async -> String? {
         let cs = await src.0(title + " " + artist, 10).filter { matches($0, title: title, want: want, duration: duration) }
@@ -366,19 +401,28 @@ enum LyricSrc {
         guard !title.isEmpty, !artist.isEmpty else { return nil }
         let want = await MainActor.run { artistWant(artist) }
         let korean = hasHangul(title + artist), cjk = hasCJK(title + artist)
-        if korean, let s = await best(bugs, title: title, artist: artist, want: want, duration: t.duration) { return s }
+        // 韩文：Bugs → Melon → VIBE；只有纯文字的先留着，排在后面有时间轴的之后
+        var plainKo: String?
+        if korean {
+            for src in [bugs, melon, vibe] {
+                guard let s = await best(src, title: title, artist: artist, want: want, duration: t.duration) else { continue }
+                if timed(s) { return s }
+                if plainKo == nil { plainKo = s }
+            }
+        }
         if !cjk, let s = await lrclib() { return s }
         for src in [netease, qq, kugou] {
             if let s = await best(src, title: title, artist: artist, want: want, duration: t.duration) { return s }
         }
         if cjk, let s = await lrclib() { return s }
+        if let plainKo { return plainKo }
         return await best(genius, title: title, artist: artist, want: want, duration: nil)
     }
 
     // MARK: 刮削页手动搜索：各家前几条，标来源和是否逐字
     static func manual(_ term: String, per: Int = 3) async -> [MusicLyricHit] {
         guard !term.trimmed.isEmpty else { return [] }
-        let srcs: [(Search, Fetch)] = [netease, qq, kugou, bugs, genius]
+        let srcs: [(Search, Fetch)] = [netease, qq, kugou, bugs, melon, vibe, genius]
         return await withTaskGroup(of: (Int, [MusicLyricHit]).self) { g in
             for (i, s) in srcs.enumerated() {
                 g.addTask {

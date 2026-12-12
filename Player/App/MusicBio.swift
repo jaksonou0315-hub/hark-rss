@@ -35,13 +35,18 @@ enum MusicBio {
 
     // MARK: net
     private static func get(_ url: URL, timeout: Double = 15, lang: String? = nil, netease: Bool = false) async -> Any? {
-        await MusicBioGate.shared.wait(host: url.host ?? "", gap: netease ? 0.5 : 1.0)
+        let host = url.host ?? ""
+        guard await NetHealth.shared.ok(host) else { return nil }   // 1.23.225
+        await MusicBioGate.shared.wait(host: host, gap: netease ? 0.5 : 1.0)
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.setValue(ua, forHTTPHeaderField: "User-Agent")
         if netease { req.setValue("https://music.163.com/", forHTTPHeaderField: "Referer") }
         if let lang { req.setValue(lang, forHTTPHeaderField: "Accept-Language") }
         for attempt in 0..<2 {
-            guard let (d, r) = try? await URLSession.shared.data(for: req), let h = r as? HTTPURLResponse else { return nil }
+            guard let (d, r) = try? await URLSession.shared.data(for: req), let h = r as? HTTPURLResponse else {
+                await NetHealth.shared.report(host, success: false); return nil
+            }
+            await NetHealth.shared.report(host, success: true)
             if h.statusCode == 429 || h.statusCode >= 500 {
                 if attempt == 0 { try? await Task.sleep(nanoseconds: 2_000_000_000); continue }
                 return nil

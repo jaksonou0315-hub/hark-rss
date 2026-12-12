@@ -635,3 +635,8 @@
 - 匹配：歌名去括号后缀、繁简归一 + 歌手（含 ArtistAlias 别名）一致 + 时长差 ≤3 秒；同一来源有逐字优先逐字。
 - 网易云 lrc / yrc 逐字 / tlyric 翻译，JSON 元信息行转普通行（作词作曲保留）；QQ lrc + 翻译（QRC 逐字未做：需 QQ 自有 DES 变体解密）；酷狗 KRC 解密（异或 + zlib）逐字 + language 翻译；Bugs 逐行；Genius 页面歌词容器纯文字兜底（8 秒超时）。
 - 逐字转增强 LRC，翻译写成同时间戳第二行。触发不变（仅点在线搜索）。刮削页手动搜索合并五家，来源标「· 逐字」。UA/限速同 MusicBio。
+
+## 1.23.225 (412) — 音乐元数据多来源 + 歌词补 Melon/VIBE + 连不上暂停
+- MetaSrc（MusicMetaSources.swift）：网易云、QQ 音乐、Deezer、Bugs、Melon、Genie、Naver VIBE、YouTube Music、SoundCloud、JioSaavn、Beatport（流派/BPM/调性），都不用登录。顺序按歌曲文字：中文 网易云→QQ→Apple→Deezer→MB；韩文 Bugs→Melon→Genie→VIBE→Apple→网易云→MB；其他 Apple→Deezer→MB→网易云；兜底 YouTube Music→SoundCloud→JioSaavn→Beatport。自动刮削按顺序查到确定结果就停；手动搜索全部合并、标来源。封面取各家大图。歌手别名 / 繁简也算对上。刮到流派写入歌曲。
+- 歌词（并入）：韩文 Bugs→Melon→VIBE（同步优先，纯文字排在所有带时间轴来源之后、Genius 之前）；手动搜索加 Melon、VIBE。
+- NetHealth：同一主机连续 2 次连不上 → 暂停 10 分钟；NWPathMonitor 网络变化（开关 VPN）立即恢复。歌词、简介（含维基）、元数据新来源都走它。
