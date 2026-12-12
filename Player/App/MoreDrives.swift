@@ -420,8 +420,8 @@ final class Pan123Provider: SourceProvider {
             for it in list {
                 let id = String(it.int64("FileId") ?? 0)
                 var f = RemoteFile(id: id, name: it.str("FileName") ?? "", path: id, isDir: it.int("Type") == 1, size: it.int64("Size") ?? 0)
-                f.meta["etag"] = it.str("Etag") ?? ""
-                f.meta["s3"] = it.str("S3KeyFlag") ?? ""
+                f.meta["etag"] = Self.etagOf(it)
+                f.meta["s3"] = Self.s3Of(it)
                 f.meta["pid"] = dir?.id ?? "0"
                 f.meta["t123"] = String(it.int("Type") ?? 0)      // 1.23.235 123 自己报的类型：1 = 文件夹
                 out.append(f)
@@ -432,6 +432,10 @@ final class Pan123Provider: SourceProvider {
         return Providers.sortFiles(out)
     }
 
+    /// 1.23.239 123 返回的字段名大小写不一（Etag / ETag / etag，S3KeyFlag / s3KeyFlag）
+    static func etagOf(_ it: [String: Any]) -> String { it.str("Etag") ?? it.str("ETag") ?? it.str("etag") ?? "" }
+    static func s3Of(_ it: [String: Any]) -> String { it.str("S3KeyFlag") ?? it.str("s3KeyFlag") ?? it.str("s3keyFlag") ?? it.str("S3keyFlag") ?? "" }
+
     /// 1.23.235 下载 / 删除前补齐 123 文件信息：只用 123 真实返回的 Etag / S3KeyFlag，不拿空串或自己算的 MD5 冒充；
     /// 是文件夹（Type = 1）或补不齐 → 抛明确错误
     struct FileFacts { var etag: String; var s3: String; var size: Int64 }
@@ -439,21 +443,23 @@ final class Pan123Provider: SourceProvider {
         if file.isDir || file.meta["t123"] == "1" { throw AppError.message("123 云盘：「\(file.name)」是文件夹，不能当文件下载，请重扫") }
         var etag = file.meta["etag"] ?? "", s3 = file.meta["s3"] ?? "", size = file.size
         let fid = Int64(file.id) ?? 0
-        guard fid > 0 else { throw AppError.message("123 云盘：缺少文件信息，请重扫") }
-        if etag.isEmpty || s3.isEmpty {
+        guard fid > 0 else { throw AppError.message("123 云盘：「\(file.name)」缺少文件 id，请重扫") }
+        // 1.23.239 新列表（带 t123）给的就是 123 的原样数据：只在缺 Etag 时才现查；旧条目两样都补
+        let stale = file.meta["t123"] == nil
+        if etag.isEmpty || (s3.isEmpty && stale) {
             // 1.23.231 旧条目可能没带 Etag：按文件 id 现查
             if let info = try? await request("/file/info", method: "POST", json: ["fileIdList": [["fileId": fid]]]) {
                 let d = info.dict("data") ?? [:]
                 let rows = d.arr("infoList") + d.arr("InfoList")
                 if let it = rows.first(where: { ($0.int64("FileId") ?? 0) == fid }) {
                     if it.int("Type") == 1 { throw AppError.message("123 云盘：「\(file.name)」是文件夹，不能当文件下载，请重扫") }
-                    if etag.isEmpty { etag = it.str("Etag") ?? "" }
-                    if s3.isEmpty { s3 = it.str("S3KeyFlag") ?? "" }
+                    if etag.isEmpty { etag = Self.etagOf(it) }
+                    if s3.isEmpty { s3 = Self.s3Of(it) }
                     if size <= 0 { size = it.int64("Size") ?? 0 }
                 }
             }
         }
-        if etag.isEmpty || s3.isEmpty {
+        if etag.isEmpty || (s3.isEmpty && stale) {
             // 1.23.234 列父文件夹 / 按名搜，必须同一个 FileId 才用
             var cands: [RemoteFile] = []
             if let pid = file.meta["pid"], !pid.isEmpty {
@@ -466,7 +472,7 @@ final class Pan123Provider: SourceProvider {
                     "OnlyLookAbnormalFile": "0", "event": "homeListFile", "operateType": "2", "inDirectSpace": "false"])
                 cands = (o?.dict("data")?.arr("InfoList") ?? []).map {
                     var f = RemoteFile(id: String($0.int64("FileId") ?? 0), name: $0.str("FileName") ?? "", path: "", isDir: $0.int("Type") == 1, size: $0.int64("Size") ?? 0)
-                    f.meta["etag"] = $0.str("Etag") ?? ""; f.meta["s3"] = $0.str("S3KeyFlag") ?? ""
+                    f.meta["etag"] = Self.etagOf($0); f.meta["s3"] = Self.s3Of($0)
                     return f
                 }
             }
@@ -477,7 +483,8 @@ final class Pan123Provider: SourceProvider {
                 if size <= 0 { size = m.size }
             }
         }
-        guard !etag.isEmpty, !s3.isEmpty else { throw AppError.message("123 云盘：缺少文件信息（Etag），文件可能已移动，请重扫") }
+        // 1.23.239 123 下载接口只强制 Etag（缺了服务器报「请输入 Etag」）；S3KeyFlag 有的文件 123 自己就返回空，照它给的原样传，不再拦
+        guard !etag.isEmpty else { throw AppError.message("123 云盘：「\(file.name)」缺少文件信息（Etag），文件可能已移动，请重扫") }
         return FileFacts(etag: etag, s3: s3, size: size)
     }
     /// 1.23.235 阅读库：123 上这一项其实是文件夹吗（旧扫描把解开的 EPUB 文件夹当成了文件）

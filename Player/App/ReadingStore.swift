@@ -1139,6 +1139,11 @@ enum ReadingFiles {
                     let r = rel.isEmpty ? it.name : rel + "/" + it.name
                     if it.isDir { try await pull(it, r); continue }
                     let to = root.appendingPathComponent(r)
+                    // 1.23.239 0 字节文件：直接写空文件，不走下载（123 这类文件可能本就没有 Etag）
+                    if it.size == 0, p is Pan123Provider {
+                        try await io { try? FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try Data().write(to: to, options: .atomic) }
+                        continue
+                    }
                     let d = try await p.fetchData(it)
                     try await io { try? FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try d.write(to: to, options: .atomic) }
                 }
