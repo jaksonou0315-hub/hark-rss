@@ -67,6 +67,31 @@ final class ArtistAlias: ObservableObject {
         return nil
     }
 
+    // MARK: 1.23.222 外部 ID：主名小写 → MusicBrainz MBID / Apple Music artistId；MBID → 说明（disambiguation）
+    nonisolated static let mbidKey = "music.artistMBID"
+    nonisolated static let appleIdKey = "music.artistAppleId"
+    nonisolated static let disambKey = "music.artistMBDisamb"
+    private(set) var mbids: [String: String] = (UserDefaults.standard.dictionary(forKey: "music.artistMBID") as? [String: String]) ?? [:]
+    private(set) var disambs: [String: String] = (UserDefaults.standard.dictionary(forKey: "music.artistMBDisamb") as? [String: String]) ?? [:]
+    /// 同名不同人时名字后面的说明：MusicBrainz disambiguation，没有就用 MBID 前 8 位
+    func disambiguation(_ mbid: String) -> String {
+        if let d = disambs[mbid], !d.isEmpty { return d }
+        return "MBID " + String(mbid.prefix(8))
+    }
+    /// 库里所有歌手名 + 别名（小写）
+    static func knownNames(_ names: [String]) -> Set<String> {
+        var s = Set<String>()
+        for n in names { s.insert(n.lowercased()); s.formUnion(shared.names(of: canon(n))) }
+        return s
+    }
+    /// 真合唱：拆出 ≥2 个名字且每个都是库里已有的歌手或别名（Simon & Garfunkel 这类整体名不拆）
+    static func isTrueCollab(_ name: String, known: Set<String>) -> Bool {
+        let whole = name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let ps = MusicStore.artistNames(name).subtracting([whole])
+        guard ps.count >= 2 else { return false }
+        return ps.allSatisfy { known.contains($0) || known.contains(canon($0).lowercased()) }
+    }
+
     private let zhKey = "music.artistZh"   // 主名小写 → Apple Music 中国区中文名（"" = 没有）
     @Published private(set) var zh: [String: String] = (UserDefaults.standard.dictionary(forKey: "music.artistZh") as? [String: String]) ?? [:]
     /// 这位歌手的所有名字（主名 + 别名，小写）
@@ -171,7 +196,22 @@ final class ArtistAlias: ObservableObject {
         // 并查集：同一个人的各种写法
         var parent: [String: String] = [:]
         func find(_ x: String) -> String { var x = x; while let p = parent[x], p != x { x = p }; return x }
-        func union(_ a: String, _ b: String) { let ra = find(a), rb = find(b); if ra != rb { parent[ra] = rb } }
+        // 1.23.222 两边都有 MusicBrainz ID 且不同：不是同一个人，不合并（标签里的 ID 优先，其次查到的）
+        var mbOf: [String: Set<String>] = [:]
+        for t in store.musicTracks {
+            if let m = t.mbArtistId { for n in MusicStore.artistNames(t.artist) { mbOf[n, default: []].insert(m) } }
+            if let m = t.mbAlbumArtistId, let aa = t.albumArtist { mbOf[aa.lowercased(), default: []].insert(m) }
+        }
+        for (k, v) in mbids where mbOf[k] == nil { mbOf[k] = [v] }
+        var groupMB: [String: Set<String>] = [:]
+        func union(_ a: String, _ b: String) {
+            let ra = find(a), rb = find(b)
+            guard ra != rb else { return }
+            let ma = groupMB[ra] ?? mbOf[ra.lowercased()] ?? [], mb2 = groupMB[rb] ?? mbOf[rb.lowercased()] ?? []
+            if !ma.isEmpty, !mb2.isEmpty, ma.isDisjoint(with: mb2) { return }
+            parent[ra] = rb
+            groupMB[rb] = ma.union(mb2)
+        }
         for n in all { parent[n] = n }
         // 已经合并过的（含手动）留在一起
         for n in all { let c = Self.canon(n); if c != n, all.contains(c) { union(n, c) } }
@@ -195,6 +235,9 @@ final class ArtistAlias: ObservableObject {
             UserDefaults.standard.set(ids, forKey: idKey)
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
+        var apple = (UserDefaults.standard.dictionary(forKey: Self.appleIdKey) as? [String: String]) ?? [:]
+        for n in all { if let id = ids[n.lowercased()], !id.isEmpty, apple[Self.canon(n).lowercased()] == nil { apple[Self.canon(n).lowercased()] = id } }
+        UserDefaults.standard.set(apple, forKey: Self.appleIdKey)
         var byId: [String: String] = [:]
         for n in all {
             guard let id = ids[n.lowercased()], !id.isEmpty else { continue }
@@ -206,9 +249,15 @@ final class ArtistAlias: ObservableObject {
         let mbTodo = all.filter { Self.isLatin($0) && mb[$0.lowercased()] == nil && !block.contains($0.lowercased()) }.sorted()
         for name in mbTodo.prefix(300) {
             if Task.isCancelled { break }
-            let (al, tags) = await Self.mbAliases(name)
+            let (al, tags, mid, dis) = await Self.mbAliases(name)
             mb[name.lowercased()] = al
             tag(tags)
+            if let mid {
+                mbids[Self.canon(name).lowercased()] = mid
+                if let dis, !dis.isEmpty { disambs[mid] = dis }
+                UserDefaults.standard.set(mbids, forKey: Self.mbidKey)
+                UserDefaults.standard.set(disambs, forKey: Self.disambKey)
+            }
             UserDefaults.standard.set(mb, forKey: mbKey)
             try? await Task.sleep(nanoseconds: 1_100_000_000)
         }
@@ -266,14 +315,14 @@ final class ArtistAlias: ObservableObject {
     }
     private let mbKey = "music.artistAliasMB"   // 名字小写 → MusicBrainz 名字+别名（已规范化）；[] = 没对上
     /// 只认 score 100 且名字或别名和查询完全一致的那一位
-    private static func mbAliases(_ name: String) async -> ([String], [String: String]) {
+    private static func mbAliases(_ name: String) async -> ([String], [String: String], String?, String?) {
         var c = URLComponents(string: "https://musicbrainz.org/ws/2/artist/")!
         c.queryItems = [.init(name: "query", value: "artist:\"\(name)\" OR alias:\"\(name)\""), .init(name: "fmt", value: "json"), .init(name: "limit", value: "3")]
-        guard let u = c.url else { return ([], [:]) }
+        guard let u = c.url else { return ([], [:], nil, nil) }
         var req = URLRequest(url: u, timeoutInterval: 15)
         req.setValue("HarkPlayer/1.23 ( jaksonou0315@gmail.com )", forHTTPHeaderField: "User-Agent")
         guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
-              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["artists"] as? [[String: Any]] else { return ([], [:]) }
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["artists"] as? [[String: Any]] else { return ([], [:], nil, nil) }
         let want = norm(name)
         for x in rs {
             guard (x["score"] as? Int ?? 0) >= 100, let an = x["name"] as? String else { continue }
@@ -296,9 +345,9 @@ final class ArtistAlias: ObservableObject {
                 if let l = mbLang(a["locale"] as? String) ?? guess(n) { tags[norm(n)] = l }
             }
             if tags[norm(an)] == nil, let l = guess(an) { tags[norm(an)] = l }
-            return (Array(ns), tags)
+            return (Array(ns), tags, x["id"] as? String, x["disambiguation"] as? String)
         }
-        return ([], [:])
+        return ([], [:], nil, nil)
     }
     /// 1.23.62：查 artistId 时顺带记下 Apple Music 的流派（名字小写 → primaryGenreName），地区分类用，不额外联网
     nonisolated static let genreKey = "music.artistGenre"   // 名字小写 → Apple Music artistId（"" = 查过没对上）

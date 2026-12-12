@@ -124,6 +124,10 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     /// 1.23.33 专辑归并（MusicGrouping）：合辑标记、MusicBrainz 专辑 ID、所在子文件夹（相对音乐库文件夹，CD1/Disc 2 这层已去掉）
     var compilation: Bool?
     var mbAlbumId: String?
+    /// 1.23.222 MusicBrainz 歌手 / 专辑歌手 ID（标签自带）、ARTISTS 多值标签
+    var mbArtistId: String?
+    var mbAlbumArtistId: String?
+    var artistsTag: [String]?
     var dir: String?
     /// 归并结果：专辑 key、专辑艺人、专辑显示名；groupAuto = 手动合并前的自动 key（手动合并按它记）
     var groupKey: String?
@@ -461,8 +465,25 @@ final class MusicStore: ObservableObject {
             return MusicAlbum(id: k, title: f.albumTitle, artist: kind == .music ? ArtistAlias.canon(MusicCoverSearch.cleanArtist(f.albumArtistName)) : f.albumArtistName, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted,
                               year: ts.compactMap(\.year).min())
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        let artists = Dictionary(grouping: albums, by: \.artist)
-        let c = (mine, albums, artists)
+        // 1.23.222 同名不同人：同一名字下专辑的 MusicBrainz 歌手 ID 不同 → 分成两位，名字后加 MusicBrainz 说明
+        var albums2 = albums
+        if kind == .music {
+            func mbid(_ a: MusicAlbum) -> String? {
+                let ids = a.tracks.compactMap { $0.mbAlbumArtistId ?? $0.mbArtistId }
+                return Dictionary(grouping: ids, by: { $0 }).max { $0.value.count < $1.value.count }?.key
+            }
+            let byName = Dictionary(grouping: albums.indices, by: { albums[$0].artist })
+            for (name, idx) in byName {
+                let ids = idx.map { mbid(albums[$0]) }
+                guard Set(ids.compactMap { $0 }).count >= 2 else { continue }
+                for (k, i) in idx.enumerated() {
+                    guard let m = ids[k] else { continue }
+                    albums2[i].artist = name + "（" + ArtistAlias.shared.disambiguation(m) + "）"
+                }
+            }
+        }
+        let artists = Dictionary(grouping: albums2, by: \.artist)
+        let c = (mine, albums2, artists)
         cache[kind] = c
         return c
     }
@@ -475,7 +496,11 @@ final class MusicStore: ObservableObject {
         return s === self ? build(k).albums : s.books(k)
     }
     var artists: [MusicArtist] {
-        build().artists.map { MusicArtist(name: $0.key, albums: $0.value) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let all = build().artists
+        // 1.23.222 合唱名（成员都是库里已有的歌手）不单独列出，歌在成员的歌手页里
+        let known = ArtistAlias.knownNames(Array(all.keys))
+        return all.filter { !ArtistAlias.isTrueCollab($0.key, known: known) }
+            .map { MusicArtist(name: $0.key, albums: $0.value) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     /// 最近添加的专辑在前（旧数据没有时间，按扫描顺序）
     func recentAlbums() -> [MusicAlbum] {
@@ -1074,7 +1099,7 @@ final class MusicStore: ObservableObject {
         tracks = all
         // 专辑名 / 歌手 / 专辑艺人等变了：重新归并（以前不重算，groupKey 停在旧组，「前往专辑」跳到别的专辑）
         if old.album != t.album || old.artist != t.artist || old.albumArtist != t.albumArtist
-            || old.mbAlbumId != t.mbAlbumId || old.compilation != t.compilation {
+            || old.mbAlbumId != t.mbAlbumId || old.compilation != t.compilation || old.mbAlbumArtistId != t.mbAlbumArtistId {
             applyGrouping(before: [id: oldKey])
             MusicPlayer.shared.refreshInfo(tracks.filter { $0.id == id })
         }
@@ -1113,6 +1138,9 @@ final class MusicStore: ObservableObject {
         if let d = g.duration, d > 0 { t.duration = d }
         if let v = g.compilation { t.compilation = v }
         if let v = g.mbAlbumId { t.mbAlbumId = v }
+        if let v = g.mbArtistId { t.mbArtistId = v }
+        if let v = g.mbAlbumArtistId { t.mbAlbumArtistId = v }
+        if let v = g.artists { t.artistsTag = v }
         if let jpg = g.art, t.coverManual != true, t.cover == nil || artOverrides || t.coverFolder == true {
             let name = Hash.md5("art:" + t.albumKey) + ".jpg"
             let url = coverDir.appendingPathComponent(name)

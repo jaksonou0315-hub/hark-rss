@@ -617,3 +617,9 @@
 - MusicArtistAlias：新键 music.artistLang（规整名 → zh-Hans / zh-Hant / ja / ko / en），旧数据不迁移，没标记按文字猜。
 - 来源：Apple Music 中国区中文名记 zh-Hans；MusicBrainz 别名 locale 直接用（同一次查询顺带取，不加请求）；含假名 ja、含谚文 ko；全汉字且 MB 国家 JP 记 ja。
 - display 顺序不变；标成 ja 的全汉字名排日韩一档；中国区中文名若就是标成日文的那个汉字名（规整后相同）不当中文。标记按名字存，手动合并 / 拆开自动跟着走。已查过的歌手不重查，以后新查的才带标记。
+
+## 1.23.222 (409) — 歌手外部 ID / 合唱归多位
+- 标签：TagLib 与 FLAC Vorbis 读 MUSICBRAINZ_ARTISTID、MUSICBRAINZ_ALBUMARTISTID、ARTISTS 多值（MusicTrack.mbArtistId / mbAlbumArtistId / artistsTag；需重读标签）。
+- 外部 ID：music.artistMBID（主名 → MBID，MusicBrainz 原有查询顺带取，含 disambiguation 存 music.artistMBDisamb）、music.artistAppleId（主名 → Apple artistId）。
+- 同名不同人：同一歌手名下专辑的 MBID 不同 → 分成两位，名字后加「（disambiguation）」；没 MBID 证据的照旧。自动别名合并两边都有 MBID 且不同就不合并；手动优先。
+- 合唱：ARTISTS 多值优先，否则按分隔符拆，拆出的每个名字都得是库里已有歌手 / 别名（整体乐队名不拆）；歌出现在每位成员歌手页的合作区；成员都在库里的合唱名不再单列在歌手列表。专辑仍归专辑歌手一位，歌曲标签不改。

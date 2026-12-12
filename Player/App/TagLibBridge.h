@@ -25,6 +25,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL compilation;
 /// MUSICBRAINZ_ALBUMID
 @property (nonatomic, copy, nullable) NSString *mbAlbumId;
+/// 1.23.222 MUSICBRAINZ_ARTISTID / MUSICBRAINZ_ALBUMARTISTID（第一个）、ARTISTS 多值
+@property (nonatomic, copy, nullable) NSString *mbArtistId;
+@property (nonatomic, copy, nullable) NSString *mbAlbumArtistId;
+@property (nonatomic, copy, nullable) NSArray<NSString *> *artists;
 /// 流派（GENRE）
 @property (nonatomic, copy, nullable) NSString *genre;
 @property (nonatomic, copy, nullable) NSString *lyrics;

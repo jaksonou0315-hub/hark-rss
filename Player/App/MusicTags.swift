@@ -22,6 +22,10 @@ struct FileTags {
     /// 1.23.33：合辑标记、MusicBrainz 专辑 ID
     var compilation: Bool?
     var mbAlbumId: String?
+    /// 1.23.222 MusicBrainz 歌手 ID、专辑歌手 ID、ARTISTS 多值
+    var mbArtistId: String?
+    var mbAlbumArtistId: String?
+    var artists: [String]?
     /// 1.23.62：流派（GENRE / TCON / ©gen）
     var genre: String?
     /// 1.23.147：内嵌歌词（USLT / ©lyr / LYRICS）
@@ -72,6 +76,9 @@ enum MusicTagReader {
         t.albumArtist = legacy(r.albumArtist, "albumArtist", &t)
         if r.compilation { t.compilation = true }
         if let m = r.mbAlbumId?.trimmingCharacters(in: .whitespaces), !m.isEmpty { t.mbAlbumId = m.lowercased() }
+        if let m = r.mbArtistId?.trimmingCharacters(in: .whitespaces), !m.isEmpty { t.mbArtistId = m.lowercased() }
+        if let m = r.mbAlbumArtistId?.trimmingCharacters(in: .whitespaces), !m.isEmpty { t.mbAlbumArtistId = m.lowercased() }
+        if let a = r.artists, a.count > 1 { t.artists = a }
         if let gn = r.genre?.trimmingCharacters(in: .whitespaces), !gn.isEmpty { t.genre = gn }
         if let ly = r.lyrics, !ly.trimmed.isEmpty { t.lyrics = ly }
         t.track = r.track > 0 ? r.track : nil
@@ -425,6 +432,7 @@ enum MusicTagReader {
         var i = 4 + le32(b, 0)
         let n = le32(b, i); i += 4
         var artists: [String] = []
+        var multi: [String] = []
         for _ in 0..<min(n, 2000) {
             let len = le32(b, i); i += 4
             guard len >= 0, i + len <= b.count else { break }
@@ -436,6 +444,9 @@ enum MusicTagReader {
             switch k {
             case "TITLE": t.title = t.title ?? v
             case "ARTIST": artists.append(v)
+            case "ARTISTS": multi.append(v)
+            case "MUSICBRAINZ_ARTISTID": t.mbArtistId = t.mbArtistId ?? v.lowercased()
+            case "MUSICBRAINZ_ALBUMARTISTID": t.mbAlbumArtistId = t.mbAlbumArtistId ?? v.lowercased()
             case "ALBUM": t.album = t.album ?? v
             case "ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST": t.albumArtist = t.albumArtist ?? v
             case "GENRE": t.genre = t.genre ?? v
@@ -447,6 +458,7 @@ enum MusicTagReader {
             }
         }
         if !artists.isEmpty { t.artist = artists.joined(separator: " / ") }
+        if multi.count > 1 { t.artists = multi }
     }
 
     private static func flacPicture(_ b: [UInt8]) -> (type: Int, data: Data)? {

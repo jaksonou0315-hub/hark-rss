@@ -97,6 +97,16 @@ static TagLib::File *HKOpen(TagLib::IOStream *s, NSString *ext, bool rp) {
         r.compilation = HKInt(p, "COMPILATION") > 0;
         auto mb = p.find("MUSICBRAINZ_ALBUMID");
         if (mb != p.end() && !mb->second.isEmpty()) r.mbAlbumId = HKStr(mb->second.front());
+        auto ma = p.find("MUSICBRAINZ_ARTISTID");
+        if (ma != p.end() && !ma->second.isEmpty()) r.mbArtistId = HKStr(ma->second.front());
+        auto mba = p.find("MUSICBRAINZ_ALBUMARTISTID");
+        if (mba != p.end() && !mba->second.isEmpty()) r.mbAlbumArtistId = HKStr(mba->second.front());
+        auto ar = p.find("ARTISTS");
+        if (ar != p.end() && ar->second.size() > 1) {
+            NSMutableArray<NSString *> *list = [NSMutableArray array];
+            for (const auto &v : ar->second) { NSString *x = HKStr(v); if (x.length) [list addObject:x]; }
+            if (list.count > 1) r.artists = list;
+        }
         if (r.track == 0) r.track = HKInt(p, "TRACKNUMBER");
         // 1.23.147 内嵌歌词：ID3 USLT / MP4 ©lyr / Vorbis LYRICS 在 PropertyMap 里都叫 LYRICS
         for (const char *k : {"LYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS"}) {

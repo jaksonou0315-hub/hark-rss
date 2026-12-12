@@ -356,8 +356,16 @@ enum MusicArtistData {
         var mine = ArtistAlias.shared.names(of: name)
         mine.insert(name.lowercased())
         var seen = Set<String>()
+        // 1.23.222 ARTISTS 多值标签优先；按分隔符拆的，拆出的名字都得是库里已有的歌手 / 别名（整体乐队名不拆）
+        let known = ArtistAlias.knownNames(MusicStore.shared.albums.map(\.artist))
         return MusicStore.shared.tracks.filter { t in
-            var ns = MusicStore.artistNames(t.artist)
+            var ns: Set<String>
+            if let a = t.artistsTag, a.count > 1 {
+                ns = Set(a.map { $0.lowercased().trimmingCharacters(in: .whitespaces) }).union([t.artist.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)])
+            } else {
+                ns = MusicStore.artistNames(t.artist)
+                guard ns.count >= 3, ArtistAlias.isTrueCollab(t.artist, known: known) else { return false }
+            }
             guard ns.count >= 3 else { return false }   // 真有两个以上歌手
             // 「아이유 (IU)」：括号外和括号里都算名字
             for n in ns where n.contains("(") || n.contains("（") {
