@@ -81,8 +81,20 @@ extension Pan123Provider {
     var deleteKind: RemoteDelete { .trash("移入 123 云盘回收站") }
     func deleteMany(_ files: [RemoteFile]) async -> [String: String] {
         var fail: [String: String] = [:]
-        for (n, c) in RemoteDelete.chunks(files, 100).enumerated() {
+        for (n, c0) in RemoteDelete.chunks(files, 100).enumerated() {
             if n > 0 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+            // 1.23.235 文件补齐 123 真实的 Etag / S3KeyFlag，补不齐的这项报错、不带空 Etag 去删
+            var c: [RemoteFile] = []
+            for f0 in c0 {
+                var f = f0
+                if !f.isDir && f.meta["t123"] != "1" && ((f.meta["etag"] ?? "").isEmpty || (f.meta["s3"] ?? "").isEmpty) {
+                    do { let ff = try await facts(f); f.meta["etag"] = ff.etag; f.meta["s3"] = ff.s3; if f.size <= 0 { f.size = ff.size } }
+                    catch { if !error.localizedDescription.contains("文件夹") { fail[f.id] = error.localizedDescription; continue }; f.isDir = true }
+                }
+                if f.meta["t123"] == "1" { f.isDir = true }
+                c.append(f)
+            }
+            if c.isEmpty { continue }
             let info: [[String: Any]] = c.map { f in
                 ["FileId": Int64(f.id) ?? 0, "FileName": f.name, "Type": f.isDir ? 1 : 0, "Size": f.size,
                  "Etag": f.meta["etag"] ?? "", "S3KeyFlag": f.meta["s3"] ?? ""]

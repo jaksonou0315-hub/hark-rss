@@ -293,8 +293,11 @@ final class Pan123SyncOps: CloudSyncOps {
             "StorageNode": d.str("StorageNode") ?? "", "isMultipart": false, "fileSize": data.count])
     }
     func delete(_ files: [RemoteFile]) async throws {
-        let list: [[String: Any]] = files.map {
-            ["FileId": Int64($0.id) ?? 0, "FileName": $0.name, "Etag": $0.meta["etag"] ?? "", "S3KeyFlag": $0.meta["s3"] ?? "", "Size": $0.size, "Type": 0]
+        // 1.23.235 补齐 123 真实的 Etag / S3KeyFlag，补不齐就报错，不带空 Etag
+        var list: [[String: Any]] = []
+        for f in files {
+            let ff = try await p.facts(f)
+            list.append(["FileId": Int64(f.id) ?? 0, "FileName": f.name, "Etag": ff.etag, "S3KeyFlag": ff.s3, "Size": ff.size, "Type": 0])
         }
         _ = try await p.request("/file/trash", method: "POST", json: ["driveId": 0, "operation": true, "fileTrashInfoList": list])
     }

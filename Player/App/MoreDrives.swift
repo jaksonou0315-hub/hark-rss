@@ -423,6 +423,7 @@ final class Pan123Provider: SourceProvider {
                 f.meta["etag"] = it.str("Etag") ?? ""
                 f.meta["s3"] = it.str("S3KeyFlag") ?? ""
                 f.meta["pid"] = dir?.id ?? "0"
+                f.meta["t123"] = String(it.int("Type") ?? 0)      // 1.23.235 123 自己报的类型：1 = 文件夹
                 out.append(f)
             }
             page += 1
@@ -431,21 +432,29 @@ final class Pan123Provider: SourceProvider {
         return Providers.sortFiles(out)
     }
 
-    func playable(_ file: RemoteFile) async throws -> PlayableMedia {
+    /// 1.23.235 下载 / 删除前补齐 123 文件信息：只用 123 真实返回的 Etag / S3KeyFlag，不拿空串或自己算的 MD5 冒充；
+    /// 是文件夹（Type = 1）或补不齐 → 抛明确错误
+    struct FileFacts { var etag: String; var s3: String; var size: Int64 }
+    func facts(_ file: RemoteFile) async throws -> FileFacts {
+        if file.isDir || file.meta["t123"] == "1" { throw AppError.message("123 云盘：「\(file.name)」是文件夹，不能当文件下载，请重扫") }
         var etag = file.meta["etag"] ?? "", s3 = file.meta["s3"] ?? "", size = file.size
-        if etag.isEmpty {
-            // 1.23.231 书库 / 片库里存的旧条目可能没带 Etag（下载接口会报「请输入 Etag」）：按文件 id 现查一次
-            let info = try await request("/file/info", method: "POST", json: ["fileIdList": [["fileId": Int64(file.id) ?? 0]]])
-            let d = info.dict("data") ?? [:]
-            let rows = d.arr("infoList") + d.arr("InfoList")
-            if let it = rows.first(where: { String($0.int64("FileId") ?? 0) == file.id }) ?? rows.first {
-                etag = it.str("Etag") ?? ""
-                s3 = it.str("S3KeyFlag") ?? s3
-                if size <= 0 { size = it.int64("Size") ?? 0 }
+        let fid = Int64(file.id) ?? 0
+        guard fid > 0 else { throw AppError.message("123 云盘：缺少文件信息，请重扫") }
+        if etag.isEmpty || s3.isEmpty {
+            // 1.23.231 旧条目可能没带 Etag：按文件 id 现查
+            if let info = try? await request("/file/info", method: "POST", json: ["fileIdList": [["fileId": fid]]]) {
+                let d = info.dict("data") ?? [:]
+                let rows = d.arr("infoList") + d.arr("InfoList")
+                if let it = rows.first(where: { ($0.int64("FileId") ?? 0) == fid }) {
+                    if it.int("Type") == 1 { throw AppError.message("123 云盘：「\(file.name)」是文件夹，不能当文件下载，请重扫") }
+                    if etag.isEmpty { etag = it.str("Etag") ?? "" }
+                    if s3.isEmpty { s3 = it.str("S3KeyFlag") ?? "" }
+                    if size <= 0 { size = it.int64("Size") ?? 0 }
+                }
             }
         }
-        if etag.isEmpty {
-            // 1.23.234 /file/info 没给 Etag：列一遍父文件夹（没有父文件夹就按文件名搜）找同一个 id
+        if etag.isEmpty || s3.isEmpty {
+            // 1.23.234 列父文件夹 / 按名搜，必须同一个 FileId 才用
             var cands: [RemoteFile] = []
             if let pid = file.meta["pid"], !pid.isEmpty {
                 cands = (try? await list(RemoteFile(id: pid, name: "", path: pid, isDir: true, size: 0))) ?? []
@@ -456,16 +465,34 @@ final class Pan123Provider: SourceProvider {
                     "parentFileId": "0", "trashed": "false", "SearchData": file.name, "Page": "1",
                     "OnlyLookAbnormalFile": "0", "event": "homeListFile", "operateType": "2", "inDirectSpace": "false"])
                 cands = (o?.dict("data")?.arr("InfoList") ?? []).map {
-                    var f = RemoteFile(id: String($0.int64("FileId") ?? 0), name: $0.str("FileName") ?? "", path: "", isDir: false, size: $0.int64("Size") ?? 0)
+                    var f = RemoteFile(id: String($0.int64("FileId") ?? 0), name: $0.str("FileName") ?? "", path: "", isDir: $0.int("Type") == 1, size: $0.int64("Size") ?? 0)
                     f.meta["etag"] = $0.str("Etag") ?? ""; f.meta["s3"] = $0.str("S3KeyFlag") ?? ""
                     return f
                 }
             }
             if let m = cands.first(where: { $0.id == file.id }) {
-                etag = m.meta["etag"] ?? ""; s3 = m.meta["s3"] ?? s3
+                if m.isDir { throw AppError.message("123 云盘：「\(file.name)」是文件夹，不能当文件下载，请重扫") }
+                if etag.isEmpty { etag = m.meta["etag"] ?? "" }
+                if s3.isEmpty { s3 = m.meta["s3"] ?? "" }
                 if size <= 0 { size = m.size }
             }
         }
+        guard !etag.isEmpty, !s3.isEmpty else { throw AppError.message("123 云盘：缺少文件信息（Etag），文件可能已移动，请重扫") }
+        return FileFacts(etag: etag, s3: s3, size: size)
+    }
+    /// 1.23.235 阅读库：123 上这一项其实是文件夹吗（旧扫描把解开的 EPUB 文件夹当成了文件）
+    func isFolder(_ file: RemoteFile) async -> Bool {
+        if file.meta["t123"] == "1" { return true }
+        if file.meta["t123"] == "0" { return false }
+        guard let fid = Int64(file.id), fid > 0,
+              let info = try? await request("/file/info", method: "POST", json: ["fileIdList": [["fileId": fid]]]) else { return false }
+        let d = info.dict("data") ?? [:]
+        return (d.arr("infoList") + d.arr("InfoList")).first { ($0.int64("FileId") ?? 0) == fid }?.int("Type") == 1
+    }
+
+    func playable(_ file: RemoteFile) async throws -> PlayableMedia {
+        let ff = try await facts(file)
+        let etag = ff.etag, s3 = ff.s3, size = ff.size
         let o = try await request("/file/download_info", method: "POST", json: [
             "driveId": 0, "etag": etag, "fileId": Int64(file.id) ?? 0, "fileName": file.name,
             "s3keyFlag": s3, "size": size, "type": 0])

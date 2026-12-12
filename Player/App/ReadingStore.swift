@@ -984,18 +984,19 @@ enum ReadingScanner {
             for f in sorted {
                 if Self.isSidecar(f.name) || f.name == "META-INF" { skip.insert(f.id); continue }
                 guard Self.bookExts.contains(f.ext) else { continue }
-                skip.insert(f.id)          // 书名结尾是 .epub / .pdf … 一律当文件，即使网盘报成文件夹
-                guard ReadFormat.ebook(f) != nil else { continue }     // mobi / azw3 暂不能读
+                guard ReadFormat.ebook(f) != nil else { skip.insert(f.id); continue }     // mobi / azw3 暂不能读
                 var b = f
                 if f.isDir {
-                    // 真是文件夹且里面是解开的 EPUB → 保留文件夹（下载时整个拉下来）；否则按文件处理
-                    // 1.23.198 网盘报了大小的（123 把 .epub 报成文件夹但带 size）直接当文件，不再多列一次；列的话计入上限
-                    if f.size > 0 || acc.calls >= 3000 { b.isDir = false } else {
-                        acc.calls += 1
-                        let inner = (try? await p.list(f)) ?? []
-                        if !Self.explodedEpub(inner) { b.isDir = false }
-                    }
-                }
+                    // 1.23.235 不再按大小判断（123 的文件夹也带 Size）：先列里面
+                    // 解开的 EPUB → 保留文件夹（下载时整个拉）；列不出 / 空 → 网盘把文件报成了文件夹，按文件；
+                    // 里面是别的东西 → 普通文件夹，照常往里扫；到了列表上限 → 标不完整，跳过
+                    if acc.calls >= 3000 { acc.incomplete = true; skip.insert(f.id); continue }
+                    acc.calls += 1
+                    let inner = try? await p.list(f)
+                    if let inner, Self.explodedEpub(inner) { skip.insert(f.id) }
+                    else if f.meta["t123"] != "1", (inner ?? []).isEmpty { b.isDir = false; skip.insert(f.id) }
+                    else { continue }
+                } else { skip.insert(f.id) }
                 acc.ebooks.append(b); acc.parent[b.id] = d?.id
             }
         } else {
@@ -1008,7 +1009,8 @@ enum ReadingScanner {
                 var f = f0
                 // 1.23.198 网盘把 .cbz 报成文件夹：当文件处理，不往里钻
                 if f.isDir {
-                    guard f.ext == "cbz" else { continue }
+                    // 1.23.235 123 自己说是文件夹（Type = 1）的不当文件，照常往里扫
+                    guard f.ext == "cbz", f.meta["t123"] != "1" else { continue }
                     f.isDir = false; skip.insert(f0.id)
                 }
                 if ReadFormat.isUnsupportedComic(f) { acc.unsupported += 1; acc.skipped.append(f.name); continue }
@@ -1072,7 +1074,11 @@ enum ReadingFiles {
         let u = localURL(sid, f)
         let n = (try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? NSNumber)?.int64Value ?? 0
         guard n > 0 else { return false }
-        return f.isDir || f.size <= 0 || n == f.size
+        if f.isDir || f.size <= 0 || n == f.size { return true }
+        // 1.23.235 解开的 EPUB 文件夹已整个拉下来（旧条目当成了文件，大小对不上）
+        guard n == 8, let d = FileManager.default.contents(atPath: u.path), d == Data("exploded".utf8) else { return false }
+        let root = u.deletingLastPathComponent().appendingPathComponent("epub-" + u.deletingPathExtension().lastPathComponent, isDirectory: true)
+        return FileManager.default.fileExists(atPath: root.appendingPathComponent(".hark-done").path)
     }
 
     /// 1.23.198 解析失败：删掉缓存（下次重新下载）
@@ -1176,6 +1182,11 @@ enum ReadingFiles {
                 try await io { try d.write(to: part, options: .atomic) }
             }
             return try await finish()
+        }
+        // 1.23.235 旧扫描把 123 上解开的 EPUB 文件夹存成了文件：下载前问一次 123，是文件夹就整个拉
+        if let p123 = p as? Pan123Provider, await p123.isFolder(f) {
+            var d = f; d.isDir = true; d.meta["t123"] = "1"
+            return try await fetch(p, smb, d, u)
         }
         let m = try await p.playable(f)
         if m.url.isFileURL {
