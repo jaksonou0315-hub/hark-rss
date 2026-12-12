@@ -372,6 +372,12 @@ final class ReadEbookVM: ObservableObject {
     @Published private(set) var toc: [ReadTocItem] = []
     @Published private(set) var count = 0
     @Published var markTick = 0
+    /// 1.23.238 生成目录
+    @Published private(set) var canGenToc = false
+    @Published private(set) var tocGenerated = false
+    @Published private(set) var genProgress: Double?
+    @Published var genNote: String?
+    private var ownToc: [ReadTocItem] = []
     private(set) var doc: Doc?
     let web = ReadWebController()
     let pdf = ReadPDFController()
@@ -454,6 +460,9 @@ final class ReadEbookVM: ObservableObject {
                 throw AppError.message("不支持的电子书格式")
             }
             guard count > 0 else { throw AppError.message("书里没有内容") }
+            ownToc = toc
+            canGenToc = ReadTocGen.needsGen(toc)
+            if canGenToc, let c = ReadTocGen.cached(book.id), !c.isEmpty { applyGen(c) }
             let p = ReadingStore.shared.prog(book.id)
             loading = false
             show(min(p?.chapter ?? 0, count - 1), p?.fraction ?? 0)
@@ -474,6 +483,47 @@ final class ReadEbookVM: ObservableObject {
         case nil: break
         }
         save()
+    }
+
+    // MARK: 1.23.238 生成目录
+
+    private func applyGen(_ items: [ReadTocItem]) {
+        let keep = ownToc.count == 1 && ReadTocGen.needsGen(ownToc) && ownToc[0].title.range(of: #"^第 \d+ (节|部分)$"#, options: .regularExpression) == nil ? ownToc : []
+        let gen = items.filter { $0.chapter < count }
+        toc = keep + gen.filter { g in !keep.contains { $0.chapter == g.chapter && g.fraction == 0 && $0.title == g.title } }
+        tocGenerated = true
+        if case .epub(let e)? = doc { e.toc = toc }
+    }
+
+    func generateToc(again: Bool = false) {
+        guard genProgress == nil, let d = doc else { return }
+        if again {
+            ReadTocGen.clear(book.id)
+            toc = ownToc; tocGenerated = false
+            if case .epub(let e) = d { e.toc = ownToc }
+        }
+        genNote = nil
+        genProgress = 0
+        let box = ReadBox(d)
+        let id = book.id
+        let report: @Sendable (Double) -> Void = { p in Task { @MainActor [weak self] in if self?.genProgress != nil { self?.genProgress = p } } }
+        Task { @MainActor [weak self] in
+            let items: [ReadTocItem] = await Task.detached(priority: .userInitiated) {
+                switch box.v {
+                case .epub(let e): return ReadTocGen.fromTexts(count: e.spine.count, text: { e.plainText($0) }, progress: report)
+                case .txt(let chs): return ReadTocGen.fromTexts(count: chs.count, text: { chs[$0].text }, progress: report)
+                case .pdf(let pd): return ReadTocGen.fromPDF(pd, progress: report)
+                }
+            }.value
+            guard let self else { return }
+            self.genProgress = nil
+            if items.isEmpty {
+                self.genNote = "没找到章节标题，保持原来的分节"
+            } else {
+                ReadTocGen.save(id, items)
+                self.applyGen(items)
+            }
+        }
     }
 
     func nextChapter() -> Bool { guard chapter + 1 < count else { return false }; show(chapter + 1, 0); return true }
@@ -946,6 +996,45 @@ struct ReadingEbookReader: View {
 
     // MARK: TOC / bookmarks
 
+    /// 1.23.238 没有自带目录：生成目录 / 重新生成
+    @ViewBuilder private var tocGenBlock: some View {
+        if vm.tocGenerated {
+            HStack {
+                Text("自动生成的目录").font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                if let p = vm.genProgress {
+                    Text("识别中 \(Int(p * 100))%").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                } else {
+                    Button("重新生成") { vm.generateToc(again: true) }.font(.footnote.weight(.medium)).buttonStyle(.plain)
+                }
+            }
+            .listRowBackground(Color.clear).listRowSeparator(.hidden)
+        } else {
+            VStack(spacing: 12) {
+                Text("这本书没有自带目录").font(.subheadline.weight(.medium))
+                Button { vm.generateToc() } label: {
+                    Group {
+                        if let p = vm.genProgress {
+                            HStack(spacing: 8) { ProgressView(); Text("识别中 \(Int(p * 100))%").monospacedDigit() }
+                        } else {
+                            Text("生成目录")
+                        }
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity).frame(height: 50)
+                    .background(Capsule().fill(Color.white.opacity(0.92)))
+                    .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .disabled(vm.genProgress != nil)
+                Text(vm.genNote ?? "按章节标题自动识别，生成后会保存").font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
+    }
+
     private var tocSheet: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -955,11 +1044,11 @@ struct ReadingEbookReader: View {
                     ScrollViewReader { proxy in
                         List {
                             Group {
-                                if vm.toc.isEmpty { Text("这本书没有目录").foregroundStyle(.secondary) }
+                                if vm.toc.isEmpty && !vm.canGenToc { Text("这本书没有目录").foregroundStyle(.secondary) }
                                 ForEach(vm.toc) { item in
                                     Button {
                                         showTOC = false
-                                        vm.show(item.chapter, 0)
+                                        vm.show(item.chapter, item.fraction, find: item.fraction > 0 ? item.title : nil)
                                     } label: {
                                         HStack {
                                             Text(item.title).lineLimit(1).padding(.leading, CGFloat(min(item.level, 4)) * 14)
@@ -971,6 +1060,7 @@ struct ReadingEbookReader: View {
                                     .buttonStyle(.plain)
                                     .id(item.id)
                                 }
+                                if vm.canGenToc { tocGenBlock }
                             }
                             .glassRows()
                         }

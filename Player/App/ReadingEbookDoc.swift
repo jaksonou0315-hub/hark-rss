@@ -2,11 +2,13 @@ import Foundation
 
 // MARK: - 阅读：EPUB / TXT 解析（只给阅读用）
 
-struct ReadTocItem: Hashable, Identifiable {
-    var id: String { "\(chapter)|\(level)|\(title)" }
+struct ReadTocItem: Hashable, Identifiable, Codable {
+    var id: String { "\(chapter)|\(level)|\(title)|\(fraction)" }
     var title: String
     var chapter: Int
     var level: Int = 0
+    /// 1.23.238 生成目录：标题在这一章里的位置（0…1）
+    var fraction: Double = 0
 }
 
 /// 小型 XML 树（container.xml / OPF / nav / NCX）
@@ -355,6 +357,8 @@ enum ReadTxt {
 
     static let headingPattern = #"(?m)^[ \t\u3000]*((第[0-9０-９零〇一二三四五六七八九十百千万两]+[章回节節卷集部篇话話][^\n]{0,40})|((Chapter|CHAPTER)\s+[0-9IVXLCivxlc]+[^\n]{0,40})|((序章|序言|楔子|引子|尾声|尾聲|后记|後記|番外)[^\n]{0,30}))[ \t\u3000]*$"#
 
+    static let numberedPattern = #"(?m)^[ \t\u3000]*(([0-9０-９]{1,3}[.．、][ \t\u3000]*[^\n。！？，]{1,28})|([一二三四五六七八九十百]{1,4}、[ \t\u3000]*[^\n。！？，]{1,28}))[ \t\u3000]*$"#
+
     static func load(_ url: URL) throws -> [ReadTxtChapter] {
         let d = try Data(contentsOf: url, options: .mappedIfSafe)
         let s = decode(d).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
@@ -365,7 +369,11 @@ enum ReadTxt {
         let ns = s as NSString
         var out: [ReadTxtChapter] = []
         if let re = try? NSRegularExpression(pattern: headingPattern) {
-            let ms = re.matches(in: s, range: NSRange(location: 0, length: ns.length))
+            var ms = re.matches(in: s, range: NSRange(location: 0, length: ns.length))
+            // 1.23.238 没有「第X章」时再试「1.」「一、」这类写法
+            if ms.count < 2, let re2 = try? NSRegularExpression(pattern: numberedPattern) {
+                ms = re2.matches(in: s, range: NSRange(location: 0, length: ns.length))
+            }
             if ms.count >= 2 {
                 let pre = ns.substring(to: ms[0].range.location).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !pre.isEmpty { out.append(ReadTxtChapter(title: "开始", text: pre)) }
