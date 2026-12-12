@@ -13,8 +13,16 @@ import MediaPlayer
 final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     static let shared = ReadingSpeech()
 
-    @Published private(set) var active = false
-    @Published private(set) var paused = false
+    @Published private(set) var active = false { didSet { ReadingBGM.shared.sync() } }
+    @Published private(set) var paused = false { didSet { ReadingBGM.shared.sync() } }
+    /// 1.23.213 正在读的这一句（阅读页高亮跟读）
+    @Published private(set) var sentence: String?
+    /// 1.23.213 定时关闭
+    @Published private(set) var sleepEnd: Date?
+    @Published private(set) var sleepChapter = false
+    private var sleepTask: Task<Void, Never>?
+    /// 循环本章：从头再读
+    var onRepeat: (() -> Void)?
     /// 正在用 Kokoro 人声朗读
     @Published private(set) var usingKokoro = false
     /// Kokoro 正在加载模型 / 合成第一句
@@ -25,7 +33,6 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     @Published var notice: String?
 
     private let synth = AVSpeechSynthesizer()
-    private var pendingIds: Set<ObjectIdentifier> = []
     private var tokens: [(MPRemoteCommand, Any)] = []
     private var nowTitle = ""
     private var nowBook = ""
@@ -44,6 +51,14 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     private var kBusy = false
     private var kGen = 0
     private var cfgObserver: NSObjectProtocol?
+    private var kPlayQ: [Int] = []
+    private var kCur = 0
+    private var kCache: [Int: ([Float], Int)] = [:]
+    // 系统语音按句排队
+    private var sSentences: [String] = []
+    private var sNext = 0
+    private var sCur = 0
+    private var sIds: [ObjectIdentifier: Int] = [:]
 
     // 试听
     private let previewSynth = AVSpeechSynthesizer()
@@ -78,7 +93,9 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         return KokoroVoices.names.indices.contains(v) ? v : KokoroVoices.defaultVoice
     }
     /// 选了 Kokoro 且模型已下载
-    var kokoroWanted: Bool { Self.engineChoice == 1 && ReadingKokoro.shared.isReady }
+    var kokoroWanted: Bool { (Self.engineChoice == 1 && ReadingKokoro.shared.isReady) || Self.engineChoice == 2 }
+    /// 1.23.213 循环：0 不开启 / 1 本句 / 2 本章
+    static var loopMode: Int { UserDefaults.standard.integer(forKey: "reading.loop") }
     private static var systemRate: Float {
         let r = AVSpeechUtteranceDefaultSpeechRate * Float(speed)
         return min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, r))
@@ -105,19 +122,79 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     private func systemSpeak(_ text: String) {
         usingKokoro = false
         preparing = false
-        let chunks = Self.chunks(text)
-        let rate = Self.systemRate
-        let voice = AVSpeechSynthesisVoice(language: "zh-CN")
-        for c in chunks {
-            let u = AVSpeechUtterance(string: c)
-            u.voice = voice
-            u.rate = rate
-            u.postUtteranceDelay = 0.05
-            pendingIds.insert(ObjectIdentifier(u))
-            synth.speak(u)
+        sSentences = KokoroText.sentences(text)
+        sNext = 0; sCur = 0; sIds = [:]
+        if sSentences.isEmpty {
+            ReadAfter.run(0.05) { ReadingSpeech.shared.chapterDone() }
+            return
         }
-        if chunks.isEmpty {
-            ReadAfter.run(0.05) { ReadingSpeech.shared.onChapterEnd?() }
+        sPump()
+    }
+
+    /// 系统语音：保持排队 1–2 句（循环本句时只排 1 句）
+    private func sPump() {
+        guard active, !usingKokoro else { return }
+        let loop = Self.loopMode == 1
+        let voice = AVSpeechSynthesisVoice(language: "zh-CN")
+        while sIds.count < (loop ? 1 : 2) {
+            let i: Int
+            if loop && sNext > 0 {
+                i = min(sCur, sSentences.count - 1)
+            } else {
+                guard sNext < sSentences.count else { break }
+                i = sNext; sNext += 1
+            }
+            let u = AVSpeechUtterance(string: sSentences[i])
+            u.voice = voice
+            u.rate = Self.systemRate
+            u.postUtteranceDelay = 0.02
+            sIds[ObjectIdentifier(u)] = i
+            synth.speak(u)
+            if loop { break }
+        }
+        if sIds.isEmpty && sNext >= sSentences.count { chapterDone() }
+    }
+
+    /// 一章读完：定时「本章完」→ 停；循环本章 → 从头；否则下一章
+    func chapterDone() {
+        if sleepChapter { notice = "定时关闭：本章读完了"; stop(); return }
+        if Self.loopMode == 2, let r = onRepeat { r(); return }
+        onChapterEnd?()
+    }
+
+    /// 上一句 / 下一句
+    func skip(_ d: Int) {
+        guard active else { return }
+        if usingKokoro {
+            guard !kSentences.isEmpty else { return }
+            let n = max(0, min(kSentences.count - 1, kCur + d))
+            kGen += 1
+            kNode?.stop()
+            kPlayQ = []; kQueued = 0; kBusy = false
+            kNext = n; kCur = n
+            preparing = true
+            kPump()
+        } else {
+            guard !sSentences.isEmpty else { return }
+            let n = max(0, min(sSentences.count - 1, sCur + d))
+            sIds = [:]
+            synth.stopSpeaking(at: .immediate)
+            sNext = n; sCur = n
+            sPump()
+        }
+    }
+
+    /// 定时关闭：0 关闭，-1 本章读完，其余为分钟
+    func setSleep(_ m: Int) {
+        sleepTask?.cancel(); sleepTask = nil
+        sleepChapter = m < 0
+        sleepEnd = m > 0 ? Date().addingTimeInterval(Double(m) * 60) : nil
+        guard m > 0 else { return }
+        sleepTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(m) * 60_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.sleepEnd = nil
+            if self.active { self.notice = "定时关闭：已停止朗读"; self.stop() }
         }
     }
 
@@ -158,7 +235,7 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     func stop() {
         stopPreview()
         guard active else { KokoroEngine.shared.release(); return }
-        onChapterEnd = nil; onNext = nil; onPrev = nil
+        onChapterEnd = nil; onNext = nil; onPrev = nil; onRepeat = nil
         stopOutput()
         tearDownKokoro()
         end()
@@ -166,10 +243,10 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 
     /// 停掉正在读的内容（不结束朗读会话）
     private func stopOutput() {
-        pendingIds = []
+        sIds = [:]; sSentences = []; sNext = 0; sCur = 0
         synth.stopSpeaking(at: .immediate)
         kGen += 1
-        kSentences = []
+        kSentences = []; kPlayQ = []; kCache = [:]; kCur = 0
         kNext = 0; kQueued = 0; kBusy = false
         kNode?.stop()
     }
@@ -215,6 +292,8 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         tokens = []
         active = false
         paused = false
+        sentence = nil
+        setSleep(0)
         PlaybackFocus.shared.release(.speech)
     }
 
@@ -222,7 +301,7 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         guard active, PlaybackFocus.shared.owner == .speech else { return }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: nowTitle,
-            MPMediaItemPropertyArtist: usingKokoro ? "朗读 · Kokoro 人声" : "朗读",
+            MPMediaItemPropertyArtist: usingKokoro ? (Self.engineChoice == 2 ? "朗读 · Edge 人声" : "朗读 · Kokoro 人声") : "朗读",
             MPMediaItemPropertyAlbumTitle: nowBook,
             MPNowPlayingInfoPropertyPlaybackRate: paused ? 0.0 : 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
@@ -230,8 +309,17 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     private func finished(_ id: ObjectIdentifier) {
-        guard pendingIds.remove(id) != nil else { return }
-        if pendingIds.isEmpty, active, !usingKokoro { onChapterEnd?() }
+        guard sIds.removeValue(forKey: id) != nil, active, !usingKokoro else { return }
+        sPump()
+    }
+    private func started(_ id: ObjectIdentifier) {
+        guard let i = sIds[id], sSentences.indices.contains(i) else { return }
+        sCur = i
+        sentence = sSentences[i]
+    }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in ReadingSpeech.shared.started(id) }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -248,48 +336,65 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         kNext = 0; kQueued = 0; kBusy = false
         if kSentences.isEmpty {
             preparing = false
-            ReadAfter.run(0.05) { ReadingSpeech.shared.onChapterEnd?() }
+            ReadAfter.run(0.05) { ReadingSpeech.shared.chapterDone() }
             return
         }
         preparing = true
         kPump()
     }
 
-    /// 保持「正在播 + 预先合成 1–2 句」
+    /// 保持「正在播 + 预先合成 1–2 句」（Kokoro 本地 / Edge 在线；循环本句时只排 1 句）
     private func kPump() {
         guard active, usingKokoro else { return }
         if kBusy { return }
-        if kNext >= kSentences.count {
+        let loop = Self.loopMode == 1 && kNext > 0
+        if !loop && kNext >= kSentences.count {
             if kQueued == 0 {
                 preparing = false
-                onChapterEnd?()
+                chapterDone()
             }
             return
         }
-        guard kQueued < 3 else { return }
-        let i = kNext
-        kNext += 1
-        kBusy = true
+        guard kQueued < (Self.loopMode == 1 ? 1 : 3) else { return }
+        let i = loop ? min(kCur, kSentences.count - 1) : kNext
+        if !loop { kNext += 1 }
         let gen = kGen
+        if let c = kCache[i] { schedule(c.0, sr: c.1, gen: gen, idx: i); return }
+        kBusy = true
         let text = kSentences[i]
-        KokoroEngine.shared.synth(text, sid: Self.voice, speed: Float(Self.speed)) { samples, sr in
-            Task { @MainActor in
-                let me = ReadingSpeech.shared
-                guard me.kGen == gen else { return }
-                me.kBusy = false
-                guard let samples else {
-                    // 模型加载失败：剩下的改用系统语音
-                    me.notice = "Kokoro 人声加载失败，已改用系统语音"
-                    let rest = me.kSentences[i...].joined(separator: "\n")
-                    me.tearDownKokoro()
-                    me.systemSpeak(rest)
-                    me.updateNowPlaying()
-                    return
-                }
-                if !samples.isEmpty { me.schedule(samples, sr: sr, gen: gen) }
-                me.kPump()
-            }
+        let finish: ([Float]?, Int) -> Void = { samples, sr in
+            Task { @MainActor in ReadingSpeech.shared.kDone(i, gen, samples, sr) }
         }
+        if Self.engineChoice == 2 {
+            let v = EdgeVoices.current, sp = Self.speed
+            Task.detached(priority: .userInitiated) {
+                let r = await EdgeTTS.shared.synth(text, voice: v, speed: sp)
+                finish(r?.0, r?.1 ?? 0)
+            }
+        } else {
+            KokoroEngine.shared.synth(text, sid: Self.voice, speed: Float(Self.speed)) { samples, sr in finish(samples, sr) }
+        }
+    }
+
+    private func kDone(_ i: Int, _ gen: Int, _ samples: [Float]?, _ sr: Int) {
+        guard kGen == gen else { return }
+        kBusy = false
+        guard let samples else {
+            // 模型加载失败 / 连不上 Edge：剩下的改用系统语音
+            notice = Self.engineChoice == 2 ? "Edge 人声连接失败，已改用系统语音" : "Kokoro 人声加载失败，已改用系统语音"
+            let rest = kSentences[min(i, kSentences.count)...].joined(separator: "\n")
+            tearDownKokoro()
+            systemSpeak(rest)
+            updateNowPlaying()
+            return
+        }
+        if !samples.isEmpty {
+            kCache[i] = (samples, sr)
+            let keep = kCur - 1
+            kCache = kCache.filter { $0.key >= keep }
+            schedule(samples, sr: sr, gen: gen, idx: i)
+        }
+        kPump()
     }
 
     private func ensureKokoroAudio(_ sr: Double) -> AVAudioFormat? {
@@ -322,7 +427,7 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         return fmt
     }
 
-    private func schedule(_ samples: [Float], sr: Int, gen: Int) {
+    private func schedule(_ samples: [Float], sr: Int, gen: Int, idx: Int) {
         guard let fmt = ensureKokoroAudio(Double(sr)), let node = kNode,
               let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(samples.count)),
               let ch = buf.floatChannelData else { return }
@@ -332,15 +437,25 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         }
         kQueued += 1
         preparing = false
+        if kPlayQ.isEmpty { announce(idx) }
+        kPlayQ.append(idx)
         node.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { _ in
             Task { @MainActor in
                 let me = ReadingSpeech.shared
                 guard me.kGen == gen else { return }
                 me.kQueued = max(0, me.kQueued - 1)
+                if !me.kPlayQ.isEmpty { me.kPlayQ.removeFirst() }
+                if let n = me.kPlayQ.first { me.announce(n) }
                 me.kPump()
             }
         }
         if !paused && !node.isPlaying { node.play() }
+    }
+
+    private func announce(_ i: Int) {
+        guard kSentences.indices.contains(i) else { return }
+        kCur = i
+        sentence = kSentences[i]
     }
 
     // MARK: 试听
@@ -355,7 +470,21 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             try? s.setActive(true)
         }
         previewing = true
-        if kokoroWanted {
+        if Self.engineChoice == 2 {
+            pGen += 1
+            let gen = pGen
+            let v = EdgeVoices.current, sp = Self.speed
+            let text = v.hasPrefix("en") ? "Hello, this is the Microsoft Edge online voice." : (v.hasPrefix("ja") ? "こんにちは、エッジのオンライン音声です。" : "你好，这是 Edge 在线人声。窗外下着小雨，正适合安静地读一本书。")
+            Task.detached(priority: .userInitiated) {
+                let r = await EdgeTTS.shared.synth(text, voice: v, speed: sp)
+                await MainActor.run {
+                    let me = ReadingSpeech.shared
+                    guard me.pGen == gen else { return }
+                    guard let r, !r.0.isEmpty else { me.previewing = false; me.notice = "Edge 人声连接失败（需要联网）"; return }
+                    me.playPreview(r.0, sr: Double(r.1), gen: gen)
+                }
+            }
+        } else if kokoroWanted {
             let sid = Self.voice
             let text = KokoroVoices.isEnglish(sid)
                 ? "Hello, this is Kokoro, an offline neural voice for reading your books."

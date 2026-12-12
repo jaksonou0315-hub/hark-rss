@@ -2,26 +2,26 @@ import SwiftUI
 
 // MARK: - 电子书朗读设置 1.23.187：引擎（系统语音 / Kokoro 人声）、人声模型下载、音色、语速、试听
 
-struct ReadingVoiceSheet: View {
+struct ReadingVoiceList: View {
     @ObservedObject private var km = ReadingKokoro.shared
     @ObservedObject private var tts = ReadingSpeech.shared
     @AppStorage("reading.ttsEngine") private var engine = 0
     @AppStorage("reading.kokoroVoice") private var voice = KokoroVoices.defaultVoice
     @AppStorage("reading.ttsSpeed") private var speed = 1.0
-    @Environment(\.dismiss) private var dismiss
+    @AppStorage("reading.edgeVoice") private var edgeVoice = EdgeVoices.all[0].id
     @State private var askDelete = false
     @State private var group = 0
 
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
-        NavigationStack {
             List {
                 Group {
                     Section {
                         Picker("引擎", selection: $engine) {
                             Text("系统语音").tag(0)
                             Text("Kokoro 人声").tag(1)
+                            Text("Edge 人声").tag(2)
                         }
                         .pickerStyle(.segmented)
                         if engine == 1 && !km.isReady {
@@ -51,13 +51,34 @@ struct ReadingVoiceSheet: View {
                             HStack {
                                 Label(tts.previewing ? "停止试听" : "试听", systemImage: tts.previewing ? "stop.circle" : "play.circle")
                                 Spacer()
-                                Text(engine == 1 && km.isReady ? KokoroVoices.title(voice) : "系统语音")
+                                Text(engine == 2 ? EdgeVoices.info(edgeVoice).name : (engine == 1 && km.isReady ? KokoroVoices.title(voice) : "系统语音"))
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     } header: { Text("语速") }
+
+                    if engine == 2 {
+                        Section {
+                            ForEach(EdgeVoices.all, id: \.id) { v in
+                                Button { edgeVoice = v.id } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(v.name)
+                                            Text(v.desc).font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if edgeVoice == v.id { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        } header: { Text("Edge 音色") } footer: {
+                            Text("微软 Edge「大声朗读」在线人声，需要联网；连不上时自动改用系统语音。微软改接口时可能暂时失效。")
+                        }
+                    }
 
                     if engine == 1 && km.isReady {
                         Section {
@@ -90,19 +111,16 @@ struct ReadingVoiceSheet: View {
             }
             .scrollContentBackground(.hidden).hideTopEdge()
             .background { TimeMeshBackground() }
-            .navigationTitle("朗读设置")
+            .navigationTitle("人声与引擎")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .onAppear {
                 km.refresh()
                 group = KokoroVoices.group(voice)
             }
-            .onDisappear { tts.settingsClosed() }
             .alert("删除 Kokoro 人声模型？", isPresented: $askDelete) {
                 Button("取消", role: .cancel) {}
                 Button("删除", role: .destructive) { km.deleteModel() }
             } message: { Text("会释放约 \(fmt(max(km.diskBytes, km.received))) 空间，朗读改用系统语音；以后可以重新下载。") }
-        }
     }
 
     @ViewBuilder private var modelRows: some View {

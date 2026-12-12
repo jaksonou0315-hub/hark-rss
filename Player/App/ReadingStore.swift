@@ -152,6 +152,7 @@ final class ReadingStore: ObservableObject {
     private init() {
         let dec = JSONDecoder()
         if let d = try? Data(contentsOf: Self.libFile), let s = try? dec.decode(Saved.self, from: d) { folders = s.folders; books = s.books }
+        applyTitles()
         ReadDirs.set(folders)
         if let d = try? Data(contentsOf: Self.progFile), let p = try? dec.decode([String: ReadProgress].self, from: d) { progress = p }
         if let d = try? Data(contentsOf: Self.markFile), let m = try? dec.decode([String: [ReadBookmark]].self, from: d) { bookmarks = m }
@@ -209,7 +210,40 @@ final class ReadingStore: ObservableObject {
         saveLibrary()
     }
 
+    // MARK: 1.23.213 改名（重新扫描也保留）/ 从阅读库删除单本或系列里的一卷
+
+    private static let titleKey = "reading.titles"
+    func rename(_ id: String, _ t: String) {
+        var m = UserDefaults.standard.dictionary(forKey: Self.titleKey) as? [String: String] ?? [:]
+        m[id] = t
+        UserDefaults.standard.set(m, forKey: Self.titleKey)
+        saveLibrary()
+    }
+    private func applyTitles() {
+        guard let m = UserDefaults.standard.dictionary(forKey: Self.titleKey) as? [String: String], !m.isEmpty else { return }
+        var arr = books
+        var changed = false
+        for i in arr.indices {
+            if let t = m[arr[i].id], arr[i].title != t { arr[i].title = t; changed = true }
+            for j in arr[i].chapters.indices {
+                if let t = m[arr[i].id + "#" + arr[i].chapters[j].file.id], arr[i].chapters[j].title != t { arr[i].chapters[j].title = t; changed = true }
+            }
+        }
+        if changed { books = arr }
+    }
+    func removeEbook(_ id: String) {
+        if let b = book(id) { removeBook(b); return }
+        guard let h = id.range(of: "#") else { return }
+        let sid = String(id[..<h.lowerBound]), fid = String(id[h.upperBound...])
+        guard let i = books.firstIndex(where: { $0.id == sid }) else { return }
+        if books[i].chapters.count <= 1 { removeBook(books[i]); return }
+        books[i].chapters.removeAll { $0.file.id == fid }
+        progress[id] = nil; bookmarks[id] = nil
+        saveLibrary(); saveProgressSoon()
+    }
+
     private func saveLibrary() {
+        applyTitles()
         let s = Saved(folders: folders, books: books)
         let url = Self.libFile
         Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) } }
@@ -328,6 +362,7 @@ final class ReadingStore: ObservableObject {
         books.removeAll { $0.id == b.id }
         progress[b.id] = nil; bookmarks[b.id] = nil
         ReadingCovers.forget(b.id)
+        ReadNotes.shared.forget(b.id)
         saveLibrary(); saveProgressSoon()
     }
 

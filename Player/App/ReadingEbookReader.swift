@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import WebKit
 import PDFKit
+import UniformTypeIdentifiers
 
 // MARK: - 电子书阅读器 1.23.185（EPUB / TXT 用 WKWebView 排版，PDF 用 PDFKit）
 
@@ -16,6 +17,7 @@ enum ReadTheme: Int, CaseIterable, Identifiable {
     /// 面板上的色块（米黄用深一点的卡其色，和设计图一致）
     var swatch: Color { self == .sepia ? Color(red: 0.72, green: 0.61, blue: 0.46) : (self == .green ? Color(red: 0.55, green: 0.72, blue: 0.57) : bg) }
     var dark: Bool { self == .black }
+    var title: String { ["标准", "纸张", "护眼", "夜间"][rawValue] }
     private func ui(_ hex: String) -> UIColor {
         var v: UInt64 = 0
         Scanner(string: String(hex.dropFirst())).scanHexInt64(&v)
@@ -28,6 +30,9 @@ struct ReadEbookStyle: Equatable {
     var theme: Int
     var paged: Bool
     var font: Int
+    /// 1.23.213 行距 0 紧凑 / 1 标准 / 2 宽松；边距 0 窄 / 1 标准 / 2 宽
+    var line: Int = 1
+    var margin: Int = 1
 
     static let fonts: [(String, String)] = [
         ("系统", "-apple-system, 'PingFang SC', sans-serif"),
@@ -38,10 +43,18 @@ struct ReadEbookStyle: Equatable {
 
     func css(top: Int = 64, bottom: Int = 48) -> String {
         let t = ReadTheme(rawValue: theme) ?? .white
-        let fam = Self.fonts[max(0, min(font, Self.fonts.count - 1))].1
-        var c = """
+        var fam = Self.fonts[0].1
+        var face = ""
+        if font < Self.fonts.count { fam = Self.fonts[max(0, font)].1 }
+        else if case let l = ReadFonts.list, l.indices.contains(font - Self.fonts.count), case let f = l[font - Self.fonts.count] {
+            face = "@font-face{font-family:'harkuser';src:url('harkfont://f/\(f.file)');}"
+            fam = "'harkuser', " + Self.fonts[0].1
+        }
+        let lh = ["1.6", "1.85", "2.2"][max(0, min(line, 2))]
+        let m = [14, 22, 34][max(0, min(margin, 2))]
+        var c = face + """
         html{-webkit-text-size-adjust:100% !important;background:\(t.bgHex) !important;}
-        body{background:\(t.bgHex) !important;color:\(t.fgHex) !important;font-size:\(size)px !important;line-height:1.85 !important;margin:0 !important;padding:\(top)px 22px \(bottom)px 22px !important;box-sizing:border-box !important;text-align:justify;word-wrap:break-word;font-family:\(fam) !important;}
+        body{background:\(t.bgHex) !important;color:\(t.fgHex) !important;font-size:\(size)px !important;line-height:\(lh) !important;margin:0 !important;padding:\(top)px \(m)px \(bottom)px \(m)px !important;box-sizing:border-box !important;text-align:justify;word-wrap:break-word;font-family:\(fam) !important;}
         body *{color:inherit !important;background-color:transparent !important;font-family:inherit !important;max-width:100%;}
         p{text-indent:2em;margin:0 0 .55em 0 !important;}
         img,svg,image{max-width:100% !important;height:auto !important;max-height:88vh;}
@@ -52,7 +65,7 @@ struct ReadEbookStyle: Equatable {
         if paged {
             c += """
             html{height:100vh !important;}
-            body{height:100vh !important;-webkit-column-width:calc(100vw - 44px) !important;column-width:calc(100vw - 44px) !important;-webkit-column-gap:44px !important;column-gap:44px !important;column-fill:auto !important;}
+            body{height:100vh !important;-webkit-column-width:calc(100vw - \(m * 2)px) !important;column-width:calc(100vw - \(m * 2)px) !important;-webkit-column-gap:\(m * 2)px !important;column-gap:\(m * 2)px !important;column-fill:auto !important;}
             """
         }
         return c
@@ -71,14 +84,23 @@ final class ReadWebController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
     var onEdge: ((Int) -> Void)?
     var onTap: ((CGFloat) -> Void)?
     var onLink: ((URL) -> Void)?
+    /// 1.23.213 选中文字菜单（划线 / 笔记 / 从这里朗读）
+    var onMenu: ((String) -> Void)?
+    /// 本章的划线（页面加载完再标出来）
+    var notes: [String] = []
+    /// 正在朗读的句子：换章加载完后重新高亮
+    private var hlText: String?
     private var pendingFraction: Double = 0
     private var pendingFind: String?
 
     override init() {
         let cfg = WKWebViewConfiguration()
         cfg.dataDetectorTypes = []
-        webView = WKWebView(frame: .zero, configuration: cfg)
+        cfg.setURLSchemeHandler(ReadFontScheme(), forURLScheme: "harkfont")
+        let wv = ReadWKWebView(frame: .zero, configuration: cfg)
+        webView = wv
         super.init()
+        wv.onMenu = { [weak self] k in self?.onMenu?(k) }
         webView.navigationDelegate = self
         webView.isOpaque = false
         webView.allowsLinkPreview = false
@@ -103,6 +125,7 @@ final class ReadWebController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
         let ucc = webView.configuration.userContentController
         ucc.removeAllUserScripts()
         ucc.addUserScript(WKUserScript(source: Self.styleJS(css), injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: ReadHL.js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         webView.backgroundColor = bg
         webView.scrollView.backgroundColor = bg
         configureScroll()
@@ -134,6 +157,7 @@ final class ReadWebController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
         let ucc = webView.configuration.userContentController
         ucc.removeAllUserScripts()
         ucc.addUserScript(WKUserScript(source: Self.styleJS(css), injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: ReadHL.js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         webView.evaluateJavaScript(Self.styleJS(css), completionHandler: nil)
         ReadAfter.run(0.35) { [weak self] in self?.set(fraction: f, animated: false); self?.report() }
     }
@@ -204,6 +228,31 @@ final class ReadWebController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
 
     private func report() { onProgress?(fraction) }
 
+    private static func q(_ s: String) -> String { (try? JSONEncoder().encode(s)).flatMap { String(data: $0, encoding: .utf8) } ?? "\"\"" }
+
+    /// 1.23.213 朗读高亮这一句（nil 清掉）；开了跟随就翻到它所在的页
+    func highlight(_ text: String?) {
+        hlText = text
+        let d = UserDefaults.standard
+        let follow = d.object(forKey: "reading.follow") as? Bool ?? true
+        let css = ReadHL.css(color: d.integer(forKey: "reading.hlColor"), mode: d.integer(forKey: "reading.hlMode"))
+        let t = text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let js = "window.harkHL ? harkHL(\(Self.q(t)), \(Self.q(css)), \(follow), \(paged)) : 0"
+        webView.evaluateJavaScript(js) { [weak self] r, _ in
+            if (r as? Int) == 2 { ReadAfter.run(0.15) { self?.report() } }
+        }
+    }
+    /// 把本章的划线标出来
+    func applyNotes() {
+        let a = (try? JSONEncoder().encode(notes)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        webView.evaluateJavaScript("window.harkNotes && harkNotes(\(a))", completionHandler: nil)
+    }
+    /// 选中的文字（划线：顺便在页面上标出来）
+    func selection(mark: Bool, _ done: @escaping (String) -> Void) {
+        let js = mark ? "window.harkNoteSel ? harkNoteSel() : ''" : "(function(){var s=window.getSelection();return s?s.toString():''})()"
+        webView.evaluateJavaScript(js) { r, _ in done(((r as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
     // WKNavigationDelegate
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.evaluateJavaScript(Self.styleJS(css), completionHandler: nil)
@@ -213,6 +262,8 @@ final class ReadWebController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
             if let f = self.pendingFind { self.pendingFind = nil; self.find(f) }
             UIView.animate(withDuration: 0.15) { self.webView.alpha = 1 }
             self.report()
+            if !self.notes.isEmpty { self.applyNotes() }
+            if let h = self.hlText { self.highlight(h) }
         }
     }
 
@@ -415,6 +466,7 @@ final class ReadEbookVM: ObservableObject {
     func show(_ c: Int, _ frac: Double, find: String? = nil) {
         guard c >= 0, c < count else { return }
         chapter = c; fraction = frac
+        web.notes = ReadNotes.shared.list(book.id).filter { $0.chapter == c }.map(\.text)
         switch doc {
         case .epub(let e)?: web.loadFile(e.spine[c], root: e.root, fraction: frac, find: find)
         case .txt(let chs)?: web.loadHTML(ReadTxt.html(chs[c], css: style.css()), fraction: frac, find: find)
@@ -527,6 +579,22 @@ final class ReadEbookVM: ObservableObject {
         }.value
     }
 
+    /// 1.23.213 本章全文（循环本章）/ 从选中的文字起读
+    func chapterText() -> String {
+        switch doc {
+        case .pdf(let d)?: return d.page(at: chapter)?.string ?? ""
+        case .epub(let e)?: return e.plainText(chapter)
+        case .txt(let c)?: return c[chapter].title + "\n" + c[chapter].text
+        case nil: return ""
+        }
+    }
+    func speechText(from snippet: String) -> String {
+        let all = chapterText()
+        let key = String(snippet.prefix(30))
+        guard !key.isEmpty, let r = all.range(of: key) else { return speechText() }
+        return String(all[r.lowerBound...])
+    }
+
     /// 当前章从当前位置起的正文（朗读用）
     func speechText() -> String {
         switch doc {
@@ -555,24 +623,39 @@ final class ReadEbookVM: ObservableObject {
 struct ReadingEbookReader: View {
     @StateObject private var vm: ReadEbookVM
     @ObservedObject private var tts = ReadingSpeech.shared
+    @ObservedObject private var notesStore = ReadNotes.shared
     @Environment(\.dismiss) private var dismiss
     @AppStorage("reading.fontSize") private var fontSize = 19
     @AppStorage("reading.theme") private var theme = 1
     @AppStorage("reading.scrollMode") private var scrollMode = false
     @AppStorage("reading.font") private var font = 0
+    @AppStorage("reading.lineSpacing") private var lineSpacing = 1
+    @AppStorage("reading.margin") private var margin = 1
+    @AppStorage("reading.ttsSpeed") private var speed = 1.0
+    @AppStorage("reading.ttsEngine") private var engine = 0
     @State private var chrome = false
     @State private var showTOC = false
     @State private var showSearch = false
+    @State private var showLook = false
+    @State private var showListen = false
+    @State private var showMore = false
+    @State private var pendingMore: String?
     @State private var tocTab = 0
     @State private var toast: String?
     @State private var slider: Double = 0
     @State private var sliding = false
-    @State private var showVoice = false
     @State private var voiceSnap = ""
+    @State private var title = ""
+    @State private var renaming = false
+    @State private var newTitle = ""
+    @State private var askDelete = false
+    @State private var askNote = false
+    @State private var noteSel = ""
+    @State private var noteText = ""
 
     init(book: ReadBook) { _vm = StateObject(wrappedValue: ReadEbookVM(book: book)) }
 
-    private var style: ReadEbookStyle { ReadEbookStyle(size: fontSize, theme: theme, paged: !scrollMode, font: font) }
+    private var style: ReadEbookStyle { ReadEbookStyle(size: fontSize, theme: theme, paged: !scrollMode, font: font, line: lineSpacing, margin: margin) }
     private var t: ReadTheme { ReadTheme(rawValue: theme) ?? .white }
 
     var body: some View {
@@ -593,13 +676,12 @@ struct ReadingEbookReader: View {
             }
             .ignoresSafeArea()
             .opacity(vm.loading || vm.error != nil ? 0 : 1)
-            if chrome || vm.error != nil {
-                VStack(spacing: 0) {
-                    topBar
-                    Spacer()
-                    if chrome && !vm.loading && vm.error == nil { bottomPanel }
+            VStack(spacing: 0) {
+                if chrome || vm.error != nil { topBar.transition(.opacity) }
+                Spacer()
+                if (chrome || tts.active) && !vm.loading && vm.error == nil {
+                    listenBar.transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                .transition(.opacity)
             }
             if let m = toast {
                 Text(m).font(.footnote).padding(.horizontal, 16).padding(.vertical, 10).glass(in: Capsule())
@@ -610,14 +692,17 @@ struct ReadingEbookReader: View {
         .statusBarHidden(!chrome)
         .persistentSystemOverlays(.hidden)
         .task {
+            title = vm.book.title
             vm.configure(style)
             vm.web.onTap = { x in tap(x) }
             vm.pdf.onTap = { x in tap(x) }
+            vm.web.onMenu = { k in menuAction(k) }
             await vm.open()
             slider = vm.percent
         }
         .onChange(of: style) { _, s in vm.apply(s) }
         .onChange(of: vm.percent) { _, v in if !sliding { slider = v } }
+        .onChange(of: tts.sentence) { _, s in if !vm.isPDF { vm.web.highlight(tts.active ? s : nil) } }
         .onDisappear {
             vm.save()
             ReadingSpeech.shared.stop()
@@ -625,14 +710,48 @@ struct ReadingEbookReader: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in vm.save(); ReadingStore.shared.flushNow() }   // 1.23.198
         .sheet(isPresented: $showTOC) { tocSheet }
-        .sheet(isPresented: $showVoice, onDismiss: voiceClosed) {
-            ReadingVoiceSheet().presentationDetents([.medium, .large])
+        .sheet(isPresented: $showLook) {
+            ReadingLookSheet(isPDF: vm.isPDF).presentationDetents([.height(560), .large]).presentationBackground(.regularMaterial)
+        }
+        .sheet(isPresented: $showListen, onDismiss: listenClosed) {
+            ReadingListenSheet().presentationDetents([.large])
+        }
+        .sheet(isPresented: $showMore, onDismiss: runMore) {
+            ReadingMoreSheet(title: title, sub: "已读 \(Int((vm.percent * 100).rounded()))% · \(vm.chapterTitle)", marked: vm.markTick >= 0 && vm.currentMark != nil) { k in pendingMore = k }
         }
         .onChange(of: tts.notice) { _, m in if let m { toast = m; tts.notice = nil } }
         .sheet(isPresented: $showSearch) { ReadingSearchSheet(vm: vm) { hit, term in
             showSearch = false
             vm.show(hit.chapter, hit.fraction, find: term)
         } }
+        .alert("重命名", isPresented: $renaming) {
+            TextField("书名", text: $newTitle)
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                let n = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !n.isEmpty else { return }
+                ReadingStore.shared.rename(vm.book.id, n)
+                title = n
+            }
+        }
+        .confirmationDialog("从阅读库删除「\(title)」？", isPresented: $askDelete, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                ReadingSpeech.shared.stop()
+                ReadNotes.shared.forget(vm.book.id)
+                ReadingStore.shared.removeEbook(vm.book.id)
+                dismiss()
+            }
+        } message: { Text("只从阅读库移除，不删除网盘里的源文件；重新扫描会再加回来。") }
+        .alert("写笔记", isPresented: $askNote) {
+            TextField("想法", text: $noteText)
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                ReadNotes.shared.add(ReadNote(bookId: vm.book.id, chapter: vm.chapter, text: noteSel, note: noteText))
+                vm.web.notes.append(noteSel)
+                vm.web.applyNotes()
+                toast = "已保存笔记"
+            }
+        } message: { Text(String(noteSel.prefix(80))) }
     }
 
     private func tap(_ x: CGFloat) {
@@ -642,160 +761,184 @@ struct ReadingEbookReader: View {
         else { withAnimation(.easeInOut(duration: 0.2)) { chrome = true } }
     }
 
-    // MARK: top bar
+    // MARK: top bar（返回 · 目录 · Aa · ⋯）
 
     private var topBar: some View {
-        HStack(spacing: 4) {
-            Button { dismiss() } label: { Image(systemName: "chevron.left").font(.title3.weight(.semibold)).frame(width: 44, height: 44) }
-            Spacer(minLength: 4)
-            Text(vm.book.title).font(.headline).lineLimit(1)
-            Spacer(minLength: 4)
-            barButton("目录", "list.bullet") { tocTab = 0; showTOC = true }
-            barButton("书签", vm.markTick >= 0 && vm.currentMark != nil ? "bookmark.fill" : "bookmark") { toast = vm.toggleMark() }
-            barButton("搜索", "magnifyingglass") { showSearch = true }
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left").font(.title3.weight(.semibold)).frame(width: 44, height: 44).contentShape(Circle())
+            }
+            .glass(in: Circle(), interactive: true)
+            Spacer()
+            HStack(spacing: 2) {
+                Button { tocTab = 0; showTOC = true } label: { Image(systemName: "list.bullet").font(.title3).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                Button { showLook = true } label: { Text("Aa").font(.title3.weight(.medium)).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                Button { showMore = true } label: { Image(systemName: "ellipsis").font(.title3).frame(width: 44, height: 44).contentShape(Rectangle()) }
+            }
+            .padding(.horizontal, 4)
+            .glass(in: Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
         .foregroundStyle(t.fg)
-        .padding(.horizontal, 8).padding(.vertical, 4)
-        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.top, 4)
     }
 
-    private func barButton(_ title: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            VStack(spacing: 2) {
-                Image(systemName: icon).font(.title3)
-                Text(title).font(.caption2)
-            }
-            .frame(width: 50, height: 48)
-            .contentShape(Rectangle())
+    // MARK: 听书条
+
+    private var playing: Bool { tts.active && !tts.paused }
+    private var voiceInitial: String {
+        switch engine {
+        case 2: return String(EdgeVoices.info(EdgeVoices.current).name.prefix(1))
+        case 1: return ReadingKokoro.shared.isReady ? String(KokoroVoices.title(ReadingSpeech.voice).prefix(1)) : "K"
+        default: return "声"
         }
     }
 
-    // MARK: bottom panel
-
-    private var bottomPanel: some View {
-        VStack(spacing: 14) {
-            Capsule().fill(t.fg.opacity(0.25)).frame(width: 40, height: 5)
-            HStack(spacing: 40) {
-                Button { fontSize = max(12, fontSize - 1) } label: { Text("A-").font(.system(size: 20)) }
-                Button { fontSize = 19 } label: { Text("A").font(.system(size: 26)) }
-                Button { fontSize = min(36, fontSize + 1) } label: { Text("A+").font(.system(size: 32)) }
+    private var listenBar: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Text("\(Int(((sliding ? slider : vm.percent) * 100).rounded()))%").font(.caption2.monospacedDigit()).frame(width: 36, alignment: .leading)
+                Slider(value: $slider, in: 0...1, onEditingChanged: { editing in
+                    sliding = editing
+                    if !editing { vm.seek(percent: slider) }
+                })
+                Text(vm.chapterTitle).font(.caption2).lineLimit(1).frame(maxWidth: 96, alignment: .trailing)
+            }
+            .foregroundStyle(t.fg.opacity(0.6))
+            HStack {
+                Button { openListen() } label: {
+                    Text(voiceInitial).font(.headline.bold()).foregroundStyle(.white)
+                        .frame(width: 44, height: 44).background(Circle().fill(Color(red: 0.47, green: 0.67, blue: 0.86)))
+                }
+                Spacer()
+                Button { tts.skip(-1) } label: { Image(systemName: "gobackward").font(.title2).frame(width: 44, height: 44) }
+                    .disabled(!tts.active).opacity(tts.active ? 1 : 0.35)
+                Spacer()
+                Button { playTapped() } label: {
+                    ZStack {
+                        Circle().fill(t.dark ? Color.white : Color.black.opacity(0.88))
+                        if tts.preparing { ProgressView().tint(t.dark ? .black : .white) }
+                        else { Image(systemName: playing ? "pause.fill" : "play.fill").font(.title2).foregroundStyle(t.dark ? Color.black : Color.white) }
+                    }
+                    .frame(width: 56, height: 56)
+                }
+                .contextMenu { if tts.active { Button(role: .destructive) { tts.stop() } label: { Label("停止朗读", systemImage: "stop.fill") } } }
+                Spacer()
+                Button { tts.skip(1) } label: { Image(systemName: "goforward").font(.title2).frame(width: 44, height: 44) }
+                    .disabled(!tts.active).opacity(tts.active ? 1 : 0.35)
+                Spacer()
+                Button { cycleSpeed() } label: {
+                    Text(String(format: "%gx", speed)).font(.subheadline.bold().monospacedDigit())
+                        .frame(width: 54, height: 32).background(Capsule().fill(t.fg.opacity(0.08)))
+                }
             }
             .buttonStyle(.plain)
-            .frame(maxWidth: .infinity).frame(height: 58)
-            .background(t.fg.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .disabled(vm.isPDF).opacity(vm.isPDF ? 0.4 : 1)
-            HStack(spacing: 12) {
-                ForEach(ReadTheme.allCases) { th in
-                    Button { theme = th.rawValue } label: {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(th.swatch)
-                            .frame(height: 40)
-                            .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme == th.rawValue ? Color.accentColor : t.fg.opacity(0.15), lineWidth: theme == th.rawValue ? 2.5 : 0.7) }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(10)
-            .background(t.fg.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            HStack(spacing: 10) {
-                pill("翻页", on: !scrollMode) { scrollMode = false }
-                pill("滚动", on: scrollMode) { scrollMode = true }
-                LockedMenu {
-                    Section("字体") {
-                        ForEach(ReadEbookStyle.fonts.indices, id: \.self) { i in
-                            Button { font = i } label: { Label(ReadEbookStyle.fonts[i].0, systemImage: font == i ? "checkmark" : "textformat") }
-                        }
-                    }
-                } label: {
-                    Text("字体").font(.headline).frame(maxWidth: .infinity).frame(height: 52)
-                        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: true)
-                }
-                .disabled(vm.isPDF)
-                pill(tts.active ? "停止" : "朗读", icon: tts.active ? "stop.fill" : "speaker.wave.2.fill", on: tts.active) { toggleSpeech() }
-                    .contextMenu {
-                        Button { openVoice() } label: { Label("朗读设置（引擎 / 人声 / 语速）", systemImage: "person.wave.2") }
-                    }
-            }
-            if tts.active {
-                HStack(spacing: 10) {
-                    pill(tts.preparing ? "准备中" : (tts.paused ? "继续" : "暂停"), icon: tts.paused ? "play.fill" : "pause.fill", on: false) { tts.toggle() }
-                    pill("下一章", icon: "forward.fill", on: false) { if vm.nextChapter() { speakCurrent() } }
-                    pill("人声", icon: "person.wave.2", on: tts.usingKokoro) { openVoice() }
-                }
-            }
-            Slider(value: $slider, in: 0...1, onEditingChanged: { editing in
-                sliding = editing
-                if !editing { vm.seek(percent: slider) }
-            })
-            .tint(t.fg.opacity(0.7))
-            Text("\(Int(((sliding ? slider : vm.percent) * 100).rounded()))%").font(.footnote.monospacedDigit()).foregroundStyle(t.fg.opacity(0.7))
         }
         .foregroundStyle(t.fg)
-        .padding(16)
-        .glass(in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .padding(.horizontal, 8)
-        .padding(.bottom, 4)
+        .tint(Color.accentColor)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
     }
 
-    private func pill(_ title: String, icon: String? = nil, on: Bool, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            HStack(spacing: 5) {
-                if let icon { Image(systemName: icon) }
-                Text(title)
-            }
-            .font(.headline.weight(on ? .bold : .regular))
-            .frame(maxWidth: .infinity).frame(height: 52)
-            .background { if on { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(t.fg.opacity(0.12)) } }
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    private func cycleSpeed() {
+        let steps = [0.75, 1.0, 1.25, 1.5, 2.0]
+        let i = steps.firstIndex { $0 > speed + 0.01 } ?? 0
+        speed = steps[i]
+    }
+
+    private func playTapped() {
+        if !tts.active { toggleSpeech() } else { tts.toggle() }
+    }
+
+    // MARK: ⋯ 菜单
+
+    private func runMore() {
+        guard let k = pendingMore else { return }
+        pendingMore = nil
+        switch k {
+        case "search": showSearch = true
+        case "mark": toast = vm.toggleMark()
+        case "toc": tocTab = 0; showTOC = true
+        case "notes": tocTab = 2; showTOC = true
+        case "rename": newTitle = title; renaming = true
+        case "delete": askDelete = true
+        default: break
         }
-        .buttonStyle(.plain)
-        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: true)
+    }
+
+    /// 选中文字菜单
+    private func menuAction(_ k: String) {
+        let model = vm
+        switch k {
+        case "hl":
+            model.web.selection(mark: true) { s in
+                guard !s.isEmpty else { return }
+                ReadNotes.shared.add(ReadNote(bookId: model.book.id, chapter: model.chapter, text: s, note: ""))
+                model.web.notes.append(s)
+                toast = "已划线"
+            }
+        case "note":
+            model.web.selection(mark: false) { s in
+                guard !s.isEmpty else { return }
+                noteSel = s; noteText = ""; askNote = true
+            }
+        default:
+            model.web.selection(mark: false) { s in
+                guard !s.isEmpty else { return }
+                speakCurrent(model.speechText(from: s))
+            }
+        }
     }
 
     // MARK: speech
 
     private func toggleSpeech() {
         if tts.active { tts.stop(); return }
-        if ReadingSpeech.engineChoice == 1 && !ReadingKokoro.shared.isReady { toast = "Kokoro 人声还没下载，先用系统语音（长按「朗读」可设置）" }
+        if ReadingSpeech.engineChoice == 1 && !ReadingKokoro.shared.isReady { toast = "Kokoro 人声还没下载，先用系统语音（点头像可设置）" }
         speakCurrent()
     }
 
     private static func voiceKey() -> String {
-        let d = UserDefaults.standard
-        return "\(d.integer(forKey: "reading.ttsEngine"))|\(ReadingKokoro.shared.isReady)|\(ReadingSpeech.speed)"
+        "\(UserDefaults.standard.integer(forKey: "reading.ttsEngine"))|\(ReadingKokoro.shared.isReady)"
     }
-    private func openVoice() {
+    private func openListen() {
         voiceSnap = Self.voiceKey()
-        showVoice = true
+        showListen = true
     }
-    /// 换了引擎（或系统语音改了语速）且正在朗读：从当前页重新读；Kokoro 的音色 / 语速在后面几句自动生效
-    private func voiceClosed() {
-        let now = Self.voiceKey()
-        guard tts.active, !tts.paused, now != voiceSnap else { return }
-        let engineChanged = now.split(separator: "|").prefix(2) != voiceSnap.split(separator: "|").prefix(2)
-        if engineChanged || !tts.usingKokoro { speakCurrent() }
+    /// 换了引擎且正在朗读：从当前页重新读；音色 / 语速在后面几句自动生效
+    private func listenClosed() {
+        ReadingSpeech.shared.settingsClosed()
+        guard tts.active, !tts.paused, Self.voiceKey() != voiceSnap else { return }
+        speakCurrent()
     }
-    private func speakCurrent() {
+    private func speakCurrent(_ text: String? = nil) {
         let s = ReadingSpeech.shared
         let model = vm
-        s.speak(model.speechText(), title: model.chapterTitle, book: model.book.title)
+        s.speak(text ?? model.speechText(), title: model.chapterTitle, book: title)
+        let book = title
         s.onChapterEnd = { [weak model] in
             guard let vm = model else { return }
             if vm.nextChapter() {
-                ReadingSpeech.shared.speak(vm.speechText(), title: vm.chapterTitle, book: vm.book.title)
+                ReadingSpeech.shared.speak(vm.speechText(), title: vm.chapterTitle, book: book)
             } else {
                 ReadingSpeech.shared.stop()
             }
         }
+        s.onRepeat = { [weak model] in
+            guard let vm = model else { return }
+            vm.show(vm.chapter, 0)
+            ReadingSpeech.shared.speak(vm.chapterText(), title: vm.chapterTitle, book: book)
+        }
         s.onNext = { [weak model] in
             guard let vm = model, vm.nextChapter() else { return }
-            ReadingSpeech.shared.speak(vm.speechText(), title: vm.chapterTitle, book: vm.book.title)
+            ReadingSpeech.shared.speak(vm.speechText(), title: vm.chapterTitle, book: book)
         }
         s.onPrev = { [weak model] in
             guard let vm = model, vm.prevChapter(atEnd: false) else { return }
-            ReadingSpeech.shared.speak(vm.speechText(), title: vm.chapterTitle, book: vm.book.title)
+            ReadingSpeech.shared.speak(vm.speechText(), title: vm.chapterTitle, book: book)
         }
     }
 
@@ -804,7 +947,7 @@ struct ReadingEbookReader: View {
     private var tocSheet: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("", selection: $tocTab) { Text("目录").tag(0); Text("书签").tag(1) }
+                Picker("", selection: $tocTab) { Text("目录").tag(0); Text("书签").tag(1); Text("笔记").tag(2) }
                     .pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
                 if tocTab == 0 {
                     ScrollViewReader { proxy in
@@ -832,11 +975,45 @@ struct ReadingEbookReader: View {
                         .scrollContentBackground(.hidden).hideTopEdge()
                         .onAppear { if let cur = vm.toc.last(where: { $0.chapter <= vm.chapter }) { proxy.scrollTo(cur.id, anchor: .center) } }
                     }
+                } else if tocTab == 2 {
+                    let notes = notesStore.list(vm.book.id)
+                    List {
+                        Group {
+                            if notes.isEmpty { Text("还没有笔记。长按选中文字，点「划线」或「笔记」。").foregroundStyle(.secondary) }
+                            ForEach(notes) { n in
+                                Button {
+                                    showTOC = false
+                                    vm.show(n.chapter, 0, find: String(n.text.prefix(30)))
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(n.text).lineLimit(3)
+                                            .padding(.leading, 8)
+                                            .overlay(alignment: .leading) { Capsule().fill(Color.yellow).frame(width: 3) }
+                                        if !n.note.isEmpty { Text(n.note).font(.callout).foregroundStyle(.secondary) }
+                                        Text(n.date.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(.tertiary)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .swipeActions {
+                                    Button(role: .destructive) {
+                                        ReadNotes.shared.remove(n.id)
+                                        if n.chapter == vm.chapter {
+                                            vm.web.notes = ReadNotes.shared.list(vm.book.id).filter { $0.chapter == vm.chapter }.map(\.text)
+                                            vm.web.applyNotes()
+                                        }
+                                    } label: { Label("删除", systemImage: "trash") }
+                                }
+                            }
+                        }
+                        .glassRows()
+                    }
+                    .scrollContentBackground(.hidden).hideTopEdge()
                 } else {
                     let marks = vm.markTick >= 0 ? ReadingStore.shared.marks(vm.book.id) : []
                     List {
                         Group {
-                            if marks.isEmpty { Text("还没有书签。阅读时点顶部「书签」添加。").foregroundStyle(.secondary) }
+                            if marks.isEmpty { Text("还没有书签。阅读时点右上角 ⋯ 添加。").foregroundStyle(.secondary) }
                             ForEach(marks) { m in
                                 Button {
                                     showTOC = false
@@ -860,7 +1037,7 @@ struct ReadingEbookReader: View {
                 }
             }
             .background { TimeMeshBackground() }
-            .navigationTitle(vm.book.title)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showTOC = false } } }
         }

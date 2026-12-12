@@ -560,6 +560,9 @@ struct StorageDetailView: View {
             Row(id: "漫画上色缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),
             // 1.23.187 电子书朗读 Kokoro 离线人声（不算缓存，「清理全部缓存」不删）
             Row(id: "朗读人声模型", dirs: [sup.appendingPathComponent("Reading/tts")]),
+            // 1.23.213 听书背景音乐、导入的阅读字体（不算缓存）
+            Row(id: "听书背景音乐", dirs: [sup.appendingPathComponent("Reading/listen-bgm")]),
+            Row(id: "阅读导入字体", dirs: [sup.appendingPathComponent("Reading/fonts")]),
         ]
     }
     private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存"]
