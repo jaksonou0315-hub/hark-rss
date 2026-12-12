@@ -83,6 +83,7 @@ struct ReadingHomeView: View {
     var body: some View {
         ZStack(alignment: .top) {
             if light { EbookLightBackground() } else { TimeMeshBackground() }
+            Color.clear.frame(width: 0, height: 0).readDeleteDialogs()
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -462,6 +463,9 @@ struct ReadingHomeView: View {
         }
         Section {
             Button(role: .destructive) { store.removeBook(b) } label: { Label("从阅读库移除", systemImage: "trash") }
+            if b.sourceId != ReadImported.sid || b.chapters.contains(where: { ($0.sid ?? b.sourceId) != ReadImported.sid }) {
+                Button(role: .destructive) { ReadDeleteCenter.shared.request(b) } label: { Label("删除源文件（网盘上也删）…", systemImage: "trash.slash") }
+            }
         }
     }
 
