@@ -323,7 +323,7 @@ enum BgmAPI {
         var r = req
         r.setValue(ua, forHTTPHeaderField: "User-Agent")
         var (d, resp) = try await session.data(for: r)
-        if let h = resp as? HTTPURLResponse, h.statusCode == 429 || h.statusCode == 503 {
+        if let h = resp as? HTTPURLResponse, h.statusCode == 429 || h.statusCode >= 500 {
             await gate.backoff(h.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 10)
             await gate.wait()
             (d, resp) = try await session.data(for: r)
@@ -519,7 +519,7 @@ final class ReadingMeta: ObservableObject {
             ReadImport.shared.update(bookId: id, .matching)
             await fill(id, title, force: force)
             busy.remove(id)
-            if metas[id]?.state == .failed { ReadImport.shared.update(bookId: id, .failed, error: "资料补全失败：连不上 Bangumi / AniList") }
+            if metas[id]?.state == .failed { ReadImport.shared.update(bookId: id, .failed, error: "补全资料失败：网络请求失败，可点重试") }
             else { ReadImport.shared.update(bookId: id, .completed) }
         }
         running = false
@@ -730,7 +730,7 @@ enum AniListAPI {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.setValue("application/json", forHTTPHeaderField: "Accept")
             r.httpBody = try? JSONSerialization.data(withJSONObject: ["query": q, "variables": ["s": v]])
-            guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
+            guard let d = await ReadNet.fetch(r, gate: ReadNet.anilist, cacheKey: "anilist|" + v),
                   let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                   let list = ((o["data"] as? [String: Any])?["Page"] as? [String: Any])?["media"] as? [[String: Any]] else { continue }
             for x in list {
@@ -787,16 +787,90 @@ enum ReadISBN {
         return nil
     }
     static func cover(_ isbn: String) async -> Data? {
+        // 1.23.219 查过没封面的 ISBN 7 天内不再请求
+        let missKey = "isbn-miss|" + isbn
+        if ReadNet.recentMiss(missKey) { return nil }
         if let u = URL(string: "https://covers.openlibrary.org/b/isbn/\(isbn)-L.jpg?default=false"),
-           let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, d.count > 2000 { return d }
+           let d = await ReadNet.fetch(URLRequest(url: u, timeoutInterval: 20), gate: ReadNet.openLibrary, cacheKey: "ol-cover|" + isbn), d.count > 2000 { return d }
         guard let u = URL(string: "https://www.googleapis.com/books/v1/volumes?q=isbn:\(isbn)"),
-              let (d, _) = try? await URLSession.shared.data(from: u),
+              let d = await ReadNet.fetch(URLRequest(url: u, timeoutInterval: 20), gate: ReadNet.google, cacheKey: "gb|" + isbn),
               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let items = o["items"] as? [[String: Any]],
               let links = (items.first?["volumeInfo"] as? [String: Any])?["imageLinks"] as? [String: Any],
-              var s = (links["extraLarge"] ?? links["large"] ?? links["medium"] ?? links["thumbnail"]) as? String else { return nil }
+              var s = (links["extraLarge"] ?? links["large"] ?? links["medium"] ?? links["thumbnail"]) as? String else { ReadNet.markMiss(missKey); return nil }
         s = s.replacingOccurrences(of: "http://", with: "https://").replacingOccurrences(of: "&edge=curl", with: "")
-        guard let iu = URL(string: s), let (img, _) = try? await URLSession.shared.data(from: iu), img.count > 2000 else { return nil }
+        guard let iu = URL(string: s), let img = await ReadNet.fetch(URLRequest(url: iu, timeoutInterval: 20), gate: ReadNet.google, cacheKey: "gb-cover|" + isbn), img.count > 2000 else {
+            ReadNet.markMiss(missKey); return nil
+        }
         return img
     }
+}
+
+
+// MARK: - 1.23.219 阅读元数据在线请求：统一 UA、按站点限速、429 / 5xx 退避重试、本地缓存（查无结果也记，7 天后再试）
+
+enum ReadNet {
+    static let ua: String = {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1"
+        return "HarkPlayer/\(v) (jaksonou0315@gmail.com)"
+    }()
+    /// Open Library ≤ 3 次/秒；AniList、Google Books ≤ 1 次/秒
+    static let openLibrary = ReadRateGate(interval: 0.34)
+    static let anilist = ReadRateGate(interval: 1.0)
+    static let google = ReadRateGate(interval: 1.0)
+
+    private static var dir: URL {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-net", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    private static func file(_ key: String) -> URL { dir.appendingPathComponent(ReadExt.hash(key)) }
+
+    static func recentMiss(_ key: String) -> Bool {
+        guard let m = UserDefaults.standard.dictionary(forKey: "reading.net.miss") as? [String: Double], let t = m[key] else { return false }
+        return Date().timeIntervalSince1970 - t < 7 * 86400
+    }
+    static func markMiss(_ key: String) {
+        var m = UserDefaults.standard.dictionary(forKey: "reading.net.miss") as? [String: Double] ?? [:]
+        m[key] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(m, forKey: "reading.net.miss")
+    }
+
+    /// 带缓存的请求：命中缓存直接返回；404 / 查无记为 miss（7 天内不再请求）；429 / 5xx 退避后最多再试 2 次
+    static func fetch(_ req: URLRequest, gate: ReadRateGate, cacheKey: String) async -> Data? {
+        let f = file(cacheKey)
+        if let d = try? Data(contentsOf: f), !d.isEmpty { return d }
+        if recentMiss(cacheKey) { return nil }
+        var r = req
+        r.setValue(ua, forHTTPHeaderField: "User-Agent")
+        for attempt in 0..<3 {
+            await gate.wait()
+            guard let (d, resp) = try? await URLSession.shared.data(for: r), let h = resp as? HTTPURLResponse else {
+                if attempt < 2 { await gate.backoff(Double(2 << attempt)) ; continue }
+                return nil
+            }
+            if h.statusCode == 429 || h.statusCode >= 500 {
+                await gate.backoff(h.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? Double(4 << attempt))
+                continue
+            }
+            if h.statusCode == 404 { markMiss(cacheKey); return nil }
+            guard h.statusCode < 400, !d.isEmpty else { return nil }
+            try? d.write(to: f, options: .atomic)
+            return d
+        }
+        return nil
+    }
+}
+
+actor ReadRateGate {
+    private var last = Date.distantPast
+    private let interval: Double
+    init(interval: Double) { self.interval = interval }
+    func wait() async {
+        let slot = max(Date(), last.addingTimeInterval(interval))
+        last = slot
+        let d = slot.timeIntervalSinceNow
+        if d > 0 { try? await Task.sleep(nanoseconds: UInt64(d * 1_000_000_000)) }
+    }
+    func backoff(_ sec: Double) { last = max(last, Date().addingTimeInterval(min(max(sec, 1), 120))) }
 }

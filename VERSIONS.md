@@ -602,3 +602,8 @@
 - fileImporter 多选，类型限定 cbz/cbr/zip/rar/epub/pdf（UTType filenameExtension）；security-scoped + NSFileCoordinator 复制到 Application Support/Reading/Imported；同名同大小跳过。
 - 导入进扫描详情：读取中（copying/parsing）→ 补全资料（漫画）→ 完成；失败写原因。书用固定 sourceId（ReadImported.sid），ReadingFiles 直接读本机副本，合并 / ComicInfo / 封面 / 匹配同一套。
 - 详情 ⋯「删除本机副本」；从阅读库移除时也删副本。PDF 归到当前页（漫画 / 电子书）。
+
+## 1.23.219 (406) — 阅读元数据在线请求规范
+- ReadNet：统一 UA「HarkPlayer/版本 (jaksonou0315@gmail.com)」；按站点限速（Open Library ≤3 次/秒，AniList / Google Books ≤1 次/秒，Bangumi 原有 1.1 秒）；429 / 5xx 退避重试（Bangumi 也扩到 5xx）。
+- 结果缓存到 Caches/reading-net（同一 ISBN / 搜索词不重复请求）；404 / 查无封面记 miss，7 天后再试。ISBN 只在书里没封面时才查。AniList 只在 Bangumi 失败后、按书串行兜底。
+- 失败在扫描详情显示「补全资料失败」+ 重试。存储与缓存新增「阅读元数据缓存」。
