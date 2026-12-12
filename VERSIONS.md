@@ -612,3 +612,8 @@
 - ReadISBN.normalize：ISBN-13 校验（1/3 加权模 10）、ISBN-10 校验（模 11，末位 X），无效丢弃；ISBN-10 一律转 978 ISBN-13。
 - 电子书有有效 ISBN：ReadingMeta.fillISBN 按 ISBN 查 Google Books → Open Library 拿书名 / 作者 / 简介 / 封面，ISBN 一致才采用（沿用 ReadNet UA / 限速 / 缓存）。
 - 漫画自动采用要两项证据：书名 ≥0.95 且作者 / 年份差 ≤1 / 卷数接近之一；或书名完全一致且只有这一个高分候选。AniList 兜底同样要求唯一高分。不满足保持「未找到匹配」，前 5 个候选（带匹配度和依据）存 ReadMeta.suggest，「手动匹配信息」直接列出不重搜。已匹配 / 已锁定的不重算（setComicInfo 不再重排已匹配的）。
+
+## 1.23.221 (408) — 歌手别名语言标记
+- MusicArtistAlias：新键 music.artistLang（规整名 → zh-Hans / zh-Hant / ja / ko / en），旧数据不迁移，没标记按文字猜。
+- 来源：Apple Music 中国区中文名记 zh-Hans；MusicBrainz 别名 locale 直接用（同一次查询顺带取，不加请求）；含假名 ja、含谚文 ko；全汉字且 MB 国家 JP 记 ja。
+- display 顺序不变；标成 ja 的全汉字名排日韩一档；中国区中文名若就是标成日文的那个汉字名（规整后相同）不当中文。标记按名字存，手动合并 / 拆开自动跟着走。已查过的歌手不重查，以后新查的才带标记。

@@ -25,16 +25,48 @@ final class ArtistAlias: ObservableObject {
     /// 顺序：联网查到的中文名 → 别名里的简体中文 → 繁体中文 → 韩文 / 日文原名 → 主名
     static func display(_ name: String) -> String {
         let c = canon(name)
-        if let z = shared.zh[c.lowercased()], !z.isEmpty { return z }
         let all = [c] + Array(shared.names(of: c)).sorted()
+        // 1.23.221 中国区中文名如果其实就是标成日文的那个全汉字名（米津玄師 → 米津玄师），不当中文
+        if let z = shared.zh[c.lowercased()], !z.isEmpty, lang(z) != "ja", !all.contains(where: { lang($0) == "ja" && norm($0) == norm(z) }) { return z }
         func rank(_ s: String) -> Int {
-            if hasCJK(s) && !hasKana(s) && !hasHangul(s) { return hans(s) == s.lowercased() ? 0 : 1 }
-            if hasHangul(s) || hasKana(s) { return 2 }
+            let l = lang(s)
+            if l == "ja" || l == "ko" || hasHangul(s) || hasKana(s) { return 2 }
+            if hasCJK(s) {
+                if l == "zh-Hans" { return 0 }
+                if l == "zh-Hant" { return 1 }
+                return hans(s) == s.lowercased() ? 0 : 1
+            }
             return 3
         }
         let best = all.min { rank($0) < rank($1) } ?? c
         return rank(best) < rank(c) ? best : c
     }
+    // MARK: 1.23.221 别名语言标记（规整后的名字 → zh-Hans / zh-Hant / ja / ko / en）；没标记的按文字猜
+    nonisolated static let langKey = "music.artistLang"
+    @Published private(set) var langs: [String: String] = (UserDefaults.standard.dictionary(forKey: "music.artistLang") as? [String: String]) ?? [:]
+    /// 标记优先；没有就按假名 / 谚文猜，全汉字不猜（交给 display 的简繁判断）
+    static func lang(_ s: String) -> String? {
+        if let l = shared.langs[norm(s)], !l.isEmpty { return l }
+        if hasKana(s) { return "ja" }
+        if hasHangul(s) { return "ko" }
+        return nil
+    }
+    /// 记标记（已有的不覆盖）
+    func tag(_ names: [String: String]) {
+        var changed = false
+        for (n, l) in names where !n.isEmpty && !l.isEmpty && langs[n] == nil { langs[n] = l; changed = true }
+        if changed { UserDefaults.standard.set(langs, forKey: Self.langKey) }
+    }
+    static func mbLang(_ locale: String?) -> String? {
+        guard let l = locale?.lowercased() else { return nil }
+        if l.hasPrefix("ja") { return "ja" }
+        if l.hasPrefix("ko") { return "ko" }
+        if l.hasPrefix("en") { return "en" }
+        if l == "zh_hant" || l.hasPrefix("zh_tw") || l.hasPrefix("zh_hk") || l.hasPrefix("zh_mo") { return "zh-Hant" }
+        if l.hasPrefix("zh") { return "zh-Hans" }
+        return nil
+    }
+
     private let zhKey = "music.artistZh"   // 主名小写 → Apple Music 中国区中文名（"" = 没有）
     @Published private(set) var zh: [String: String] = (UserDefaults.standard.dictionary(forKey: "music.artistZh") as? [String: String]) ?? [:]
     /// 这位歌手的所有名字（主名 + 别名，小写）
@@ -174,7 +206,9 @@ final class ArtistAlias: ObservableObject {
         let mbTodo = all.filter { Self.isLatin($0) && mb[$0.lowercased()] == nil && !block.contains($0.lowercased()) }.sorted()
         for name in mbTodo.prefix(300) {
             if Task.isCancelled { break }
-            mb[name.lowercased()] = await Self.mbAliases(name)
+            let (al, tags) = await Self.mbAliases(name)
+            mb[name.lowercased()] = al
+            tag(tags)
             UserDefaults.standard.set(mb, forKey: mbKey)
             try? await Task.sleep(nanoseconds: 1_100_000_000)
         }
@@ -192,6 +226,7 @@ final class ArtistAlias: ObservableObject {
             guard let id = nm.compactMap({ ids[$0.lowercased()] }).first(where: { !$0.isEmpty }) else { continue }
             let z = await Self.zhName(id: id) ?? ""
             zh[c.lowercased()] = z
+            if !z.isEmpty { tag([Self.norm(z): "zh-Hans"]) }
             UserDefaults.standard.set(zh, forKey: zhKey)
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
@@ -231,23 +266,39 @@ final class ArtistAlias: ObservableObject {
     }
     private let mbKey = "music.artistAliasMB"   // 名字小写 → MusicBrainz 名字+别名（已规范化）；[] = 没对上
     /// 只认 score 100 且名字或别名和查询完全一致的那一位
-    private static func mbAliases(_ name: String) async -> [String] {
+    private static func mbAliases(_ name: String) async -> ([String], [String: String]) {
         var c = URLComponents(string: "https://musicbrainz.org/ws/2/artist/")!
         c.queryItems = [.init(name: "query", value: "artist:\"\(name)\" OR alias:\"\(name)\""), .init(name: "fmt", value: "json"), .init(name: "limit", value: "3")]
-        guard let u = c.url else { return [] }
+        guard let u = c.url else { return ([], [:]) }
         var req = URLRequest(url: u, timeoutInterval: 15)
         req.setValue("HarkPlayer/1.23 ( jaksonou0315@gmail.com )", forHTTPHeaderField: "User-Agent")
         guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
-              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["artists"] as? [[String: Any]] else { return [] }
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["artists"] as? [[String: Any]] else { return ([], [:]) }
         let want = norm(name)
         for x in rs {
             guard (x["score"] as? Int ?? 0) >= 100, let an = x["name"] as? String else { continue }
-            var names = [an] + ((x["aliases"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
+            let al = (x["aliases"] as? [[String: Any]]) ?? []
+            var names = [an] + al.compactMap { $0["name"] as? String }
             if let sn = x["sort-name"] as? String { names.append(sn) }
             let ns = Set(names.map(norm)).filter { !$0.isEmpty }
-            if ns.contains(want) { return Array(ns) }
+            guard ns.contains(want) else { continue }
+            // 1.23.221 顺带记语言：别名自带 locale；没有的看假名 / 谚文；全汉字且歌手国家是 JP → ja
+            let jp = (x["country"] as? String)?.uppercased() == "JP"
+            var tags: [String: String] = [:]
+            func guess(_ n: String) -> String? {
+                if hasKana(n) { return "ja" }
+                if hasHangul(n) { return "ko" }
+                if jp, hasCJK(n) { return "ja" }
+                return nil
+            }
+            for a in al {
+                guard let n = a["name"] as? String else { continue }
+                if let l = mbLang(a["locale"] as? String) ?? guess(n) { tags[norm(n)] = l }
+            }
+            if tags[norm(an)] == nil, let l = guess(an) { tags[norm(an)] = l }
+            return (Array(ns), tags)
         }
-        return []
+        return ([], [:])
     }
     /// 1.23.62：查 artistId 时顺带记下 Apple Music 的流派（名字小写 → primaryGenreName），地区分类用，不额外联网
     nonisolated static let genreKey = "music.artistGenre"   // 名字小写 → Apple Music artistId（"" = 查过没对上）
