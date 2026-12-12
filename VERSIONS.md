@@ -574,3 +574,9 @@
 - ⋯ 菜单：搜索全书、书签、书签与目录、笔记与划线、重命名（reading.titles，重扫保留）、从阅读库删除。
 - 选中文字菜单：划线 / 笔记 / 从这里朗读；笔记存 Reading/notes.json，目录页新增「笔记」标签。
 - 存储与缓存新增「听书背景音乐」「阅读导入字体」两行。
+
+## 1.23.214 (401) — 漫画章节名 / 合并 / 封面
+- 系列详情章节卡只显示章名（ReadName.chapterName：「0 5 序章」→「序章」，「1 第01话」→「第01话」），去掉「已读 · CBZ」行（已读勾保留）；全部章节列表同样去掉序号和格式。
+- 详情大标题用系列名（ComicInfo Series 优先，Title 只是章名）。
+- 同名漫画跨文件夹 / 跨来源合并（显示层 ReadingStore.merged()，按 ReadingMeta.displayTitle 规整；章节去重、按话数排序；ReadChapter.sid 记来源）。
+- 封面：漫画系列优先 Bangumi 在线封面；扫描封面取第 1 话（跳过序章 / 番外），包内 cover/folder/front 优先，前 4 页里挑彩色、跳过白页 / 黑页 / 小图（ReadCoverPick）；旧漫画封面缓存清一次（reading.cover.v214）。

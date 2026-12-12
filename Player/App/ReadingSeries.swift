@@ -41,7 +41,7 @@ enum ReadVolume {
     static func book(_ b: ReadBook, _ i: Int) -> ReadBook {
         guard i > 0, b.chapters.indices.contains(i) else { return b }
         let c = b.chapters[i]
-        return ReadBook(id: b.id + "#" + c.file.id, kind: b.kind, title: c.title, sourceId: b.sourceId, folderId: b.folderId, chapters: [c], added: b.added)
+        return ReadBook(id: b.id + "#" + c.file.id, kind: b.kind, title: c.title, sourceId: c.sid ?? b.sourceId, folderId: b.folderId, chapters: [c], added: b.added)
     }
     /// 1.23.203 电子书系列的某一卷：自己的文件、自己的进度（id = 系列 id#文件 id，进度汇总回系列）
     @MainActor static func ebook(_ b: ReadBook, _ chapter: Int?) -> ReadBook {
@@ -61,7 +61,7 @@ enum ReadVolume {
     }
     static func downloaded(_ b: ReadBook, _ c: ReadChapter) -> Bool {
         guard c.format != .images else { return false }
-        return FileManager.default.fileExists(atPath: ReadingFiles.localURL(b.sourceId, c.file).path)
+        return FileManager.default.fileExists(atPath: ReadingFiles.localURL(c.sid ?? b.sourceId, c.file).path)
     }
 }
 
@@ -168,9 +168,10 @@ struct ReadingSeriesView: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .center, endPoint: .bottom).allowsHitTesting(false)
             }
             VStack(spacing: 6) {
-                Text(b.title).font(.system(size: 32, weight: .bold)).multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.6)
+                // 1.23.214 标题用系列名（ComicInfo Series 优先；ComicInfo Title 只是章名）
+                Text(ReadingMeta.displayTitle(b)).font(.system(size: 32, weight: .bold)).multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.6)
                     .shadow(color: .black.opacity(0.5), radius: 8, x: 0, y: 2)
-                if let n = m?.displayName, ReadName.norm(n) != ReadName.norm(b.title) {
+                if let n = m?.displayName, ReadName.norm(n) != ReadName.norm(ReadingMeta.displayTitle(b)) {
                     Text(n).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
                 }
                 let sub = [m?.displayAuthors, b.isSeries ? "\(b.chapters.count) \(ReadName.isVolume(b.chapters[0].title) ? "卷" : "话")" : b.format.badge]
@@ -268,18 +269,7 @@ struct ReadingSeriesView: View {
                     }
                     .font(.body).padding(7)
                 }
-            Text("\(i + 1)  \(ReadName.label(c.title, series: b.title))").font(.subheadline.weight(.semibold)).lineLimit(1)
-            HStack(spacing: 4) {
-                switch st {
-                case .read: Text("已读")
-                case .reading(let t): Text(t).foregroundStyle(ReadingHomeView.gold)
-                case .unread: Text("未读")
-                }
-                Text("·")
-                Text(c.format.badge)
-                if ReadVolume.downloaded(b, c) { Image(systemName: "arrow.down.circle.fill").font(.caption2) }
-            }
-            .font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            Text(ReadName.chapterName(c.title, series: b.title)).font(.subheadline.weight(.semibold)).lineLimit(1)
         }
         .frame(width: 124, alignment: .leading)
         .contentShape(Rectangle())
@@ -442,8 +432,7 @@ struct ReadingChapterListView: View {
                                         ReadingCoverView(book: ReadVolume.book(b, i)).frame(width: 44, height: 62)
                                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Text("\(i + 1)  \(ReadName.label(c.title, series: b.title))").font(.body).lineLimit(1)
-                                            Text(c.format.badge).font(.caption).foregroundStyle(.white.opacity(0.55))
+                                            Text(ReadName.chapterName(c.title, series: b.title)).font(.body).lineLimit(1)
                                         }
                                         Spacer()
                                         switch ReadVolume.state(b, p, i) {

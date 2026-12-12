@@ -209,6 +209,32 @@ enum ReadName {
     }
 
     static func isVolume(_ t: String) -> Bool { order(t).0 == 0 }
+
+    /// 1.23.214 章节卡只显示章名：「0 5 序章」→「序章」，「1 第01话」→「第01话」，「12」→「第12话」
+    static func chapterName(_ title: String, series: String) -> String {
+        let l = label(title, series: series)
+        let ns = l as NSString
+        var start: Int?
+        for r in [volch, markers] {
+            if let m = r?.firstMatch(in: l, range: NSRange(location: 0, length: ns.length)) { start = min(start ?? m.range.location, m.range.location) }
+        }
+        if let st = start, st > 0 {
+            let head = ns.substring(to: st).trimmingCharacters(in: .whitespaces)
+            // 前面只是编号 / 空白才切掉
+            if head.allSatisfy({ $0.isNumber || $0.isWhitespace || "#._-".contains($0) }) {
+                return ns.substring(from: st).trimmingCharacters(in: .whitespaces)
+            }
+            return l
+        }
+        if start == nil {
+            let t = l.trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty, t.allSatisfy({ $0.isNumber }), let n = Int(t) { return "第\(n)话" }
+            // 「3 东老师」：去掉前面的纯数字
+            let parts = t.split(separator: " ", maxSplits: 1)
+            if parts.count == 2, parts[0].allSatisfy({ $0.isNumber }) { return String(parts[1]) }
+        }
+        return l
+    }
 }
 
 // MARK: - 信息

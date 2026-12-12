@@ -144,27 +144,28 @@ final class ReadComicVM: ObservableObject {
         loadingKeys.values.forEach { $0.cancel() }; loadingKeys = [:]
         chapter = c
         let ch = book.chapters[c]
+        let sid = ch.sid ?? book.sourceId      // 1.23.214 跨来源合并进来的话
         do {
             let src: ReadPageSource
             switch ch.format {
             case .images:
-                let files = try await ReadingFiles.images(book.sourceId, ch.file)
-                src = ReadFolderPages(sid: book.sourceId, files: files)
+                let files = try await ReadingFiles.images(sid, ch.file)
+                src = ReadFolderPages(sid: sid, files: files)
             case .zip, .rar:
-                let url = try await ReadingFiles.local(book.sourceId, ch.file)
+                let url = try await ReadingFiles.local(sid, ch.file)
                 // 有的 .cbr 其实是 ZIP，照样能开
                 guard ReadZip.isZip(url) else {
                     throw AppError.message(ch.format == .rar ? "暂不支持 RAR（CBR）格式。可以把它转成 CBZ / ZIP 后再添加。" : "不是有效的 ZIP / CBZ 文件")
                 }
                 let z: ReadZip
                 do { z = try await Task.detached { try ReadZip(url: url) }.value }
-                catch { ReadingFiles.invalidate(book.sourceId, ch.file); throw error }     // 1.23.198 坏缓存删掉，下次重新下载
+                catch { ReadingFiles.invalidate(sid, ch.file); throw error }     // 1.23.198 坏缓存删掉，下次重新下载
                 src = ReadZipPages(zip: z, entries: z.imageEntries)
             case .pdf:
-                let url = try await ReadingFiles.local(book.sourceId, ch.file)
+                let url = try await ReadingFiles.local(sid, ch.file)
                 // 1.23.198 PDF 在后台线程打开；打不开就删缓存
                 guard let doc = await Task.detached(priority: .userInitiated, operation: { ReadBox(PDFDocument(url: url)) }).value.v else {
-                    ReadingFiles.invalidate(book.sourceId, ch.file); throw AppError.message("PDF 打不开")
+                    ReadingFiles.invalidate(sid, ch.file); throw AppError.message("PDF 打不开")
                 }
                 src = ReadPDFPages(doc: doc)
             case .epub, .txt:

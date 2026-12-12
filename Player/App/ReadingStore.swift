@@ -73,6 +73,7 @@ struct ReadChapter: Codable, Hashable, Identifiable {
     var file: RemoteFile       // 压缩包 / PDF / 电子书文件，或者图片文件夹
     var format: ReadFormat
     var section: String? = nil     // 1.23.196 系列文件夹下的子文件夹名（单行本 / 连载 / 番外…）
+    var sid: UUID? = nil           // 1.23.214 跨来源合并进来的话：它自己的文件源
 }
 
 struct ReadBook: Codable, Hashable, Identifiable {
@@ -157,6 +158,11 @@ final class ReadingStore: ObservableObject {
         if let d = try? Data(contentsOf: Self.progFile), let p = try? dec.decode([String: ReadProgress].self, from: d) { progress = p }
         if let d = try? Data(contentsOf: Self.markFile), let m = try? dec.decode([String: [ReadBookmark]].self, from: d) { bookmarks = m }
         ReadingCache.trimSoon(delay: 20)      // 1.23.198 启动后按上限清一次
+        // 1.23.214 漫画封面改规则（跳过白页 / 内页，系列取第 1 话）：旧封面重新生成一次
+        if !UserDefaults.standard.bool(forKey: "reading.cover.v214") {
+            UserDefaults.standard.set(true, forKey: "reading.cover.v214")
+            for b in books where b.kind == .comic { ReadingCovers.forget(b.id) }
+        }
         // 1.23.198 一次性：CBR / RAR 暂不支持，从阅读库里拿掉（以后扫描也跳过）
         if !UserDefaults.standard.bool(forKey: "reading.cbr.drop.v1") {
             UserDefaults.standard.set(true, forKey: "reading.cbr.drop.v1")
@@ -263,8 +269,74 @@ final class ReadingStore: ObservableObject {
         }
     }
 
-    func list(_ k: ReadKind) -> [ReadBook] { books.filter { $0.kind == k } }
-    func book(_ id: String) -> ReadBook? { books.first { $0.id == id } }
+    func list(_ k: ReadKind) -> [ReadBook] { k == .comic ? merged().list.filter { $0.kind == k } : books.filter { $0.kind == k } }
+    func book(_ id: String) -> ReadBook? {
+        let m = merged()
+        let pid = m.owner[id] ?? id
+        if let b = m.byId[pid] { return b }
+        return books.first { $0.id == id }
+    }
+
+    // MARK: 1.23.214 同名漫画跨文件夹 / 跨来源合并（只在显示层；存的 books 不变，重扫不丢）
+
+    private struct MergedView { var sig: Int; var list: [ReadBook]; var byId: [String: ReadBook]; var members: [String: [String]]; var owner: [String: String] }
+    private var mergedCache: MergedView?
+    private func merged() -> MergedView {
+        var h = Hasher()
+        for b in books where b.kind == .comic { h.combine(b.id); h.combine(b.chapters.count); h.combine(ReadingMeta.shared.meta(b.id)?.ci?.series) }
+        let sig = h.finalize()
+        if let c = mergedCache, c.sig == sig { return c }
+        var groups: [String: [Int]] = [:]
+        var order: [String] = []
+        for (i, b) in books.enumerated() where b.kind == .comic {
+            let k = ReadName.norm(ReadingMeta.displayTitle(b))
+            guard !k.isEmpty else { continue }
+            if groups[k] == nil { order.append(k) }
+            groups[k, default: []].append(i)
+        }
+        var absorbed = Set<String>()
+        var replace: [String: ReadBook] = [:]
+        var members: [String: [String]] = [:]
+        var owner: [String: String] = [:]
+        func ckey(_ c: ReadChapter) -> String {
+            let o = ReadName.order(c.title)
+            return o.1 == .greatestFiniteMagnitude ? "f|" + c.file.id : "\(o.0)|\(o.1)"
+        }
+        for k in order {
+            guard let idx = groups[k], idx.count > 1 else { continue }
+            let sorted = idx.sorted { books[$0].chapters.count > books[$1].chapters.count }
+            var p = books[sorted[0]]
+            var seen = Set(p.chapters.map(ckey))
+            for j in sorted.dropFirst() {
+                let o = books[j]
+                for var c in o.chapters {
+                    let kk = ckey(c)
+                    if seen.contains(kk) { continue }
+                    seen.insert(kk)
+                    if c.sid == nil, o.sourceId != p.sourceId { c.sid = o.sourceId }
+                    p.chapters.append(c)
+                }
+                absorbed.insert(o.id)
+                owner[o.id] = p.id
+            }
+            if !p.chapters.contains(where: { $0.section != nil }) {
+                let keyed = p.chapters.enumerated().map { ($0.offset, ReadName.order($0.element.title), $0.element) }
+                p.chapters = keyed.sorted { a, b in
+                    if a.1.0 != b.1.0 { return a.1.0 < b.1.0 }
+                    if a.1.1 != b.1.1 { return a.1.1 < b.1.1 }
+                    return a.0 < b.0
+                }.map(\.2)
+            }
+            members[p.id] = sorted.map { books[$0].id }
+            replace[p.id] = p
+        }
+        let list = books.compactMap { absorbed.contains($0.id) ? nil : (replace[$0.id] ?? $0) }
+        var byId: [String: ReadBook] = [:]
+        for b in list { byId[b.id] = b }
+        let v = MergedView(sig: sig, list: list, byId: byId, members: members, owner: owner)
+        mergedCache = v
+        return v
+    }
 
     func prog(_ id: String) -> ReadProgress? { progress[id] }
     func setProgress(_ id: String, _ p: ReadProgress) {
@@ -359,7 +431,9 @@ final class ReadingStore: ObservableObject {
     }
 
     func removeBook(_ b: ReadBook) {
-        books.removeAll { $0.id == b.id }
+        let ids = Set(merged().members[b.id] ?? [b.id])
+        if ids.count > 1 { for id in ids where id != b.id { progress[id] = nil; bookmarks[id] = nil; ReadingCovers.forget(id) } }
+        books.removeAll { ids.contains($0.id) }
         progress[b.id] = nil; bookmarks[b.id] = nil
         ReadingCovers.forget(b.id)
         ReadNotes.shared.forget(b.id)
@@ -1353,8 +1427,16 @@ enum ReadingCovers {
         return f.size > 0 && f.size < 50 * 1024 * 1024
     }
 
-    private static func make(_ b: ReadBook) async -> UIImage? {
-        guard let c = b.chapters.first else { return nil }
+    private static func make(_ b0: ReadBook) async -> UIImage? {
+        guard let first = b0.chapters.first else { return nil }
+        // 1.23.214 漫画系列：封面取第 1 话（不是序章 / 番外）；跨来源合并的话用它自己的源
+        var c = first
+        if b0.kind == .comic, b0.chapters.count > 1 {
+            let main = b0.chapters.filter { $0.title.range(of: #"序章|序话|序話|番外|特典|特别篇|特別篇|后记|後記|prologue|extra"#, options: [.regularExpression, .caseInsensitive]) == nil }
+            c = main.first(where: { ReadName.order($0.title).1 == 1 }) ?? main.first ?? first
+        }
+        var b = b0
+        if let sid = c.sid { b.sourceId = sid }
         let px = 480
         do {
             if let cf = b.coverFile {     // Calibre cover.jpg
@@ -1371,12 +1453,13 @@ enum ReadingCovers {
                 // 1.23.196 没下载过：先用 Range 只读目录 + 封面图 + ComicInfo.xml，不支持再整本下载
                 if !ReadingFiles.isCached(b.sourceId, c.file), let rz = await RemoteZip.open(b.sourceId, c.file) {
                     let ci = await rz.comicInfo()
-                    let ims = rz.imageEntries
-                    let e0 = ims.first { ($0.name as NSString).lastPathComponent.lowercased().hasPrefix("cover") } ?? ims.first
-                    var img: UIImage?
-                    if let e = e0, let d = await rz.data(e) {
-                        img = await Task.detached(priority: .utility) { ReadImage.downsample(data: d, maxPixel: px) }.value
+                    var got: [UIImage] = []
+                    for e in ReadCoverPick.candidates(rz.imageEntries, name: { $0.name }) {
+                        guard let d = await rz.data(e), let i = await Task.detached(priority: .utility, operation: { ReadImage.downsample(data: d, maxPixel: px) }).value else { continue }
+                        got.append(i)
+                        if b.kind != .comic || ReadCoverPick.grade(i) == 2 { break }
                     }
+                    let img = ReadCoverPick.best(got)
                     if let ci, b.kind == .comic, !b.id.contains("#") { ReadingMeta.shared.setComicInfo(b.id, ci) }
                     if let img { return img }
                 }
@@ -1385,10 +1468,14 @@ enum ReadingCovers {
                 let (img, ci) = await Task.detached { () -> (UIImage?, ReadComicInfo?) in
                     guard ReadZip.isZip(u), let z = try? ReadZip(url: u) else { return (nil, nil) }
                     let ci = z.comicInfo       // 1.23.193 顺便读 ComicInfo.xml
-                    let ims = z.imageEntries       // 1.23.194 包里自带的 cover* 优先，其次第一页
-                    let e0 = ims.first { ($0.name as NSString).lastPathComponent.lowercased().hasPrefix("cover") } ?? ims.first
-                    guard let e = e0, let d = try? z.data(e) else { return (nil, ci) }
-                    return (ReadImage.downsample(data: d, maxPixel: px), ci)
+                    // 1.23.194 包里自带的 cover* 优先；1.23.214 跳过白页 / 黑页，优先彩色页
+                    var got: [UIImage] = []
+                    for e in ReadCoverPick.candidates(z.imageEntries, name: { $0.name }) {
+                        guard let d = try? z.data(e), let i = ReadImage.downsample(data: d, maxPixel: px) else { continue }
+                        got.append(i)
+                        if b.kind != .comic || ReadCoverPick.grade(i) == 2 { break }
+                    }
+                    return (ReadCoverPick.best(got), ci)
                 }.value
                 if let ci, b.kind == .comic, !b.id.contains("#") { ReadingMeta.shared.setComicInfo(b.id, ci) }
                 return img
@@ -1523,5 +1610,45 @@ enum ReadingCache {
             total -= it.bytes
             if total <= cap { break }
         }
+    }
+}
+
+
+// MARK: - 1.23.214 漫画封面挑图：cover / folder / front 优先，否则前 4 页里挑彩色、非空白的
+
+enum ReadCoverPick {
+    static func candidates<E>(_ ims: [E], name: (E) -> String) -> [E] {
+        let named = ims.filter { let n = (name($0) as NSString).lastPathComponent.lowercased(); return n.hasPrefix("cover") || n.hasPrefix("folder") || n.hasPrefix("front") }
+        var out = Array(named.prefix(1))
+        for e in ims.prefix(4) where out.count < 4 && !named.prefix(1).contains(where: { name($0) == name(e) }) { out.append(e) }
+        return out
+    }
+    /// 0 空白（近乎全白 / 全黑 / 太小），1 黑白页，2 彩色
+    static func grade(_ i: UIImage) -> Int {
+        guard let cg = i.cgImage, cg.width >= 120, cg.height >= 120 else { return 0 }
+        let w = 24, h = 24
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ok: Bool = px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard ok else { return 1 }
+        var white = 0, black = 0
+        var chroma = 0.0
+        for k in 0..<(w * h) {
+            let r = Double(px[k * 4]) / 255, g = Double(px[k * 4 + 1]) / 255, b = Double(px[k * 4 + 2]) / 255
+            let l = (r + g + b) / 3
+            if l > 0.9 { white += 1 }
+            if l < 0.08 { black += 1 }
+            chroma += max(r, g, b) - min(r, g, b)
+        }
+        let n = Double(w * h)
+        if Double(white) / n > 0.8 || Double(black) / n > 0.85 { return 0 }
+        return chroma / n > 0.08 ? 2 : 1
+    }
+    static func best(_ imgs: [UIImage]) -> UIImage? {
+        imgs.first { grade($0) == 2 } ?? imgs.first { grade($0) == 1 } ?? imgs.first
     }
 }

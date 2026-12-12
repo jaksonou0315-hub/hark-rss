@@ -381,6 +381,11 @@ struct ReadingCoverView: View {
             if (n.object as? String) == book.id, let c = ReadingCovers.cached(book.id) { img = c }
         }
         .task(id: book.id) {
+            // 1.23.214 漫画系列：Bangumi / 在线封面优先（扫描出来的可能是白页 / 内页）
+            if book.kind == .comic, !book.id.contains("#"), let u = ReadingMeta.shared.meta(book.id)?.cover {
+                if let c = ReadingCovers.cached(book.id) { img = c }
+                if let i = await BgmImages.load(u, maxPixel: 600) { img = i; return }
+            }
             if let c = ReadingCovers.cached(book.id) { img = c; return }
             // 1.23.198 没下载过的 PDF 漫画：先用 Bangumi 封面，不为封面整本下载
             if book.kind == .comic, book.format == .pdf, let c = book.chapters.first, !ReadingFiles.isCached(book.sourceId, c.file),
