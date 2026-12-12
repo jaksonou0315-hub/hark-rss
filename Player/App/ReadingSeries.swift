@@ -140,6 +140,12 @@ struct ReadingSeriesView: View {
                     Button { store.markFinished(b) } label: { Label("标为已读完", systemImage: "checkmark.circle") }
                     Button { store.clearProgress(b.id) } label: { Label("清除阅读进度", systemImage: "eraser") }
                 }
+                // 1.23.218 从「文件」导入的：删本机副本
+                if b.sourceId == ReadImported.sid || b.chapters.contains(where: { $0.sid == ReadImported.sid }) {
+                    Section {
+                        Button(role: .destructive) { store.removeBook(b); dismiss() } label: { Label("删除本机副本", systemImage: "trash") }
+                    }
+                }
             } label: {
                 Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44).glass(in: Circle(), interactive: true)
             }

@@ -62,6 +62,10 @@ final class ReadImport: ObservableObject {
         let name = b.chapters.count == 1 ? (b.chapters[0].file.name) : b.title
         put(Item(id: "b|" + b.id, name: name, kind: b.kind, stage: stage, error: error, bookId: b.id, folderId: b.folderId))
     }
+    /// 从「文件」导入的书（还没入库时也能记）
+    func track(_ bookId: String, name: String, kind: ReadKind, stage: ImportStage, error: String? = nil) {
+        put(Item(id: "b|" + bookId, name: name, kind: kind, stage: stage, error: error, bookId: bookId, folderId: nil))
+    }
     /// 扫描时跳过的文件（分卷 RAR 等）：直接记为失败
     func file(_ name: String, _ f: ReadFolder, error: String) {
         put(Item(id: "x|" + f.id + "|" + name, name: name, kind: f.kind, stage: .failed, error: error, bookId: nil, folderId: f.id))

@@ -446,8 +446,16 @@ final class ReadingStore: ObservableObject {
         saveLibrary(); saveProgressSoon()
     }
 
+    /// 1.23.218 从「文件」导入的书入库
+    func addImported(_ b: ReadBook) {
+        books.removeAll { $0.id == b.id }
+        books.append(b)
+        saveLibrary()
+    }
+
     func removeBook(_ b: ReadBook) {
         let ids = Set(merged().members[b.id] ?? [b.id])
+        for x in books where ids.contains(x.id) { ReadImported.deleteFiles(x) }     // 1.23.218 本机导入的删副本
         if ids.count > 1 { for id in ids where id != b.id { progress[id] = nil; bookmarks[id] = nil; ReadingCovers.forget(id) } }
         books.removeAll { ids.contains($0.id) }
         progress[b.id] = nil; bookmarks[b.id] = nil
@@ -1046,6 +1054,7 @@ enum ReadingFiles {
     private static var inflight: [String: Task<URL, Error>] = [:]
 
     nonisolated static func localURL(_ sid: UUID, _ f: RemoteFile) -> URL {
+        if sid == ReadImported.sid { return ReadImported.dir.appendingPathComponent(f.path) }     // 1.23.218 从「文件」导入的本机副本
         let e = f.ext.isEmpty ? "bin" : f.ext
         return dir.appendingPathComponent(ReadExt.hash(sid.uuidString + "|" + f.id) + "." + e)
     }
@@ -1060,6 +1069,7 @@ enum ReadingFiles {
 
     /// 1.23.198 解析失败：删掉缓存（下次重新下载）
     nonisolated static func invalidate(_ sid: UUID, _ f: RemoteFile) {
+        if sid == ReadImported.sid { return }       // 本机导入的副本不删
         let u = localURL(sid, f)
         try? FileManager.default.removeItem(at: u)
         try? FileManager.default.removeItem(at: u.deletingLastPathComponent().appendingPathComponent("epub-" + u.deletingPathExtension().lastPathComponent, isDirectory: true))

@@ -64,6 +64,11 @@ struct RootView: View {
                 Tab(value: 4, role: .search) { LibrarySearchView() }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .readingAddSource)) { _ in
+            // 1.23.218 阅读「添加文件夹来源」：去文件源，打开添加来源
+            tab = 1; lastTab = 1
+            ReadAfter.run(0.4) { NotificationCenter.default.post(name: .openSourceManager, object: nil) }
+        }
         .onChange(of: tab) { old, new in
             if new == 4 && lastTab == 1 && !favSearch {
                 // On 文件源 the search slot is a ＋ that opens 文件源管理.

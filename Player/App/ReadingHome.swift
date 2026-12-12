@@ -66,6 +66,7 @@ struct ReadingHomeView: View {
 
     @ObservedObject private var imp = ReadImport.shared
     @State private var showImport = false
+    @State private var showAdd = false
     private var statusLine: String? {
         if let s = store.status, store.statusKind == nil || store.statusKind == kind { return s }
         let a = imp.items.filter { $0.kind == kind && $0.stage.active }.count
@@ -111,6 +112,7 @@ struct ReadingHomeView: View {
             .scrollIndicators(.hidden)
             .refreshable { store.rescanAll(kind) }      // 1.23.190 下拉 = 重新扫描阅读库（右上角菜单去掉了）
             .sheet(isPresented: $showImport) { ReadingImportSheet().presentationDetents([.medium, .large]) }
+            .sheet(isPresented: $showAdd) { ReadingAddSheet(kind: kind) }
             .hideTopEdge()
         }
         .foregroundStyle(.white)
@@ -133,6 +135,12 @@ struct ReadingHomeView: View {
         HStack(alignment: .center) {
             Text("阅读").font(.system(size: 40, weight: .bold))
             Spacer(minLength: 8)
+            // 1.23.218 添加到阅读（文件夹来源 / 从「文件」导入）
+            Button { showAdd = true } label: {
+                Image(systemName: "plus").font(.headline).frame(width: 40, height: 40).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .glass(in: Circle(), interactive: true)
         }
         .padding(.horizontal, 16)
     }
