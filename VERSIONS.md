@@ -607,3 +607,8 @@
 - ReadNet：统一 UA「HarkPlayer/版本 (jaksonou0315@gmail.com)」；按站点限速（Open Library ≤3 次/秒，AniList / Google Books ≤1 次/秒，Bangumi 原有 1.1 秒）；429 / 5xx 退避重试（Bangumi 也扩到 5xx）。
 - 结果缓存到 Caches/reading-net（同一 ISBN / 搜索词不重复请求）；404 / 查无封面记 miss，7 天后再试。ISBN 只在书里没封面时才查。AniList 只在 Bangumi 失败后、按书串行兜底。
 - 失败在扫描详情显示「补全资料失败」+ 重试。存储与缓存新增「阅读元数据缓存」。
+
+## 1.23.220 (407) — 匹配证据
+- ReadISBN.normalize：ISBN-13 校验（1/3 加权模 10）、ISBN-10 校验（模 11，末位 X），无效丢弃；ISBN-10 一律转 978 ISBN-13。
+- 电子书有有效 ISBN：ReadingMeta.fillISBN 按 ISBN 查 Google Books → Open Library 拿书名 / 作者 / 简介 / 封面，ISBN 一致才采用（沿用 ReadNet UA / 限速 / 缓存）。
+- 漫画自动采用要两项证据：书名 ≥0.95 且作者 / 年份差 ≤1 / 卷数接近之一；或书名完全一致且只有这一个高分候选。AniList 兜底同样要求唯一高分。不满足保持「未找到匹配」，前 5 个候选（带匹配度和依据）存 ReadMeta.suggest，「手动匹配信息」直接列出不重搜。已匹配 / 已锁定的不重算（setComicInfo 不再重排已匹配的）。

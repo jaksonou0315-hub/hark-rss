@@ -281,6 +281,8 @@ struct ReadMeta: Codable, Hashable {
     var fetched: Date?
     var ci: ReadComicInfo?      // ComicInfo.xml（优先于 Bangumi，不被覆盖）
     var anilist: Int?           // 1.23.214 Bangumi 没匹配时用 AniList 补全
+    var isbn: String?           // 1.23.220 电子书按 ISBN 匹配
+    var suggest: [BgmCandidate]?    // 1.23.220 证据不够没自动采用的前几个候选（手动匹配时直接列出）
 
     var displaySummary: String? { (ci?.summary).flatMap { $0.isEmpty ? nil : $0 } ?? summary }
     var displayAuthors: String? {
@@ -291,7 +293,7 @@ struct ReadMeta: Codable, Hashable {
     var displayName: String? { nameCN.flatMap { $0.isEmpty ? nil : $0 } ?? name }
 }
 
-struct BgmCandidate: Identifiable, Hashable {
+struct BgmCandidate: Identifiable, Hashable, Codable {
     var id: Int
     var name: String
     var nameCN: String
@@ -301,6 +303,8 @@ struct BgmCandidate: Identifiable, Hashable {
     var series: Bool
     var aliases: [String]
     var authors: [String] = []       // 1.23.214 打分用（作者）
+    var score: Double? = nil         // 1.23.220 自动匹配时的分数和依据（手动匹配列表里显示）
+    var why: String? = nil
     var title: String { nameCN.isEmpty ? name : nameCN }
     var year: String? { date.map { String($0.prefix(4)) } }
 }
@@ -545,29 +549,48 @@ final class ReadingMeta: ObservableObject {
             if !writer.isEmpty, c.authors.contains(where: { let a = ReadName.norm($0); return !a.isEmpty && (writer.contains(a) || a.contains(writer)) }) { s += 0.15 }
             return s
         }
-        var best: (BgmCandidate, Double)?
+        // 1.23.220 自动采用要两项证据：书名 ≥0.95 且（作者 / 年份差 ≤1 / 卷数接近）之一；或书名完全一致且只有这一个高分候选
+        let localYear = (m.ci?.year).flatMap { Int($0.prefix(4)) }
+        let book = ReadingStore.shared.book(id)
+        let volCount: Int? = book.flatMap { b in b.chapters.count > 1 && ReadName.isVolume(b.chapters[0].title) ? b.chapters.count : nil }
+        var scored: [(c: BgmCandidate, name: Double, author: Bool, year: Bool, vol: Bool)] = []
+        var seen = Set<Int>()
         var bgmOK = true
         do {
             for v in variants {
                 let list = try await BgmAPI.search(v)
-                for c in list {
-                    let s = score(c)
-                    if s >= 0.78, s > (best?.1 ?? 0) { best = (c, s) }
+                for c in list where !seen.contains(c.id) {
+                    seen.insert(c.id)
+                    let name = min(1, BgmAPI.similarity(q, c) - (c.series ? 0.05 : 0))
+                    let au = !writer.isEmpty && c.authors.contains(where: { let a = ReadName.norm($0); return !a.isEmpty && (writer.contains(a) || a.contains(writer)) })
+                    let yr = localYear != nil && c.year.flatMap { Int($0) }.map { abs($0 - localYear!) <= 1 } == true
+                    let vo = volCount != nil && c.volumes.map { abs($0 - volCount!) <= 1 } == true
+                    scored.append((c, name, au, yr, vo))
                 }
-                if let b = best, b.1 >= 0.95 { break }
+                if scored.contains(where: { $0.name >= 0.95 && ($0.author || $0.year || $0.vol) }) { break }
             }
         } catch { bgmOK = false }
-        guard let pick = best?.0 else {
+        let high = scored.filter { $0.name >= 0.78 }
+        let ok = scored.filter { x in (x.name >= 0.95 && (x.author || x.year || x.vol)) || (x.name >= 0.999 && high.count == 1) }
+        let pick = ok.max(by: { $0.name < $1.name })?.c
+        guard let pick else {
+            // 前几个候选留着，手动匹配时直接列出
+            let top = scored.sorted { $0.name > $1.name }.prefix(5).map { x -> BgmCandidate in
+                var c = x.c
+                c.score = (x.name * 100).rounded() / 100
+                c.why = (["书名"] + (x.author ? ["作者"] : []) + (x.year ? ["年份"] : []) + (x.vol ? ["卷数"] : [])).joined(separator: "+")
+                return c
+            }
             // 1.23.214 兜底：AniList（免 key）
-            if let a = await AniListAPI.match(variants, score: { BgmAPI.similarity(q, $0) }) {
+            if top.isEmpty, let a = await AniListAPI.match(variants, score: { BgmAPI.similarity(q, $0) }) {
                 if metas[id]?.locked == true { return }
                 var n = a
                 n.ci = metas[id]?.ci
                 commit(id, n); return
             }
-            if !bgmOK { setFailed(id); return }
+            if !bgmOK && top.isEmpty { setFailed(id); return }
             var n = metas[id] ?? ReadMeta()
-            if !n.locked { n.state = .notFound; n.fetched = Date() }
+            if !n.locked { n.state = .notFound; n.fetched = Date(); n.suggest = top.isEmpty ? nil : top }
             commit(id, n); return
         }
         do { try await BgmAPI.detail(pick.id, into: &m) } catch { setFailed(id); return }
@@ -608,6 +631,19 @@ final class ReadingMeta: ObservableObject {
         commit(bookId, m)
     }
 
+    /// 1.23.220 电子书：有有效 ISBN 时按 ISBN 补全（已匹配 / 已锁定的不重算）
+    func fillISBN(_ bookId: String, _ isbn: String) {
+        let cur = metas[bookId]
+        guard cur?.locked != true, cur?.state != .matched, !busy.contains(bookId) else { return }
+        busy.insert(bookId)
+        Task {
+            let m = await ReadISBN.meta(isbn)
+            busy.remove(bookId)
+            guard metas[bookId]?.locked != true else { return }
+            if var m { m.ci = metas[bookId]?.ci; commit(bookId, m) }
+        }
+    }
+
     /// 解除手动匹配（之后可再自动补全）
     func unlock(_ b: ReadBook) {
         var m = metas[b.id] ?? ReadMeta()
@@ -624,7 +660,7 @@ final class ReadingMeta: ObservableObject {
         metas[bookId] = m
         save()
         // 1.23.198 新拿到 Series：没手动锁定的按 Series 重新补全
-        if let sr = ci.series, !sr.isEmpty, !m.locked, ReadName.norm(sr) != ReadName.norm(ReadingStore.shared.book(bookId)?.title ?? "") {
+        if let sr = ci.series, !sr.isEmpty, !m.locked, m.state != .matched, ReadName.norm(sr) != ReadName.norm(ReadingStore.shared.book(bookId)?.title ?? "") {
             enqueue(bookId, sr, force: true, front: false)
         }
     }
@@ -724,6 +760,7 @@ enum AniListAPI {
     private static let q = "query($s:String){Page(perPage:8){media(search:$s,type:MANGA){id title{romaji native english} synonyms coverImage{extraLarge large} description(asHtml:false) averageScore startDate{year} volumes genres staff(perPage:4){nodes{name{full native}}}}}}"
     static func match(_ variants: [String], score: (BgmCandidate) -> Double) async -> ReadMeta? {
         var best: ([String: Any], Double)?
+        var highs = 0
         for v in variants {
             var r = URLRequest(url: URL(string: "https://graphql.anilist.co")!, timeoutInterval: 15)
             r.httpMethod = "POST"
@@ -739,11 +776,13 @@ enum AniListAPI {
                 let c = BgmCandidate(id: id, name: t["native"] as? String ?? "", nameCN: t["romaji"] as? String ?? "", image: nil, date: nil, volumes: nil, series: false,
                                      aliases: ([t["english"] as? String] + (x["synonyms"] as? [String] ?? []).map { Optional($0) }).compactMap { $0 })
                 let s = score(c)
-                if s >= 0.8, s > (best?.1 ?? 0) { best = (x, s) }
+                if s >= 0.78 { highs += 1 }
+                if s >= 0.95, s > (best?.1 ?? 0) { best = (x, s) }
             }
-            if let b = best, b.1 >= 0.95 { break }
+            if best != nil { break }
         }
-        guard let x = best?.0 else { return nil }
+        // 1.23.220 书名几乎一致且只有这一个高分候选才自动采用
+        guard let x = best?.0, highs == 1 else { return nil }
         var m = ReadMeta()
         let t = x["title"] as? [String: Any] ?? [:]
         m.anilist = x["id"] as? Int
@@ -777,14 +816,70 @@ enum ReadISBN {
         m[id] = v
         UserDefaults.standard.set(m, forKey: "reading.isbn")
     }
-    /// dc:identifier 里的 ISBN-10 / 13
+    /// dc:identifier 里的 ISBN：校验位不对的丢掉；ISBN-10 一律转成 978 开头的 ISBN-13
     static func extract(_ ids: [String]) -> String? {
         for s in ids {
             let d = s.uppercased().filter { $0.isNumber || $0 == "X" }
-            if d.count == 13, d.hasPrefix("978") || d.hasPrefix("979") { return d }
-            if d.count == 10 { return d }
+            if let v = normalize(d) { return v }
         }
         return nil
+    }
+    static func normalize(_ d: String) -> String? {
+        let c = Array(d)
+        if c.count == 13, d.hasPrefix("978") || d.hasPrefix("979"), c.allSatisfy(\.isNumber) {
+            let n = c.compactMap { $0.wholeNumberValue }
+            let sum = n.prefix(12).enumerated().reduce(0) { $0 + $1.element * ($1.offset % 2 == 0 ? 1 : 3) }
+            return (10 - sum % 10) % 10 == n[12] ? d : nil
+        }
+        if c.count == 10, c.prefix(9).allSatisfy(\.isNumber) {
+            let n = c.prefix(9).compactMap { $0.wholeNumberValue }
+            let last = c[9] == "X" ? 10 : (c[9].wholeNumberValue ?? -1)
+            guard last >= 0 else { return nil }
+            let sum = n.enumerated().reduce(0) { $0 + $1.element * (10 - $1.offset) } + last
+            guard sum % 11 == 0 else { return nil }
+            let body = "978" + String(c.prefix(9))
+            let b = Array(body).compactMap { $0.wholeNumberValue }
+            let s13 = b.enumerated().reduce(0) { $0 + $1.element * ($1.offset % 2 == 0 ? 1 : 3) }
+            return body + String((10 - s13 % 10) % 10)
+        }
+        return nil
+    }
+    /// 1.23.220 按 ISBN 拿书名 / 作者 / 简介 / 封面（Google Books → Open Library），ISBN 一致才采用
+    static func meta(_ isbn: String) async -> ReadMeta? {
+        if let u = URL(string: "https://www.googleapis.com/books/v1/volumes?q=isbn:\(isbn)"),
+           let d = await ReadNet.fetch(URLRequest(url: u, timeoutInterval: 20), gate: ReadNet.google, cacheKey: "gb|" + isbn),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let items = o["items"] as? [[String: Any]] {
+            for it in items {
+                guard let vi = it["volumeInfo"] as? [String: Any] else { continue }
+                let ids = (vi["industryIdentifiers"] as? [[String: Any]] ?? []).compactMap { ($0["identifier"] as? String).flatMap(normalize) }
+                guard ids.contains(isbn) else { continue }
+                var m = ReadMeta()
+                m.isbn = isbn
+                m.name = vi["title"] as? String
+                m.authors = vi["authors"] as? [String] ?? []
+                m.summary = vi["description"] as? String
+                m.date = (vi["publishedDate"] as? String).map { String($0.prefix(4)) }
+                if let l = vi["imageLinks"] as? [String: Any], let c = (l["extraLarge"] ?? l["large"] ?? l["medium"] ?? l["thumbnail"]) as? String {
+                    m.cover = c.replacingOccurrences(of: "http://", with: "https://").replacingOccurrences(of: "&edge=curl", with: "")
+                }
+                m.state = .matched; m.fetched = Date()
+                return m
+            }
+        }
+        guard let u = URL(string: "https://openlibrary.org/search.json?isbn=\(isbn)&fields=title,author_name,first_publish_year,cover_i,isbn&limit=1"),
+              let d = await ReadNet.fetch(URLRequest(url: u, timeoutInterval: 20), gate: ReadNet.openLibrary, cacheKey: "ol|" + isbn),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let doc = (o["docs"] as? [[String: Any]])?.first,
+              (doc["isbn"] as? [String] ?? []).compactMap(normalize).contains(isbn) else { return nil }
+        var m = ReadMeta()
+        m.isbn = isbn
+        m.name = doc["title"] as? String
+        m.authors = doc["author_name"] as? [String] ?? []
+        m.date = (doc["first_publish_year"] as? Int).map { "\($0)" }
+        if let ci = doc["cover_i"] as? Int { m.cover = "https://covers.openlibrary.org/b/id/\(ci)-L.jpg" }
+        m.state = .matched; m.fetched = Date()
+        return m
     }
     static func cover(_ isbn: String) async -> Data? {
         // 1.23.219 查过没封面的 ISBN 7 天内不再请求

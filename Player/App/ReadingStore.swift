@@ -1560,7 +1560,7 @@ enum ReadingCovers {
                         return (ReadEpub.coverData(k, ok: { ReadImage.canDecode($0) }).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k), ReadEpub.isbn(k))
                     }
                     if b.kind == .ebook, a != nil { ReadingStore.shared.setInfo(b.id, title: nil, author: a) }
-                    if let isbn { ReadISBN.set(b.id, isbn) }
+                    if let isbn { ReadISBN.set(b.id, isbn); if b.kind == .ebook { ReadingMeta.shared.fillISBN(b0.id, isbn) } }
                     if let img { return img }
                     // 1.23.214 书里没封面：按 ISBN 查 Open Library / Google Books
                     if let isbn, let d = await ReadISBN.cover(isbn), let i = ReadImage.downsample(data: d, maxPixel: px) { return i }
@@ -1573,7 +1573,7 @@ enum ReadingCovers {
                     return (ReadEpub.coverData(k, ok: { ReadImage.canDecode($0) }).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k), ReadEpub.isbn(k))
                 }.value
                 if b.kind == .ebook { ReadingStore.shared.setInfo(b.id, title: nil, author: a) }
-                if let isbn { ReadISBN.set(b.id, isbn) }
+                if let isbn { ReadISBN.set(b.id, isbn); if b.kind == .ebook { ReadingMeta.shared.fillISBN(b0.id, isbn) } }
                 if img == nil, let isbn, let d = await ReadISBN.cover(isbn), let i = ReadImage.downsample(data: d, maxPixel: px) { return i }
                 return img
             case .txt:

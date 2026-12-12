@@ -505,7 +505,7 @@ struct ReadingMatchSheet: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(c.title).font(.body).lineLimit(2)
                                     if !c.nameCN.isEmpty, c.nameCN != c.name { Text(c.name).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                                    Text([c.year, c.volumes.map { "\($0) 卷" }, c.series ? "系列" : "单行本"].compactMap { $0 }.joined(separator: " · "))
+                                    Text([c.year, c.volumes.map { "\($0) 卷" }, c.series ? "系列" : "单行本", c.score.map { "匹配度 \(String(format: "%.2f", $0))" + (c.why.map { "（\($0)）" } ?? "") }].compactMap { $0 }.joined(separator: " · "))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
@@ -526,6 +526,8 @@ struct ReadingMatchSheet: View {
             if q.isEmpty {
                 let c = ReadName.clean(book.title)
                 q = c.isEmpty ? book.title : c
+                // 1.23.220 自动匹配时留下的候选：直接列出，不重新搜索
+                if let sg = ReadingMeta.shared.meta(book.id)?.suggest, !sg.isEmpty { results = sg; return }
                 await search()
             }
         }
