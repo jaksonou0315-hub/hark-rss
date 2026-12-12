@@ -1,7 +1,7 @@
 import Foundation
 import Compression
 
-/// 1.23.224 在线歌词多来源：网易云（lrc / yrc 逐字 / tlyric 翻译）、QQ 音乐（lrc + 翻译）、酷狗（KRC 逐字解密 + 翻译）、
+/// 1.23.224 在线歌词多来源：网易云（lrc / yrc 逐字 / tlyric 翻译）、QQ 音乐（lrc + 翻译，1.23.228 起 QRC 逐字）、酷狗（KRC 逐字解密 + 翻译）、
 /// Bugs（韩文，逐行）、Genius（纯文字兜底）。只在用户点「在线搜索歌词」或刮削页手动搜索时查。
 /// 自动挑选：歌名（去括号后缀、繁简归一）+ 歌手（含别名）一致、时长差 ≤ 3 秒，对不上就下一家；一家失败静默跳过。
 /// 逐字统一转成增强 LRC：[mm:ss.xx]<mm:ss.xx>字<mm:ss.xx>字…；翻译写成同一时间戳的第二行（Lyrics.parse 已支持）。
@@ -185,7 +185,7 @@ enum LyricSrc {
         return words > 0 ? out.joined(separator: "\n") : nil
     }
 
-    // MARK: QQ 音乐（lrc + 翻译；QRC 逐字需要 QQ 自己的 DES 变体解密，这版没做）
+    // MARK: QQ 音乐（lrc + 翻译；QRC 逐字见 MusicQRC.swift）
     static func qqSearch(_ q: String, n: Int = 10) async -> [Cand] {
         guard let u = url("https://c.y.qq.com/soso/fcgi-bin/client_search_cp", [("w", q), ("format", "json"), ("p", "1"), ("n", "\(n)"), ("cr", "1")]),
               let o = await json(u, referer: "https://y.qq.com/") as? [String: Any],
@@ -193,7 +193,8 @@ enum LyricSrc {
         return list.compactMap { s in
             guard let mid = s["songmid"] as? String else { return nil }
             let ar = ((s["singer"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
-            return Cand(source: "QQ 音乐", key: mid, title: htmlUnescape(s["songname"] as? String ?? ""), artists: ar, duration: s["interval"] as? Double)
+            let sid = (s["songid"] as? Int).map(String.init) ?? (s["songid"] as? String) ?? ""
+            return Cand(source: "QQ 音乐", key: mid, title: htmlUnescape(s["songname"] as? String ?? ""), artists: ar, duration: s["interval"] as? Double, extra: sid)
         }
     }
     static func qqLyric(_ c: Cand) async -> Got? {
@@ -201,6 +202,8 @@ enum LyricSrc {
               let o = await json(u, referer: "https://y.qq.com/") as? [String: Any],
               let l = (o["lyric"] as? String).map(htmlUnescape), !l.trimmed.isEmpty, l.contains("[") else { return nil }
         let tr = (o["trans"] as? String).map(htmlUnescape)
+        // 1.23.228 逐字走单独通道（MusicQRC.swift），失败就用上面的逐行
+        if let w = await QQQRC.fetch(songID: c.extra) { return Got(text: mergeTranslation(w, tr), word: true) }
         return Got(text: mergeTranslation(l, tr), word: false)
     }
 

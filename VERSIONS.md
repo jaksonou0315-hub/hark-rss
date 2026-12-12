@@ -647,3 +647,4 @@
 
 ## 1.23.227 (414)
 - 修 226 编译：AlbumPairing.pair 表达式拆开（type-check 超时）。
+- 1.23.228 (415): QQ 音乐 QRC 逐字歌词单独通道（MusicQRC.swift：lyric_download.fcg → QQ 版 3DES → zlib → 增强 LRC），失败退回 QQ 逐行；qqSearch 带 songid。
