@@ -418,6 +418,8 @@ final class Pan123Provider: SourceProvider {
             let d = o.dict("data") ?? [:]
             let list = d.arr("InfoList")
             for it in list {
+                // 1.23.243 回收站里的（Trashed）不算
+                if (it["Trashed"] as? Bool) == true || it.int("Trashed") == 1 { continue }
                 let id = String(it.int64("FileId") ?? 0)
                 var f = RemoteFile(id: id, name: it.str("FileName") ?? "", path: id, isDir: it.int("Type") == 1, size: it.int64("Size") ?? 0)
                 f.meta["etag"] = Self.etagOf(it)

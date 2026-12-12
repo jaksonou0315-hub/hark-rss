@@ -593,13 +593,13 @@ final class ReadingStore: ObservableObject {
                 let r = try await ReadingScanner.scan(p, f)
                 let found = r.books
                 let oldIds = Set(books.filter { $0.folderId == f.id }.map(\.id))
-                merge(found, f, complete: r.complete, alias: r.alias)
+                merge(found, f, complete: r.complete, alias: r.alias, listed: r.listed, seen: r.seen)
                 // 1.23.216 扫描详情：新书（漫画接着补全资料）
                 for b in found where !oldIds.contains(b.id) {
                     let st = ReadingMeta.shared.meta(b.id)?.state
                     ReadImport.shared.book(b, b.kind == .comic && (st == nil || st == ReadMeta.State.none) ? .searchingMetadata : .completed)
                 }
-                for n in r.skipped { ReadImport.shared.file(n, f, error: ReadRarError.multiVolume.errorDescription ?? "分卷 RAR") }
+                for n in r.skipped { ReadImport.shared.file(n, f, error: ReadRarError.multiVolume.errorDescription ?? "分卷 RAR", stage: .skipped) }
                 ReadImport.shared.folder(f, .completed)
                 var st = "「\(f.name)」：\(found.count) 本"
                 if !r.complete { st += "（部分子文件夹没读到，已保留原有的书）" }
@@ -617,7 +617,7 @@ final class ReadingStore: ObservableObject {
         scanning = false
     }
 
-    private func merge(_ found: [ReadBook], _ f: ReadFolder, complete: Bool, alias: [String: String] = [:]) {
+    private func merge(_ found: [ReadBook], _ f: ReadFolder, complete: Bool, alias: [String: String] = [:], listed: Set<String> = [], seen: Set<String> = []) {
         guard folders.contains(where: { $0.id == f.id }) else { return }   // 扫描期间被移除了
         let old = Dictionary(books.filter { $0.folderId == f.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let fresh = found.map { b -> ReadBook in var b = b; if let o = old[b.id] { b.added = o.added }; return b }
@@ -653,7 +653,19 @@ final class ReadingStore: ObservableObject {
             if ebookSeries, let p = progress[nid] { rollUp(nid, p) }
         }
         // 1.23.198 子文件夹没列出来（扫描不完整）：只增不删，旧书保留
-        let kept = complete ? [] : old.values.filter { !freshIds.contains($0.id) && !moved.contains($0.id) }
+        // 1.23.243 但所在文件夹这次列出来了、文件却不在了 → 网盘里删掉了，不再保留
+        func gone(_ b: ReadBook) -> Bool {
+            !b.chapters.isEmpty && b.chapters.allSatisfy { c in
+                guard !seen.contains(c.file.id) else { return false }
+                let pid = c.file.meta["pid"] ?? ""
+                let ppath = (c.file.path as NSString).deletingLastPathComponent
+                return (!pid.isEmpty && listed.contains(pid)) || (c.file.path.hasPrefix("/") && listed.contains(ppath))
+            }
+        }
+        let kept = complete ? [] : old.values.filter { !freshIds.contains($0.id) && !moved.contains($0.id) && !gone($0) }
+        if !complete {
+            for (id, ob) in old where !freshIds.contains(id) && !moved.contains(id) && gone(ob) { ReadingCovers.forget(id); Self.deleteFiles(ob) }
+        }
         books.removeAll { $0.folderId == f.id || freshIds.contains($0.id) }   // 1.23.194 同一文件夹 / 文件加两次不重复
         books.append(contentsOf: fresh + kept)
         // 1.23.189 重扫后不见了的书：封面、下载的文件清掉（进度留着，文件回来还能接着读）
@@ -733,12 +745,33 @@ enum ReadingScanner {
         var incomplete = false      // 1.23.198 有子文件夹列表出错 / 超过上限没走完
         var unsupported = 0         // 1.23.198 跳过的 CBR / RAR（1.23.217 起只剩分卷 RAR 的后续卷）
         var skipped: [String] = []
+        // 1.23.243 扫描详情实时进度 + 已列出的文件夹 / 见到的文件（判断删掉的书）
+        var folder: ReadFolder?
+        var live = ReadImport.Live()
+        var lastPush = Date.distantPast
+        var listed = Set<String>()
+        var seen = Set<String>()
+        func found(_ name: String) {
+            live.files += 1
+            if !live.recent.contains(name) { live.recent.append(name); if live.recent.count > 30 { live.recent.removeFirst() } }
+        }
+        @MainActor func push(_ force: Bool = false) {
+            guard let f = folder, force || Date().timeIntervalSince(lastPush) > 0.25 else { return }
+            lastPush = Date(); ReadImport.shared.liveSet(f.id, live)
+        }
+        @MainActor func fail(_ name: String, _ msg: String, stage: ImportStage = .failed) {
+            guard let f = folder else { return }
+            ReadImport.shared.file(name, f, error: msg, stage: stage)
+        }
     }
-    struct Result { var books: [ReadBook]; var complete: Bool; var unsupported: Int; var alias: [String: String] = [:]; var skipped: [String] = [] }
+    struct Result { var books: [ReadBook]; var complete: Bool; var unsupported: Int; var alias: [String: String] = [:]; var skipped: [String] = []; var listed: Set<String> = []; var seen: Set<String> = [] }
 
     static func scan(_ p: SourceProvider, _ f: ReadFolder) async throws -> Result {
         let acc = Acc()
         acc.sid = f.sourceId
+        acc.folder = f
+        ReadImport.shared.liveStart(f.id)
+        defer { ReadImport.shared.liveEnd(f.id) }
         if let d = f.dir, !d.isDir {
             // 直接添加的单个文件
             if f.kind == .comic, ReadFormat.isUnsupportedComic(d) { acc.unsupported += 1; acc.skipped.append(d.name) }
@@ -771,7 +804,7 @@ enum ReadingScanner {
                 out.append(b)
             }
             let (merged, alias) = groupEbooks(out, sid)
-            return Result(books: merged, complete: !acc.incomplete, unsupported: 0, alias: alias)
+            return Result(books: merged, complete: !acc.incomplete, unsupported: 0, alias: alias, listed: acc.listed, seen: acc.seen)
         }
         // 1.23.198 分组（大量 clean / norm）放到后台线程
         let es = acc.entries
@@ -784,7 +817,7 @@ enum ReadingScanner {
                 out.append(ReadBook(id: "c|\(sid.uuidString)|\(c.file.id)", kind: .comic, title: g.title, sourceId: sid, folderId: f.id, chapters: [c], added: now))
             }
         }
-        return Result(books: out, complete: !acc.incomplete, unsupported: acc.unsupported, skipped: acc.skipped)
+        return Result(books: out, complete: !acc.incomplete, unsupported: acc.unsupported, skipped: acc.skipped, listed: acc.listed, seen: acc.seen)
     }
 
     /// 1.23.203 电子书合并：
@@ -967,16 +1000,29 @@ enum ReadingScanner {
 
     private static func walk(_ p: SourceProvider, _ d: RemoteFile?, chain: [RemoteFile], depth: Int, kind: ReadKind, _ acc: Acc) async throws {
         acc.calls += 1
-        if acc.calls > 3000 { acc.incomplete = true; return }
+        if acc.calls > 3000 {
+            if !acc.incomplete { acc.fail("文件夹太多", "超过 3000 个文件夹，后面的没读到") }
+            acc.incomplete = true; return
+        }
+        acc.live.path = (chain.reversed().map(\.name) + [d?.name].compactMap { $0 }).joined(separator: " / ")
+        acc.push()
         let items: [RemoteFile]
-        do { items = try await p.list(d) } catch { if depth == 0 { throw error } else { acc.incomplete = true; return } }
+        do { items = try await p.list(d) } catch {
+            if depth == 0 { throw error }
+            acc.incomplete = true
+            acc.fail(d?.name ?? "子文件夹", "读不到：\(error.localizedDescription)")
+            return
+        }
+        acc.live.dirs += 1
+        if let d { acc.listed.insert(d.id); acc.listed.insert(d.path) } else { acc.listed.insert("0"); acc.listed.insert("/") }
+        for it in items { acc.seen.insert(it.id) }
         let sorted = items.filter { !$0.name.hasPrefix(".") && $0.name != "__MACOSX" }.sorted { ReadExt.natural($0.name, $1.name) }
         let dirs = sorted.filter(\.isDir)
         let here = d.map { [$0] + chain } ?? chain
         var skip = Set<String>()
         if kind == .ebook {
             // 1.23.194 解开的 EPUB 目录（有 mimetype / META-INF）= 一本书，不往里钻
-            if let d, depth > 0, Self.explodedEpub(sorted) { acc.ebooks.append(d); acc.parent[d.id] = chain.first?.id; return }
+            if let d, depth > 0, Self.explodedEpub(sorted) { acc.ebooks.append(d); acc.parent[d.id] = chain.first?.id; acc.found(d.baseName); acc.push(); return }
             let names = Set(sorted.map { $0.name.lowercased() })
             if let d, names.contains("metadata.opf") {
                 acc.calibre[d.id] = (sorted.first { $0.name.lowercased() == "metadata.opf" }, sorted.first { !$0.isDir && ["cover.jpg", "cover.jpeg", "cover.png"].contains($0.name.lowercased()) })
@@ -984,7 +1030,7 @@ enum ReadingScanner {
             for f in sorted {
                 if Self.isSidecar(f.name) || f.name == "META-INF" { skip.insert(f.id); continue }
                 guard Self.bookExts.contains(f.ext) else { continue }
-                guard ReadFormat.ebook(f) != nil else { skip.insert(f.id); continue }     // mobi / azw3 暂不能读
+                guard ReadFormat.ebook(f) != nil else { skip.insert(f.id); acc.fail(f.name, "暂不能读的格式", stage: .skipped); continue }     // mobi / azw3 暂不能读
                 var b = f
                 if f.isDir {
                     // 1.23.235 不再按大小判断（123 的文件夹也带 Size）：先列里面
@@ -998,12 +1044,14 @@ enum ReadingScanner {
                     else { continue }
                 } else { skip.insert(f.id) }
                 acc.ebooks.append(b); acc.parent[b.id] = d?.id
+                acc.found(b.baseName)
             }
         } else {
             let hasImages = sorted.contains { !$0.isDir && ReadExt.isImage($0.name) }
             if hasImages, let d {
                 // 图片文件夹 = 一话；归到上级（添加的就是这个文件夹时它自己算一部）
                 acc.entries.append(Entry(chapter: ReadChapter(title: d.name, file: d, format: .images), chain: depth == 0 ? [d] : chain))
+                acc.found((chain.last ?? d).name)
             }
             for f0 in sorted {
                 var f = f0
@@ -1014,9 +1062,10 @@ enum ReadingScanner {
                     f.isDir = false; skip.insert(f0.id)
                 }
                 if ReadFormat.isUnsupportedComic(f) { acc.unsupported += 1; acc.skipped.append(f.name); continue }
-                if let fmt = ReadFormat.comic(f) { acc.entries.append(Entry(chapter: ReadChapter(title: f.baseName, file: f, format: fmt), chain: here)) }
+                if let fmt = ReadFormat.comic(f) { acc.entries.append(Entry(chapter: ReadChapter(title: f.baseName, file: f, format: fmt), chain: here)); acc.found(depth == 0 ? f.baseName : (here.last?.name ?? f.baseName)) }
             }
         }
+        acc.push()
         if depth < 6 {
             // 1.23.190 子文件夹自己登记在阅读库（另一种：漫画 ⇄ 电子书，或同类的单独条目）→ 交给它自己的扫描，这里不进
             for sub in dirs where ReadDirs.kind(acc.sid, sub.id) == nil && !skip.contains(sub.id) { try await walk(p, sub, chain: here, depth: depth + 1, kind: kind, acc) }
