@@ -634,6 +634,8 @@ struct ReadingEbookReader: View {
     @AppStorage("reading.ttsSpeed") private var speed = 1.0
     @AppStorage("reading.ttsEngine") private var engine = 0
     @State private var chrome = false
+    /// 1.23.237 朗读中点屏幕中间可收起听书条
+    @State private var listenHidden = false
     @State private var showTOC = false
     @State private var showSearch = false
     @State private var showLook = false
@@ -679,7 +681,7 @@ struct ReadingEbookReader: View {
             VStack(spacing: 0) {
                 if chrome || vm.error != nil { topBar.transition(.opacity) }
                 Spacer()
-                if (chrome || tts.active) && !vm.loading && vm.error == nil {
+                if (chrome || (tts.active && !listenHidden)) && !vm.loading && vm.error == nil {
                     listenBar.transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -690,6 +692,7 @@ struct ReadingEbookReader: View {
         }
         .preferredColorScheme(t.dark ? .dark : .light)
         .statusBarHidden(!chrome)
+        .onChange(of: tts.active) { _, on in if on { listenHidden = false } }
         .persistentSystemOverlays(.hidden)
         .task {
             title = vm.book.title
@@ -755,9 +758,10 @@ struct ReadingEbookReader: View {
     }
 
     private func tap(_ x: CGFloat) {
-        if chrome { withAnimation(.easeInOut(duration: 0.2)) { chrome = false }; return }
+        if chrome { withAnimation(.easeInOut(duration: 0.2)) { chrome = false; listenHidden = true }; return }
         if x < 0.28 { if !vm.back() { toast = "已经是开头" } }
         else if x > 0.72 { if !vm.forward() { toast = "已经读完了" } }
+        else if tts.active && !listenHidden { withAnimation(.easeInOut(duration: 0.2)) { listenHidden = true } }
         else { withAnimation(.easeInOut(duration: 0.2)) { chrome = true } }
     }
 
