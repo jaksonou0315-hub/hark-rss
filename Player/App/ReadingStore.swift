@@ -565,7 +565,7 @@ final class ReadingStore: ObservableObject {
     private var scanning = false
 
     func enqueue(_ f: ReadFolder) {
-        if !queue.contains(where: { $0.id == f.id }) { queue.append(f) }
+        if !queue.contains(where: { $0.id == f.id }) { queue.append(f); ReadImport.shared.folder(f, .queued) }
         guard !scanning else { return }
         scanning = true
         Task { await runQueue() }
@@ -576,12 +576,20 @@ final class ReadingStore: ObservableObject {
             let f = queue.removeFirst()
             statusKind = f.kind
             status = "正在扫描「\(f.name)」…"
-            guard let src = SourceStore.shared.source(f.sourceId) else { continue }
+            ReadImport.shared.folder(f, .parsing)
+            guard let src = SourceStore.shared.source(f.sourceId) else { ReadImport.shared.folder(f, .failed, error: "文件源已被删除"); continue }
             let p = SourceStore.shared.provider(for: src)
             do {
                 let r = try await ReadingScanner.scan(p, f)
                 let found = r.books
+                let oldIds = Set(books.filter { $0.folderId == f.id }.map(\.id))
                 merge(found, f, complete: r.complete, alias: r.alias)
+                // 1.23.216 扫描详情：新书（漫画接着补全资料）
+                for b in found where !oldIds.contains(b.id) {
+                    let st = ReadingMeta.shared.meta(b.id)?.state
+                    ReadImport.shared.book(b, b.kind == .comic && (st == nil || st == ReadMeta.State.none) ? .searchingMetadata : .completed)
+                }
+                ReadImport.shared.folder(f, .completed)
                 var st = "「\(f.name)」：\(found.count) 本"
                 if !r.complete { st += "（部分子文件夹没读到，已保留原有的书）" }
                 if r.unsupported > 0 { st += "，\(r.unsupported) 个 CBR/RAR 暂不支持" }
@@ -589,6 +597,7 @@ final class ReadingStore: ObservableObject {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
             } catch {
                 status = "扫描失败：\(error.localizedDescription)"
+                ReadImport.shared.folder(f, .failed, error: error.localizedDescription)
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
             }
         }

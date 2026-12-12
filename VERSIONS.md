@@ -586,3 +586,8 @@
 - Bangumi 匹配打分：名字相似度（别名、繁简）+ ComicInfo 作者 +0.15，≥0.78 才自动采用（原 0.62），低分保持「未找到匹配」，用现有「手动匹配信息」。
 - 兜底：Bangumi 没匹配用 AniList GraphQL（免 key，MANGA；extraLarge 封面、native/romaji/同义名、简介、评分、作者），ReadMeta.anilist。
 - 电子书：OPF dc:identifier 取 ISBN（ReadISBN，reading.isbn），书里没封面时查 Open Library → Google Books。
+
+## 1.23.216 (403) — 阅读「扫描详情」
+- ReadingImport.swift：ImportStage（queued/copying/parsing/searchingMetadata/matching/downloadingCover/saving/completed/failed），对用户显示 排队 / 读取中 / 补全资料 / 完成 / 失败。
+- 阅读首页扫描进度胶囊可点，弹出「扫描详情」sheet：进行中 / 失败 / 已完成分组（有条目才显示），每行小封面 + 文件名 + 状态胶囊，失败行写原因 + 重试。
+- 胶囊在扫描结束后：有补全资料中显示「正在补全资料 N 本」，有失败显示「N 项扫描失败」。网盘 / SMB / WebDAV 直读，无复制阶段，从读取中开始。只在本次运行内记录。

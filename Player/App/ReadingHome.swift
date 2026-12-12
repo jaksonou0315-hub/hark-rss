@@ -64,6 +64,17 @@ struct ReadingHomeView: View {
     private var kind: ReadKind { tab == 0 ? .comic : .ebook }
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
 
+    @ObservedObject private var imp = ReadImport.shared
+    @State private var showImport = false
+    private var statusLine: String? {
+        if let s = store.status, store.statusKind == nil || store.statusKind == kind { return s }
+        let a = imp.items.filter { $0.kind == kind && $0.stage.active }.count
+        if a > 0 { return "正在补全资料 \(a) 本" }
+        let f = imp.items.filter { $0.kind == kind && $0.stage == .failed }.count
+        if f > 0 { return "\(f) 项扫描失败" }
+        return nil
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             TimeMeshBackground()
@@ -71,10 +82,19 @@ struct ReadingHomeView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     header
                     tabs
-                    if let s = store.status, store.statusKind == nil || store.statusKind == kind {
-                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.footnote).lineLimit(1) }
-                            .padding(.horizontal, 14).frame(height: 36).glass(in: Capsule())
-                            .padding(.horizontal, 16)
+                    if let s = statusLine {
+                        // 1.23.216 点进去看扫描详情
+                        Button { showImport = true } label: {
+                            HStack(spacing: 8) {
+                                if store.status != nil || imp.activeCount > 0 { ProgressView().controlSize(.small) }
+                                else { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red) }
+                                Text(s).font(.footnote).lineLimit(1)
+                                Image(systemName: "chevron.right").font(.caption2).opacity(0.6)
+                            }
+                            .padding(.horizontal, 14).frame(height: 36).glass(in: Capsule(), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 16)
                     }
                     let all = store.list(kind)
                     if all.isEmpty {
@@ -90,6 +110,7 @@ struct ReadingHomeView: View {
             }
             .scrollIndicators(.hidden)
             .refreshable { store.rescanAll(kind) }      // 1.23.190 下拉 = 重新扫描阅读库（右上角菜单去掉了）
+            .sheet(isPresented: $showImport) { ReadingImportSheet().presentationDetents([.medium, .large]) }
             .hideTopEdge()
         }
         .foregroundStyle(.white)

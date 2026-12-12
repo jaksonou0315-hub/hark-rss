@@ -516,8 +516,11 @@ final class ReadingMeta: ObservableObject {
         while !queue.isEmpty {
             let (id, title, force) = queue.removeFirst()
             busy.insert(id)
+            ReadImport.shared.update(bookId: id, .matching)
             await fill(id, title, force: force)
             busy.remove(id)
+            if metas[id]?.state == .failed { ReadImport.shared.update(bookId: id, .failed, error: "资料补全失败：连不上 Bangumi / AniList") }
+            else { ReadImport.shared.update(bookId: id, .completed) }
         }
         running = false
     }
