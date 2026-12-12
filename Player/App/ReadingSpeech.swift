@@ -72,6 +72,15 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     private override init() {
         super.init()
         synth.delegate = self
+        // 1.23.236 设置里换音色 / 引擎：正在朗读就立刻换声音
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                let s = ReadingSpeech.shared
+                guard s.active, Self.voiceSignature != s.voiceSig else { return }
+                s.voiceSig = Self.voiceSignature
+                s.voiceChanged()
+            }
+        }
         // 1.23.198 内存警告：没在出声就释放 Kokoro 模型（约 800 MB，下次朗读时再加载）
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in
@@ -105,6 +114,8 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 
     /// 读一段文字（一般是一章，从当前位置开始）
     func speak(_ text: String, title: String, book: String) {
+        voiceDirty = false
+        voiceSig = Self.voiceSignature
         stopPreview()
         stopOutput()
         if !active { begin() }
@@ -227,6 +238,27 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         }
         paused = false
         updateNowPlaying()
+        if voiceDirty { voiceChanged() }
+    }
+    /// 1.23.236 朗读中换了音色 / 引擎：丢掉已合成的句子，从当前这句用新声音重读（暂停中则等继续时再换）
+    private var voiceDirty = false
+    private var voiceSig = ""
+    private static var voiceSignature: String {
+        let d = UserDefaults.standard
+        return "\(engineChoice)|\(d.string(forKey: "reading.edgeVoice") ?? "")|\(voice)|\(ReadingKokoro.shared.isReady)"
+    }
+    func voiceChanged() {
+        guard active else { return }
+        if paused { voiceDirty = true; return }
+        voiceDirty = false
+        let rest: [String]
+        if usingKokoro {
+            rest = kSentences.isEmpty ? [] : Array(kSentences[min(kCur, kSentences.count - 1)...])
+        } else {
+            rest = sSentences.isEmpty ? [] : Array(sSentences[min(sCur, sSentences.count - 1)...])
+        }
+        guard !rest.isEmpty else { return }
+        speak(rest.joined(separator: "\n"), title: nowTitle, book: nowBook)
     }
     func toggle() { pausedForPreview = false; paused ? resume() : pause() }
     /// 1.23.199 别的播放者 claim 了焦点：朗读暂停（不结束，回来可继续）

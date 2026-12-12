@@ -908,11 +908,9 @@ struct ReadingEbookReader: View {
         voiceSnap = Self.voiceKey()
         showListen = true
     }
-    /// 换了引擎且正在朗读：从当前页重新读；音色 / 语速在后面几句自动生效
     private func listenClosed() {
+        // 1.23.236 换音色 / 引擎由 ReadingSpeech 当场处理（从当前句重读），这里不再重读
         ReadingSpeech.shared.settingsClosed()
-        guard tts.active, !tts.paused, Self.voiceKey() != voiceSnap else { return }
-        speakCurrent()
     }
     private func speakCurrent(_ text: String? = nil) {
         let s = ReadingSpeech.shared

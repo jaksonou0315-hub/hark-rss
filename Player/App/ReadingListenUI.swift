@@ -178,8 +178,29 @@ struct ReadingListenSheet: View {
     @AppStorage("reading.edgeVoice") private var edgeVoice = EdgeVoices.all[0].id
     @AppStorage("reading.kokoroVoice") private var kVoice = KokoroVoices.defaultVoice
     @AppStorage("reading.sleepSel") private var sleepSel = 0
-    @State private var pickBGM = false
+    @State private var panel: ListenPanel?
     @Environment(\.dismiss) private var dismiss
+
+    private var sleepSub: String {
+        if let e = tts.sleepEnd { return "将在 \(e.formatted(date: .omitted, time: .shortened)) 停止" }
+        if tts.sleepChapter { return "本章读完停止" }
+        return "设置时间，到时自动暂停"
+    }
+    private func panelRow(_ t: String, _ sub: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(.secondary).frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t).font(.body.weight(.medium))
+                    Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
     private var voiceName: String {
         switch engine {
@@ -216,61 +237,11 @@ struct ReadingListenSheet: View {
                     } header: { Text("倍速  " + String(format: "%gx", speed)) }
 
                     Section {
-                        HStack(spacing: 8) {
-                            ForEach([0, -1, 30, 60, 90], id: \.self) { m in
-                                let t = m == 0 ? "关闭" : (m < 0 ? "本章完" : "\(m)分")
-                                Button { sleepSel = m; tts.setSleep(m) } label: {
-                                    Text(t).font(.subheadline.weight(.medium))
-                                        .foregroundStyle(sleepSel == m ? Color.white : Color.primary)
-                                        .frame(maxWidth: .infinity).frame(height: 34)
-                                        .background(Capsule().fill(sleepSel == m ? Color.primary.opacity(0.85) : Color.secondary.opacity(0.12)))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        if let e = tts.sleepEnd {
-                            Text("将在 \(e.formatted(date: .omitted, time: .shortened)) 停止朗读").font(.footnote).foregroundStyle(.secondary)
-                        }
-                    } header: { Text("定时关闭") }
-
-                    Section {
-                        Picker("", selection: $loop) { Text("不开启").tag(0); Text("本句").tag(1); Text("本章").tag(2) }.pickerStyle(.segmented)
-                    } header: { Text("循环播放") }
-
-                    Section {
-                        if let f = bgm.file {
-                            Toggle(isOn: $bgm.on) { Text(f).lineLimit(1) }
-                            HStack(spacing: 10) {
-                                Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                                Slider(value: $bgm.volume, in: 0...1)
-                                Text("\(Int((bgm.volume * 100).rounded()))%").font(.footnote.monospacedDigit()).frame(width: 40, alignment: .trailing)
-                            }
-                            Button { pickBGM = true } label: { Label("换一首", systemImage: "music.note") }
-                            Button(role: .destructive) { bgm.removeFile() } label: { Label("移除背景音乐", systemImage: "trash") }
-                        } else {
-                            Button { pickBGM = true } label: { Label("选择音乐文件", systemImage: "music.note") }
-                        }
-                    } header: { Text("背景音乐") } footer: { Text("朗读时循环播放，暂停 / 停止朗读时一起停。") }
-
-                    Section {
-                        Toggle("播放跟随翻页", isOn: $follow)
-                        HStack {
-                            Text("高亮颜色")
-                            Spacer()
-                            ForEach(ReadHL.palette.indices, id: \.self) { i in
-                                Circle().fill(hexColor(ReadHL.palette[i].0)).frame(width: 24, height: 24)
-                                    .padding(3)
-                                    .overlay { if hlColor == i { Circle().stroke(hexColor(ReadHL.palette[i].0), lineWidth: 2) } }
-                                    .onTapGesture { hlColor = i }
-                            }
-                        }
-                        HStack {
-                            Text("段落标识")
-                            Spacer()
-                            Picker("", selection: $hlMode) { Text("底色").tag(0); Text("下划线").tag(1); Text("左竖条").tag(2) }
-                                .pickerStyle(.segmented).frame(maxWidth: 210)
-                        }
-                    } header: { Text("跟读显示") }
+                        panelRow("定时关闭", sleepSub, "moon.zzz") { panel = .sleep }
+                        panelRow("循环播放", ["不开启", "本句循环", "本章循环"][min(max(loop, 0), 2)], "repeat") { panel = .loop }
+                        panelRow("背景音乐", bgm.file.map { bgm.on ? $0 : "已关闭 · \($0)" } ?? "听书时播放背景音乐", "music.note") { panel = .bgm }
+                        panelRow("跟读显示", (follow ? "跟随翻页" : "不跟随") + " · " + ["底色", "下划线", "左竖条"][min(max(hlMode, 0), 2)], "text.alignleft") { panel = .follow }
+                    }
                 }
                 .glassRows()
             }
@@ -279,10 +250,119 @@ struct ReadingListenSheet: View {
             .navigationTitle("听书设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .sheet(item: $panel) { p in
+                ListenPanelSheet(kind: p).presentationDetents([.medium])
+            }
+            .onAppear { if tts.sleepEnd == nil && !tts.sleepChapter { sleepSel = 0 } }
+        }
+    }
+}
+
+// MARK: 1.23.236 听书设置的分项小面板
+
+enum ListenPanel: String, Identifiable { case sleep, loop, bgm, follow; var id: String { rawValue } }
+
+struct ListenPanelSheet: View {
+    let kind: ListenPanel
+    @ObservedObject private var tts = ReadingSpeech.shared
+    @ObservedObject private var bgm = ReadingBGM.shared
+    @AppStorage("reading.loop") private var loop = 0
+    @AppStorage("reading.follow") private var follow = true
+    @AppStorage("reading.hlColor") private var hlColor = 0
+    @AppStorage("reading.hlMode") private var hlMode = 0
+    @AppStorage("reading.sleepSel") private var sleepSel = 0
+    @State private var pickBGM = false
+    @Environment(\.dismiss) private var dismiss
+
+    private var title: String {
+        switch kind { case .sleep: return "定时关闭"; case .loop: return "循环播放"; case .bgm: return "背景音乐"; case .follow: return "跟读显示" }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Group { content }.glassRows()
+            }
+            .scrollContentBackground(.hidden).hideTopEdge()
+            .background { TimeMeshBackground() }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .fileImporter(isPresented: $pickBGM, allowedContentTypes: [.audio]) { r in
                 if case .success(let u) = r { bgm.importFile(u) }
             }
-            .onAppear { if tts.sleepEnd == nil && !tts.sleepChapter { sleepSel = 0 } }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch kind {
+        case .sleep:
+            Section {
+                HStack(spacing: 8) {
+                    ForEach([0, -1, 30, 60, 90], id: \.self) { m in
+                        let t = m == 0 ? "关闭" : (m < 0 ? "本章完" : "\(m)分")
+                        Button { sleepSel = m; tts.setSleep(m) } label: {
+                            Text(t).font(.subheadline.weight(.medium))
+                                .foregroundStyle(sleepSel == m ? Color.white : Color.primary)
+                                .frame(maxWidth: .infinity).frame(height: 34)
+                                .background(Capsule().fill(sleepSel == m ? Color.primary.opacity(0.85) : Color.secondary.opacity(0.12)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                if let e = tts.sleepEnd {
+                    Text("将在 \(e.formatted(date: .omitted, time: .shortened)) 停止朗读").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        case .loop:
+            Section {
+                ForEach([(1, "本句循环"), (2, "本章循环"), (0, "不开启")], id: \.0) { item in
+                    Button { loop = item.0 } label: {
+                        HStack {
+                            Text(item.1)
+                            Spacer()
+                            if loop == item.0 { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        case .bgm:
+            Section {
+                if let f = bgm.file {
+                    Toggle(isOn: $bgm.on) { Text(f).lineLimit(1) }
+                    HStack(spacing: 10) {
+                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                        Slider(value: $bgm.volume, in: 0...1)
+                        Text("\(Int((bgm.volume * 100).rounded()))%").font(.footnote.monospacedDigit()).frame(width: 40, alignment: .trailing)
+                    }
+                    Button { pickBGM = true } label: { Label("换一首", systemImage: "music.note") }
+                    Button(role: .destructive) { bgm.removeFile() } label: { Label("移除背景音乐", systemImage: "trash") }
+                } else {
+                    Button { pickBGM = true } label: { Label("选择音乐文件", systemImage: "music.note") }
+                }
+            } footer: { Text("朗读时循环播放，暂停 / 停止朗读时一起停。") }
+        case .follow:
+            Section {
+                Toggle("播放跟随翻页", isOn: $follow)
+                HStack {
+                    Text("高亮颜色")
+                    Spacer()
+                    ForEach(ReadHL.palette.indices, id: \.self) { i in
+                        Circle().fill(hexColor(ReadHL.palette[i].0)).frame(width: 24, height: 24)
+                            .padding(3)
+                            .overlay { if hlColor == i { Circle().stroke(hexColor(ReadHL.palette[i].0), lineWidth: 2) } }
+                            .onTapGesture { hlColor = i }
+                    }
+                }
+                HStack {
+                    Text("段落标识")
+                    Spacer()
+                    Picker("", selection: $hlMode) { Text("底色").tag(0); Text("下划线").tag(1); Text("左竖条").tag(2) }
+                        .pickerStyle(.segmented).frame(maxWidth: 210)
+                }
+            }
         }
     }
 }
