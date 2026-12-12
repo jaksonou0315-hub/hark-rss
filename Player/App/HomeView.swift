@@ -1334,6 +1334,7 @@ struct HeroCarousel: View {
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
+                    .ignoresSafeArea(edges: .top)   // 1.23.211：分页 TabView 会给每页加状态栏内边距，海报被压到状态栏下方
                     HStack(spacing: 7) {
                         ForEach(items.indices, id: \.self) { i in
                             Circle().fill(.white.opacity(i == page ? 0.95 : 0.35)).frame(width: 6, height: 6)
@@ -1393,6 +1394,7 @@ struct HeroCarousel: View {
         }
         .frame(width: width, height: heroH)
         .contentShape(Rectangle())
+        .ignoresSafeArea(edges: .top)
     }
 
     private func title(_ it: LibraryItem) -> some View {
