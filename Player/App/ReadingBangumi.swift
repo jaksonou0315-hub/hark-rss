@@ -10,7 +10,7 @@ enum ReadName {
     private static func re(_ p: String) -> NSRegularExpression? { try? NSRegularExpression(pattern: p, options: [.caseInsensitive]) }
     private static let num = "[0-9０-９零〇一二三四五六七八九十百千两兩]+"
     private static let brackets = re(#"\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）|\{[^}]*\}|〔[^〕]*〕"#)
-    private static let groups = re(#"\S*(汉化组|漢化組|汉化|漢化|翻译组|翻譯組|字幕组|字幕組|扫图组|掃圖組|嵌字)\S*"#)
+    private static let groups = re(#"\S*(汉化组|漢化組|汉化|漢化|翻译组|翻譯組|字幕组|字幕組|扫图组|掃圖組|嵌字|集云数据|集雲數據|扫图|掃圖|个人汉化|個人漢化)\S*"#)
     private static let volch = re("第\\s*\(num)(\\.\\d+)?\\s*[话話回卷巻册冊集章部篇季]|第\\s*[0-9]+(?![0-9])|季\\s*\(num)|\(num)\\s*[话話卷巻册冊]|\\b(vol|volume|ch|chap|chapter|ep|episode|act|no)\\.?\\s*\\d+(\\.\\d+)?|#\\s*\\d+")
     private static let markers = re(#"(全一[话話]|全[0-9一二三四五六七八九十]+[话話卷巻]|序章|前篇|後篇|后篇|上卷|中卷|下卷|上[册冊巻]|下[册冊巻]|完结|完結|全彩|無修正|无修正|无修|無修|dl版|单行本|單行本|单行|單行|连载|連載|番外篇?|特典|\bend\b|\bfinal\b|\bfin\b)"#)
     /// 1.23.195 附属 / 标记词：只当后缀或卷信息去掉，永远不当书名（清完只剩这些 = 空，用上级文件夹名）
@@ -280,6 +280,7 @@ struct ReadMeta: Codable, Hashable {
     var locked = false          // 手动匹配：自动补全不改它
     var fetched: Date?
     var ci: ReadComicInfo?      // ComicInfo.xml（优先于 Bangumi，不被覆盖）
+    var anilist: Int?           // 1.23.214 Bangumi 没匹配时用 AniList 补全
 
     var displaySummary: String? { (ci?.summary).flatMap { $0.isEmpty ? nil : $0 } ?? summary }
     var displayAuthors: String? {
@@ -299,6 +300,7 @@ struct BgmCandidate: Identifiable, Hashable {
     var volumes: Int?
     var series: Bool
     var aliases: [String]
+    var authors: [String] = []       // 1.23.214 打分用（作者）
     var title: String { nameCN.isEmpty ? name : nameCN }
     var year: String? { date.map { String($0.prefix(4)) } }
 }
@@ -346,7 +348,7 @@ enum BgmAPI {
             return BgmCandidate(id: id, name: x["name"] as? String ?? "", nameCN: x["name_cn"] as? String ?? "",
                                 image: (imgs?["common"] as? String) ?? (imgs?["small"] as? String),
                                 date: x["date"] as? String, volumes: x["volumes"] as? Int, series: x["series"] as? Bool ?? false,
-                                aliases: infoValues(info, Self.aliasKeys))
+                                aliases: infoValues(info, Self.aliasKeys), authors: infoValues(info, ["作者", "作画", "原作"]))
         }
     }
 
@@ -533,18 +535,34 @@ final class ReadingMeta: ObservableObject {
         let q = base.isEmpty ? title : base
         var variants: [String] = []
         for v in [q, ReadName.toHans(q), ReadName.toHant(q)] where !v.isEmpty && !variants.contains(v) { variants.append(v) }
+        // 1.23.214 打分：书名相似度（含别名 / 繁简）+ 作者；高分才自动采用，低分保持「未找到」（可手动匹配）
+        let writer = ReadName.norm([m.ci?.writer, m.ci?.penciller].compactMap { $0 }.joined(separator: " "))
+        func score(_ c: BgmCandidate) -> Double {
+            var s = BgmAPI.similarity(q, c)
+            if !writer.isEmpty, c.authors.contains(where: { let a = ReadName.norm($0); return !a.isEmpty && (writer.contains(a) || a.contains(writer)) }) { s += 0.15 }
+            return s
+        }
         var best: (BgmCandidate, Double)?
+        var bgmOK = true
         do {
             for v in variants {
                 let list = try await BgmAPI.search(v)
                 for c in list {
-                    let s = BgmAPI.similarity(q, c)
-                    if s >= 0.62, s > (best?.1 ?? 0) { best = (c, s) }
+                    let s = score(c)
+                    if s >= 0.78, s > (best?.1 ?? 0) { best = (c, s) }
                 }
                 if let b = best, b.1 >= 0.95 { break }
             }
-        } catch { setFailed(id); return }
+        } catch { bgmOK = false }
         guard let pick = best?.0 else {
+            // 1.23.214 兜底：AniList（免 key）
+            if let a = await AniListAPI.match(variants, score: { BgmAPI.similarity(q, $0) }) {
+                if metas[id]?.locked == true { return }
+                var n = a
+                n.ci = metas[id]?.ci
+                commit(id, n); return
+            }
+            if !bgmOK { setFailed(id); return }
             var n = metas[id] ?? ReadMeta()
             if !n.locked { n.state = .notFound; n.fetched = Date() }
             commit(id, n); return
@@ -692,6 +710,90 @@ enum BgmImages {
             return i
         }.value
         if let img { mem.setObject(img, forKey: url as NSString) }
+        return img
+    }
+}
+
+
+// MARK: - 1.23.214 AniList 兜底（https://graphql.anilist.co，免 key，type MANGA）
+
+enum AniListAPI {
+    private static let q = "query($s:String){Page(perPage:8){media(search:$s,type:MANGA){id title{romaji native english} synonyms coverImage{extraLarge large} description(asHtml:false) averageScore startDate{year} volumes genres staff(perPage:4){nodes{name{full native}}}}}}"
+    static func match(_ variants: [String], score: (BgmCandidate) -> Double) async -> ReadMeta? {
+        var best: ([String: Any], Double)?
+        for v in variants {
+            var r = URLRequest(url: URL(string: "https://graphql.anilist.co")!, timeoutInterval: 15)
+            r.httpMethod = "POST"
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.setValue("application/json", forHTTPHeaderField: "Accept")
+            r.httpBody = try? JSONSerialization.data(withJSONObject: ["query": q, "variables": ["s": v]])
+            guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let list = ((o["data"] as? [String: Any])?["Page"] as? [String: Any])?["media"] as? [[String: Any]] else { continue }
+            for x in list {
+                guard let id = x["id"] as? Int else { continue }
+                let t = x["title"] as? [String: Any] ?? [:]
+                let c = BgmCandidate(id: id, name: t["native"] as? String ?? "", nameCN: t["romaji"] as? String ?? "", image: nil, date: nil, volumes: nil, series: false,
+                                     aliases: ([t["english"] as? String] + (x["synonyms"] as? [String] ?? []).map { Optional($0) }).compactMap { $0 })
+                let s = score(c)
+                if s >= 0.8, s > (best?.1 ?? 0) { best = (x, s) }
+            }
+            if let b = best, b.1 >= 0.95 { break }
+        }
+        guard let x = best?.0 else { return nil }
+        var m = ReadMeta()
+        let t = x["title"] as? [String: Any] ?? [:]
+        m.anilist = x["id"] as? Int
+        m.name = (t["native"] as? String) ?? (t["romaji"] as? String)
+        // 中文名：同义名里有汉字且不含假名的那个
+        m.nameCN = (x["synonyms"] as? [String] ?? []).first { $0.range(of: #"\p{Han}"#, options: .regularExpression) != nil && $0.range(of: #"[\p{Hiragana}\p{Katakana}]"#, options: .regularExpression) == nil }
+        let img = x["coverImage"] as? [String: Any]
+        m.cover = (img?["extraLarge"] as? String) ?? (img?["large"] as? String)
+        m.summary = (x["description"] as? String)?.replacingOccurrences(of: "<br>", with: "\n").replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        if let sc = x["averageScore"] as? Int, sc > 0 { m.score = Double(sc) / 10 }
+        m.tags = x["genres"] as? [String] ?? []
+        if let y = (x["startDate"] as? [String: Any])?["year"] as? Int { m.date = "\(y)" }
+        m.volumes = (x["volumes"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+        let staff = ((x["staff"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []).compactMap { n -> String? in
+            let nm = n["name"] as? [String: Any]
+            return (nm?["native"] as? String) ?? (nm?["full"] as? String)
+        }
+        m.authors = staff.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        m.state = .matched
+        m.fetched = Date()
+        return m
+    }
+}
+
+// MARK: - 1.23.214 电子书 ISBN 封面兜底（Open Library → Google Books）
+
+enum ReadISBN {
+    static func get(_ id: String) -> String? { (UserDefaults.standard.dictionary(forKey: "reading.isbn") as? [String: String])?[id] }
+    static func set(_ id: String, _ v: String) {
+        var m = UserDefaults.standard.dictionary(forKey: "reading.isbn") as? [String: String] ?? [:]
+        m[id] = v
+        UserDefaults.standard.set(m, forKey: "reading.isbn")
+    }
+    /// dc:identifier 里的 ISBN-10 / 13
+    static func extract(_ ids: [String]) -> String? {
+        for s in ids {
+            let d = s.uppercased().filter { $0.isNumber || $0 == "X" }
+            if d.count == 13, d.hasPrefix("978") || d.hasPrefix("979") { return d }
+            if d.count == 10 { return d }
+        }
+        return nil
+    }
+    static func cover(_ isbn: String) async -> Data? {
+        if let u = URL(string: "https://covers.openlibrary.org/b/isbn/\(isbn)-L.jpg?default=false"),
+           let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, d.count > 2000 { return d }
+        guard let u = URL(string: "https://www.googleapis.com/books/v1/volumes?q=isbn:\(isbn)"),
+              let (d, _) = try? await URLSession.shared.data(from: u),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let items = o["items"] as? [[String: Any]],
+              let links = (items.first?["volumeInfo"] as? [String: Any])?["imageLinks"] as? [String: Any],
+              var s = (links["extraLarge"] ?? links["large"] ?? links["medium"] ?? links["thumbnail"]) as? String else { return nil }
+        s = s.replacingOccurrences(of: "http://", with: "https://").replacingOccurrences(of: "&edge=curl", with: "")
+        guard let iu = URL(string: s), let (img, _) = try? await URLSession.shared.data(from: iu), img.count > 2000 else { return nil }
         return img
     }
 }

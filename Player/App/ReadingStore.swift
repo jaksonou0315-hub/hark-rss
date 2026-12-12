@@ -283,14 +283,28 @@ final class ReadingStore: ObservableObject {
     private var mergedCache: MergedView?
     private func merged() -> MergedView {
         var h = Hasher()
-        for b in books where b.kind == .comic { h.combine(b.id); h.combine(b.chapters.count); h.combine(ReadingMeta.shared.meta(b.id)?.ci?.series) }
+        for b in books where b.kind == .comic { h.combine(b.id); h.combine(b.chapters.count); let m = ReadingMeta.shared.meta(b.id); h.combine(m?.ci?.series); h.combine(m?.subject); h.combine(m?.anilist) }
         let sig = h.finalize()
         if let c = mergedCache, c.sig == sig { return c }
+        // 分组键：ComicInfo Series / 规整后的名字；同一个在线作品（Bangumi / AniList id）的也并到一起
         var groups: [String: [Int]] = [:]
         var order: [String] = []
+        var byOid: [String: String] = [:]
+        var alias: [String: String] = [:]
+        func root(_ k: String) -> String { var k = k; while let a = alias[k] { k = a }; return k }
         for (i, b) in books.enumerated() where b.kind == .comic {
-            let k = ReadName.norm(ReadingMeta.displayTitle(b))
+            var k = ReadName.norm(ReadingMeta.displayTitle(b))
             guard !k.isEmpty else { continue }
+            k = root(k)
+            let m = ReadingMeta.shared.meta(b.id)
+            let oid = m?.subject.map { "b\($0)" } ?? m?.anilist.map { "a\($0)" }
+            if let o = oid {
+                if let g = byOid[o].map(root), g != k {
+                    if let mine = groups[k] { groups[g, default: []] += mine; groups[k] = nil; order.removeAll { $0 == k } }
+                    alias[k] = g
+                    k = g
+                } else { byOid[o] = k }
+            }
             if groups[k] == nil { order.append(k) }
             groups[k, default: []].append(i)
         }
@@ -1498,21 +1512,26 @@ enum ReadingCovers {
                     if rz0 == nil, !Task.isCancelled { try? await Task.sleep(nanoseconds: 800_000_000); rz0 = await RemoteZip.open(b.sourceId, c.file) }
                 }
                 if let rz = rz0 {
-                    let (img, a) = await RemoteZip.offPool { () -> (UIImage?, String?) in
+                    let (img, a, isbn) = await RemoteZip.offPool { () -> (UIImage?, String?, String?) in
                         let k = ReadEpub.Pack.remote(rz)
-                        return (ReadEpub.coverData(k, ok: { ReadImage.canDecode($0) }).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k))
+                        return (ReadEpub.coverData(k, ok: { ReadImage.canDecode($0) }).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k), ReadEpub.isbn(k))
                     }
                     if b.kind == .ebook, a != nil { ReadingStore.shared.setInfo(b.id, title: nil, author: a) }
+                    if let isbn { ReadISBN.set(b.id, isbn) }
                     if let img { return img }
+                    // 1.23.214 书里没封面：按 ISBN 查 Open Library / Google Books
+                    if let isbn, let d = await ReadISBN.cover(isbn), let i = ReadImage.downsample(data: d, maxPixel: px) { return i }
                 }
                 guard c.file.isDir || allowFull(b, c.file) || c.file.size <= 0 || c.file.size < 300 * 1024 * 1024 else { return nil }
                 let u = try await ReadingFiles.local(b.sourceId, c.file)
-                let (img, a) = await Task.detached { () -> (UIImage?, String?) in
+                let (img, a, isbn) = await Task.detached { () -> (UIImage?, String?, String?) in
                     // 1.23.195 压缩包 / 网盘里解开的 EPUB 目录 / 已解压目录都能取封面
-                    guard let k = ReadEpub.Pack.open(u) else { return (nil, nil) }
-                    return (ReadEpub.coverData(k, ok: { ReadImage.canDecode($0) }).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k))
+                    guard let k = ReadEpub.Pack.open(u) else { return (nil, nil, nil) }
+                    return (ReadEpub.coverData(k, ok: { ReadImage.canDecode($0) }).flatMap { ReadImage.downsample(data: $0, maxPixel: px) }, ReadEpub.author(k), ReadEpub.isbn(k))
                 }.value
                 if b.kind == .ebook { ReadingStore.shared.setInfo(b.id, title: nil, author: a) }
+                if let isbn { ReadISBN.set(b.id, isbn) }
+                if img == nil, let isbn, let d = await ReadISBN.cover(isbn), let i = ReadImage.downsample(data: d, maxPixel: px) { return i }
                 return img
             case .txt:
                 return nil

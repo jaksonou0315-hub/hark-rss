@@ -237,6 +237,11 @@ final class ReadEpub {
         let a = x.all("creator").map { $0.fullText.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         return a.isEmpty ? nil : a.joined(separator: "、")
     }
+    /// 1.23.214 OPF dc:identifier 里的 ISBN
+    static func isbn(_ k: Pack) -> String? {
+        guard let p = k.opfPath, let d = k.data(p), let x = ReadXML.parse(d) else { return nil }
+        return ReadISBN.extract(x.all("identifier").map(\.fullText))
+    }
     static func title(_ k: Pack) -> String? {
         guard let p = k.opfPath, let d = k.data(p), let x = ReadXML.parse(d) else { return nil }
         let t = x.first("title")?.fullText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

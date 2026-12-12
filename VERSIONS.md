@@ -580,3 +580,9 @@
 - 详情大标题用系列名（ComicInfo Series 优先，Title 只是章名）。
 - 同名漫画跨文件夹 / 跨来源合并（显示层 ReadingStore.merged()，按 ReadingMeta.displayTitle 规整；章节去重、按话数排序；ReadChapter.sid 记来源）。
 - 封面：漫画系列优先 Bangumi 在线封面；扫描封面取第 1 话（跳过序章 / 番外），包内 cover/folder/front 优先，前 4 页里挑彩色、跳过白页 / 黑页 / 小图（ReadCoverPick）；旧漫画封面缓存清一次（reading.cover.v214）。
+
+## 1.23.215 (402) — 分组键 / 匹配打分 / 兜底数据源
+- 分组：在线作品 id（Bangumi subject / AniList）相同的漫画并成一部（merged() 里按 id 合并组）；汉化组 / 来源标记再多去掉「集云数据」「扫图」「个人汉化」。
+- Bangumi 匹配打分：名字相似度（别名、繁简）+ ComicInfo 作者 +0.15，≥0.78 才自动采用（原 0.62），低分保持「未找到匹配」，用现有「手动匹配信息」。
+- 兜底：Bangumi 没匹配用 AniList GraphQL（免 key，MANGA；extraLarge 封面、native/romaji/同义名、简介、评分、作者），ReadMeta.anilist。
+- 电子书：OPF dc:identifier 取 ISBN（ReadISBN，reading.isbn），书里没封面时查 Open Library → Google Books。
