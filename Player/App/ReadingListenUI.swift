@@ -477,7 +477,7 @@ struct ListenPanelSheet: View {
                 Text("段落标识").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
                 HStack(spacing: 10) {
                     ForEach(Array(["底色", "下划线", "左竖条"].enumerated()), id: \.offset) { i, t in
-                        ReadChip(title: t, on: hlMode == i, height: 50) { hlMode = i }
+                        ReadPChip(title: t, on: hlMode == i, height: 50) { hlMode = i }
                     }
                 }
             }

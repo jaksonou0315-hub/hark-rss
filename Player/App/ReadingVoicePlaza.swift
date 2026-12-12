@@ -164,7 +164,7 @@ struct ReadTag: View {
     }
 }
 
-struct ReadChip: View {
+struct ReadPChip: View {
     let title: String
     let on: Bool
     var height: CGFloat = 40
@@ -223,7 +223,7 @@ struct ReadingVoicePlaza: View {
     private var cur: String { _ = tick; return ReadVoicePref.currentId }
     private var favs: Set<String> { _ = tick; return Set(ReadVoicePref.favorites) }
 
-    private var filtered: [ReadVoice] { ReadVoicePlaza.filter(ReadVoiceCatalog.all, fEngine, fAccent, fMale, fStyle) }
+    private var filtered: [ReadVoice] { ReadingVoicePlaza.filter(ReadVoiceCatalog.all, fEngine, fAccent, fMale, fStyle) }
     static func filter(_ a: [ReadVoice], _ e: Int?, _ ac: String?, _ m: Bool?, _ st: String?) -> [ReadVoice] {
         a.filter { v in
             (e == nil || v.engine == e!) && (ac == nil || v.accent == ac!) && (m == nil || v.male == m! && v.engine != 0) && (st == nil || v.tags.contains(st!))
@@ -277,7 +277,7 @@ struct ReadingVoicePlaza: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(Array(["声音广场", "收藏", "最近", "离线可用"].enumerated()), id: \.offset) { i, t in
-                    ReadChip(title: t, on: tab == i, height: 40, full: false) { tab = i }
+                    ReadPChip(title: t, on: tab == i, height: 40, full: false) { tab = i }
                         .clipShape(Capsule())
                 }
             }
@@ -462,7 +462,7 @@ struct ReadSpeedSheet: View {
             ReadSpeedRuler(value: $speed).padding(.horizontal, 12).padding(.top, 8)
             HStack(spacing: 10) {
                 ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { v in
-                    ReadChip(title: String(format: v == 1 || v == 2 ? "%.1fx" : "%gx", v), on: abs(speed - v) < 0.01, height: 48) { speed = v }
+                    ReadPChip(title: String(format: v == 1 || v == 2 ? "%.1fx" : "%gx", v), on: abs(speed - v) < 0.01, height: 48) { speed = v }
                 }
             }
             .padding(.horizontal, 20).padding(.top, 26)
@@ -496,32 +496,32 @@ struct ReadVoiceFilter: View {
                     head("引擎")
                     LazyVGrid(columns: cols, spacing: 12) {
                         ForEach(0..<3, id: \.self) { e in
-                            ReadChip(title: ["系统 · 离线", "Kokoro · 离线", "Edge · 联网"][e], on: engine == e, height: 46) { engine = engine == e ? nil : e }
+                            ReadPChip(title: ["系统 · 离线", "Kokoro · 离线", "Edge · 联网"][e], on: engine == e, height: 46) { engine = engine == e ? nil : e }
                         }
                     }
                     head("口音")
                     LazyVGrid(columns: cols, spacing: 12) {
                         ForEach(ReadVoiceCatalog.accents, id: \.self) { a in
-                            ReadChip(title: a, on: accent == a, height: 46) { accent = accent == a ? nil : a }
+                            ReadPChip(title: a, on: accent == a, height: 46) { accent = accent == a ? nil : a }
                         }
                     }
                     head("性别")
                     LazyVGrid(columns: cols, spacing: 12) {
-                        ReadChip(title: "男", on: male == true, height: 46) { male = male == true ? nil : true }
-                        ReadChip(title: "女", on: male == false, height: 46) { male = male == false ? nil : false }
+                        ReadPChip(title: "男", on: male == true, height: 46) { male = male == true ? nil : true }
+                        ReadPChip(title: "女", on: male == false, height: 46) { male = male == false ? nil : false }
                     }
                     head("风格")
                     LazyVGrid(columns: cols, spacing: 12) {
                         ForEach(styles, id: \.self) { s in
-                            ReadChip(title: s, on: style == s, height: 46) { style = style == s ? nil : s }
+                            ReadPChip(title: s, on: style == s, height: 46) { style = style == s ? nil : s }
                         }
                     }
                 }
                 .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 20)
             }
             HStack(spacing: 14) {
-                ReadChip(title: "重置", on: false, height: 54) { engine = nil; accent = nil; male = nil; style = nil }
-                ReadChip(title: "声音数量 · \(count)", on: true, height: 54) { dismiss() }
+                ReadPChip(title: "重置", on: false, height: 54) { engine = nil; accent = nil; male = nil; style = nil }
+                ReadPChip(title: "声音数量 · \(count)", on: true, height: 54) { dismiss() }
             }
             .padding(.horizontal, 20).padding(.bottom, 14)
         }
@@ -591,12 +591,12 @@ struct ReadVoiceDetail: View {
             if let note { Text(note).font(.caption).foregroundStyle(.secondary).padding(.top, 8) }
             Spacer(minLength: 16)
             HStack(spacing: 14) {
-                ReadChip(title: "只用于本书", on: false, height: 54) {
+                ReadPChip(title: "只用于本书", on: false, height: 54) {
                     ReadVoicePref.setBook(bookId, v.id); ReadVoicePref.touchRecent(v.id)
                     if v.engine == 1 && !km.isReady && km.phase == .none { km.startDownload() }
                     changed(); dismiss()
                 }
-                ReadChip(title: "设为默认声音", on: true, height: 54) {
+                ReadPChip(title: "设为默认声音", on: true, height: 54) {
                     ReadVoicePref.setBook(bookId, nil)
                     ReadVoicePref.setDefault(v.id); ReadVoicePref.touchRecent(v.id)
                     if v.engine == 1 && !km.isReady && km.phase == .none { km.startDownload() }
