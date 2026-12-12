@@ -132,6 +132,8 @@ final class ReadingStore: ObservableObject {
     @Published private(set) var books: [ReadBook] = []
     @Published private(set) var folders: [ReadFolder] = [] { didSet { ReadDirs.set(folders) } }
     @Published private(set) var status: String?
+    /// 1.23.212：状态属于哪个频道（漫画/电子书），只在自己的页面显示
+    @Published private(set) var statusKind: ReadKind?
     /// 进度不发布（阅读时每翻一页都改，不让书架跟着重绘）；关掉阅读器时 touch() 一次
     private(set) var progress: [String: ReadProgress] = [:]
     private(set) var bookmarks: [String: [ReadBookmark]] = [:]
@@ -330,6 +332,8 @@ final class ReadingStore: ObservableObject {
     }
 
     func rescanAll() { for f in folders { enqueue(f) } }
+    /// 1.23.212：下拉只刷新当前页面的类型
+    func rescanAll(_ kind: ReadKind) { for f in folders where f.kind == kind { enqueue(f) } }
 
     // MARK: 1.23.189 和文件源同步（删除源文件 / 重新扫描 / 文件夹类型胶囊）
 
@@ -447,6 +451,7 @@ final class ReadingStore: ObservableObject {
     private func runQueue() async {
         while !queue.isEmpty {
             let f = queue.removeFirst()
+            statusKind = f.kind
             status = "正在扫描「\(f.name)」…"
             guard let src = SourceStore.shared.source(f.sourceId) else { continue }
             let p = SourceStore.shared.provider(for: src)
@@ -465,6 +470,7 @@ final class ReadingStore: ObservableObject {
             }
         }
         status = nil
+        statusKind = nil
         scanning = false
     }
 

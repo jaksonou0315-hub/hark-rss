@@ -71,7 +71,7 @@ struct ReadingHomeView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     header
                     tabs
-                    if let s = store.status {
+                    if let s = store.status, store.statusKind == nil || store.statusKind == kind {
                         HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.footnote).lineLimit(1) }
                             .padding(.horizontal, 14).frame(height: 36).glass(in: Capsule())
                             .padding(.horizontal, 16)
@@ -89,7 +89,7 @@ struct ReadingHomeView: View {
                 .padding(.bottom, 120)
             }
             .scrollIndicators(.hidden)
-            .refreshable { store.rescanAll() }      // 1.23.190 下拉 = 重新扫描阅读库（右上角菜单去掉了）
+            .refreshable { store.rescanAll(kind) }      // 1.23.190 下拉 = 重新扫描阅读库（右上角菜单去掉了）
             .hideTopEdge()
         }
         .foregroundStyle(.white)
