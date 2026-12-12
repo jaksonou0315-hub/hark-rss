@@ -62,6 +62,10 @@ struct ReadingHomeView: View {
         reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(x: 28)), removal: .opacity.combined(with: .offset(x: -28)))
     }
     private var kind: ReadKind { tab == 0 ? .comic : .ebook }
+    /// 1.23.229 电子书首页亮色（浅紫→白），漫画不动
+    private var light: Bool { kind == .ebook }
+    private var fg: Color { light ? Color(white: 0.08) : .white }
+    private var sub: Color { light ? Color(white: 0.45) : .white.opacity(0.6) }
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
 
     @ObservedObject private var imp = ReadImport.shared
@@ -78,7 +82,8 @@ struct ReadingHomeView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            TimeMeshBackground()
+            if light { EbookLightBackground() } else { TimeMeshBackground() }
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
@@ -102,20 +107,22 @@ struct ReadingHomeView: View {
                         empty
                     } else {
                         continueSection
-                        recentSection(all)
-                        allSection(all)
+                        recentSection(all) { withAnimation { proxy.scrollTo("all", anchor: .top) } }
+                        allSection(all).id("all")
                     }
                 }
                 .padding(.top, 8)
                 .padding(.bottom, 120)
             }
             .scrollIndicators(.hidden)
+            }
             .refreshable { store.rescanAll(kind) }      // 1.23.190 下拉 = 重新扫描阅读库（右上角菜单去掉了）
             .sheet(isPresented: $showImport) { ReadingImportSheet().presentationDetents([.medium, .large]) }
             .sheet(isPresented: $showAdd) { ReadingAddSheet(kind: kind) }
             .hideTopEdge()
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(fg)
+        .modifier(EbookLightScheme(on: light))
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $series) { b in ReadingSeriesView(bookId: b.id) }
         .navigationDestination(isPresented: $moreRecent) { ReadingRecentGrid(kind: kind) }
@@ -133,7 +140,15 @@ struct ReadingHomeView: View {
     /// 1.23.190 右上角的 影视 / 音乐 / 阅读 切换和 ⋯ 菜单去掉：返回用左滑；管理文件夹在 文件源 › 阅读；重扫用下拉
     private var header: some View {
         HStack(alignment: .center) {
-            Text("阅读").font(.system(size: 40, weight: .bold))
+            if light {
+                // 1.23.229 电子书：大标题 + 「N 本 · M 本在读」
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("电子书").font(.system(size: 40, weight: .bold))
+                    Text("\(store.list(.ebook).count) 本 · \(store.continueList(.ebook).count) 本在读").font(.subheadline).foregroundStyle(sub)
+                }
+            } else {
+                Text("阅读").font(.system(size: 40, weight: .bold))
+            }
             Spacer(minLength: 8)
             // 1.23.218 添加到阅读（文件夹来源 / 从「文件」导入）
             Button { showAdd = true } label: {
@@ -154,11 +169,11 @@ struct ReadingHomeView: View {
                     Button { tab = k == .comic ? 0 : 1 } label: {
                         Text(k.title).font(.subheadline.weight(on ? .semibold : .regular))
                             .frame(width: 124, height: 28)
-                            .background { if on { Capsule().fill(.white.opacity(0.3)) } }
+                            .background { if on { Capsule().fill(.white.opacity(light ? 0.9 : 0.3)) } }
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.white.opacity(on ? 1 : 0.7))
+                    .foregroundStyle(fg.opacity(on ? 1 : 0.7))
                 }
             }
             .padding(3)
@@ -170,12 +185,12 @@ struct ReadingHomeView: View {
 
     private var empty: some View {
         VStack(spacing: 12) {
-            Image(systemName: kind == .comic ? "book.pages" : "books.vertical").font(.system(size: 46)).foregroundStyle(.white.opacity(0.8))
+            Image(systemName: kind == .comic ? "book.pages" : "books.vertical").font(.system(size: 46)).foregroundStyle(fg.opacity(0.8))
             Text(kind == .comic ? "还没有漫画" : "还没有电子书").font(.headline)
             Text(kind == .comic
                  ? "到「文件源」里长按放漫画的文件夹，选「添加到阅读库」→「漫画」。支持 CBZ / ZIP、PDF 和图片文件夹。"
                  : "到「文件源」里长按放电子书的文件夹，选「添加到阅读库」→「电子书」。支持 EPUB、PDF 和 TXT。")
-                .font(.footnote).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
+                .font(.footnote).foregroundStyle(sub).multilineTextAlignment(.center)
         }
         .padding(24)
         .frame(maxWidth: .infinity)
@@ -195,16 +210,58 @@ struct ReadingHomeView: View {
                 : list.prefix(8).map { ($0.0, Optional($0.1)) }
             if !items.isEmpty { ComicCarousel(items: items) { tapBook($0, resume: true) } }
             if !list.isEmpty { recentReadRow(list) }
-        } else if !list.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("继续阅读").font(.title3.bold()).padding(.horizontal, 16)
-                ForEach(list, id: \.0.id) { item in
-                    Button { tapBook(item.0, resume: true) } label: { continueCard(item.0, item.1) }
+        } else {
+            // 1.23.229 电子书：波浪顶边横幅（在读的书，没有就最近添加），手动左右滑
+            let full = store.continueList(.ebook)
+            let banner: [ReadBook] = full.isEmpty ? Array(store.list(.ebook).sorted { $0.added > $1.added }.prefix(6)) : full.prefix(8).map { $0.0 }
+            if !banner.isEmpty { EbookWaveBanner(books: banner) { tapBook($0, resume: true) } }
+            if let first = list.first {
+                VStack(alignment: .leading, spacing: 12) {
+                    lightHeader("继续阅读") { moreRecent = true }
+                    Button { tapBook(first.0, resume: true) } label: { ebookContinueCard(first.0, first.1) }
                         .buttonStyle(.plain)
-                        .lockedContextMenu { bookMenu(item.0) }
+                        .lockedContextMenu { bookMenu(first.0) }
                 }
             }
         }
+    }
+
+    static let violet = Color(red: 0.45, green: 0.38, blue: 0.92)
+
+    private func lightHeader(_ t: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(t).font(.title2.bold())
+                Spacer()
+                Image(systemName: "chevron.right").font(.headline).foregroundStyle(sub)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+    }
+
+    private func ebookContinueCard(_ b: ReadBook, _ p: ReadProgress) -> some View {
+        let pct = min(1, max(0, p.percent))
+        return HStack(spacing: 16) {
+            ReadingCoverView(book: b).frame(width: 72, height: 104).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 10) {
+                Text(ReadingMeta.displayTitle(b)).font(.title3.weight(.medium)).lineLimit(1)
+                Text(Self.progressText(b, p)).font(.subheadline).foregroundStyle(sub).lineLimit(1)
+                Capsule().fill(Color.black.opacity(0.08)).frame(height: 4)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { g in Capsule().fill(Self.violet.opacity(0.75)).frame(width: max(4, g.size.width * pct)) }
+                    }
+            }
+            Image(systemName: "play.fill").font(.title3).foregroundStyle(Self.violet)
+                .frame(width: 52, height: 52)
+                .background(Circle().fill(Self.violet.opacity(0.12)))
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.white.opacity(0.82)))
+        .shadow(color: Self.violet.opacity(0.10), radius: 16, x: 0, y: 6)
+        .padding(.horizontal, 16)
+        .contentShape(Rectangle())
     }
 
     private func continueCard(_ b: ReadBook, _ p: ReadProgress) -> some View {
@@ -307,7 +364,40 @@ struct ReadingHomeView: View {
         return "已读 \(Int((p.percent * 100).rounded()))%"
     }
 
-    private func recentSection(_ all: [ReadBook]) -> some View {
+    @ViewBuilder private func recentSection(_ all: [ReadBook], toAll: @escaping () -> Void) -> some View {
+        if light { ebookRecent(all, toAll: toAll) } else { recentSectionDark(all) }
+    }
+
+    /// 1.23.229 电子书「最近添加 ›」：2:3 大圆角封面带白边，横滑；箭头到全部书架
+    private func ebookRecent(_ all: [ReadBook], toAll: @escaping () -> Void) -> some View {
+        let recent = Array(all.sorted { $0.added > $1.added }.prefix(12))
+        return VStack(alignment: .leading, spacing: 12) {
+            lightHeader("最近添加", toAll)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(recent) { b in
+                        Button { openCard(b) } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ReadingCoverView(book: b).frame(width: 128, height: 192)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .padding(6)
+                                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.white.opacity(0.9)))
+                                    .shadow(color: Self.violet.opacity(0.12), radius: 10, x: 0, y: 4)
+                                Text(ReadingMeta.displayTitle(b)).font(.headline.weight(.medium)).lineLimit(1).frame(width: 140, alignment: .leading)
+                                    .padding(.leading, 4)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .lockedContextMenu { bookMenu(b) }
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 6)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func recentSectionDark(_ all: [ReadBook]) -> some View {
         let recent = Array(all.sorted { $0.added > $1.added }.prefix(12))
         return VStack(alignment: .leading, spacing: 12) {
             Text("最近添加").font(.title3.bold()).padding(.horizontal, 16)
@@ -345,10 +435,10 @@ struct ReadingHomeView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                                 .overlay(alignment: .topTrailing) { ReadShelfBadge(book: b, unread: store.unread(b)) }
                             Text(ReadingMeta.displayTitle(b)).font(.subheadline).lineLimit(2)
-                            if let a = b.author { Text(a).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1) }
+                            if let a = b.author { Text(a).font(.caption).foregroundStyle(sub).lineLimit(1) }
                             if b.isSeries {
                                 Text("\(b.chapters.count) \(ReadName.isVolume(b.chapters[0].title) ? "卷" : "话")")
-                                    .font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                                    .font(.caption).foregroundStyle(sub).lineLimit(1)
                             }
                         }
                     }
@@ -743,7 +833,94 @@ struct ReadingRecentGrid: View {
             .hideTopEdge()
         }
         .foregroundStyle(.white)
-        .navigationTitle("最近在追")
+        .navigationTitle(kind == .ebook ? "在读" : "最近在追")
         .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
+    }
+}
+
+// MARK: - 1.23.229 电子书首页亮色
+
+struct EbookLightBackground: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.86, green: 0.85, blue: 0.98), Color(red: 0.95, green: 0.94, blue: 0.99), .white],
+                           startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [Color(red: 0.80, green: 0.78, blue: 0.98).opacity(0.55), .clear],
+                           center: UnitPoint(x: 0.9, y: 0.22), startRadius: 10, endRadius: 260)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct EbookLightScheme: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.environment(\.colorScheme, .light) } else { content }
+    }
+}
+
+/// 左低右高的弧形顶边 + 大圆角
+struct WaveTopShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height, r: CGFloat = 28, yl = min(56, h * 0.2)
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: yl + r))
+        p.addQuadCurve(to: CGPoint(x: r, y: yl), control: CGPoint(x: 0, y: yl))
+        p.addCurve(to: CGPoint(x: w - r * 1.6, y: 0), control1: CGPoint(x: w * 0.38, y: yl), control2: CGPoint(x: w * 0.5, y: 0))
+        p.addQuadCurve(to: CGPoint(x: w, y: r * 1.4), control: CGPoint(x: w, y: 0))
+        p.addLine(to: CGPoint(x: w, y: h - r))
+        p.addQuadCurve(to: CGPoint(x: w - r, y: h), control: CGPoint(x: w, y: h))
+        p.addLine(to: CGPoint(x: r, y: h))
+        p.addQuadCurve(to: CGPoint(x: 0, y: h - r), control: CGPoint(x: 0, y: h))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// 在读的书封面铺满、轻度虚化；左下白色书名，底部小圆点；手动滑，点开书
+struct EbookWaveBanner: View {
+    let books: [ReadBook]
+    let onOpen: (ReadBook) -> Void
+    @State private var idx = 0
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            TabView(selection: $idx) {
+                ForEach(books.indices, id: \.self) { i in
+                    Button { onOpen(books[i]) } label: { page(books[i]) }
+                        .buttonStyle(.plain)
+                        .tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            if books.count > 1 {
+                HStack(spacing: 6) {
+                    ForEach(books.indices, id: \.self) { j in
+                        Circle().fill(.white.opacity(j == idx ? 0.95 : 0.45)).frame(width: 6, height: 6)
+                    }
+                }
+                .padding(.bottom, 12)
+                .allowsHitTesting(false)
+            }
+        }
+        .frame(height: 260)
+        .clipShape(WaveTopShape())
+        .shadow(color: ReadingHomeView.violet.opacity(0.12), radius: 18, x: 0, y: 8)
+        .padding(.horizontal, 16)
+    }
+
+    private func page(_ b: ReadBook) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            ReadingCoverView(book: b)
+                .scaleEffect(1.15)
+                .blur(radius: 5)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+            LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .center, endPoint: .bottom)
+            Text(ReadingMeta.displayTitle(b)).font(.title2.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                .shadow(color: .black.opacity(0.3), radius: 4)
+                .padding(.leading, 22).padding(.bottom, 30).padding(.trailing, 60)
+        }
+        .contentShape(Rectangle())
     }
 }
