@@ -436,10 +436,34 @@ final class Pan123Provider: SourceProvider {
         if etag.isEmpty {
             // 1.23.231 书库 / 片库里存的旧条目可能没带 Etag（下载接口会报「请输入 Etag」）：按文件 id 现查一次
             let info = try await request("/file/info", method: "POST", json: ["fileIdList": [["fileId": Int64(file.id) ?? 0]]])
-            if let it = (info.dict("data") ?? [:]).arr("infoList").first {
+            let d = info.dict("data") ?? [:]
+            let rows = d.arr("infoList") + d.arr("InfoList")
+            if let it = rows.first(where: { String($0.int64("FileId") ?? 0) == file.id }) ?? rows.first {
                 etag = it.str("Etag") ?? ""
                 s3 = it.str("S3KeyFlag") ?? s3
                 if size <= 0 { size = it.int64("Size") ?? 0 }
+            }
+        }
+        if etag.isEmpty {
+            // 1.23.234 /file/info 没给 Etag：列一遍父文件夹（没有父文件夹就按文件名搜）找同一个 id
+            var cands: [RemoteFile] = []
+            if let pid = file.meta["pid"], !pid.isEmpty {
+                cands = (try? await list(RemoteFile(id: pid, name: "", path: pid, isDir: true, size: 0))) ?? []
+            }
+            if !cands.contains(where: { $0.id == file.id }) {
+                let o = try? await request("/file/list/new", query: [
+                    "driveId": "0", "limit": "100", "next": "0", "orderBy": "file_id", "orderDirection": "desc",
+                    "parentFileId": "0", "trashed": "false", "SearchData": file.name, "Page": "1",
+                    "OnlyLookAbnormalFile": "0", "event": "homeListFile", "operateType": "2", "inDirectSpace": "false"])
+                cands = (o?.dict("data")?.arr("InfoList") ?? []).map {
+                    var f = RemoteFile(id: String($0.int64("FileId") ?? 0), name: $0.str("FileName") ?? "", path: "", isDir: false, size: $0.int64("Size") ?? 0)
+                    f.meta["etag"] = $0.str("Etag") ?? ""; f.meta["s3"] = $0.str("S3KeyFlag") ?? ""
+                    return f
+                }
+            }
+            if let m = cands.first(where: { $0.id == file.id }) {
+                etag = m.meta["etag"] ?? ""; s3 = m.meta["s3"] ?? s3
+                if size <= 0 { size = m.size }
             }
         }
         let o = try await request("/file/download_info", method: "POST", json: [
