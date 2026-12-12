@@ -159,20 +159,31 @@ enum AlbumPairing {
     /// 时长优先（≤3 秒），其次曲序；差 8 秒以上标黄不套用
     static func pair(_ songs: [AlbumSong], _ locals: [MusicTrack]) -> [AlbumPair] {
         let rs = songs.sorted { ($0.disc, $0.track) < ($1.disc, $1.track) }
-        let ls = locals.sorted { (($0.disc ?? 1), ($0.track ?? 0)) < (($1.disc ?? 1), ($1.track ?? 0)) }
+        let ls = locals.sorted { x, y in
+            let a = (x.disc ?? 1, x.track ?? 0), b = (y.disc ?? 1, y.track ?? 0)
+            return a < b
+        }
         var used = Set<String>()
         var out = rs.map { AlbumPair(song: $0, local: nil, diff: nil, ok: false) }
-        func d(_ s: AlbumSong, _ t: MusicTrack) -> Double? { (s.duration != nil && t.duration != nil) ? abs(s.duration! - t.duration!) : nil }
+        func d(_ s: AlbumSong, _ t: MusicTrack) -> Double? {
+            guard let a = s.duration, let b = t.duration else { return nil }
+            return abs(a - b)
+        }
         for i in out.indices {
             let s = out[i].song
-            let c = ls.filter { !used.contains($0.id) }.compactMap { t in d(s, t).map { (t, $0) } }.filter { $0.1 <= 3 }
-                .min { a, b in a.1 != b.1 ? a.1 < b.1 : (a.0.track == s.track) && (b.0.track != s.track) }
-            if let c { out[i].local = c.0.id; used.insert(c.0.id) }
+            var best: MusicTrack?
+            var bestD = 99.0
+            for t in ls where !used.contains(t.id) {
+                guard let x = d(s, t), x <= 3 else { continue }
+                let sameNo = (t.track ?? -1) == s.track
+                if x < bestD || (x == bestD && sameNo) { best = t; bestD = x }
+            }
+            if let c = best { out[i].local = c.id; used.insert(c.id) }
         }
         for i in out.indices where out[i].local == nil {
             let s = out[i].song
-            let t = ls.first { !used.contains($0.id) && ($0.track ?? -1) == s.track && ($0.disc ?? 1) == s.disc }
-                ?? (i < ls.count && !used.contains(ls[i].id) ? ls[i] : nil)
+            var t: MusicTrack? = ls.first { x in !used.contains(x.id) && (x.track ?? -1) == s.track && (x.disc ?? 1) == s.disc }
+            if t == nil, i < ls.count, !used.contains(ls[i].id) { t = ls[i] }
             if let t { out[i].local = t.id; used.insert(t.id) }
         }
         for i in out.indices {

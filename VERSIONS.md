@@ -644,3 +644,6 @@
 ## 1.23.226 (413)
 - 整张专辑刮削弹窗（MusicAlbumScrape.swift）：专辑 ⋯「刮削元数据（整张专辑）」→ 专辑卡 + 元数据/封面/歌词开关 + 自动刮削（MusicScrapeJob.run 尊重开关，歌词逐首限速）+ 手动搜索专辑（Apple Music / MusicBrainz / 网易云 / QQ，按文字排序，行出现时才取曲目算 N/M 首对上）→ 配对页（时长优先 ≤3s，其次曲序；差 8 秒以上标黄不套用；点行改配/不配）→ 套用（元数据第一首带 wholeAlbum 防拆，moved 映射；封面替换；歌词逐首走 MusicOnline.lyrics）。
 - 修 1.23.225 编译错误：MusicBio.swift:97 `??` 右侧 async。
+
+## 1.23.227 (414)
+- 修 226 编译：AlbumPairing.pair 表达式拆开（type-check 超时）。
