@@ -432,9 +432,19 @@ final class Pan123Provider: SourceProvider {
     }
 
     func playable(_ file: RemoteFile) async throws -> PlayableMedia {
+        var etag = file.meta["etag"] ?? "", s3 = file.meta["s3"] ?? "", size = file.size
+        if etag.isEmpty {
+            // 1.23.231 书库 / 片库里存的旧条目可能没带 Etag（下载接口会报「请输入 Etag」）：按文件 id 现查一次
+            let info = try await request("/file/info", method: "POST", json: ["fileIdList": [["fileId": Int64(file.id) ?? 0]]])
+            if let it = (info.dict("data") ?? [:]).arr("infoList").first {
+                etag = it.str("Etag") ?? ""
+                s3 = it.str("S3KeyFlag") ?? s3
+                if size <= 0 { size = it.int64("Size") ?? 0 }
+            }
+        }
         let o = try await request("/file/download_info", method: "POST", json: [
-            "driveId": 0, "etag": file.meta["etag"] ?? "", "fileId": Int64(file.id) ?? 0, "fileName": file.name,
-            "s3keyFlag": file.meta["s3"] ?? "", "size": file.size, "type": 0])
+            "driveId": 0, "etag": etag, "fileId": Int64(file.id) ?? 0, "fileName": file.name,
+            "s3keyFlag": s3, "size": size, "type": 0])
         guard let raw = o.dict("data")?.str("DownloadUrl"), let ou = URL(string: raw) else { throw AppError.message("123 云盘：获取下载地址失败") }
         var target = ou
         if let p = URLComponents(url: ou, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "params" })?.value,
