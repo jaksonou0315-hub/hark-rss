@@ -764,7 +764,7 @@ struct ReadingEbookReader: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in vm.save(); ReadingStore.shared.flushNow() }   // 1.23.198
         .sheet(isPresented: $showTOC) { tocSheet }
         .sheet(isPresented: $showLook) {
-            ReadingLookSheet(isPDF: vm.isPDF).presentationDetents([.height(560), .large]).presentationBackground(.regularMaterial)
+            ReadingLookSheet(isPDF: vm.isPDF).presentationDetents([.height(560), .large])
         }
         .sheet(isPresented: $showListen, onDismiss: listenClosed) {
             ReadingListenSheet().presentationDetents([.large])
@@ -1022,7 +1022,7 @@ struct ReadingEbookReader: View {
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity).frame(height: 50)
-                    .background(Capsule().fill(Color.white.opacity(0.92)))
+                    .readCard(in: Capsule())
                     .foregroundStyle(Color.accentColor)
                 }
                 .buttonStyle(.plain)
@@ -1038,6 +1038,7 @@ struct ReadingEbookReader: View {
     private var tocSheet: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                ReadPanelHeader(title: title) { showTOC = false }
                 Picker("", selection: $tocTab) { Text("目录").tag(0); Text("书签").tag(1); Text("笔记").tag(2) }
                     .pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
                 if tocTab == 0 {
@@ -1062,7 +1063,7 @@ struct ReadingEbookReader: View {
                                 }
                                 if vm.canGenToc { tocGenBlock }
                             }
-                            .glassRows()
+                            .readRows()
                         }
                         .scrollContentBackground(.hidden).hideTopEdge()
                         .onAppear { if let cur = vm.toc.last(where: { $0.chapter <= vm.chapter }) { proxy.scrollTo(cur.id, anchor: .center) } }
@@ -1098,7 +1099,7 @@ struct ReadingEbookReader: View {
                                 }
                             }
                         }
-                        .glassRows()
+                        .readRows()
                     }
                     .scrollContentBackground(.hidden).hideTopEdge()
                 } else {
@@ -1123,15 +1124,13 @@ struct ReadingEbookReader: View {
                                 }
                             }
                         }
-                        .glassRows()
+                        .readRows()
                     }
                     .scrollContentBackground(.hidden).hideTopEdge()
                 }
             }
-            .background { TimeMeshBackground() }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showTOC = false } } }
+            .readPanel()
+            .toolbar(.hidden, for: .navigationBar)
         }
         .presentationDetents([.medium, .large])
     }
@@ -1149,6 +1148,8 @@ struct ReadingSearchSheet: View {
 
     var body: some View {
         NavigationStack {
+          VStack(spacing: 0) {
+            ReadPanelHeader(title: "搜索") { dismiss() }
             List {
                 Group {
                     HStack {
@@ -1168,13 +1169,12 @@ struct ReadingSearchSheet: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .glassRows()
+                .readRows()
             }
             .scrollContentBackground(.hidden).hideTopEdge()
-            .background { TimeMeshBackground() }
-            .navigationTitle("搜索")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+          }
+            .readPanel()
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 

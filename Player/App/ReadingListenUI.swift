@@ -9,6 +9,73 @@ private func hexColor(_ h: String) -> Color {
     return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
 }
 
+// MARK: 1.23.240 电子书阅读页面板统一风格（以「阅读外观」为准，配色跟阅读主题）
+
+extension ReadTheme {
+    /// 面板底色
+    var panelBG: Color { Color(uiColor: UIColor(hex: ["#F2F2F7", "#EADCC0", "#C6DEC8", "#1C1C1E"][rawValue])) }
+    /// 卡片 / 胶囊底色
+    var cardBG: Color { Color(uiColor: UIColor(hex: ["#FFFFFF", "#F8F0DF", "#E6F2E6", "#2C2C2E"][rawValue])) }
+}
+
+private extension UIColor {
+    convenience init(hex h: String) {
+        var v: UInt64 = 0
+        Scanner(string: String(h.dropFirst())).scanHexInt64(&v)
+        self.init(red: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
+}
+
+struct ReadPanelMod: ViewModifier {
+    @AppStorage("reading.theme") private var theme = 1
+    func body(content: Content) -> some View {
+        let t = ReadTheme(rawValue: theme) ?? .white
+        content
+            .scrollContentBackground(.hidden)
+            .background(t.panelBG.ignoresSafeArea())
+            .environment(\.colorScheme, t.dark ? .dark : .light)
+            .presentationBackground(t.panelBG)
+    }
+}
+
+struct ReadRowsMod: ViewModifier {
+    @AppStorage("reading.theme") private var theme = 1
+    func body(content: Content) -> some View {
+        content.listRowBackground((ReadTheme(rawValue: theme) ?? .white).cardBG)
+    }
+}
+
+struct ReadCardMod<S: Shape>: ViewModifier {
+    let shape: S
+    @AppStorage("reading.theme") private var theme = 1
+    func body(content: Content) -> some View {
+        content.background((ReadTheme(rawValue: theme) ?? .white).cardBG, in: shape)
+    }
+}
+
+extension View {
+    /// 面板整体：主题底色 + 明暗跟主题
+    func readPanel() -> some View { modifier(ReadPanelMod()) }
+    /// 列表行：主题卡片色
+    func readRows() -> some View { modifier(ReadRowsMod()) }
+    /// 卡片底
+    func readCard<S: Shape>(in shape: S) -> some View { modifier(ReadCardMod(shape: shape)) }
+}
+
+/// 左上粗体标题 + 右边「完成」
+struct ReadPanelHeader: View {
+    let title: String
+    var done: (() -> Void)? = nil
+    var body: some View {
+        HStack {
+            Text(title).font(.title3.bold()).lineLimit(1)
+            Spacer()
+            if let done { Button("完成", action: done).font(.body.weight(.semibold)).foregroundStyle(Color.accentColor) }
+        }
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 6)
+    }
+}
+
 // MARK: 阅读外观
 
 struct ReadingLookSheet: View {
@@ -37,7 +104,7 @@ struct ReadingLookSheet: View {
                             Text("\(fontSize)").font(.footnote.monospacedDigit()).frame(width: 24)
                         }
                         .padding(.horizontal, 14).frame(height: 50)
-                        .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .readCard(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                 }
                 block("主题") {
@@ -99,6 +166,7 @@ struct ReadingLookSheet: View {
             }
             .padding(20)
         }
+        .readPanel()
         .fileImporter(isPresented: $importing, allowedContentTypes: [.font]) { r in
             if case .success(let u) = r, let i = ReadFonts.importFont(u) { fonts = ReadFonts.list; font = i }
         }
@@ -122,7 +190,7 @@ struct ReadingLookSheet: View {
         Button(action: act) {
             Text(t).font(.subheadline.weight(on ? .semibold : .regular))
                 .padding(.horizontal, 16).frame(height: 36)
-                .background { if on { Capsule().fill(Color.accentColor.opacity(0.18)) } }
+                .background { if on { Capsule().fill(Color.accentColor.opacity(0.18)) } else { Color.clear.readCard(in: Capsule()) } }
                 .overlay { Capsule().stroke(on ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: on ? 1.5 : 0.7) }
                 .contentShape(Capsule())
         }
@@ -219,6 +287,8 @@ struct ReadingListenSheet: View {
 
     var body: some View {
         NavigationStack {
+          VStack(spacing: 0) {
+            ReadPanelHeader(title: "听书设置") { dismiss() }
             List {
                 Group {
                     Section {
@@ -243,13 +313,12 @@ struct ReadingListenSheet: View {
                         panelRow("跟读显示", (follow ? "跟随翻页" : "不跟随") + " · " + ["底色", "下划线", "左竖条"][min(max(hlMode, 0), 2)], "text.alignleft") { panel = .follow }
                     }
                 }
-                .glassRows()
+                .readRows()
             }
             .scrollContentBackground(.hidden).hideTopEdge()
-            .background { TimeMeshBackground() }
-            .navigationTitle("听书设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+          }
+            .readPanel()
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $panel) { p in
                 ListenPanelSheet(kind: p).presentationDetents([.medium])
             }
@@ -280,14 +349,15 @@ struct ListenPanelSheet: View {
 
     var body: some View {
         NavigationStack {
+          VStack(spacing: 0) {
+            ReadPanelHeader(title: title) { dismiss() }
             List {
-                Group { content }.glassRows()
+                Group { content }.readRows()
             }
             .scrollContentBackground(.hidden).hideTopEdge()
-            .background { TimeMeshBackground() }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+          }
+            .readPanel()
+            .toolbar(.hidden, for: .navigationBar)
             .fileImporter(isPresented: $pickBGM, allowedContentTypes: [.audio]) { r in
                 if case .success(let u) = r { bgm.importFile(u) }
             }
@@ -398,18 +468,18 @@ struct ReadingMoreSheet: View {
                 Divider().padding(.leading, 52)
                 row("笔记与划线", "highlighter", "notes")
             }
-            .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .readCard(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             VStack(spacing: 0) {
                 row("重命名", "pencil", "rename")
                 Divider().padding(.leading, 52)
                 row("从阅读库删除", "trash", "delete", red: true)
             }
-            .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .readCard(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             Spacer(minLength: 0)
         }
         .padding(20)
+        .readPanel()
         .presentationDetents([.height(500)])
-        .presentationBackground(.regularMaterial)
     }
 
     private func row(_ t: String, _ icon: String, _ key: String, red: Bool = false) -> some View {

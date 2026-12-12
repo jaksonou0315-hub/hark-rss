@@ -107,10 +107,10 @@ struct ReadingVoiceList: View {
                         }
                     }
                 }
-                .glassRows()
+                .readRows()
             }
             .scrollContentBackground(.hidden).hideTopEdge()
-            .background { TimeMeshBackground() }
+            .readPanel()
             .navigationTitle("人声与引擎")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
