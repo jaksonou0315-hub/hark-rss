@@ -35,19 +35,141 @@ enum EdgeVoices {
     static func info(_ id: String) -> V { all.first { $0.id == id } ?? all[0] }
 }
 
+// MARK: 1.23.241 Edge 接口新版 Sec-MS-GEC（v2：CS64 + 改过的 SHA-256；照 edge-tts 7.x 的 drm.py 移植，旧 v1 已被微软拒绝）
+
+enum EdgeGEC {
+    static let kInit: [UInt32] = [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19]
+    static let kState: [UInt32] = [0xFD9FBEA2, 0x91243CE7, 0xBE499094, 0xCD2E1E0A, 0x6C006F49, 0x04BD35AB, 0xFEB0A7E4, 0x03EFFBD2]
+    static let kSched: [UInt32] = [0xEB24BF9E, 0x1558691F, 0xA0C09EE2, 0x0CFA32BA, 0xA622EE8C, 0xD1DD9491, 0xC0DD25A0, 0xF9E70AB6, 0xF0C31573, 0x7058CE4E, 0x7188E606, 0x00E5AB33, 0xD258B060, 0x72766564]
+    static let k: [UInt32] = [0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5, 0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174, 0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC, 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA, 0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7, 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967, 0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13, 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85, 0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3, 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070, 0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5, 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3, 0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2]
+    static let kBlock: [UInt32] = [0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5, 0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0xC9DC06A7, 0xC19BF174, 0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC, 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA, 0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7, 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967, 0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13, 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85, 0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3, 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070, 0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5, 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3, 0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2]
+    static let csCoef: [UInt32] = [0xE82E91B1, 0x44DE24C6, 0x3BEB65BC, 0xC89C5933, 0x8D1EC211, 0x314EF5D5, 0xE92491B1, 0xF0A5B9D5, 0x06064CF3, 0xDA79FA60, 0xBED20560, 0x89F9C9F8, 0x35FA38C6, 0xCB49E3C6]
+    static let csOff: [UInt32] = [0xB32700D0, 0x88DFF51D, 0x29514038, 0xB328CBDF, 0xD405B4D5, 0x26E55F3C, 0x607801C6, 0x82B2C1FB, 0xFA51A3DA, 0x207CC464, 0x3C3C74F3, 0xD2D14B61, 0xBB04A2C1, 0xC5626167]
+    static let sigma0Adj: UInt32 = 0x059C0B80, sigma1Adj: UInt32 = 0x000B92C0, shaAdj: UInt32 = 0xC9DC06A7
+    static let csFactor: UInt32 = 0x82893933, csAdj0: UInt32 = 0xF2F90B1A, csAdj1: UInt32 = 0x0B1A0000
+
+    @inline(__always) static func rotr(_ x: UInt32, _ n: UInt32) -> UInt32 { (x >> n) | (x << (32 - n)) }
+    @inline(__always) static func rol16(_ x: UInt32) -> UInt32 { (x << 16) | (x >> 16) }
+    @inline(__always) static func s0(_ v: UInt32) -> UInt32 { rotr(v, 7) ^ rotr(v, 18) ^ (v >> 3) }
+    @inline(__always) static func s1(_ v: UInt32) -> UInt32 { rotr(v, 17) ^ rotr(v, 19) ^ (v >> 10) }
+
+    static func rounds(_ st: [UInt32], _ w: [UInt32], _ first: Int = 0) -> [UInt32] {
+        let kk = first == 14 ? kBlock : k
+        var a = st[0], b = st[1], c = st[2], d = st[3], e = st[4], f = st[5], g = st[6], h = st[7]
+        for i in first..<64 {
+            let S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)
+            let ch = g ^ (e & (f ^ g))
+            let t1 = h &+ S1 &+ ch &+ kk[i] &+ w[i]
+            let S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)
+            let mj = (a & b) | (c & (a | b))
+            let t2 = S0 &+ mj
+            h = g; g = f; f = e; e = d &+ t1; d = c; c = b; b = a; a = t1 &+ t2
+        }
+        return [a, b, c, d, e, f, g, h]
+    }
+    static func expand(_ w: inout [UInt32], _ first: Int = 16) {
+        for i in first..<64 { w.append(s1(w[i - 2]) &+ w[i - 7] &+ s0(w[i - 15]) &+ w[i - 16]) }
+    }
+    static func be(_ b: [UInt8]) -> UInt32 { b.reduce(0) { ($0 << 8) | UInt32($1) } }
+    static func init7(_ d: [UInt8]) -> [UInt32] {
+        var w = [UInt32](repeating: 0, count: 14) + [be(Array(d[0..<3])), be(Array(d[3..<7]))]
+        for i in 16..<30 {
+            var v = kSched[i - 16]
+            if i - 2 >= 14 { v = v &+ (i == 16 ? (s1(w[i - 2]) ^ sigma1Adj) : s1(w[i - 2])) }
+            if i - 7 >= 14 { v = v &+ w[i - 7] }
+            if i - 15 >= 14 { v = v &+ (i == 29 ? (s0(w[i - 15]) ^ sigma0Adj) : s0(w[i - 15])) }
+            w.append(v)
+        }
+        w.append(s1(w[28]) &+ w[23] &+ s0(w[15]) &+ w[14] &+ shaAdj &- k[14])
+        expand(&w, 31)
+        let wk = rounds(kState, w, 14)
+        return (0..<8).map { kInit[$0] &+ wk[$0] }
+    }
+    static func digest(_ d: [UInt8]) -> [UInt8] {
+        let L = 57 + d.count
+        var p = Array(d[7...]) + [0x80]
+        let z = ((55 - L) % 64 + 64) % 64
+        p += [UInt8](repeating: 0, count: z)
+        let bits = UInt64(L * 8)
+        for s in stride(from: 56, through: 0, by: -8) { p.append(UInt8((bits >> UInt64(s)) & 0xFF)) }
+        var st = init7(Array(d[0..<7]))
+        var o = 0
+        while o < p.count {
+            var w = (0..<16).map { be(Array(p[(o + $0 * 4)..<(o + $0 * 4 + 4)])) }
+            expand(&w)
+            let wk = rounds(st, w)
+            st = (0..<8).map { st[$0] &+ wk[$0] }
+            o += 64
+        }
+        var out: [UInt8] = []
+        for v in st { out += [UInt8(v >> 24), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)] }
+        return out
+    }
+    static func le(_ b: ArraySlice<UInt8>) -> UInt32 { b.reversed().reduce(0) { ($0 << 8) | UInt32($1) } }
+    static func cs64(_ d: [UInt8], _ dg: [UInt8]) -> (UInt32, UInt32) {
+        let ka = le(dg[0..<4]) | 1, kb = le(dg[4..<8]) | 1
+        let fac = [ka &* csFactor, kb &* csFactor]
+        var terms = csCoef.enumerated().map { $0.element &* fac[$0.offset % 2] }
+        var offs = csOff
+        var b: [UInt8] = [0] + d
+        while b.count % 4 != 0 { b.append(0) }
+        var ws = stride(from: 0, to: b.count, by: 4).map { le(b[$0..<($0 + 4)]) }
+        if ws.count % 2 == 1 { ws.append(0) }
+        for (i, wd) in ws.enumerated() {
+            var t = wd &* (i % 2 == 0 ? ka : kb)
+            var o = rol16(wd) &* (i % 2 == 0 ? 0xEF0569FB : 0xC31713DB)
+            if i == 0 { t = t &+ (csAdj0 &* fac[0]); o = o &+ csAdj1 }
+            terms.append(t); offs.append(o)
+        }
+        var sacc: UInt32 = 0, slast: UInt32 = 0, st: UInt32 = 0, acc: UInt32 = 0
+        var i = 0
+        while i < terms.count {
+            let x = terms[i], y = terms[i + 1]
+            var t = rol16(offs[i] &+ x)
+            var q = t &* 0x76F50F34
+            sacc = sacc &+ ((rol16(q) &* 0xC3EFEA97) &+ q)
+            t = rol16(offs[i + 1] &+ y)
+            q = t &* 0x1881CE3C
+            slast = (rol16(q) &* 0x35BD1EC9) &+ q
+            sacc = sacc &+ slast
+            st = (st &* ka) &+ x
+            st = rol16(st) &* 0xCF98B111
+            st = rol16(st) &* 0x87085B9F
+            st = rol16(st) &* 0x12CEB96D
+            st = rol16(st) &* 0x257E1D83
+            acc = acc &+ st
+            t = (st &* kb) &+ y
+            t = rol16(t) &* 0xA27416F5
+            t = rol16(t) &* 0xD38396FF
+            st = rol16(rol16(t) &* 0x7C932B89) &* 0xBFA49F69
+            acc = acc &+ st
+            i += 2
+        }
+        return (slast ^ st, sacc ^ acc)
+    }
+    static func hex(_ b: [UInt8]) -> String { b.map { String(format: "%02X", $0) }.joined() }
+    /// 「<16 hex>-<64 hex>」
+    static func token(_ unix: Double, _ client: String) -> String {
+        var t = unix + 11_644_473_600
+        t -= t.truncatingRemainder(dividingBy: 300)
+        let ticks = UInt64(t) * 10_000_000
+        let data = Array("\(ticks)\(client)".utf8)
+        let dg = digest(data)
+        let (a, b) = cs64(data, dg)
+        var cs: [UInt8] = []
+        for v in [a, b] { cs += [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8(v >> 24)] }
+        return hex(cs) + "-" + hex(dg)
+    }
+}
+
 /// 微软 Edge「大声朗读」在线接口（需联网；微软改接口时可能暂时失效）
 final class EdgeTTS: NSObject, @unchecked Sendable {
     static let shared = EdgeTTS()
     private static let token = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-    private static let ver = "1-143.0.3650.75"
+    private static let ver = "2-143.0.3650.75"   // 1.23.241 v1 已失效
     private lazy var session = URLSession(configuration: .ephemeral)
 
-    private static func gec() -> String {
-        var t = Date().timeIntervalSince1970 + 11_644_473_600
-        t -= t.truncatingRemainder(dividingBy: 300)
-        let ticks = UInt64(t) * 10_000_000
-        return SHA256.hash(data: Data("\(ticks)\(token)".utf8)).map { String(format: "%02X", $0) }.joined()
-    }
+    private static func gec() -> String { EdgeGEC.token(Date().timeIntervalSince1970, token) }
     private static func esc(_ s: String) -> String {
         s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;").replacingOccurrences(of: "'", with: "&apos;")
@@ -67,6 +189,7 @@ final class EdgeTTS: NSObject, @unchecked Sendable {
         req.setValue("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", forHTTPHeaderField: "Origin")
         req.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0", forHTTPHeaderField: "User-Agent")
         req.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        req.setValue("muid=\((0..<16).map { _ in String(format: "%02X", UInt8.random(in: 0...255)) }.joined());", forHTTPHeaderField: "Cookie")
         req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         let ws = session.webSocketTask(with: req)
         ws.resume()
