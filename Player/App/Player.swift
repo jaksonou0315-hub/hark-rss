@@ -580,6 +580,7 @@ final class PlayerController: NSObject, ObservableObject {
             engine.addSubtitle(f, select: true)
             loadedSubs.append((s.title, f))
             toast = "已加载字幕：\(s.title)"
+            DriveSave.subtitle(request.source, video: request.file, local: f, tag: "online")
         } catch {
             toast = error.localizedDescription
         }
@@ -638,6 +639,7 @@ final class PlayerController: NSObject, ObservableObject {
             }
             engine.addSubtitle(f, select: true)
             loadedSubs.append(("AI 译 · " + name, f))
+            DriveSave.subtitle(request.source, video: request.file, local: f, tag: AppSettings.shared.bilingualSubs ? "ai.bilingual" : "ai")
             didPickTrack = true
             toast = "已切换到 AI 翻译字幕"
         } catch {

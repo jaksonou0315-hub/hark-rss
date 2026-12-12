@@ -139,7 +139,8 @@ final class OneDriveProvider: TokenDrive, SourceProvider {
             let o = try await call { HTTP.request(u) }
             for it in o.arr("value") {
                 let id = it.str("id") ?? ""
-                out.append(RemoteFile(id: id, name: it.str("name") ?? "", path: id, isDir: it["folder"] != nil, size: it.int64("size") ?? 0))
+                out.append(RemoteFile(id: id, name: it.str("name") ?? "", path: id, isDir: it["folder"] != nil, size: it.int64("size") ?? 0,
+                                      meta: ["pid": dir?.id ?? "root"]))
             }
             next = o.str("@odata.nextLink")
         }
@@ -250,7 +251,8 @@ final class BoxProvider: TokenDrive, SourceProvider {
             let es = o.arr("entries")
             for it in es {
                 let id = it.str("id") ?? ""
-                out.append(RemoteFile(id: id, name: it.str("name") ?? "", path: id, isDir: it.str("type") == "folder", size: it.int64("size") ?? 0))
+                out.append(RemoteFile(id: id, name: it.str("name") ?? "", path: id, isDir: it.str("type") == "folder", size: it.int64("size") ?? 0,
+                                      meta: ["pid": dir?.id ?? "0"]))
             }
             offset += es.count
             if es.isEmpty || offset >= (o.int("total_count") ?? 0) { break }
@@ -319,7 +321,7 @@ final class PCloudProvider: SourceProvider {
         return Providers.sortFiles(items.map { it in
             let folder = it.bool("isfolder") == true
             let id = folder ? String(it.int64("folderid") ?? 0) : String(it.int64("fileid") ?? 0)
-            return RemoteFile(id: id, name: it.str("name") ?? "", path: id, isDir: folder, size: it.int64("size") ?? 0)
+            return RemoteFile(id: id, name: it.str("name") ?? "", path: id, isDir: folder, size: it.int64("size") ?? 0, meta: ["pid": dir?.id ?? "0"])
         })
     }
 
@@ -420,6 +422,7 @@ final class Pan123Provider: SourceProvider {
                 var f = RemoteFile(id: id, name: it.str("FileName") ?? "", path: id, isDir: it.int("Type") == 1, size: it.int64("Size") ?? 0)
                 f.meta["etag"] = it.str("Etag") ?? ""
                 f.meta["s3"] = it.str("S3KeyFlag") ?? ""
+                f.meta["pid"] = dir?.id ?? "0"
                 out.append(f)
             }
             page += 1

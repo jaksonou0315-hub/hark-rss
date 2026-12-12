@@ -242,10 +242,9 @@ final class Pan115SyncIO: SyncDriveIO {
         f.meta["pickcode"] = v.pc
         return try await Pan115Provider(s).fetchData(f)
     }
-    func write(_ base: String, _ data: Data, stamp: Date) async throws {
-        guard let cid = try await folderCid(create: true) else { throw AppError.message("115 没有同步文件夹") }
-        let old = (try? await versions(base, cid: cid)) ?? []
-        let name = "\(base).\(Int64(stamp.timeIntervalSince1970 * 1000))"
+    /// one small file into folder `cid` (also used by 1.23.230 字幕 / 歌词存回网盘)
+    static func upload(_ s: MediaSource, name: String, _ data: Data, cid: String) async throws {
+        let headers: [String: String] = ["Cookie": s.extra["cookie"] ?? "", "User-Agent": Pan115Provider.ua, "Referer": "https://115.com/"]
         let uid = SyncDrive.uid115(s)
         let ini = try await HTTP.json(HTTP.request(URL(string: "https://uplb.115.com/3.0/sampleinitupload.php")!, method: "POST", headers: headers,
                                                    form: ["userid": uid, "filename": name, "filesize": "\(data.count)", "target": "U_1_\(cid)"]))
@@ -278,6 +277,12 @@ final class Pan115SyncIO: SyncDriveIO {
         guard (200..<300).contains(code), (o?["state"] as? Bool) != false else {
             throw AppError.message("115 上传同步文件失败（HTTP \(code)\((o?["message"] as? String).map { "，" + $0 } ?? "")）")
         }
+    }
+    func write(_ base: String, _ data: Data, stamp: Date) async throws {
+        guard let cid = try await folderCid(create: true) else { throw AppError.message("115 没有同步文件夹") }
+        let old = (try? await versions(base, cid: cid)) ?? []
+        let name = "\(base).\(Int64(stamp.timeIntervalSince1970 * 1000))"
+        try await Self.upload(s, name: name, data, cid: cid)
         // keep only the new copy
         let stale = old.map { $0.fid }.filter { !$0.isEmpty }
         if !stale.isEmpty {

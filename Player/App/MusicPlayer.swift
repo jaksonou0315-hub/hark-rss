@@ -889,14 +889,23 @@ final class MusicPlayer: ObservableObject {
             self.lyricsLoading = false
             guard let text, !text.trimmed.isEmpty else { self.lyricsNote = "没有在线找到这首的歌词"; return }
             Lyrics.store(id, text)
+            Self.saveLyricsToDrive(tr, text)
             self.lyricsFor = id
             self.lyrics = Lyrics.parse(text)
         }
     }
     @Published var lyricsNote: String?
+    /// 1.23.230 在线歌词存回网盘：歌曲旁边还没有同名 .lrc 才写
+    static func saveLyricsToDrive(_ tr: MusicTrack, _ text: String) {
+        guard tr.lyrics == nil, !tr.isCue, let s = SourceStore.shared.source(tr.sourceId) else { return }
+        DriveSave.lyrics(s, song: tr.file, text: text)
+    }
     /// 刮削页选中的歌词：存缓存，正在放这首就立刻换上
     func setLyrics(_ trackId: String, _ text: String) {
         Lyrics.store(trackId, text)
+        if let tr = (current?.id == trackId ? current : nil) ?? MusicStore.shared.tracks.first(where: { $0.id == trackId }) {
+            Self.saveLyricsToDrive(tr, text)
+        }
         guard current?.id == trackId else { return }
         lyricsFor = trackId
         lyricsNote = nil

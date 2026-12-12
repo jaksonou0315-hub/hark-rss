@@ -147,6 +147,12 @@ final class SMBProvider: SourceProvider {
     }
 
     func connectShareForDownload(_ shareName: String) async throws -> SMB2Manager { try await connect(shareName) }
+    /// 1.23.230 字幕 / 歌词存回网盘（path = "/share/dir/name"）
+    func putFile(_ path: String, _ data: Data) async throws {
+        let (shareName, sub) = split(path)
+        let m = try await connect(shareName)
+        try await m.write(data: data, toPath: sub, progress: nil)
+    }
 
     func list(_ dir: RemoteFile?) async throws -> [RemoteFile] {
         guard let dir else {
@@ -267,6 +273,16 @@ final class WebDAVProvider: SourceProvider {
         let (_, resp) = try await URLSession.shared.data(for: r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) || code == 404 else { throw AppError.message("删除失败（HTTP \(code)）") }
+    }
+    /// 1.23.230 字幕 / 歌词存回网盘
+    func putFile(_ path: String, _ data: Data) async throws {
+        guard let url = URL(string: origin + path.urlPathEncoded) else { throw AppError.message("路径无效") }
+        var r = URLRequest(url: url, timeoutInterval: 60); r.httpMethod = "PUT"; r.httpBody = data
+        for (k, v) in authHeader { r.setValue(v, forHTTPHeaderField: k) }
+        r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        let (_, resp) = try await URLSession.shared.data(for: r)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw AppError.message("WebDAV 写入失败（HTTP \(code)）") }
     }
 }
 
@@ -602,6 +618,7 @@ final class AliyunProvider: SourceProvider {
                 let fid = it.str("file_id") ?? ""
                 var f = RemoteFile(id: "\(drive):\(fid)", name: it.str("name") ?? "", path: fid, isDir: it.str("type") == "folder", size: it.int64("size") ?? 0)
                 f.meta["drive"] = drive
+                f.meta["pid"] = dir.path          // 1.23.230 字幕 / 歌词存回原文件夹
                 if let m = it.str("updated_at") { f.meta["mtime"] = m }
                 if let h = it.str("content_hash"), !h.isEmpty { f.meta["hash"] = h }
                 if let t = it.str("thumbnail"), let u = URL(string: t) { f.posterURL = u }
@@ -695,6 +712,7 @@ final class Pan115Provider: SourceProvider {
                     let fid = it.str("fid") ?? ""
                     var f = RemoteFile(id: fid, name: name, path: fid, isDir: false, size: it.int64("s") ?? 0)
                     f.meta["pickcode"] = it.str("pc") ?? ""
+                    f.meta["pid"] = cid
                     if let m = it.str("te") ?? it.str("t") { f.meta["mtime"] = m }
                     if let h = it.str("sha"), !h.isEmpty { f.meta["hash"] = h }
                     if let t = it.str("u"), let tu = URL(string: t) { f.posterURL = tu }

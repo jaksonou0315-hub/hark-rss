@@ -649,3 +649,4 @@
 - 修 226 编译：AlbumPairing.pair 表达式拆开（type-check 超时）。
 - 1.23.228 (415): QQ 音乐 QRC 逐字歌词单独通道（MusicQRC.swift：lyric_download.fcg → QQ 版 3DES → zlib → 增强 LRC），失败退回 QQ 逐行；qqSearch 带 songid。
 - 1.23.229 (416): 阅读·电子书首页亮色新版（浅紫→白背景、「电子书 N 本 · M 本在读」、波浪顶边在读横幅轮播、白卡继续阅读+紫进度/播放键、最近添加 2:3 白边大封面，箭头到全部书架）；漫画首页不动。
+- 1.23.230 (417): 字幕 / 歌词存回网盘（DriveSave.swift 单独通道）：在线/AI 字幕存「视频同名.online|ai.ext」，在线歌词存「歌曲同名.lrc」，同名不覆盖；id 型网盘列表加 meta pid（重扫后生效）；115 上传抽成 Pan115SyncIO.upload；WebDAV/SMB putFile。
