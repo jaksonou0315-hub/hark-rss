@@ -283,8 +283,10 @@ final class MusicScrapeJob: ObservableObject {
     private var task: Task<Void, Never>?
 
     func cancel() { task?.cancel() }
+    /// 1.23.226 手动整张专辑套用后专辑名变了
+    func noteMoved(_ old: String, _ new: String) { moved[old] = new }
 
-    func run(_ a: MusicAlbum) {
+    func run(_ a: MusicAlbum, meta: Bool = true, cover: Bool = true, lyrics: Bool = false) {
         guard albumId == nil else { return }
         albumId = a.id
         progress = "准备中"
@@ -300,6 +302,7 @@ final class MusicScrapeJob: ObservableObject {
                     try? await Task.sleep(nanoseconds: 20_000_000_000)
                 }
                 progress = "正在匹配 \(n + 1)/\(tracks.count)"
+                guard meta || cover else { picks.append((t.id, MusicSongHit(id: t.id, title: t.title, artist: t.artist, album: "", albumArtist: "", source: ""))); continue }
                 let hits = await MusicScrape.search(term: [t.title, t.artist].joined(separator: " "), title: t.title,
                                                     artist: t.artist, album: t.album, duration: t.duration)
                 if let best = hits.first, MusicScrape.confident(best) { picks.append((t.id, best)) } else { unsure.append(t.title) }
@@ -310,7 +313,7 @@ final class MusicScrapeJob: ObservableObject {
             let albumArtist = top(picks.map { $0.1.albumArtist }.filter { !$0.isEmpty })
             let year = top(picks.compactMap { $0.1.year })
             let store = MusicStore.store(ofAlbum: a.id) ?? MusicStore.shared
-            for p in picks {
+            for p in picks where meta {
                 var h = p.1
                 if let album { h.album = album }
                 if let albumArtist { h.albumArtist = albumArtist }
@@ -321,14 +324,32 @@ final class MusicScrapeJob: ObservableObject {
             let coverSrc = picks.first { $0.1.album == album && $0.1.art != nil }?.1 ?? picks.first { $0.1.art != nil }?.1
             if let first = picks.first, let t = store.tracks.first(where: { $0.id == first.0 }),
                !store.tracks.contains(where: { $0.albumKey == t.albumKey && $0.cover != nil }),
-               let h = coverSrc, let u = h.art, let name = await MusicStore.downloadArt(u, key: h.id + ":" + h.album) {
+               cover, let h = coverSrc, let u = h.art, let name = await MusicStore.downloadArt(u, key: h.id + ":" + h.album) {
                 var all = store.tracks
                 for j in all.indices where all[j].albumKey == t.albumKey && all[j].cover == nil { all[j].cover = name }
                 store.tracks = all
                 store.save()
             }
             if let first = picks.first, let nk = store.tracks.first(where: { $0.id == first.0 })?.albumKey, nk != a.id { moved[a.id] = nk }
-            var msg = "匹配并写入 \(picks.count) 首"
+            // 1.23.226 歌词开：逐首查（用匹配到的曲名 / 歌手），限速
+            var lyr = 0
+            if lyrics {
+                for (n, p) in picks.enumerated() {
+                    if Task.isCancelled { break }
+                    while ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue, !Task.isCancelled {
+                        progress = "手机温度偏高，暂停中（歌词 \(n)/\(picks.count)）"
+                        try? await Task.sleep(nanoseconds: 20_000_000_000)
+                    }
+                    progress = "正在找歌词 \(n + 1)/\(picks.count)"
+                    guard var t = store.tracks.first(where: { $0.id == p.0 }) else { continue }
+                    if !p.1.title.isEmpty { t.title = p.1.title }
+                    if !p.1.artist.isEmpty { t.artist = p.1.artist }
+                    if let text = await MusicOnline.lyrics(t), !text.trimmed.isEmpty { MusicPlayer.shared.setLyrics(t.id, text); lyr += 1 }
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                }
+            }
+            var msg = meta || cover ? "匹配并写入 \(picks.count) 首" : "歌词找到 \(lyr)/\(picks.count) 首"
+            if lyrics && (meta || cover) { msg += "，歌词 \(lyr) 首" }
             if !unsure.isEmpty { msg += "；\(unsure.count) 首不确定（时长或名字对不上），没有改，可在播放页「刮削元数据」手动选" }
             if Task.isCancelled { msg = "已停止。" + msg }
             result = msg

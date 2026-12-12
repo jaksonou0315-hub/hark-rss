@@ -575,7 +575,7 @@ struct TrackMenu: View {
                     if MusicScrapeJob.shared.albumId == album.id {
                         Button(role: .destructive) { MusicScrapeJob.shared.cancel() } label: { Label("停止刮削", systemImage: "stop.circle") }
                     } else {
-                        Button { MusicScrapeJob.shared.run(album) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
+                        Button { MusicEditCenter.shared.show(.scrapeAlbum(album)) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
                             .disabled(MusicScrapeJob.shared.albumId != nil)
                     }
                     // 1.23.209（用户要求）：专辑 ⋯ 里也能单独手动刮削某一首

@@ -8,13 +8,14 @@ import PhotosUI
 final class MusicEditCenter: ObservableObject {
     static let shared = MusicEditCenter()
     enum Sheet: Identifiable {
-        case album(MusicAlbum), track(MusicTrack), scrape(MusicTrack), onlineCover(MusicAlbum)
+        case album(MusicAlbum), track(MusicTrack), scrape(MusicTrack), onlineCover(MusicAlbum), scrapeAlbum(MusicAlbum)
         var id: String {
             switch self {
             case .album(let a): return "a:" + a.id
             case .track(let t): return "t:" + t.id
             case .scrape(let t): return "s:" + t.id
             case .onlineCover(let a): return "c:" + a.id
+            case .scrapeAlbum(let a): return "sa:" + a.id
             }
         }
     }
@@ -60,6 +61,7 @@ struct MusicEditHost: ViewModifier {
                 case .track(let t): MusicTrackEditSheet(track: t)
                 case .scrape(let t): MusicScrapeSheet(track: t)
                 case .onlineCover(let a): CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist)
+                case .scrapeAlbum(let a): MusicAlbumScrapeSheet(album: a)
                 }
             }
             .photosPicker(isPresented: Binding(get: { stack.isTop(me) && c.pickPhoto }, set: { c.pickPhoto = $0 }), selection: $item, matching: .images)

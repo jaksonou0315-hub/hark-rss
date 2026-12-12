@@ -94,7 +94,9 @@ enum MusicBio {
         let mbid = ArtistAlias.shared.mbids[canon.lowercased()]
         let query = ArtistAlias.display(canon)
         var r = MusicBioResult(text: nil, source: nil, at: Date())
-        if let t = await neteaseArtist(query, want: want) ?? (query != canon ? await neteaseArtist(canon, want: want) : nil) {
+        var ne = await neteaseArtist(query, want: want)
+        if ne == nil, query != canon { ne = await neteaseArtist(canon, want: want) }
+        if let t = ne {
             r.text = t; r.source = "网易云音乐"
         } else if let mbid, let t = await wikiArtist(mbid) {
             r.text = t; r.source = "维基百科"
