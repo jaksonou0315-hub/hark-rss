@@ -970,6 +970,14 @@ struct NowPlayingView: View {
                     .overlay { TrackMotionOverlay(track: t) }   // 1.23.152 有动态封面就播动态封面
                     .frame(width: r.width, height: r.height)
                     .clipShape(RoundedRectangle(cornerRadius: showLyrics ? 0 : 12, style: .continuous))
+                    // 1.23.244 歌词态：封面下半段渐隐，融进下面的模糊底色，不留分界线
+                    .mask {
+                        LinearGradient(stops: showLyrics
+                                       ? [.init(color: .black, location: 0), .init(color: .black, location: 0.55),
+                                          .init(color: .black.opacity(0.6), location: 0.78), .init(color: .clear, location: 1)]
+                                       : [.init(color: .black, location: 0), .init(color: .black, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    }
                     .shadow(color: .black.opacity(showLyrics ? 0 : 0.25), radius: 18, y: 8)
                     .position(x: r.midX, y: r.midY)
                     .allowsHitTesting(false)
