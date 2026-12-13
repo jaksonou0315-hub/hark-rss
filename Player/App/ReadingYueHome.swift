@@ -283,7 +283,9 @@ struct YueLibraryView: View {
     private var shown: [ReadBook] {
         let base = all.filter { inShelf($0, shelf) }
         let t = q.trimmingCharacters(in: .whitespaces)
-        return t.isEmpty ? base : ReadingFoldersView.match(base, t)
+        if t.isEmpty { return base }
+        let hit = Set(ReadingSearch.match(base, t).map(\.id))
+        return base.filter { hit.contains($0.id) || ($0.author ?? "").localizedCaseInsensitiveContains(t) }
     }
 
     var body: some View {
