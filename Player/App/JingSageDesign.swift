@@ -12,6 +12,10 @@ enum JingSage {
     static let accent = Color(jhex: 0x9BC4A8)
     static let pad: CGFloat = 24
     static let radius: CGFloat = 16
+    /// iPad 适配：声音格子按宽度自动排列（iPhone 仍是 3 列）
+    static let grid = [GridItem(.adaptive(minimum: 100, maximum: 170), spacing: 12)]
+    /// iPad 适配：播放、混音、我的 等内容限宽居中
+    static let maxW: CGFloat = 640
 }
 
 struct JingMix: Identifiable, Hashable, Codable {
@@ -68,8 +72,8 @@ struct SageDesign: View {
             Group {
                 switch tab {
                 case .sounds: SageSoundLibrary(onBack: { dismiss() })
-                case .mixes: SageMixes()
-                case .me: SageMe()
+                case .mixes: SageMixes().frame(maxWidth: JingSage.maxW)
+                case .me: SageMe().frame(maxWidth: JingSage.maxW)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -77,6 +81,7 @@ struct SageDesign: View {
             VStack(spacing: 10) {
                 if !mixer.active.isEmpty {
                     JingNowBar { showPlayer = true }
+                        .frame(maxWidth: JingSage.maxW)
                         .padding(.horizontal, 16)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -93,6 +98,7 @@ struct SageDesign: View {
         .sheet(isPresented: $showPlayer) {
             SagePlayer().environmentObject(mixer).environmentObject(library).environmentObject(alarm)
                 .presentationDragIndicator(.visible)
+                .presentationSizing(.page)
         }
         // 闹钟响了而入睡模式没开着（比如在声音库页）：直接盖一层唤醒页
         .fullScreenCover(isPresented: $wakeCover) {
@@ -107,6 +113,8 @@ struct SageDesign: View {
             tabItem("混音", "slider.horizontal.3", .mixes)
             tabItem("我的", "person", .me)
         }
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
         .padding(.top, 8)
         .background(JingSage.bg.opacity(0.96).ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 0.5) }
@@ -131,6 +139,7 @@ struct SageSoundLibrary: View {
     @EnvironmentObject var mixer: JingMixer
     var onBack: () -> Void
     @State private var category: JingCategory? = nil
+    @State private var query = ""
 
     private var greeting: String {
         switch Calendar.current.component(.hour, from: .now) {
@@ -142,8 +151,11 @@ struct SageSoundLibrary: View {
     }
 
     private var sounds: [JingSound] {
-        guard let category else { return JingSound.all }
-        return JingSound.all.filter { $0.category == category }
+        var list = JingSound.all
+        if let category { list = list.filter { $0.category == category } }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        if !q.isEmpty { list = list.filter { $0.name.contains(q) || $0.id.contains(q.lowercased()) } }
+        return list
     }
 
     var body: some View {
@@ -164,6 +176,20 @@ struct SageSoundLibrary: View {
                 }
                 .padding(.horizontal, JingSage.pad)
 
+                // v5：88 个声音，加搜索
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(JingSage.sub)
+                    TextField("搜索声音，比如 雨、海、键盘", text: $query)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(JingSage.sub) }
+                    }
+                }
+                .font(.system(size: 15))
+                .padding(.horizontal, 14).frame(height: 44)
+                .background(JingSage.card, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, JingSage.pad)
+
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         chip("全部", category == nil) { category = nil }
@@ -174,11 +200,15 @@ struct SageSoundLibrary: View {
                     .padding(.horizontal, JingSage.pad)
                 }
 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                LazyVGrid(columns: JingSage.grid, spacing: 12) {
                     ForEach(sounds) { s in JingTile(sound: s) }
                 }
                 .padding(.horizontal, JingSage.pad)
                 .animation(.snappy, value: category)
+                if sounds.isEmpty {
+                    Text("没有找到「\(query)」").font(.system(size: 15)).foregroundStyle(JingSage.sub)
+                        .frame(maxWidth: .infinity).padding(.top, 40)
+                }
             }
             .padding(.bottom, 160)
         }
@@ -382,6 +412,8 @@ struct SagePlayer: View {
             }
             .padding(.horizontal, 40).padding(.vertical, 16)
         }
+        .frame(maxWidth: JingSage.maxW)
+        .frame(maxWidth: .infinity)
         .foregroundStyle(JingSage.text)
         .background {
             ZStack { JingSage.bg; JingScene() }.ignoresSafeArea()
@@ -396,7 +428,7 @@ struct SagePlayer: View {
         .sheet(isPresented: $showAdd) {
             NavigationStack {
                 ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                    LazyVGrid(columns: JingSage.grid, spacing: 12) {
                         ForEach(JingSound.all) { s in JingTile(sound: s) }
                     }
                     .padding(JingSage.pad)

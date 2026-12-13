@@ -84,7 +84,7 @@ enum JingSceneLayer {
         case "seagulls":    seagulls(&c, size, t, k)
         case "cat":         cat(&c, size, t, k)
         case "bowl":        bowl(&c, size, t, k)
-        default: break
+        default:            drawV5(id, in: &c, size: size, t: t, k: k)   // SceneLayersV5.swift
         }
     }
 
