@@ -841,11 +841,22 @@ struct MiniPlayerBar: View {
     var compact = false
     var open: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
+    /// 1.23.252 第四阶段：展开进度在这里（这里只读 presented，不读逐帧进度）
+    private let ex = MusicExpand.shared
+    /// 拖动方向：0 未定，1 横向（切歌），2 竖向（拖着展开），3 竖向但是有声书（松手打开 sheet）
+    @State private var axis = 0
 
     var body: some View {
         if let t = player.current {
             HStack(spacing: compact ? 8 : 12) {
-                MusicCover(cover: t.cover, size: compact ? 26 : embedded ? 32 : 44, corner: compact ? 5 : 6)
+                // 换歌时小封面交叉淡入；位置报给展开覆盖层（共享元素起点）
+                ZStack {
+                    MusicCover(cover: t.cover, size: compact ? 26 : embedded ? 32 : 44, corner: compact ? 5 : 6)
+                        .id(t.id)
+                        .transition(.opacity)
+                }
+                .animation(.easeInOut(duration: 0.42), value: t.id)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ex.reportMiniCover($0) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title).font(compact ? .footnote.weight(.medium) : .subheadline.weight(.medium)).lineLimit(1)
                     if !compact {
@@ -861,6 +872,7 @@ struct MiniPlayerBar: View {
                 }
             }
             .foregroundStyle(.white)
+            .opacity(ex.presented ? 0 : 1)   // 展开期间由覆盖层画（飞行封面 + 淡出的歌名）
             .padding(.horizontal, 10).padding(.vertical, embedded ? 2 : 8)
             .overlay(alignment: .bottom) {
                 MusicClockView { e in
@@ -873,12 +885,31 @@ struct MiniPlayerBar: View {
                 .padding(.horizontal, embedded ? 14 : 18)
             }
             .modifier(MiniBarBackground(embedded: embedded))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ex.reportBar($0) }
             .contentShape(Rectangle())
             .onTapGesture(perform: open)
-            .gesture(DragGesture(minimumDistance: 30).onEnded { v in
-                guard abs(v.translation.width) > abs(v.translation.height) else { return }
-                if v.translation.width < 0 { player.next() } else { player.previous() }
-            })
+            // 横向：切歌（和原来一样，至少 30pt）；竖向往上：手指拖着展开播放页，过 35% 或快速上划就展开
+            .gesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                .onChanged { v in
+                    if axis == 0 {
+                        axis = abs(v.translation.width) > abs(v.translation.height) ? 1 : (MusicExpand.isBook(t) ? 3 : 2)
+                    }
+                    if axis == 2 { ex.dragChanged(v.translation) }
+                }
+                .onEnded { v in
+                    defer { axis = 0 }
+                    switch axis {
+                    case 1:
+                        guard abs(v.translation.width) >= 30 else { return }
+                        if v.translation.width < 0 { player.next() } else { player.previous() }
+                    case 2:
+                        ex.dragEnded(v)
+                    case 3:
+                        if v.translation.height < -40 { open() }
+                    default:
+                        break
+                    }
+                })
         }
     }
 }

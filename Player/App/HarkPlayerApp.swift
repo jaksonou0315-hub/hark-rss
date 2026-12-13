@@ -84,9 +84,12 @@ struct RootView: View {
         .onChange(of: router.request?.id) { _, v in if v != nil { PlaybackFocus.shared.claim(.video) } else { PlaybackFocus.shared.release(.video) } }   // 1.23.199 看视频时音乐 / 朗读让出，关掉后交还
         .minimizingTabBar()
         .modifier(MusicAccessory(active: music.active))
+        // 1.23.252 第四阶段：音乐播放页 = 同层覆盖层，从迷你条展开（不再是 sheet）；底部标签栏不动，展开后被盖住
+        .overlay { MusicExpandHost() }
         .modifier(MusicDeleteHost())
         .modifier(MusicEditHost())
-        .sheet(isPresented: $music.showNowPlaying) { MusicNowPlayingRoot().modifier(MusicDeleteHost()).modifier(MusicEditHost()) }
+        // 有声书 / 播客播放页仍是 sheet
+        .sheet(isPresented: $music.showBookPlayer) { MusicNowPlayingRoot().modifier(MusicDeleteHost()).modifier(MusicEditHost()) }
 
         .fullScreenCover(item: $router.request) { r in
             PlayerEntry(request: r)

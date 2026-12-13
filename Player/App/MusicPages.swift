@@ -9,6 +9,12 @@ import MediaPlayer
 enum CoverTint {
     private static var cache: [String: UIColor] = [:]
 
+    /// 1.23.252 已经算过的直接同步拿（播放页展开第一帧就是对的按钮颜色）
+    static func cached(_ cover: String?) -> UIColor? {
+        guard let c = cover, !c.isEmpty else { return nil }
+        return cache[c]
+    }
+
     static func color(_ cover: String?) async -> UIColor? {
         guard let c = cover, !c.isEmpty else { return nil }
         if let v = cache[c] { return v }
@@ -806,8 +812,13 @@ struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double?
     @State private var showQueue = false
-    @State private var showLyrics = false   // 1.23.151 只有两态：封面卡 ⇄ 歌词；原 1.23.77：打开播放页直接是大封面 + 播放控制（用户要图二样式）
-    @State private var tint: UIColor?
+    // 1.23.151 只有两态：封面卡 ⇄ 歌词；原 1.23.77：打开播放页直接是大封面 + 播放控制（用户要图二样式）
+    // 1.23.252 第四阶段：歌词态放进 MusicExpand（换歌、收起再展开都保留）；这里只读 lyrics，不读展开进度
+    private let ex = MusicExpand.shared
+    private var showLyrics: Bool { ex.lyrics }
+    @Environment(\.nowPlayingInOverlay) private var inOverlay
+    @Environment(\.nowPlayingCoverHidden) private var coverHidden
+    @State private var tint: UIColor? = CoverTint.cached(MusicPlayer.shared.current?.cover)
     @State private var goto: MusicGoto?
     @State private var scrape: MusicTrack?
     /// 歌词全屏时控制区是否显示（停 4 秒自动收起，点一下再出来）
@@ -815,6 +826,14 @@ struct NowPlayingView: View {
     @State private var cardFrame: CGRect = .zero   // 1.23.151 封面卡在全局坐标的位置
     @State private var rootOrigin: CGPoint = .zero
     @State private var chromeTick = 0
+    @State private var lyricsFrame: CGRect = .zero   // 1.23.252 歌词态左上小封面的位置
+    /// 1.23.252 封面换歌横滑：封面上显示的这首（先定方向再换，旧的往一边滑走、新的从另一边进来）
+    @State private var shown: MusicTrack?
+    @State private var slideDir: CGFloat = 1
+    @State private var lastIndex = 0
+    @State private var pendingDir: CGFloat = 0
+    @State private var dragX: CGFloat = 0
+    @State private var cardAxis = 0
 
     var body: some View {
         // 歌词全屏固定深色：上面是封面大图，往下融进主色
@@ -824,6 +843,15 @@ struct NowPlayingView: View {
         let fgUI: UIColor = light ? .black : .white
         VStack(spacing: 0) {
             Capsule().fill(Color.primary.opacity(0.25)).frame(width: 40, height: 5).padding(.top, 8)
+                .overlay {
+                    // 1.23.252 顶部把手 = 收起键（覆盖层里点一下收回迷你条），不改布局
+                    if inOverlay {
+                        Color.clear.frame(width: 120, height: 40).contentShape(Rectangle())
+                            .onTapGesture { ex.collapse() }
+                            .accessibilityLabel("收起播放页")
+                            .accessibilityAddTraits(.isButton)
+                    }
+                }
             if let t = player.current {
                 if let st = radioStation(t) {
                     // 1.23.124 电台：居中台标卡（没台标就按台名生成），没有歌词
@@ -832,10 +860,22 @@ struct NowPlayingView: View {
                         .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
                     Spacer(minLength: 12)
                 } else if showLyrics {
-                    // 1.23.151：歌词态。封面（下面 overlay 那张）铺满顶部；点封面区或歌词空白处回到封面卡
-                    Color.clear.frame(height: Device.windowSize.height * 0.46)
-                        .contentShape(Rectangle())
-                        .onTapGesture { flip(false) }
+                    // 1.23.151：歌词态；1.23.252 第四阶段：封面（下面 overlay 那张）缩到左上角、歌名在旁边，下面歌词淡入
+                    // 点小封面 / 歌名或歌词空白处回到封面卡；覆盖层里在这一行往下拖收起
+                    HStack(spacing: 12) {
+                        Color.clear.frame(width: 56, height: 56)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(t.title).font(.headline).lineLimit(1)
+                            Text([t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 28).padding(.top, 14)
+                    .contentShape(Rectangle())
+                    .onTapGesture { flip(false) }
+                    .gesture(collapseDrag, including: inOverlay ? .all : .subviews)
+                    .transition(.opacity)
                     LyricsPane(big: true, onActivity: nil, onBlank: { flip(false) })
                         .frame(maxHeight: .infinity).clipped()
                         .transition(.opacity)
@@ -844,9 +884,10 @@ struct NowPlayingView: View {
                     // 占位：真正的封面画在 overlay 里，按这里的位置摆放，切换时平滑放大/缩回
                     let cs = min(Device.windowSize.width - 56, 400)
                     Color.clear.frame(width: cs, height: cs)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0 }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0; if !showLyrics { ex.reportCover($0) } }
                         .contentShape(Rectangle())
                         .onTapGesture { flip(true) }
+                        .gesture(cardDrag)   // 1.23.252 左右滑 = 下一首 / 上一首；覆盖层里往下拖收起
                     Spacer(minLength: 12)
                 }
                 if !showLyrics || RadioStore.isRadio(t) {
@@ -903,7 +944,7 @@ struct NowPlayingView: View {
                 // 1.23.97 播放控制：M3 三胶囊（上一首 / 播放暂停 / 下一首）
                 let unit = (Device.windowSize.width - 40 - 20) / 4 * 0.82
                 HStack(spacing: 10) {
-                    Button { player.previous() } label: {
+                    Button { let id = player.current?.id; pendingDir = -1; player.previous(); if player.current?.id == id { pendingDir = 0 } } label: {
                         Image(systemName: "backward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.m3Strong(tint))
                     }
                     .buttonStyle(MorphPress(fill: CoverTint.m3Soft(tint), width: unit, height: 62))
@@ -915,7 +956,7 @@ struct NowPlayingView: View {
                         }
                     }
                     .buttonStyle(MorphPress(fill: CoverTint.m3Strong(tint), width: unit * 2, height: 62))
-                    Button { player.next() } label: {
+                    Button { let id = player.current?.id; pendingDir = 1; player.next(); if player.current?.id == id { pendingDir = 0 } } label: {
                         Image(systemName: "forward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.m3Strong(tint))
                     }
                     .buttonStyle(MorphPress(fill: CoverTint.m3Soft(tint), width: unit, height: 62))
@@ -958,35 +999,29 @@ struct NowPlayingView: View {
         }
         .padding(.bottom, 16)
         .frame(width: Device.windowSize.width)
-        .overlay(alignment: .topLeading) { morphCover }
-        .clipped()
-        .environment(\.colorScheme, light ? .light : .dark)
-        .presentationDragIndicator(.hidden)
-        .presentationBackground {
-            // 1.23.136 播放页与歌词页统一：渐进景深背景（PDOFBackground，换歌时生成一张图缓存）
-            if player.current.map(RadioStore.isRadio) ?? false {
-                LinearGradient(colors: [CoverTint.vivid(tint), CoverTint.vividDeep(tint)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            } else if showLyrics {
-                PDOFBackground(cover: player.current?.cover, fallback: CoverTint.vividDeep(tint))
-            } else {
-                // 小封面模式：整页放大封面毛玻璃（不变）
-                GeometryReader { g in
-                    ZStack {
-                        LinearGradient(colors: [CoverTint.vivid(tint), CoverTint.vividDeep(tint)], startPoint: .top, endPoint: .bottom)
-                        MusicCoverFill(cover: player.current?.cover)
-                            .frame(width: g.size.width * 1.6, height: g.size.height * 1.2)
-                            .blur(radius: 50, opaque: true).saturation(1.6)
-                            .frame(width: g.size.width, height: g.size.height).clipped()
-                        Color.black.opacity(0.22)
-                    }
-                }
-                .ignoresSafeArea()
-            }
+        .overlay(alignment: .topLeading) {
+            // 1.23.252 歌词态小封面的位置：一直量着（不占布局，和歌词态那一行的占位重合），切换时封面直接飞到准确位置
+            Color.clear.frame(width: 56, height: 56)
+                .padding(.leading, 28).padding(.top, 8 + 5 + 14)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { lyricsFrame = $0; if showLyrics { ex.reportCover($0) } }
+                .allowsHitTesting(false)
         }
+        .overlay(alignment: .topLeading) { morphCover.opacity(coverHidden ? 0 : 1) }
+        .clipped()
+        .contentShape(Rectangle())
+        // 1.23.252 覆盖层里：封面卡态整页往下拖收起（按钮、进度条、音量条自己的手势优先）；歌词态只在顶部那一行拖
+        .gesture(collapseDrag, including: inOverlay && !showLyrics ? .all : .subviews)
+        .environment(\.colorScheme, light ? .light : .dark)
+        // 1.23.252 背景不再是 sheet 的 presentationBackground：由覆盖层画（NowPlayingBackdrop，模糊封面 + 主色遮罩，换歌交叉淡入）
         .animation(.easeInOut(duration: 0.3), value: chrome)
         .animation(.spring(duration: 0.6, bounce: 0.05), value: showLyrics)
         // 1.23.32：点歌词按钮 / 封面 → 直接整页歌词（不带播放器）；歌词页里点上面封面区域才把播放控制叫出来
-        .onChange(of: showLyrics) { _, v in chrome = !v }
+        .onChange(of: ex.lyrics) { _, v in
+            chrome = !v
+            ex.reportCover(v ? lyricsFrame : cardFrame)
+        }
+        .onAppear { shown = player.current; lastIndex = player.index }
+        .onChange(of: player.current?.id) { _, _ in trackChanged() }
         .task(id: player.current?.id) {
             // 1.23.124 没台标的电台：背景用台名生成的颜色，不再是一片灰
             if let c = player.current, RadioStore.isRadio(c), c.cover == nil {
@@ -1023,12 +1058,73 @@ struct NowPlayingView: View {
 
     private func poke() { chrome = true; chromeTick += 1 }
 
-    /// 1.23.151 封面卡 ⇄ 歌词，两态来回；封面缓慢放大/缩回，标题控件与歌词交叉淡入淡出
-    private func flip(_ lyrics: Bool) {
-        withAnimation(.spring(duration: 0.6, bounce: 0.05)) { showLyrics = lyrics }
+    // MARK: 1.23.252 封面换歌横滑 / 拖动收起
+
+    /// 换歌：先定方向（下一首从右进、上一首从左进），下一拍再换封面，旧封面按新方向滑走
+    private func trackChanged() {
+        let n = player.index
+        let c = player.queue.count
+        var d: CGFloat = n >= lastIndex ? 1 : -1
+        if c > 2 {
+            if lastIndex == c - 1 && n == 0 { d = 1 } else if lastIndex == 0 && n == c - 1 { d = -1 }
+        }
+        if pendingDir != 0 { d = pendingDir }
+        pendingDir = 0
+        lastIndex = n
+        slideDir = d
+        DispatchQueue.main.async {
+            withAnimation(.spring(duration: 0.42, bounce: 0.08)) {
+                shown = MusicPlayer.shared.current
+                dragX = 0
+            }
+        }
     }
 
-    /// 唯一一张封面：歌词态铺满顶部（与 PDOF 背景里的清晰封面对齐），封面卡态缩到卡片位置、圆角 12
+    /// 播放页往下拖：交给 MusicExpand（手指跟着走，松手过 35% 或快速下划就收起，否则弹回）
+    private var collapseDrag: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { v in if inOverlay { ex.dragChanged(v.translation) } }
+            .onEnded { v in if inOverlay { ex.dragEnded(v) } }
+    }
+
+    /// 大封面：横向拖 = 封面跟手，松手过 22% 或快速甩 → 下一首 / 上一首；竖向 = 拖动收起
+    private var cardDrag: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { v in
+                if cardAxis == 0 { cardAxis = abs(v.translation.width) > abs(v.translation.height) ? 1 : 2 }
+                if cardAxis == 1 { dragX = v.translation.width }
+                else if inOverlay { ex.dragChanged(v.translation) }
+            }
+            .onEnded { v in
+                defer { cardAxis = 0 }
+                if cardAxis == 2 { if inOverlay { ex.dragEnded(v) }; return }
+                guard cardAxis == 1 else { return }
+                let W = Device.windowSize.width
+                let dx = v.translation.width, pdx = v.predictedEndTranslation.width
+                let before = player.current?.id
+                if dx < -W * 0.22 || pdx < -W * 0.5 {
+                    pendingDir = 1; player.next()
+                } else if dx > W * 0.22 || pdx > W * 0.5 {
+                    pendingDir = -1; player.previous()
+                } else {
+                    withAnimation(.spring(duration: 0.35, bounce: 0.1)) { dragX = 0 }
+                    return
+                }
+                // 没换成（到头了 / 上一首只是回到开头）：封面弹回
+                if player.current?.id == before {
+                    pendingDir = 0
+                    withAnimation(.spring(duration: 0.35, bounce: 0.1)) { dragX = 0 }
+                }
+            }
+    }
+
+    /// 1.23.151 封面卡 ⇄ 歌词，两态来回；封面缓慢放大/缩回，标题控件与歌词交叉淡入淡出
+    private func flip(_ lyrics: Bool) {
+        withAnimation(.spring(duration: 0.6, bounce: 0.05)) { ex.lyrics = lyrics }
+    }
+
+    /// 唯一一张封面：封面卡态在卡片位置、圆角 12；1.23.252 第四阶段：歌词态缩到左上角小封面（歌名旁边），
+    /// 原 1.23.151/244 歌词态是铺满顶部 + 下半段渐隐。换歌时整张卡横滑（歌词态小封面改为淡入淡出），可以左右拖着切歌
     @ViewBuilder private var morphCover: some View {
         if let t = player.current, !RadioStore.isRadio(t) {
             GeometryReader { g in
@@ -1037,22 +1133,27 @@ struct NowPlayingView: View {
                 let card = cardFrame == .zero
                     ? CGRect(x: 28, y: 120, width: min(W - 56, 400), height: min(W - 56, 400))
                     : cardFrame.offsetBy(dx: -o.x, dy: -o.y)
-                let r = showLyrics ? CGRect(x: 0, y: 0, width: W, height: W) : card
-                MusicCoverFill(cover: t.cover)
-                    .overlay { TrackMotionOverlay(track: t) }   // 1.23.152 有动态封面就播动态封面
-                    .frame(width: r.width, height: r.height)
-                    .clipShape(RoundedRectangle(cornerRadius: showLyrics ? 0 : 12, style: .continuous))
-                    // 1.23.244 歌词态：封面下半段渐隐，融进下面的模糊底色，不留分界线
-                    .mask {
-                        LinearGradient(stops: showLyrics
-                                       ? [.init(color: .black, location: 0), .init(color: .black, location: 0.55),
-                                          .init(color: .black.opacity(0.6), location: 0.78), .init(color: .clear, location: 1)]
-                                       : [.init(color: .black, location: 0), .init(color: .black, location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                    }
-                    .shadow(color: .black.opacity(showLyrics ? 0 : 0.25), radius: 18, y: 8)
-                    .position(x: r.midX, y: r.midY)
-                    .allowsHitTesting(false)
+                let small = lyricsFrame == .zero
+                    ? CGRect(x: 28, y: 60, width: 56, height: 56)
+                    : lyricsFrame.offsetBy(dx: -o.x, dy: -o.y)
+                let r = showLyrics ? small : card
+                // 同一首只是信息变了（换封面）就用最新的；换歌时先显示旧的那首，下一拍再换（见 trackChanged）
+                let disp: MusicTrack = (shown?.id == t.id ? t : (shown ?? t))
+                let slide: AnyTransition = showLyrics
+                    ? .opacity
+                    : .asymmetric(insertion: .offset(x: slideDir * (W + 40)), removal: .offset(x: -slideDir * (W + 40)))
+                ZStack {
+                    MusicCoverFill(cover: disp.cover)
+                        .overlay { TrackMotionOverlay(track: disp) }   // 1.23.152 有动态封面就播动态封面
+                        .frame(width: r.width, height: r.height)
+                        .clipShape(RoundedRectangle(cornerRadius: showLyrics ? 8 : 12, style: .continuous))
+                        .shadow(color: .black.opacity(showLyrics ? 0.2 : 0.25), radius: showLyrics ? 6 : 18, y: showLyrics ? 3 : 8)
+                        .position(x: r.midX, y: r.midY)
+                        .id(disp.id)
+                        .transition(slide)
+                }
+                .offset(x: showLyrics ? 0 : dragX)
+                .allowsHitTesting(false)
             }
             .ignoresSafeArea()
         }

@@ -487,7 +487,9 @@ struct MusicNowPlayingRoot: View {
         if let t = player.current, MusicStore.shared.kind(of: t) == .audiobook || MusicStore.shared.kind(of: t) == .podcast {
             AudiobookNowPlayingView()
         } else {
+            // 只在有声书 sheet 里中途换成音乐时走到这里（音乐平时在 MusicExpandHost 覆盖层里）
             NowPlayingView()
+                .presentationBackground { NowPlayingBackdrop(track: player.current) }
         }
     }
 }
