@@ -1,0 +1,651 @@
+import SwiftUI
+
+// 方案「静」初版：深色 + 鼠尾草绿。四个页面：声音库 / 正在播放 / 定时（底部弹层）/ 我的混音
+// 配色与规范：背景 #0E0F12，卡片 #17181D，主文字 #EDEDED，次要 #8A8D96，强调 #9BC4A8
+// 字号：大标题 28/600，标题 17/600，正文 15/400，辅助 13/400；边距 24，圆角 16，网格间距 12
+
+enum JingSage {
+    static let bg = Color(jhex: 0x0E0F12)
+    static let card = Color(jhex: 0x17181D)
+    static let text = Color(jhex: 0xEDEDED)
+    static let sub = Color(jhex: 0x8A8D96)
+    static let accent = Color(jhex: 0x9BC4A8)
+    static let pad: CGFloat = 24
+    static let radius: CGFloat = 16
+}
+
+struct JingMix: Identifiable, Hashable, Codable {
+    var id = UUID()
+    var name: String
+    var levels: [String: Double]   // sound id -> volume
+    var sounds: [JingSound] { JingSound.all.filter { levels[$0.id] != nil } }
+}
+
+/// 我的混音：存在 UserDefaults，重启后还在
+final class JingMixLibrary: ObservableObject {
+    private static let key = "jing.mixes"
+    @Published var mixes: [JingMix] {
+        didSet { if let d = try? JSONEncoder().encode(mixes) { UserDefaults.standard.set(d, forKey: Self.key) } }
+    }
+
+    init() {
+        if let d = UserDefaults.standard.data(forKey: Self.key),
+           let m = try? JSONDecoder().decode([JingMix].self, from: d) {
+            mixes = m
+        } else {
+            mixes = [
+                JingMix(name: "雨夜篝火", levels: ["rain": 0.7, "fire": 0.45]),
+                JingMix(name: "专注工作", levels: ["cafe": 0.6, "brown-noise": 0.4]),
+                JingMix(name: "海边午睡", levels: ["waves": 0.7, "wind": 0.3]),
+                JingMix(name: "林间清晨", levels: ["birds": 0.5, "stream": 0.6]),
+            ]
+        }
+    }
+}
+
+extension JingMixer {
+    /// 载入一个保存的混音：一次换好，已有的声音平滑过渡，不会逐个闪一下
+    func load(_ mix: JingMix) {
+        setLevels(mix.levels)
+        play()
+    }
+}
+
+// MARK: - 根视图（三个标签页 + 悬浮播放条）
+
+struct SageDesign: View {
+    enum Tab: Hashable { case sounds, mixes, me }
+    @EnvironmentObject var mixer: JingMixer
+    @EnvironmentObject var alarm: JingAlarm
+    @State private var wakeCover = false
+    @StateObject private var library = JingMixLibrary()
+    @Environment(\.dismiss) private var dismiss
+    @State private var tab: Tab = .sounds
+    @State private var showPlayer = false
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Group {
+                switch tab {
+                case .sounds: SageSoundLibrary(onBack: { dismiss() })
+                case .mixes: SageMixes()
+                case .me: SageMe()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+            VStack(spacing: 10) {
+                if !mixer.active.isEmpty {
+                    JingNowBar { showPlayer = true }
+                        .padding(.horizontal, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                tabBar
+            }
+            .animation(.snappy, value: mixer.active.isEmpty)
+        }
+        .background {
+            ZStack { JingSage.bg; JingScene(strength: 0.55) }.ignoresSafeArea()
+        }
+        .foregroundStyle(JingSage.text)
+        .preferredColorScheme(.dark)
+        .environmentObject(library)
+        .sheet(isPresented: $showPlayer) {
+            SagePlayer().environmentObject(mixer).environmentObject(library).environmentObject(alarm)
+                .presentationDragIndicator(.visible)
+        }
+        // 闹钟响了而入睡模式没开着（比如在声音库页）：直接盖一层唤醒页
+        .fullScreenCover(isPresented: $wakeCover) {
+            JingSleepView().environmentObject(mixer).environmentObject(alarm)
+        }
+        .onChange(of: alarm.ringing) { _, r in if r && !showPlayer { wakeCover = true } }
+    }
+
+    private var tabBar: some View {
+        HStack {
+            tabItem("声音", "square.grid.2x2", .sounds)
+            tabItem("混音", "slider.horizontal.3", .mixes)
+            tabItem("我的", "person", .me)
+        }
+        .padding(.top, 8)
+        .background(JingSage.bg.opacity(0.96).ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 0.5) }
+    }
+
+    private func tabItem(_ title: String, _ icon: String, _ t: Tab) -> some View {
+        Button { tab = t } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 20))
+                Text(title).font(.system(size: 11))
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .foregroundStyle(tab == t ? JingSage.accent : JingSage.sub)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 页面 1：声音库
+
+struct SageSoundLibrary: View {
+    @EnvironmentObject var mixer: JingMixer
+    var onBack: () -> Void
+    @State private var category: JingCategory? = nil
+
+    private var greeting: String {
+        switch Calendar.current.component(.hour, from: .now) {
+        case 5..<11: return "早上好"
+        case 11..<14: return "中午好"
+        case 14..<18: return "下午好"
+        default: return "晚上好"
+        }
+    }
+
+    private var sounds: [JingSound] {
+        guard let category else { return JingSound.all }
+        return JingSound.all.filter { $0.category == category }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    Button(action: onBack) {
+                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, JingSage.pad - 12)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(greeting).font(.system(size: 13)).foregroundStyle(JingSage.sub)
+                    Text(mixer.isPlaying ? "正在为你播放" : "今晚想听什么")
+                        .font(.system(size: 28, weight: .semibold))
+                }
+                .padding(.horizontal, JingSage.pad)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        chip("全部", category == nil) { category = nil }
+                        ForEach(JingCategory.allCases) { c in
+                            chip(c.rawValue, category == c) { category = c }
+                        }
+                    }
+                    .padding(.horizontal, JingSage.pad)
+                }
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                    ForEach(sounds) { s in JingTile(sound: s) }
+                }
+                .padding(.horizontal, JingSage.pad)
+                .animation(.snappy, value: category)
+            }
+            .padding(.bottom, 160)
+        }
+    }
+
+    private func chip(_ t: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(t).font(.system(size: 15))
+                .padding(.horizontal, 16).frame(height: 36)
+                .background(on ? JingSage.accent : JingSage.card, in: Capsule())
+                .foregroundStyle(on ? JingSage.bg : JingSage.text)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct JingTile: View {
+    @EnvironmentObject var mixer: JingMixer
+    let sound: JingSound
+
+    var body: some View {
+        let on = mixer.isOn(sound)
+        VStack(spacing: 10) {
+            Image(systemName: sound.symbol)
+                .font(.system(size: 24, weight: .light))
+                .foregroundStyle(on ? JingSage.accent : JingSage.text)
+            Text(sound.name).font(.system(size: 13))
+                .foregroundStyle(on ? JingSage.text : JingSage.sub)
+            if on {
+                JingSlider(value: Binding(get: { mixer.volume(sound) }, set: { mixer.setVolume(sound, $0) }))
+                    .padding(.horizontal, 12)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 108)
+        .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: JingSage.radius, style: .continuous)
+            .stroke(on ? JingSage.accent : Color.clear, lineWidth: 1.5))
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.snappy) { mixer.toggle(sound) } }
+        .sensoryFeedback(.selection, trigger: on)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// 细音量条（拖动不会触发外层点击）
+struct JingSlider: View {
+    @Binding var value: Double
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.1))
+                Capsule().fill(JingSage.accent).frame(width: g.size.width * value)
+            }
+            .frame(height: 4)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance: 0).onChanged { d in
+                value = min(1, max(0, Double(d.location.x / g.size.width)))
+            })
+        }
+        .frame(height: 20)
+    }
+}
+
+// MARK: - 悬浮播放条
+
+struct JingNowBar: View {
+    @EnvironmentObject var mixer: JingMixer
+    var open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: -6) {
+                ForEach(mixer.active.prefix(3)) { s in
+                    Image(systemName: s.symbol).font(.system(size: 13))
+                        .frame(width: 30, height: 30)
+                        .background(JingSage.bg, in: Circle())
+                        .overlay(Circle().stroke(JingSage.card, lineWidth: 2))
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(mixer.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                Text(mixer.remainingText).font(.system(size: 13).monospacedDigit()).foregroundStyle(JingSage.sub)
+            }
+            Spacer()
+            Button { mixer.togglePlay() } label: {
+                Image(systemName: mixer.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 16))
+                    .frame(width: 44, height: 44)
+                    .background(JingSage.accent, in: Circle())
+                    .foregroundStyle(JingSage.bg)
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
+        .background(JingSage.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.4), radius: 16, y: 6)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+    }
+}
+
+// MARK: - 页面 2：正在播放（混音）
+
+struct SagePlayer: View {
+    @EnvironmentObject var mixer: JingMixer
+    @EnvironmentObject var library: JingMixLibrary
+    @EnvironmentObject var alarm: JingAlarm
+    @State private var sleepMode = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var showTimer = false
+    @State private var showAdd = false
+    @State private var saved = false
+    @State private var breathe = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { dismiss() } label: { Image(systemName: "chevron.down").frame(width: 44, height: 44) }
+                Spacer()
+                Button { sleepMode = true } label: {
+                    Label("入睡", systemImage: "moon.zzz").font(.system(size: 15))
+                        .padding(.horizontal, 14).frame(height: 36)
+                        .background(JingSage.card, in: Capsule())
+                        .foregroundStyle(JingSage.accent)
+                }
+                .disabled(mixer.active.isEmpty)
+            }
+            .padding(.horizontal, 12)
+
+            ZStack {
+                Circle().fill(JingSage.accent.opacity(0.10)).frame(width: 240)
+                    .scaleEffect(breathe ? 1.08 : 0.92)
+                Circle().fill(JingSage.accent.opacity(0.18)).frame(width: 160)
+                    .scaleEffect(breathe ? 0.96 : 1.04)
+                Circle().fill(JingSage.accent.opacity(0.35)).frame(width: 80).blur(radius: 10)
+            }
+            .frame(height: 260)
+            .animation(mixer.isPlaying ? .easeInOut(duration: 4).repeatForever(autoreverses: true) : .easeOut(duration: 0.6),
+                       value: breathe)
+            .onAppear { breathe = mixer.isPlaying }
+            .onChange(of: mixer.isPlaying) { _, p in breathe = p }
+
+            VStack(spacing: 6) {
+                Text(mixName).font(.system(size: 28, weight: .semibold))
+                Text(subtitle)
+                    .font(.system(size: 13).monospacedDigit()).foregroundStyle(JingSage.sub)
+            }
+            .padding(.bottom, 24)
+
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(mixer.active) { s in layerRow(s) }
+                    Button { showAdd = true } label: {
+                        HStack {
+                            Image(systemName: "plus")
+                            Text("添加声音")
+                            Spacer()
+                        }
+                        .font(.system(size: 15))
+                        .foregroundStyle(JingSage.accent)
+                        .padding(.horizontal, 16).frame(height: 56)
+                        .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, JingSage.pad)
+                .animation(.snappy, value: mixer.active.map(\.id))
+            }
+
+            HStack {
+                Button { showTimer = true } label: {
+                    Image(systemName: "timer").font(.system(size: 22))
+                        .foregroundStyle(mixer.timerMinutes == nil ? JingSage.sub : JingSage.accent)
+                        .frame(width: 56, height: 56)
+                }
+                Spacer()
+                Button { mixer.togglePlay() } label: {
+                    Image(systemName: mixer.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 28))
+                        .frame(width: 76, height: 76)
+                        .background(JingSage.accent, in: Circle())
+                        .foregroundStyle(JingSage.bg)
+                }
+                .disabled(mixer.active.isEmpty)
+                Spacer()
+                Button {
+                    guard !saved, !mixer.active.isEmpty else { return }
+                    var levels: [String: Double] = [:]
+                    mixer.active.forEach { levels[$0.id] = mixer.volume($0) }
+                    library.mixes.insert(JingMix(name: mixName, levels: levels), at: 0)
+                    saved = true
+                } label: {
+                    Image(systemName: saved ? "heart.fill" : "heart").font(.system(size: 22))
+                        .foregroundStyle(saved ? JingSage.accent : JingSage.sub)
+                        .frame(width: 56, height: 56)
+                }
+                .sensoryFeedback(.success, trigger: saved)
+            }
+            .padding(.horizontal, 40).padding(.vertical, 16)
+        }
+        .foregroundStyle(JingSage.text)
+        .background {
+            ZStack { JingSage.bg; JingScene() }.ignoresSafeArea()
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showTimer) {
+            SageTimerSheet().environmentObject(mixer).environmentObject(alarm)
+                .presentationDetents([.height(440)])
+                .presentationBackground(JingSage.card)
+                .presentationCornerRadius(28)
+        }
+        .sheet(isPresented: $showAdd) {
+            NavigationStack {
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                        ForEach(JingSound.all) { s in JingTile(sound: s) }
+                    }
+                    .padding(JingSage.pad)
+                }
+                .background(JingSage.bg)
+                .navigationTitle("添加声音")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("完成") { showAdd = false }.tint(JingSage.accent) }
+            }
+            .environmentObject(mixer)
+            .preferredColorScheme(.dark)
+        }
+        .onChange(of: mixer.active.map(\.id)) { _, _ in saved = false }
+        .fullScreenCover(isPresented: $sleepMode) {
+            JingSleepView().environmentObject(mixer).environmentObject(alarm)
+        }
+        .onChange(of: alarm.ringing) { _, r in if r { sleepMode = true } }
+    }
+
+    private var subtitle: String {
+        let t = mixer.timerMinutes == nil ? "未定时" : "剩余 " + mixer.remainingText
+        return "\(mixer.active.count) 个声音 · " + t
+    }
+
+    /// 自动起名：有和保存的混音完全一致的组合就用那个名字
+    private var mixName: String {
+        let ids = Set(mixer.active.map(\.id))
+        if let m = library.mixes.first(where: { Set($0.levels.keys) == ids }) { return m.name }
+        switch mixer.active.count {
+        case 0: return "还没有声音"
+        case 1: return mixer.active[0].name
+        default: return mixer.active.prefix(2).map(\.name).joined(separator: "与")
+        }
+    }
+
+    private func layerRow(_ s: JingSound) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: s.symbol).font(.system(size: 18, weight: .light))
+                .foregroundStyle(JingSage.accent).frame(width: 24)
+            Text(s.name).font(.system(size: 15)).frame(width: 64, alignment: .leading)
+            JingSlider(value: Binding(get: { mixer.volume(s) }, set: { mixer.setVolume(s, $0) }))
+            Text("\(Int(mixer.volume(s) * 100))%")
+                .font(.system(size: 13).monospacedDigit()).foregroundStyle(JingSage.sub).frame(width: 40, alignment: .trailing)
+            Button { withAnimation(.snappy) { mixer.toggle(s) } } label: {
+                Image(systemName: "xmark").font(.system(size: 13)).foregroundStyle(JingSage.sub)
+                    .frame(width: 32, height: 44)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16).frame(height: 56)
+        .background(JingSage.card.opacity(0.82), in: RoundedRectangle(cornerRadius: JingSage.radius))
+    }
+}
+
+// MARK: - 页面 3：定时（底部弹层）
+
+struct SageTimerSheet: View {
+    @EnvironmentObject var mixer: JingMixer
+    @EnvironmentObject var alarm: JingAlarm
+    @Environment(\.dismiss) private var dismiss
+    @State private var pick: Int? = 30
+    @State private var custom = false
+    @State private var customMinutes = 90
+
+    private let options: [Int?] = [15, 30, 45, 60, 120, nil]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("定时关闭").font(.system(size: 17, weight: .semibold))
+                Text("时间到后自动停止播放").font(.system(size: 13)).foregroundStyle(JingSage.sub)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                ForEach(options, id: \.self) { m in
+                    let on = !custom && pick == m
+                    Button { custom = false; pick = m } label: {
+                        Text(jingTimerLabel(m)).font(.system(size: 15))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(on ? JingSage.accent : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                            .foregroundStyle(on ? JingSage.bg : JingSage.text)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            HStack {
+                Toggle(isOn: $custom) { Text("自定义").font(.system(size: 15)) }
+                    .tint(JingSage.accent).fixedSize()
+                Spacer()
+                if custom {
+                    Stepper("\(customMinutes) 分钟", value: $customMinutes, in: 5...480, step: 5)
+                        .font(.system(size: 15).monospacedDigit()).fixedSize()
+                }
+            }
+            Toggle(isOn: $mixer.fadeOut) { Text("结束前 1 分钟渐弱").font(.system(size: 15)) }
+                .tint(JingSage.accent)
+            HStack {
+                Toggle(isOn: $alarm.enabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("鸟鸣唤醒").font(.system(size: 15))
+                        Text("到点鸟鸣 90 秒慢慢变大").font(.system(size: 13)).foregroundStyle(JingSage.sub)
+                    }
+                }
+                .tint(JingSage.accent).fixedSize()
+                Spacer()
+                if alarm.enabled {
+                    DatePicker("", selection: Binding(
+                        get: { Calendar.current.date(bySettingHour: alarm.hour, minute: alarm.minute, second: 0, of: .now) ?? .now },
+                        set: { d in
+                            let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+                            alarm.hour = c.hour ?? 7; alarm.minute = c.minute ?? 0
+                        }), displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                }
+            }
+            Button {
+                mixer.setTimer(custom ? customMinutes : pick)
+                if !mixer.isPlaying { mixer.play() }
+                dismiss()
+            } label: {
+                Text("开始").font(.system(size: 17, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(JingSage.accent, in: RoundedRectangle(cornerRadius: JingSage.radius))
+                    .foregroundStyle(JingSage.bg)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(JingSage.pad)
+        .foregroundStyle(JingSage.text)
+        .preferredColorScheme(.dark)
+        .onAppear {
+            if let m = mixer.timerMinutes, !options.contains(m) { custom = true; customMinutes = m }
+            else { pick = mixer.timerMinutes }
+        }
+    }
+}
+
+// MARK: - 页面 4：我的混音
+
+struct SageMixes: View {
+    @EnvironmentObject var mixer: JingMixer
+    @EnvironmentObject var library: JingMixLibrary
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("我的混音").font(.system(size: 28, weight: .semibold))
+                    Spacer()
+                    Text("\(library.mixes.count) 个组合").font(.system(size: 13)).foregroundStyle(JingSage.sub)
+                }
+                .padding(.top, 56).padding(.bottom, 8)
+
+                ForEach(library.mixes) { m in mixCard(m) }
+
+                Button {
+                    var levels: [String: Double] = [:]
+                    mixer.active.forEach { levels[$0.id] = mixer.volume($0) }
+                    guard !levels.isEmpty else { return }
+                    library.mixes.append(JingMix(name: "新混音 \(library.mixes.count + 1)", levels: levels))
+                } label: {
+                    HStack { Image(systemName: "plus"); Text(mixer.active.isEmpty ? "先在声音页选几个声音" : "把当前声音存为新混音") }
+                        .font(.system(size: 15))
+                        .foregroundStyle(mixer.active.isEmpty ? JingSage.sub : JingSage.accent)
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .overlay(RoundedRectangle(cornerRadius: JingSage.radius)
+                            .stroke(style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
+                            .foregroundStyle(JingSage.sub.opacity(0.5)))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, JingSage.pad)
+            .padding(.bottom, 160)
+        }
+    }
+
+    private func isCurrent(_ m: JingMix) -> Bool {
+        mixer.isPlaying && Set(mixer.active.map(\.id)) == Set(m.levels.keys)
+    }
+
+    private func mixCard(_ m: JingMix) -> some View {
+        let playing = isCurrent(m)
+        return HStack(spacing: 14) {
+            HStack(spacing: -8) {
+                ForEach(m.sounds.prefix(3)) { s in
+                    Image(systemName: s.symbol).font(.system(size: 14))
+                        .foregroundStyle(JingSage.accent)
+                        .frame(width: 36, height: 36)
+                        .background(JingSage.bg, in: Circle())
+                        .overlay(Circle().stroke(JingSage.card, lineWidth: 2))
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(m.name).font(.system(size: 17, weight: .semibold))
+                Text(m.sounds.map(\.name).joined(separator: " · ")).font(.system(size: 13)).foregroundStyle(JingSage.sub)
+            }
+            Spacer()
+            Button { playing ? mixer.pause() : mixer.load(m) } label: {
+                Image(systemName: playing ? "pause.fill" : "play.fill").font(.system(size: 14))
+                    .frame(width: 44, height: 44)
+                    .background(playing ? JingSage.accent : Color.white.opacity(0.08), in: Circle())
+                    .foregroundStyle(playing ? JingSage.bg : JingSage.text)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
+        .contextMenu {
+            Button(role: .destructive) { library.mixes.removeAll { $0.id == m.id } } label: { Label("删除", systemImage: "trash") }
+        }
+    }
+}
+
+// MARK: - 我的
+
+struct SageMe: View {
+    @AppStorage("jing.sceneAnim") private var sceneAnim = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("我的").font(.system(size: 28, weight: .semibold)).padding(.top, 56)
+            Toggle(isOn: $sceneAnim) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("背景动画").font(.system(size: 15))
+                    Text("下雨就下雨，篝火就烧火").font(.system(size: 13)).foregroundStyle(JingSage.sub)
+                }
+            }
+            .tint(JingSage.accent)
+            .padding(.horizontal, 16).frame(height: 64)
+            .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
+            ForEach(["睡眠记录", "后台播放", "关于 静"], id: \.self) { t in
+                HStack { Text(t).font(.system(size: 15)); Spacer(); Image(systemName: "chevron.right").foregroundStyle(JingSage.sub) }
+                    .padding(.horizontal, 16).frame(height: 56)
+                    .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
+            }
+            Spacer()
+        }
+        .padding(.horizontal, JingSage.pad)
+    }
+}
+
+#Preview { SageDesign().environmentObject(JingMixer()).environmentObject(JingAlarm()) }
+
+/// 1.23.245 音乐页「环境音」标签打开的独立页面（单独通道）
+struct JingAmbientRoot: View {
+    @ObservedObject private var mixer = JingMixer.shared
+    @ObservedObject private var alarm = JingAlarm.shared
+    var body: some View {
+        SageDesign()
+            .environmentObject(mixer)
+            .environmentObject(alarm)
+            .onAppear { alarm.attach(to: mixer) }
+    }
+}

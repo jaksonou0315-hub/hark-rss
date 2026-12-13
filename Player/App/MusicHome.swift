@@ -14,10 +14,13 @@ struct MusicKindChips: View {
     /// 用户拖动排好的顺序（"music,radio,audiobook…"），存本机
     @AppStorage("musicChipOrder") private var orderRaw = ""
     @State private var dragging: String?
+    /// 1.23.245 环境音：单独通道，点标签打开「静」页面
+    @State private var showJing = false
 
     /// 现有的标签按用户的顺序排；没排过的接在后面（默认：第一个类型、电台、其余类型）
     private var keys: [String] {
         var present = kinds.map(\.rawValue)
+        if !present.contains("ambient") { present.append("ambient") }
         present.insert("radio", at: min(1, present.count))
         present.insert("podcast", at: min(2, present.count))
         let saved = orderRaw.split(separator: ",").map(String.init)
@@ -41,6 +44,7 @@ struct MusicKindChips: View {
             }
             .padding(.vertical, 2)
         }
+        .fullScreenCover(isPresented: $showJing) { JingAmbientRoot() }
     }
 
     @ViewBuilder private func chipFor(_ key: String) -> some View {
@@ -48,6 +52,8 @@ struct MusicKindChips: View {
             chip("电台", "dot.radiowaves.left.and.right", on: radio) { podcast = false; radio = true }
         } else if key == "podcast" {
             chip("播客", MusicKind.podcast.icon, on: podcast) { radio = false; podcast = true }
+        } else if key == "ambient" {
+            chip(MusicKind.ambient.title, MusicKind.ambient.icon, on: false) { showJing = true }
         } else if let k = MusicKind(rawValue: key) {
             chip(k.title, k.icon, on: !radio && !podcast && kind == k) { radio = false; podcast = false; kind = k }
         }
