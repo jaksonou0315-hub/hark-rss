@@ -65,8 +65,10 @@ struct HeroBlurBackdrop: View {
             ForEach(Array(sync.urls.enumerated()), id: \.offset) { i, u in
                 let o: Double = i == lo ? 1 : (i == lo + 1 ? Double(f) : 0)
                 if let u, let img = sync.blurred[u] {
-                    Image(uiImage: img).resizable().scaledToFill()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // 1.23.253 修：scaledToFill 的图会把 ZStack 撑得比屏幕还大，整页内容被推到左上、两边被裁。
+                    // 用 Color.clear 定尺寸、图片放 overlay，背景层永远等于屏幕大小，不参与排版
+                    Color.clear
+                        .overlay { Image(uiImage: img).resizable().scaledToFill() }
                         .clipped()
                         .opacity(o)
                 }

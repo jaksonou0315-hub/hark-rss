@@ -107,7 +107,8 @@ struct DetailHeroLayer<Content: View>: View {
         let pull = min(max(-y, 0), h)
         if depth == 1 {
             content
-                .scaleEffect(pull > 0 ? 1 + pull / h : 1 - p * 0.1, anchor: pull > 0 ? .bottom : .top)
+                // 1.23.253 上滑不再缩小（缩小会露出两侧空白、海报离开顶部），只做视差和渐隐；下拉仍放大
+                .scaleEffect(pull > 0 ? 1 + pull / h : 1, anchor: .bottom)
                 .offset(y: up * 0.3)
                 .opacity(1 - Double(p) * 0.8)
         } else {
