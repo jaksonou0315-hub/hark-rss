@@ -691,6 +691,7 @@ struct ReadingEbookReader: View {
     @State private var showLook = false
     @State private var showListen = false
     @State private var showMore = false
+    @State private var showPlayer = false
     @State private var pendingMore: String?
     @State private var tocTab = 0
     @State private var toast: String?
@@ -730,11 +731,16 @@ struct ReadingEbookReader: View {
             }
             .ignoresSafeArea()
             .opacity(vm.loading || vm.error != nil ? 0 : 1)
-            VStack(spacing: 0) {
+            VStack(spacing: 10) {
                 if chrome || vm.error != nil { topBar.transition(.opacity) }
                 Spacer()
-                if (chrome || (tts.active && !listenHidden)) && !vm.loading && vm.error == nil {
-                    listenBar.transition(.move(edge: .bottom).combined(with: .opacity))
+                // 1.23.249「阅」：听书中小条 + 底部工具面板
+                if tts.active && (chrome || !listenHidden) && !vm.loading && vm.error == nil {
+                    YueMiniListen(chapter: vm.chapterTitle, voice: curVoice.name, speed: speed, t: t) { openPlayer() }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if chrome && !vm.loading && vm.error == nil {
+                    bottomPanel.transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             if let m = toast {
@@ -777,6 +783,14 @@ struct ReadingEbookReader: View {
             ReadingVoicePlaza(bookId: vm.book.id, sample: voiceSample) { playTapped() }
                 .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $showPlayer, onDismiss: { voiceTick += 1 }) {
+            YueListenPage(book: vm.book, title: title, chapter: vm.chapterTitle, percent: vm.percent, voice: curVoice.name,
+                          play: { playTapped() },
+                          prevChapter: { if tts.active { tts.onPrev?() } else { _ = vm.prevChapter(atEnd: false) } },
+                          nextChapter: { if tts.active { tts.onNext?() } else { _ = vm.nextChapter() } },
+                          sample: voiceSample)
+                .presentationDetents([.large])
+        }
         .sheet(isPresented: $showMore, onDismiss: runMore) {
             ReadingMoreSheet(title: title, sub: "已读 \(Int((vm.percent * 100).rounded()))% · \(vm.chapterTitle)", marked: vm.markTick >= 0 && vm.currentMark != nil) { k in pendingMore = k }
         }
@@ -816,7 +830,7 @@ struct ReadingEbookReader: View {
     }
 
     private func tap(_ x: CGFloat) {
-        if chrome { withAnimation(.easeInOut(duration: 0.2)) { chrome = false; listenHidden = true }; return }
+        if chrome { withAnimation(.easeInOut(duration: 0.2)) { chrome = false }; return }
         if x < 0.28 { if !vm.back() { toast = "已经是开头" } }
         else if x > 0.72 { if !vm.forward() { toast = "已经读完了" } }
         else if tts.active && !listenHidden { withAnimation(.easeInOut(duration: 0.2)) { listenHidden = true } }
@@ -826,24 +840,57 @@ struct ReadingEbookReader: View {
     // MARK: top bar（返回 · 目录 · Aa · ⋯）
 
     private var topBar: some View {
-        HStack {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left").font(.title3.weight(.semibold)).frame(width: 44, height: 44).contentShape(Circle())
+        YueReaderTopBar(title: title, author: vm.book.author, t: t, back: { dismiss() }, search: { showSearch = true }, more: { showMore = true })
+    }
+
+    // MARK: 底部工具面板（上一章 · 进度 · 下一章 / 目录 夜间 听书 书签 设置）
+
+    @AppStorage("reading.yue.dayTheme") private var dayTheme = 1
+    private var bottomPanel: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Button { if !vm.prevChapter(atEnd: false) { toast = "已经是第一章" } } label: { Text("上一章").font(.subheadline) }
+                Slider(value: $slider, in: 0...1, onEditingChanged: { editing in
+                    sliding = editing
+                    if !editing { vm.seek(percent: slider) }
+                })
+                .tint(Yue.accent)
+                Button { if !vm.nextChapter() { toast = "已经是最后一章" } } label: { Text("下一章").font(.subheadline) }
             }
-            .glass(in: Circle(), interactive: true)
-            Spacer()
-            HStack(spacing: 2) {
-                Button { tocTab = 0; showTOC = true } label: { Image(systemName: "list.bullet").font(.title3).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                Button { showLook = true } label: { Text("Aa").font(.title3.weight(.medium)).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                Button { showMore = true } label: { Image(systemName: "ellipsis").font(.title3).frame(width: 44, height: 44).contentShape(Rectangle()) }
+            Text("\(vm.chapterTitle) · \(vm.chapter + 1) / \(max(1, vm.count)) 章 · \(Int(((sliding ? slider : vm.percent) * 100).rounded()))%")
+                .font(.caption).opacity(0.5).lineLimit(1)
+            HStack {
+                tool("list.bullet", "目录") { tocTab = 0; showTOC = true }
+                tool(theme == ReadTheme.black.rawValue ? "sun.max" : "moon.fill", theme == ReadTheme.black.rawValue ? "日间" : "夜间") {
+                    if theme == ReadTheme.black.rawValue { theme = dayTheme == ReadTheme.black.rawValue ? 1 : dayTheme }
+                    else { dayTheme = theme; theme = ReadTheme.black.rawValue }
+                }
+                tool("headphones", "听书") {
+                    if !tts.active { toggleSpeech() }
+                    openPlayer()
+                }
+                tool(vm.markTick >= 0 && vm.currentMark != nil ? "bookmark.fill" : "bookmark", "书签") { toast = vm.toggleMark() }
+                tool("textformat.size", "设置") { showLook = true }
             }
-            .padding(.horizontal, 4)
-            .glass(in: Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
         .foregroundStyle(t.fg)
-        .padding(.horizontal, 14)
-        .padding(.top, 4)
+        .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 10)
+        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(t.yuePanel).shadow(color: .black.opacity(0.10), radius: 14, y: -2))
+        .padding(.horizontal, 12).padding(.bottom, 6)
+    }
+    private func tool(_ icon: String, _ label: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.title3).frame(height: 26)
+                Text(label).font(.caption)
+            }
+            .frame(maxWidth: .infinity).contentShape(Rectangle())
+        }
+    }
+    private func openPlayer() {
+        voiceSample = Self.firstSentence(tts.active ? (tts.sentence ?? "") : vm.speechText())
+        showPlayer = true
     }
 
     // MARK: 听书条
