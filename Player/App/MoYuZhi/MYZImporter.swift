@@ -583,12 +583,12 @@ enum Importer {
         starts.sort { $0.1 < $1.1 }
         guard starts.count >= 2 else { return [Chapter(index: 0, title: "全卷", pages: all)] }
         if starts[0].1 > 0 { starts.insert(("开篇", 0), at: 0) }
-        return starts.enumerated().compactMap { i, s in
+        return starts.enumerated().compactMap { (i, s) -> Chapter? in   // 1.23.250 编译修正：标明闭包类型
             let end = i + 1 < starts.count ? starts[i + 1].1 : doc.pageCount
             guard end > s.1 else { return nil }
             return Chapter(index: i, title: s.0, pages: (s.1..<end).map { PageRef.pdf($0) })
         }
-        .enumerated().map { i, c in var c = c; c.index = i; return c }
+        .enumerated().map { (i, c) -> Chapter in var c = c; c.index = i; return c }
     }
 
     // MARK: 封面与大小
@@ -671,7 +671,7 @@ enum EPUB {
         // 封面：EPUB3 properties="cover-image"，或 EPUB2 <meta name="cover" content="id">
         let coverItem = opf.coverImageID.flatMap { opf.manifest[$0] } ?? opf.metaCoverID.flatMap { opf.manifest[$0] }
         let coverURL = coverItem.map { opfDir.appendingPathComponent($0.href.removingPercentEncoding ?? $0.href).standardizedFileURL }
-        let summary = opf.description.map(Metadata.stripHTML).flatMap { $0.isEmpty ? nil : $0 }
+        let summary = opf.desc.map(Metadata.stripHTML).flatMap { $0.isEmpty ? nil : $0 }
         return Result(title: opf.title, images: images, rightToLeft: opf.direction.map { $0 == "rtl" },
                       author: opf.creator, summary: summary, subjects: opf.subjects, cover: coverURL)
     }
@@ -690,7 +690,7 @@ enum EPUB {
         var spine: [String] = []
         var title: String?
         var direction: String?
-        var creator: String?, description: String?, subjects: [String] = []
+        var creator: String?, desc: String?, subjects: [String] = []   // 1.23.250 编译修正：description 与 NSObject 冲突
         var coverImageID: String?, metaCoverID: String?
         private var field: String?, buffer = ""
 
@@ -718,7 +718,7 @@ enum EPUB {
             switch name {
             case "title": if title == nil { title = t }
             case "creator": if creator == nil { creator = t }
-            case "description": if description == nil { description = t }
+            case "description": if desc == nil { desc = t }
             case "subject": subjects.append(t)
             default: break
             }

@@ -140,6 +140,18 @@ enum MYZDrive {
     }
 }
 
+/// 漫画收藏（只存 ReadBook id），沿用 1.23.248 的 comic.favorites，原来收藏的漫画照旧在「收藏」里
+enum MYZFav {
+    private static let key = "comic.favorites"
+    static var ids: Set<String> { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) }
+    static func has(_ id: String) -> Bool { ids.contains(id) }
+    static func toggle(_ id: String) {
+        var s = ids
+        if s.contains(id) { s.remove(id) } else { s.insert(id) }
+        UserDefaults.standard.set(Array(s), forKey: key)
+    }
+}
+
 // MARK: - 覆盖表（网盘漫画的手动修改：书名、作者、简介、标签、评分、Bangumi、封面）
 
 struct MYZOverlay: Codable, Equatable {
@@ -258,7 +270,7 @@ enum MYZBridge {
             b.progress = ReadingProgress(chapter: p.chapterIndex(in: rb), page: max(0, p.page))
             b.lastReadAt = p.updated
         }
-        b.favorite = InkFav.has(rb.id)
+        b.favorite = MYZFav.has(rb.id)
         b.bytes = rb.chapters.reduce(Int64(0)) { $0 + max(0, $1.file.size) }
         let m = ReadingMeta.shared.meta(rb.id)
         b.author = m?.displayAuthors ?? rb.author
@@ -367,7 +379,8 @@ enum MYZBridge {
         let sid = s.sid, f = s.ch.file
         switch s.ch.format {
         case .images:
-            return .folder(sid, try await ReadingFiles.images(sid, f))
+            let files = try await ReadingFiles.images(sid, f)
+            return .folder(sid, files)
         case .zip, .rar:
             let url = try await ReadingFiles.local(sid, f)
             if ReadZip.isZip(url) {      // 有的 .cbr 其实是 ZIP
@@ -463,7 +476,7 @@ enum MYZBridge {
 
     static func didUpdate(_ b: Book) {
         guard let r = rid[b.id], let rb = ReadingStore.shared.book(r) else { return }
-        if b.favorite != InkFav.has(r) { InkFav.toggle(r) }
+        if b.favorite != MYZFav.has(r) { MYZFav.toggle(r) }
         let o0 = base(rb)
         var o = MYZOverlay()
         if b.title != o0.title { o.title = b.title }
