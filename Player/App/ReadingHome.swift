@@ -106,10 +106,6 @@ struct ReadingHomeView: View {
                     let all = store.list(kind)
                     if all.isEmpty {
                         empty
-                    } else if light {
-                        // 1.23.249 「阅」：当前阅读 / 阅读目标 / 书库 6 本 → 显示更多
-                        YueHomeContent(all: all, open: { b, resume in if resume { tapBook(b, resume: true) } else { openCard(b) } },
-                                       menu: { b in AnyView(bookMenu(b)) })
                     } else {
                         continueSection
                         recentSection(all) { withAnimation { proxy.scrollTo("all", anchor: .top) } }
@@ -530,7 +526,7 @@ struct ReadingReaderHost: View {
         if open.book.kind == .comic {
             MYZBridgeReader(readBook: open.book, chapter: open.chapter)   // 1.23.250 漫画统一用墨与纸阅读器
         } else {
-            ReadingEbookReader(book: ReadVolume.ebook(open.book, open.chapter))
+            YUEBridgeReader(readBook: open.book, chapter: open.chapter)   // 1.23.251 电子书统一用「阅」原版阅读器
         }
     }
 }

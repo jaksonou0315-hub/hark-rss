@@ -1,0 +1,391 @@
+import SwiftUI
+
+// MARK: - 书与章节
+
+struct YUEChapter: Identifiable, Hashable, Codable {
+    var id: Int
+    var title: String
+    var text: String              // TXT 正文；EPUB 为该章纯文本（听书 / 搜索 / 字数）；PDF 为空
+    var href: String? = nil       // EPUB：相对书目录的 XHTML 路径
+    var pageIndex: Int? = nil     // PDF：大纲项所在页（0 起）
+}
+
+/// 书籍格式（合并书斋，2026-12-13）
+enum YUEBookFormat: String, Codable, CaseIterable, Sendable {
+    case txt, epub, pdf
+
+    /// 由文件扩展名推断（不区分大小写），未知返回 nil
+    init?(fileExtension ext: String) {
+        switch ext.lowercased() {
+        case "txt", "text": self = .txt
+        case "epub": self = .epub
+        case "pdf": self = .pdf
+        default: return nil
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .txt: return "TXT"
+        case .epub: return "EPUB"
+        case .pdf: return "PDF"
+        }
+    }
+}
+
+struct YUEBook: Identifiable, Hashable, Codable {
+    var id: UUID = UUID()
+    var title: String
+    var author: String
+    var coverHex: UInt32          // 没有封面图时用纯色封面；有封面图时为导入时算出的平均色
+    var chapters: [YUEChapter]
+    var addedAt: Date = .now
+    /// 格式：旧 library.json 没有此字段，按 txt 读入
+    var format: YUEBookFormat = .txt
+    /// 主文件（相对 Documents/Books/<id>/）：EPUB 为 OPF 路径，PDF 为 book.pdf；TXT 为 nil（正文在 chapters 里）
+    var fileName: String? = nil
+    /// 封面图文件名（位于书目录内），nil = 纯色封面
+    var coverFile: String? = nil
+    /// PDF 页数
+    var pageCount: Int? = nil
+    /// 导入来源「文件名|字节数」，用于去重
+    var sourceKey: String? = nil
+    /// 简介（封面与简介，2026-12-13）：EPUB dc:description / PDF Subject / TXT「内容简介」段 / 联网补全
+    var summary: String? = nil
+    /// 出版社
+    var publisher: String? = nil
+    /// 是否已自动联网补全过（每本书只自动查一次）
+    var metadataFetched: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, author, coverHex, chapters, addedAt, format, fileName, coverFile, pageCount, sourceKey
+        case summary, publisher, metadataFetched
+    }
+
+    var wordCount: Int { chapters.reduce(0) { $0 + $1.text.count } }
+
+    /// Documents/Books/<id>/（不自动创建）
+    var directoryURL: URL { YUEFileLocations.bookDirectoryURL(for: id) }
+    /// 主文件 URL（EPUB 的 OPF / PDF）
+    var fileURL: URL? { fileName.map { directoryURL.appendingPathComponent($0) } }
+    /// 封面图 URL
+    var coverURL: URL? { coverFile.map { directoryURL.appendingPathComponent($0) } }
+}
+
+// 放在扩展里，保留编译器生成的逐一成员初始化器（SampleBooks 等仍用 Book(title:author:coverHex:chapters:)）
+extension YUEBook {
+    /// 兼容旧 library.json：新字段一律 decodeIfPresent，format 缺省为 txt
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        author = try c.decodeIfPresent(String.self, forKey: .author) ?? ""
+        coverHex = try c.decodeIfPresent(UInt32.self, forKey: .coverHex) ?? 0x6B8F71
+        chapters = try c.decodeIfPresent([YUEChapter].self, forKey: .chapters) ?? []
+        addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt) ?? .now
+        format = try c.decodeIfPresent(YUEBookFormat.self, forKey: .format) ?? .txt
+        fileName = try c.decodeIfPresent(String.self, forKey: .fileName)
+        coverFile = try c.decodeIfPresent(String.self, forKey: .coverFile)
+        pageCount = try c.decodeIfPresent(Int.self, forKey: .pageCount)
+        sourceKey = try c.decodeIfPresent(String.self, forKey: .sourceKey)
+        summary = try c.decodeIfPresent(String.self, forKey: .summary)
+        publisher = try c.decodeIfPresent(String.self, forKey: .publisher)
+        metadataFetched = try c.decodeIfPresent(Bool.self, forKey: .metadataFetched) ?? false
+    }
+}
+
+/// 书签：章 + 该页开头片段（用于重新分页后定位）
+struct YUEBookmark: Identifiable, Hashable, Codable {
+    var id = UUID()
+    var chapter: Int
+    var snippet: String
+    var chapterTitle: String
+    var createdAt: Date = .now
+}
+
+/// 高亮与笔记（合并书斋，2026-12-13）：按章 + 选中原文定位
+struct YUEHighlight: Identifiable, Hashable, Codable {
+    var id = UUID()
+    var chapter: Int
+    var text: String
+    var note: String = ""
+    var colorHex: UInt32 = 0xFFD54F
+    var createdAt: Date = .now
+}
+
+/// 阅读进度：第几章 + 章内位置（0...1）；PDF 的 chapter 为页码
+struct YUEProgress: Codable, Hashable {
+    var chapter: Int = 0
+    var offset: Double = 0
+    var lastRead: Date? = nil
+}
+
+// MARK: - 书库（本地 JSON 持久化）
+
+@MainActor
+final class YUELibrary: ObservableObject {
+    @Published var books: [YUEBook] = []
+    @Published var progress: [UUID: YUEProgress] = [:]
+    @Published var bookmarks: [UUID: [YUEBookmark]] = [:]
+    @Published var highlights: [UUID: [YUEHighlight]] = [:]
+    /// 导入状态（合并书斋）：正在后台解析的文件数、最近一次的失败信息与结果
+    @Published var importingCount = 0
+    @Published var importError: String?
+    @Published var lastImportMessage: String?
+
+    /// 供 Wi‑Fi 传书等非 SwiftUI 代码访问当前书库
+    static weak var current: YUELibrary?
+
+    private let url = YUEFileLocations.documents     // Hark 影音：Application Support/Yue（不放文档根目录）
+        .appendingPathComponent("library.json")
+
+    private struct Store: Codable {
+        var books: [YUEBook]; var progress: [UUID: YUEProgress]; var bookmarks: [UUID: [YUEBookmark]]?
+        var highlights: [UUID: [YUEHighlight]]?
+    }
+
+    init() {
+        if let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(Store.self, from: d) {
+            books = s.books; progress = s.progress; bookmarks = s.bookmarks ?? [:]; highlights = s.highlights ?? [:]
+        } else {
+            books = YUESampleBooks.all
+        }
+        YUELibrary.current = self
+    }
+
+    func save() {
+        // Hark 影音：网盘电子书由 YUEBridge 管（drive.json），不写进 library.json
+        let s = Store(books: books.filter { !YUEBridge.isBridged($0.id) }, progress: progress, bookmarks: bookmarks, highlights: highlights)
+        if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
+    }
+
+    func progress(of b: YUEBook) -> YUEProgress { progress[b.id] ?? YUEProgress() }
+
+    /// 全书完成度 0...1
+    func percent(of b: YUEBook) -> Double {
+        if let v = YUEBridge.placeholderPercent(b) { return v }      // Hark 影音：还没打开过的网盘书
+        let p = progress(of: b)
+        if b.format == .pdf {
+            guard p.lastRead != nil, let n = b.pageCount, n > 0 else { return 0 }
+            return min(1, Double(p.chapter + 1) / Double(n))
+        }
+        guard !b.chapters.isEmpty else { return 0 }
+        return min(1, (Double(p.chapter) + p.offset) / Double(b.chapters.count))
+    }
+
+    /// 编辑书籍信息（书名、作者、出版社、简介、封面）后整体替换并持久化。
+    /// 封面文件换了时，删掉旧的非默认封面文件并清缓存（默认封面 cover.jpg 保留，供「恢复默认封面」）。
+    func update(_ book: YUEBook) {
+        guard let i = books.firstIndex(where: { $0.id == book.id }) else { return }
+        let old = books[i]
+        if old.coverFile != book.coverFile {
+            YUECoverArt.forget(old)
+            if let f = old.coverFile, f != YUEBookParser.coverFileName {
+                try? FileManager.default.removeItem(at: old.directoryURL.appendingPathComponent(f))
+            }
+        }
+        books[i] = book
+        save()
+        YUEBridge.didUpdate(book)                                    // Hark 影音：网盘书的修改存 drive.json
+    }
+
+    /// 导入后自动联网补全封面与简介（UserDefaults「autoFetchMetadata」，默认开）
+    nonisolated static let autoFetchMetadataKey = "autoFetchMetadata"
+    var autoFetchMetadata: Bool {
+        get { UserDefaults.standard.object(forKey: Self.autoFetchMetadataKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Self.autoFetchMetadataKey); objectWillChange.send() }
+    }
+
+    func update(_ b: YUEBook, chapter: Int, offset: Double) {
+        progress[b.id] = YUEProgress(chapter: chapter, offset: offset, lastRead: .now)
+        save()
+        YUEBridge.didSetProgress(b, chapter: chapter, offset: offset)   // Hark 影音：写回原来的电子书进度
+    }
+
+    var currentlyReading: YUEBook? {
+        books.filter { progress[$0.id]?.lastRead != nil }
+            .max { (progress[$0.id]?.lastRead ?? .distantPast) < (progress[$1.id]?.lastRead ?? .distantPast) }
+    }
+
+    func remove(_ b: YUEBook) {
+        YUEBridge.delete(b)                                          // Hark 影音：网盘书 = 移出阅读库，网盘文件不动
+        books.removeAll { $0.id == b.id }; progress[b.id] = nil; bookmarks[b.id] = nil; highlights[b.id] = nil; save()
+        YUECoverArt.forget(b)
+        YUEFileLocations.removeBookFiles(for: b.id)          // EPUB 解压内容 / PDF / 封面图
+    }
+
+    /// 剩余阅读时间（分钟），按每分钟 400 字估算；PDF 按每页 2 分钟
+    func minutesLeft(of b: YUEBook) -> Int {
+        if b.format == .pdf { return Int((Double(b.pageCount ?? 0) * (1 - percent(of: b)) * 2).rounded(.up)) }
+        return Int((Double(b.wordCount) * (1 - percent(of: b)) / 400).rounded(.up))
+    }
+
+    /// 当前位置的标题：章名；PDF 为「第 x / n 页」
+    func locationTitle(of b: YUEBook) -> String {
+        let p = progress(of: b)
+        if b.format == .pdf { return "第 \(p.chapter + 1) / \(b.pageCount ?? 0) 页" }
+        guard !b.chapters.isEmpty else { return "" }
+        return b.chapters[min(p.chapter, b.chapters.count - 1)].title
+    }
+
+    // MARK: 书签
+
+    func bookmarks(of b: YUEBook) -> [YUEBookmark] {
+        (bookmarks[b.id] ?? []).sorted { ($0.chapter, $0.createdAt) < ($1.chapter, $1.createdAt) }
+    }
+
+    func bookmark(in b: YUEBook, chapter: Int, page: String) -> YUEBookmark? {
+        let key = Self.snippet(page)
+        return bookmarks[b.id]?.first { $0.chapter == chapter && !key.isEmpty && page.contains($0.snippet) }
+            ?? bookmarks[b.id]?.first { $0.chapter == chapter && $0.snippet == key }
+    }
+
+    func toggleBookmark(in b: YUEBook, chapter: Int, chapterTitle: String, page: String) {
+        if let m = bookmark(in: b, chapter: chapter, page: page) {
+            bookmarks[b.id]?.removeAll { $0.id == m.id }
+        } else {
+            bookmarks[b.id, default: []].append(YUEBookmark(chapter: chapter, snippet: Self.snippet(page), chapterTitle: chapterTitle))
+        }
+        save()
+    }
+
+    func deleteBookmark(_ m: YUEBookmark, in b: YUEBook) {
+        bookmarks[b.id]?.removeAll { $0.id == m.id }; save()
+    }
+
+    /// 页首片段：去掉缩进后的前 24 个字
+    static func snippet(_ page: String) -> String {
+        String(page.trimmingCharacters(in: CharacterSet(charactersIn: "\u{3000} \n")).prefix(24))
+    }
+
+    // MARK: 导入（合并书斋：TXT 编码识别 + 分章、EPUB、PDF；实现见 Import/LibraryImport.swift）
+
+    /// 旧接口：保留函数名，内部走统一的 importBooks（后台解析，失败信息写进 importError）
+    func importTXT(from fileURL: URL) throws {
+        importBooks([fileURL])
+    }
+
+    /// 编码识别：BOM → UTF-8 → GB18030 → GBK → Big5（书斋 TextDecoder）
+    static func decode(_ data: Data) -> String { YUETextDecoder.decode(data).text }
+
+    /// 按「第X章/回/节/卷」「序章/楔子/番外」「Chapter X」切章；切不出来每约 1 万字一节（书斋 TXTParser）
+    static func splitChapters(_ raw: String) -> [YUEChapter] {
+        YUEBookParser.chapters(fromTXT: YUETXTParser.normalize(raw))
+    }
+}
+
+// MARK: - 阅读设置（AppStorage 持久化）
+
+enum YUEReaderTheme: String, CaseIterable, Identifiable {
+    case paper, sepia, mint, night
+    var id: String { rawValue }
+    var name: String { ["paper": "纸白", "sepia": "米黄", "mint": "护眼", "night": "夜间"][rawValue]! }
+    var bgHex: UInt32 { switch self {
+        case .paper: 0xFAFAF7; case .sepia: 0xF3E9D2
+        case .mint: 0xDCE8DA; case .night: 0x16171A } }
+    var fgHex: UInt32 { switch self {
+        case .paper: 0x222222; case .sepia: 0x4A3B28
+        case .mint: 0x2E3B2E; case .night: 0x9EA2A8 } }
+    var bg: Color { Color(hex: bgHex) }
+    var fg: Color { Color(hex: fgHex) }
+    /// EPUB 注入 CSS 用
+    var bgCSS: String { String(format: "#%06X", bgHex) }
+    var fgCSS: String { String(format: "#%06X", fgHex) }
+    var isDark: Bool { self == .night }
+}
+
+enum YUEReadMode: String, CaseIterable, Identifiable {
+    case page = "翻页", scroll = "滚动"
+    var id: String { rawValue }
+}
+
+enum YUEReaderFont: String, CaseIterable, Identifiable {
+    case system = "苹方", serif = "宋体", kai = "楷体", custom = "自定义"
+    /// 自定义字体（FontManager 导入）的 PostScript 名，存在 UserDefaults「customFontName」
+    static var customFontName: String { UserDefaults.standard.string(forKey: "customFontName") ?? "" }
+    var id: String { rawValue }
+    /// 排版与显示共用同一个 UIFont，分页测量才和屏幕上一致；字体不存在时退回系统字体
+    func uiFont(_ size: CGFloat) -> UIFont {
+        switch self {
+        case .system: return .systemFont(ofSize: size)
+        case .serif: return UIFont(name: "STSongti-SC-Regular", size: size) ?? .systemFont(ofSize: size)
+        case .kai: return UIFont(name: "STKaiti", size: size)
+            ?? UIFont(name: "STKaitiSC-Regular", size: size) ?? .systemFont(ofSize: size)
+        case .custom: return YUEFontManager.shared.font(named: Self.customFontName, size: size)
+        }
+    }
+    func font(_ size: CGFloat) -> Font { Font(uiFont(size) as CTFont) }
+}
+
+/// 字间距（2026-12-13）：按 em 计，实际 kern = em × 字号
+enum YUELetterSpacing: String, CaseIterable, Identifiable {
+    case compact, standard, loose
+    var id: String { rawValue }
+    var name: String { switch self { case .compact: "紧凑"; case .standard: "标准"; case .loose: "宽松" } }
+    var em: CGFloat { switch self { case .compact: 0; case .standard: 0.05; case .loose: 0.12 } }
+    /// TextKit `.kern` / SwiftUI `.kerning` 用的点数
+    func kern(_ fontSize: CGFloat) -> CGFloat { em * fontSize }
+}
+
+/// 页面左右边距（2026-12-13）
+enum YUEPageMargin: String, CaseIterable, Identifiable {
+    case narrow, standard, wide
+    var id: String { rawValue }
+    var name: String { switch self { case .narrow: "窄"; case .standard: "标准"; case .wide: "宽" } }
+    var points: CGFloat { switch self { case .narrow: 14; case .standard: 20; case .wide: 28 } }
+}
+
+// MARK: - 小工具
+
+extension Color {
+    init(hex: UInt32, alpha: Double = 1) {
+        self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255,
+                  green: Double((hex >> 8) & 0xFF) / 255,
+                  blue: Double(hex & 0xFF) / 255, opacity: alpha)
+    }
+}
+
+/// 按真实排版切页：用 TextKit 以阅读器同款字体、行距逐页填充文本容器，填满即分页
+func paginate(_ text: String, size: CGSize, font: YUEReaderFont, fontSize: CGFloat, lineSpacing: CGFloat,
+              kern: CGFloat = 0) -> [String] {
+    let body = text.components(separatedBy: "\n")
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+        .map { "\u{3000}\u{3000}" + $0 }
+        .joined(separator: "\n")
+    guard !body.isEmpty, size.width > 50, size.height > 50 else { return [body] }
+
+    let style = NSMutableParagraphStyle()
+    style.lineSpacing = lineSpacing
+    style.lineBreakMode = .byWordWrapping
+    let storage = NSTextStorage(string: body, attributes: [.font: font.uiFont(fontSize), .paragraphStyle: style,
+                                                           .kern: kern])
+    let layout = NSLayoutManager()
+    storage.addLayoutManager(layout)
+
+    // 留一点余量，避免 SwiftUI 与 TextKit 行高的细微差异导致最后一行被裁
+    let box = CGSize(width: size.width, height: size.height - fontSize * 0.6)
+    let ns = body as NSString
+    var pages: [String] = []
+    while true {
+        let container = NSTextContainer(size: box)
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        let glyphs = layout.glyphRange(for: container)
+        guard glyphs.length > 0 else { break }
+        let chars = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let page = ns.substring(with: chars).trimmingCharacters(in: .newlines)
+        if !page.isEmpty { pages.append(page) }
+        if NSMaxRange(glyphs) >= layout.numberOfGlyphs { break }
+        if pages.count > 5000 { break }                       // 保险
+    }
+    return pages.isEmpty ? [""] : pages
+}
+
+/// 当前窗口所在屏幕（替代已弃用的 UIScreen.main）
+@MainActor
+var currentScreen: UIScreen? {
+    UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .first { $0.activationState == .foregroundActive }?.screen
+}

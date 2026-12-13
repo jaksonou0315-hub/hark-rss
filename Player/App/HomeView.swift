@@ -888,6 +888,7 @@ struct HomeView: View {
     @ObservedObject private var marks = ItemMarks.shared
     @State private var showFolders = false
     @State private var showMYZComic = false   // 1.23.250 墨与纸漫画
+    @State private var showYue = false        // 1.23.251 阅（电子书）
     @State private var showPending = false
     @State private var resumeTick = 0
     @State private var contDirty = false
@@ -996,7 +997,7 @@ struct HomeView: View {
             }
             .navigationDestination(for: ReadingRoute.self) { r in
                 switch r {
-                case .home: ReadingHomeView()
+                case .home: YUEEbookChannel()    // 1.23.251 阅原版（正常从右上角按钮全屏打开，不走这里）
                 case .comic: MYZComicChannel()   // 1.23.250 墨与纸原版（正常从右上角按钮全屏打开，不走这里）
                 }
             }
@@ -1007,6 +1008,7 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
             .fullScreenCover(isPresented: $showMYZComic) { MYZComicChannel() }
+            .fullScreenCover(isPresented: $showYue) { YUEEbookChannel() }
             .sheet(isPresented: $showPending) { PendingMatchView().environmentObject(library) }
             // progress only feeds the 继续观看 row: refresh that row alone, and not at all while the player is up
             .onReceive(NotificationCenter.default.publisher(for: .resumeChanged).throttle(for: .seconds(3), scheduler: RunLoop.main, latest: true)) { _ in
@@ -1066,7 +1068,8 @@ struct HomeView: View {
             .glass(in: Circle(), interactive: true)
             .accessibilityLabel("音乐")
             // 1.23.185 阅读（漫画 + 电子书）：单独的通道，进出不重排媒体库首页
-            Button { ReadingNav.fromReading = true; path.append(ReadingRoute.home) } label: {
+            // 1.23.251 「阅」原版电子书 App：全屏打开（它自带 TabView + NavigationStack）
+            Button { ReadingNav.fromReading = true; showYue = true } label: {
                 Image(systemName: "book").font(.headline).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)
