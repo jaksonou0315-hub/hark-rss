@@ -229,6 +229,8 @@ extension AlbumLook {
 
 /// 背景本体（一层）：黑底 → 模糊封面（铺满裁切）→ [专辑页才有] 慢速主色流动渐变（低不透明度）
 /// → 竖向渐变 [黑 0.18, 主色 0.18, 黑 0.72, 黑] → 中部到底部渐变 [透明, 黑 0.3, 黑 0.85]
+/// 1.23.252 补 第五阶段：cinematic 不为 nil 时叠电影级图层（MusicCinematic.swift）：模糊封面跟陀螺仪轻微视差 →
+/// 封面 4 色流动 Mesh（替代专辑页原来的流动渐变）→ 漂移光斑（陀螺仪 + 滚动视差）→ 两道遮罩渐变 → 胶片层（Metal 颗粒 / 暗角 / 光扫）
 struct DynamicAlbumBackground: View {
     let image: UIImage?
     let accentColor: Color?
@@ -236,16 +238,40 @@ struct DynamicAlbumBackground: View {
     var flow: AlbumPalette? = nil
     /// false = 流动渐变静止（减弱动态效果 / 页面不可见 / 正在被盖住的那一层）
     var animated = true
+    /// 电影级图层用的颜色（三个页面都传）
+    var palette: AlbumPalette? = nil
+    /// nil = 静态模糊（总开关关 / 自动降级）
+    var cinematic: CinematicMode? = nil
 
     var body: some View {
+        let cine = cinematic
+        let gyro = cine?.parallax == true && cine?.animated == true
         ZStack {
             Color.black
             if let image {
-                Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped()
+                Color.clear.overlay {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .modifier(CinematicGyroShift(depth: 7, on: gyro, zoom: 1.06))
+                }.clipped()
             }
-            if let flow {
+            if let cine, cine.mesh, let pal = palette {
+                CinematicAmbient(colors: pal.cinematic, animated: cine.animated)
+                    .opacity(image == nil ? 0.5 : 0.3)
+                if cine.stress {
+                    CinematicAmbient(colors: Array(pal.cinematic.reversed()), animated: cine.animated, phase: 37)
+                        .opacity(0.18)
+                        .blendMode(.plusLighter)
+                }
+            } else if let flow {
                 AlbumDynamicGlow(palette: flow, animated: animated)
                     .opacity(image == nil ? 0.45 : 0.24)
+            }
+            if let cine, cine.blobs, let pal = palette {
+                CinematicBlobs(colors: pal.flow, animated: cine.animated, count: cine.stress ? 12 : 3)
+                    .modifier(CinematicGyroShift(depth: 16, on: gyro))
+                    .modifier(CinematicScrollDepth())
+                    .opacity(image == nil ? 0.4 : 0.26)
+                    .blendMode(.plusLighter)
             }
             LinearGradient(colors: [.black.opacity(0.18), (accentColor ?? .black).opacity(0.18), .black.opacity(0.72), .black],
                            startPoint: .top, endPoint: .bottom)
@@ -253,6 +279,9 @@ struct DynamicAlbumBackground: View {
                                    .init(color: .black.opacity(0.3), location: 0.75),
                                    .init(color: .black.opacity(0.85), location: 1)],
                            startPoint: .top, endPoint: .bottom)
+            if let cine, cine.shader {
+                CinematicFilm(animated: cine.animated)
+            }
         }
     }
 }
@@ -297,6 +326,8 @@ struct BackgroundCrossfade: View {
     var alias: String? = nil
     /// 专辑页：叠流动渐变
     var flow = false
+    /// 1.23.252 补 第五阶段：专辑页 / 歌手页 / 播放页传 true，叠电影级图层（受总开关和自动降级控制）
+    var cinematic = false
     var onLook: ((AlbumLook.Look) -> Void)? = nil
 
     @State private var current: AlbumLook.Look?
@@ -304,22 +335,51 @@ struct BackgroundCrossfade: View {
     @State private var token = 0
     @State private var visible = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @AppStorage(CinematicPrefs.master) private var cineOn = true
+    @AppStorage(CinematicPrefs.mesh) private var cineMesh = true
+    @AppStorage(CinematicPrefs.blobs) private var cineBlobs = true
+    @AppStorage(CinematicPrefs.shader) private var cineShader = true
+    @AppStorage(CinematicPrefs.parallax) private var cineParallax = true
+    @AppStorage(CinematicPrefs.stress) private var cineStress = false
 
     var body: some View {
+        let mode = cineMode
         ZStack {
             Color.black
-            if let c = current { layer(c, live: false) }
-            if let n = incoming { layer(n, live: true).id(n.key).transition(.opacity) }
+            if let c = current { layer(c, live: false, mode: mode) }
+            if let n = incoming { layer(n, live: true, mode: mode).id(n.key).transition(.opacity) }
         }
+        // 开 / 关 / 降级时各层淡入淡出（不闪）；陀螺仪偏移不在这个值里，不被动画
+        .animation(.easeInOut(duration: 0.6), value: mode)
+        .modifier(CinematicGyroLease(active: mode?.parallax == true && mode?.animated == true))
         .allowsHitTesting(false)
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
+        .onAppear {
+            visible = true
+            if cinematic { CinematicEnv.shared.prewarm(); CinematicHUD.shared.sync() }
+        }
+        .onDisappear {
+            visible = false
+            // 被盖住 / 离开：丢掉正在淡出的旧层（只留当前这张，回来不闪）
+            if incoming != nil { current = nil }
+        }
         .task(id: key) { await load() }
     }
 
-    private func layer(_ l: AlbumLook.Look, live: Bool) -> some View {
-        DynamicAlbumBackground(image: l.img, accentColor: l.pal?.main, flow: flow ? l.pal : nil,
-                               animated: live && visible && !reduceMotion)
+    /// 电影级图层这一刻的状态：nil = 静态模糊。页面被盖住时图层保留但暂停（animated = false）
+    private var cineMode: CinematicMode? {
+        guard cinematic, cineOn else { return nil }
+        guard CinematicEnv.shared.calm(reduceMotion: reduceMotion, phase: phase) else { return nil }
+        return CinematicMode(mesh: cineMesh, blobs: cineBlobs, shader: cineShader, parallax: cineParallax,
+                             stress: cineStress, animated: visible)
+    }
+
+    private func layer(_ l: AlbumLook.Look, live: Bool, mode: CinematicMode?) -> some View {
+        // 原来的专辑页流动渐变：总开关开着但降级时也停（静态模糊）；后台 / 非活跃一律停
+        let degraded = cinematic && cineOn && mode == nil
+        let flowOn = live && visible && !reduceMotion && phase == .active && !degraded
+        return DynamicAlbumBackground(image: l.img, accentColor: l.pal?.main, flow: flow ? l.pal : nil,
+                                      animated: flowOn, palette: l.pal, cinematic: mode)
     }
 
     private func load() async {

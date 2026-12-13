@@ -267,7 +267,7 @@ struct MusicAlbumView: View {
         ZStack(alignment: .top) {
             // 1.23.252 补 背景：黑底 → 模糊封面 → 慢速主色流动渐变（只有专辑页）→ 渐变遮罩；换封面 0.5 秒交叉淡入；只 0.2x 平移
             ArtistParallaxBackdrop(scroll: scroll) {
-                BackgroundCrossfade(key: coverKey, flow: true) { l in
+                BackgroundCrossfade(key: coverKey, flow: true, cinematic: true) { l in
                     withAnimation(.easeInOut(duration: MusicMotion.crossfade)) { palette = l.pal; lookKey = l.key }
                 }
             }
@@ -524,7 +524,7 @@ struct MusicArtistView: View {
         ZStack(alignment: .top) {
             // 背景：黑底 → 高清歌手照小模糊图 → 主色 / 黑渐变遮罩；换图 0.5 秒交叉淡入，只随滚动 0.2x 平移
             ArtistParallaxBackdrop(scroll: scroll) {
-                BackgroundCrossfade(key: heroHi ?? "", fallback: heroCover, interim: [heroCover ?? "", lookAlias], alias: lookAlias) { l in
+                BackgroundCrossfade(key: heroHi ?? "", fallback: heroCover, interim: [heroCover ?? "", lookAlias], alias: lookAlias, cinematic: true) { l in
                     withAnimation(.easeInOut(duration: MusicMotion.crossfade)) { palette = l.pal }
                 }
             }

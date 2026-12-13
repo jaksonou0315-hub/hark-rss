@@ -359,7 +359,7 @@ struct NowPlayingBackdrop: View {
             if isRadio {
                 LinearGradient(colors: [CoverTint.vivid(radioTint), CoverTint.vividDeep(radioTint)], startPoint: .top, endPoint: .bottom)
             } else {
-                BackgroundCrossfade(key: track?.cover ?? "")
+                BackgroundCrossfade(key: track?.cover ?? "", cinematic: true)
             }
         }
         .ignoresSafeArea()

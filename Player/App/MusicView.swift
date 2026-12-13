@@ -49,6 +49,9 @@ struct MusicHomeView: View {
     @State private var radio = false
     @State private var podcast = false
     @State private var showAPI = false
+    /// 1.23.252 补 第五阶段 电影级背景（专辑页 / 歌手页 / 播放页背景）
+    @AppStorage(CinematicPrefs.master) private var cinematicOn = true
+    @State private var showCinematic = false
     /// 多选删除源文件：歌曲存歌曲 id，专辑存专辑 id，文件夹存文件夹 uuid
     @State private var selecting = false
     @State private var picked: Set<String> = []
@@ -221,6 +224,8 @@ struct MusicHomeView: View {
                         ForEach([1.0, 2, 3, 5, 8], id: \.self) { Text("\(Int($0)) 秒").tag($0) }
                     } label: { Label("淡入淡出", systemImage: "waveform.path") }
                         .pickerStyle(.menu)
+                    Toggle(isOn: $cinematicOn) { Label("电影级背景", systemImage: "sparkles") }
+                    Button { showCinematic = true } label: { Label("背景效果设置…", systemImage: "slider.horizontal.3") }
                     Button { showAPI = true } label: { Label("自定义歌词 / 封面接口", systemImage: "link") }
                     if canSelect {
                         Button(role: .destructive) { picked = []; selecting = true } label: {
@@ -232,6 +237,7 @@ struct MusicHomeView: View {
             }
         }
         .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
+        .sheet(isPresented: $showCinematic) { MusicCinematicSettingsView() }
         .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
     }
 

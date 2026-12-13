@@ -19,6 +19,9 @@ V=$(xcodebuild -version | head -1 | awk '{print $2}' | cut -d. -f1)
 xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 || { echo "首次运行 Xcode，初始化组件…"; sudo xcodebuild -runFirstLaunch || true; }
 xcodebuild -showsdks 2>/dev/null | grep -q iphoneos || fail "没有 iOS SDK：打开 Xcode › 设置 › Components 下载 iOS 平台"
 
+# 1.23.252 补 MusicCinematic.metal：Xcode 26 起 Metal 工具链要单独下载（已装会直接跳过）
+xcodebuild -downloadComponent MetalToolchain >/dev/null 2>&1 || echo "  （Metal 工具链下载失败：Xcode › 设置 › Components 手动装 Metal Toolchain）"
+
 echo "▶ 2/7 检查 Homebrew / XcodeGen"
 if ! command -v brew >/dev/null; then
   for B in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$B" ] && eval "$($B shellenv)"; done

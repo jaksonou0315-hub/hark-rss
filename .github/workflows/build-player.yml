@@ -21,6 +21,8 @@ jobs:
           X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
           [ -z "$X" ] && X=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           echo "Using $X"; sudo xcode-select -s "$X"; xcodebuild -version
+      - name: Metal toolchain (1.23.252 补 MusicCinematic.metal; Xcode 26+ ships it as a separate component)
+        run: xcodebuild -downloadComponent MetalToolchain || true
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Fetch sherpa-onnx (Kokoro read-aloud)
