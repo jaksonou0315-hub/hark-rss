@@ -1,0 +1,33 @@
+name: Cinematic shots
+on:
+  push:
+    branches: [cinematic-shots]
+jobs:
+  shots:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); sudo xcode-select -s "$X"; xcodebuild -version
+      - name: Sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          c=[(k,x) for k,v in d.items() if 'iOS-26' in k for x in v if x['name'].startswith('iPhone') and 'Pro' in x['name'] and 'Max' not in x['name']]
+          c.sort(key=lambda t:t[0]); print(c[-1][1]['udid'])")
+          echo "UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project CinematicPlayer.xcodeproj -scheme CinematicPlayer -configuration Debug -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee sim.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" sim.log
+          xcrun simctl install $UDID "$(ls -d build/Build/Products/Debug-iphonesimulator/*.app | head -1)"
+      - name: Shots
+        run: |
+          mkdir shots; xcrun simctl ui $UDID appearance dark
+          xcrun simctl launch $UDID com.example.CinematicPlayer; sleep 3; xcrun simctl io $UDID screenshot shots/a.png
+          sleep 6; xcrun simctl io $UDID screenshot shots/b.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: "shots/*\nsim.log" }
