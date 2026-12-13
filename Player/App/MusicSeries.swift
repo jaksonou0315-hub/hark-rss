@@ -256,9 +256,10 @@ struct MusicSeriesView: View {
                         }
                         LazyVGrid(columns: cols, spacing: 18) {
                             ForEach(sec.albums) { a in
-                                NavigationLink(value: MusicRoute.album(a.id)) {
+                                NavigationLink(value: MusicZoom.route(a.id, "series")) {
                                     VStack(alignment: .leading, spacing: 4) {
                                         MusicCover(cover: a.cover, gen: (a.title, a.artist))
+                                            .musicZoomSource(a.id, row: "series", corner: 8)
                                         Text(a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                         Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }

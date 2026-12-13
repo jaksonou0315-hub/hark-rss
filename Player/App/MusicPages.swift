@@ -212,7 +212,12 @@ struct MusicAlbumView: View {
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var job = MusicScrapeJob.shared
     @State private var pickCover = false
-    @State private var tint: UIColor?
+    // 1.23.252 Cinematic Transition：模糊封面背景 + 封面主色（按封面缓存），标题区 / 歌曲行一次性渐次出现
+    @State private var palette: AlbumPalette?
+    @State private var blurImg: UIImage?
+    @State private var lookKey: String?
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selecting = false
     @State private var picked: Set<String> = []
     @ObservedObject private var del = MusicDeleteCenter.shared
@@ -224,8 +229,11 @@ struct MusicAlbumView: View {
     }
 
     var body: some View {
-        let bg = CoverTint.dark(tint)
         let w = Device.windowSize.width
+        // 缓存里有就同步用上（进来就是最终颜色，不闪）；没有的由下面 .task 算一次
+        let coverKey = store.album(aid)?.cover ?? ""
+        let pal = (lookKey == coverKey ? palette : nil) ?? AlbumPaletteStore.cached(coverKey)
+        let blur = (lookKey == coverKey ? blurImg : nil) ?? AlbumLook.cachedBlur(coverKey)
         ScrollView {
             if let a = store.album(aid) {
                 VStack(spacing: 0) {
@@ -251,13 +259,14 @@ struct MusicAlbumView: View {
                     .padding(.horizontal, 24)
                     .padding(.top, -72)
                     .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
+                    .staggerIn(shown, 0, reduceMotion)
                     let allFav = !a.tracks.isEmpty && a.tracks.allSatisfy { user.isFavorite($0.id) }
                     HStack(spacing: 16) {
                         Button { player.play(a.tracks, shuffled: true) } label: { RoundIcon(system: "shuffle") }
                         Button { player.play(a.tracks) } label: {
                             Label("播放", systemImage: "play.fill").font(.title3.bold()).foregroundStyle(.black)
                                 .frame(maxWidth: .infinity).frame(height: 58)
-                                .background(Color.white, in: Capsule())
+                                .background(pal?.button ?? Color.white, in: Capsule())     // 1.23.252 封面主色
                         }
                         Button {
                             // 专辑收藏 = 整张专辑的歌都收藏
@@ -266,20 +275,26 @@ struct MusicAlbumView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 20).padding(.top, 20)
+                    .staggerIn(shown, 2, reduceMotion)
                     AlbumBlurb(title: a.title, artist: a.artist)   // 1.23.223 专辑简介
+                        .staggerIn(shown, 3, reduceMotion)
                     let multiDisc = Set(a.tracks.map { $0.disc ?? 1 }).count > 1
                     VStack(spacing: 0) {
                         ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
+                            Group {
                             if multiDisc, i == 0 || (a.tracks[i - 1].disc ?? 1) != (t.disc ?? 1) {
                                 Text("碟 \(t.disc ?? 1)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
                             }
                             MusicCardRow(track: t, number: t.track ?? (i + 1), select: sel(t)) { player.play(a.tracks, start: i) }
                             if i < a.tracks.count - 1 { Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 76) }
+                            }
+                            .musicRowIn(shown, i, reduceMotion)      // 1.23.252 逐行出现（前 12 行错开 40ms）
                         }
                     }
                     .padding(.vertical, 6)
                     .modifier(CardBackground())
+                    .staggerIn(shown, 3, reduceMotion)
                     .padding(.horizontal, 16).padding(.top, 24)
                 }
                 .padding(.bottom, 120)
@@ -288,7 +303,8 @@ struct MusicAlbumView: View {
             }
         }
         .ignoresSafeArea(edges: .top)
-        .background(TimeMeshBackground())   // 1.23.135
+        // 1.23.252 封面全屏高斯模糊 + 主色深色遮罩（静态独立图层；原为固定深色底）
+        .background(MusicAlbumBackdrop(blurred: blur, palette: pal))
         .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -323,7 +339,29 @@ struct MusicAlbumView: View {
         .sheet(isPresented: $pickCover) {
             if let a = store.album(aid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
         }
-        .task(id: store.album(aid)?.cover) { tint = await CoverTint.color(store.album(aid)?.cover) }
+        .onAppear { if !shown { shown = true } }
+        .task(id: coverKey) { await loadLook(coverKey) }
+    }
+
+    /// 封面主色 + 模糊背景：用已解码的封面，缩小后在后台各算一次，按封面缓存（主色另存磁盘）
+    private func loadLook(_ key: String) async {
+        guard !key.isEmpty else { return }
+        let cp = AlbumPaletteStore.cached(key)
+        let cb = AlbumLook.cachedBlur(key)
+        if let cp, let cb { palette = cp; blurImg = cb; lookKey = key; return }
+        guard let src = await AlbumLook.source(key), let cg = src.cgImage, !Task.isCancelled else { return }
+        let needPal = cp == nil, needBlur = cb == nil
+        let out = await Task.detached(priority: .userInitiated) {
+            (needPal ? AlbumLook.dominant(cg) : nil, needBlur ? HeroSync.blur(src) : nil)
+        }.value
+        guard !Task.isCancelled else { return }
+        if let p = out.0 { AlbumPaletteStore.put(p, key) }
+        if let b = out.1 { AlbumLook.setBlur(b, key) }
+        withAnimation(.easeOut(duration: 0.3)) {
+            palette = out.0 ?? cp
+            blurImg = out.1 ?? cb
+            lookKey = key
+        }
     }
 }
 
@@ -467,9 +505,10 @@ struct MusicArtistView: View {
                 // 最新发行
                 if let a = latest {
                     sectionTitle("最新发行")
-                    NavigationLink(value: MusicRoute.album(a.id)) {
+                    NavigationLink(value: MusicZoom.route(a.id, "latest")) {
                         HStack(spacing: 14) {
                             MusicCover(cover: a.cover, corner: 10, gen: (a.title, a.artist)).frame(width: 110, height: 110)
+                                .musicZoomSource(a.id, row: "latest", corner: 10)
                             VStack(alignment: .leading, spacing: 4) {
                                 if let y = a.year { Text(String(y)).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.6)) }
                                 Text(a.title.isEmpty ? "未知专辑" : a.title).font(.headline).lineLimit(2)
@@ -490,8 +529,8 @@ struct MusicArtistView: View {
                     header(songs.played ? "常听歌曲" : "热门歌曲", .artistSongs(name))
                     trackPager(Array(songs.list.prefix(20)), all: songs.list)
                 }
-                if !full.isEmpty { header("专辑", .artistAlbums(name)); albumRow(full) }
-                if !small.isEmpty { sectionTitle("单曲与 EP"); albumRow(small) }
+                if !full.isEmpty { header("专辑", .artistAlbums(name)); albumRow(full, "albums") }
+                if !small.isEmpty { sectionTitle("单曲与 EP"); albumRow(small, "singles") }
                 if !collabs.isEmpty { sectionTitle("参与作品"); trackPager(Array(collabs.prefix(20)), all: collabs) }
                 // MV：曲库/文件源里和这位歌手匹配的视频
                 if !videos.isEmpty {
@@ -582,7 +621,7 @@ struct MusicArtistView: View {
     }
 
     /// 专辑 / 单曲与 EP：横向大封面
-    private func albumRow(_ list: [MusicAlbum]) -> some View {
+    private func albumRow(_ list: [MusicAlbum], _ row: String) -> some View {
         let side = min(Device.windowSize.width * 0.42, 200)
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 14) {
@@ -590,6 +629,7 @@ struct MusicArtistView: View {
                     let tile = VStack(alignment: .leading, spacing: 4) {
                         MusicCover(cover: a.cover, corner: 10, gen: (a.title, a.artist))
                             .frame(width: side, height: side)
+                            .musicZoomSource(a.id, row: row, corner: 10)
                             .overlay(alignment: .topTrailing) {
                                 if selecting { MusicCheck(on: picked.contains("album:" + a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
                             }
@@ -601,7 +641,7 @@ struct MusicArtistView: View {
                     if selecting {
                         Button { flip("album:" + a.id) } label: { tile }.buttonStyle(.plain)
                     } else {
-                        NavigationLink(value: MusicRoute.album(a.id)) { tile }
+                        NavigationLink(value: MusicZoom.route(a.id, row)) { tile }
                             .buttonStyle(.plain)
                             .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: { picked = ["album:" + a.id]; selecting = true }) }
                     }
@@ -684,9 +724,10 @@ struct MusicArtistAlbumsView: View {
         ScrollView {
             LazyVGrid(columns: cols, spacing: 18) {
                 ForEach(MusicArtistData.albums(name)) { a in
-                    NavigationLink(value: MusicRoute.album(a.id)) {
+                    NavigationLink(value: MusicZoom.route(a.id, "artistAll")) {
                         VStack(alignment: .leading, spacing: 4) {
                             MusicCover(cover: a.cover, gen: (a.title, a.artist))
+                                .musicZoomSource(a.id, row: "artistAll", corner: 8)
                             Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                             Text([a.year.map { String($0) }, "\(a.tracks.count) 首"].compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(.secondary)

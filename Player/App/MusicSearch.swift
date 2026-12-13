@@ -13,6 +13,7 @@ struct MusicSearchView: View {
     @State private var books: [(kind: MusicKind, album: MusicAlbum)] = []
     @State private var mvs: [MusicTrack] = []
     @State private var task: Task<Void, Never>?
+    @Namespace private var zoomNS      // 1.23.252 专辑封面 ↔ 专辑页 zoom 转场
 
     private func run() {
         task?.cancel()
@@ -112,9 +113,10 @@ struct MusicSearchView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 12 * k) {
                             ForEach(recent) { a in
-                                NavigationLink(value: MusicRoute.album(a.id)) {
+                                NavigationLink(value: MusicZoom.route(a.id, "searchRecent")) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         MusicCover(cover: a.cover, size: al, corner: 10, gen: (a.title, a.artist))
+                                            .musicZoomSource(a.id, row: "searchRecent", corner: 10)
                                         Text(a.title.isEmpty ? "未知专辑" : a.title).font(.caption.weight(.medium)).lineLimit(1)
                                         Text(ArtistAlias.display(a.artist)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                     }.frame(width: al, alignment: .leading)
@@ -171,9 +173,10 @@ struct MusicSearchView: View {
                 if !albums.isEmpty {
                     Section("专辑") {
                         ForEach(albums) { a in
-                            NavigationLink(value: MusicRoute.album(a.id)) {
+                            NavigationLink(value: MusicZoom.route(a.id, "search")) {
                                 HStack(spacing: 12) {
                                     MusicCover(cover: a.cover, size: 44, corner: 6, gen: (a.title, a.artist))
+                                        .musicZoomSource(a.id, row: "search", corner: 6)
                                     VStack(alignment: .leading) {
                                         Text(a.title.isEmpty ? "未知专辑" : a.title).lineLimit(1)
                                         Text(ArtistAlias.display(a.artist)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -217,5 +220,6 @@ struct MusicSearchView: View {
             .onChange(of: q) { _, _ in run() }
             .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
         }
+        .environment(\.detailZoomNS, zoomNS)
     }
 }

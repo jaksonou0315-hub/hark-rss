@@ -414,9 +414,10 @@ struct MusicRegionView: View {
                 case 1:
                     LazyVGrid(columns: cols, spacing: 18) {
                         ForEach(albumsSorted) { a in
-                            NavigationLink(value: MusicRoute.album(a.id)) {
+                            NavigationLink(value: MusicZoom.route(a.id, "region")) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     MusicCover(cover: a.cover, gen: (a.title, a.artist))
+                                        .musicZoomSource(a.id, row: "region", corner: 8)
                                     Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                     Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }

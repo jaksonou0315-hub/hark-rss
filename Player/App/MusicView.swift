@@ -302,6 +302,7 @@ struct MusicHomeView: View {
     @ViewBuilder private func albumTile(_ a: MusicAlbum) -> some View {
         let tile = VStack(alignment: .leading, spacing: 4) {
             MusicCover(cover: a.cover, gen: (a.title, a.artist))
+                .musicZoomSource(a.id, row: "grid", corner: 8)
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
                 .overlay(alignment: .topTrailing) {
                     if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
@@ -313,7 +314,7 @@ struct MusicHomeView: View {
         if selecting {
             Button { toggle(a.id) } label: { tile }.buttonStyle(.plain)
         } else {
-            NavigationLink(value: MusicRoute.album(a.id)) { tile }.buttonStyle(.plain)
+            NavigationLink(value: MusicZoom.route(a.id, "grid")) { tile }.buttonStyle(.plain)
                 .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil) }
         }
     }
@@ -416,6 +417,7 @@ struct MusicRouteView: View {
         Group {
         switch route {
         case .album(let id): MusicAlbumView(albumId: id)
+        case .albumZoom(let id, _): MusicAlbumView(albumId: id)
         case .artist(let n): MusicArtistView(name: n)
         case .book(let id): MusicBookView(albumId: id)
         case .artistSongs(let n): MusicArtistSongsView(name: n)
@@ -430,11 +432,14 @@ struct MusicRouteView: View {
         }
         }
         .modifier(MusicPageMark())
+        .modifier(MusicZoomDestination(route: route))      // 1.23.252 专辑封面 → 专辑页 zoom 转场
     }
 }
 
 enum MusicRoute: Hashable {
     case album(String)
+    /// 1.23.252 带转场来源的专辑页（专辑 id, 转场 id「m|排|专辑 id」）
+    case albumZoom(String, String)
     case artist(String)
     case favorites, recent, offline
     case playlist(UUID)

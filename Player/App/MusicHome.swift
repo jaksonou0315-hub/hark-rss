@@ -381,9 +381,10 @@ struct MusicHomeSections: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(list) { a in
-                        NavigationLink(value: MusicRoute.album(a.id)) {
+                        NavigationLink(value: MusicZoom.route(a.id, "recent")) {
                             VStack(alignment: .leading, spacing: 3) {
                                 MusicCover(cover: a.cover, size: 150, corner: 14, gen: (a.title, a.artist))
+                                    .musicZoomSource(a.id, row: "recent", corner: 14)     // 1.23.252 封面 → 专辑页 zoom
                                 Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 Text("\(a.tracks.count) 首").font(.caption2).foregroundStyle(.tertiary)
@@ -468,6 +469,7 @@ struct MusicCoverFlow: View {
     @ViewBuilder private func item(_ a: MusicAlbum, idx: Int, side: CGFloat, refl: CGFloat) -> some View {
         let art = VStack(spacing: 2) {
             MusicCover(cover: a.cover, size: side, corner: 6, gen: (a.title, a.artist))
+                .musicZoomSource(a.id, row: "flow", corner: 6)     // 1.23.252 只有封面本身（不含倒影）是 zoom 来源
             // 倒影
             MusicCover(cover: a.cover, size: side, corner: 6, gen: (a.title, a.artist))
                 .scaleEffect(x: 1, y: -1)
@@ -477,7 +479,7 @@ struct MusicCoverFlow: View {
                 .allowsHitTesting(false)
         }
         if a.id == current {
-            NavigationLink(value: MusicRoute.album(a.id)) { art }
+            NavigationLink(value: MusicZoom.route(a.id, "flow")) { art }
                 .buttonStyle(.plain)
                 .lockedContextMenu { MusicAlbumMenu(album: a) }
         } else {
@@ -720,9 +722,10 @@ struct MusicRecentAlbumsView: View {
         ScrollView {
             LazyVGrid(columns: cols, spacing: 18) {
                 ForEach(sort.apply(store.recentAlbums())) { a in
-                    NavigationLink(value: MusicRoute.album(a.id)) {
+                    NavigationLink(value: MusicZoom.route(a.id, "recentAll")) {
                         VStack(alignment: .leading, spacing: 4) {
                             MusicCover(cover: a.cover, gen: (a.title, a.artist))
+                                .musicZoomSource(a.id, row: "recentAll", corner: 8)
                             Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                             Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
