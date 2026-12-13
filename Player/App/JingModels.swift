@@ -314,7 +314,7 @@ final class JingMixer: ObservableObject {
 // MARK: - 小工具
 
 extension Color {
-    init(jhex: UInt32, alpha: Double = 1) {
+    init(jhex hex: UInt32, alpha: Double = 1) {
         self.init(.sRGB,
                   red: Double((hex >> 16) & 0xFF) / 255,
                   green: Double((hex >> 8) & 0xFF) / 255,
