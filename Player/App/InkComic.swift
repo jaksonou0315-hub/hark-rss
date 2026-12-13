@@ -84,7 +84,7 @@ struct InkComicHome: View {
     @State private var showAdd = false
     @State private var showImport = false
     @State private var favTick = 0
-    private let tabs = ["全部", "在读", "收藏"]
+    private let tabs = ["全部", "在读", "收藏", "我的"]     // 1.23.248 原墨与纸「我的」放在收藏后面
 
     private var sort: InkSort { InkSort(rawValue: sortRaw) ?? .recent }
     private var all: [ReadBook] { store.list(.comic) }
@@ -128,8 +128,10 @@ struct InkComicHome: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if !all.isEmpty {
-                    tabBar
+                tabBar      // 书库为空时也显示，好进「我的」
+                if tab == 3 {
+                    InkComicMine()
+                } else if !all.isEmpty {
                     HStack {
                         Image(systemName: "magnifyingglass").foregroundStyle(InkC.muted)
                         TextField("搜索书名", text: $query).foregroundStyle(InkC.ink)
@@ -138,7 +140,9 @@ struct InkComicHome: View {
                     .glass(in: Capsule())
                 }
                 if tab == 0, query.isEmpty, let c = store.continueList(.comic).first { continueCard(c.0, c.1) }
-                if all.isEmpty {
+                if tab == 3 {
+                    EmptyView()
+                } else if all.isEmpty {
                     emptyState
                 } else if items.isEmpty {
                     Text(query.isEmpty ? "这里还没有书" : "没有找到「\(query)」").foregroundStyle(InkC.muted)
@@ -228,7 +232,7 @@ struct InkComicHome: View {
                     .background(InkC.seal, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
-            Text("也可以到「文件源」里长按放漫画的文件夹，选「添加到阅读库」→「漫画」。漫画文件夹在 设置 › 漫画 里统一管理。")
+            Text("也可以到「文件源」里长按放漫画的文件夹，选「添加到阅读库」→「漫画」。漫画文件夹在漫画主页「我的」里统一管理。")
                 .font(InkC.caption).foregroundStyle(InkC.muted).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.top, 50).padding(.horizontal, 12)
@@ -569,45 +573,75 @@ struct InkComicDetail: View {
     }
 }
 
-// MARK: - 设置 › 漫画（原墨与纸「我的」）
+// MARK: - 漫画主页「我的」（原墨与纸「我的」）
 
-struct InkComicSettings: View {
+struct InkComicMine: View {
     @ObservedObject private var store = ReadingStore.shared
     @AppStorage("reading.comicDir") private var defDir = "rtl"
     @State private var confirmClear = false
     @State private var showAdd = false
 
     private var comicFolders: [ReadFolder] { store.folders.filter { $0.kind == .comic } }
+    private let dirs: [(String, String)] = [("rtl", "日漫"), ("ltr", "美漫"), ("vertical", "条漫")]
+
+    private func row(_ icon: String, _ title: String, value: String? = nil, chevron: Bool = true, tint: Color = InkC.ink) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(InkC.body).foregroundStyle(tint).frame(width: 24)
+            Text(title).font(InkC.body).foregroundStyle(tint)
+            Spacer(minLength: 6)
+            if let value { Text(value).font(InkC.sub).foregroundStyle(InkC.muted).lineLimit(1) }
+            if chevron { Image(systemName: "chevron.right").font(InkC.caption.bold()).foregroundStyle(InkC.muted) }
+        }
+        .padding(.horizontal, 16).frame(minHeight: 50).contentShape(Rectangle())
+    }
+
+    private func card<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(InkC.caption.weight(.semibold)).foregroundStyle(InkC.muted).padding(.leading, 6)
+            VStack(spacing: 0) { c() }
+                .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+    }
+
+    private var divider: some View { Divider().overlay(InkC.line).padding(.leading, 52) }
 
     var body: some View {
-        Form {
-            Group {
-                Section {
-                    Picker("默认阅读模式", selection: $defDir) {
-                        Text("日漫").tag("rtl"); Text("美漫").tag("ltr"); Text("条漫").tag("vertical")
+        VStack(alignment: .leading, spacing: 20) {
+            card("阅读") {
+                LockedMenu {
+                    ForEach(dirs, id: \.0) { d in
+                        Button { defDir = d.0 } label: { if defDir == d.0 { Label(d.1, systemImage: "checkmark") } else { Text(d.1) } }
                     }
-                    NavigationLink { InkComicTranslateSettings() } label: { LabeledContent("AI 翻译", value: ReadComicFXStore.global().translate ? "开" : "关") }
-                    LabeledContent("AI 上色", value: ReadColorize.available ? "本机模型" : "未安装")
-                } header: { Text("阅读") } footer: {
-                    Text("画质增强、裁边、上色、滤镜、翻译在阅读器里按书记住；「应用到所有书」会设为这里的默认。")
+                } label: {
+                    row("book.pages", "默认阅读模式", value: dirs.first { $0.0 == defDir }?.1 ?? "日漫")
                 }
-                Section {
-                    NavigationLink { InkComicFolders() } label: { LabeledContent("漫画文件夹", value: "\(comicFolders.count) 个") }
-                    Button { showAdd = true } label: { Label("添加文件夹 / 从「文件」导入", systemImage: "plus") }
-                } header: { Text("来源") } footer: {
-                    Text("网盘里的漫画文件夹在这里统一管理；漫画扫描只扫这些文件夹，影视、音乐、电子书扫描都跳过它们。")
+                divider
+                NavigationLink { InkComicTranslateSettings() } label: {
+                    row("character.bubble", "AI 翻译", value: ReadComicFXStore.global().translate ? "开" : "关")
                 }
-                Section {
-                    LabeledContent("漫画", value: "\(store.list(.comic).count) 部")
-                    Button { store.rescanAll(.comic) } label: { Label("重新扫描漫画", systemImage: "arrow.clockwise") }
-                    Button(role: .destructive) { confirmClear = true } label: { Label("清除漫画阅读记录", systemImage: "trash") }
-                } header: { Text("书库") }
+                .buttonStyle(.plain)
+                divider
+                row("paintpalette", "AI 上色", value: ReadColorize.available ? "本机模型" : "未安装", chevron: false)
             }
-            .glassRows()
+            card("来源") {
+                NavigationLink { InkComicFolders() } label: { row("folder", "漫画文件夹", value: "\(comicFolders.count) 个") }
+                    .buttonStyle(.plain)
+                divider
+                Button { showAdd = true } label: { row("plus", "添加文件夹 / 从「文件」导入", chevron: false) }
+                    .buttonStyle(.plain)
+                divider
+                Button { store.rescanAll(.comic) } label: { row("arrow.clockwise", "重新扫描漫画", chevron: false) }
+                    .buttonStyle(.plain)
+            }
+            card("书库") {
+                row("books.vertical", "漫画", value: "\(store.list(.comic).count) 部", chevron: false)
+                divider
+                Button { confirmClear = true } label: { row("trash", "清除漫画阅读记录", chevron: false, tint: InkC.seal) }
+                    .buttonStyle(.plain)
+            }
+            Text("漫画扫描只扫这里的漫画文件夹，影视、音乐、电子书扫描都会跳过它们。画质增强、裁边、上色、滤镜、翻译在阅读器里按书记住。")
+                .font(InkC.caption).foregroundStyle(InkC.muted).padding(.horizontal, 6)
         }
-        .glassPage()
-        .navigationTitle("漫画")
-        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAdd) { ReadingAddSheet(kind: .comic) }
         .confirmationDialog("确定清除所有漫画阅读记录？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清除", role: .destructive) { for b in store.books where b.kind == .comic { store.clearProgress(b.id) } }

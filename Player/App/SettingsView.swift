@@ -86,10 +86,6 @@ struct SettingsView: View {
                     NavigationLink { SeriesVersionSettingsView() } label: {
                         Label("系列与版本", systemImage: "square.stack")
                     }
-                    // 1.23.248 漫画（原墨与纸「我的」：默认阅读模式、AI 翻译、上色、漫画文件夹）
-                    NavigationLink { InkComicSettings() } label: {
-                        Label("漫画", systemImage: "book.pages")
-                    }
                     NavigationLink { DanmakuSettingsView() } label: {
                         Label("弹幕", systemImage: "text.bubble.fill")
                     }

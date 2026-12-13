@@ -688,7 +688,7 @@ struct ReadingSourcesList: View {
         } else {
             List { Group {
                 if kind == .ebook, reading.folders.contains(where: { $0.kind == .comic }) {
-                    Text("漫画文件夹在 设置 › 漫画 里管理").font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
+                    Text("漫画文件夹在漫画主页「我的」里管理").font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
                 }
                 if let s = reading.status {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.footnote).lineLimit(1) }
