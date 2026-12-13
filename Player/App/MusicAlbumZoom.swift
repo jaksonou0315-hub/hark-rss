@@ -52,14 +52,19 @@ private struct MusicZoomSource: ViewModifier {
     let id: String
     let corner: CGFloat
     @State private var visible = true
+    /// 1.23.252 补 ArtworkManager：记下这一排出现过的专辑（顺序），专辑页用来预取相邻专辑
+    var albumId: String = ""
+    var row: String = ""
     @ViewBuilder func body(content: Content) -> some View {
         if let ns {
             content.matchedTransitionSource(id: visible ? id : id + "|off", in: ns) { c in
                 c.clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))   // 1.23.252 补 格子圆角 → 0 连续过渡
             }
             .onScrollVisibilityChange(threshold: 0.2) { visible = $0 }
+            .onAppear { MusicRowMemory.saw(row, albumId) }
         } else {
             content
+                .onAppear { MusicRowMemory.saw(row, albumId) }
         }
     }
 }
@@ -87,7 +92,7 @@ struct MusicZoomDestination: ViewModifier {
 extension View {
     /// 专辑封面格子：row = 哪一排（同一张专辑在不同排里 id 不同）
     func musicZoomSource(_ albumId: String, row: String, corner: CGFloat = 8) -> some View {
-        modifier(MusicZoomSource(id: MusicZoom.src(albumId, row), corner: corner))
+        modifier(MusicZoomSource(id: MusicZoom.src(albumId, row), corner: corner, albumId: albumId, row: row))
     }
     /// 1.23.252 补 圆形歌手头像（放在头像图本身上，不含名字）
     func musicArtistZoomSource(_ name: String, row: String) -> some View {
@@ -170,15 +175,20 @@ enum AlbumPaletteStore {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("album-palette.json")
     }
 
+    /// 只查内存。1.23.252 补：磁盘那份不再在这里同步读（以前第一次调用在 body 里读文件 + 解 JSON），改为后台预热（warm）
     static func cached(_ key: String?) -> AlbumPalette? {
         guard let key, !key.isEmpty else { return nil }
-        loadDisk()
+        warm()
         return mem[key]
     }
 
     static func put(_ p: AlbumPalette, _ key: String) {
-        loadDisk()
+        warm()
         mem[key] = p
+        scheduleFlush()
+    }
+
+    private static func scheduleFlush() {
         guard !flushPending else { return }
         flushPending = true
         Task { @MainActor in
@@ -187,16 +197,32 @@ enum AlbumPaletteStore {
         }
     }
 
-    private static func loadDisk() {
-        guard !diskLoaded else { return }
-        diskLoaded = true
-        if let d = try? Data(contentsOf: fileURL), let m = try? JSONDecoder().decode([String: AlbumPalette].self, from: d) {
-            mem.merge(m) { cur, _ in cur }
+    private static var warmTask: Task<Void, Never>?
+
+    /// 后台读 album-palette.json 并合并进内存（只读一次）
+    static func warm() {
+        guard !diskLoaded, warmTask == nil else { return }
+        let url = fileURL
+        warmTask = Task { @MainActor in
+            let m = await Task.detached(priority: .utility) { () -> [String: AlbumPalette]? in
+                guard let d = try? Data(contentsOf: url) else { return nil }
+                return try? JSONDecoder().decode([String: AlbumPalette].self, from: d)
+            }.value
+            if let m { mem.merge(m) { cur, _ in cur } }
+            diskLoaded = true
         }
+    }
+
+    /// 等磁盘那份读进来（ArtworkManager 生成背景素材前调用，避免重复算已存过的主色）
+    static func ready() async {
+        warm()
+        await warmTask?.value
     }
 
     private static func flush() {
         flushPending = false
+        // 磁盘那份还没读进来：先别写（否则会用不全的内存覆盖文件），等读完再写
+        guard diskLoaded else { scheduleFlush(); return }
         if mem.count > 3000 {       // 很小的文件，超了就丢掉一部分
             for k in Array(mem.keys.prefix(mem.count - 2500)) { mem.removeValue(forKey: k) }
         }
@@ -218,12 +244,12 @@ enum AlbumLook {
         return blurCache.object(forKey: key as NSString)
     }
     static func setBlur(_ img: UIImage, _ key: String) { blurCache.setObject(img, forKey: key as NSString) }
+    /// 1.23.252 补 内存警告 / 存储与缓存页清理
+    static func clearBlurMemory() { blurCache.removeAllObjects() }
 
-    /// 封面原图：用 MusicCoverCache 已解码 / 已下载的那一份，不重复解码
-    @MainActor static func source(_ cover: String) async -> UIImage? {
-        if let i = MusicCoverCache.image(cover) { return i }
-        if cover.hasPrefix("http"), let u = URL(string: cover) { return await MusicCoverCache.load(u) }
-        return nil
+    /// 封面图：1.23.252 补 改走 ArtworkManager（后台 ImageIO 解码，不在主线程读文件 / 判噪点）
+    static func source(_ cover: String) async -> UIImage? {
+        await ArtworkManager.shared.image(cover, .thumb)
     }
 
     /// 主色：缩到 24×24，按 色相 12 档 × 亮度 3 档 + 灰色 分桶，饱和度高的像素权重大，取权重最大的桶的平均色

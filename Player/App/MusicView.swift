@@ -2,36 +2,70 @@ import SwiftUI
 
 // MARK: - 音乐页（媒体库右上角 ♪ 进入）
 
+/// 1.23.252 补 ArtworkManager：格子 / 列表封面
+/// - body 里只查内存（NSCache 查表），不读文件、不解图（以前 MusicCoverCache.image 在 body 里读本地封面 + 判噪点）
+/// - 没缓存时 .task 里后台解码（ImageIO 缩到 512px；大于约 190pt 的封面用 1200px 那档），到了 0.18 秒淡入，
+///   下面一直垫着深灰底，不闪白 / 黑；加载中不显示生成封面（只有确实没封面 / 拿不到时才显示），不会先闪一下生成封面
 struct MusicCover: View {
     var cover: String?
     var size: CGFloat? = nil
     var corner: CGFloat = 8
     /// 1.23.62：没有封面时画生成封面（专辑名 + 歌手），nil = 原来的音符
     var gen: (String, String)? = nil
-    @State private var remote: UIImage?
+    @State private var loaded: UIImage?
+    @State private var loadedKey: String?
+    @State private var failedKey: String?
+
+    init(cover: String?, size: CGFloat? = nil, corner: CGFloat = 8, gen: (String, String)? = nil) {
+        self.cover = cover
+        self.size = size
+        self.corner = corner
+        self.gen = gen
+    }
+
+    private var tier: ArtworkTier { (size ?? 0) * 3 > CGFloat(ArtworkManager.thumbPixel) + 60 ? .hero : .thumb }
+
+    private func memory(_ c: String?) -> UIImage? {
+        ArtworkManager.cached(c, tier) ?? ArtworkManager.cached(c, tier == .thumb ? .hero : .thumb)
+    }
 
     var body: some View {
+        let img = loadedKey == cover && loaded != nil ? loaded : memory(cover)
+        let missing = cover?.isEmpty != false || failedKey == cover
         // 先定一个正方形框，图片放在 overlay 里裁切：竖版 / 横版海报都不会把格子撑高
         Color.clear
             .frame(width: size, height: size)
             .aspectRatio(1, contentMode: .fit)
             .overlay {
-                if let img = MusicCoverCache.image(cover) ?? remote {
-                    Image(uiImage: img).resizable().scaledToFill()
-                } else if let gen {
-                    GenCoverArt(title: gen.0, artist: gen.1)
-                } else {
-                    ZStack {
+                ZStack {
+                    if missing, img == nil, let gen {
+                        GenCoverArt(title: gen.0, artist: gen.1)
+                    } else {
                         LinearGradient(colors: [Color(white: 0.22), Color(white: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                        Image(systemName: "music.note").font(.system(size: (size ?? 120) * 0.3)).foregroundStyle(.white.opacity(0.35))
+                        if missing, img == nil {
+                            Image(systemName: "music.note").font(.system(size: (size ?? 120) * 0.3)).foregroundStyle(.white.opacity(0.35))
+                        }
+                    }
+                    if let img {
+                        Image(uiImage: img).resizable().scaledToFill()
+                            .transition(.opacity)
                     }
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: corner))
             .contentShape(RoundedRectangle(cornerRadius: corner))
         .task(id: cover) {
-            remote = nil
-            if let c = cover, c.hasPrefix("http"), let u = URL(string: c) { remote = await MusicCoverCache.load(u) }
+            guard let c = cover, !c.isEmpty else { return }
+            if loadedKey == c, loaded != nil { return }
+            if let m = memory(c) { loaded = m; loadedKey = c; return }
+            let t = tier
+            let got = await ArtworkManager.shared.image(c, t)
+            guard !Task.isCancelled, cover == c else { return }
+            if let got {
+                withAnimation(.easeOut(duration: 0.18)) { loaded = got; loadedKey = c }
+            } else {
+                failedKey = c
+            }
         }
     }
 }
@@ -151,6 +185,7 @@ struct MusicHomeView: View {
                 .modifier(BookTagRefresh(on: bookPage))
             }
         }
+        .onAppear { MusicArtworkQueueWatch.shared.start(); AlbumPaletteStore.warm() }     // 1.23.252 补 换歌时预取当前 / 下一首封面（只读播放队列）；主色缓存后台预读
         // 选到哪个分类，顶部标题就是哪个
         .safeAreaInset(edge: .bottom) {
             if selecting {
@@ -423,7 +458,7 @@ struct MusicRouteView: View {
     var body: some View {
         Group {
         switch route {
-        case .album(let id, _): MusicAlbumView(albumId: id)
+        case .album(let id, let ctx): MusicAlbumView(albumId: id, row: ctx?.sourcePage)
         case .artist(let aid, _): MusicArtistView(name: MusicEntity.name(aid))
         case .book(let id): MusicBookView(albumId: id)
         case .artistSongs(let aid): MusicArtistSongsView(name: MusicEntity.name(aid))

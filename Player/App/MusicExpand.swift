@@ -117,7 +117,8 @@ final class MusicExpand {
             MainActor.assumeIsolated { self?.step(l) }
         }
         let l = CADisplayLink(target: proxy, selector: #selector(ExpandLinkProxy.fire(_:)))
-        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        // 1.23.252 补 不强制 120：给范围、不设 preferred，由系统按屏幕 / 电量 / 温度调度（ProMotion 上可到 120）
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: nil)
         l.add(to: .main, forMode: .common)
         link = l
     }
@@ -364,6 +365,7 @@ struct NowPlayingBackdrop: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+        .onAppear { MusicArtworkQueueWatch.shared.start() }     // 1.23.252 补 预取当前 / 下一首封面
         .task(id: isRadio ? (track?.id ?? "") + "|" + (track?.cover ?? "") : "") { await loadRadio() }
     }
 

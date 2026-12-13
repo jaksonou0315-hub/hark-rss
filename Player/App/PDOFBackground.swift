@@ -13,9 +13,8 @@ enum PDOF {
         guard let c = cover, !c.isEmpty, size.width > 0 else { return nil }
         let key = "v3|\(c)|\(Int(size.width))x\(Int(size.height))" as NSString
         if let v = cache.object(forKey: key) { return v }
-        var img = MusicCoverCache.image(c)
-        if img == nil, c.hasPrefix("http"), let u = URL(string: c) { img = await MusicCoverCache.load(u) }
-        guard let cg = img?.cgImage else { return nil }
+        // 1.23.252 补 改走 ArtworkManager 大图（后台 ImageIO 解码，网络图有磁盘缓存；以前在主线程读文件 + 判噪点）
+        guard let cg = await ArtworkManager.shared.image(c, .hero)?.cgImage else { return nil }
         let out = await Task.detached(priority: .userInitiated) { render(cg, size: size) }.value
         if let out { cache.setObject(out, forKey: key) }
         return out

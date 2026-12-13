@@ -5,7 +5,7 @@ import CoreImage.CIFilterBuiltins
 
 // 1.23.252 补 音乐专用的转场 / 背景小组件（只给音乐主页、专辑页、歌手页、播放页用；影视 / 有声书 / 播客 / 电台 / 阅读不碰）
 // - MusicMotion（MotionEngine）：统一的时长 / 弹簧 / 错开间隔 + 一个归一化插值函数（视差、顶栏收起都用它）
-// - MusicArtwork（ArtworkManager）：先显示已缓存的那张（和点的格子同一张、同一个缓存键），再在后台把高清图解码好（不在主线程解大图）换上
+// - ArtworkManager：1.23.252 补 移到 MusicArtworkManager.swift（actor，thumb / hero 两档 + 磁盘 JPEG + 合并并发请求）
 // - MusicBlur + AlbumLook.look（BackgroundEngine）：每张封面只生成一次小模糊图（长边 200px，CIGaussianBlur + clampedToExtent，
 //   裁回原范围，不出黑边），内存 NSCache + Caches/music-blur 磁盘缓存；主色后台算、内存 + 磁盘缓存；同一张图同时只算一次（点的时候就预取）
 // - DynamicAlbumBackground + BackgroundCrossfade：专辑页 / 歌手页 / 播放页共用的背景，两层叠放 0.5 秒交叉淡入，
@@ -84,45 +84,8 @@ struct MusicZoomGate: ViewModifier {
 }
 
 // MARK: - ArtworkManager
-
-@MainActor
-enum MusicArtwork {
-    /// 已在后台解码好的高清图（按封面字符串）
-    private static let hiCache: NSCache<NSString, UIImage> = {
-        let c = NSCache<NSString, UIImage>(); c.countLimit = 12; return c
-    }()
-    private static var working = Set<String>()
-
-    static func hi(_ cover: String?) -> UIImage? {
-        guard let c = cover, !c.isEmpty else { return nil }
-        return hiCache.object(forKey: c as NSString)
-    }
-
-    /// 后台把封面解码成适合全宽大图的尺寸（长边约屏幕宽 × 3.6 像素），放进 hiCache；拿不到返回 nil
-    static func prepareHi(_ cover: String?) async -> UIImage? {
-        guard let c = cover, !c.isEmpty else { return nil }
-        if let i = hiCache.object(forKey: c as NSString) { return i }
-        guard !working.contains(c) else { return nil }
-        // 先用格子已经拿到的那一份（同一个缓存键），没有再读：网络图下载，本地图走原来的读取（含噪点检查）
-        var raw = MusicCoverCache.memory(c)
-        if raw == nil, c.hasPrefix("http"), let u = URL(string: c) { raw = await MusicCoverCache.load(u) }
-        if raw == nil, !c.hasPrefix("http") { raw = MusicCoverCache.image(c) }
-        guard let src = raw else { return nil }
-        working.insert(c)
-        let target = Device.windowSize.width * 3.6
-        let out = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            let px = max(src.size.width, src.size.height) * src.scale
-            if px > target * 1.1 {
-                let k = target / px
-                return src.preparingThumbnail(of: CGSize(width: src.size.width * k, height: src.size.height * k)) ?? src.preparingForDisplay()
-            }
-            return src.preparingForDisplay()
-        }.value
-        working.remove(c)
-        if let out { hiCache.setObject(out, forKey: c as NSString) }
-        return out
-    }
-}
+// 1.23.252 补：原 MusicArtwork（只有内存、解码在 MainActor 上排队、没有磁盘大图缓存）换成 MusicArtworkManager.swift 的
+// ArtworkManager actor（thumb / hero 两档 + 磁盘 JPEG + 合并并发请求），大图升级在 MusicCoverFill 里交叉淡入
 
 // MARK: - BackgroundEngine
 
@@ -162,68 +125,41 @@ enum MusicBlur {
 
 extension AlbumLook {
     /// 一张封面（或歌手图）的背景素材：小模糊图 + 主色
-    struct Look {
+    struct Look: @unchecked Sendable {
         let key: String
         let img: UIImage?
         let pal: AlbumPalette?
     }
 
-    @MainActor private static var inflight: [String: Task<Look?, Never>] = [:]
-
-    /// 已缓存的（同步，进页面第一帧就能用）
+    /// 已缓存的（同步，进页面第一帧就能用；只查内存）
     @MainActor static func cachedLook(_ key: String?) -> Look? {
         guard let key, !key.isEmpty, let b = cachedBlur(key) else { return nil }
         return Look(key: key, img: b, pal: AlbumPaletteStore.cached(key))
     }
 
-    /// 拿背景素材：内存 → 磁盘 → 后台生成；同一张图同时只生成一次（预取和页面共用）
+    /// 拿背景素材：内存 → 磁盘 → 后台生成；同一张图同时只生成一次（ArtworkManager actor 里合并，预取和页面共用）
     @MainActor static func look(_ key: String) async -> Look? {
         guard !key.isEmpty else { return nil }
         if let l = cachedLook(key), l.pal != nil { return l }
-        if let t = inflight[key] { return await t.value }
-        let t = Task<Look?, Never> { @MainActor in
-            let r = await AlbumLook.build(key)
-            AlbumLook.inflight[key] = nil
-            return r
-        }
-        inflight[key] = t
-        return await t.value
+        return await ArtworkManager.shared.look(key)
     }
 
     /// 点格子 / 头像时预取，页面背景和 zoom 同步出现
     @MainActor static func prefetch(_ key: String?) {
-        guard let key, !key.isEmpty, cachedLook(key)?.pal == nil, inflight[key] == nil else { return }
-        Task { @MainActor in _ = await AlbumLook.look(key) }
+        guard let key, !key.isEmpty, cachedLook(key)?.pal == nil, prefetching.insert(key).inserted else { return }
+        Task.detached(priority: .userInitiated) {
+            _ = await ArtworkManager.shared.look(key)
+            await MainActor.run { _ = AlbumLook.prefetching.remove(key) }
+        }
     }
+    /// 视图 init 会反复调 prefetch：已发起的不再起新任务
+    @MainActor private static var prefetching = Set<String>()
 
     /// 同一份素材另存一个键（歌手页按歌手 ID 存，下次进来照片地址还没查到时也能先用上）
     @MainActor static func remember(_ l: Look, as alias: String) {
         guard !alias.isEmpty, alias != l.key else { return }
         if let i = l.img { setBlur(i, alias) }
         if let p = l.pal { AlbumPaletteStore.put(p, alias) }
-    }
-
-    @MainActor private static func build(_ key: String) async -> Look? {
-        var cb = cachedBlur(key)
-        let cp = AlbumPaletteStore.cached(key)
-        if cb == nil {
-            cb = await Task.detached(priority: .userInitiated) { MusicBlur.disk(key) }.value
-            if let cb { setBlur(cb, key) }
-        }
-        if let cb, cp != nil { return Look(key: key, img: cb, pal: cp) }
-        guard let src = await source(key), let cg = src.cgImage else {
-            return cb.map { Look(key: key, img: $0, pal: cp) }
-        }
-        let needPal = cp == nil, needBlur = cb == nil
-        let out = await Task.detached(priority: .userInitiated) {
-            (needPal ? AlbumLook.dominant(cg) : nil, needBlur ? MusicBlur.make(src) : nil)
-        }.value
-        if let p = out.0 { AlbumPaletteStore.put(p, key) }
-        if let b = out.1 { setBlur(b, key); MusicBlur.save(b, key) }
-        let img = out.1 ?? cb
-        let pal = out.0 ?? cp
-        if img == nil && pal == nil { return nil }
-        return Look(key: key, img: img, pal: pal)
     }
 }
 

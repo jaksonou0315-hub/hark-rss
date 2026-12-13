@@ -564,15 +564,17 @@ struct StorageDetailView: View {
             // 1.23.219 阅读元数据在线请求缓存（AniList / Open Library / Google Books）
             Row(id: "阅读元数据缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-net")]),
             Row(id: "歌手与专辑简介", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("music-bio")]),
+            // 1.23.252 补 音乐封面 / 歌手照（网络图缩好的 512px 和 1200px JPEG）+ 背景模糊小图
+            Row(id: "音乐封面缓存", dirs: [ArtworkManager.dir, fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("music-blur")]),
             Row(id: "听书背景音乐", dirs: [sup.appendingPathComponent("Reading/listen-bgm")]),
             Row(id: "阅读导入字体", dirs: [sup.appendingPathComponent("Reading/fonts")]),
             // 1.23.247 环境音按需下载的声音（不算缓存，「清理全部缓存」不删）
             Row(id: "环境音下载", dirs: [JingDownloads.dir]),
         ]
     }
-    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存", "阅读元数据缓存", "歌手与专辑简介"]
+    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存", "阅读元数据缓存", "歌手与专辑简介", "音乐封面缓存"]
     /// 图片缓存（整个 Caches）里不算、不清这些自己有一行的目录
-    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize"]
+    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize", "music-artwork", "music-blur"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
@@ -591,7 +593,7 @@ struct StorageDetailView: View {
             } footer: { Text("长按或点按某一项可单独清理。") }
             Section {
                 Button(role: .destructive) { askAll = true } label: { Text("清理全部缓存").frame(maxWidth: .infinity) }
-            } footer: { Text("清理海报、图片、视频、字幕、阅读和数据请求缓存（清掉海报后首页会重新下载）；文档、下载和 AI 模型不受影响。") }
+            } footer: { Text("清理海报、图片、音乐封面、视频、字幕、阅读和数据请求缓存（清掉海报后首页会重新下载）；文档、下载和 AI 模型不受影响。") }
         }.glassRows() }.glassPage()
         .navigationTitle("存储与缓存").navigationBarTitleDisplayMode(.inline)
         .task { await measure() }
@@ -616,6 +618,7 @@ struct StorageDetailView: View {
             if r.id == "图片缓存" { URLCache.shared.removeAllCachedResponses() }
             if r.id == "海报缓存" { PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset(); continue }
             if r.id == "阅读封面" { ReadingCovers.clearMemory() }
+            if r.id == "音乐封面缓存" { ArtworkManager.clearMemory() }
             if r.id == "阅读在线封面" { BgmImages.clearMemory() }
             if r.id == "清除阅读缓存" { ReadingCovers.clearMemory(); BgmImages.clearMemory(); ReadingCache.clearAll(); continue }
             if r.id == "朗读人声模型" { ReadingKokoro.shared.deleteModel(); continue }
@@ -656,12 +659,13 @@ struct StorageDetailView: View {
             let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             let readCovers = size(caches.appendingPathComponent("reading-covers")), readFiles = size(caches.appendingPathComponent("reading-files"))
             let readBgm = size(caches.appendingPathComponent("reading-bgm")), readTr = size(caches.appendingPathComponent("reading-translate")), readCol = size(caches.appendingPathComponent("reading-colorize"))
+            let musicArt = size(caches.appendingPathComponent("music-artwork")), musicBlur = size(caches.appendingPathComponent("music-blur"))
             for i in out.indices {
                 for d in out[i].dirs { let (b, n) = size(d); out[i].bytes += b; out[i].count += n }
                 if out[i].id == "视频缓存" { out[i].bytes = max(0, out[i].bytes - subs) }
                 if out[i].id == "图片缓存" {
-                    out[i].bytes = max(0, out[i].bytes - posters.0 - readCovers.0 - readFiles.0 - readBgm.0 - readTr.0 - readCol.0)
-                    out[i].count = max(0, out[i].count - posters.1 - readCovers.1 - readFiles.1 - readBgm.1 - readTr.1 - readCol.1)
+                    out[i].bytes = max(0, out[i].bytes - posters.0 - readCovers.0 - readFiles.0 - readBgm.0 - readTr.0 - readCol.0 - musicArt.0 - musicBlur.0)
+                    out[i].count = max(0, out[i].count - posters.1 - readCovers.1 - readFiles.1 - readBgm.1 - readTr.1 - readCol.1 - musicArt.1 - musicBlur.1)
                 }
             }
             return out

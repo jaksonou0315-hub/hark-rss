@@ -18,9 +18,8 @@ enum CoverTint {
     static func color(_ cover: String?) async -> UIColor? {
         guard let c = cover, !c.isEmpty else { return nil }
         if let v = cache[c] { return v }
-        var img = MusicCoverCache.image(c)
-        if img == nil, c.hasPrefix("http"), let u = URL(string: c) { img = await MusicCoverCache.load(u) }
-        guard let cg = img?.cgImage else { return nil }
+        // 1.23.252 补 改走 ArtworkManager 缩略图（后台解码；以前在主线程读文件 + 判噪点）
+        guard let cg = await ArtworkManager.shared.image(c, .thumb)?.cgImage else { return nil }
         let col = await Task.detached(priority: .utility) { CoverTint.average(cg) }.value
         if let col { cache[c] = col }
         return col
@@ -99,41 +98,137 @@ enum CoverTint {
 }
 
 /// 铺满的封面（专辑页、歌手页顶部大图，播放页大封面）
-/// 1.23.252 补：先显示已缓存的那一份（和点的格子同一个缓存键），hiRes 时后台解码好高清图再换上（不在主线程解大图）；
-/// 换封面时新图没到之前留着旧图（不闪成占位）；主图拿不到用 fallback（歌手高清照失败 → 普通照片）；只认最后一次的加载结果
+/// 1.23.252 补 ArtworkManager：
+/// - 第一帧：init 里查内存（只查表），有大图直接用大图；没有先用缩略图（和点的格子同一个键）；都没有用模糊小图 / 占位垫底
+/// - 大图后台解码好（ArtworkManager.hero，网络图有磁盘 JPEG 缓存）后在缩略图上面 0.35 秒交叉淡入；下层一直保持不透明，不闪黑 / 白
+/// - 换封面：hiRes（专辑页 / 歌手页）把上一张留作底，新图到了再淡入；其他地方（播放页、有声书、MV）直接换成新封面已缓存的那份
+/// - 主图拿不到用 fallback（歌手高清照失败 → 普通照片）；只认最后一次的加载结果
+/// - 页面消失（被盖住 / 离开）丢掉自己持有的大图（缓存里有上限的那份还在），回来时从缓存同步补回，没有再淡入
+/// - body 只读 @State（不查缓存、不解图），父视图因播放进度等原因重算时不会让大图跳过淡入直接出现
 struct MusicCoverFill: View {
     var cover: String?
     var fallback: String? = nil
     var hiRes = false
-    @State private var remote: UIImage?
-    @State private var hiTick = 0
+
+    struct Art {
+        var key: String?
+        /// 换封面时留着的上一张（hiRes），新封面淡入完成后丢掉
+        var held: UIImage?
+        /// 缩略图
+        var low: UIImage?
+        /// 大图
+        var high: UIImage?
+        /// 大图淡入完成：下面几层不再画
+        var settled = false
+    }
+    @State private var art: Art
+
+    init(cover: String?, fallback: String? = nil, hiRes: Bool = false) {
+        self.cover = cover
+        self.fallback = fallback
+        self.hiRes = hiRes
+        let high = ArtworkManager.cached(cover, .hero) ?? ArtworkManager.cached(fallback, .hero)
+        let low = high == nil ? (ArtworkManager.cached(cover, .thumb) ?? ArtworkManager.cached(fallback, .thumb)) : nil
+        _art = State(initialValue: Art(key: cover, low: low, high: high, settled: high != nil))
+    }
 
     var body: some View {
-        let hi = hiRes ? MusicArtwork.hi(cover) : nil
-        let _ = hiTick
-        let img = hi ?? MusicCoverCache.image(cover) ?? MusicCoverCache.memory(fallback) ?? remote
+        let a = art
+        // 层次（下 → 上）：垫底（模糊小图 / 占位）→ 上一张 → 缩略图 → 大图。新的一层总是在不透明的旧层上淡入，中途不露黑底
         ZStack {
-            if let img {
-                Image(uiImage: img).resizable().scaledToFill()
-            } else if let blur = AlbumLook.cachedBlur(cover) {
-                Image(uiImage: blur).resizable().scaledToFill()      // 低清模糊图垫底，不出灰色占位
+            if !a.settled {
+                if let blur = AlbumLook.cachedBlur(a.key) {      // 只查内存
+                    Image(uiImage: blur).resizable().scaledToFill()
+                } else {
+                    LinearGradient(colors: [Color(white: 0.25), Color(white: 0.1)], startPoint: .top, endPoint: .bottom)
+                    Image(systemName: "music.note").font(.system(size: 70)).foregroundStyle(.white.opacity(0.3))
+                }
+                if let held = a.held {
+                    Image(uiImage: held).resizable().scaledToFill()
+                        .transition(.opacity)
+                }
+                if let low = a.low {
+                    Image(uiImage: low).resizable().scaledToFill()
+                        .transition(.opacity)
+                }
+            }
+            if let high = a.high {
+                Image(uiImage: high).resizable().scaledToFill()
+                    .transition(.opacity)
+            }
+        }
+        .task(id: cover) { await load() }
+        .onAppear { restore() }
+        .onDisappear { release() }
+    }
+
+    private static var still: Transaction { var t = Transaction(); t.disablesAnimations = true; return t }
+
+    private func load() async {
+        let c = cover
+        if art.key != c {
+            if hiRes {
+                // 专辑页 / 歌手页换封面：上一张留作底，新图到了在它上面淡入
+                let prev = art.high ?? art.low ?? art.held
+                withTransaction(Self.still) { art = Art(key: c, held: prev) }
             } else {
-                LinearGradient(colors: [Color(white: 0.25), Color(white: 0.1)], startPoint: .top, endPoint: .bottom)
-                Image(systemName: "music.note").font(.system(size: 70)).foregroundStyle(.white.opacity(0.3))
+                let high = ArtworkManager.cached(c, .hero)
+                withTransaction(Self.still) {
+                    art = Art(key: c, low: high == nil ? ArtworkManager.cached(c, .thumb) : nil, high: high, settled: high != nil)
+                }
             }
         }
-        .task(id: cover) {
-            // 只有专辑页 / 歌手页大图（hiRes）换封面时留着旧图到新图好；其他地方（播放页、有声书、MV 缩略图）照旧先清掉
-            if !hiRes { remote = nil }
-            guard let c = cover, !c.isEmpty else { remote = nil; return }
-            if c.hasPrefix("http"), MusicCoverCache.memory(c) == nil, let u = URL(string: c) {
-                var got = await MusicCoverCache.load(u)
-                if got == nil, let f = fallback, f.hasPrefix("http"), let fu = URL(string: f), !Task.isCancelled { got = await MusicCoverCache.load(fu) }
-                guard !Task.isCancelled else { return }
-                remote = got      // 下载中一直留着上一张；彻底拿不到才回到占位（不把别的封面留在这张专辑上）
-            }
-            if hiRes, MusicArtwork.hi(c) == nil, await MusicArtwork.prepareHi(c) != nil, !Task.isCancelled { hiTick &+= 1 }
+        guard let c, !c.isEmpty else {
+            // 没封面：回到占位（不把别的封面留在这里）
+            if art.held != nil { withAnimation(.easeInOut(duration: 0.3)) { art.held = nil } }
+            return
         }
+        if art.high != nil { return }
+        let fb = fallback
+        // 1) 缩略图：先让这张封面尽快出现
+        if art.low == nil {
+            var t = await ArtworkManager.shared.image(c, .thumb)
+            if t == nil, let fb, !fb.isEmpty, !Task.isCancelled { t = await ArtworkManager.shared.image(fb, .thumb) }
+            guard !Task.isCancelled, art.key == c else { return }
+            if let t {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    art.low = t
+                } completion: {
+                    if art.key == c { art.held = nil }
+                }
+            }
+        }
+        // 2) 大图：后台解码好后在缩略图上淡入
+        var h = await ArtworkManager.shared.image(c, .hero)
+        if h == nil, let fb, !fb.isEmpty, !Task.isCancelled { h = await ArtworkManager.shared.image(fb, .hero) }
+        guard !Task.isCancelled, art.key == c else { return }
+        guard let h else {
+            // 彻底拿不到：缩略图也没有就回到占位
+            if art.low == nil, art.held != nil { withAnimation(.easeInOut(duration: 0.3)) { art.held = nil } }
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.35)) {
+            art.high = h
+        } completion: {
+            if art.key == c, art.high === h {
+                withTransaction(Self.still) { art.settled = true; art.held = nil }
+            }
+        }
+    }
+
+    /// 回到页面：缓存里还有大图就同步补回（同一帧，不淡入）
+    private func restore() {
+        guard art.high == nil, art.key == cover else { return }
+        if let h = ArtworkManager.cached(cover, .hero) ?? ArtworkManager.cached(fallback, .hero) {
+            withTransaction(Self.still) { art.high = h; art.settled = true; art.held = nil }
+        }
+    }
+
+    /// 页面消失：丢掉自己持有的大图，只留缩略图垫底（缓存里有上限的那份还在，回来时 restore 补回）
+    private func release() {
+        guard art.high != nil else { return }
+        let low = art.low ?? ArtworkManager.cached(art.key, .thumb) ?? ArtworkManager.cached(fallback, .thumb)
+        withTransaction(Self.still) { art = Art(key: art.key, low: low) }
     }
 }
 
@@ -230,6 +325,8 @@ struct RoundIcon: View {
 
 struct MusicAlbumView: View {
     var albumId: String
+    /// 1.23.252 补 从哪一排点进来（MusicNavContext.sourcePage），用来预取这一排里的相邻专辑
+    var row: String? = nil
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var bookStore = MusicStore.books      // 1.23.188 标记为音乐的书在有声书库
     @ObservedObject private var player = MusicPlayer.shared
@@ -253,9 +350,12 @@ struct MusicAlbumView: View {
     }
 
     /// 1.23.252 补 推入时（点封面那一刻）就预取模糊背景 + 主色，背景和 zoom 同步出现
-    init(albumId: String) {
+    init(albumId: String, row: String? = nil) {
         self.albumId = albumId
-        AlbumLook.prefetch(MusicStore.shared.album(albumId)?.cover)
+        self.row = row
+        let cover = MusicStore.shared.album(albumId)?.cover
+        AlbumLook.prefetch(cover)
+        ArtworkPrefetch.hero(cover)      // 1.23.252 补 大图也在点的那一刻开始后台解码，zoom 放大途中就能换上
     }
 
     var body: some View {
@@ -396,6 +496,13 @@ struct MusicAlbumView: View {
             if let a = store.album(aid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
         }
         .onAppear { if !shown { shown = true } }
+        // 1.23.252 补 进页 0.6 秒后（zoom 放大完）预取这一排里的相邻专辑（大图 + 背景素材）；页面离开时任务自动取消
+        .task(id: aid) {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            let covers = MusicRowMemory.neighbors(row, albumId).compactMap { MusicStore.shared.album($0)?.cover }
+            await ArtworkPrefetch.run(covers)
+        }
     }
 }
 
@@ -499,7 +606,9 @@ struct MusicArtistView: View {
         let canon = ArtistAlias.canon(name)
         let p = ArtistPhotoStore.cachedPhoto(canon)
         _photo = State(initialValue: p)
-        AlbumLook.prefetch(ArtistPhotoStore.hiRes(p ?? MusicArtistData.albums(canon).first?.cover))
+        let hero = ArtistPhotoStore.hiRes(p ?? MusicArtistData.albums(canon).first?.cover)
+        AlbumLook.prefetch(hero)
+        ArtworkPrefetch.hero(hero)       // 1.23.252 补
     }
 
     var body: some View {
