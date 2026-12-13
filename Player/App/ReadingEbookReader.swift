@@ -755,17 +755,20 @@ struct ReadingEbookReader: View {
             vm.web.onMenu = { k in menuAction(k) }
             await vm.open()
             slider = vm.percent
+            ReadGoals.shared.begin()   // 1.23.249 阅读目标计时
         }
         .onChange(of: style) { _, s in vm.apply(s) }
         .onChange(of: vm.percent) { _, v in if !sliding { slider = v } }
         .onChange(of: tts.sentence) { _, s in if !vm.isPDF { vm.web.highlight(tts.active ? s : nil) } }
         .onDisappear {
             vm.save()
+            ReadGoals.shared.end()
             ReadingSpeech.shared.stop()
             ReadVoicePref.bookId = nil
             ReadingStore.shared.touch()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in vm.save(); ReadingStore.shared.flushNow() }   // 1.23.198
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in vm.save(); ReadingStore.shared.flushNow(); ReadGoals.shared.end() }   // 1.23.198
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in if !vm.loading { ReadGoals.shared.begin() } }
         .sheet(isPresented: $showTOC) { tocSheet }
         .sheet(isPresented: $showLook) {
             ReadingLookSheet(isPDF: vm.isPDF).presentationDetents([.height(560), .large])

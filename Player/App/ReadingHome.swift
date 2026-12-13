@@ -83,7 +83,7 @@ struct ReadingHomeView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if light { EbookLightBackground() } else { TimeMeshBackground() }
+            if light { Color.white.ignoresSafeArea() } else { TimeMeshBackground() }   // 1.23.249 「阅」白底
             Color.clear.frame(width: 0, height: 0).readDeleteDialogs()
             ScrollViewReader { proxy in
             ScrollView {
@@ -106,6 +106,10 @@ struct ReadingHomeView: View {
                     let all = store.list(kind)
                     if all.isEmpty {
                         empty
+                    } else if light {
+                        // 1.23.249 「阅」：当前阅读 / 阅读目标 / 书库 6 本 → 显示更多
+                        YueHomeContent(all: all, open: { b, resume in if resume { tapBook(b, resume: true) } else { openCard(b) } },
+                                       menu: { b in AnyView(bookMenu(b)) })
                     } else {
                         continueSection
                         recentSection(all) { withAnimation { proxy.scrollTo("all", anchor: .top) } }
@@ -144,8 +148,7 @@ struct ReadingHomeView: View {
             if light {
                 // 1.23.229 电子书：大标题 + 「N 本 · M 本在读」
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("电子书").font(.system(size: 40, weight: .bold))
-                    Text("\(store.list(.ebook).count) 本 · \(store.continueList(.ebook).count) 本在读").font(.subheadline).foregroundStyle(sub)
+                    Text("主页").font(.system(size: 34, weight: .bold))
                 }
             } else {
                 Text("阅读").font(.system(size: 40, weight: .bold))
