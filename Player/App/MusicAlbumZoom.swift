@@ -36,7 +36,7 @@ private struct MusicArtistZoomSource: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if let ns {
             content.matchedTransitionSource(id: visible ? id : id + "|off", in: ns) { c in
-                c.clipShape(Circle())
+                c.clipShape(RoundedRectangle(cornerRadius: 999))   // 只支持 RoundedRectangle：大圆角即圆形
             }
             .onScrollVisibilityChange(threshold: 0.2) { visible = $0 }      // 1.23.252 补 滚出可见范围 → 返回用普通动画
         } else {
