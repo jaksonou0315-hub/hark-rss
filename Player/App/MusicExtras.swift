@@ -476,10 +476,11 @@ final class MusicPresence: ObservableObject {
 /// 给音乐页面打标记，让标签栏的搜索知道现在在音乐里
 struct MusicPageMark: ViewModifier {
     @State private var id = UUID()
+    @Environment(\.musicStackID) private var stack      // 1.23.252 补 播放页「前往」推到这个栈
     func body(content: Content) -> some View {
         content
-            .onAppear { MusicPresence.shared.enter(id) }
-            .onDisappear { MusicPresence.shared.leave(id) }
+            .onAppear { MusicPresence.shared.enter(id); MusicNav.enter(id, stack) }
+            .onDisappear { MusicPresence.shared.leave(id); MusicNav.leave(id) }
     }
 }
 

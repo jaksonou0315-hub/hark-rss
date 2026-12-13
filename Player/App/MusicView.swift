@@ -417,14 +417,12 @@ struct MusicRouteView: View {
     var body: some View {
         Group {
         switch route {
-        case .album(let id): MusicAlbumView(albumId: id)
-        case .albumZoom(let id, _): MusicAlbumView(albumId: id)
-        case .artist(let n): MusicArtistView(name: n)
-        case .artistZoom(let n, _): MusicArtistView(name: n)
+        case .album(let id, _): MusicAlbumView(albumId: id)
+        case .artist(let aid, _): MusicArtistView(name: MusicEntity.name(aid))
         case .book(let id): MusicBookView(albumId: id)
-        case .artistSongs(let n): MusicArtistSongsView(name: n)
-        case .artistAlbums(let n): MusicArtistAlbumsView(name: n)
-        case .artistMVs(let n): MusicArtistMVsView(name: n)
+        case .artistSongs(let aid): MusicArtistSongsView(name: MusicEntity.name(aid))
+        case .artistAlbums(let aid): MusicArtistAlbumsView(name: MusicEntity.name(aid))
+        case .artistMVs(let aid): MusicArtistMVsView(name: MusicEntity.name(aid))
         case .recentAlbums: MusicRecentAlbumsView()
         case .radioManage: RadioManageView()
         case .podcast(let id): PodcastShowView(id: id)
@@ -439,17 +437,15 @@ struct MusicRouteView: View {
 }
 
 enum MusicRoute: Hashable {
-    case album(String)
-    /// 1.23.252 带转场来源的专辑页（专辑 id, 转场 id「m|排|专辑 id」）
-    case albumZoom(String, String)
-    case artist(String)
-    /// 1.23.252 补 带转场来源的歌手页（歌手名, 转场 id「a|排|歌手名」）
-    case artistZoom(String, String)
+    /// 专辑页（专辑 id, 转场上下文）。1.23.252 补：原 album / albumZoom 合并；有上下文 = 从那个共享元素 zoom 进来
+    case album(String, MusicNavContext? = nil)
+    /// 歌手页（artistID = MusicEntity.artistID(名字), 转场上下文）。1.23.252 补：原 artist / artistZoom 合并，不再传名字
+    case artist(String, MusicNavContext? = nil)
     case favorites, recent, offline
     case playlist(UUID)
     /// 有声书 / 播客 / 环境音的一本
     case book(String)
-    /// 歌手页 › 查看全部
+    /// 歌手页 › 查看全部（1.23.252 补：参数是 artistID）
     case artistSongs(String)
     case artistAlbums(String)
     /// 1.23.142 歌手页 › MV › 查看全部
@@ -562,7 +558,7 @@ struct TrackMenu: View {
                 if let onGoto {
                     if MusicStore.shared.kind(of: t) == .music {
                         if !t.albumArtistName.isEmpty {
-                            Button { onGoto(.artist(t.albumArtistName)) } label: { Label("前往艺术家", systemImage: "music.mic") }
+                            Button { onGoto(.artist(MusicEntity.artistID(t.albumArtistName))) } label: { Label("前往艺术家", systemImage: "music.mic") }
                         }
                         Button { onGoto(.album(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
                     } else {

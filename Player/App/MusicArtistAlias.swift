@@ -127,6 +127,7 @@ final class ArtistAlias: ObservableObject {
     }
 
     private func save() {
+        MusicEntity.invalidate()      // 1.23.252 补 歌手 ID 索引重建
         MusicRegions.shared.schedule()
         UserDefaults.standard.set(map, forKey: mapKey)
         MusicStore.shared.regroup()

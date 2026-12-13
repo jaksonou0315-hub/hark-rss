@@ -345,78 +345,31 @@ private struct BoxShape: Shape {
 
 // MARK: - 播放页背景（静态独立图层）
 
-/// 固定深色底 → 模糊封面 + 封面主色深色遮罩。换歌时新的一层在上面淡入 0.42 秒，
-/// 下面留着上一张已经准备好的图，没准备好之前不换（连切不会闪白）；模糊图 / 主色按封面缓存（AlbumLook / AlbumPaletteStore）
+/// 1.23.252 补：改用和专辑页 / 歌手页同一个 BackgroundCrossfade（MusicTransitionKit.swift）：
+/// 黑底 → 封面小模糊图 → 主色 / 黑渐变；换歌两层叠放 0.5 秒交叉淡入，新图生成好之前留着上一张（连切不闪黑 / 白），
+/// 版本号只认最后一首的结果；模糊图 / 主色按封面缓存（内存 + 磁盘），后台生成。电台仍是主色渐变
 struct NowPlayingBackdrop: View {
     let track: MusicTrack?
-    @State private var top: Layer?
-    @State private var under: Layer?
     @State private var radioTint: UIColor?
-
-    struct Layer {
-        let key: String
-        let img: UIImage?
-        let pal: AlbumPalette?
-    }
-
-    private static let base = Color(red: 0.06, green: 0.06, blue: 0.07)
 
     var body: some View {
         let isRadio = track.map(RadioStore.isRadio) ?? false
         ZStack {
-            Self.base
+            Color.black
             if isRadio {
                 LinearGradient(colors: [CoverTint.vivid(radioTint), CoverTint.vividDeep(radioTint)], startPoint: .top, endPoint: .bottom)
             } else {
-                if let u = under { layer(u) }
-                if let t = top { layer(t).id(t.key).transition(.opacity) }
+                BackgroundCrossfade(key: track?.cover ?? "")
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .task(id: (track?.id ?? "") + "|" + (track?.cover ?? "")) { await load() }
+        .task(id: isRadio ? (track?.id ?? "") + "|" + (track?.cover ?? "") : "") { await loadRadio() }
     }
 
-    private func layer(_ l: Layer) -> some View {
-        ZStack {
-            if let img = l.img {
-                Color.clear.overlay { Image(uiImage: img).resizable().scaledToFill() }.clipped()
-                    .saturation(1.35)
-            }
-            if let pal = l.pal { pal.dark.opacity(l.img == nil ? 0.85 : 0.38) }
-            LinearGradient(stops: [.init(color: .black.opacity(0.05), location: 0),
-                                   .init(color: .black.opacity(0.18), location: 0.5),
-                                   .init(color: .black.opacity(0.45), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-    }
-
-    private func load() async {
-        guard let t = track else { return }
-        if RadioStore.isRadio(t) {
-            if t.cover == nil { radioTint = UIColor(hue: RadioLogo.hue(t.title), saturation: 0.6, brightness: 0.55, alpha: 1) }
-            else { radioTint = await CoverTint.color(t.cover) }
-            return
-        }
-        let key = t.cover ?? ""
-        guard !key.isEmpty else { show(Layer(key: "", img: nil, pal: nil)); return }
-        let cp = AlbumPaletteStore.cached(key)
-        if let cb = AlbumLook.cachedBlur(key), cp != nil { show(Layer(key: key, img: cb, pal: cp)); return }
-        guard let src = await AlbumLook.source(key), let cg = src.cgImage, !Task.isCancelled else { return }   // 拿不到就留着上一张
-        let cb = AlbumLook.cachedBlur(key)
-        let needPal = cp == nil, needBlur = cb == nil
-        let out = await Task.detached(priority: .userInitiated) {
-            (needPal ? AlbumLook.dominant(cg) : nil, needBlur ? HeroSync.blur(src) : nil)
-        }.value
-        guard !Task.isCancelled else { return }
-        if let p = out.0 { AlbumPaletteStore.put(p, key) }
-        if let b = out.1 { AlbumLook.setBlur(b, key) }
-        show(Layer(key: key, img: out.1 ?? cb, pal: out.0 ?? cp))
-    }
-
-    private func show(_ l: Layer) {
-        if top?.key == l.key { top = l; return }
-        under = top
-        withAnimation(.easeInOut(duration: 0.42)) { top = l }
+    private func loadRadio() async {
+        guard let t = track, RadioStore.isRadio(t) else { return }
+        if t.cover == nil { radioTint = UIColor(hue: RadioLogo.hue(t.title), saturation: 0.6, brightness: 0.55, alpha: 1) }
+        else { radioTint = await CoverTint.color(t.cover) }
     }
 }

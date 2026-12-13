@@ -323,3 +323,30 @@ struct AlbumBlurb: View {
         .task(id: title + "|" + artist) { r = await MusicBio.album(title, artist: artist) }
     }
 }
+
+/// 1.23.252 补 歌手页名字下面的两行简介摘要（点开看全文）；没有简介就不显示。数据和底部「关于」卡同一份缓存
+struct ArtistBlurb: View {
+    var name: String
+    @State private var r: MusicBioResult?
+    @State private var full = false
+    var body: some View {
+        Group {
+            if let t = r?.text {
+                Button { full = true } label: {
+                    Text(t.replacingOccurrences(of: "\n", with: " "))
+                        .font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(2).lineSpacing(2).multilineTextAlignment(.center)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 12)
+                .transition(.opacity)
+                .sheet(isPresented: $full) { BioFullSheet(title: ArtistAlias.display(name), text: t, source: r?.source) }
+            }
+        }
+        .task(id: name) {
+            let v = await MusicBio.artist(name)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: MusicMotion.fade)) { r = v }
+        }
+    }
+}

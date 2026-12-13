@@ -1049,6 +1049,7 @@ struct HomeView: View {
             .task { await library.enrich() }
         }
         .environment(\.detailZoomNS, detailNS)
+        .modifier(MusicStackRoot(id: "home", path: $path))      // 1.23.252 补 音乐播放页「前往专辑 / 艺术家」推到这个栈（只在有音乐页显示时）
     }
 
 

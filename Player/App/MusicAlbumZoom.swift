@@ -4,28 +4,41 @@ import UIKit
 // 1.23.252 音乐专辑页 Cinematic Transition（第二阶段，沿用 DetailZoom.swift 的做法）
 // - 封面格子本身用 matchedTransitionSource 登记（带格子自己的圆角），专辑页用 navigationTransition(.zoom) 从那张封面放大进来，
 //   返回 / 侧滑返回自动反向缩回原格子，可中途打断。Namespace 复用环境值 detailZoomNS（影视首页 / 影视搜索栈根已有，音乐搜索栈根新加）。
-// - 转场 id = 「m|哪一排|专辑 id」，通过 MusicRoute.albumZoom 压栈带过去，同一张专辑出现在几排时缩回到点的那一张。
+// - 转场 id = 「m|哪一排|专辑 id」，通过 MusicRoute.album(专辑 id, MusicNavContext) 压栈带过去，同一张专辑出现在几排时缩回到点的那一张。
 // - 没有 Namespace 的栈（播放页「前往专辑」sheet、有声书栈）照常普通推入。
-// - 专辑页背景：封面缩小高斯模糊（HeroSync.blur）+ 封面主色深色遮罩，静态独立图层；主色从小图算一次，内存 + 小 JSON 磁盘缓存。
+// - 专辑页背景：1.23.252 补 改为 MusicTransitionKit.swift 的 BackgroundCrossfade（小模糊图 + 主色渐变 + 专辑页专用慢速流动渐变，换封面 0.5 秒交叉淡入）。
 
 enum MusicZoom {
     static func src(_ albumId: String, _ row: String) -> String { "m|" + row + "|" + albumId }
     /// 带转场来源的专辑页路由
-    static func route(_ albumId: String, _ row: String) -> MusicRoute { .albumZoom(albumId, src(albumId, row)) }
-    /// 1.23.252 补 歌手：转场 id「a|排|歌手名」
-    static func artistSrc(_ name: String, _ row: String) -> String { "a|" + row + "|" + name }
-    static func artistRoute(_ name: String, _ row: String) -> MusicRoute { .artistZoom(name, artistSrc(name, row)) }
+    @MainActor static func route(_ albumId: String, _ row: String) -> MusicRoute {
+        let id = src(albumId, row)
+        return .album(albumId, MusicNavContext(sourcePage: row, sourceID: id, targetID: id, imageKey: MusicStore.shared.album(albumId)?.cover))
+    }
+    /// 1.23.252 补 歌手 ID：MusicEntity.artistID（别名合并后的主名规整后取哈希）。中文 / 英文等不同写法是同一个 ID，
+    /// zoom id、路由、背景 / 主色缓存键都用它；来源和目的地同一个函数算，永远一致
+    @MainActor static func artistID(_ name: String) -> String { MusicEntity.artistID(name) }
+    /// 转场 id「a|排|歌手 ID」
+    @MainActor static func artistSrc(_ name: String, _ row: String) -> String { "a|" + row + "|" + artistID(name) }
+    @MainActor static func artistRoute(_ name: String, _ row: String) -> MusicRoute {
+        let id = artistSrc(name, row)
+        return .artist(artistID(name), MusicNavContext(sourcePage: row, sourceID: id, targetID: id, imageKey: RelatedArtistsRow.cover(ArtistAlias.canon(name))))
+    }
+    /// 歌手页背景 / 主色按歌手 ID 另存的缓存键
+    @MainActor static func artistLookKey(_ name: String) -> String { "artist|" + artistID(name) }
 }
 
 /// 1.23.252 补 圆形歌手头像登记为缩放来源：圆 → 歌手页全宽大图（系统 zoom 负责圆角过渡，不拉伸）
 private struct MusicArtistZoomSource: ViewModifier {
     @Environment(\.detailZoomNS) private var ns
     let id: String
+    @State private var visible = true
     @ViewBuilder func body(content: Content) -> some View {
         if let ns {
-            content.matchedTransitionSource(id: id, in: ns) { c in
+            content.matchedTransitionSource(id: visible ? id : id + "|off", in: ns) { c in
                 c.clipShape(Circle())
             }
+            .onScrollVisibilityChange(threshold: 0.2) { visible = $0 }      // 1.23.252 补 滚出可见范围 → 返回用普通动画
         } else {
             content
         }
@@ -33,35 +46,39 @@ private struct MusicArtistZoomSource: ViewModifier {
 }
 
 /// 封面图本身登记为缩放来源（圆角和格子一致，MusicCover 用的是非 continuous 圆角）
+/// 1.23.252 补：格子滚出横向排 / 列表可见范围时换成一个不会被找到的 id，返回时系统改用普通返回动画，不会飞到错的位置
 private struct MusicZoomSource: ViewModifier {
     @Environment(\.detailZoomNS) private var ns
     let id: String
     let corner: CGFloat
+    @State private var visible = true
     @ViewBuilder func body(content: Content) -> some View {
         if let ns {
-            content.matchedTransitionSource(id: id, in: ns) { c in
-                c.clipShape(RoundedRectangle(cornerRadius: corner))
+            content.matchedTransitionSource(id: visible ? id : id + "|off", in: ns) { c in
+                c.clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))   // 1.23.252 补 格子圆角 → 0 连续过渡
             }
+            .onScrollVisibilityChange(threshold: 0.2) { visible = $0 }
         } else {
             content
         }
     }
 }
 
-/// 专辑页：从对应封面 zoom 进来（只有 albumZoom 路由才有来源）
+/// 专辑页 / 歌手页：从对应封面 / 头像 zoom 进来（只有带 MusicNavContext 的路由才有来源）
 struct MusicZoomDestination: ViewModifier {
     @Environment(\.detailZoomNS) private var ns
     let route: MusicRoute
     @ViewBuilder func body(content: Content) -> some View {
         if let ns, let src = Self.src(route) {
             content.navigationTransition(.zoom(sourceID: src, in: ns))
+                .modifier(MusicZoomGate())      // 1.23.252 补 放大途中不接内容点击（防连点再推一页），返回 / 侧滑照常
         } else {
             content
         }
     }
     private static func src(_ r: MusicRoute) -> String? {
         switch r {
-        case .albumZoom(_, let s), .artistZoom(_, let s): return s
+        case .album(_, let c?), .artist(_, let c?): return c.targetID
         default: return nil
         }
     }
@@ -77,11 +94,12 @@ extension View {
         modifier(MusicArtistZoomSource(id: MusicZoom.artistSrc(name, row)))
     }
 
-    /// 专辑页歌曲行渐次出现：每行错开 40ms，只错开前 12 行，后面的和第 12 行一起出现；减弱动态效果时只淡入
+    /// 专辑页歌曲行渐次出现：标题块开始 0.3 秒后起，每行 0.32 秒淡入 + 上移，错开 30ms，只错开前 12 行；减弱动态效果时只淡入
     func musicRowIn(_ shown: Bool, _ i: Int, _ reduceMotion: Bool = false) -> some View {
         opacity(shown ? 1 : 0)
-            .offset(y: shown || reduceMotion ? 0 : 10)
-            .animation(.easeOut(duration: 0.28).delay(0.06 + Double(min(max(i, 0), 12)) * 0.04), value: shown)
+            .offset(y: shown || reduceMotion ? 0 : MusicMotion.rise)
+            .animation(.easeOut(duration: MusicMotion.rowDuration)
+                .delay(MusicMotion.rowStart + Double(min(max(i, 0), 12)) * MusicMotion.rowStep), value: shown)
     }
 }
 
@@ -93,6 +111,8 @@ struct AlbumPalette: Equatable, Codable {
     var r: Double
     var g: Double
     var b: Double
+    /// 1.23.252 补 第二、第三多的颜色（RGB），专辑页流动渐变用；旧缓存没有就由主色推
+    var alts: [[Double]]? = nil
 
     private var hsb: (h: CGFloat, s: CGFloat, v: CGFloat) {
         var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
@@ -105,6 +125,32 @@ struct AlbumPalette: Equatable, Codable {
         let c = hsb
         if c.s < 0.08 { return Color(hue: c.h, saturation: c.s, brightness: 0.16) }
         return Color(hue: c.h, saturation: min(max(c.s * 1.4, 0.2), 0.6), brightness: 0.22)
+    }
+    /// 歌手页大播放键图标色（白底上）
+    var accent: Color {
+        let c = hsb
+        if c.s < 0.08 { return Color(white: 0.18) }
+        return Color(hue: c.h, saturation: min(max(c.s * 1.2, 0.35), 0.7), brightness: 0.5)
+    }
+    /// 专辑页流动渐变的三个颜色（中等亮度，叠在模糊封面上低不透明度）
+    var flow: [Color] {
+        func tone(_ h: CGFloat, _ s: CGFloat) -> Color {
+            Color(hue: h, saturation: s < 0.08 ? s : min(max(s * 1.2, 0.3), 0.75), brightness: 0.6)
+        }
+        let c = hsb
+        var out = [tone(c.h, c.s)]
+        for a in (alts ?? []).prefix(2) where a.count == 3 {
+            var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, al: CGFloat = 0
+            UIColor(red: a[0], green: a[1], blue: a[2], alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &al)
+            out.append(tone(h, s))
+        }
+        let shifts: [CGFloat] = [0.07, 0.93]      // 色相 ±0.07
+        var j = 0
+        while out.count < 3 && j < shifts.count {
+            out.append(tone((c.h + shifts[j]).truncatingRemainder(dividingBy: 1), c.s))
+            j += 1
+        }
+        return out
     }
     /// 「播放」胶囊按钮（亮，配黑字）
     var button: Color {
@@ -219,37 +265,16 @@ enum AlbumLook {
             let wt = 1 + s * 2.5
             w[idx] += wt; sr[idx] += r * wt; sg[idx] += g * wt; sb[idx] += b * wt
         }
-        guard let best = w.indices.max(by: { w[$0] < w[$1] }), w[best] > 0 else {
+        let order = w.indices.sorted { w[$0] > w[$1] }
+        guard let best = order.first, w[best] > 0 else {
             let c = Double(n * n)
             return AlbumPalette(r: all.r / c, g: all.g / c, b: all.b / c)
         }
-        return AlbumPalette(r: sr[best] / w[best], g: sg[best] / w[best], b: sb[best] / w[best])
+        // 1.23.252 补 再取两个次多的桶（权重至少主色的 8%），给流动渐变用
+        let alts = order.dropFirst().prefix(2).filter { w[$0] >= w[best] * 0.08 }.map { [sr[$0] / w[$0], sg[$0] / w[$0], sb[$0] / w[$0]] }
+        return AlbumPalette(r: sr[best] / w[best], g: sg[best] / w[best], b: sb[best] / w[best], alts: alts.isEmpty ? nil : alts)
     }
 }
 
-// MARK: - 专辑页背景（静态独立图层）
-
-/// 固定深色底 → 模糊封面 + 主色深色遮罩（只在第一次拿到时淡入一次，不做任何循环动画）
-struct MusicAlbumBackdrop: View {
-    let blurred: UIImage?
-    let palette: AlbumPalette?
-
-    var body: some View {
-        ZStack {
-            HomeStyle.bg
-            if let blurred {
-                Color.clear.overlay { Image(uiImage: blurred).resizable().scaledToFill() }.clipped()
-                    .transition(.opacity)
-            }
-            if let palette {
-                palette.dark.opacity(blurred == nil ? 0.85 : 0.55)
-            }
-            LinearGradient(stops: [.init(color: .black.opacity(0.15), location: 0),
-                                   .init(color: .black.opacity(0.35), location: 0.5),
-                                   .init(color: .black.opacity(0.62), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-    }
-}
+// MARK: - 专辑页背景
+// 1.23.252 补：原 MusicAlbumBackdrop 换成 MusicTransitionKit.swift 的 BackgroundCrossfade / DynamicAlbumBackground（专辑页、歌手页、播放页共用）

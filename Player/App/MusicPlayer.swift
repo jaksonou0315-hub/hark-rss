@@ -1300,6 +1300,12 @@ enum MusicCoverCache {
     }
     nonisolated(unsafe) private static var bad: Set<String> = []
 
+    /// 1.23.252 补 只查内存（不读文件），专辑页大图先用格子已经拿到的那一份
+    static func memory(_ cover: String?) -> UIImage? {
+        guard let c = cover, !c.isEmpty else { return nil }
+        return cache.object(forKey: c as NSString)
+    }
+
     /// 取图中间 32×32 原始像素（不缩放）看相邻像素的平均亮度差：照片 / 插画一般 < 20，随机噪点 > 70
     static func looksLikeNoise(_ img: UIImage) -> Bool {
         guard let cg = img.cgImage else { return false }

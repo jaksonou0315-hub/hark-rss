@@ -705,7 +705,7 @@ struct MusicChartSection: View {
                                   sub: kind == .artists ? "" : t.albumArtistName,
                                   cover: v.2.first { $0.cover != nil }?.cover, count: v.0, seconds: v.1,
                                   isNew: showNew && !prevTop.contains(k),
-                                  route: kind == .artists ? .artist(t.albumArtistName) : .album(k), tracks: v.2)
+                                  route: kind == .artists ? .artist(MusicEntity.artistID(t.albumArtistName)) : .album(k), tracks: v.2)
             }
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.title < $1.title }
             .prefix(20).map { $0 }

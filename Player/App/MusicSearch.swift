@@ -14,6 +14,7 @@ struct MusicSearchView: View {
     @State private var mvs: [MusicTrack] = []
     @State private var task: Task<Void, Never>?
     @Namespace private var zoomNS      // 1.23.252 专辑封面 ↔ 专辑页 zoom 转场
+    @State private var navPath = NavigationPath()      // 1.23.252 补 播放页「前往」可以推入
 
     private func run() {
         task?.cancel()
@@ -142,7 +143,7 @@ struct MusicSearchView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             List { Group {
                 if q.trimmingCharacters(in: .whitespaces).isEmpty {
                     idle.listRowSeparator(.hidden).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)   // 1.23.141 空搜索页不要整块玻璃底
@@ -221,7 +222,9 @@ struct MusicSearchView: View {
             .searchable(text: $q, prompt: "歌名、歌手、专辑")
             .onChange(of: q) { _, _ in run() }
             .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+            .modifier(MusicNavMark())
         }
         .environment(\.detailZoomNS, zoomNS)
+        .modifier(MusicStackRoot(id: "search", path: $navPath))      // 1.23.252 补 播放页「前往」推到这个栈
     }
 }
