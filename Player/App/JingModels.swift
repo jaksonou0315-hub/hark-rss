@@ -163,6 +163,14 @@ final class JingMixer: ObservableObject {
             if let p = players.removeValue(forKey: s.id) { fadeAndStop(p) }
             if active.isEmpty { pause() }
         } else {
+            // 1.23.247 按需下载：没下过的先下载，下好再打开
+            guard JingDownloads.isReady(s.id) else {
+                JingDownloads.shared.fetch(s.id) { [weak self] ok in
+                    guard ok, let self, !self.isOn(s) else { return }
+                    self.toggle(s)
+                }
+                return
+            }
             volumes[s.id] = 0.6
             let p = makePlayer(s.id)
             if isPlaying, let p {
@@ -185,6 +193,18 @@ final class JingMixer: ObservableObject {
 
     /// 一次性换成一组声音（载入保存的混音用），不会逐个触发播放
     func setLevels(_ levels: [String: Double]) {
+        // 1.23.247 混音里有没下载的声音：先下载，全部下好再载入
+        let missing = levels.keys.filter { !JingDownloads.isReady($0) }
+        if !missing.isEmpty {
+            var left = missing.count
+            for id in missing {
+                JingDownloads.shared.fetch(id) { [weak self] _ in
+                    left -= 1
+                    if left == 0 { self?.setLevels(levels.filter { JingDownloads.isReady($0.key) }) }
+                }
+            }
+            return
+        }
         for (id, p) in players where levels[id] == nil { fadeAndStop(p); players[id] = nil }
         volumes = levels
         for id in levels.keys where players[id] == nil {
@@ -299,10 +319,8 @@ final class JingMixer: ObservableObject {
 
     private func makePlayer(_ id: String) -> AVAudioPlayer? {
         if let p = players[id] { return p }
-        let url = ["m4a", "mp3", "wav", "caf"].lazy.compactMap {
-            Bundle.main.url(forResource: id, withExtension: $0)
-                ?? Bundle.main.url(forResource: id, withExtension: $0, subdirectory: "Sounds")
-        }.first
+        // 1.23.247 打包的或已按需下载的
+        let url = JingDownloads.local(id)
         guard let url, let p = try? AVAudioPlayer(contentsOf: url) else { return nil }
         p.numberOfLoops = -1; p.volume = 0; p.prepareToPlay()
         players[id] = p
@@ -371,7 +389,7 @@ final class JingMixer: ObservableObject {
         let saved = store.dictionary(forKey: "jing.levels") as? [String: Double] ?? [:]
         let savedFade = store.object(forKey: "jing.fadeOut") as? Bool
         let savedTimer = store.object(forKey: "jing.timer") as? Int
-        volumes = saved.filter { id, _ in JingSound.all.contains { $0.id == id } }
+        volumes = saved.filter { id, _ in JingSound.all.contains { $0.id == id } && JingDownloads.isReady(id) }
         volumes.keys.forEach { _ = makePlayer($0) }
         if let savedTimer {
             timerMinutes = savedTimer == 0 ? nil : savedTimer

@@ -566,6 +566,8 @@ struct StorageDetailView: View {
             Row(id: "歌手与专辑简介", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("music-bio")]),
             Row(id: "听书背景音乐", dirs: [sup.appendingPathComponent("Reading/listen-bgm")]),
             Row(id: "阅读导入字体", dirs: [sup.appendingPathComponent("Reading/fonts")]),
+            // 1.23.247 环境音按需下载的声音（不算缓存，「清理全部缓存」不删）
+            Row(id: "环境音下载", dirs: [JingDownloads.dir]),
         ]
     }
     private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存", "阅读元数据缓存", "歌手与专辑简介"]

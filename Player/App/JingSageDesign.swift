@@ -227,6 +227,7 @@ struct SageSoundLibrary: View {
 
 struct JingTile: View {
     @EnvironmentObject var mixer: JingMixer
+    @ObservedObject private var dl = JingDownloads.shared
     let sound: JingSound
 
     var body: some View {
@@ -248,6 +249,20 @@ struct JingTile: View {
         .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: JingSage.radius, style: .continuous)
             .stroke(on ? JingSage.accent : Color.clear, lineWidth: 1.5))
+        // 1.23.247 按需下载：右上角标出没下载 / 下载中 / 失败
+        .overlay(alignment: .topTrailing) {
+            Group {
+                if dl.isLoading(sound.id) {
+                    ProgressView().controlSize(.mini).tint(JingSage.accent)
+                } else if dl.failed.contains(sound.id) {
+                    Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+                } else if !JingDownloads.isReady(sound.id) {
+                    Image(systemName: "arrow.down.circle").foregroundStyle(JingSage.sub)
+                }
+            }
+            .font(.system(size: 13))
+            .padding(8)
+        }
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.snappy) { mixer.toggle(sound) } }
         .sensoryFeedback(.selection, trigger: on)
