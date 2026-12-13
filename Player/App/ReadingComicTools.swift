@@ -324,3 +324,108 @@ struct ReadGestureSheet: View {
         .onChange(of: keepAwake) { _, v in UIApplication.shared.isIdleTimerDisabled = v }
     }
 }
+
+// MARK: - 1.23.248 墨与纸样式工具面板
+// 三排等宽玻璃胶囊（32 高、12 号字）+ 页脚，外面一块无色透明玻璃背板（颜色只来自底下的漫画）。
+// 选中 = 胶囊里多一层淡白；不用金色。
+
+struct InkReaderChip: View {
+    let title: String
+    let icon: String?
+    var on = false
+    var trailing: String? = nil
+    var body: some View {
+        HStack(spacing: 4) {
+            if let icon { Image(systemName: icon).font(.system(size: 12)) }
+            Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            if let trailing { Image(systemName: trailing).font(.system(size: 10, weight: .semibold)) }
+        }
+        .foregroundStyle(on ? .white : .white.opacity(0.85))
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity).frame(height: 32)
+        .background { if on { Capsule().fill(.white.opacity(0.24)) } }
+        .overlay { Capsule().strokeBorder(.white.opacity(on ? 0.45 : 0.12), lineWidth: 0.8) }
+        .contentShape(Capsule())
+        .glass(in: Capsule(), interactive: true)
+    }
+}
+
+struct InkReaderTools: View {
+    @ObservedObject var vm: ReadComicVM
+    var cruising: Bool
+    var cruiseSec: Int
+    var onFilter: () -> Void
+    var onTranslate: () -> Void
+    var onGesture: () -> Void
+    var onCruise: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Button { vm.setDirection(vm.isDouble ? "rtl2" : "rtl") } label: {
+                    InkReaderChip(title: "日漫模式", icon: "arrow.left", on: vm.isRTL && !vm.isVertical)
+                }
+                Button { vm.setDirection(vm.isDouble ? "ltr2" : "ltr") } label: {
+                    InkReaderChip(title: "美漫模式", icon: "arrow.right", on: !vm.isRTL && !vm.isVertical)
+                }
+                Button { vm.setDirection("vertical") } label: {
+                    InkReaderChip(title: "条漫模式", icon: "arrow.down", on: vm.isVertical)
+                }
+            }
+            HStack(spacing: 6) {
+                Button { vm.updateFX { $0.enhance.toggle() } } label: { InkReaderChip(title: "画质增强", icon: "sparkles", on: vm.fx.enhance) }
+                Button { vm.updateFX { $0.autoCrop.toggle() } } label: { InkReaderChip(title: "智能裁边", icon: "crop", on: vm.fx.autoCrop) }
+                Button { vm.updateFX { $0.colorize.toggle() } } label: { InkReaderChip(title: "漫画上色", icon: "paintpalette", on: vm.fx.colorize) }
+                Button(action: onFilter) { InkReaderChip(title: "滤镜", icon: "camera.filters", on: vm.fx.filter != "none") }
+            }
+            HStack(spacing: 6) {
+                LockedMenu {
+                    Button { vm.updateFX { $0.translate.toggle() } } label: {
+                        Label(vm.fx.translate ? "关闭自动翻译" : "开启自动翻译", systemImage: vm.fx.translate ? "xmark.circle" : "character.bubble")
+                    }
+                    Button { vm.retranslateCurrent() } label: { Label("重新翻译本页", systemImage: "arrow.clockwise") }
+                    Button { onTranslate() } label: { Label("翻译设置…", systemImage: "slider.horizontal.3") }
+                } label: {
+                    InkReaderChip(title: "翻译", icon: "character.bubble", on: vm.fx.translate, trailing: "chevron.down")
+                }
+                Button(action: onCruise) {
+                    InkReaderChip(title: cruising ? "巡航中 \(cruiseSec)s" : "自动巡航", icon: cruising ? "pause.fill" : "play.fill", on: cruising)
+                }
+                Button {
+                    if vm.isDouble { vm.setDirection(vm.isRTL ? "rtl" : "ltr") }
+                    else { vm.setDirection(vm.isRTL ? "rtl2" : "ltr2") }
+                } label: { InkReaderChip(title: "双页", icon: "book.pages", on: vm.isDouble) }
+                    .disabled(vm.isVertical).opacity(vm.isVertical ? 0.4 : 1)
+                LockedMenu {
+                    Section("分镜") {
+                        Button { vm.updateFX { $0.panel = "off" } } label: { Label("关闭", systemImage: vm.fx.panel == "off" ? "checkmark" : "xmark.circle") }
+                        Button { vm.updateFX { $0.panel = "precise" } } label: { Label("精确（按格子）", systemImage: vm.fx.panel == "precise" ? "checkmark" : "square.grid.2x2") }
+                        Button { vm.updateFX { $0.panel = "rough" } } label: { Label("粗略（按行平移）", systemImage: vm.fx.panel == "rough" ? "checkmark" : "rectangle.split.1x2") }
+                    }
+                    Button { onGesture() } label: { Label("翻页手势…", systemImage: "hand.tap") }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(vm.fx.panel != "off" ? 1 : 0.85))
+                        .frame(width: 32, height: 32)
+                        .background { if vm.fx.panel != "off" { Circle().fill(.white.opacity(0.24)) } }
+                        .overlay { Circle().strokeBorder(.white.opacity(0.12), lineWidth: 0.8) }
+                        .contentShape(Circle())
+                        .glass(in: Circle(), interactive: true)
+                }
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(.white.opacity(0.7))
+                Text(vm.fxRemembered ? "设置已为本书记住" : "本书使用默认设置").font(.caption).foregroundStyle(.white.opacity(0.8))
+                Spacer(minLength: 4)
+                Button { vm.applyFXToAll() } label: { Text("应用到所有书").font(.caption.weight(.medium)) }
+                    .foregroundStyle(vm.fxRemembered ? .white : .white.opacity(0.4)).disabled(!vm.fxRemembered)
+                Text("|").font(.caption).foregroundStyle(.white.opacity(0.3))
+                Button { vm.resetFX() } label: { Text("恢复默认").font(.caption.weight(.medium)) }
+                    .foregroundStyle(vm.fxRemembered ? .white : .white.opacity(0.4)).disabled(!vm.fxRemembered)
+            }
+            .padding(.horizontal, 2).padding(.top, 2)
+        }
+        .buttonStyle(.plain)
+        .shadow(color: .black.opacity(0.3), radius: 6, y: 1)
+    }
+}

@@ -73,6 +73,10 @@ enum ReadComicFXStore {
         if let data = try? JSONEncoder().encode(f) { d.set(data, forKey: defKey) }
         for k in d.dictionaryRepresentation().keys where k.hasPrefix(bookPrefix) { d.removeObject(forKey: k) }
     }
+    /// 1.23.248 设置 › 漫画 改默认（不清各书单独存的）
+    static func setDefault(_ f: ReadComicFX) {
+        if let data = try? JSONEncoder().encode(f) { d.set(data, forKey: defKey) }
+    }
     /// 恢复默认：这本书不再单独记，回到默认设置
     static func reset(_ id: String) -> ReadComicFX {
         d.removeObject(forKey: bookPrefix + id)

@@ -600,6 +600,11 @@ struct ReadingComicReader: View {
     @State private var panelIdx = 0
     @State private var wantLastPanel = false
     @State private var markTick = 0
+    // 1.23.248 墨与纸样式：工具面板可收起；自动巡航
+    @State private var showTools = true
+    @State private var cruising = false
+    @State private var showCruise = false
+    @AppStorage("reading.cruiseSec") private var cruiseSec = 8
 
     init(book: ReadBook, chapter: Int?) {
         _vm = StateObject(wrappedValue: ReadComicVM(book: book, chapter: chapter))
@@ -668,6 +673,49 @@ struct ReadingComicReader: View {
         .sheet(isPresented: $showTOC) { toc }
         .sheet(isPresented: $showTranslate) { ReadTranslateSheet(vm: vm) }
         .sheet(isPresented: $showGesture) { ReadGestureSheet(vm: vm) }
+        .sheet(isPresented: $showCruise) { cruiseSheet }
+        .task(id: cruising) {
+            // 1.23.248 自动巡航：每页停 cruiseSec 秒，读到本话结尾接着下一话；到最后一页自动停
+            while cruising, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(max(2, cruiseSec)) * 1_000_000_000)
+                guard cruising, !Task.isCancelled else { break }
+                if vm.page + step >= vm.count && !vm.hasNext { cruising = false; toast = "已经是最后一页"; break }
+                if vm.isVertical, vm.page + 1 < vm.count { withAnimation { jump(vm.page + 1) } } else { goNext() }
+            }
+        }
+    }
+
+    private var cruiseSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("每页停留多久，到时间自动翻到下一页；读到本话结尾会接着下一话。").font(.footnote).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    ForEach([5, 8, 12, 20], id: \.self) { sec in
+                        Button { cruiseSec = sec } label: {
+                            Text("\(sec) 秒").font(.subheadline.weight(.semibold).monospacedDigit())
+                                .frame(maxWidth: .infinity).frame(height: 40)
+                                .background { if cruiseSec == sec { Capsule().fill(.white.opacity(0.24)) } }
+                                .contentShape(Capsule())
+                                .glass(in: Capsule(), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Stepper("微调时长：\(cruiseSec) 秒", value: $cruiseSec, in: 2...60)
+                Button { showCruise = false; chrome = false; cruising = true } label: {
+                    Label("以 \(cruiseSec) 秒开始巡航", systemImage: "play.fill").font(.headline)
+                        .frame(maxWidth: .infinity).frame(height: 48).contentShape(Capsule())
+                        .glass(in: Capsule(), interactive: true)
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .navigationTitle("自动巡航").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showCruise = false } } }
+        }
+        .presentationDetents([.medium])
+        .preferredColorScheme(.dark)
     }
 
     // MARK: 分镜
@@ -838,10 +886,13 @@ struct ReadingComicReader: View {
         markTick += 1
     }
 
-    private func circleButton(_ icon: String, tint: Color = .white, _ act: @escaping () -> Void) -> some View {
+    /// 1.23.248 墨与纸：40 的无色透明玻璃圆按钮
+    private func circleButton(_ icon: String, on: Bool = false, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Image(systemName: icon).font(.body.weight(.semibold)).foregroundStyle(tint)
-                .frame(width: 44, height: 44).contentShape(Circle())
+            Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background { if on { Circle().fill(.white.opacity(0.24)) } }
+                .contentShape(Circle())
                 .glass(in: Circle(), interactive: true)
         }
         .buttonStyle(.plain)
@@ -850,30 +901,31 @@ struct ReadingComicReader: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             circleButton("xmark") { dismiss() }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(vm.book.isSeries ? vm.chapterTitle : vm.book.title).font(.headline).foregroundStyle(.white).lineLimit(1)
-                if vm.count > 0 {
-                    Text("第 \(vm.page + 1) / \(vm.count) 页 · \(percent)%").font(.caption.monospacedDigit()).foregroundStyle(readGold).lineLimit(1)
+            // 点标题打开目录
+            Button { if vm.book.chapters.count > 1 { showTOC = true } } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) {
+                        Text(vm.book.isSeries ? vm.chapterTitle : vm.book.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                        if vm.book.chapters.count > 1 { Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)) }
+                    }
+                    if vm.count > 0 {
+                        Text("第 \(vm.page + 1) / \(vm.count) 页 · \(percent)%").font(.system(size: 13).monospacedDigit()).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                    }
                 }
+                .foregroundStyle(.white)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             Spacer(minLength: 4)
-            circleButton("chevron.down") { showTOC = true }
-                .disabled(vm.book.chapters.count < 2 && vm.count == 0)
-            circleButton(pageMark != nil ? "heart.fill" : "heart", tint: pageMark != nil ? readGold : .white) { toggleMark() }
+            // 收起 / 展开下方工具面板
+            circleButton("chevron.down") { withAnimation(.snappy) { showTools.toggle() } }
+                .rotationEffect(.degrees(showTools ? 0 : 180))
+            circleButton(pageMark != nil ? "heart.fill" : "heart", on: pageMark != nil) { toggleMark() }
                 .disabled(vm.count == 0)
-            circleButton("photo.on.rectangle.angled", tint: showFilter || vm.fx.filter != "none" ? readGold : .white) {
-                withAnimation(.easeInOut(duration: 0.2)) { showFilter.toggle() }
-            }
-            .disabled(vm.count == 0)
         }
         .padding(.horizontal, 14)
         .padding(.top, 4)
-        .padding(.bottom, 18)
-        .background {
-            LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
-        }
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
     }
 
     @ViewBuilder private var bottomPanel: some View {
@@ -884,12 +936,17 @@ struct ReadingComicReader: View {
             VStack(spacing: 10) {
                 if showThumbs { thumbStrip }
                 pageBar
-                ReadComicToolsPanel(vm: vm,
-                                    onFilter: { withAnimation(.easeInOut(duration: 0.2)) { showFilter = true } },
-                                    onTranslate: { showTranslate = true },
-                                    onGesture: { showGesture = true })
-                    .padding(14)
-                    .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                if showTools {
+                    // 1.23.248 墨与纸：三排胶囊 + 页脚，外面一块无色透明玻璃背板
+                    InkReaderTools(vm: vm, cruising: cruising, cruiseSec: cruiseSec,
+                                   onFilter: { withAnimation(.easeInOut(duration: 0.2)) { showFilter = true } },
+                                   onTranslate: { showTranslate = true },
+                                   onGesture: { showGesture = true },
+                                   onCruise: { if cruising { cruising = false } else { showCruise = true } })
+                        .padding(10)
+                        .glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
@@ -905,7 +962,7 @@ struct ReadingComicReader: View {
                 Text("10")
                 if !back { Image(systemName: "chevron.forward.2") }
             }
-            .font(.caption.weight(.semibold))
+            .font(.system(size: 12, weight: .semibold))
             .padding(.horizontal, 10).frame(height: 32)
             .contentShape(Capsule())
             .glass(in: Capsule(), interactive: true)
@@ -917,17 +974,19 @@ struct ReadingComicReader: View {
         HStack(spacing: 10) {
             stepButton(true)
             HStack(spacing: 0) {
-                Text("\((sliding ? Int(slider) : vm.page) + 1)").foregroundStyle(readGold)
-                Text(" / \(vm.count)").foregroundStyle(.white.opacity(0.7))
+                Text("\((sliding ? Int(slider) : vm.page) + 1)")
+                Text(" / \(vm.count)")
             }
-            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(.white.opacity(0.7))
+            .font(.system(size: 12).monospacedDigit())
             .fixedSize()
             if vm.count > 1 {
                 Slider(value: $slider, in: 0...Double(vm.count - 1), step: 1, onEditingChanged: { editing in
                     sliding = editing
                     if !editing { jump(Int(slider)) }
                 })
-                .tint(readGold)
+                .tint(.white)
+                .environment(\.layoutDirection, vm.isRTL && !vm.isVertical ? .rightToLeft : .leftToRight)
                 .onAppear { slider = Double(vm.page) }
             } else {
                 Spacer()
@@ -935,14 +994,16 @@ struct ReadingComicReader: View {
             stepButton(false)
             Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 22)
             Button { withAnimation(.easeInOut(duration: 0.2)) { showThumbs.toggle() } } label: {
-                Image(systemName: "list.bullet.rectangle").font(.body)
-                    .foregroundStyle(showThumbs ? readGold : .white)
-                    .frame(width: 36, height: 36).contentShape(Rectangle())
+                Image(systemName: "list.bullet.rectangle").font(.system(size: 18))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(showThumbs ? Color.white.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 10)
-        .frame(height: 52)
+        .padding(.horizontal, 4)
+        .frame(height: 40)
         .glass(in: Capsule())
     }
 
@@ -952,8 +1013,9 @@ struct ReadingComicReader: View {
                 LazyHStack(spacing: 10) {
                     ForEach(0..<vm.count, id: \.self) { i in
                         ReadComicThumb(vm: vm, index: i, gen: vm.gen)
-                            .frame(width: 54, height: 76)
-                            .overlay { if i == vm.page { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(readGold, lineWidth: 2) } }
+                            .frame(width: 66, height: 96)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(i == vm.page ? Color.white : .white.opacity(0.12), lineWidth: i == vm.page ? 2.5 : 0.8) }
                             .onTapGesture { jump(i) }
                             .id(i)
                     }
@@ -961,7 +1023,7 @@ struct ReadingComicReader: View {
                 .padding(.horizontal, 10)
             }
             .scrollIndicators(.hidden)
-            .frame(height: 96)
+            .frame(height: 116)
             .environment(\.layoutDirection, vm.isRTL && !vm.isVertical ? .rightToLeft : .leftToRight)
             .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .onAppear { proxy.scrollTo(vm.page, anchor: .center) }

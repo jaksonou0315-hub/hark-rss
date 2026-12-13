@@ -993,7 +993,12 @@ struct HomeView: View {
                 case .brand(let b): BrandPageView(studio: b)
                 }
             }
-            .navigationDestination(for: ReadingRoute.self) { _ in ReadingHomeView() }
+            .navigationDestination(for: ReadingRoute.self) { r in
+                switch r {
+                case .home: ReadingHomeView()
+                case .comic: InkComicHome()      // 1.23.248 漫画单独分类（墨与纸样式）
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .readingOpenMusic)) { _ in
                 ReadingNav.fromReading = false
                 if !path.isEmpty { path.removeLast() }
@@ -1063,7 +1068,13 @@ struct HomeView: View {
                 Image(systemName: "book").font(.headline).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)
-            .accessibilityLabel("阅读")
+            .accessibilityLabel("电子书")
+            // 1.23.248 漫画：单独的分类，和电子书分开
+            Button { ReadingNav.fromReading = true; path.append(ReadingRoute.comic) } label: {
+                Image(systemName: "book.pages").font(.headline).frame(width: 44, height: 44)
+            }
+            .glass(in: Circle(), interactive: true)
+            .accessibilityLabel("漫画")
             LockedMenu {
                 // 1.23.50 整理：扫描 → 整理
                 Section {

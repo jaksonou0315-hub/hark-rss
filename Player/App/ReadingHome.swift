@@ -4,7 +4,7 @@ import UIKit
 // MARK: - 阅读首页（媒体库右上角 → 阅读）1.23.185
 // 只观察 ReadingStore，不观察 LibraryStore / MusicStore；背景直接用 TimeMeshBackground（VideoBackdrop 会观察片库）。
 
-enum ReadingRoute: Hashable { case home }
+enum ReadingRoute: Hashable { case home, comic }     // 1.23.248 home = 电子书；comic = 漫画（InkComic.swift）
 
 extension Notification.Name {
     /// 阅读页顶部切换器点「音乐」：媒体库导航栈换成音乐页
@@ -61,7 +61,8 @@ struct ReadingHomeView: View {
     private var heroSwap: AnyTransition {
         reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(x: 28)), removal: .opacity.combined(with: .offset(x: -28)))
     }
-    private var kind: ReadKind { tab == 0 ? .comic : .ebook }
+    /// 1.23.248 漫画拆成单独分类，这里只剩电子书
+    private var kind: ReadKind { .ebook }
     /// 1.23.229 电子书首页亮色（浅紫→白），漫画不动
     private var light: Bool { kind == .ebook }
     private var fg: Color { light ? Color(white: 0.08) : .white }
@@ -88,7 +89,6 @@ struct ReadingHomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
-                    tabs
                     if let s = statusLine {
                         // 1.23.216 点进去看扫描详情
                         Button { showImport = true } label: {

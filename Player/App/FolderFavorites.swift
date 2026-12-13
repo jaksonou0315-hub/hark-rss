@@ -235,7 +235,7 @@ struct FavoriteSourcesView: View {
                 if section == 1 {
                     MusicSourcesList { toast = $0 }
                 } else if section == 2 {
-                    ReadingSourcesList { toast = $0 }
+                    ReadingSourcesList(kind: .ebook) { toast = $0 }
                 } else if favs.items.isEmpty {
                     VStack(spacing: 14) {
                         Image(systemName: "star.square.on.square").font(.system(size: 46)).foregroundStyle(.secondary)
@@ -662,11 +662,14 @@ struct NonStickyHeader<C: View>: View {
 struct ReadingSourcesList: View {
     @ObservedObject private var reading = ReadingStore.shared
     @EnvironmentObject var sources: SourceStore
+    /// 1.23.248 漫画文件夹搬到 设置 › 漫画：文件源 › 阅读 只列电子书
+    var kind: ReadKind? = nil
     var toast: (String) -> Void
 
+    private var mine: [ReadFolder] { reading.folders.filter { kind == nil || $0.kind == kind } }
     private var groups: [(UUID, [ReadFolder])] {
         var order: [UUID] = []; var m: [UUID: [ReadFolder]] = [:]
-        for f in reading.folders where sources.source(f.sourceId) != nil {
+        for f in mine where sources.source(f.sourceId) != nil {
             if m[f.sourceId] == nil { order.append(f.sourceId) }
             m[f.sourceId, default: []].append(f)
         }
@@ -674,16 +677,19 @@ struct ReadingSourcesList: View {
     }
 
     var body: some View {
-        if reading.folders.isEmpty {
+        if mine.isEmpty {
             VStack(spacing: 14) {
                 Image(systemName: "books.vertical").font(.system(size: 46)).foregroundStyle(.secondary)
-                Text("还没有阅读文件夹").font(.headline)
+                Text(kind == .comic ? "还没有漫画文件夹" : (kind == .ebook ? "还没有电子书文件夹" : "还没有阅读文件夹")).font(.headline)
                 Text("进入已添加的网盘，在放漫画或电子书的文件夹上长按，选「添加到阅读库」，或在星标旁的胶囊里选「漫画」「电子书」。")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List { Group {
+                if kind == .ebook, reading.folders.contains(where: { $0.kind == .comic }) {
+                    Text("漫画文件夹在 设置 › 漫画 里管理").font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
+                }
                 if let s = reading.status {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.footnote).lineLimit(1) }
                         .listRowBackground(Color.clear)

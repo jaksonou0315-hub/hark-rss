@@ -905,7 +905,7 @@ final class MusicStore: ObservableObject {
             do { files = try await p.list(dir) } catch { if listed == 0 { throw error }; skipped.insert(Self.dirKey(names)); continue }
             listed += 1
             if listed % 5 == 0 { scanning = "\(folder.title)（已看 \(listed) 个文件夹，\(out.count) 首）" }
-            let subdirs = files.filter { $0.isDir && !$0.name.hasPrefix(".") && !skipDirs.contains($0.id) }
+            let subdirs = files.filter { $0.isDir && !$0.name.hasPrefix(".") && !skipDirs.contains($0.id) && ReadDirs.kind(folder.sourceId, $0.id) != .comic }      // 1.23.248 漫画文件夹只归漫画扫描
             if let m = dir?.meta["mtime"], !names.isEmpty, Self.dirKey(names) == "/" + names.joined(separator: "/") {
                 newStamps[Self.dirKey(names)] = "\(m)|\(subdirs.isEmpty ? 1 : 0)|\(files.count)"
             }
