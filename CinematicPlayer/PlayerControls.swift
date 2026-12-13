@@ -361,7 +361,7 @@ struct PlayerControlOverlay: View {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .medium))
                 .frame(width: 42, height: 42)
-                .background(active ? .white.opacity(0.2) : .ultraThinMaterial, in: Circle())
+                .background(active ? AnyShapeStyle(.white.opacity(0.2)) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
                 .overlay(Circle().stroke(.white.opacity(active ? 0.34 : 0.14)))
         }
         .buttonStyle(.plain)
@@ -373,7 +373,7 @@ struct PlayerControlOverlay: View {
                 .font(.system(size: 13, weight: .medium))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
-                .background(selected ? .white.opacity(0.22) : .ultraThinMaterial, in: Capsule())
+                .background(selected ? AnyShapeStyle(.white.opacity(0.22)) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
                 .overlay(Capsule().stroke(.white.opacity(selected ? 0.32 : 0.16)))
         }
         .buttonStyle(.plain)

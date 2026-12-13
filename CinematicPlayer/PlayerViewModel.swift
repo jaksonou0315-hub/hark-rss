@@ -242,7 +242,7 @@ final class PlayerViewModel: ObservableObject {
                 if let description = descriptions.first {
                     let subtype = CMFormatDescriptionGetMediaSubType(description)
                     info.videoCodec = fourCC(subtype)
-                    let extensions = CMFormatDescriptionGetExtensions(description) as NSDictionary
+                    let extensions = (CMFormatDescriptionGetExtensions(description) as NSDictionary?) ?? [:]
                     let transfer = extensions[kCMFormatDescriptionExtension_TransferFunction] as? String ?? ""
                     let primaries = extensions[kCMFormatDescriptionExtension_ColorPrimaries] as? String ?? ""
                     if transfer.localizedCaseInsensitiveContains("2084") {
