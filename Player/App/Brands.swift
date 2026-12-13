@@ -91,6 +91,7 @@ struct BrandPageView: View {
     @State private var hero: [LibraryItem] = []
     @State private var groups: [BrandGroup] = []
     @State private var pending = false
+    @State private var heroSync = HeroSync()   // 1.23.252
 
     struct BrandGroup: Identifiable {
         var id: String { sub.rawValue }
@@ -123,11 +124,12 @@ struct BrandPageView: View {
     var body: some View {
         ZStack(alignment: .top) {
             VideoBackdrop()
+            if !hero.isEmpty { HeroBlurBackdrop(sync: heroSync) }   // 1.23.252
             // 1.23.93 用户：去掉顶部品牌色渐变
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     if !hero.isEmpty {
-                        HeroCarousel(items: hero)          // 和首页一样顶到最上面
+                        HeroCarousel(items: hero, sync: heroSync)          // 和首页一样顶到最上面
                     } else {
                         Color.clear.frame(height: 100)
                     }

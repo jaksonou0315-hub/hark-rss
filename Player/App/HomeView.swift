@@ -928,11 +928,13 @@ struct HomeView: View {
     }
     @State private var buildGen = 0
     @State private var bgDirty = false
+    @State private var heroSync = HeroSync()
 
     var body: some View {
         NavigationStack(path: $path) {
             ZStack(alignment: .top) {
                 VideoBackdrop()
+                if !shelves.hero.isEmpty { HeroBlurBackdrop(sync: heroSync) }   // 1.23.252 独立背景层
                 if !library.loaded && !library.preview {
                     HomeSkeleton()
                 } else if library.items.isEmpty && !library.scanning {
@@ -940,7 +942,7 @@ struct HomeView: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 26) {
-                            HeroCarousel(items: shelves.hero)
+                            HeroCarousel(items: shelves.hero, sync: heroSync)
                             banners
                             continueRow
                             wideRow("最近更新", shelves.recent)
@@ -1321,6 +1323,8 @@ struct HeroCarousel: View {
     let items: [LibraryItem]
     /// 首页顶到状态栏下；品牌页放在 logo 下面，不顶上去
     var underStatusBar = true
+    /// 1.23.252 背景同步轮播：给了就把位置和图片报给独立背景层
+    var sync: HeroSync? = nil
     @State private var page = 0
     @State private var logos: [String: URL] = [:]
     @State private var metas: [String: TMDBDetails] = [:]
@@ -1347,10 +1351,17 @@ struct HeroCarousel: View {
                         ForEach(Array(items.enumerated()), id: \.element.id) { i, it in
                             NavigationLink(value: it) { slide(it, width: w) }
                                 .buttonStyle(.plain)
+                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("heroPager")).minX } action: { x in
+                                    // 拖动中每帧都报：pos = i - x/w，和海报位置完全一致
+                                    guard let sync, w > 0, abs(x) < w else { return }
+                                    let p = CGFloat(i) - x / w
+                                    if abs(sync.pos - p) > 0.001 { sync.pos = p }
+                                }
                                 .tag(i)
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
+                    .coordinateSpace(name: "heroPager")
                     .ignoresSafeArea(edges: .top)   // 1.23.211：分页 TabView 会给每页加状态栏内边距，海报被压到状态栏下方
                     HStack(spacing: 7) {
                         ForEach(items.indices, id: \.self) { i in
@@ -1362,6 +1373,12 @@ struct HeroCarousel: View {
             }
             .frame(height: heroH)
             .padding(.top, -safeTop)
+            .task(id: items.map(\.id)) { sync?.set(items.map(bgURL)) }
+            .onChange(of: page) { _, p in
+                // 自动轮播 / 点到另一页：背景跟着同一段动画淡过去
+                guard let sync, abs(sync.pos - CGFloat(p)) > 0.01 else { return }
+                withAnimation(.easeInOut(duration: 0.6)) { sync.pos = CGFloat(p) }
+            }
             .task(id: items.map(\.id)) {
                 for it in items where metas[it.id] == nil {
                     if let id = TMDB.detailsId(it), let d = await TMDB.details(id: id, tv: it.isTV) { metas[it.id] = d }   // 1.23.168 本地 NFO 条目用 NFO/路径里的 tmdb id
@@ -1376,6 +1393,9 @@ struct HeroCarousel: View {
         }
     }
 
+    /// 背景用的图：和海报同一张（不等 TMDB 高清图，避免切换时换图闪一下）
+    private func bgURL(_ it: LibraryItem) -> URL? { Device.isPad ? (it.backdrop ?? it.poster) : (it.poster ?? it.backdrop) }
+
     private func slide(_ it: LibraryItem, width: CGFloat) -> some View {
         let d = metas[it.id]
         return ZStack(alignment: .bottom) {
@@ -1387,11 +1407,14 @@ struct HeroCarousel: View {
                     .clipped()
             }
             .frame(width: width, height: heroH, alignment: .top)
-            .background(HomeStyle.bg)
+            .background(sync == nil ? HomeStyle.bg : .clear)
             .clipped()
-                .overlay(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.45),
+                .overlay(sync == nil ? LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.45),
                                                 .init(color: HomeStyle.bg.opacity(0.85), location: 0.78), .init(color: HomeStyle.bg, location: 1)],
-                                        startPoint: .top, endPoint: .bottom))
+                                        startPoint: .top, endPoint: .bottom) : nil)
+                // 有同步背景时：海报底部渐隐进背景（不再盖一块实色），文字下面加一点暗色托底
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5),
+                                                .init(color: sync == nil ? .black : .clear, location: 0.92)], startPoint: .top, endPoint: .bottom))
             VStack(spacing: 10) {
                 if let logo = it.logo ?? d?.logo {
                     LogoImage(url: logo)   // 1.23.168 本地 local.hark logo 也能显示
