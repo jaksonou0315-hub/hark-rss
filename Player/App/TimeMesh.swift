@@ -41,7 +41,12 @@ struct TimeMeshBackground: View {
 
     private var paused: Bool { reduce || phase != .active || pause.videoFullscreen }
 
+    /// 1.23.252 用户：去掉动态背景（影视/音乐/阅读/设置全部）→ 固定深色底，不再跑动画和随时间换色
     var body: some View {
+        HomeStyle.bg.ignoresSafeArea().allowsHitTesting(false)
+    }
+
+    var oldBody: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 12, paused: paused || pause.menuOpen)) { tl in
             mesh(t: paused ? 0 : tl.date.timeIntervalSinceReferenceDate)
         }
