@@ -887,6 +887,7 @@ struct HomeView: View {
     @EnvironmentObject var router: PlaybackRouter
     @ObservedObject private var marks = ItemMarks.shared
     @State private var showFolders = false
+    @State private var showMYZComic = false   // 1.23.250 墨与纸漫画
     @State private var showPending = false
     @State private var resumeTick = 0
     @State private var contDirty = false
@@ -996,7 +997,7 @@ struct HomeView: View {
             .navigationDestination(for: ReadingRoute.self) { r in
                 switch r {
                 case .home: ReadingHomeView()
-                case .comic: InkComicHome()      // 1.23.248 漫画单独分类（墨与纸样式）
+                case .comic: MYZComicChannel()   // 1.23.250 墨与纸原版（正常从右上角按钮全屏打开，不走这里）
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readingOpenMusic)) { _ in
@@ -1005,6 +1006,7 @@ struct HomeView: View {
                 path.append(ShelfRoute.music)
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
+            .fullScreenCover(isPresented: $showMYZComic) { MYZComicChannel() }
             .sheet(isPresented: $showPending) { PendingMatchView().environmentObject(library) }
             // progress only feeds the 继续观看 row: refresh that row alone, and not at all while the player is up
             .onReceive(NotificationCenter.default.publisher(for: .resumeChanged).throttle(for: .seconds(3), scheduler: RunLoop.main, latest: true)) { _ in
@@ -1070,7 +1072,8 @@ struct HomeView: View {
             .glass(in: Circle(), interactive: true)
             .accessibilityLabel("电子书")
             // 1.23.248 漫画：单独的分类，和电子书分开
-            Button { ReadingNav.fromReading = true; path.append(ReadingRoute.comic) } label: {
+            // 1.23.250 墨与纸原版漫画 App：全屏打开（它自带 TabView + NavigationStack，不能压进媒体库的导航栈）
+            Button { showMYZComic = true } label: {
                 Image(systemName: "book.pages").font(.headline).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)

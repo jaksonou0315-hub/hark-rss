@@ -4,7 +4,7 @@ import UIKit
 // MARK: - 阅读首页（媒体库右上角 → 阅读）1.23.185
 // 只观察 ReadingStore，不观察 LibraryStore / MusicStore；背景直接用 TimeMeshBackground（VideoBackdrop 会观察片库）。
 
-enum ReadingRoute: Hashable { case home, comic }     // 1.23.248 home = 电子书；comic = 漫画（InkComic.swift）
+enum ReadingRoute: Hashable { case home, comic }     // 1.23.248 home = 电子书；comic = 漫画（1.23.250 起是墨与纸 MYZComicChannel）
 
 extension Notification.Name {
     /// 阅读页顶部切换器点「音乐」：媒体库导航栈换成音乐页
@@ -528,7 +528,7 @@ struct ReadingReaderHost: View {
     let open: ReadOpen
     var body: some View {
         if open.book.kind == .comic {
-            ReadingComicReader(book: open.book, chapter: open.chapter)
+            MYZBridgeReader(readBook: open.book, chapter: open.chapter)   // 1.23.250 漫画统一用墨与纸阅读器
         } else {
             ReadingEbookReader(book: ReadVolume.ebook(open.book, open.chapter))
         }

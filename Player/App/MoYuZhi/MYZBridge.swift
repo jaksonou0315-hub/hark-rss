@@ -1,0 +1,560 @@
+import SwiftUI
+import UIKit
+import PDFKit
+import Combine
+import CryptoKit
+
+// MARK: - 墨与纸 ⇄ Hark 影音 桥接层 1.23.250
+// 墨与纸原代码（MYZComicApp / MYZImporter / MYZMetadata / MYZReaderPro / MYZWebDAV）原样使用，界面一行不改。
+// 这里只做数据：把阅读频道 ReadingStore 里已经扫描好的网盘漫画（文件源里的漫画文件夹）变成墨与纸的 Book，
+// 和本机导入的书放在同一个 Library.books 里；页面从网盘按需下载（ReadingFiles 缓存），进度写回 ReadingStore，
+// 收藏写回原来的漫画收藏（comic.favorites），改名 / 简介 / 换封面等写进本文件自己的覆盖表。
+
+// MARK: - 网盘漫画页
+
+enum MYZDrive {
+    /// 网盘页的 PageRef：.image("drive/<章节键>/<页序号>")
+    static let prefix = "drive/"
+    static let maxPixel = 2600
+
+    enum Resolved: @unchecked Sendable {
+        case zip(ReadZip, [ReadZip.Entry])
+        case rar(ReadRar, [ReadRar.Entry])
+        case pdf(ReadBox<PDFDocument>)
+        case folder(UUID, [RemoteFile])
+        var count: Int {
+            switch self {
+            case .zip(_, let e): return e.count
+            case .rar(_, let e): return e.count
+            case .pdf(let d): return d.v.pageCount
+            case .folder(_, let f): return f.count
+            }
+        }
+        var holdsFile: Bool { if case .folder = self { return false }; return true }
+    }
+
+    struct Src { let sid: UUID; let ch: ReadChapter }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var srcs: [String: Src] = [:]
+    nonisolated(unsafe) private static var done: [String: Resolved] = [:]
+    nonisolated(unsafe) private static var order: [String] = []      // 打开的压缩包 / PDF 最多留 8 个
+
+    static func register(_ h: String, _ s: Src) { lock.lock(); srcs[h] = s; lock.unlock() }
+    static func src(_ h: String) -> Src? { lock.lock(); defer { lock.unlock() }; return srcs[h] }
+    static func resolved(_ h: String) -> Resolved? { lock.lock(); defer { lock.unlock() }; return done[h] }
+    static func store(_ h: String, _ r: Resolved) {
+        lock.lock(); defer { lock.unlock() }
+        done[h] = r
+        guard r.holdsFile else { return }
+        order.removeAll { $0 == h }; order.append(h)
+        while order.count > 8 { done[order.removeFirst()] = nil }
+    }
+
+    static func ref(_ h: String, _ i: Int) -> PageRef { .image(prefix + h + "/" + String(i)) }
+    static func parse(_ rel: String) -> (h: String, i: Int)? {
+        let p = rel.split(separator: "/")
+        guard p.count == 3, let i = Int(p[2]) else { return nil }
+        return (String(p[1]), i)
+    }
+
+    /// 同步读（PageLoader.image 用）：这一话已经打开过、页面文件在本机才出图，否则 nil，绝不阻塞
+    static func image(_ book: UUID, _ rel: String) -> UIImage? {
+        guard let t = parse(rel), let r = resolved(t.h) else { return nil }
+        return decode(r, t.i)
+    }
+
+    private static func decode(_ r: Resolved, _ i: Int) -> UIImage? {
+        switch r {
+        case .zip(let z, let e):
+            guard e.indices.contains(i), let d = try? z.data(e[i]) else { return nil }
+            return ReadImage.downsample(data: d, maxPixel: maxPixel)
+        case .rar(let a, let e):
+            guard e.indices.contains(i), let d = try? a.data(e[i]) else { return nil }
+            return ReadImage.downsample(data: d, maxPixel: maxPixel)
+        case .pdf(let d):
+            guard let pg = d.v.page(at: i) else { return nil }
+            return PageLoader.render(pg, longSide: 2200)
+        case .folder(let sid, let files):
+            guard files.indices.contains(i), ReadingFiles.isCached(sid, files[i]) else { return nil }
+            return ReadImage.downsample(url: ReadingFiles.localURL(sid, files[i]), maxPixel: maxPixel)
+        }
+    }
+
+    /// 异步读（阅读器 / 缩略图 / 选封面）：网盘页等这一话打开（需要时下载）再出图；本机书照原来的 item.load()
+    static func load(_ item: PageItem) async -> UIImage? {
+        guard case .image(let rel) = item.ref, rel.hasPrefix(prefix), let t = parse(rel) else {
+            return await Task.detached(priority: .userInitiated) { item.load() }.value
+        }
+        guard let r = await MYZBridge.resolve(t.h) else { return nil }
+        if case .folder(let sid, let files) = r {
+            guard files.indices.contains(t.i), let u = try? await ReadingFiles.local(sid, files[t.i]) else { return nil }
+            return await Task.detached(priority: .userInitiated) { ReadImage.downsample(url: u, maxPixel: maxPixel) }.value
+        }
+        let i = t.i
+        return await Task.detached(priority: .userInitiated) { decode(r, i) }.value
+    }
+
+    /// PageThumb：出图 + 缩到 300px，都在后台
+    static func thumb(_ item: PageItem) async -> UIImage? {
+        guard let img = await load(item) else { return nil }
+        return await Task.detached(priority: .userInitiated) { img.preparingThumbnail(of: CGSize(width: 300, height: 420)) }.value
+    }
+
+    // MARK: 本机导入（工程里没有 ZIPFoundation / Unrar.swift：用 App 自带的 ReadZip 和系统 libarchive）
+
+    private static func safeRelative(_ path: String) -> String? {
+        let parts = path.replacingOccurrences(of: "\\", with: "/").split(separator: "/").filter { !$0.isEmpty && $0 != "." }
+        guard !parts.isEmpty, !parts.contains("..") else { return nil }
+        return parts.joined(separator: "/")
+    }
+
+    static func unzip(_ url: URL, to dest: URL, imagesOnly: Bool, report: (String, Double) -> Void) throws {
+        let z = try ReadZip(url: url)
+        let entries = z.entries.filter { !$0.isDir }
+        guard !entries.isEmpty else { throw ImportError.noImages }
+        for (i, e) in entries.enumerated() {
+            guard let safe = safeRelative(e.name), !safe.hasPrefix("__MACOSX") else { continue }
+            if imagesOnly, !imageExtensions.contains((safe as NSString).pathExtension.lowercased()),
+               (safe as NSString).lastPathComponent.lowercased() != "comicinfo.xml" { continue }
+            let to = dest.appendingPathComponent(safe)
+            try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try z.data(e).write(to: to)
+            if i % 8 == 0 { report("解压 \(i + 1)/\(entries.count)", Double(i + 1) / Double(entries.count) * 0.9) }
+        }
+    }
+
+    static func unrar(_ url: URL, to dest: URL, report: (String, Double) -> Void) throws {
+        let a: ReadRar
+        do { a = try ReadRar(url: url) } catch ReadRarError.encrypted { throw ImportError.encrypted }
+        var entries = a.imageEntries
+        if let info = a.all.first(where: { ($0.name as NSString).lastPathComponent.lowercased() == "comicinfo.xml" }) { entries.append(info) }
+        guard !entries.isEmpty else { throw ImportError.noImages }
+        for (i, e) in entries.enumerated() {
+            guard let safe = safeRelative(e.name) else { continue }
+            let to = dest.appendingPathComponent(safe)
+            try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try a.data(e).write(to: to)
+            if i % 8 == 0 { report("解压 \(i + 1)/\(entries.count)", Double(i + 1) / Double(entries.count) * 0.9) }
+        }
+    }
+}
+
+// MARK: - 覆盖表（网盘漫画的手动修改：书名、作者、简介、标签、评分、Bangumi、封面）
+
+struct MYZOverlay: Codable, Equatable {
+    var title: String?
+    var author: String?
+    var summary: String?
+    var tags: [String]?
+    var score: Double?
+    var bangumiID: Int?
+    var coverVersion: Int?            // 有值 = 用户换过封面，不再用自动封面覆盖
+    var cleared: [String] = []        // 被手动清空的字段
+    var isEmpty: Bool { self == MYZOverlay() }
+}
+
+// MARK: - 桥
+
+@MainActor
+enum MYZBridge {
+    /// 墨与纸书库（本机导入 + 网盘漫画），整个 App 只有这一份
+    static let library = Library()
+
+    /// 「文件 › 我的 iPhone › Hark 影音 › 漫画」：放进来的漫画自动导入（文档目录根是「本机」文件源，不扫）
+    nonisolated static let sharedFolder: URL = {
+        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("漫画", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+
+    private static var ids: Set<UUID> = []
+    private static var rid: [UUID: String] = [:]               // 墨与纸 id → ReadBook id
+    private static var chapterKeys: [UUID: [String]] = [:]
+    private static var keyCache: [String: String] = [:]
+    private static var counts: [String: Int] = UserDefaults.standard.dictionary(forKey: "myz.pageCounts") as? [String: Int] ?? [:]
+    private static var overlays: [String: MYZOverlay] = {
+        guard let d = UserDefaults.standard.data(forKey: "myz.overlays"),
+              let m = try? JSONDecoder().decode([String: MYZOverlay].self, from: d) else { return [:] }
+        return m
+    }()
+    private static var coverTick: [String: Int] = [:]
+    private static var inflight: [String: Task<MYZDrive.Resolved?, Never>] = [:]
+    private static var touched: [UUID: Date] = [:]
+    private static var bag: Set<AnyCancellable> = []
+    private static var started = false
+    private static var coverQueue: [String] = []
+    private static var coverTask: Task<Void, Never>?
+    private static var countSave: Task<Void, Never>?
+
+    static func isBridged(_ id: UUID) -> Bool { ids.contains(id) }
+
+    static func start() {
+        guard !started else { return }
+        started = true
+        resync()
+        let store = ReadingStore.shared
+        store.$books.dropFirst().debounce(for: .seconds(0.4), scheduler: RunLoop.main)
+            .sink { _ in Task { @MainActor in resync(); ReadingMeta.shared.autoFill(ReadingStore.shared.list(.comic)) } }
+            .store(in: &bag)
+        ReadingMeta.shared.$metas.dropFirst().debounce(for: .seconds(1), scheduler: RunLoop.main)
+            .sink { _ in Task { @MainActor in resync() } }
+            .store(in: &bag)
+        NotificationCenter.default.publisher(for: ReadingCovers.ready)
+            .sink { n in
+                let id = n.object as? String
+                Task { @MainActor in if let id { enqueueCover(id, force: true) } }
+            }
+            .store(in: &bag)
+        ReadAfter.run(1.5) { ReadingMeta.shared.autoFill(ReadingStore.shared.list(.comic)) }
+    }
+
+    static func uuid(_ s: String) -> UUID {
+        var b = Array(SHA256.hash(data: Data(("myz|" + s).utf8)).prefix(16))
+        b[6] = (b[6] & 0x0F) | 0x50; b[8] = (b[8] & 0x3F) | 0x80
+        return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+    }
+
+    private static func key(_ sid: UUID, _ f: RemoteFile) -> String {
+        let k = sid.uuidString + "|" + f.id
+        if let h = keyCache[k] { return h }
+        let h = ReadExt.hash(k)
+        keyCache[k] = h
+        return h
+    }
+
+    private static func format(_ f: ReadFormat) -> BookFormat {
+        switch f {
+        case .zip: return .cbz
+        case .rar: return .cbr
+        case .pdf: return .pdf
+        case .epub: return .epub
+        case .images, .txt: return .folder
+        }
+    }
+
+    private static func pageCount(_ h: String) -> Int? { MYZDrive.resolved(h)?.count ?? counts[h] }
+
+    /// ReadBook → 墨与纸 Book（不含覆盖表）
+    private static func base(_ rb: ReadBook) -> Book {
+        let id = uuid(rb.id)
+        var chs: [Chapter] = []
+        var keys: [String] = []
+        for (i, c) in rb.chapters.enumerated() {
+            let sid = c.sid ?? rb.sourceId
+            let h = key(sid, c.file)
+            MYZDrive.register(h, .init(sid: sid, ch: c))
+            keys.append(h)
+            // 页数：打开过 / 数过的用真实页数；还不知道的先放 1 页，打开或数完后换成真实页数
+            let n = max(1, pageCount(h) ?? 1)
+            let title = rb.isSeries ? ReadName.chapterName(c.title, series: rb.title) : "全卷"
+            chs.append(Chapter(index: i, title: title, pages: (0..<n).map { MYZDrive.ref(h, $0) }))
+        }
+        chapterKeys[id] = keys
+        let source = rb.sourceId == ReadImported.sid ? "本机" : (SourceStore.shared.source(rb.sourceId)?.name ?? "网盘")
+        var b = Book(id: id, title: ReadingMeta.displayTitle(rb), format: format(rb.format), source: source, addedAt: rb.added, chapters: chs)
+        let store = ReadingStore.shared
+        if let p = store.prog(rb.id) {
+            b.progress = ReadingProgress(chapter: p.chapterIndex(in: rb), page: max(0, p.page))
+            b.lastReadAt = p.updated
+        }
+        b.favorite = InkFav.has(rb.id)
+        b.bytes = rb.chapters.reduce(Int64(0)) { $0 + max(0, $1.file.size) }
+        let m = ReadingMeta.shared.meta(rb.id)
+        b.author = m?.displayAuthors ?? rb.author
+        b.summary = m?.displaySummary.flatMap { $0.isEmpty ? nil : $0 }
+        if let t = m?.tags, !t.isEmpty { b.tags = Array(t.prefix(6)) }
+        else if let g = m?.ci?.genre, !g.isEmpty { b.tags = g.split(whereSeparator: { ",，、;".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) } }
+        b.score = (m?.score ?? 0) > 0 ? m?.score : nil
+        b.bangumiID = m?.subject
+        b.coverVersion = coverTick[rb.id]
+        return b
+    }
+
+    private static func make(_ rb: ReadBook) -> Book {
+        var b = base(rb)
+        guard let o = overlays[rb.id] else { return b }
+        if let t = o.title { b.title = t }
+        if let a = o.author { b.author = a }
+        if let s = o.summary { b.summary = s }
+        if let t = o.tags { b.tags = t }
+        if let s = o.score { b.score = s }
+        if let i = o.bangumiID { b.bangumiID = i }
+        if let v = o.coverVersion { b.coverVersion = v }
+        for f in o.cleared {
+            switch f {
+            case "author": b.author = nil
+            case "summary": b.summary = nil
+            case "tags": b.tags = nil
+            case "score": b.score = nil
+            default: break
+            }
+        }
+        return b
+    }
+
+    /// 从 ReadingStore 重建网盘漫画（只在书单 / 在线资料变化时跑；翻页不跑）
+    static func resync() {
+        let comics = ReadingStore.shared.list(.comic)
+        var fresh: [Book] = []
+        var newIds = Set<UUID>()
+        var map: [UUID: String] = [:]
+        for rb in comics {
+            let b = make(rb)
+            guard !newIds.contains(b.id) else { continue }
+            fresh.append(b); newIds.insert(b.id); map[b.id] = rb.id
+        }
+        let old = ids
+        ids = newIds
+        rid = map
+        let local = library.books.filter { !old.contains($0.id) && !newIds.contains($0.id) }
+        let current = library.books.filter { newIds.contains($0.id) }
+        if current != fresh || library.books.count != local.count + fresh.count {
+            // 已经打开过的书保留它在 Library 里的进度时间（避免和刚写的进度来回跳）
+            library.books = local + fresh
+        }
+        for (u, r) in map where !FileManager.default.fileExists(atPath: Store.cover(u).path) { enqueueCover(r, force: false) }
+    }
+
+    // MARK: 封面：阅读频道的封面缓存（ReadingCovers）→ Store.cover(id)
+
+    private static func enqueueCover(_ readId: String, force: Bool) {
+        let u = uuid(readId)
+        guard ids.contains(u), overlays[readId]?.coverVersion == nil else { return }
+        if !force, FileManager.default.fileExists(atPath: Store.cover(u).path) { return }
+        if !coverQueue.contains(readId) {
+            if ReadingCovers.cached(readId) != nil { coverQueue.insert(readId, at: 0) } else { coverQueue.append(readId) }
+        }
+        guard coverTask == nil else { return }
+        coverTask = Task { @MainActor in
+            while !coverQueue.isEmpty {
+                let r = coverQueue.removeFirst()
+                guard let rb = ReadingStore.shared.book(r) else { continue }
+                var img = ReadingCovers.cached(r)
+                if img == nil { img = await ReadingCovers.load(rb) }
+                guard let img else { continue }
+                let u = uuid(r)
+                await Task.detached(priority: .utility) {
+                    try? FileManager.default.createDirectory(at: Store.dir(u), withIntermediateDirectories: true)
+                    Importer.saveCover(img, for: u)
+                }.value
+                guard overlays[r]?.coverVersion == nil else { continue }
+                coverTick[r] = (coverTick[r] ?? 0) + 1
+                if let i = library.books.firstIndex(where: { $0.id == u }) { library.books[i].coverVersion = coverTick[r] }
+            }
+            coverTask = nil
+        }
+    }
+
+    // MARK: 打开一话（需要时从网盘下载到 ReadingFiles 缓存）
+
+    static func resolve(_ h: String) async -> MYZDrive.Resolved? {
+        if let r = MYZDrive.resolved(h) { return r }
+        if let t = inflight[h] { return await t.value }
+        guard let s = MYZDrive.src(h) else { return nil }
+        let t = Task<MYZDrive.Resolved?, Never> { @MainActor in try? await open(s) }
+        inflight[h] = t
+        let r = await t.value
+        inflight[h] = nil
+        if let r {
+            MYZDrive.store(h, r)
+            setCount(h, r.count)
+        }
+        return r
+    }
+
+    private static func open(_ s: MYZDrive.Src) async throws -> MYZDrive.Resolved {
+        let sid = s.sid, f = s.ch.file
+        switch s.ch.format {
+        case .images:
+            return .folder(sid, try await ReadingFiles.images(sid, f))
+        case .zip, .rar:
+            let url = try await ReadingFiles.local(sid, f)
+            if ReadZip.isZip(url) {      // 有的 .cbr 其实是 ZIP
+                do {
+                    let z = try await Task.detached(priority: .userInitiated) { try ReadZip(url: url) }.value
+                    return .zip(z, z.imageEntries)
+                } catch { ReadingFiles.invalidate(sid, f); throw error }
+            }
+            guard ReadRar.isRar(url) else { throw AppError.message("不是有效的 ZIP / CBZ / RAR 文件") }
+            let r = try await Task.detached(priority: .userInitiated) { try ReadRar(url: url) }.value
+            return .rar(r, r.imageEntries)
+        case .pdf:
+            let url = try await ReadingFiles.local(sid, f)
+            guard let doc = await Task.detached(priority: .userInitiated, operation: { ReadBox(PDFDocument(url: url)) }).value.v else {
+                ReadingFiles.invalidate(sid, f); throw AppError.message("PDF 打不开")
+            }
+            return .pdf(ReadBox(doc))
+        case .epub, .txt:
+            throw AppError.message("这是电子书格式")
+        }
+    }
+
+    /// 只数页数，不下载整本：CBZ / ZIP 用 HTTP Range 读中央目录；图片文件夹列目录；已在本机缓存的直接打开
+    private static func count(_ h: String) async {
+        guard pageCount(h) == nil, let s = MYZDrive.src(h) else { return }
+        switch s.ch.format {
+        case .zip:
+            if ReadingFiles.isCached(s.sid, s.ch.file) { _ = await resolve(h); return }
+            guard let z = await RemoteZip.open(s.sid, s.ch.file) else { return }
+            let n = z.entries.filter { e in
+                !e.isDir && ReadExt.isImage(e.name) && !e.name.contains("__MACOSX") && !((e.name as NSString).lastPathComponent.hasPrefix("."))
+            }.count
+            if n > 0 { setCount(h, n) }
+        case .images:
+            _ = await resolve(h)
+        default:
+            if ReadingFiles.isCached(s.sid, s.ch.file) { _ = await resolve(h) }
+        }
+    }
+
+    private static func setCount(_ h: String, _ n: Int) {
+        if counts[h] != n {
+            counts[h] = n
+            countSave?.cancel()
+            countSave = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard !Task.isCancelled else { return }
+                UserDefaults.standard.set(counts, forKey: "myz.pageCounts")
+            }
+        }
+        let pages = (0..<max(1, n)).map { MYZDrive.ref(h, $0) }
+        for (u, keys) in chapterKeys {
+            guard let c = keys.firstIndex(of: h), let i = library.books.firstIndex(where: { $0.id == u }),
+                  library.books[i].chapters.indices.contains(c), library.books[i].chapters[c].pages != pages else { continue }
+            library.books[i].chapters[c].pages = pages
+        }
+    }
+
+    /// Library.book(_:)（详情页 / 阅读器）读到一本网盘漫画：后台数一下上次读到那话前后几话的页数
+    static func touch(_ id: UUID) {
+        guard ids.contains(id) else { return }
+        if let t = touched[id], Date().timeIntervalSince(t) < 120 { return }
+        touched[id] = Date()
+        Task { @MainActor in
+            guard let keys = chapterKeys[id], !keys.isEmpty else { return }
+            let cur = min(max(0, library.books.first { $0.id == id }?.progress?.chapter ?? 0), keys.count - 1)
+            var idx = [cur]
+            for d in 1...6 { if cur + d < keys.count { idx.append(cur + d) }; if cur - d >= 0 { idx.append(cur - d) } }
+            for i in idx { await count(keys[i]) }
+        }
+    }
+
+    // MARK: Library 写回
+
+    static func didSetProgress(_ id: UUID, chapter: Int, page: Int) {
+        guard let r = rid[id], let rb = ReadingStore.shared.book(r) else { return }
+        let keys = chapterKeys[id] ?? []
+        let h = keys.indices.contains(chapter) ? keys[chapter] : nil
+        let n = h.flatMap(pageCount)
+        var p = ReadingStore.shared.prog(r) ?? ReadProgress()
+        if let n { p.pages = n } else if p.chapter != chapter { p.pages = 0 }
+        p.chapter = chapter; p.page = max(0, page)
+        let total = Double(max(1, rb.chapters.count))
+        if let n, n > 0 { p.percent = min(1, (Double(chapter) + Double(min(page + 1, n)) / Double(n)) / total) }
+        else { p.percent = min(1, Double(chapter) / total) }
+        ReadingStore.shared.setProgress(r, p)
+        if let h { Task { @MainActor in _ = await resolve(h) } }
+    }
+
+    static func didClearProgress(_ books: [Book]) {
+        for b in books { if let r = rid[b.id] { ReadingStore.shared.clearProgress(r) } }
+    }
+
+    static func didUpdate(_ b: Book) {
+        guard let r = rid[b.id], let rb = ReadingStore.shared.book(r) else { return }
+        if b.favorite != InkFav.has(r) { InkFav.toggle(r) }
+        let o0 = base(rb)
+        var o = MYZOverlay()
+        if b.title != o0.title { o.title = b.title }
+        func str(_ v: String?, _ w: String?, _ name: String) -> String? {
+            if v == w { return nil }
+            if v == nil { o.cleared.append(name); return nil }
+            return v
+        }
+        o.author = str(b.author, o0.author, "author")
+        o.summary = str(b.summary, o0.summary, "summary")
+        if b.tags != o0.tags { if let t = b.tags { o.tags = t } else { o.cleared.append("tags") } }
+        if b.score != o0.score { if let s = b.score { o.score = s } else { o.cleared.append("score") } }
+        if b.bangumiID != o0.bangumiID { o.bangumiID = b.bangumiID }
+        if b.coverVersion != o0.coverVersion || overlays[r]?.coverVersion != nil { o.coverVersion = b.coverVersion ?? overlays[r]?.coverVersion }
+        let old = overlays[r]
+        overlays[r] = o.isEmpty ? nil : o
+        if overlays[r] != old, let d = try? JSONEncoder().encode(overlays) { UserDefaults.standard.set(d, forKey: "myz.overlays") }
+    }
+
+    /// 书架「删除」网盘漫画：移出阅读库（本机导入的副本一起删），网盘上的文件不动
+    static func delete(_ b: Book) {
+        guard let r = rid[b.id] else { return }
+        ids.remove(b.id)
+        if let rb = ReadingStore.shared.book(r) { ReadingStore.shared.removeBook(rb) }
+        overlays[r] = nil
+        if let d = try? JSONEncoder().encode(overlays) { UserDefaults.standard.set(d, forKey: "myz.overlays") }
+        try? FileManager.default.removeItem(at: Store.dir(b.id))
+    }
+
+    /// 阅读频道其他入口（搜索结果等）打开漫画时用：找到对应的墨与纸 Book
+    static func book(for rb: ReadBook) -> Book? {
+        start()
+        let u = uuid((ReadingStore.shared.book(rb.id) ?? rb).id)
+        if !ids.contains(u) { resync() }
+        return library.books.first { $0.id == u }
+    }
+
+    // MARK: 退出手势用：当前可见的导航栈是不是都在根页
+
+    static func atRoot() -> Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let win = scenes.flatMap(\.windows).first(where: \.isKeyWindow), var top = win.rootViewController else { return true }
+        while let p = top.presentedViewController { top = p }
+        func navs(_ vc: UIViewController) -> [UINavigationController] {
+            ((vc as? UINavigationController).map { [$0] } ?? []) + vc.children.flatMap(navs)
+        }
+        return !navs(top).contains { $0.viewIfLoaded?.window != nil && $0.viewControllers.count > 1 }
+    }
+}
+
+// MARK: - 漫画频道（媒体库右上角 漫画）
+
+/// 原墨与纸 App 入口做的事：环境里放 Library、浅色、扫共享文件夹、回到前台再扫。
+/// 原 App 是整个 App，没有「返回」；这里全屏弹出，在书架 / 我的 根页从屏幕左边缘向右滑退出（不加任何可见控件）。
+struct MYZComicChannel: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        MYZRootView()
+            .environment(MYZBridge.library)
+            .preferredColorScheme(.light)
+            .task { MYZBridge.start(); MYZBridge.library.scanDocuments() }
+            .onChange(of: phase) { _, p in if p == .active { MYZBridge.library.scanDocuments() } }
+            .overlay(alignment: .leading) {
+                Color.clear
+                    .frame(width: 14)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global).onEnded { v in
+                        if v.translation.width > 70, abs(v.translation.height) < 120, MYZBridge.atRoot() { dismiss() }
+                    })
+                    .ignoresSafeArea()
+            }
+    }
+}
+
+/// ReadingReaderHost 里的漫画：直接用墨与纸阅读器
+struct MYZBridgeReader: View {
+    let readBook: ReadBook
+    let chapter: Int?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let lib = MYZBridge.library
+        if let b = MYZBridge.book(for: readBook), let live = lib.book(b.id) {
+            let c = min(max(chapter ?? live.progress?.chapter ?? 0, 0), max(live.chapters.count - 1, 0))
+            let pg = (live.progress?.chapter == c) ? (live.progress?.page ?? 0) : 0
+            ReaderView(book: live, chapterIndex: c, startPage: pg).environment(lib)   // @State 只在第一次定起点；之后页数补全时拿到新的 book
+        } else {
+            Color.black.ignoresSafeArea().onAppear { dismiss() }
+        }
+    }
+}
