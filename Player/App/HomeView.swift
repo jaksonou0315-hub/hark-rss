@@ -929,6 +929,7 @@ struct HomeView: View {
     @State private var buildGen = 0
     @State private var bgDirty = false
     @State private var heroSync = HeroSync()
+    @Namespace private var detailNS      // 1.23.252 海报 ↔ 详情页 zoom 转场
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -982,6 +983,7 @@ struct HomeView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
+            .detailRouteDestination()
             .navigationDestination(for: ShelfRoute.self) { r in
                 switch r {
                 case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影" || t.hasSuffix(" · 电影") || t.hasSuffix(" · 动画电影")))
@@ -1046,6 +1048,7 @@ struct HomeView: View {
             .onChange(of: library.enrichLeft == 0) { _, v in if v { rebuild(force: true) } }
             .task { await library.enrich() }
         }
+        .environment(\.detailZoomNS, detailNS)
     }
 
 
@@ -1174,7 +1177,7 @@ struct HomeView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(items.prefix(30)) { it in
-                            NavigationLink(value: it) { PosterTile(item: it) }.buttonStyle(.plain).categoryMenu(it)
+                            NavigationLink(value: DetailRoute(it, "shelf|" + title)) { PosterTile(item: it, zoomID: DetailRoute(it, "shelf|" + title).src) }.buttonStyle(.plain).categoryMenu(it)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -1215,7 +1218,7 @@ struct HomeView: View {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(items.prefix(30)) { it in
                             // 1.23.206：点「最近更新」进不了详情页 → 直接压入导航栈，整张卡可点
-                            Button { path.append(it) } label: { WideTile(item: it).contentShape(Rectangle()) }.buttonStyle(.plain).categoryMenu(it)
+                            Button { path.append(DetailRoute(it, "wide|" + title)) } label: { WideTile(item: it, zoomID: DetailRoute(it, "wide|" + title).src).contentShape(Rectangle()) }.buttonStyle(.plain).categoryMenu(it)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -1349,7 +1352,7 @@ struct HeroCarousel: View {
                 ZStack(alignment: .bottom) {
                     TabView(selection: $page) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { i, it in
-                            NavigationLink(value: it) { slide(it, width: w) }
+                            NavigationLink(value: DetailRoute(it, "hero")) { slide(it, width: w) }
                                 .buttonStyle(.plain)
                                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("heroPager")).minX } action: { x in
                                     // 拖动中每帧都报：pos = i - x/w，和海报位置完全一致
@@ -1409,6 +1412,7 @@ struct HeroCarousel: View {
             .frame(width: width, height: heroH, alignment: .top)
             .background(sync == nil ? HomeStyle.bg : .clear)
             .clipped()
+            .detailZoomSource(DetailRoute(it, "hero").src, cornerRadius: 0)     // 1.23.252 大海报 → 详情页 zoom
                 .overlay(sync == nil ? LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.45),
                                                 .init(color: HomeStyle.bg.opacity(0.85), location: 0.78), .init(color: HomeStyle.bg, location: 1)],
                                         startPoint: .top, endPoint: .bottom) : nil)
@@ -1581,11 +1585,13 @@ extension View {
 struct WideTile: View {
     let item: LibraryItem
     var width: CGFloat = Device.isPad ? 240 : 168      // 1.23.43 稍小（用户）
+    var zoomID: String? = nil       // 1.23.252 详情页 zoom 转场来源
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             EpisodeThumb(still: nil, backdrop: item.backdrop, poster: item.poster, title: item.title)
                 .frame(width: width, height: width * 0.5625)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .detailZoomSource(zoomID, cornerRadius: 12)
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
             Text(item.title).font(.subheadline.weight(.medium)).lineLimit(1).padding(.top, 4)
             let sub = [item.year.map(String.init), (item.genres ?? item.dbGenres)?.first].compactMap { $0 }.joined(separator: " · ")
@@ -1598,11 +1604,13 @@ struct WideTile: View {
 struct PosterTile: View {
     let item: LibraryItem
     var width: CGFloat = 112
+    var zoomID: String? = nil       // 1.23.252 详情页 zoom 转场来源
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             PosterImage(url: item.poster, title: item.title)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .detailZoomSource(zoomID, cornerRadius: 12)
                 .overlay(alignment: .bottomTrailing) {
                     if let r = item.shownRating, r > 0 {
                         Text(String(format: "%.1f", r)).font(.caption.weight(.heavy)).foregroundStyle(.white)
@@ -1834,7 +1842,7 @@ struct ItemGridView: View {
                             }
                             .buttonStyle(.plain)
                         } else {
-                            NavigationLink(value: it) { PosterTile(item: it, width: 104) }.buttonStyle(.plain)
+                            NavigationLink(value: DetailRoute(it, "grid")) { PosterTile(item: it, width: 104, zoomID: DetailRoute(it, "grid").src) }.buttonStyle(.plain)
                                 .lockedContextMenu {
                                     Section { Button { selecting = true; selected = [it.id] } label: { Label("多选", systemImage: "checkmark.circle") } }
                                     Section {
@@ -2001,7 +2009,7 @@ struct ItemGridView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(g.1.prefix(30)) { it in
-                                NavigationLink(value: it) { PosterTile(item: it) }.buttonStyle(.plain)
+                                NavigationLink(value: DetailRoute(it, "sub|" + g.0)) { PosterTile(item: it, zoomID: DetailRoute(it, "sub|" + g.0).src) }.buttonStyle(.plain)
                                     .lockedContextMenu {
                                         if bl { BLSubMenuItems(item: it) }
                                         if disney { DisneySubMenuItems(item: it, studio: studio) }
@@ -2167,6 +2175,7 @@ struct BucketListView: View {
 
 struct LibrarySearchView: View {
     @EnvironmentObject var library: LibraryStore
+    @Namespace private var detailNS      // 1.23.252 海报 ↔ 详情页 zoom 转场
     @State private var q = ""
     @AppStorage("search.history") private var historyRaw = ""
     @State private var picks: [String] = []          // 推荐观看 item ids
@@ -2260,7 +2269,7 @@ struct LibrarySearchView: View {
                                 }
                                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 18) {
                                     ForEach(items) { it in
-                                        NavigationLink(value: it) { PosterTile(item: it, width: tileWidth) }.buttonStyle(.plain).categoryMenu(it)
+                                        NavigationLink(value: DetailRoute(it, "picks")) { PosterTile(item: it, width: tileWidth, zoomID: DetailRoute(it, "picks").src) }.buttonStyle(.plain).categoryMenu(it)
                                     }
                                 }
                             }
@@ -2272,7 +2281,7 @@ struct LibrarySearchView: View {
                         if !results.isEmpty {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)], spacing: 18) {
                                 ForEach(results) { it in
-                                    NavigationLink(value: it) { PosterTile(item: it, width: 104) }.buttonStyle(.plain).categoryMenu(it)
+                                    NavigationLink(value: DetailRoute(it, "res")) { PosterTile(item: it, width: 104, zoomID: DetailRoute(it, "res").src) }.buttonStyle(.plain).categoryMenu(it)
                                         .simultaneousGesture(TapGesture().onEnded { remember(q) })
                                 }
                             }
@@ -2296,6 +2305,7 @@ struct LibrarySearchView: View {
             .onChange(of: library.items.count) { _, _ in if picks.isEmpty { shuffle() } }
             .fullScreenCover(item: $readOpen) { o in ReadingReaderHost(open: o) }
             .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
+            .detailRouteDestination()
             .navigationDestination(for: ShelfRoute.self) { r in
                 switch r {
                 case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影" || t.hasSuffix(" · 电影") || t.hasSuffix(" · 动画电影")))
@@ -2312,6 +2322,7 @@ struct LibrarySearchView: View {
                 }
             }
         }
+        .environment(\.detailZoomNS, detailNS)
     }
 }
 

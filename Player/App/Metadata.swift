@@ -474,6 +474,7 @@ struct TMDBDetails: Codable {
     var collectionPoster: URL? = nil
     var regionCodes: [String] = []
     var lang: String? = nil
+    var backdrop: URL? = nil   // 1.23.252 详情页模糊背景用
 }
 
 extension TMDB {
@@ -602,7 +603,8 @@ extension TMDB {
                                 for c in ((o["origin_country"] as? [String]) ?? []) + o.arr("production_countries").compactMap({ $0.str("iso_3166_1") }) where !out.contains(c) { out.append(c) }
                                 return out
                             }(),
-                            lang: o.str("original_language"))
+                            lang: o.str("original_language"),
+                            backdrop: o.str("backdrop_path").flatMap { URL(string: imageBase + "w780" + $0) })
         store(key, d)
         return d
     }

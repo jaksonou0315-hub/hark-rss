@@ -32,7 +32,7 @@ final class HeroSync {
             guard let src = img else { working.remove(u); return }
             let out = await Task.detached(priority: .utility) { HeroSync.blur(src) }.value
             working.remove(u)
-            if let out { blurred[u] = out }
+            if let out { blurred[u] = out; DetailBackdropCache.set(u, out) }   // 详情页背景同地址直接复用
         }
     }
 

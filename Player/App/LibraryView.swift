@@ -6,6 +6,7 @@ struct LibraryView: View {
     @State private var filter = 0
     @State private var showFolders = false
     @State private var search = ""
+    @Namespace private var detailNS      // 1.23.252 海报 ↔ 详情页 zoom 转场
 
     private var shown: [LibraryItem] {
         let base: [LibraryItem]
@@ -60,7 +61,7 @@ struct LibraryView: View {
                         } else {
                             LazyVGrid(columns: cols, spacing: 18) {
                                 ForEach(shown) { item in
-                                    NavigationLink(value: item) { PosterCard(item: item) }
+                                    NavigationLink(value: DetailRoute(item, "lib")) { PosterCard(item: item, zoomID: DetailRoute(item, "lib").src) }
                                         .buttonStyle(.plain)
                                 }
                             }
@@ -74,6 +75,7 @@ struct LibraryView: View {
             .navigationTitle("媒体库")
             .searchable(text: $search, prompt: "搜索影片")
             .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
+            .detailRouteDestination()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     LockedMenu {
@@ -84,6 +86,7 @@ struct LibraryView: View {
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }
         }
+        .environment(\.detailZoomNS, detailNS)
     }
 
     private var emptyState: some View {
@@ -101,11 +104,13 @@ struct LibraryView: View {
 
 struct PosterCard: View {
     let item: LibraryItem
+    var zoomID: String? = nil       // 1.23.252 详情页 zoom 转场来源
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             PosterImage(url: item.poster, title: item.title)
                 .aspectRatio(2/3, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .detailZoomSource(zoomID, cornerRadius: 14)
                 .overlay(alignment: .topTrailing) {
                     if let r = item.shownRating, r > 0 {
                         Text(String(format: "%.1f", r)).font(.caption2.bold())

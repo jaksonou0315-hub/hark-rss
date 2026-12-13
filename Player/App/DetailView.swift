@@ -179,6 +179,10 @@ struct DetailView: View {
     @State private var deleteError: String?
     @State private var openRelated: LibraryItem?
     @ObservedObject private var dl = DownloadStore.shared
+    // 1.23.252 Cinematic Transition：各区块渐次出现（一次性），顶部大图随滚动收缩（只动这一层，不重排整页）
+    @State private var shown = false
+    @State private var heroScroll = DetailHeroScroll()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var item: LibraryItem? { library.item(library.resolve(itemId)) }
 
@@ -191,14 +195,16 @@ struct DetailView: View {
                         VStack(spacing: 0) {
                             hero(item, width: geo.size.width, height: Device.isPad ? max(420, min(geo.size.width * 0.56, geo.size.height * 0.72)) : max(520, geo.size.height * 0.72))
                             VStack(alignment: .leading, spacing: 26) {
-                                actionRow(item)
-                                overview(item)
-                                if item.isTV { episodes(item) } else if item.files.count > 1 { versions(item) }
-                                if let f = firstPlayable(item) { MediaInfoCards(file: f, runtimeMin: details?.runtime) }
-                                cast
-                                genres
-                                recent(item)
-                                locations(item)
+                                actionRow(item).staggerIn(shown, 3, reduceMotion)
+                                overview(item).staggerIn(shown, 4, reduceMotion)
+                                Group {
+                                    if item.isTV { episodes(item) } else if item.files.count > 1 { versions(item) }
+                                }.staggerIn(shown, 5, reduceMotion)
+                                if let f = firstPlayable(item) { MediaInfoCards(file: f, runtimeMin: details?.runtime).staggerIn(shown, 6, reduceMotion) }
+                                cast.staggerIn(shown, 6, reduceMotion)
+                                genres.staggerIn(shown, 6, reduceMotion)
+                                recent(item).staggerIn(shown, 6, reduceMotion)
+                                locations(item).staggerIn(shown, 6, reduceMotion)
                             }
                             .padding(.top, 18)
                             .padding(.bottom, 50)
@@ -215,6 +221,12 @@ struct DetailView: View {
                             try? await Task.sleep(nanoseconds: 3_000_000_000)
                             withAnimation { if rescanMsg == r { rescanMsg = nil } }
                         }
+                    }
+                    // 1.23.252 顶部大图收缩：滚动位置写进独立的小对象，只有大图那一层跟着变（scale / offset / opacity）
+                    .onScrollGeometryChange(for: CGFloat.self) { g in
+                        (g.contentOffset.y + g.contentInsets.top).rounded()
+                    } action: { _, y in
+                        heroScroll.y = y
                     }
                     .onScrollGeometryChange(for: Bool.self) { g in
                         g.contentOffset.y + g.contentInsets.top < 30
@@ -251,6 +263,7 @@ struct DetailView: View {
         .task(id: "enrich|" + itemId) { await library.enrichOnDetail(itemId) }
         .onAppear {
             // 1.23.39：先同步套用缓存的底色 / 模糊背景 / 详情，进来就是最终样子
+            if !shown { shown = true }      // 1.23.252 渐次出现（每个区块自带很短的错开延迟）
             guard let item else { return }
             tone.applyCached(item.poster)
             if details == nil, let id = TMDB.detailsId(item) {
@@ -293,7 +306,7 @@ struct DetailView: View {
             Button("移除", role: .destructive) { library.removeItem(library.resolve(itemId)); dismiss() }
         } message: { Text("网盘里的文件不会被删除，可在 设置 › 媒体库 里恢复。") }
         .overlay(alignment: .bottom) { downloadBadge }
-        .navigationDestination(item: $openRelated) { DetailView(itemId: $0.id) }
+        .navigationDestination(item: $openRelated) { DetailView(itemId: $0.id).detailZoomDestination("rel|\(itemId)|\($0.id)") }
         .sheet(isPresented: $showVersions) {
             if let item { SeasonVersionSheet(item: item, season: season ?? item.seasons.first).environmentObject(sources) }
         }
@@ -307,10 +320,15 @@ struct DetailView: View {
     /// Page background: the poster itself, heavily blurred like frosted glass (Liquid Glass look), fixed behind the
     /// scrolling content. Falls back to the poster's average colour while the image loads.
     // 1.23.135 海报下方底色 = 全 App 统一动态 Mesh 背景
-    @ViewBuilder private func backdrop(_ size: CGSize) -> some View { TimeMeshBackground() }
+    // 1.23.252 改为作品自己的背景图（backdrop → TMDB backdrop → 海报）全屏高斯模糊 + 暗色渐变，固定不动的独立图层；
+    // 模糊图只在第一次缩小解码后算一次，按地址缓存（和首页大海报背景共用 HeroSync.blur）
+    @ViewBuilder private func backdrop(_ size: CGSize) -> some View {
+        DetailBlurBackdrop(url: item?.backdrop ?? details?.backdrop ?? item?.poster, fallback: tone.blurred)
+    }
 
     private func hero(_ item: LibraryItem, width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottom) {
+            DetailHeroLayer(scroll: heroScroll, height: height, depth: 1) {
             Group {
                 if Device.isPad, let b = item.backdrop {
                     PosterImage(url: b, title: "")      // iPad: wide backdrop, a 2:3 poster would be cropped to a strip
@@ -328,7 +346,9 @@ struct DetailView: View {
                                        .init(color: .black.opacity(0.55), location: 0.78), .init(color: .clear, location: 1.0)],
                                startPoint: .top, endPoint: .bottom)
             )
+            }
 
+            DetailHeroLayer(scroll: heroScroll, height: height, depth: 0) {
             VStack(spacing: 10) {
                 // 1.23.39：标题区固定高度（标题图 / 文字都一样高），换成标题图时下面的内容不跳
                 Group {
@@ -341,9 +361,10 @@ struct DetailView: View {
                     }
                 }
                 .frame(height: 110)
-                metaLine(item)
+                .staggerIn(shown, 0, reduceMotion)
+                metaLine(item).staggerIn(shown, 1, reduceMotion)
                 if let sub = countLine(item) {
-                    Text(sub).font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                    Text(sub).font(.subheadline).foregroundStyle(.white.opacity(0.85)).staggerIn(shown, 1, reduceMotion)
                 }
                 if let f = firstPlayable(item) {
                     Button { playMain(f, item) } label: {
@@ -355,9 +376,11 @@ struct DetailView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 30).padding(.top, 8)
+                    .staggerIn(shown, 2, reduceMotion)
                 }
             }
             .padding(.bottom, 4)
+            }
         }
         .frame(width: width, height: height)
     }
@@ -866,6 +889,7 @@ struct DetailView: View {
                                     PosterImage(url: it.poster, title: it.title)
                                         .frame(width: 124, height: 180)
                                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        .detailZoomSource("rel|\(itemId)|\(it.id)", cornerRadius: 14)
                                         .overlay(alignment: .bottomTrailing) {
                                             if let r = it.shownRating, r > 0 {
                                                 Text(String(format: "%.1f", r)).font(.caption.weight(.heavy)).padding(6)

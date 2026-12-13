@@ -175,7 +175,7 @@ struct BrandPageView: View {
             ForEach(g.entries) { e in
                 switch e {
                 case .item(let it):
-                    NavigationLink(value: it) { PosterTile(item: it, width: w) }.buttonStyle(.plain).categoryMenu(it)
+                    NavigationLink(value: DetailRoute(it, "bgrid|" + g.id)) { PosterTile(item: it, width: w, zoomID: DetailRoute(it, "bgrid|" + g.id).src) }.buttonStyle(.plain).categoryMenu(it)
                 case .col(_, let name, let poster, let ms):
                     NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
                         CollectionTile(name: name, poster: poster, count: ms.count, width: w)
@@ -205,7 +205,7 @@ struct BrandPageView: View {
                     ForEach(g.entries.prefix(30)) { e in
                         switch e {
                         case .item(let it):
-                            NavigationLink(value: it) { PosterTile(item: it) }.buttonStyle(.plain).categoryMenu(it)
+                            NavigationLink(value: DetailRoute(it, "brow|" + g.id)) { PosterTile(item: it, zoomID: DetailRoute(it, "brow|" + g.id).src) }.buttonStyle(.plain).categoryMenu(it)
                         case .col(_, let name, let poster, let ms):
                             NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
                                 CollectionTile(name: name, poster: poster, count: ms.count, width: 112)
