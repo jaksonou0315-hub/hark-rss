@@ -96,9 +96,10 @@ struct MusicSearchView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 14 * k) {
                             ForEach(hot) { a in
-                                NavigationLink(value: MusicRoute.artist(a.name)) {
+                                NavigationLink(value: MusicZoom.artistRoute(a.name, "searchHot")) {
                                     VStack(spacing: 4) {
                                         MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: av, corner: av / 2)
+                                            .musicArtistZoomSource(a.name, row: "searchHot")     // 1.23.252 补
                                         Text(ArtistAlias.display(a.name)).font(.caption.weight(.medium)).lineLimit(1).frame(width: av + 8)
                                     }
                                 }.buttonStyle(.plain)
@@ -151,9 +152,10 @@ struct MusicSearchView: View {
                 if !artists.isEmpty {
                     Section("歌手") {
                         ForEach(artists) { a in
-                            NavigationLink(value: MusicRoute.artist(a.name)) {
+                            NavigationLink(value: MusicZoom.artistRoute(a.name, "search")) {
                                 HStack(spacing: 12) {
                                     MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 44, corner: 22)
+                                        .musicArtistZoomSource(a.name, row: "search")     // 1.23.252 补
                                     VStack(alignment: .leading) {
                                         Text(ArtistAlias.display(a.name)).lineLimit(1)
                                         Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)

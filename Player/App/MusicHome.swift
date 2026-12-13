@@ -323,9 +323,10 @@ struct MusicHomeSections: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 16) {
                     ForEach(top, id: \.name) { a in
-                        NavigationLink(value: MusicRoute.artist(a.name)) {
+                        NavigationLink(value: MusicZoom.artistRoute(a.name, "home")) {
                             VStack(spacing: 6) {
                                 MusicCover(cover: a.cover, size: 96, corner: 48)
+                                    .musicArtistZoomSource(a.name, row: "home")     // 1.23.252 补 头像 → 歌手页 zoom
                                 Text(ArtistAlias.display(a.name)).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Text("\(a.plays) 次").font(.caption).foregroundStyle(.secondary)
                             }

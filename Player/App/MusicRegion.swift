@@ -401,9 +401,10 @@ struct MusicRegionView: View {
                     let side = floor((Device.windowSize.width - 32 - 28 - 24) / 3)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 18) {
                         ForEach(artists) { a in
-                            NavigationLink(value: MusicRoute.artist(a.name)) {
+                            NavigationLink(value: MusicZoom.artistRoute(a.name, "region")) {
                                 VStack(spacing: 6) {
                                     MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
+                                        .musicArtistZoomSource(a.name, row: "region")     // 1.23.252 补
                                     Text(ArtistAlias.display(a.name)).font(.subheadline.weight(.medium)).lineLimit(1)
                                     Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
                                 }

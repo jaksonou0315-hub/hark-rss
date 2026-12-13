@@ -104,6 +104,28 @@ final class ArtistAlias: ObservableObject {
         return map.filter { $0.value.lowercased() == c && $0.key != c }.keys.sorted()
     }
 
+    /// 1.23.252 补 歌手页「名字写法」：曲库标签里归到这位歌手的原始写法（保留大小写）+ 别名表里的写法 + 查到的中文名，去重
+    func spellings(of canonical: String) -> [String] {
+        let c = canonical.lowercased()
+        var seen = Set<String>()
+        var out: [String] = []
+        func add(_ s: String) {
+            let t = s.trimmed
+            guard !t.isEmpty, t != "未知歌手", seen.insert(t.lowercased()).inserted else { return }
+            out.append(t)
+        }
+        add(canonical)
+        for a in MusicStore.shared.albums where a.artist.lowercased() == c {
+            for t in a.tracks {
+                add(MusicCoverSearch.cleanArtist(t.rawAlbumArtistName))
+                if Self.canon(t.artist).lowercased() == c { add(t.artist) }
+            }
+        }
+        for k in names(of: canonical).sorted() { add(k) }
+        if let z = zh[c], !z.isEmpty { add(z) }
+        return out
+    }
+
     private func save() {
         MusicRegions.shared.schedule()
         UserDefaults.standard.set(map, forKey: mapKey)
@@ -158,6 +180,11 @@ final class ArtistAlias: ObservableObject {
     static func norm(_ s: String) -> String {
         hans(s).folding(options: [.widthInsensitive, .diacriticInsensitive], locale: nil).unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
     }
+    /// 1.23.252 补 常见中文粉丝昵称（规整后）→ 歌手原名（规整后）。只在两边都出现在库里（或原名在 MusicBrainz 别名里）时合并
+    static let nicknames: [String: String] = [
+        "霉霉": "taylorswift", "水果姐": "katyperry", "卡姐": "ladygaga", "碧梨": "billieeilish",
+        "黴黴": "taylorswift",
+    ].reduce(into: [:]) { $0[norm($1.key)] = norm($1.value) }
     /// 「아이유 (IU)」「周杰倫（Jay Chou）」→ 整个名字 + 括号外 + 括号里
     static func parts(_ s: String) -> [String] {
         var out = [s]
@@ -225,6 +252,43 @@ final class ArtistAlias: ObservableObject {
                 if let o = byNorm[k] { union(n, o) } else { byNorm[k] = n }
             }
         }
+        // 1.23.252 补 粉丝昵称（霉霉 = Taylor Swift）：昵称和对应歌手都在库里才合并
+        func mergeNicknames(_ mbAl: [String: [String]]) {
+            for (nick, target) in Self.nicknames {
+                guard let a = byNorm[nick] else { continue }
+                if let b = byNorm[target] { union(a, b); continue }
+                for n in all where mbAl[n.lowercased()]?.contains(target) == true { union(a, n) }
+            }
+        }
+
+        // 合并：主名优先用已有的主名，其次中文（简体），再其次专辑多的
+        // 1.23.252 补：本机规则（简繁 / 大小写 / 标点 / 括号 / 昵称）先合并一次，不用等后面联网查完
+        var changed = false
+        func commit() {
+            var groups: [String: [String]] = [:]
+            for n in all { groups[find(n), default: []].append(n) }
+            for g in groups.values where g.count > 1 {
+                let existing = g.map { Self.canon($0) }.first { c in g.contains(c) && map[c.lowercased()] == nil && Self.canon(c) == c }
+                let target = existing ?? g.sorted { a, b in
+                    let ca = Self.hasCJK(a) && !Self.hasKana(a), cb = Self.hasCJK(b) && !Self.hasKana(b)
+                    if ca != cb { return ca }
+                    let sa = Self.hans(a) == a.lowercased(), sb = Self.hans(b) == b.lowercased()
+                    if sa != sb { return sa }
+                    return (sizes[a.lowercased()] ?? 0) > (sizes[b.lowercased()] ?? 0)
+                }[0]
+                for n in g where n != target {
+                    let k = n.lowercased()
+                    guard k != target.lowercased(), !block.contains(k), !manual.contains(k), map[k] != target else { continue }
+                    for (k2, v) in map where v.lowercased() == k { map[k2] = target }
+                    map[k] = target
+                    changed = true
+                }
+            }
+        }
+        let mb0 = (UserDefaults.standard.dictionary(forKey: mbKey) as? [String: [String]]) ?? [:]
+        mergeNicknames(mb0)
+        commit()
+        if changed || purged { save(); changed = false; purged = false }
 
         // 2) 联网：按文字去对应地区的 Apple Music 搜歌手，名字完全对得上才记下它的 artistId；同一个 artistId = 同一个人
         var ids = (UserDefaults.standard.dictionary(forKey: idKey) as? [String: String]) ?? [:]
@@ -245,26 +309,39 @@ final class ArtistAlias: ObservableObject {
         }
 
         // 3) 1.23.114 MusicBrainz 别名（免费，1 次/秒）：拉丁名查到的歌手，名字或别名里正好有库里另一个名字才合并
+        // 1.23.252 补：拉丁名先查；之后同组里还没有任何名字查到的，再用中文 / 日文 / 韩文名去查（MusicBrainz 别名带各语言写法）
         var mb = (UserDefaults.standard.dictionary(forKey: mbKey) as? [String: [String]]) ?? [:]
-        let mbTodo = all.filter { Self.isLatin($0) && mb[$0.lowercased()] == nil && !block.contains($0.lowercased()) }.sorted()
-        for name in mbTodo.prefix(300) {
-            if Task.isCancelled { break }
-            let (al, tags, mid, dis) = await Self.mbAliases(name)
-            mb[name.lowercased()] = al
-            tag(tags)
-            if let mid {
-                mbids[Self.canon(name).lowercased()] = mid
-                if let dis, !dis.isEmpty { disambs[mid] = dis }
-                UserDefaults.standard.set(mbids, forKey: Self.mbidKey)
-                UserDefaults.standard.set(disambs, forKey: Self.disambKey)
+        func applyMB() {
+            for n in all {
+                guard let al = mb[n.lowercased()], !al.isEmpty else { continue }
+                for a in al where a != Self.norm(n) { if let o = byNorm[a], o != n { union(n, o) } }
             }
-            UserDefaults.standard.set(mb, forKey: mbKey)
-            try? await Task.sleep(nanoseconds: 1_100_000_000)
         }
-        for n in all {
-            guard let al = mb[n.lowercased()], !al.isEmpty else { continue }
-            for a in al where a != Self.norm(n) { if let o = byNorm[a], o != n { union(n, o) } }
+        func lookMB(_ todo: [String], _ cap: Int) async {
+            for name in todo.prefix(cap) {
+                if Task.isCancelled { break }
+                let (al, tags, mid, dis) = await Self.mbAliases(name)
+                mb[name.lowercased()] = al
+                tag(tags)
+                if let mid {
+                    mbids[Self.canon(name).lowercased()] = mid
+                    if let dis, !dis.isEmpty { disambs[mid] = dis }
+                    UserDefaults.standard.set(mbids, forKey: Self.mbidKey)
+                    UserDefaults.standard.set(disambs, forKey: Self.disambKey)
+                }
+                UserDefaults.standard.set(mb, forKey: mbKey)
+                try? await Task.sleep(nanoseconds: 1_100_000_000)
+            }
         }
+        let mbTodo = all.filter { Self.isLatin($0) && mb[$0.lowercased()] == nil && !block.contains($0.lowercased()) }.sorted()
+        await lookMB(mbTodo, 300)
+        applyMB()
+        var hitRoots = Set<String>()
+        for n in all where mb[n.lowercased()]?.isEmpty == false { hitRoots.insert(find(n)) }
+        let mbTodo2 = all.filter { !Self.isLatin($0) && mb[$0.lowercased()] == nil && !block.contains($0.lowercased()) && !hitRoots.contains(find($0)) }.sorted()
+        await lookMB(mbTodo2, 200)
+        applyMB()
+        mergeNicknames(mb)
 
         // 4) 1.23.132 没有中文名的歌手：用同一个 Apple Music artistId 去中国区取它的中文名，只用来显示
         let canons = Set(all.map { Self.canon($0) })
@@ -280,27 +357,7 @@ final class ArtistAlias: ObservableObject {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
 
-        // 合并：主名优先用已有的主名，其次中文（简体），再其次专辑多的
-        var groups: [String: [String]] = [:]
-        for n in all { groups[find(n), default: []].append(n) }
-        var changed = false
-        for g in groups.values where g.count > 1 {
-            let existing = g.map { Self.canon($0) }.first { c in g.contains(c) && map[c.lowercased()] == nil && Self.canon(c) == c }
-            let target = existing ?? g.sorted { a, b in
-                let ca = Self.hasCJK(a) && !Self.hasKana(a), cb = Self.hasCJK(b) && !Self.hasKana(b)
-                if ca != cb { return ca }
-                let sa = Self.hans(a) == a.lowercased(), sb = Self.hans(b) == b.lowercased()
-                if sa != sb { return sa }
-                return (sizes[a.lowercased()] ?? 0) > (sizes[b.lowercased()] ?? 0)
-            }[0]
-            for n in g where n != target {
-                let k = n.lowercased()
-                guard k != target.lowercased(), !block.contains(k), !manual.contains(k), map[k] != target else { continue }
-                for (k2, v) in map where v.lowercased() == k { map[k2] = target }
-                map[k] = target
-                changed = true
-            }
-        }
+        commit()
         if changed || purged { save() }
     }
     private let idKey = "music.artistAliasIds"

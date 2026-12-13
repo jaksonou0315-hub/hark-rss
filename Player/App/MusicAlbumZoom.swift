@@ -12,6 +12,24 @@ enum MusicZoom {
     static func src(_ albumId: String, _ row: String) -> String { "m|" + row + "|" + albumId }
     /// 带转场来源的专辑页路由
     static func route(_ albumId: String, _ row: String) -> MusicRoute { .albumZoom(albumId, src(albumId, row)) }
+    /// 1.23.252 补 歌手：转场 id「a|排|歌手名」
+    static func artistSrc(_ name: String, _ row: String) -> String { "a|" + row + "|" + name }
+    static func artistRoute(_ name: String, _ row: String) -> MusicRoute { .artistZoom(name, artistSrc(name, row)) }
+}
+
+/// 1.23.252 补 圆形歌手头像登记为缩放来源：圆 → 歌手页全宽大图（系统 zoom 负责圆角过渡，不拉伸）
+private struct MusicArtistZoomSource: ViewModifier {
+    @Environment(\.detailZoomNS) private var ns
+    let id: String
+    @ViewBuilder func body(content: Content) -> some View {
+        if let ns {
+            content.matchedTransitionSource(id: id, in: ns) { c in
+                c.clipShape(Circle())
+            }
+        } else {
+            content
+        }
+    }
 }
 
 /// 封面图本身登记为缩放来源（圆角和格子一致，MusicCover 用的是非 continuous 圆角）
@@ -35,10 +53,16 @@ struct MusicZoomDestination: ViewModifier {
     @Environment(\.detailZoomNS) private var ns
     let route: MusicRoute
     @ViewBuilder func body(content: Content) -> some View {
-        if let ns, case .albumZoom(_, let src) = route {
+        if let ns, let src = Self.src(route) {
             content.navigationTransition(.zoom(sourceID: src, in: ns))
         } else {
             content
+        }
+    }
+    private static func src(_ r: MusicRoute) -> String? {
+        switch r {
+        case .albumZoom(_, let s), .artistZoom(_, let s): return s
+        default: return nil
         }
     }
 }
@@ -47,6 +71,10 @@ extension View {
     /// 专辑封面格子：row = 哪一排（同一张专辑在不同排里 id 不同）
     func musicZoomSource(_ albumId: String, row: String, corner: CGFloat = 8) -> some View {
         modifier(MusicZoomSource(id: MusicZoom.src(albumId, row), corner: corner))
+    }
+    /// 1.23.252 补 圆形歌手头像（放在头像图本身上，不含名字）
+    func musicArtistZoomSource(_ name: String, row: String) -> some View {
+        modifier(MusicArtistZoomSource(id: MusicZoom.artistSrc(name, row)))
     }
 
     /// 专辑页歌曲行渐次出现：每行错开 40ms，只错开前 12 行，后面的和第 12 行一起出现；减弱动态效果时只淡入

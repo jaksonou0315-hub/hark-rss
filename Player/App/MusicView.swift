@@ -326,6 +326,7 @@ struct MusicHomeView: View {
             ForEach(store.artists.filter { match($0.name) }) { a in
                 let tile = VStack(spacing: 6) {
                     MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
+                        .musicArtistZoomSource(a.name, row: "grid")     // 1.23.252 补
                         .overlay(alignment: .topTrailing) {
                             if let sel = artistPick { MusicCheck(on: sel.contains(a.name)).background(Circle().fill(.black.opacity(0.35))) }
                         }
@@ -338,7 +339,7 @@ struct MusicHomeView: View {
                         if artistPick!.contains(a.name) { artistPick!.remove(a.name) } else { artistPick!.insert(a.name) }
                     } label: { tile }.buttonStyle(.plain)
                 } else {
-                    NavigationLink(value: MusicRoute.artist(a.name)) { tile }.buttonStyle(.plain)
+                    NavigationLink(value: MusicZoom.artistRoute(a.name, "grid")) { tile }.buttonStyle(.plain)
                 }
             }
         }
@@ -419,6 +420,7 @@ struct MusicRouteView: View {
         case .album(let id): MusicAlbumView(albumId: id)
         case .albumZoom(let id, _): MusicAlbumView(albumId: id)
         case .artist(let n): MusicArtistView(name: n)
+        case .artistZoom(let n, _): MusicArtistView(name: n)
         case .book(let id): MusicBookView(albumId: id)
         case .artistSongs(let n): MusicArtistSongsView(name: n)
         case .artistAlbums(let n): MusicArtistAlbumsView(name: n)
@@ -432,7 +434,7 @@ struct MusicRouteView: View {
         }
         }
         .modifier(MusicPageMark())
-        .modifier(MusicZoomDestination(route: route))      // 1.23.252 专辑封面 → 专辑页 zoom 转场
+        .modifier(MusicZoomDestination(route: route))      // 1.23.252 专辑封面 → 专辑页 / 歌手头像 → 歌手页 zoom 转场
     }
 }
 
@@ -441,6 +443,8 @@ enum MusicRoute: Hashable {
     /// 1.23.252 带转场来源的专辑页（专辑 id, 转场 id「m|排|专辑 id」）
     case albumZoom(String, String)
     case artist(String)
+    /// 1.23.252 补 带转场来源的歌手页（歌手名, 转场 id「a|排|歌手名」）
+    case artistZoom(String, String)
     case favorites, recent, offline
     case playlist(UUID)
     /// 有声书 / 播客 / 环境音的一本

@@ -446,7 +446,10 @@ struct MusicArtistView: View {
 
     /// 1.23.25 仿 Apple Music：热门歌曲 / 专辑 / 单曲·EP 三个分段
     @State private var photo: String?
-    @State private var heroGone = false
+    // 1.23.252 补 歌手页 Cinematic：滚动位置放独立小对象（只有背景 / 顶栏读它，整页不跟着每帧重算）；模糊背景按图片缓存
+    @State private var scroll = ArtistHeaderScroll()
+    @State private var blurImg: UIImage?
+    @State private var blurKey: String?
 
     @ObservedObject private var alias = ArtistAlias.shared
     @State private var merging = false
@@ -465,17 +468,23 @@ struct MusicArtistView: View {
         let latest = albums.first
         let bg = CoverTint.vivid(tint)
         let w = Device.windowSize.width
+        let heroH = min(w * 1.25, 680) // 1.23.118
+        let heroCover = photo ?? latest?.cover
+        let heroKey = heroCover ?? ""
+        let blur = (blurKey == heroKey ? blurImg : nil) ?? AlbumLook.cachedBlur(heroKey)
+        let spellings = alias.spellings(of: name)
+        ZStack(alignment: .top) {
+            // 背景：模糊歌手图 + 深色遮罩，静态独立图层，只随滚动 0.2x 平移
+            ArtistParallaxBackdrop(scroll: scroll, blurred: blur)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 // 1.23.111 仿 Apple Music 歌手页：大头图 → 最新发行 → 歌曲排行 → 专辑 / 单曲与 EP / 参与作品 / MV
-                let heroH = min(w * 1.25, 680) // 1.23.118
-                MusicCoverFill(cover: photo ?? latest?.cover)
+                MusicCoverFill(cover: heroCover)
                     .frame(width: w, height: heroH)
                     .clipped()
                     // 1.23.132 底部渐隐到毛玻璃背景（不再盖一块纯色）
                     .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                    .modifier(StretchyHero(height: heroH))
-                    .onScrollVisibilityChange(threshold: 0.25) { v in withAnimation(.easeInOut(duration: 0.2)) { heroGone = !v } }
+                    .modifier(ArtistParallaxHero(height: heroH))   // 1.23.252 补 0.5x 视差 + 淡出，下拉最多放大 1.15x
                 VStack(spacing: 16) {
                     Text(ArtistAlias.display(name)).font(.system(size: 38, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
                         .multilineTextAlignment(.center).shadow(color: .black.opacity(0.35), radius: 8, y: 2)
@@ -542,12 +551,21 @@ struct MusicArtistView: View {
                         .padding(.horizontal, 16)
                     }
                 }
+                // 1.23.252 补 同一位歌手在曲库标签里的各种写法（多语言 / 简繁 / 昵称合并后），只展示
+                if spellings.count > 1 { ArtistSpellingsBlock(names: spellings) }
                 ArtistAboutCard(name: name)   // 1.23.223 歌手简介
             }
             .padding(.bottom, 120)
         }
         .ignoresSafeArea(edges: .top)
-        .background(TimeMeshBackground())   // 1.23.135 统一动态背景
+        .onScrollGeometryChange(for: CGFloat.self) { g in
+            (g.contentOffset.y + g.contentInsets.top).rounded()
+        } action: { _, y in
+            scroll.update(y, hero: heroH)
+        }
+            // 顶栏毛玻璃：滚过约 300pt 后出现（只读 scroll.collapsed）
+            ArtistTopGlass(scroll: scroll)
+        }
         .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -571,11 +589,12 @@ struct MusicArtistView: View {
             }
         }
         .toolbar {
+            // 1.23.252 补 收起后的顶栏：32pt 圆头像 + 小名字；大播放键滚出后出现小播放键（同一个播放动作）。始终占位，返回 / ⋯ 不移动
             ToolbarItem(placement: .principal) {
-                Text(ArtistAlias.display(name)).font(.headline).lineLimit(1).opacity(heroGone ? 1 : 0)
+                ArtistTitleChip(scroll: scroll, name: ArtistAlias.display(name), cover: heroCover, tint: bg, canPlay: !all.isEmpty) { player.play(all) }
             }
         }
-        .toolbarBackground(heroGone ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .hideTopEdge()
         .task(id: name) { photo = await ArtistPhotoStore.photo(ArtistAlias.canon(name)) }
         .sheet(isPresented: $merging) { ArtistMergeSheet(name: name) }
@@ -590,6 +609,18 @@ struct MusicArtistView: View {
             }
         }
         .task(id: latest?.cover) { tint = await CoverTint.color(latest?.cover) }
+        .task(id: heroKey) { await loadBlur(heroKey) }
+    }
+
+    /// 背景模糊图：用已解码 / 已下载的歌手图（没有就最新专辑封面），后台缩小模糊一次，按图片字符串缓存（和专辑页共用缓存）
+    private func loadBlur(_ key: String) async {
+        guard !key.isEmpty else { return }
+        if let c = AlbumLook.cachedBlur(key) { blurImg = c; blurKey = key; return }
+        guard let src = await AlbumLook.source(key), !Task.isCancelled else { return }
+        let out = await Task.detached(priority: .userInitiated) { HeroSync.blur(src) }.value
+        guard let out, !Task.isCancelled else { return }
+        AlbumLook.setBlur(out, key)
+        withAnimation(.easeOut(duration: 0.3)) { blurImg = out; blurKey = key }
     }
 
     private func sectionTitle(_ t: String) -> some View {
