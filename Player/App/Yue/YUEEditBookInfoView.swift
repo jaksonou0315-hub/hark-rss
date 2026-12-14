@@ -1,6 +1,6 @@
 // 封面与简介（2026-12-13）：编辑书籍信息 —— 书名、作者、出版社、简介；相册换封面 / 恢复默认 / 联网查找
 // 1.23.257：界面照录屏重做（白底、无卡片/Form）。尺寸全部固定（录屏 1020px 宽屏幕 ÷ 2.595 ≈ pt）：
-// 顶栏 60（文字中线 35）· 封面 136×198 · 胶囊 113/98×50 · 标签 14pt 高 20 · 输入框 347×50 圆角 12 · 简介框 172 高 ·
+// 顶栏 60（文字中线 35）· 封面 136×198 · 胶囊 44 高（1.23.258 统一，原 113/98×50）· 标签 14pt 高 20 · 输入框 347×50 圆角 12 · 简介框 172 高 ·
 // 「联网查找」面板顶边固定在页顶下 347pt，从底部升起盖住下半页，不推动下层。
 // 键盘：整页 ignoresSafeArea(.keyboard)，聚焦时不自动滚动（ScrollLock 把非手势滚动复位），只在键盘出现时给底部留出可手动滚动的余量。
 import SwiftUI
@@ -60,9 +60,7 @@ struct YUEEditBookInfoView: View {
         static let coverH: CGFloat = 198
         static let coverTop: CGFloat = 14        // 顶栏下 → 封面
         static let buttonsTop: CGFloat = 15      // 封面下 → 胶囊
-        static let buttonH: CGFloat = 50
-        static let albumW: CGFloat = 113         // 「从相册选择」
-        static let onlineW: CGFloat = 98         // 「联网查找」
+        static let buttonH: CGFloat = YUECapsuleMetrics.height   // 1.23.258 统一胶囊 44（原 50，宽 113/98 改为随文字 + 左右 22）
         static let buttonGap: CGFloat = 9
         static let firstLabelTop: CGFloat = 24   // 胶囊下 → 第一个标签
         static let labelH: CGFloat = 20
@@ -189,13 +187,11 @@ struct YUEEditBookInfoView: View {
 
                 HStack(spacing: M.buttonGap) {
                     PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
-                        capsuleLabel("从相册选择", width: M.albumW)
+                        Text("从相册选择")
                     }
-                    .buttonStyle(.plain)
-                    Button { openOnline() } label: {
-                        capsuleLabel("联网查找", width: M.onlineW)
-                    }
-                    .buttonStyle(.plain)
+                    .buttonStyle(capsuleStyle)
+                    Button("联网查找") { openOnline() }
+                        .buttonStyle(capsuleStyle)
                 }
                 .frame(height: M.buttonH)
                 .padding(.top, M.buttonsTop)
@@ -236,15 +232,9 @@ struct YUEEditBookInfoView: View {
         .ignoresSafeArea(.container, edges: .bottom)
     }
 
-    private func capsuleLabel(_ text: String, width: CGFloat) -> some View {
-        Text(text)
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(accent)
-            .lineLimit(1)
-            .fixedSize()
-            .frame(width: width, height: M.buttonH)
-            .background(Capsule().fill(Self.fieldFill))
-            .contentShape(Capsule())
+    /// 1.23.258：两颗米灰胶囊跟阅通道统一尺寸（高 44、17 semibold、左右 22，宽随文字）
+    private var capsuleStyle: YUECapsuleButtonStyle {
+        YUECapsuleButtonStyle(fill: Self.fieldFill, foreground: accent)
     }
 
     private func label(_ text: String) -> some View {

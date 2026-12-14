@@ -97,7 +97,7 @@ struct YUELibraryView: View {
     // MARK: 书架内容（两端共用）
 
     private var content: some View {
-            ScrollView {
+            libraryChrome(ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     if query.isEmpty && isPad && shelf == .all {
                         if isPad {
@@ -120,23 +120,13 @@ struct YUELibraryView: View {
                     }
                     if grid { gridView } else { listView }
                 }
-                .padding(.horizontal, isPad ? 32 : 20).padding(.bottom, 40)
-            }
-            .navigationTitle(isPad ? (shelf ?? .all).rawValue : "书库")
+                .padding(.horizontal, isPad ? 32 : 20).padding(.top, isPad ? 0 : 8).padding(.bottom, 40)
+            })
             // 从「文件」或其他 App 拖 TXT / EPUB / PDF 到书架即可导入（iPad 分屏好用）
             .dropDestination(for: URL.self) { urls, _ in
                 let ok = urls.filter { YUELibrary.isSupported($0) }
                 library.importBooks(ok)
                 return !ok.isEmpty
-            }
-            .searchable(text: $query, prompt: "书名或作者")
-            .toolbar {
-                Menu {
-                    Button { importing = true } label: { Label("从「文件」导入", systemImage: "folder") }
-                    Button { showWiFi = true } label: { Label("Wi‑Fi 传书", systemImage: "wifi") }
-                    Divider()
-                    Toggle(isOn: $autoFetchMetadata) { Label("导入后联网补全封面与简介", systemImage: "sparkles") }
-                } label: { Image(systemName: "plus") }
             }
             .navigationDestination(for: YUEBook.self) { YUEBookDetailView(book: $0, onRead: { reading = $0 }) }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .epub, .pdf], allowsMultipleSelection: true) { r in
@@ -163,6 +153,62 @@ struct YUELibraryView: View {
             .animation(.easeOut(duration: 0.2), value: library.importingCount)
             .sheet(isPresented: $showWiFi) { YUEWiFiTransferView() }
             .fullScreenCover(item: $reading) { YUEBookReader(book: $0).environmentObject(stats) }
+    }
+
+    /// 「＋」菜单内容（导入 / Wi‑Fi 传书 / 自动补全开关），iPad 工具栏与 iPhone 顶栏共用
+    @ViewBuilder private var addMenuItems: some View {
+        Button { importing = true } label: { Label("从「文件」导入", systemImage: "folder") }
+        Button { showWiFi = true } label: { Label("Wi‑Fi 传书", systemImage: "wifi") }
+        Divider()
+        Toggle(isOn: $autoFetchMetadata) { Label("导入后联网补全封面与简介", systemImage: "sparkles") }
+    }
+
+    /// 1.23.258：iPad 保持原样（分类大标题 + 系统 searchable + 工具栏 ＋）；
+    /// iPhone 隐藏导航栏（不再显示「书库」二字），顶部固定一行「搜索框 + ＋」，始终可见、不随滚动隐藏。
+    @ViewBuilder private func libraryChrome<V: View>(_ v: V) -> some View {
+        if isPad {
+            v.navigationTitle((shelf ?? .all).rawValue)
+                .searchable(text: $query, prompt: "书名或作者")
+                .toolbar {
+                    Menu { addMenuItems } label: { Image(systemName: "plus") }
+                }
+        } else {
+            v.toolbar(.hidden, for: .navigationBar)
+                .scrollDismissesKeyboard(.immediately)
+                .safeAreaInset(edge: .top, spacing: 0) { phoneSearchBar }
+        }
+    }
+
+    /// iPhone 书库顶栏：44pt 高胶囊搜索框 + 44×44 圆形「＋」
+    private var phoneSearchBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("书名或作者", text: $query)
+                    .font(.system(size: 17))
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清除")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: YUECapsuleMetrics.height)
+            .background(Color(.tertiarySystemFill), in: Capsule())
+            Menu { addMenuItems } label: {
+                YUECircleIcon(systemName: "plus", foreground: .yueAccent)
+            }
+            .accessibilityLabel("添加书籍")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+        .background(Color(.systemBackground).ignoresSafeArea(edges: .top))
     }
 
     // MARK: iPhone 主页（仿 Apple 图书「主页」）
@@ -249,12 +295,9 @@ struct YUELibraryView: View {
                     Text(b.author).font(.subheadline).foregroundStyle(.secondary)
                     Text("已读 \(Int(pct * 100))% · 剩余约 \(library.minutesLeft(of: b)) 分钟")
                         .font(.caption).foregroundStyle(.secondary).padding(.top, 4)
-                    Button { homeReading = b } label: {
-                        Text("继续").font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 22).padding(.vertical, 8)
-                            .background(Color.bookAccent(b), in: Capsule()).foregroundStyle(.white)
-                    }
-                    .padding(.top, 6)
+                    Button("继续") { homeReading = b }
+                        .buttonStyle(YUECapsuleButtonStyle(fill: Color.bookAccent(b), foreground: .white))
+                        .padding(.top, 6)
                 }
                 Spacer(minLength: 0)
             }
@@ -290,14 +333,23 @@ struct YUELibraryView: View {
     }
 
     private var gridView: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: isPad ? 140 : 100), spacing: isPad ? 28 : 18)], spacing: isPad ? 30 : 22) {
+        // 1.23.258：iPhone 固定一行 3 本（三等分），iPad 仍为自适应列
+        let columns = isPad
+            ? [GridItem(.adaptive(minimum: 140), spacing: 28)]
+            : Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: isPad ? 30 : 20) {
             ForEach(shown) { b in
                 NavigationLink(value: b) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: isPad ? 8 : 6) {
                         YUECover(book: b).aspectRatio(0.69, contentMode: .fit)
-                        Text(b.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                        Text(percentText(b)).font(.caption).foregroundStyle(.secondary)
+                        Text(b.title).font(isPad ? .subheadline.weight(.medium) : .footnote.weight(.medium))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(percentText(b)).font(isPad ? .caption : .caption2).foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.lift)                       // iPad 触控板/鼠标悬停浮起

@@ -248,10 +248,9 @@ struct YUEReaderView: View {
                     if chapter + 1 < book.chapters.count {
                         Button { go(to: chapter + 1, page: 0); proxy.scrollTo("top") } label: {
                             Text("下一章 · \(book.chapters[chapter + 1].title)")
-                                .frame(maxWidth: .infinity, minHeight: 48)
-                                .overlay(Capsule().stroke(theme.fg.opacity(0.25)))
                         }
-                        .foregroundStyle(theme.fg)
+                        .buttonStyle(YUECapsuleButtonStyle(fill: .clear, foreground: theme.fg, width: .fill,
+                                                           stroke: theme.fg.opacity(0.25)))
                         .padding(.vertical, 24)
                     } else {
                         Text("— 全书完 —").font(.footnote).foregroundStyle(theme.fg.opacity(0.5))

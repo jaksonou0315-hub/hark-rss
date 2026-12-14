@@ -3,6 +3,8 @@ import SwiftUI
 // 页面 2：书籍详情 —— 封面、出版社、简介、进度、目录，点任意章节直接读
 struct YUEBookDetailView: View {
     @EnvironmentObject var library: YUELibrary
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dismiss) private var dismiss
     let book: YUEBook
     var onRead: (YUEBook) -> Void
 
@@ -17,17 +19,22 @@ struct YUEBookDetailView: View {
         let p = library.progress(of: book)
         List {
             Section {
-                VStack(spacing: 14) {
+                // 1.23.258：间距固定（封面 118×172 → 16 → 书名/作者 → 18 → 统计 → 20 → 主按钮 160×44），
+                // 统计三列等宽 72，数字变化不推动左右；主按钮不再通栏
+                VStack(spacing: 0) {
                     YUECover(book: book).frame(width: 118, height: 172)
                     VStack(spacing: 4) {
                         Text(book.title).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
+                            .lineLimit(2)
                         Text(book.format == .txt ? book.author : "\(book.author) · \(book.format.displayName)")
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         if let pub = book.publisher, !pub.isEmpty {
-                            Text(pub).font(.footnote).foregroundStyle(.secondary)
+                            Text(pub).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
-                    HStack(spacing: 28) {
+                    .padding(.top, 16)
+                    HStack(spacing: 12) {
                         if book.format == .pdf {
                             stat("\(book.pageCount ?? 0)", "页数")
                             stat("\(book.chapters.count)", "目录")
@@ -37,18 +44,15 @@ struct YUEBookDetailView: View {
                         }
                         stat("\(Int(library.percent(of: book) * 100))%", "已读")
                     }
-                    Button {
-                        onRead(book)
-                    } label: {
-                        Text(p.lastRead == nil ? "开始阅读" : "继续阅读")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
+                    .padding(.top, 18)
+                    Button(p.lastRead == nil ? "开始阅读" : "继续阅读") { onRead(book) }
+                        .buttonStyle(YUECapsuleButtonStyle(fill: Color.bookAccent(book), foreground: .white,
+                                                           width: .fixed(YUECapsuleMetrics.primaryWidth)))
+                        .padding(.top, 20)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.top, isPhone ? 4 : 8)
+                .padding(.bottom, 8)
                 .listRowBackground(Color.clear)
             }
 
@@ -78,12 +82,8 @@ struct YUEBookDetailView: View {
                 }
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("编辑") { editing = true }
-            }
-        }
+        .modifier(DetailChrome(isPhone: isPhone, accent: Color.bookAccent(book),
+                               back: { dismiss() }, edit: { editing = true }))
         .sheet(isPresented: $editing) {
             YUEEditBookInfoView(book: current).environmentObject(library)
         }
@@ -141,8 +141,50 @@ struct YUEBookDetailView: View {
 
     private func stat(_ v: String, _ l: String) -> some View {
         VStack(spacing: 2) {
-            Text(v).font(.headline.monospacedDigit())
-            Text(l).font(.caption).foregroundStyle(.secondary)
+            Text(v).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(width: 72)
+    }
+
+    private var isPhone: Bool { sizeClass != .regular }
+}
+
+/// 1.23.258 详情页顶栏。iPhone：隐藏系统导航栏，左 44×44 圆形返回、右「编辑」统一胶囊（44 高 / 17 semibold / 左右 22），
+/// 浮在列表上方固定不动；边缘右滑返回由 SwipeBack.swift 保留。iPad：保持系统导航栏与「编辑」不变（侧栏按钮还在）。
+private struct DetailChrome: ViewModifier {
+    let isPhone: Bool
+    let accent: Color
+    let back: () -> Void
+    let edit: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isPhone {
+            content
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationBarBackButtonHidden(true)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    HStack {
+                        Button(action: back) { YUECircleIcon(systemName: "chevron.left") }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("返回")
+                        Spacer(minLength: 0)
+                        Button("编辑", action: edit)
+                            .buttonStyle(YUECapsuleButtonStyle(fill: .clear, foreground: accent, glass: true))
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+                }
+        } else {
+            content
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("编辑", action: edit)
+                    }
+                }
         }
     }
 }

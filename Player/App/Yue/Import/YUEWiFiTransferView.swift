@@ -95,21 +95,21 @@ struct YUEWiFiTransferView: View {
                     } label: {
                         Label(copied ? "已复制" : "复制地址", systemImage: copied ? "checkmark" : "doc.on.doc")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(YUECapsuleButtonStyle(fill: .yueAccent, foreground: .white))
 
                     Button {
                         server.refreshAddress()
                     } label: {
                         Label("刷新", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(YUECapsuleButtonStyle(fill: Color(.secondarySystemFill), foreground: .yueAccent))
                 }
             } else {
                 Text("未检测到 Wi-Fi 地址")
                     .font(.title3.weight(.semibold))
                 Text("请连接 Wi-Fi 后点刷新").foregroundStyle(.secondary)
                 Button("刷新") { server.refreshAddress() }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(YUECapsuleButtonStyle(fill: Color(.secondarySystemFill), foreground: .yueAccent))
             }
         }
         .padding(.vertical, 8)
