@@ -27,6 +27,7 @@ struct YUEEditBookInfoView: View {
     @State private var message: String?
 
     @State private var showOnline = false
+    @State private var showWebLookup = false   // 1.23.264 网页查找
     @FocusState private var focus: Field?
     enum Field: Hashable { case title, author, publisher, summary }
 
@@ -76,6 +77,8 @@ struct YUEEditBookInfoView: View {
         static let thumbW: CGFloat = 50
         static let thumbH: CGFloat = 74
         static let rowLineH: CGFloat = 23.5
+        static let wPhoto: CGFloat = 112         // 1.23.264 三颗胶囊固定宽
+        static let wLookup: CGFloat = 100
     }
 
     private static let fieldFill = Color(red: 235/255, green: 236/255, blue: 231/255)   // #EBECE7
@@ -128,6 +131,26 @@ struct YUEEditBookInfoView: View {
         .alert("提示", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好") { message = nil }
         } message: { Text(message ?? "") }
+        .sheet(isPresented: $showWebLookup) {
+            let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            YUEWebLookupView(query: t.isEmpty ? book.title : t,
+                             current: YUEWebLookupFill(title: title, author: author, publisher: publisher, summary: summary),
+                             accent: accent) { fill in applyWeb(fill) }
+                .environment(\.colorScheme, .light)
+        }
+    }
+
+    /// 网页查找确认后写回草稿（不保存，仍需点「完成」）
+    private func applyWeb(_ fill: YUEWebLookupFill) {
+        if let d = fill.coverJPEG { coverChange = .image(d) }
+        if let t = fill.title { title = t }
+        if let a = fill.author { author = a }
+        if let p = fill.publisher { publisher = p }
+        if let s = fill.summary { summary = s }
+        if fill.coverFailed {
+            // 等网页查找的抽屉收起后再弹，避免和 dismiss 抢
+            Task { try? await Task.sleep(for: .milliseconds(600)); message = "封面下载失败，其余已填入" }
+        }
     }
 
     // MARK: 顶栏：取消 · 编辑信息 · 完成
@@ -189,9 +212,11 @@ struct YUEEditBookInfoView: View {
                     PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
                         Text("从相册选择")
                     }
-                    .buttonStyle(capsuleStyle)
+                    .buttonStyle(capsuleStyle(M.wPhoto))
                     Button("联网查找") { openOnline() }
-                        .buttonStyle(capsuleStyle)
+                        .buttonStyle(capsuleStyle(M.wLookup))
+                    Button("网页查找") { focus = nil; showWebLookup = true }   // 1.23.264
+                        .buttonStyle(capsuleStyle(M.wLookup))
                 }
                 .frame(height: M.buttonH)
                 .padding(.top, M.buttonsTop)
@@ -232,9 +257,10 @@ struct YUEEditBookInfoView: View {
         .ignoresSafeArea(.container, edges: .bottom)
     }
 
-    /// 1.23.258：两颗米灰胶囊跟阅通道统一尺寸（高 44、17 semibold、左右 22，宽随文字）
-    private var capsuleStyle: YUECapsuleButtonStyle {
-        YUECapsuleButtonStyle(fill: Self.fieldFill, foreground: accent)
+    /// 1.23.258：米灰胶囊跟阅通道统一尺寸（高 44、17 semibold）。
+    /// 1.23.264 加了第三颗「网页查找」：三颗改固定宽（112 + 100 + 100 + 间距 18 = 330，窄屏也放得下、不随文字跳）
+    private func capsuleStyle(_ w: CGFloat) -> YUECapsuleButtonStyle {
+        YUECapsuleButtonStyle(fill: Self.fieldFill, foreground: accent, width: .fixed(w))
     }
 
     private func label(_ text: String) -> some View {
