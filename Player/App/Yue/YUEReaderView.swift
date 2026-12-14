@@ -333,9 +333,8 @@ struct YUEReaderView: View {
                             YUEReaderSettings(fontSize: $fontSize, lineSpacing: $lineSpacing, theme: $theme, mode: $mode, font: $font, conversion: $conversion, accent: accent)
                                 .tint(accent)
                                 .frame(minWidth: 380, idealWidth: 420, minHeight: 560)
-                                .presentationDetents([.height(560), .large])
+                                .presentationDetents([.height(620), .large])
                                 .presentationDragIndicator(.visible)
-                                .presentationBackground(.regularMaterial)
                         }
                 }
             }
@@ -522,6 +521,8 @@ struct YUEReaderView: View {
 
 // MARK: - 阅读设置
 
+/// 1.23.260：照旧版 Hark「阅读外观」（ReadingLookSheet，1.23.240 风格）重做——
+/// 左对齐标题 + 小灰分组标签：字号滑杆卡片 / 主题方块 / 翻页方式 / 字体胶囊 / 行距+边距并排；面板底色跟随阅读主题
 struct YUEReaderSettings: View {
     @Binding var fontSize: Double
     @Binding var lineSpacing: Double
@@ -529,158 +530,140 @@ struct YUEReaderSettings: View {
     @Binding var mode: YUEReadMode
     @Binding var font: YUEReaderFont
     @Binding var conversion: YUEConversionMode   // 繁简转换（合并书斋）
-    var accent: Color = .yueAccent          // 跟随本书封面色
-    @State private var brightness = Double(currentScreen?.brightness ?? 0.6)
-    // 自定义字体（合并书斋 FontManager）
+    var accent: Color = .yueAccent          // 跟随本书封面色（外层 .tint 用；本面板按旧版配色）
+    // 自定义字体（合并书斋 FontManager）；「黑体」用系统内置 STHeitiSC-Light 走 .custom 通道，不动数据层
     @AppStorage("customFontName") private var customFontName = ""
-    // 字间距 / 边距（2026-12-13）：直接读写 AppStorage，阅读器里的同名 AppStorage 会随之更新并重新分页
-    @AppStorage("letterSpacing") private var letterSpacing: YUELetterSpacing = .standard
+    // 边距（2026-12-13）：直接读写 AppStorage，阅读器里的同名 AppStorage 会随之更新并重新分页
     @AppStorage("pageMargin") private var pageMargin: YUEPageMargin = .standard
     @State private var importingFont = false
     @State private var fontError: String?
+    @State private var imported: [YUEFontEntry] = YUEFontManager.shared.availableFonts().filter(\.isImported)
 
-    // 仿 Apple 图书「主题与设置」：分组圆角卡片 + 实时预览 + 主题方块
+    private static let heiti = "STHeitiSC-Light"
+    private static let sliderRed = Color(red: 0.89, green: 0.24, blue: 0.36)
+    private static let selectBlue = Color(.systemBlue)
+
+    /// 面板底色 / 卡片色（旧版 ReadTheme.panelBG / cardBG，按阅读主题）
+    private var panelBG: Color {
+        switch theme { case .paper: Color(hex: 0xF2F2F7); case .sepia: Color(hex: 0xEADCC0)
+        case .mint: Color(hex: 0xC6DEC8); case .night: Color(hex: 0x1C1C1E) }
+    }
+    private var cardBG: Color {
+        switch theme { case .paper: Color(hex: 0xFFFFFF); case .sepia: Color(hex: 0xF8F0DF)
+        case .mint: Color(hex: 0xE6F2E6); case .night: Color(hex: 0x2C2C2E) }
+    }
+    /// 主题方块下的名称（照旧版）
+    private func themeTitle(_ t: YUEReaderTheme) -> String {
+        switch t { case .paper: "标准"; case .sepia: "纸张"; case .mint: "护眼"; case .night: "夜间" }
+    }
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                Text("主题与设置").font(.system(.headline, design: .serif))
-                    .frame(maxWidth: .infinity).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 18) {
+                Text("阅读外观").font(.title3.bold()).padding(.top, 6)
 
-                // 实时预览：当前字体、字号、行距、背景
-                Text("春江潮水连海平，海上明月共潮生。滟滟随波千万里，何处春江无月明。")
-                    .font(font.font(fontSize)).kerning(letterSpacing.kern(CGFloat(fontSize))).lineSpacing(lineSpacing)
-                    .foregroundStyle(theme.fg).lineLimit(3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 16).padding(.horizontal, pageMargin.points)
-                    .background(theme.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.gray.opacity(0.2)))
-                    .animation(.easeOut(duration: 0.15), value: fontSize)
-                    .animation(.easeOut(duration: 0.15), value: letterSpacing)
-                    .animation(.easeOut(duration: 0.15), value: pageMargin)
-
-                // 字号：左右两半的胶囊按钮，中间显示字号
-                HStack(spacing: 0) {
-                    stepButton(size: 15) { fontSize = max(14, fontSize - 1) }
-                    Divider().frame(height: 26)
-                    Text("\(Int(fontSize))").font(.subheadline.monospacedDigit().weight(.medium))
-                        .frame(width: 56)
-                    Divider().frame(height: 26)
-                    stepButton(size: 22) { fontSize = min(30, fontSize + 1) }
+                block("字号") {
+                    HStack(spacing: 12) {
+                        Text("A").font(.footnote).foregroundStyle(.secondary)
+                        Slider(value: Binding(get: { fontSize }, set: { fontSize = $0.rounded() }), in: 12...36, step: 1)
+                            .tint(Self.sliderRed)
+                        Text("A").font(.title2)
+                        Text("\(Int(fontSize))").font(.footnote.monospacedDigit()).frame(width: 24)
+                    }
+                    .padding(.horizontal, 14).frame(height: 50)
+                    .background(cardBG, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                .frame(height: 48)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-                // 亮度
-                HStack(spacing: 12) {
-                    Image(systemName: "sun.min").foregroundStyle(.secondary)
-                    Slider(value: $brightness, in: 0.05...1)
-                        .onChange(of: brightness) { _, v in currentScreen?.brightness = v }
-                    Image(systemName: "sun.max.fill").foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 16).frame(height: 48)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                // 主题方块：大「Aa」+ 名称，选中描边为封面色
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-                    ForEach(YUEReaderTheme.allCases) { t in
-                        Button { theme = t } label: {
-                            VStack(spacing: 4) {
-                                Text("Aa").font(.system(size: 22, weight: .semibold, design: .serif))
-                                Text(t.name).font(.caption2)
+                block("主题") {
+                    HStack(spacing: 10) {
+                        ForEach(YUEReaderTheme.allCases) { th in
+                            Button { theme = th } label: {
+                                VStack(spacing: 6) {
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(th.bg)
+                                        .frame(height: 78)
+                                        .overlay(alignment: .topLeading) {
+                                            VStack(alignment: .leading, spacing: 5) {
+                                                Text("山海之间").font(.system(size: 9, weight: .bold)).foregroundStyle(th.fg)
+                                                ForEach(0..<4, id: \.self) { i in
+                                                    Capsule().fill(th.fg.opacity(0.35)).frame(height: 3).padding(.trailing, i == 3 ? 16 : 0)
+                                                }
+                                            }
+                                            .padding(9)
+                                        }
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .stroke(theme == th ? Self.selectBlue : Color.secondary.opacity(0.3), lineWidth: theme == th ? 2 : 0.7)
+                                        }
+                                    Text(themeTitle(th)).font(.caption.weight(theme == th ? .semibold : .regular))
+                                        .foregroundStyle(theme == th ? Color.primary : Color.secondary)
+                                }
                             }
-                            .foregroundStyle(t.fg)
-                            .frame(maxWidth: .infinity, minHeight: 72)
-                            .background(t.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(theme == t ? accent : .gray.opacity(0.25), lineWidth: theme == t ? 2.5 : 1))
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(theme == th ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(theme == t ? .isSelected : [])
                     }
                 }
 
-                // 自定义：字体 / 行距 / 字间距 / 边距 / 翻页
-                VStack(spacing: 0) {
-                    row("字体") {
-                        Picker("", selection: $font) { ForEach(YUEReaderFont.allCases) { Text($0.rawValue).tag($0) } }
-                            .pickerStyle(.segmented)
+                block("翻页方式") {
+                    Picker("", selection: $mode) { Text("左右翻页").tag(YUEReadMode.page); Text("上下滚动").tag(YUEReadMode.scroll) }
+                        .pickerStyle(.segmented)
+                }
+
+                block("字体") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            chip("系统", on: font == .system) { font = .system }
+                            chip("宋体", on: font == .serif) { font = .serif }
+                            chip("楷体", on: font == .kai) { font = .kai }
+                            chip("黑体", on: font == .custom && customFontName == Self.heiti) { customFontName = Self.heiti; font = .custom }
+                            ForEach(imported) { f in
+                                chip(f.displayName, on: font == .custom && customFontName == f.name) { customFontName = f.name; font = .custom }
+                                    .contextMenu {
+                                        Button(role: .destructive) { removeFont(f) } label: { Label("删除这个字体", systemImage: "trash") }
+                                    }
+                            }
+                            chip("＋导入", on: false) { importingFont = true }
+                        }
                     }
-                    Divider().padding(.leading, 16)
-                    row("字库") { customFontMenu }
-                    Divider().padding(.leading, 16)
-                    row("行距") {
+                }
+
+                HStack(alignment: .top, spacing: 14) {
+                    block("行距") {
                         Picker("", selection: $lineSpacing) {
                             Text("紧凑").tag(6.0); Text("标准").tag(10.0); Text("宽松").tag(16.0)
                         }
                         .pickerStyle(.segmented)
                     }
-                    Divider().padding(.leading, 16)
-                    row("字间距") {
-                        Picker("", selection: $letterSpacing) {
-                            ForEach(YUELetterSpacing.allCases) { Text($0.name).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    Divider().padding(.leading, 16)
-                    row("边距") {
+                    block("边距") {
                         Picker("", selection: $pageMargin) {
                             ForEach(YUEPageMargin.allCases) { Text($0.name).tag($0) }
                         }
                         .pickerStyle(.segmented)
                     }
-                    Divider().padding(.leading, 16)
-                    row("翻页") {
-                        Picker("", selection: $mode) { ForEach(YUEReadMode.allCases) { Text($0.rawValue).tag($0) } }
-                            .pickerStyle(.segmented)
-                    }
-                    Divider().padding(.leading, 16)
-                    row("繁简") {
-                        Picker("", selection: $conversion) {
-                            ForEach(YUEConversionMode.allCases) { Text($0.displayName).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                    }
                 }
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .padding(.horizontal, 18).padding(.vertical, 14)
-        }
-    }
 
-    /// 自定义字体：选择已导入的字体，或从「文件」导入 ttf / otf / ttc
-    private var customFontMenu: some View {
-        let imported = YUEFontManager.shared.availableFonts().filter(\.isImported)
-        let current = imported.first { $0.name == customFontName }?.displayName
-        return Menu {
-            ForEach(imported) { f in
-                Button {
-                    customFontName = f.name
-                    font = .custom
-                } label: {
-                    if f.name == customFontName && font == .custom {
-                        Label(f.displayName, systemImage: "checkmark")
-                    } else {
-                        Text(f.displayName)
+                // 旧版没有；Yue 唯一的繁简入口，按同样式保留在最后
+                block("繁简") {
+                    Picker("", selection: $conversion) {
+                        ForEach(YUEConversionMode.allCases) { Text($0.displayName).tag($0) }
                     }
+                    .pickerStyle(.segmented)
                 }
             }
-            if !imported.isEmpty { Divider() }
-            Button { importingFont = true } label: { Label("导入字体…", systemImage: "square.and.arrow.down") }
-        } label: {
-            HStack {
-                Text(current ?? (imported.isEmpty ? "导入字体文件（ttf / otf）" : "选择自定义字体"))
-                    .font(.subheadline).foregroundStyle(current == nil ? Color.secondary : Color.primary).lineLimit(1)
-                Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
-            }
-            .contentShape(Rectangle())
+            .padding(20)
         }
+        .scrollContentBackground(.hidden)
+        .background(panelBG.ignoresSafeArea())
+        .environment(\.colorScheme, theme.isDark ? .dark : .light)
+        .presentationBackground(panelBG)
+        .animation(.easeOut(duration: 0.15), value: theme)
         .fileImporter(isPresented: $importingFont, allowedContentTypes: [.font], allowsMultipleSelection: false) { r in
             do {
                 guard let url = try r.get().first else { return }
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 if let first = try YUEFontManager.shared.importFont(from: url).first {
+                    imported = YUEFontManager.shared.availableFonts().filter(\.isImported)
                     customFontName = first.name
                     font = .custom
                 }
@@ -691,20 +674,29 @@ struct YUEReaderSettings: View {
         } message: { Text(fontError ?? "") }
     }
 
-    private func stepButton(size: CGFloat, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text("A").font(.system(size: size, weight: .medium, design: .serif))
-                .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
-        }
-        .foregroundStyle(.primary)
+    private func removeFont(_ f: YUEFontEntry) {
+        YUEFontManager.shared.removeImportedFont(f)
+        imported = YUEFontManager.shared.availableFonts().filter(\.isImported)
+        if font == .custom && customFontName == f.name { font = .serif; customFontName = "" }
     }
 
-    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: 14) {
-            Text(label).font(.subheadline).lineLimit(1).frame(width: 48, alignment: .leading)
-            content()
+    private func block<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(t).font(.footnote).foregroundStyle(.secondary)
+            c()
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func chip(_ t: String, on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(t).font(.subheadline.weight(on ? .semibold : .regular))
+                .padding(.horizontal, 16).frame(height: 36)
+                .background { if on { Capsule().fill(Self.selectBlue.opacity(0.18)) } else { Capsule().fill(cardBG) } }
+                .overlay { Capsule().stroke(on ? Self.selectBlue : Color.secondary.opacity(0.25), lineWidth: on ? 1.5 : 0.7) }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

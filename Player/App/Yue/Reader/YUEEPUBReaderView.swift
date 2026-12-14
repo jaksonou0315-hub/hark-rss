@@ -195,9 +195,8 @@ struct YUEEPUBReaderView: View {
                                            font: $font, conversion: $conversion, accent: accent)
                                 .tint(accent)
                                 .frame(minWidth: 380, idealWidth: 420, minHeight: 560)
-                                .presentationDetents([.height(560), .large])
+                                .presentationDetents([.height(620), .large])
                                 .presentationDragIndicator(.visible)
-                                .presentationBackground(.regularMaterial)
                         }
                 }
             }
