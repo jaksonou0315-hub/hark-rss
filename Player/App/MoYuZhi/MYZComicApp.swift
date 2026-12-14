@@ -83,8 +83,8 @@ struct AmbientBackground: View {
         ZStack {
             Ink.paper
             if let book, let img = UIImage(contentsOfFile: Store.cover(book.id).path) {
-                Image(uiImage: img).resizable().scaledToFill()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Color.clear
+                    .overlay { Image(uiImage: img).resizable().scaledToFill() }   // 1.23.254 不撑大布局
                     .scaleEffect(1.4)
                     .blur(radius: 60)
                     .opacity(strength)
@@ -152,7 +152,11 @@ struct Cover: View {
     var progress: Double? = nil      // 0…1，书架上在封面底部画一条朱红进度
     var badge = false                // 右上角格式角标
     var body: some View {
-        Group {
+        // 1.23.254 修：原来 scaledToFill 的图直接套 aspectRatio，封面不是 2:3 时会报出比格子大的尺寸，
+        // 书架被撑宽、整页内容被推到左边；详情页封面也超出 120pt。改为 2:3 的透明底定尺寸、图片放 overlay 裁切
+        Color.clear
+        .aspectRatio(2/3, contentMode: .fit)
+        .overlay {
             if let img = UIImage(contentsOfFile: Store.cover(book.id).path) {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
@@ -163,7 +167,7 @@ struct Cover: View {
                 }
             }
         }
-        .aspectRatio(2/3, contentMode: .fit)
+        .clipped()
         .overlay(alignment: .topTrailing) {
             if badge {
                 Text(book.format.rawValue).font(Ink.tiny.weight(.bold)).foregroundStyle(Ink.paper)
@@ -528,12 +532,15 @@ struct BookDetailView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 ZStack(alignment: .bottomLeading) {
-                    Group {
+                    // 1.23.254 修：图片放 overlay，模糊头图不再把整页撑得比屏幕宽
+                    Color.clear
+                    .frame(height: 300).frame(maxWidth: .infinity)
+                    .overlay {
                         if let img = UIImage(contentsOfFile: Store.cover(book.id).path) {
                             Image(uiImage: img).resizable().scaledToFill()
                         } else { Ink.ink }
                     }
-                    .frame(height: 300).frame(maxWidth: .infinity).clipped()
+                    .clipped()
                     .blur(radius: 30).opacity(0.7)
                     .mask(LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .center, endPoint: .bottom))
 
