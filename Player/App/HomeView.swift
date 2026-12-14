@@ -929,6 +929,7 @@ struct HomeView: View {
     @State private var buildGen = 0
     @State private var bgDirty = false
     @State private var heroSync = HeroSync()
+    @State private var scrollTopInset: CGFloat? = nil   // 1.23.254 海报顶边贴屏幕顶
     @Namespace private var detailNS      // 1.23.252 海报 ↔ 详情页 zoom 转场
 
     var body: some View {
@@ -943,7 +944,7 @@ struct HomeView: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 26) {
-                            HeroCarousel(items: shelves.hero, sync: heroSync)
+                            HeroCarousel(items: shelves.hero, sync: heroSync, topInset: scrollTopInset)
                             banners
                             continueRow
                             wideRow("最近更新", shelves.recent)
@@ -965,6 +966,9 @@ struct HomeView: View {
                     }
                     .scrollIndicators(.hidden)
                     .ignoresSafeArea(edges: .top)
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, v in
+                        if scrollTopInset != v { scrollTopInset = v }
+                    }
                     .refreshable { await library.scanNewOnly() }     // pull = 只扫新增（1.23.65 含 115，限速串行）
                     // hide the top controls while scrolling down, bring them back on any upward scroll (or at the top)
                     .onScrollGeometryChange(for: CGFloat.self) { g in g.contentOffset.y + g.contentInsets.top } action: { old, y in
@@ -1329,6 +1333,9 @@ struct HeroCarousel: View {
     var underStatusBar = true
     /// 1.23.252 背景同步轮播：给了就把位置和图片报给独立背景层
     var sync: HeroSync? = nil
+    /// 1.23.254：ScrollView 实际给内容加的顶部内边距（onScrollGeometryChange 量到的）。
+    /// 原来固定减 safeTop，返回页面后有时内边距变成 0，海报就被多推上去一截（用户 IMG_5453）
+    var topInset: CGFloat? = nil
     @State private var page = 0
     @State private var logos: [String: URL] = [:]
     @State private var metas: [String: TMDBDetails] = [:]
@@ -1376,7 +1383,7 @@ struct HeroCarousel: View {
                 }
             }
             .frame(height: heroH)
-            .padding(.top, -safeTop)
+            .padding(.top, -(underStatusBar ? (topInset ?? safeTop) : 0))
             .task(id: items.map(\.id)) { sync?.set(items.map(bgURL)) }
             .onChange(of: page) { _, p in
                 // 自动轮播 / 点到另一页：背景跟着同一段动画淡过去

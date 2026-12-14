@@ -92,6 +92,7 @@ struct BrandPageView: View {
     @State private var groups: [BrandGroup] = []
     @State private var pending = false
     @State private var heroSync = HeroSync()   // 1.23.252
+    @State private var scrollTopInset: CGFloat? = nil   // 1.23.254
 
     struct BrandGroup: Identifiable {
         var id: String { sub.rawValue }
@@ -129,7 +130,7 @@ struct BrandPageView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     if !hero.isEmpty {
-                        HeroCarousel(items: hero, sync: heroSync)          // 和首页一样顶到最上面
+                        HeroCarousel(items: hero, sync: heroSync, topInset: scrollTopInset)          // 和首页一样顶到最上面
                     } else {
                         Color.clear.frame(height: 100)
                     }
@@ -147,6 +148,9 @@ struct BrandPageView: View {
             }
             .scrollIndicators(.hidden)
             .ignoresSafeArea(edges: .top)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, v in
+                if scrollTopInset != v { scrollTopInset = v }
+            }
             .posterTopFade(hero.first?.poster?.absoluteString)
         }
         .navigationBarTitleDisplayMode(.inline)

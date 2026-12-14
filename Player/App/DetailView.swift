@@ -830,7 +830,7 @@ struct DetailView: View {
     @ViewBuilder private var genres: some View {
         if let g = details?.genres, !g.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text("风格").font(.title2.bold())
+                Text("风格").font(.title2.bold()).padding(.horizontal, 20)   // 1.23.254 与其他标题对齐
                 // 1.23.39：胶囊按文字宽度，不换行；放不下就横向滑动（原来两字标签被挤成竖排）
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
