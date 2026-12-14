@@ -30,39 +30,110 @@ enum YUEMetadataFetcher {
 
     // MARK: - 入口
 
-    /// 先 Google Books（书名+作者 → 仅书名），都没有再 Open Library（书名+作者 → 仅书名）
-    static func search(title: String, author: String? = nil) async -> [YUEMetadataCandidate] {
+    /// 简繁统一（1.23.263）：书名/作者各发原文、简体、繁体（去重），原书名（译本）也一起搜。
+    /// 分阶段：Google（书名+作者）→ Google（仅书名）→ Google（不加 intitle 的自由词）→ Open Library（书名+作者）→ Open Library（仅书名）。
+    /// 每阶段各字形并发；结果累积去重，一旦累积结果里有书名/原书名折叠后对得上的就停；最后按匹配度排序（对得上的在前，不丢其它候选）。
+    static func search(title: String, author: String? = nil, originalTitle: String? = nil) async -> [YUEMetadataCandidate] {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return [] }
         let a = normalizedAuthor(author)
+        let orig = (originalTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if !a.isEmpty {
-            let r = await searchGoogleBooks(title: t, author: a)
-            if !r.isEmpty { return r }
+        // (书名, 作者) 成对按同一字形转换：原文/原文、简/简、繁/繁
+        var pairs: [(String, String)] = []
+        func addPair(_ x: String, _ y: String) {
+            guard !x.isEmpty, !pairs.contains(where: { $0.0 == x && $0.1 == y }) else { return }
+            pairs.append((x, y))
         }
-        let g = await searchGoogleBooks(title: t, author: "")
-        if !g.isEmpty { return g }
+        addPair(t, a)
+        addPair(YUEZhFold.hans(t), YUEZhFold.hans(a))
+        addPair(YUEZhFold.hant(t), YUEZhFold.hant(a))
+        if !orig.isEmpty, YUEZhFold.fold(orig) != YUEZhFold.fold(t) { addPair(orig, "") }
+        var titles: [String] = []
+        for p in pairs where !titles.contains(p.0) { titles.append(p.0) }
+        let withAuthor = a.isEmpty ? [] : pairs.filter { !$0.1.isEmpty }
 
-        if !a.isEmpty {
-            let r = await searchOpenLibrary(title: t, author: a)
-            if !r.isEmpty { return r }
+        var acc: [YUEMetadataCandidate] = []
+        func absorb(_ list: [YUEMetadataCandidate]) {
+            for c in list {
+                let k = dedupKey(c)
+                if let i = acc.firstIndex(where: { dedupKey($0) == k }) {
+                    // 同一本：缺什么补什么
+                    if acc[i].coverURL == nil { acc[i].coverURL = c.coverURL }
+                    if (acc[i].summary ?? "").isEmpty { acc[i].summary = c.summary }
+                    if (acc[i].publisher ?? "").isEmpty { acc[i].publisher = c.publisher }
+                } else {
+                    acc.append(c)
+                }
+            }
         }
-        return await searchOpenLibrary(title: t, author: "")
+        func done() -> Bool { !matching(acc, title: t, author: a, originalTitle: orig).isEmpty }
+
+        let stages: [[Job]] = [
+            withAuthor.map { Job.google($0.0, $0.1) },
+            titles.map { Job.google($0, "") },
+            pairs.map { Job.googleFree($0.1.isEmpty ? $0.0 : $0.0 + " " + $0.1) },
+            withAuthor.map { Job.openLibrary($0.0, $0.1) },
+            titles.map { Job.openLibrary($0, "") },
+        ]
+        for stage in stages where !stage.isEmpty {
+            let results: [[YUEMetadataCandidate]] = await withTaskGroup(of: (Int, [YUEMetadataCandidate]).self) { g in
+                for (i, job) in stage.enumerated() { g.addTask { (i, await run(job)) } }
+                var r = Array(repeating: [YUEMetadataCandidate](), count: stage.count)
+                for await (i, list) in g { r[i] = list }
+                return r
+            }
+            for list in results { absorb(list) }
+            if done() { break }
+        }
+        return ranked(acc, title: t, author: a, originalTitle: orig)
     }
 
-    /// 自动补全用：在候选里挑书名对得上的（互相包含，忽略空白与标点）；对不上返回 nil，避免张冠李戴
-    static func bestMatch(_ candidates: [YUEMetadataCandidate], title: String) -> YUEMetadataCandidate? {
-        matching(candidates, title: title).first
+    /// 自动补全用：在候选里挑书名对得上的（简繁、全半角、空白标点不敏感，互相包含）；对不上返回 nil，避免张冠李戴
+    static func bestMatch(_ candidates: [YUEMetadataCandidate], title: String, author: String? = nil, originalTitle: String? = nil) -> YUEMetadataCandidate? {
+        matching(candidates, title: title, author: author, originalTitle: originalTitle).first
     }
 
-    /// 所有书名对得上的候选（保持原顺序）
-    static func matching(_ candidates: [YUEMetadataCandidate], title: String) -> [YUEMetadataCandidate] {
-        let key = matchKey(title)
-        guard !key.isEmpty else { return [] }
-        return candidates.filter { c in
+    /// 所有书名（或原书名）对得上的候选；作者/译者也对得上的排前面，其余保持原顺序
+    static func matching(_ candidates: [YUEMetadataCandidate], title: String, author: String? = nil, originalTitle: String? = nil) -> [YUEMetadataCandidate] {
+        let keys = [matchKey(title), matchKey(originalTitle ?? "")].filter { !$0.isEmpty }
+        guard !keys.isEmpty else { return [] }
+        let hits = candidates.filter { c in
             let k = matchKey(c.title)
-            return !k.isEmpty && (k.contains(key) || key.contains(k))
+            return keys.contains { YUEZhFold.keysMatch(k, $0) }
         }
+        let a = normalizedAuthor(author)
+        guard !a.isEmpty else { return hits }
+        return hits.filter { YUEZhFold.sharePerson($0.author, a) } + hits.filter { !YUEZhFold.sharePerson($0.author, a) }
+    }
+
+    /// 全部候选按匹配度排：书名+作者 > 书名 > 只有作者/译者对得上 > 其它（编辑信息列表用，不过滤）
+    static func ranked(_ candidates: [YUEMetadataCandidate], title: String, author: String? = nil, originalTitle: String? = nil) -> [YUEMetadataCandidate] {
+        let a = normalizedAuthor(author)
+        let titled = matching(candidates, title: title, author: a, originalTitle: originalTitle)
+        let ids = Set(titled.map(\.id))
+        let rest = candidates.filter { !ids.contains($0.id) }
+        let byAuthor = a.isEmpty ? [] : rest.filter { YUEZhFold.sharePerson($0.author, a) }
+        let authorIDs = Set(byAuthor.map(\.id))
+        return titled + byAuthor + rest.filter { !authorIDs.contains($0.id) }
+    }
+
+    private enum Job: Sendable {
+        case google(String, String)
+        case googleFree(String)
+        case openLibrary(String, String)
+    }
+
+    private static func run(_ job: Job) async -> [YUEMetadataCandidate] {
+        switch job {
+        case .google(let t, let a): return await searchGoogleBooks(title: t, author: a)
+        case .googleFree(let q): return await searchGoogleBooks(freeText: q)
+        case .openLibrary(let t, let a): return await searchOpenLibrary(title: t, author: a)
+        }
+    }
+
+    private static func dedupKey(_ c: YUEMetadataCandidate) -> String {
+        c.source + "|" + matchKey(c.title) + "|" + YUEZhFold.fold(c.author)
     }
 
     /// 下载封面图；不是图片或太小（占位图）返回 nil
@@ -103,6 +174,15 @@ enum YUEMetadataFetcher {
     static func searchGoogleBooks(title: String, author: String) async -> [YUEMetadataCandidate] {
         var q = "intitle:" + title
         if !author.isEmpty { q += " inauthor:" + author }
+        return await googleQuery(q)
+    }
+
+    /// 不加 intitle/inauthor 的自由检索（译名、带副标题的书名 intitle 常常搜不到）
+    static func searchGoogleBooks(freeText: String) async -> [YUEMetadataCandidate] {
+        await googleQuery(freeText)
+    }
+
+    private static func googleQuery(_ q: String) async -> [YUEMetadataCandidate] {
         let s = "https://www.googleapis.com/books/v1/volumes?q=\(encode(q))&maxResults=\(maxResults)"
         guard let url = URL(string: s), let data = await get(url),
               let r = try? JSONDecoder().decode(GBResponse.self, from: data) else { return [] }
@@ -210,20 +290,15 @@ enum YUEMetadataFetcher {
         return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
     }
 
-    /// 「未知作者」等占位不参与查询
+    /// 「未知作者」等占位不参与查询；「[日]村上春树 著；林少华 译」只取第一个人名去查（译者等留给打分）
     private static func normalizedAuthor(_ author: String?) -> String {
         let a = (author ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return (a == "未知作者" || a == "佚名") ? "" : a
+        guard !YUEZhFold.isPlaceholderAuthor(a) else { return "" }
+        return YUEZhFold.people(a).first ?? ""
     }
 
-    /// 书名比对键：小写、去空白与常见标点
+    /// 书名比对键：全角半角、繁→简、小写、去空白与标点（·・ 书名号等）——简繁统一（1.23.263）
     private static func matchKey(_ s: String) -> String {
-        let drop = CharacterSet.whitespacesAndNewlines
-            .union(.punctuationCharacters)
-            .union(.symbols)
-            .union(CharacterSet(charactersIn: "\u{3000}《》「」『』"))
-        var out = String.UnicodeScalarView()
-        for u in s.lowercased().unicodeScalars where !drop.contains(u) { out.append(u) }
-        return String(out)
+        YUEZhFold.fold(s)
     }
 }

@@ -512,7 +512,8 @@ struct YUEEditBookInfoView: View {
         guard !searching else { return }
         searching = true
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        candidates = await YUEMetadataFetcher.search(title: t.isEmpty ? book.title : t, author: author)
+        candidates = await YUEMetadataFetcher.search(title: t.isEmpty ? book.title : t, author: author,
+                                                     originalTitle: YUEZhFold.originalTitle(in: summary) ?? YUEZhFold.originalTitle(in: book.summary))
         searching = false
         searched = true
     }

@@ -48,7 +48,7 @@ struct YUELibraryView: View {
     private var shown: [YUEBook] {
         let base = books(in: isPad ? (shelf ?? .all) : .all)
         return query.isEmpty ? base
-            : base.filter { $0.title.contains(query) || $0.author.contains(query) }
+            : base.filter { YUEZhFold.contains([$0.title, $0.author], query: query) }   // 简繁/全半角/标点空格不敏感（1.23.263）
     }
 
     var body: some View {

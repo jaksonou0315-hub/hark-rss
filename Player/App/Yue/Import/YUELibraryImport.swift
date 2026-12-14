@@ -101,8 +101,10 @@ extension YUELibrary {
         guard !targets.isEmpty else { return }
         Task {
             for target in targets {
-                let candidates = await YUEMetadataFetcher.search(title: target.title, author: target.author)
-                let matches = YUEMetadataFetcher.matching(candidates, title: target.title)
+                // 简繁统一（1.23.263）：原书名（译本简介里的「原书名：」）也一起搜/比，作者/译者对得上的优先
+                let orig = YUEZhFold.originalTitle(in: target.summary)
+                let candidates = await YUEMetadataFetcher.search(title: target.title, author: target.author, originalTitle: orig)
+                let matches = YUEMetadataFetcher.matching(candidates, title: target.title, author: target.author, originalTitle: orig)
                 let summary = matches.compactMap(\.summary).first { !$0.isEmpty }
                 let publisher = matches.compactMap(\.publisher).first { !$0.isEmpty }
 
