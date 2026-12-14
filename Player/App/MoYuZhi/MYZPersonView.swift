@@ -1,0 +1,165 @@
+import SwiftUI
+
+// 1.23.270 墨与纸：详情页封面放大转场 + 作者页 + 继续阅读卡片样式（用户授权的界面破例，只这三项；墨与纸其它界面不动）
+// - 转场 id「c|排|书 id」：书架 mshelf / 列表 mlist / 继续阅读 mcont / 作者页 mperson#页实例；Namespace 在 MYZRootView 书架栈根
+// - 作者页仿歌手页（MusicArtistView / BookPersonView），配色字号沿用墨与纸（米白纸 + 墨黑 + 朱红，Ink 字号表）：
+//   顶部大图（该作者第一本书的封面，后台缩图解码、淡入）0.5x 视差缩小淡出、名字随滚动缩小淡出、顶栏小标题淡入 + 毛玻璃；
+//   背景沿用 AmbientBackground（静态封面晕染，不加动态背景）；下面同一作者的漫画，点封面 zoom 进详情。
+// - 署名拆分 MYZPeople：按 / 、 , ; & | × 和前后带空格的 x 拆，去「作画 / 原作 / 著」等角色前后缀；
+//   比较键 ReadingPeople.keys（YUEZhFold 简繁折叠 + 括号别名）。只读墨与纸自己的书库
+
+/// 带转场来源的详情页路由（只放 id 和来源串，压栈很轻）
+struct MYZBookRoute: Hashable {
+    let id: UUID
+    let src: String
+}
+
+enum MYZZoom {
+    static func src(_ id: UUID, _ row: String) -> String { "c|" + row + "|" + id.uuidString }
+    static func route(_ id: UUID, _ row: String) -> MYZBookRoute { MYZBookRoute(id: id, src: src(id, row)) }
+}
+
+enum MYZPeople {
+    /// 一串署名拆成人名：「ONE / 村田雄介（作画）」「原作：A × 作画：B」→ ONE、村田雄介 / A、B
+    static func names(_ credit: String?) -> [String] {
+        guard var s = credit?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return [] }
+        for sep in [" x ", " X ", " ｘ ", "×", "✕"] { s = s.replacingOccurrences(of: sep, with: "/") }
+        let parts = s.components(separatedBy: CharacterSet(charactersIn: "/／、,，;；&＆|｜\n"))
+        let roles = "原作|作画|作畫|漫画|漫畫|原案|脚本|劇本|剧本|构成|構成|著"
+        var out: [String] = []
+        var seen = Set<String>()
+        for p in parts {
+            var n = p.trimmingCharacters(in: .whitespacesAndNewlines)
+            // 前缀「原作：」「作画:」
+            if let r = n.range(of: "^(" + roles + ")\\s*[:：]\\s*", options: .regularExpression) { n.removeSubrange(r) }
+            // 括号角色「（作画）」「(原作)」「【著】」
+            if let r = n.range(of: "\\s*[（(\\[【〔](" + roles + ")[）)\\]】〕]$", options: .regularExpression) { n.removeSubrange(r) }
+            // 行尾后缀「作画」「原作」「著」（剩下至少 1 个字才去）
+            if let r = n.range(of: "\\s*(" + roles + ")$", options: .regularExpression),
+               n.distance(from: n.startIndex, to: r.lowerBound) >= 1 { n.removeSubrange(r) }
+            n = n.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !n.isEmpty, !YUEZhFold.isPlaceholderAuthor(n) else { continue }
+            if seen.insert(YUEZhFold.fold(n)).inserted { out.append(n) }
+        }
+        return out
+    }
+}
+
+/// 作者页（name = 详情页上点的那一个人名）
+struct MYZPersonView: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let name: String
+    @State private var scroll = ArtistHeaderScroll()
+    @State private var shown = false
+    /// 本页实例标记：栈里同一作者的页面出现两次也不会有两个同 id 的 zoom 来源
+    @State private var scope = String(UUID().uuidString.prefix(6))
+
+    var body: some View {
+        let w = ReadingPeople.collect(library.books, people: { MYZPeople.names($0.author) }, for: [name])
+        let title = w.names.first ?? name
+        let hero = w.items.first
+        let heroH = min(Device.windowSize.width * 1.1, 600)
+        ZStack(alignment: .top) {
+            AmbientBackground(book: hero)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ReadingHeroImage(url: hero.map { Store.cover($0.id) }, placeholder: Ink.line, version: hero?.coverVersion ?? 0)
+                        .containerRelativeFrame(.horizontal)
+                        .frame(height: heroH)
+                        .clipped()
+                        .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .clear, location: 1)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .modifier(ArtistParallaxHero(height: heroH))
+                    VStack(spacing: 8) {
+                        Text(title).font(Ink.large).foregroundStyle(Ink.ink).lineLimit(2).minimumScaleFactor(0.6)
+                            .multilineTextAlignment(.center)
+                            .modifier(MusicHeaderTitle())
+                            .musicStagger(shown, 0, reduceMotion)
+                        Text("\(w.items.count) 本").font(Ink.body).foregroundStyle(Ink.muted)
+                            .musicStagger(shown, 1, reduceMotion)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20).padding(.top, -72)
+
+                    if w.items.isEmpty {
+                        Text("没有找到这位作者的其它漫画").font(Ink.caption).foregroundStyle(Ink.muted)
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    } else {
+                        VStack(alignment: .leading, spacing: 14) {
+                            SectionTitle(text: "作品")
+                            grid(w.items)
+                        }
+                        .padding(.horizontal, 20).padding(.top, 28)
+                        .musicStagger(shown, 2, reduceMotion)
+                    }
+                    if w.names.count > 1 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionTitle(text: "名字写法")
+                            Text(w.names.joined(separator: "  ·  ")).font(Ink.sub).foregroundStyle(Ink.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("书架署名里这些写法都归到这一页。").font(Ink.caption).foregroundStyle(Ink.muted)
+                        }
+                        .padding(.horizontal, 20).padding(.top, 28)
+                        .musicStagger(shown, 3, reduceMotion)
+                    }
+                }
+                .padding(.bottom, 40)
+            }
+            .ignoresSafeArea(edges: .top)
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                (g.contentOffset.y + g.contentInsets.top).rounded()
+            } action: { _, y in
+                scroll.update(y, hero: heroH)
+            }
+            ArtistTopGlass(scroll: scroll)
+        }
+        .hideTopEdge()
+        // 同详情页：不用系统导航栏，浮一个 44×44 玻璃圆返回（墨与纸原有做法），中间是随滚动淡入的小标题
+        .navigationBarBackButtonHidden()
+        .toolbar(.hidden, for: .navigationBar)
+        .overlay(alignment: .top) {
+            ZStack {
+                ReadingPersonTitle(scroll: scroll, name: title, color: Ink.ink)
+                HStack {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(Ink.ink)
+                            .glassCircle()
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 4)
+        }
+        .onAppear { if !shown { shown = true } }
+    }
+
+    /// 同书架：一行 3 本，封面底部朱红进度，下面书名 + 进度 / 格式页数
+    private func grid(_ books: [Book]) -> some View {
+        let row = "mperson#" + scope
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: Device.isPad ? 5 : 3)
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+            ForEach(Array(books.enumerated()), id: \.element.id) { i, b in
+                NavigationLink(value: MYZZoom.route(b.id, row)) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Cover(book: b, radius: 4, progress: library.fraction(b), badge: true)
+                            .bookZoomSource(MYZZoom.src(b.id, row), corner: 4)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(b.title).font(Ink.caption.bold()).foregroundStyle(Ink.ink).lineLimit(1)
+                            if let p = library.progressText(b) {
+                                Text(p).font(Ink.tiny).foregroundStyle(Ink.seal).lineLimit(1)
+                            } else {
+                                Text("\(b.format.rawValue) · \(b.pageCount)页").font(Ink.tiny).foregroundStyle(Ink.muted)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .buttonStyle(.plain)
+                .musicRowIn(shown, i, reduceMotion)
+            }
+        }
+    }
+}

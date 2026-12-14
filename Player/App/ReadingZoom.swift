@@ -75,14 +75,16 @@ enum ReadingPeople {
 // MARK: - 作者页顶部大图
 
 enum ReadingHeroArt {
-    nonisolated(unsafe) private static let cache: NSCache<NSURL, UIImage> = {
-        let c = NSCache<NSURL, UIImage>(); c.countLimit = 12; return c
+    nonisolated(unsafe) private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>(); c.countLimit = 12; return c
     }()
-    nonisolated static func cached(_ u: URL) -> UIImage? { cache.object(forKey: u as NSURL) }
+    /// 缓存键：文件路径 + 版本号（1.23.270 墨与纸换封面时文件名不变、版本 +1，用版本区分）
+    nonisolated static func key(_ u: URL, _ version: Int) -> String { u.path + "#" + String(version) }
+    nonisolated static func cached(_ u: URL, version: Int = 0) -> UIImage? { cache.object(forKey: key(u, version) as NSString) }
 
     /// 后台按长边 maxPixel 缩图解码（ImageIO，不整张解大图），结果进内存缓存
-    nonisolated static func load(_ u: URL, maxPixel: Int = 1400) async -> UIImage? {
-        if let c = cached(u) { return c }
+    nonisolated static func load(_ u: URL, version: Int = 0, maxPixel: Int = 1400) async -> UIImage? {
+        if let c = cached(u, version: version) { return c }
         let img = await Task.detached(priority: .userInitiated) { () -> UIImage? in
             guard let src = CGImageSourceCreateWithURL(u as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
             let opts: [CFString: Any] = [
@@ -94,7 +96,7 @@ enum ReadingHeroArt {
             guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
             return UIImage(cgImage: cg)
         }.value
-        if let img { cache.setObject(img, forKey: u as NSURL) }
+        if let img { cache.setObject(img, forKey: key(u, version) as NSString) }
         return img
     }
 }
@@ -103,22 +105,25 @@ enum ReadingHeroArt {
 struct ReadingHeroImage: View {
     let url: URL?
     let placeholder: Color
+    /// 同一路径的图换过（墨与纸 coverVersion）时传新版本号
+    var version: Int = 0
     @State private var img: UIImage?
-    @State private var loaded: URL?
+    @State private var loaded: String?
 
     var body: some View {
-        let shown: UIImage? = (loaded == url ? img : nil) ?? url.flatMap { ReadingHeroArt.cached($0) }
+        let k = url.map { ReadingHeroArt.key($0, version) }
+        let shown: UIImage? = (loaded != nil && loaded == k ? img : nil) ?? url.flatMap { ReadingHeroArt.cached($0, version: version) }
         placeholder
             .overlay {
                 if let shown {
                     Image(uiImage: shown).resizable().scaledToFill().transition(.opacity)
                 }
             }
-            .task(id: url) {
-                guard let url, ReadingHeroArt.cached(url) == nil else { return }
-                let i = await ReadingHeroArt.load(url)
+            .task(id: k) {
+                guard let url, let k, ReadingHeroArt.cached(url, version: version) == nil else { return }
+                let i = await ReadingHeroArt.load(url, version: version)
                 guard !Task.isCancelled, let i else { return }
-                withAnimation(.easeOut(duration: 0.3)) { img = i; loaded = url }
+                withAnimation(.easeOut(duration: 0.3)) { img = i; loaded = k }
             }
     }
 }

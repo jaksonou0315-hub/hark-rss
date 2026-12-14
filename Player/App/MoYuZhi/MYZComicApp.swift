@@ -126,6 +126,8 @@ enum ReadMode: String, CaseIterable, Identifiable {
 // 1.23.250 Hark 影音：App 入口去掉，MYZRootView 作为漫画频道根视图（MYZBridge.swift 里的 MYZComicChannel 挂载）
 
 struct MYZRootView: View {
+    /// 1.23.270 封面 → 详情页 zoom 转场的 Namespace（书架栈根，经环境值 detailZoomNS 传下去）
+    @Namespace private var zoomNS
     init() {
         let a = UITabBarAppearance()
         a.configureWithTransparentBackground()
@@ -137,7 +139,7 @@ struct MYZRootView: View {
     }
     var body: some View {
         TabView {
-            NavigationStack { ShelfView() }.tabItem { Label("书架", systemImage: "books.vertical") }
+            NavigationStack { ShelfView() }.environment(\.detailZoomNS, zoomNS).tabItem { Label("书架", systemImage: "books.vertical") }
             NavigationStack { MeView() }.tabItem { Label("我的", systemImage: "person") }
         }
         .tint(Ink.seal)
@@ -330,6 +332,10 @@ struct ShelfView: View {
         .navigationDestination(for: Book.self) {
             BookDetailView(bookID: $0.id).navigationTransition(.zoom(sourceID: $0.id, in: zoom))
         }
+        // 1.23.270 带转场来源的详情页：从点的那一张封面 zoom 进来、返回缩回（滚出可见范围走普通返回，转场途中不接点击）
+        .navigationDestination(for: MYZBookRoute.self) { r in
+            BookDetailView(bookID: r.id).readingZoomDestination(r.src)
+        }
         .navigationDestination(isPresented: $showDAV) { WebDAVServersView() }
         .fileImporter(isPresented: Binding(get: { picker != nil }, set: { if !$0 { picker = nil } }),
                       allowedContentTypes: picker == .folder ? [.folder] : Importer.fileTypes,
@@ -401,34 +407,43 @@ struct ShelfView: View {
         .buttonStyle(.plain)
     }
 
-    // 继续阅读：最近读的一本，横幅大卡
+    // 继续阅读：最近读的一本
+    // 1.23.270 卡片套用音乐首页「最近添加专辑」样式：封面宽 150 / 圆角 14 → 书名 → 读到哪 → 已读 / 剩余，行距 3；横排左右出血到屏幕边。
+    // 仍只放最近读的那一本，点了照旧进详情（封面 zoom 放大进去）
     private func continueCard(_ b: Book) -> some View {
-        NavigationLink(value: b) {
-            HStack(spacing: 16) {
-                Cover(book: b, radius: 6).frame(width: 78)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("继续阅读").font(Ink.caption.bold()).foregroundStyle(Ink.seal)
-                    Text(b.title).font(Ink.title).foregroundStyle(Ink.ink).lineLimit(2)
-                    Text(library.progressText(b) ?? "").font(Ink.caption).foregroundStyle(Ink.muted)
-                    ProgressView(value: library.fraction(b)).tint(Ink.seal)
-                    Text("已读 \(Int(library.fraction(b) * 100))% · 剩 \(b.pageCount - library.readPages(b)) 页")
-                        .font(Ink.tiny.monospacedDigit()).foregroundStyle(Ink.muted)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("继续阅读").font(Ink.caption.bold()).foregroundStyle(Ink.seal)
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 14) {
+                    NavigationLink(value: MYZZoom.route(b.id, "mcont")) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Cover(book: b, radius: 14)
+                                .bookZoomSource(MYZZoom.src(b.id, "mcont"), corner: 14)
+                                .padding(.bottom, 4)
+                            Text(b.title).font(Ink.body.weight(.medium)).foregroundStyle(Ink.ink).lineLimit(1)
+                            Text(library.progressText(b) ?? "").font(Ink.caption).foregroundStyle(Ink.muted).lineLimit(1)
+                            Text("已读 \(Int(library.fraction(b) * 100))% · 剩 \(b.pageCount - library.readPages(b)) 页")
+                                .font(Ink.caption.monospacedDigit()).foregroundStyle(Ink.muted.opacity(0.75)).lineLimit(1)
+                        }
+                        .frame(width: 150, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
                 }
-                Image(systemName: "chevron.right").font(Ink.sub.bold()).foregroundStyle(Ink.muted)
+                .padding(.horizontal, 20)
             }
-            .padding(14)
-            .glass(20)
+            .scrollIndicators(.hidden)
+            .padding(.horizontal, -20)
         }
-        .buttonStyle(.plain)
     }
 
     // 列表视图：小封面 + 进度，适合书多的时候
     private var list: some View {
         VStack(spacing: 0) {
             ForEach(items) { b in
-                NavigationLink(value: b) {
+                NavigationLink(value: MYZZoom.route(b.id, "mlist")) {
                     HStack(spacing: 14) {
-                        Cover(book: b, radius: 4).frame(width: 48).matchedTransitionSource(id: b.id, in: zoom)
+                        Cover(book: b, radius: 4).frame(width: 48)
+                            .bookZoomSource(MYZZoom.src(b.id, "mlist"), corner: 4)      // 1.23.270 封面 → 详情页 zoom
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 6) {
                                 Text(b.title).font(Ink.body.bold()).foregroundStyle(Ink.ink).lineLimit(1)
@@ -468,9 +483,9 @@ struct ShelfView: View {
             VStack(spacing: 0) {
                 HStack(alignment: .bottom, spacing: 16) {
                     ForEach(rows[r]) { b in
-                        NavigationLink(value: b) {
+                        NavigationLink(value: MYZZoom.route(b.id, "mshelf")) {
                             Cover(book: b, radius: 4, progress: library.fraction(b), badge: true)
-                                .matchedTransitionSource(id: b.id, in: zoom)
+                                .bookZoomSource(MYZZoom.src(b.id, "mshelf"), corner: 4)      // 1.23.270 封面 → 详情页 zoom
                         }
                             .buttonStyle(.plain)
                             .contextMenu { bookMenu(b) }
@@ -521,6 +536,11 @@ struct BookDetailView: View {
     @State private var showPagePicker = false
     @State private var showPhotos = false
     @State private var photo: PhotosPickerItem?
+    /// 1.23.270 点作者 → 作者页（值 = 点的那一个人名）
+    @State private var person: String?
+    /// 1.23.270 标题区淡入（减弱动态效果时只淡入不位移）
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let book = library.book(bookID) { content(book) } else { Color.clear.onAppear { dismiss() } }
@@ -550,7 +570,7 @@ struct BookDetailView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(book.title).font(Ink.title).foregroundStyle(Ink.ink).lineLimit(3)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if let a = book.author { Text(a).font(Ink.sub).foregroundStyle(Ink.muted).lineLimit(1) }
+                            if let a = book.author { authorLine(a) }
                             Text("\(book.isSingleChapter ? "" : "\(book.chapters.count)话 · ")\(book.pageCount)页 · \(book.bytes.fileSizeText)")
                                 .font(Ink.caption.monospacedDigit()).foregroundStyle(Ink.muted)
                             HStack(spacing: 6) {
@@ -564,6 +584,7 @@ struct BookDetailView: View {
                             .padding(.top, 4)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .staggerIn(shown, 0, reduceMotion)
                     }
                     .padding(.horizontal, 20)
                 }
@@ -698,6 +719,35 @@ struct BookDetailView: View {
         .fullScreenCover(item: $reading) { t in
             ReaderView(book: book, chapterIndex: t.chapter, startPage: t.page)
         }
+        .navigationDestination(item: $person) { MYZPersonView(name: $0) }
+        .onAppear { if !shown { shown = true } }
+    }
+
+    // 1.23.270 作者：原位置的作者文字改为可点，后面一个小箭头；拆不出人名时照旧纯文字；多人合著点了弹菜单选人
+    @ViewBuilder private func authorLine(_ a: String) -> some View {
+        let names = MYZPeople.names(a)
+        if names.isEmpty {
+            Text(a).font(Ink.sub).foregroundStyle(Ink.muted).lineLimit(1)
+        } else if names.count == 1 {
+            Button { person = names[0] } label: { authorLabel(a) }
+                .buttonStyle(.plain)
+        } else {
+            Menu {
+                ForEach(names, id: \.self) { n in
+                    Button(n) { person = n }
+                }
+            } label: { authorLabel(a) }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func authorLabel(_ a: String) -> some View {
+        HStack(spacing: 4) {
+            Text(a).font(Ink.sub).foregroundStyle(Ink.muted).lineLimit(1)
+            Image(systemName: "chevron.right").font(Ink.caption.bold()).foregroundStyle(Ink.muted)
+        }
+        .contentShape(Rectangle())
     }
 }
 
