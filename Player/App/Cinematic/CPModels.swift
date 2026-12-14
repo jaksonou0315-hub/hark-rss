@@ -31,10 +31,27 @@ enum CPPlayerPanel: String, Identifiable {
     case episodes, source, subtitles, audio, danmaku, display, ai, more
     /// Hark 自有功能放进的 Phase3 风格窄面板（字幕轨道 / 翻译 / 样式；弹幕显示设置）
     case subtitleSettings, danmakuSettings
+    /// 1.23.261 倍速竖列表（锚定在底栏倍速按钮上）
+    case speed
     var id: String { rawValue }
 
     /// Phase3 的三个横屏大面板工作区
     var isWorkspace: Bool { self == .danmaku || self == .subtitles || self == .ai }
+
+    /// 1.23.261 面板只有两种容器：底部升起抽屉 / 锚定在触发按钮旁的紧凑菜单
+    var style: CPPanelStyle {
+        switch self {
+        case .subtitleSettings, .danmakuSettings, .speed, .more: return .menu
+        default: return .drawer
+        }
+    }
+}
+
+enum CPPanelStyle {
+    /// 固定高度（横屏 45% / 竖屏 50%）、左右 16、顶部圆角 22，从底边升起
+    case drawer
+    /// 固定宽 280（倍速 150）、行高 56、最大高 300 可滚动，从触发按钮位置弹出
+    case menu
 }
 
 enum CPSheet: String, Identifiable {

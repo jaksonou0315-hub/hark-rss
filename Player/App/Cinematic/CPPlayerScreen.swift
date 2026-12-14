@@ -22,6 +22,8 @@ struct CPPlayerScreen: View {
     @State private var rateBeforeLong: Float = 1
     @State private var longSpeed: Double = 2
     @State private var subPosStart: Double = 100
+    /// 1.23.261 菜单触发按钮的位置（控制层隐藏时保留上一次的值）
+    @State private var anchors: [CPPlayerPanel: CGRect] = [:]
 
     @AppStorage("ctl.fwd") private var fwdStep = 10
     @AppStorage("ctl.back") private var backStep = 10
@@ -125,8 +127,10 @@ struct CPPlayerScreen: View {
                     .allowsHitTesting(false)
                 }
 
-                if vm.controlsVisible && !vm.locked {
-                    CPControlLayer(vm: vm, backStep: backStep, fwdStep: fwdStep, onClose: { close() })
+                // 1.23.261 打开抽屉时控制层整体隐藏（选集抽屉上方单独留一条进度条）；
+                // 打开菜单时只留顶栏 / 底栏做锚点，中间三键和进度条隐藏，不出现两层叠加
+                if vm.controlsVisible && !vm.locked && vm.activePanel?.style != .drawer {
+                    CPControlLayer(vm: vm, backStep: backStep, fwdStep: fwdStep, menuOpen: vm.activePanel != nil, onClose: { close() })
                         .transition(.opacity)
                 }
 
@@ -158,20 +162,17 @@ struct CPPlayerScreen: View {
                 }
 
                 if let panel = vm.activePanel {
-                    Color.black.opacity(0.12)
+                    Color.black.opacity(0.001)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture { vm.closePanel() }
 
-                    CPPanelView(vm: vm, panel: panel)
-                        .frame(maxWidth: Self.panelWidth(panel, geometry.size.width))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Self.panelAlignment(panel))
-                        .padding(.horizontal, panel == .episodes ? 32 : 28)
-                        .padding(.top, Self.panelTop(panel))
-                        .padding(.bottom, Self.panelBottom(panel))
-                        .transition(panel == .episodes
-                                     ? AnyTransition.move(edge: .bottom).combined(with: .opacity)
-                                     : AnyTransition.move(edge: .trailing).combined(with: .opacity))
+                    if panel.style == .drawer {
+                        drawer(panel, size: geometry.size)
+                            .transition(.move(edge: .bottom))
+                    } else {
+                        menu(panel, size: geometry.size)
+                    }
                 }
 
                 if vm.isLoading {
@@ -206,6 +207,11 @@ struct CPPlayerScreen: View {
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
+            .coordinateSpace(name: CPLayout.space)
+            .onPreferenceChange(CPAnchorKey.self) { v in
+                // 偏好变化总在主线程回调；iOS 18 SDK 把这个回调标成 @Sendable，这里显式回到主 actor
+                MainActor.assumeIsolated { anchors.merge(v) { $1 } }
+            }
             .animation(.spring(response: 0.34, dampingFraction: 0.88), value: vm.activePanel)
             .animation(.easeInOut(duration: 0.2), value: vm.controlsVisible)
             .onAppear { vm.screenSize = geometry.size }
@@ -261,26 +267,69 @@ struct CPPlayerScreen: View {
         }
     }
 
-    // MARK: panel placement (Phase3 原样：选集从底部、三个工作区居中、其余面板右上)
+    // MARK: panel containers（1.23.261：只有两种固定样式）
 
-    private static func panelWidth(_ p: CPPlayerPanel, _ w: CGFloat) -> CGFloat {
-        if p == .episodes { return min(920, w - 64) }
-        if p.isWorkspace { return min(1040, w - 72) }
-        return min(440, w - 32)
+    /// (a) 底部升起抽屉：固定高 = 屏高 45%（横屏）/ 50%（竖屏），左右 16，顶部圆角 22，贴底边，不盖画面上半部。
+    /// 选集抽屉上方带一条进度条（控制层其余部分隐藏）。
+    private func drawer(_ panel: CPPlayerPanel, size: CGSize) -> some View {
+        let ins = CPLayout.safeInsets
+        let shape = UnevenRoundedRectangle(topLeadingRadius: CPLayout.drawerCorner, topTrailingRadius: CPLayout.drawerCorner, style: .continuous)
+        // 内容避开灵动岛 / 圆角屏与 Home 条（外边距 16 + 内边距 16 不够时再补）
+        let extraL = max(0, ins.left - CPLayout.drawerSideInset - CPLayout.padding)
+        let extraR = max(0, ins.right - CPLayout.drawerSideInset - CPLayout.padding)
+        let extraB = max(0, ins.bottom - CPLayout.padding)
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            if panel == .episodes {
+                CPTimeline(vm: vm)
+                    .foregroundStyle(.white)
+                    .padding(.leading, CPLayout.drawerSideInset + CPLayout.padding + extraL)
+                    .padding(.trailing, CPLayout.drawerSideInset + CPLayout.padding + extraR)
+                    .padding(.bottom, CPLayout.timelineGap)
+                    .shadow(color: .black.opacity(0.5), radius: 4)
+            }
+            CPPanelView(vm: vm, panel: panel)
+                .padding(.leading, extraL)
+                .padding(.trailing, extraR)
+                .padding(.bottom, extraB)
+                .frame(maxWidth: .infinity)
+                .frame(height: CPLayout.drawerHeight(size), alignment: .top)
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(.white.opacity(0.12), lineWidth: 1))
+                .clipShape(shape)
+                .padding(.horizontal, CPLayout.drawerSideInset)
+        }
+        .frame(width: size.width, height: size.height)
     }
-    private static func panelAlignment(_ p: CPPlayerPanel) -> Alignment {
-        if p == .episodes { return .bottom }
-        return p.isWorkspace ? .center : .topTrailing
-    }
-    private static func panelTop(_ p: CPPlayerPanel) -> CGFloat {
-        if p == .episodes { return 0 }
-        return p.isWorkspace ? 28 : 74
-    }
-    private static func panelBottom(_ p: CPPlayerPanel) -> CGFloat {
-        if p == .episodes { return 92 }
-        if p.isWorkspace { return 28 }
-        // Hark 加进来的长面板可滚动，底部留边
-        return (p == .more || p == .subtitleSettings || p == .danmakuSettings) ? 24 : 0
+
+    /// (b) 锚定紧凑菜单：固定宽 280（倍速 150），行高 56，最大高 300 可滚动；从触发按钮位置弹出，
+    /// 按钮在下半屏就开在它上方，在上半屏就开在它下方，左右夹在屏幕安全区内。
+    private func menu(_ panel: CPPlayerPanel, size: CGSize) -> some View {
+        let ins = CPLayout.safeInsets
+        let w = panel == .speed ? CPLayout.speedMenuWidth : CPLayout.menuWidth
+        let fallback = CGRect(x: size.width - 42 - 58, y: size.height - 22 - 48, width: 58, height: 48)
+        let r = anchors[panel] ?? fallback
+        let above = r.midY > size.height / 2
+        let room = above
+            ? r.minY - CPLayout.menuGap - max(CPLayout.menuEdge, ins.top)
+            : size.height - r.maxY - CPLayout.menuGap - max(CPLayout.menuEdge, ins.bottom)
+        let h = max(CPLayout.menuMinHeight, min(CPLayout.menuMaxHeight, room))
+        let minX = CPLayout.drawerSideInset + ins.left
+        let maxX = max(minX, size.width - CPLayout.drawerSideInset - ins.right - w)
+        let x = min(max(r.midX - w / 2, minX), maxX)
+        let y = above ? r.minY - CPLayout.menuGap - h : r.maxY + CPLayout.menuGap
+        let shape = RoundedRectangle(cornerRadius: CPLayout.menuCorner, style: .continuous)
+        let origin = UnitPoint(x: size.width > 0 ? r.midX / size.width : 1,
+                               y: size.height > 0 ? (above ? r.minY : r.maxY) / size.height : 1)
+        return CPPanelView(vm: vm, panel: panel)
+            .frame(width: w, height: h, alignment: .top)
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.stroke(.white.opacity(0.13), lineWidth: 1))
+            .clipShape(shape)
+            .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
+            .position(x: x + w / 2, y: y + h / 2)
+            .frame(width: size.width, height: size.height)
+            .transition(.scale(scale: 0.85, anchor: origin).combined(with: .opacity))
     }
 
     // MARK: gestures (Hark GestureLayer；单击 = Phase3 的点按逻辑)
@@ -424,9 +473,9 @@ struct CPControlLayer: View {
     @ObservedObject var vm: CPPlayerViewModel
     let backStep: Int
     let fwdStep: Int
+    /// 1.23.261 有菜单开着：只留顶栏 / 底栏（锚点），中间三键与进度条隐藏
+    var menuOpen: Bool = false
     let onClose: () -> Void
-    @State private var scrubbing = false
-    @State private var scrubValue: Double = 0
 
     var body: some View {
         ZStack {
@@ -446,8 +495,13 @@ struct CPControlLayer: View {
                 topBar
                 Spacer()
                 centerControls
+                    .opacity(menuOpen ? 0 : 1)
+                    .allowsHitTesting(!menuOpen)
                 Spacer()
-                timeline
+                CPTimeline(vm: vm)
+                    .padding(.bottom, 15)
+                    .opacity(menuOpen ? 0 : 1)
+                    .allowsHitTesting(!menuOpen)
                 bottomBar
             }
             .padding(.horizontal, 42)
@@ -495,6 +549,7 @@ struct CPControlLayer: View {
             Spacer()
 
             circleButton("ellipsis", size: 42) { vm.togglePanel(.source) }
+                .cpMenuAnchor(.more)
         }
     }
 
@@ -513,7 +568,56 @@ struct CPControlLayer: View {
         }
     }
 
-    private var timeline: some View {
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            // 1.23.261 倍速改为从按钮弹出的竖列表
+            Button {
+                vm.togglePanel(.speed)
+            } label: {
+                Text(String(format: "%gx", Double(vm.playbackRate)))
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 58, height: 48)
+                    .background(vm.activePanel == .speed ? AnyShapeStyle(Color.white.opacity(0.2)) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .cpMenuAnchor(.speed)
+
+            Spacer(minLength: 8)
+
+            // 字幕 / 弹幕：先弹紧凑菜单，菜单里进字幕搜索中心 / 弹幕搜索中心（抽屉）
+            actionPill("captions.bubble", "字幕", active: vm.activePanel == .subtitleSettings) { vm.togglePanel(.subtitleSettings) }
+                .cpMenuAnchor(.subtitleSettings)
+            actionPill("waveform", "音频") { vm.togglePanel(.audio) }
+            actionPill("text.bubble", "弹幕", active: vm.danmakuEnabled) { vm.togglePanel(.danmakuSettings) }
+                .cpMenuAnchor(.danmakuSettings)
+            actionPill("sparkles", "AI 助手") { vm.togglePanel(.ai) }
+            actionPill("list.bullet.rectangle", "选集", active: vm.activePanel == .episodes) { vm.togglePanel(.episodes) }
+            actionPill("rectangle.portrait", "画面") { vm.togglePanel(.display) }
+
+            Spacer(minLength: 8)
+
+            circleButton("arrow.up.left.and.arrow.down.right", size: 44) {
+                vm.togglePanel(.display)
+            }
+        }
+    }
+
+    private func circleButton(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+        CPCircleButton(symbol: symbol, size: size, action: action)
+    }
+
+    private func actionPill(_ symbol: String, _ title: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+        CPActionPill(symbol: symbol, title: title, active: active, action: action)
+    }
+}
+
+/// Phase3 进度条（1.23.261 抽出来：控制层与选集抽屉上方共用）
+struct CPTimeline: View {
+    @ObservedObject var vm: CPPlayerViewModel
+    @State private var scrubbing = false
+    @State private var scrubValue: Double = 0
+
+    var body: some View {
         HStack(spacing: 12) {
             Text(scrubbing ? CPPlayerViewModel.timeString(scrubValue) : vm.currentTimeText)
                 .frame(minWidth: 44, alignment: .leading)
@@ -535,44 +639,6 @@ struct CPControlLayer: View {
                 .frame(minWidth: 44, alignment: .trailing)
         }
         .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
-        .padding(.bottom, 15)
-    }
-
-    private var bottomBar: some View {
-        HStack(spacing: 12) {
-            Button {
-                vm.setRate(vm.playbackRate >= 2 ? 0.75 : vm.playbackRate + 0.25)
-            } label: {
-                Text(String(format: "%gx", Double(vm.playbackRate)))
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(width: 58, height: 48)
-                    .background(.ultraThinMaterial, in: Capsule())
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 8)
-
-            actionPill("captions.bubble", "字幕") { vm.togglePanel(.subtitles) }
-            actionPill("waveform", "音频") { vm.togglePanel(.audio) }
-            actionPill("text.bubble", "弹幕", active: vm.danmakuEnabled) { vm.togglePanel(.danmaku) }
-            actionPill("sparkles", "AI 助手") { vm.togglePanel(.ai) }
-            actionPill("list.bullet.rectangle", "选集", active: vm.activePanel == .episodes) { vm.togglePanel(.episodes) }
-            actionPill("rectangle.portrait", "画面") { vm.togglePanel(.display) }
-
-            Spacer(minLength: 8)
-
-            circleButton("arrow.up.left.and.arrow.down.right", size: 44) {
-                vm.togglePanel(.display)
-            }
-        }
-    }
-
-    private func circleButton(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
-        CPCircleButton(symbol: symbol, size: size, action: action)
-    }
-
-    private func actionPill(_ symbol: String, _ title: String, active: Bool = false, action: @escaping () -> Void) -> some View {
-        CPActionPill(symbol: symbol, title: title, active: active, action: action)
     }
 }
 

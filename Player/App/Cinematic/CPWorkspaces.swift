@@ -2,30 +2,8 @@ import SwiftUI
 import UIKit
 
 // MARK: - 1.23.255 Phase 3 feature workspaces（弹幕搜索中心 / 字幕搜索中心 / AI 观影助手）
-// 大面板外观照 Phase3。字幕搜索接 Hark 在线字幕（射手网 / OpenSubtitles），弹幕接 Hark DanmakuStore；
+// 1.23.261 三个工作区改为底部升起抽屉（固定高度见 CPLayout），标题行固定、内容滚动。字幕搜索接 Hark 在线字幕（射手网 / OpenSubtitles），弹幕接 Hark DanmakuStore；
 // AI 观影助手、社区弹幕、弹幕热度排序 Hark 没有后端，保留 Phase3 自带的「未接入」提示。
-
-@MainActor
-func cpWorkspaceHeader(icon: String, title: String, subtitle: String, onClose: @escaping () -> Void) -> some View {
-    HStack(spacing: 12) {
-        Image(systemName: icon)
-            .font(.system(size: 18, weight: .medium))
-            .frame(width: 42, height: 42)
-            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 18, weight: .semibold))
-            Text(subtitle).font(.system(size: 10)).foregroundStyle(.white.opacity(0.48))
-        }
-        Spacer()
-        Button(action: onClose) {
-            Image(systemName: "xmark")
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 32, height: 32)
-                .background(.white.opacity(0.08), in: Circle())
-        }
-        .buttonStyle(.plain)
-    }
-}
 
 /// Phase3 filterMenu 的胶囊样式（Hark 加的「字幕设置」「导入」等入口也用它）
 @MainActor
@@ -34,21 +12,10 @@ func cpFilterChipLabel(_ text: String, icon: String = "chevron.down") -> some Vi
         Text(text)
         Image(systemName: icon).font(.system(size: 8, weight: .bold))
     }
-    .font(.system(size: 10, weight: .medium))
-    .padding(.horizontal, 10).padding(.vertical, 8)
+    .font(.system(size: 12, weight: .medium))
+    .padding(.horizontal, 12)
+    .frame(height: 32)
     .background(.white.opacity(0.07), in: Capsule())
-}
-
-extension View {
-    /// Phase3 三个工作区共用的深色玻璃大面板
-    func cpWorkspaceStyle() -> some View {
-        self
-            .padding(22)
-            .foregroundStyle(.white)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.12), lineWidth: 1))
-            .frame(maxHeight: .infinity)
-    }
 }
 
 // MARK: - 弹幕搜索中心
@@ -76,13 +43,7 @@ struct CPDanmakuSearchCenter: View {
     private let limit = 300
 
     var body: some View {
-        VStack(spacing: 0) {
-            cpWorkspaceHeader(
-                icon: "text.bubble.fill",
-                title: "弹幕搜索中心",
-                subtitle: "搜索、定位和管理当前影片的弹幕",
-                onClose: onClose
-            )
+        CPPanelPage(title: "弹幕搜索中心", subtitle: "搜索、定位和管理当前影片的弹幕", onClose: onClose) {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.48))
                 TextField("搜索弹幕内容、关键词……", text: $query)
@@ -94,127 +55,126 @@ struct CPDanmakuSearchCenter: View {
                     }
                 }
             }
-            .font(.system(size: 14))
-            .padding(14)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
-            .padding(.top, 18)
+            .font(.system(size: 15))
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
 
-            HStack(spacing: 8) {
-                ForEach(sources, id: \.self) { item in
-                    Button { source = item } label: {
-                        Text(item)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(source == item ? Color.black : Color.white.opacity(0.72))
-                            .padding(.horizontal, 13).padding(.vertical, 9)
-                            .background(source == item ? Color.white : Color.white.opacity(0.07), in: Capsule())
-                    }.buttonStyle(.plain)
-                }
-                Spacer()
-                // Hark：弹幕源（dandanplay 兼容服务器）与显示设置
-                Menu {
-                    ForEach(store.candidates) { cand in
-                        Button {
-                            vm.danmakuEnabled = true
-                            Task { await store.choose(cand) }
-                        } label: {
-                            if store.current?.id == cand.id { Label(cand.title + " — " + cand.server, systemImage: "checkmark") }
-                            else { Text(cand.title + " — " + cand.server) }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(sources, id: \.self) { item in
+                        Button { source = item } label: {
+                            Text(item)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(source == item ? Color.black : Color.white.opacity(0.72))
+                                .padding(.horizontal, 13)
+                                .frame(height: 32)
+                                .background(source == item ? Color.white : Color.white.opacity(0.07), in: Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                    // Hark：弹幕源（dandanplay 兼容服务器）与显示设置
+                    Menu {
+                        ForEach(store.candidates) { cand in
+                            Button {
+                                vm.danmakuEnabled = true
+                                Task { await store.choose(cand) }
+                            } label: {
+                                if store.current?.id == cand.id { Label(cand.title + " — " + cand.server, systemImage: "checkmark") }
+                                else { Text(cand.title + " — " + cand.server) }
+                            }
                         }
+                        Button { vm.showDanmakuSearch = true } label: { Label("搜索弹幕源…", systemImage: "magnifyingglass") }
+                    } label: {
+                        Label(store.current?.server ?? "弹幕源", systemImage: "server.rack")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .padding(.horizontal, 12).frame(height: 32)
+                            .background(.white.opacity(0.07), in: Capsule())
                     }
-                    Button { vm.showDanmakuSearch = true } label: { Label("搜索弹幕源…", systemImage: "magnifyingglass") }
-                } label: {
-                    Label(store.current?.server ?? "弹幕源", systemImage: "server.rack")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .padding(9).background(.white.opacity(0.07), in: Capsule())
-                }
-                Button { vm.togglePanel(.danmakuSettings) } label: {
-                    Label("显示设置", systemImage: "slider.horizontal.3")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .padding(9).background(.white.opacity(0.07), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                Menu {
-                    Button("时间顺序") { sort = "时间顺序" }
-                    Button("热度优先") {
-                        sort = "热度优先"
-                        vm.statusMessage = "弹幕热度数据尚未接入，仍按时间顺序显示。"
+                    Button { vm.togglePanel(.danmakuSettings) } label: {
+                        Label("显示设置", systemImage: "slider.horizontal.3")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .padding(.horizontal, 12).frame(height: 32)
+                            .background(.white.opacity(0.07), in: Capsule())
                     }
-                } label: {
-                    Label(sort, systemImage: "arrow.up.arrow.down")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .padding(9).background(.white.opacity(0.07), in: Capsule())
+                    .buttonStyle(.plain)
+                    Menu {
+                        Button("时间顺序") { sort = "时间顺序" }
+                        Button("热度优先") {
+                            sort = "热度优先"
+                            vm.statusMessage = "弹幕热度数据尚未接入，仍按时间顺序显示。"
+                        }
+                    } label: {
+                        Label(sort, systemImage: "arrow.up.arrow.down")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .padding(.horizontal, 12).frame(height: 32)
+                            .background(.white.opacity(0.07), in: Capsule())
+                    }
                 }
             }
-            .padding(.top, 14)
 
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("搜索结果").font(.system(size: 16, weight: .semibold))
+                    Text("搜索结果").font(.system(size: 15, weight: .semibold))
                     Text("\(countText)条匹配弹幕 · 当前 \(vm.currentTimeText)")
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                        .font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.45))
                 }
                 Spacer()
                 Text(vm.danmakuMode)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(.white.opacity(0.08), in: Capsule())
             }
-            .padding(.top, 22)
 
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if filtered.isEmpty {
-                        Text(emptyText)
-                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
-                            .frame(maxWidth: .infinity).padding(.vertical, 24)
-                    }
-                    ForEach(filtered) { item in
-                        Button {
-                            vm.seek(to: item.time)
-                            vm.closePanel()
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(spacing: 3) {
-                                    Text(timeLabel(item.time))
-                                        .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                                    Text("定位")
-                                        .font(.system(size: 9)).foregroundStyle(.white.opacity(0.4))
-                                }
-                                .frame(width: 56)
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(item.text).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-                                    Text(item.source).font(.system(size: 10)).foregroundStyle(.white.opacity(0.42))
-                                }
-                                Spacer()
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.42))
+            LazyVStack(spacing: 0) {
+                if filtered.isEmpty {
+                    Text(emptyText)
+                        .font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.45))
+                        .frame(maxWidth: .infinity).padding(.vertical, 16)
+                }
+                ForEach(filtered) { item in
+                    Button {
+                        vm.seek(to: item.time)
+                        vm.closePanel()
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(spacing: 3) {
+                                Text(timeLabel(item.time))
+                                    .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                                Text("定位")
+                                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.4))
                             }
-                            .padding(.vertical, 13)
-                            .contentShape(Rectangle())
+                            .frame(width: 56)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.text).font(.system(size: 15, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                                Text(item.source).font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.42)).lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.42))
                         }
-                        .buttonStyle(.plain)
-                        Divider().overlay(.white.opacity(0.07))
+                        .frame(height: CPLayout.rowHeight)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    Divider().overlay(.white.opacity(0.07))
                 }
             }
-            .padding(.top, 8)
-            .frame(maxHeight: .infinity)
 
-            Divider().overlay(.white.opacity(0.1)).padding(.vertical, 14)
+            Divider().overlay(.white.opacity(0.1))
             HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("屏蔽词管理").font(.system(size: 13, weight: .semibold))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("屏蔽词管理").font(.system(size: 15, weight: .semibold))
                     Text("命中屏蔽词的弹幕不出现在搜索结果中")
-                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.42))
+                        .font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.42)).lineLimit(1)
                 }
                 Spacer()
                 HStack(spacing: 6) {
                     TextField("添加词语", text: $newBlockedWord)
-                        .font(.system(size: 11)).frame(width: 92)
+                        .font(.system(size: 12)).frame(width: 92)
                     Button {
                         let word = newBlockedWord.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !word.isEmpty && !blockedWords.contains(word) { blockedWords.append(word) }
@@ -226,7 +186,7 @@ struct CPDanmakuSearchCenter: View {
                             .background(.white, in: Circle()).foregroundStyle(.black)
                     }
                 }
-                .padding(7).background(.white.opacity(0.07), in: Capsule())
+                .padding(6).background(.white.opacity(0.07), in: Capsule())
             }
             HStack(spacing: 7) {
                 ForEach(blockedWords, id: \.self) { word in
@@ -236,16 +196,14 @@ struct CPDanmakuSearchCenter: View {
                             Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
                         }
                     }
-                    .font(.system(size: 10))
-                    .padding(.horizontal, 9).padding(.vertical, 6)
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(.white.opacity(0.08), in: Capsule())
                 }
                 Spacer()
-                Text("不支持发送弹幕").font(.system(size: 10)).foregroundStyle(.white.opacity(0.35))
+                Text("不支持发送弹幕").font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
             }
-            .padding(.top, 10)
         }
-        .cpWorkspaceStyle()
         .onAppear(perform: recompute)
         .onChange(of: query) { _, _ in recompute() }
         .onChange(of: source) { _, _ in recompute() }
@@ -328,118 +286,100 @@ struct CPSubtitleSearchCenter: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            cpWorkspaceHeader(
-                icon: "captions.bubble.fill",
-                title: "字幕搜索中心",
-                subtitle: "查找外挂字幕、管理本地字幕和翻译方式",
-                onClose: onClose
-            )
+        CPPanelPage(title: "字幕搜索中心", subtitle: "查找外挂字幕、管理本地字幕和翻译方式", onClose: onClose, spacing: 12, trailing: {
+            Button {
+                if let s = selected, let c = vm.controller {
+                    Task { await c.loadOnline(s) }
+                    onClose()
+                }
+            } label: {
+                Text("添加字幕")
+                    .font(.system(size: CPLayout.subtitleSize, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 14)
+                    .frame(height: 28)
+                    .background(.white, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(selected == nil)
+            .opacity(selected == nil ? 0.4 : 1)
+        }, content: {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.45))
                 TextField("搜索影片名、字幕语言或关键词", text: $query)
-                    .font(.system(size: 13))
+                    .font(.system(size: 15))
                     .textInputAutocapitalization(.never)
                     .submitLabel(.search)
                     .onSubmit { run() }
                 if loading { ProgressView().tint(.white).scaleEffect(0.8) }
             }
-            .padding(14).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
-            .padding(.top, 18)
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
 
             HStack(spacing: 10) {
-                filterMenu("语言", value: $language, options: languages)
-                filterMenu("格式", value: $kind, options: ["全部类型", "SRT", "ASS", "WebVTT"])
-                // Hark：字幕轨道 / AI 字幕 / 翻译 / 样式，以及导入
-                Button { vm.togglePanel(.subtitleSettings) } label: { cpFilterChipLabel("字幕轨道与翻译", icon: "chevron.right") }
-                    .buttonStyle(.plain)
-                if let c = vm.controller {
-                    Menu {
-                        Button { SubFilePicker.present { u in c.loadLocalSub(u) } } label: {
-                            Label(c.request.source.kind == .local ? "导入字幕" : "从本机文件导入", systemImage: "folder")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        filterMenu("语言", value: $language, options: languages)
+                        filterMenu("格式", value: $kind, options: ["全部类型", "SRT", "ASS", "WebVTT"])
+                        // Hark：字幕轨道 / AI 字幕 / 翻译 / 样式，以及导入
+                        Button { vm.togglePanel(.subtitleSettings) } label: { cpFilterChipLabel("字幕轨道与翻译", icon: "chevron.right") }
+                            .buttonStyle(.plain)
+                        if let c = vm.controller {
+                            Menu {
+                                Button { SubFilePicker.present { u in c.loadLocalSub(u) } } label: {
+                                    Label(c.request.source.kind == .local ? "导入字幕" : "从本机文件导入", systemImage: "folder")
+                                }
+                                if c.request.source.kind != .local, !c.request.source.kind.isMediaServer {
+                                    Button { CloudSubPicker.present(c) } label: { Label("从网盘导入", systemImage: "externaldrive.badge.icloud") }
+                                }
+                            } label: { cpFilterChipLabel("导入本地字幕") }
                         }
-                        if c.request.source.kind != .local, !c.request.source.kind.isMediaServer {
-                            Button { CloudSubPicker.present(c) } label: { Label("从网盘导入", systemImage: "externaldrive.badge.icloud") }
-                        }
-                    } label: { cpFilterChipLabel("导入本地字幕") }
+                    }
                 }
-                Spacer()
-                Text("\(filtered.count) 个结果").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                Text("\(filtered.count) 个结果").font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
             }
-            .padding(.top, 14)
 
             HStack {
-                Text("推荐字幕").font(.system(size: 16, weight: .semibold))
+                Text(selected.map { "已选择：\($0.title)" } ?? "推荐字幕")
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
                 Spacer()
-                Text("射手网 / OpenSubtitles").font(.system(size: 10)).foregroundStyle(.white.opacity(0.4))
+                Text("射手网 / OpenSubtitles · 添加后自动转 UTF-8 并切换").font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).lineLimit(1)
             }
-            .padding(.top, 22)
 
-            ScrollView {
-                LazyVStack(spacing: 9) {
-                    if let note = emptyNote {
-                        Text(note)
-                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity).padding(.vertical, 24)
-                    }
-                    ForEach(filtered) { item in
-                        Button { selectedResult = item.id } label: {
-                            HStack(spacing: 12) {
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(.white.opacity(0.07))
-                                    .frame(width: 42, height: 42)
-                                    .overlay(Image(systemName: "captions.bubble").font(.system(size: 16)))
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                                    Text("\(Self.format(item)) · \(item.provider)").font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
-                                }
-                                Spacer()
-                                Text(item.language).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.62))
-                                Image(systemName: selectedResult == item.id ? "checkmark.circle.fill" : "chevron.right")
-                                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.6))
+            LazyVStack(spacing: 8) {
+                if let note = emptyNote {
+                    Text(note)
+                        .font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.5))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity).padding(.vertical, 16)
+                }
+                ForEach(filtered) { item in
+                    Button { selectedResult = item.id } label: {
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(.white.opacity(0.07))
+                                .frame(width: 36, height: 36)
+                                .overlay(Image(systemName: "captions.bubble").font(.system(size: 15)))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                Text("\(Self.format(item)) · \(item.provider)").font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
                             }
-                            .padding(13)
-                            .background(selectedResult == item.id ? Color.white.opacity(0.12) : Color.white.opacity(0.045),
-                                        in: RoundedRectangle(cornerRadius: 14))
+                            Spacer()
+                            Text(item.language).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.62))
+                            Image(systemName: selectedResult == item.id ? "checkmark.circle.fill" : "chevron.right")
+                                .font(.system(size: 13)).foregroundStyle(.white.opacity(0.6))
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 12)
+                        .frame(height: CPLayout.rowHeight)
+                        .background(selectedResult == item.id ? Color.white.opacity(0.12) : Color.white.opacity(0.045),
+                                    in: RoundedRectangle(cornerRadius: 12))
                     }
+                    .buttonStyle(.plain)
                 }
             }
-            .padding(.top, 12)
-            .frame(maxHeight: .infinity)
-
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(selected.map { "已选择：\($0.title)" } ?? "选择一个字幕资源")
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                    Text("添加后自动下载、转为 UTF-8 并切换到这条字幕")
-                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.4))
-                }
-                Spacer()
-                Button {
-                    if let s = selected, let c = vm.controller {
-                        Task { await c.loadOnline(s) }
-                        onClose()
-                    }
-                } label: {
-                    Text("添加字幕")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 18).padding(.vertical, 11)
-                        .background(.white, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(selected == nil)
-                .opacity(selected == nil ? 0.4 : 1)
-            }
-            .padding(14)
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 15))
-            .padding(.top, 14)
-        }
-        .cpWorkspaceStyle()
+        }, footer: { EmptyView() })
         .onAppear {
             if let q = Self.pendingQuery, !q.isEmpty {
                 Self.pendingQuery = nil
@@ -508,99 +448,85 @@ struct CPAIWatchAssistant: View {
     private let suggestions = ["这一段发生了什么？", "解释这句台词", "分析人物关系", "总结前情"]
 
     var body: some View {
-        VStack(spacing: 0) {
-            cpWorkspaceHeader(
-                icon: "sparkles",
-                title: "AI 观影助手",
-                subtitle: "理解剧情、解释台词、翻译与总结",
-                onClose: onClose
-            )
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle().fill(.white.opacity(0.1)).frame(width: 42, height: 42)
-                    Image(systemName: "sparkles").font(.system(size: 17, weight: .medium))
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("正在分析：\(vm.movieTitle)").font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    Text("\(vm.currentEpisode?.displayNumber ?? "当前集") · \(vm.currentTimeText) · \(vm.subtitleStatus)")
-                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
-                }
-                Spacer()
-                Toggle("允许剧透", isOn: $allowSpoilers).labelsHidden().tint(.white)
-                Text("剧透").font(.system(size: 10)).foregroundStyle(.white.opacity(0.6))
+        CPPanelPage(title: "AI 观影助手", subtitle: "理解剧情、解释台词、翻译与总结", onClose: onClose, spacing: 12, trailing: {
+            HStack(spacing: 6) {
+                Text("剧透").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                Toggle("允许剧透", isOn: $allowSpoilers).labelsHidden().tint(.white).scaleEffect(0.8)
             }
-            .padding(13).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
-            .padding(.top, 17)
-
+        }, content: {
             ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(messages) { message in
-                            HStack(alignment: .top, spacing: 9) {
-                                if message.role == .assistant {
-                                    Image(systemName: "sparkles")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .frame(width: 27, height: 27)
-                                        .background(.white.opacity(0.1), in: Circle())
-                                } else {
-                                    Spacer(minLength: 34)
-                                }
-                                Text(message.text)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(message.role == .user ? Color.black : Color.white.opacity(0.92))
-                                    .padding(12)
-                                    .background(message.role == .user ? Color.white : Color.white.opacity(0.075),
-                                                in: RoundedRectangle(cornerRadius: 15))
-                                if message.role == .assistant { Spacer(minLength: 42) }
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "sparkles").font(.system(size: 15, weight: .medium))
+                            .frame(width: 32, height: 32)
+                            .background(.white.opacity(0.1), in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("正在分析：\(vm.movieTitle)").font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                            Text("\(vm.currentEpisode?.displayNumber ?? "当前集") · \(vm.currentTimeText) · \(vm.subtitleStatus)")
+                                .font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+
+                    ForEach(messages) { message in
+                        HStack(alignment: .top, spacing: 9) {
+                            if message.role == .assistant {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .frame(width: 27, height: 27)
+                                    .background(.white.opacity(0.1), in: Circle())
+                            } else {
+                                Spacer(minLength: 34)
                             }
-                            .id(message.id)
+                            Text(message.text)
+                                .font(.system(size: 14))
+                                .foregroundStyle(message.role == .user ? Color.black : Color.white.opacity(0.92))
+                                .padding(12)
+                                .background(message.role == .user ? Color.white : Color.white.opacity(0.075),
+                                            in: RoundedRectangle(cornerRadius: 14))
+                            if message.role == .assistant { Spacer(minLength: 42) }
+                        }
+                        .id(message.id)
+                    }
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(suggestions, id: \.self) { prompt in
+                                Button { question = prompt } label: {
+                                    Text(prompt).font(.system(size: 12, weight: .medium))
+                                        .padding(.horizontal, 12).frame(height: 32)
+                                        .background(.white.opacity(0.07), in: Capsule())
+                                }.buttonStyle(.plain)
+                            }
                         }
                     }
-                    .padding(.vertical, 16)
+                    Text("演示模式：当前回复由本地占位逻辑生成。接入 AI API 后，需传入影片元数据、字幕片段和时间戳。")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
                 }
                 .onChange(of: messages.count) { _, _ in
                     if let last = messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
             }
-            .frame(maxHeight: .infinity)
-
-            VStack(alignment: .leading, spacing: 9) {
-                Text("你可以试试").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.42))
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
-                        ForEach(suggestions, id: \.self) { prompt in
-                            Button { question = prompt } label: {
-                                Text(prompt).font(.system(size: 10, weight: .medium))
-                                    .padding(.horizontal, 11).padding(.vertical, 8)
-                                    .background(.white.opacity(0.07), in: Capsule())
-                            }.buttonStyle(.plain)
-                        }
-                    }
+        }, footer: {
+            HStack(spacing: 9) {
+                TextField("向 AI 助手提问……", text: $question)
+                    .font(.system(size: 15))
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                    .onSubmit(send)
+                Button(action: send) {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 44, height: 44)
+                        .background(.white, in: Circle())
                 }
-                HStack(spacing: 9) {
-                    TextField("向 AI 助手提问……", text: $question, axis: .vertical)
-                        .font(.system(size: 13))
-                        .lineLimit(1...4)
-                        .padding(12)
-                        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
-                        .onSubmit(send)
-                    Button(action: send) {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 42, height: 42)
-                            .background(.white, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .opacity(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
-                }
-                Text("演示模式：当前回复由本地占位逻辑生成。接入 AI API 后，需传入影片元数据、字幕片段和时间戳。")
-                    .font(.system(size: 9)).foregroundStyle(.white.opacity(0.35))
+                .buttonStyle(.plain)
+                .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
             }
-            .padding(.top, 12)
-        }
-        .cpWorkspaceStyle()
+        })
     }
 
     private func send() {
