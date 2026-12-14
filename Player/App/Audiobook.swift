@@ -586,77 +586,9 @@ struct AudiobookNowPlayingView: View {
             }
 
             if inlineText, let t {
-                // 1.23.267 文稿态：大封面缩到左上（尺寸 / 左距 / 上下间距同音乐歌词态 LyricsMiniArt），书名在旁边；点小封面 / 书名回到封面
-                HStack(spacing: 12) {
-                    coverArt(cover, small: true)
-                        .frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size)
-                        .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if ex.bookText { ex.reportCover($0) } }
-                        .opacity(coverHidden ? 0 : 1)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(book?.title ?? t.album).font(.headline).lineLimit(1)
-                        if let book, book.artist != "未知歌手" { Text(book.artist).font(.subheadline).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { flip(false) }
-                .padding(.leading, max(0, LyricsMiniArt.leading - 26))
-                .padding(.top, LyricsMiniArt.top)
-                .padding(.bottom, LyricsMiniArt.below)
-                .transition(.opacity)
+                miniHeader(t, book: book, cover: cover)
             } else {
-            HStack(spacing: 12) {
-                Text("正在收听").font(.footnote).tracking(2).foregroundStyle(.white.opacity(0.7))
-                Rectangle().fill(Color.white.opacity(0.3)).frame(height: 1)
-            }
-            .padding(.top, 14)
-
-            Spacer(minLength: 10)
-
-            // 封面和右边「当前章节 … 剩约 x 分钟」上下居中对齐
-            HStack(alignment: .center, spacing: 20) {
-                coverArt(cover, small: false)
-                    .frame(width: side, height: side)
-                    .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !ex.bookText { ex.reportCover($0) } }
-                    .opacity(coverHidden ? 0 : 1)      // 展开 / 收起途中由覆盖层的共享封面代画
-                    // 1.23.30：点封面切到文字稿；1.23.267 有文字稿 / 节目简介才切，都没有时点了不动
-                    .onTapGesture { if canText { flip(true) } }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("当前章节").font(.footnote).tracking(1).foregroundStyle(.white.opacity(0.7))
-                    Text("\(idx + 1)").font(.system(size: 40, weight: .regular, design: .serif))
-                        .minimumScaleFactor(0.4).lineLimit(1)
-                    Text("/ \(total)").font(.title3).foregroundStyle(.white.opacity(0.7))
-                    GeometryReader { g in
-                        let f = total > 1 ? Double(idx) / Double(total - 1) : 0
-                        ZStack(alignment: .top) {
-                            Rectangle().fill(Color.white.opacity(0.35)).frame(width: 1)
-                            Circle().fill(Color.red.opacity(0.85)).frame(width: 7, height: 7).offset(y: g.size.height * f - 3)
-                        }
-                        .frame(width: 8)
-                    }
-                    .frame(height: max(30, side * 0.28))
-                    .padding(.vertical, 4)
-                    if let st {
-                        Text("全书 \(Int(st.fraction * 100))%").font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-                        if st.remaining > 0 {
-                            Text("剩约 " + BookStats.hours(st.remaining)).font(.subheadline).foregroundStyle(.white.opacity(0.75))
-                                .lineLimit(2).minimumScaleFactor(0.8)
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-
-            Spacer(minLength: 10)
-
-            Text(book?.title ?? t?.album ?? "").font(.system(size: 26, weight: .medium)).tracking(2).lineLimit(1)
-                .minimumScaleFactor(0.7)
-            if let book, book.artist != "未知歌手" {
-                Text(book.artist).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 4)
-            }
-
+                coverStage(t, book: book, idx: idx, total: total, st: st, side: side, cover: cover, canText: canText)
             }
             }
             .contentShape(Rectangle())
@@ -778,6 +710,85 @@ struct AudiobookNowPlayingView: View {
     /// 封面 ⇄ 文稿态：封面缓慢缩到左上 / 放大回去（同音乐 morphCover 的弹簧）；减弱动态效果时只淡入淡出
     private func flip(_ on: Bool) {
         withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.05)) { ex.bookText = on }
+    }
+
+    // 1.23.270 补：从 body 拆出，避免类型检查超时
+    @ViewBuilder private func miniHeader(_ t: MusicTrack, book: MusicAlbum?, cover: String?) -> some View {
+                // 1.23.267 文稿态：大封面缩到左上（尺寸 / 左距 / 上下间距同音乐歌词态 LyricsMiniArt），书名在旁边；点小封面 / 书名回到封面
+                HStack(spacing: 12) {
+                    coverArt(cover, small: true)
+                        .frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size)
+                        .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if ex.bookText { ex.reportCover($0) } }
+                        .opacity(coverHidden ? 0 : 1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(book?.title ?? t.album).font(.headline).lineLimit(1)
+                        if let book, book.artist != "未知歌手" { Text(book.artist).font(.subheadline).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { flip(false) }
+                .padding(.leading, max(0, LyricsMiniArt.leading - 26))
+                .padding(.top, LyricsMiniArt.top)
+                .padding(.bottom, LyricsMiniArt.below)
+                .transition(.opacity)
+    }
+
+    @ViewBuilder private func coverStage(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int, st: (fraction: Double, remaining: Double, done: Int)?, side: CGFloat, cover: String?, canText: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text("正在收听").font(.footnote).tracking(2).foregroundStyle(.white.opacity(0.7))
+                Rectangle().fill(Color.white.opacity(0.3)).frame(height: 1)
+            }
+            .padding(.top, 14)
+
+            Spacer(minLength: 10)
+
+            // 封面和右边「当前章节 … 剩约 x 分钟」上下居中对齐
+            HStack(alignment: .center, spacing: 20) {
+                coverArt(cover, small: false)
+                    .frame(width: side, height: side)
+                    .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !ex.bookText { ex.reportCover($0) } }
+                    .opacity(coverHidden ? 0 : 1)      // 展开 / 收起途中由覆盖层的共享封面代画
+                    // 1.23.30：点封面切到文字稿；1.23.267 有文字稿 / 节目简介才切，都没有时点了不动
+                    .onTapGesture { if canText { flip(true) } }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("当前章节").font(.footnote).tracking(1).foregroundStyle(.white.opacity(0.7))
+                    Text("\(idx + 1)").font(.system(size: 40, weight: .regular, design: .serif))
+                        .minimumScaleFactor(0.4).lineLimit(1)
+                    Text("/ \(total)").font(.title3).foregroundStyle(.white.opacity(0.7))
+                    GeometryReader { g in
+                        let f = total > 1 ? Double(idx) / Double(total - 1) : 0
+                        ZStack(alignment: .top) {
+                            Rectangle().fill(Color.white.opacity(0.35)).frame(width: 1)
+                            Circle().fill(Color.red.opacity(0.85)).frame(width: 7, height: 7).offset(y: g.size.height * f - 3)
+                        }
+                        .frame(width: 8)
+                    }
+                    .frame(height: max(30, side * 0.28))
+                    .padding(.vertical, 4)
+                    if let st {
+                        Text("全书 \(Int(st.fraction * 100))%").font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                        if st.remaining > 0 {
+                            Text("剩约 " + BookStats.hours(st.remaining)).font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(2).minimumScaleFactor(0.8)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            Spacer(minLength: 10)
+
+            Text(book?.title ?? t?.album ?? "").font(.system(size: 26, weight: .medium)).tracking(2).lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if let book, book.artist != "未知歌手" {
+                Text(book.artist).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 4)
+            }
+
+        }
     }
 
     /// 唯一一张封面：大封面和左上小封面是同一个 matchedGeometry 元素，切换时位置 / 大小连续过渡
