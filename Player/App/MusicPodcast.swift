@@ -360,9 +360,10 @@ struct MusicPodcastSection: View {
                 Text("我的订阅").font(.title3.bold())
                 LazyVGrid(columns: cols, alignment: .leading, spacing: 16) {
                     ForEach(store.shows) { s in
-                        NavigationLink(value: MusicRoute.podcast(s.id)) {
+                        NavigationLink(value: BookZoom.podRoute(s.id, "psubs", cover: s.artwork)) {
                             VStack(alignment: .leading, spacing: 4) {
                                 MusicCover(cover: s.artwork, corner: 12)
+                                    .bookZoomSource(BookZoom.podSrc(s.id, "psubs"), corner: 12)      // 1.23.268 封面 → 节目页 zoom
                                 Text(s.title).font(.footnote.weight(.semibold)).lineLimit(1)
                                 Text(s.author.isEmpty ? "\(s.episodes.count) 集" : s.author).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                             }
@@ -483,7 +484,17 @@ struct PodcastShowView: View {
     @State private var loading = false
     @State private var err: String?
     @State private var expand = false
-    @State private var tint: UIColor?
+    // 1.23.268 同专辑页：模糊封面 + 主色遮罩静态背景、标题区逐项淡入上移、单集逐行出现（前 12 行错开）
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 1.23.268 推入时就预取背景素材，背景和 zoom 同步出现
+    init(id: UUID) {
+        self.id = id
+        let art = PodcastStore.shared.show(id)?.artwork
+        AlbumLook.prefetch(art)
+        ArtworkPrefetch.hero(art)
+    }
 
     var body: some View {
         Group {
@@ -494,9 +505,23 @@ struct PodcastShowView: View {
                         MusicCover(cover: s.artwork, size: 210, corner: 16)
                             .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
                             .padding(.top, 8)
+                            .musicStagger(shown, 0, reduceMotion)
                         Text(s.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
-                        if !s.author.isEmpty { Text(s.author).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(2) }
+                            .musicStagger(shown, 1, reduceMotion)
+                        if !s.author.isEmpty {
+                            // 1.23.268 主播文字可点 → 汇集同一人的播客和有声书
+                            NavigationLink(value: MusicRoute.bookPerson(s.author)) {
+                                HStack(spacing: 4) {
+                                    Text(s.author).lineLimit(2)
+                                    Image(systemName: "chevron.right").font(.caption.bold())
+                                }
+                                .font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                            }
+                            .buttonStyle(.plain)
+                            .musicStagger(shown, 2, reduceMotion)
+                        }
                         Text("\(s.episodes.count) 集").font(.caption).foregroundStyle(.white.opacity(0.6))
+                            .musicStagger(shown, 3, reduceMotion)
                         HStack(spacing: 12) {
                             Button { player.play(store.tracks(s), start: 0) } label: {
                                 Label("播放最新", systemImage: "play.fill").font(.headline).foregroundStyle(.black)
@@ -508,10 +533,12 @@ struct PodcastShowView: View {
                             }
                         }
                         .buttonStyle(.plain).padding(.top, 6)
+                        .musicStagger(shown, 4, reduceMotion)
                         if let sum = s.summary {
                             Text(sum).font(.footnote).foregroundStyle(.white.opacity(0.7)).lineLimit(expand ? nil : 3)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .onTapGesture { withAnimation { expand.toggle() } }
+                                .musicStagger(shown, 5, reduceMotion)
                         }
                         if let err { Text(err).font(.footnote).foregroundStyle(.red) }
                     }
@@ -519,22 +546,20 @@ struct PodcastShowView: View {
                     .padding(.bottom, 8)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-                    ForEach(s.episodes) { e in
+                    ForEach(Array(s.episodes.enumerated()), id: \.element.id) { i, e in
                         PodcastEpisodeRow(show: s, episode: e) {
-                            player.play(store.tracks(s), start: s.episodes.firstIndex(of: e) ?? 0)
+                            player.play(store.tracks(s), start: i)
                         }
                         .glassListRow()
+                        .musicRowIn(shown, i, reduceMotion)
                     }
                 } }
                 .scrollContentBackground(.hidden)
                 .background {
-                    ZStack {
-                        CoverTint.dark(tint)
-                        LinearGradient(colors: [CoverTint.vivid(tint).opacity(0.55), .clear], startPoint: .top, endPoint: .center)
-                    }.ignoresSafeArea()
+                    BackgroundCrossfade(key: s.artwork ?? "").ignoresSafeArea()
                 }
                 .environment(\.colorScheme, .dark)
-                .task(id: s.artwork) { tint = await CoverTint.color(s.artwork) }
+                .onAppear { if !shown { shown = true } }
                 .listStyle(.plain)
                 .refreshable { await refresh() }
                 .navigationTitle(s.title)

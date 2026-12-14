@@ -69,29 +69,52 @@ struct MusicBookView: View {
     @State private var editTrack: MusicTrack?
     @State private var pickPhoto = false
     @State private var onlineCover = false
-    @State private var tint: UIColor?
+    // 1.23.268 同专辑页：模糊封面 + 主色遮罩静态背景（BackgroundCrossfade，不叠电影级图层），标题区逐项淡入上移，章节行逐行出现
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var bid: String { store.renamedBooks[albumId] ?? albumId }
 
+    /// 1.23.268 推入时（点封面那一刻）就预取模糊背景 + 主色和大图，背景和 zoom 同步出现
+    init(albumId: String) {
+        self.albumId = albumId
+        let cover = MusicStore.shared.album(MusicStore.shared.renamedBooks[albumId] ?? albumId)?.cover
+        AlbumLook.prefetch(cover)
+        ArtworkPrefetch.hero(cover)
+    }
+
     var body: some View {
+        ZStack(alignment: .top) {
+            BackgroundCrossfade(key: store.album(bid)?.cover ?? "")
+                .ignoresSafeArea()
         ScrollView {
             if let a = store.album(bid) {
                 let k = a.tracks.first.map { store.kind(of: $0) } ?? .audiobook
                 // 1.23.112：和专辑页一样的大海报，铺满屏宽、顶到最上方、底部渐隐，下拉放大
                 let w = Device.windowSize.width
                 let heroH = min(w * 1.25, 680) // 1.23.118 大海报加高（用户选图 2）
-                let bg = CoverTint.dark(tint)
+                // 1.23.268 底部渐隐到模糊封面背景（原来渐变到一块主色）
                 MusicCoverFill(cover: a.cover)
                     .frame(width: w, height: heroH)
                     .clipped()
-                    .overlay(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0.55), .init(color: bg.opacity(0.7), location: 0.82),
-                                                    .init(color: bg, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .white.opacity(0.45), location: 0.82),
+                                                 .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                     .modifier(StretchyHero(height: heroH))
                 VStack(spacing: 14) {
                     VStack(spacing: 4) {
                         Text(a.title.isEmpty ? "未命名" : a.title).font(.title2.bold()).multilineTextAlignment(.center)
                             .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
-                        if a.artist != "未知歌手" { Text(a.artist).foregroundStyle(.secondary) }
+                            .musicStagger(shown, 0, reduceMotion)
+                        if a.artist != "未知歌手" {
+                            // 1.23.268 作者 / 播音文字可点 → 汇集同一人的有声书和播客
+                            NavigationLink(value: MusicRoute.bookPerson(a.artist)) {
+                                HStack(spacing: 4) { Text(a.artist); Image(systemName: "chevron.right").font(.caption.bold()) }
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .musicStagger(shown, 1, reduceMotion)
+                        }
                         Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个 · 单曲循环").font(.caption).foregroundStyle(.secondary)
+                            .musicStagger(shown, 2, reduceMotion)
                     }
                     HStack(spacing: 12) {
                         if k.spoken, let i = BookProgress.resumeIndex(a) {
@@ -106,10 +129,14 @@ struct MusicBookView: View {
                         .buttonStyle(.bordered)
                     }
                     .controlSize(.large)
+                    .musicStagger(shown, 3, reduceMotion)
                     LazyVStack(spacing: 0) {
                         ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
-                            row(t, i: i, spoken: k.spoken) { player.play(a.tracks, start: i) }
-                            Divider().padding(.leading, 44)
+                            Group {
+                                row(t, i: i, spoken: k.spoken) { player.play(a.tracks, start: i) }
+                                Divider().padding(.leading, 44)
+                            }
+                            .musicRowIn(shown, i, reduceMotion)      // 1.23.268 标题块之后逐行出现（前 12 行错开）
                         }
                     }
                 }
@@ -120,6 +147,8 @@ struct MusicBookView: View {
                 ContentUnavailableView("不存在", systemImage: "book.closed")
             }
         }
+        }
+        .onAppear { if !shown { shown = true } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let a = store.album(bid) {
@@ -137,11 +166,9 @@ struct MusicBookView: View {
         }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: bid))
         .ignoresSafeArea(edges: .top)
-        .background(CoverTint.dark(tint).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .toolbarBackground(.hidden, for: .navigationBar)
         .hideTopEdge()
-        .task(id: store.album(bid)?.cover) { tint = await CoverTint.color(store.album(bid)?.cover) }
     }
 
     private func row(_ t: MusicTrack, i: Int, spoken: Bool, play: @escaping () -> Void) -> some View {

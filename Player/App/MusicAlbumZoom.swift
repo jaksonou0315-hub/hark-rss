@@ -83,7 +83,7 @@ struct MusicZoomDestination: ViewModifier {
     }
     private static func src(_ r: MusicRoute) -> String? {
         switch r {
-        case .album(_, let c?), .artist(_, let c?): return c.targetID
+        case .album(_, let c?), .artist(_, let c?), .book(_, let c?), .podcast(_, let c?): return c.targetID
         default: return nil
         }
     }

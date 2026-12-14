@@ -356,21 +356,25 @@ struct AudiobookHome: View {
         VStack(alignment: .leading, spacing: 22) {
             if !cont.isEmpty {
                 Text("继续收听").font(.title2.bold())
+                // 1.23.268 套用音乐首页「最近添加专辑」的排列：150pt 圆角 14 封面、间距 14、左右出血到屏幕边
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(cont) { b in continueCard(b) }
                     }
+                    .padding(.horizontal, 16)
                 }
                 .scrollIndicators(.hidden)
+                .padding(.horizontal, -16)
             }
             if !newest.isEmpty {
                 Text("新增有声书").font(.title2.bold())
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(Array(newest)) { b in
-                            NavigationLink(value: MusicRoute.book(b.id)) {
+                            NavigationLink(value: BookZoom.route(b.id, "bnew", cover: b.cover)) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     MusicCover(cover: b.cover, size: 130, corner: 10)
+                                        .bookZoomSource(BookZoom.src(b.id, "bnew"), corner: 10)      // 1.23.268 封面 → 详情页 zoom
                                     Text(b.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                     Text("\(b.tracks.count) 章").font(.caption).foregroundStyle(.secondary)
                                 }
@@ -427,23 +431,28 @@ struct AudiobookHome: View {
     private func continueCard(_ b: MusicAlbum) -> some View {
         let i = BookStats.resumeIndex(b)
         let st = BookStats.listened(b)
-        return VStack(alignment: .leading, spacing: 4) {
+        // 1.23.268 样式同音乐首页「最近添加专辑」卡片：封面 150 / 圆角 14（生成封面兜底）→ 书名 subheadline medium → 章节 caption 次级 → 进度 caption2 三级，行距 3；
+        // 右下角播放键、点封面 / 文字进书都照旧
+        return VStack(alignment: .leading, spacing: 3) {
             ZStack(alignment: .bottomTrailing) {
-                NavigationLink(value: MusicRoute.book(b.id)) { MusicCover(cover: b.cover, size: 160, corner: 12) }
+                NavigationLink(value: BookZoom.route(b.id, "bcont", cover: b.cover)) {
+                    MusicCover(cover: b.cover, size: 150, corner: 14, gen: (b.title, b.artist))
+                        .bookZoomSource(BookZoom.src(b.id, "bcont"), corner: 14)
+                }
                 Button { player.play(b.tracks, start: i) } label: {
                     Image(systemName: "play.circle.fill").font(.system(size: 34)).symbolRenderingMode(.palette)
                         .foregroundStyle(.white, .black.opacity(0.45)).padding(8)
                 }
             }
-            NavigationLink(value: MusicRoute.book(b.id)) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(b.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text("第 \(i + 1) 章，共 \(b.tracks.count) 章").font(.caption).foregroundStyle(.secondary)
-                    Text("全书 \(Int(st.fraction * 100))%").font(.caption).foregroundStyle(.secondary)
+            NavigationLink(value: BookZoom.route(b.id, "bcont", cover: b.cover)) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(b.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text("第 \(i + 1) 章，共 \(b.tracks.count) 章").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text("全书 \(Int(st.fraction * 100))%").font(.caption2).foregroundStyle(.tertiary)
                 }
             }
         }
-        .frame(width: 160)
+        .frame(width: 150)
         .buttonStyle(.plain)
         .lockedContextMenu { menu(b) }
     }
@@ -451,9 +460,10 @@ struct AudiobookHome: View {
     private func shelfCard(_ b: MusicAlbum) -> some View {
         let st = BookStats.listened(b)
         let now = player.current.map { $0.albumKey == b.id } ?? false
-        return NavigationLink(value: MusicRoute.book(b.id)) {
+        return NavigationLink(value: BookZoom.route(b.id, "bshelf", cover: b.cover)) {
             VStack(alignment: .leading, spacing: 5) {
                 MusicCover(cover: b.cover)
+                    .bookZoomSource(BookZoom.src(b.id, "bshelf"), corner: 8)      // 1.23.268 封面 → 详情页 zoom
                     .overlay {
                         if now {
                             ZStack {

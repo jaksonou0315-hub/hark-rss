@@ -393,9 +393,10 @@ struct MusicHomeView: View {
         }
         LazyVGrid(columns: cols, spacing: 20) {
             ForEach(books) { a in
-                NavigationLink(value: MusicRoute.book(a.id)) {
+                NavigationLink(value: BookZoom.route(a.id, "bgrid", cover: a.cover)) {
                     VStack(alignment: .leading, spacing: 4) {
                         MusicCover(cover: a.cover, gen: (a.title, a.artist))
+                            .bookZoomSource(BookZoom.src(a.id, "bgrid"), corner: 8)      // 1.23.268 封面 → 详情页 zoom
                             .shadow(color: .black.opacity(0.35), radius: 6, y: 3).padding(.bottom, 2)
                         Text(a.title.isEmpty ? "未命名" : a.title).font(.footnote.weight(.semibold)).lineLimit(1)
                         Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -460,20 +461,21 @@ struct MusicRouteView: View {
         switch route {
         case .album(let id, let ctx): MusicAlbumView(albumId: id, row: ctx?.sourcePage)
         case .artist(let aid, _): MusicArtistView(name: MusicEntity.name(aid))
-        case .book(let id): MusicBookView(albumId: id)
+        case .book(let id, _): MusicBookView(albumId: id)
+        case .bookPerson(let n): BookPersonView(name: n)
         case .artistSongs(let aid): MusicArtistSongsView(name: MusicEntity.name(aid))
         case .artistAlbums(let aid): MusicArtistAlbumsView(name: MusicEntity.name(aid))
         case .artistMVs(let aid): MusicArtistMVsView(name: MusicEntity.name(aid))
         case .recentAlbums: MusicRecentAlbumsView()
         case .radioManage: RadioManageView()
-        case .podcast(let id): PodcastShowView(id: id)
+        case .podcast(let id, _): PodcastShowView(id: id)
         case .series(let id): MusicSeriesView(seriesId: id)
         case .region(let r): MusicRegionView(region: MusicRegion(rawValue: r) ?? .other)
         default: MusicListView(route: route)
         }
         }
         .modifier(MusicPageMark())
-        .modifier(MusicZoomDestination(route: route))      // 1.23.252 专辑封面 → 专辑页 / 歌手头像 → 歌手页 zoom 转场
+        .modifier(MusicZoomDestination(route: route))      // 1.23.252 专辑封面 → 专辑页 / 歌手头像 → 歌手页 zoom 转场；1.23.268 有声书 / 播客封面 → 详情页
     }
 }
 
@@ -484,8 +486,10 @@ enum MusicRoute: Hashable {
     case artist(String, MusicNavContext? = nil)
     case favorites, recent, offline
     case playlist(UUID)
-    /// 有声书 / 播客 / 环境音的一本
-    case book(String)
+    /// 有声书 / 播客 / 环境音的一本（1.23.268 带转场上下文 = 从那张封面 zoom 进来）
+    case book(String, MusicNavContext? = nil)
+    /// 1.23.268 有声书作者 / 播音、播客主播：汇集同一人作品（参数是点进来的那串署名）
+    case bookPerson(String)
     /// 歌手页 › 查看全部（1.23.252 补：参数是 artistID）
     case artistSongs(String)
     case artistAlbums(String)
@@ -493,8 +497,8 @@ enum MusicRoute: Hashable {
     case artistMVs(String)
     case recentAlbums
     case radioManage
-    /// 1.23.36 在线播客的一个节目
-    case podcast(UUID)
+    /// 1.23.36 在线播客的一个节目（1.23.268 带转场上下文）
+    case podcast(UUID, MusicNavContext? = nil)
     /// 1.23.53 专辑系列
     case series(String)
     /// 1.23.62 地区分类
@@ -887,12 +891,16 @@ struct MiniPlayerBar: View {
         if let t = player.current {
             HStack(spacing: compact ? 8 : 12) {
                 // 换歌时小封面交叉淡入；位置报给展开覆盖层（共享元素起点）
+                // 1.23.268 有声书 / 播客：按「哪本书 / 哪个节目 + 封面」淡入，换书 / 换节目淡入，换章 / 换集同封面不闪
+                let book = MusicExpand.isBook(t)
+                let cover = book ? (ex.cover(for: t) ?? MusicStore.shared.album(t.albumKey)?.cover) : t.cover
+                let key = book ? t.albumKey + "|" + (cover ?? "") : t.id
                 ZStack {
-                    MusicCover(cover: t.cover, size: compact ? 26 : embedded ? 32 : 44, corner: compact ? 5 : 6)
-                        .id(t.id)
+                    MusicCover(cover: cover, size: compact ? 26 : embedded ? 32 : 44, corner: compact ? 5 : 6)
+                        .id(key)
                         .transition(.opacity)
                 }
-                .animation(.easeInOut(duration: 0.42), value: t.id)
+                .animation(.easeInOut(duration: 0.42), value: key)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ex.reportMiniCover($0) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title).font(compact ? .footnote.weight(.medium) : .subheadline.weight(.medium)).lineLimit(1)
