@@ -504,6 +504,14 @@ struct AudiobookNowPlayingView: View {
     @State private var edit: MusicAlbum?
     @State private var goto: MusicGoto?
     @State private var markNote: String?
+
+    private var statusNote: String? {
+        let show: Bool = store.showsNote(.audiobook)
+        if show, let s: String = store.scanning { return "正在读取 \(s)" }
+        if let n: String = markNote { return n }
+        if show { return store.lastResult }
+        return nil
+    }
     @ObservedObject private var job = TranscriptJob.shared
     @ObservedObject private var podcasts = PodcastStore.shared       // 1.23.267 播客文稿态读节目简介
     /// 1.23.267 播放页挂在 MusicExpandHost 覆盖层里（从迷你条展开）；文稿态放在 MusicExpand（换章、收起再展开都保留）
@@ -708,7 +716,7 @@ struct AudiobookNowPlayingView: View {
             .padding(.top, 12)
 
             if let e = player.error { Text(e).font(.footnote).foregroundStyle(.red).lineLimit(2).padding(.top, 4) }
-            else if let m = (store.showsNote(.audiobook) ? store.scanning.map({ "正在读取 \($0)" }) : nil) ?? markNote ?? (store.showsNote(.audiobook) ? store.lastResult : nil) {
+            else if let m = statusNote {
                 Text(m).font(.footnote).foregroundStyle(.white.opacity(0.7)).lineLimit(1).padding(.top, 4)
             }
 
