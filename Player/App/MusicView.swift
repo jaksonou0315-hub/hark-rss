@@ -880,7 +880,7 @@ struct MiniPlayerBar: View {
     @ObservedObject private var player = MusicPlayer.shared
     /// 1.23.252 第四阶段：展开进度在这里（这里只读 presented，不读逐帧进度）
     private let ex = MusicExpand.shared
-    /// 拖动方向：0 未定，1 横向（切歌），2 竖向（拖着展开），3 竖向但是有声书（松手打开 sheet）
+    /// 拖动方向：0 未定，1 横向（切歌），2 竖向（拖着展开；1.23.267 有声书 / 播客也一样，不再松手打开 sheet）
     @State private var axis = 0
 
     var body: some View {
@@ -929,7 +929,7 @@ struct MiniPlayerBar: View {
             .gesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
                 .onChanged { v in
                     if axis == 0 {
-                        axis = abs(v.translation.width) > abs(v.translation.height) ? 1 : (MusicExpand.isBook(t) ? 3 : 2)
+                        axis = abs(v.translation.width) > abs(v.translation.height) ? 1 : 2
                     }
                     if axis == 2 { ex.dragChanged(v.translation) }
                 }
@@ -941,8 +941,6 @@ struct MiniPlayerBar: View {
                         if v.translation.width < 0 { player.next() } else { player.previous() }
                     case 2:
                         ex.dragEnded(v)
-                    case 3:
-                        if v.translation.height < -40 { open() }
                     default:
                         break
                     }

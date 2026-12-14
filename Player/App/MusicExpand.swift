@@ -7,7 +7,8 @@ import QuartzCore
 // 迷你条封面是共享元素，飞到大封面位置；容器从迷你条的胶囊框和圆角插值到全屏。
 // 进度 progress（0 = 迷你条，1 = 全屏）只放在这个小 @Observable 里，只有覆盖层的外壳读它，
 // 播放页本身（NowPlayingView）不读，所以拖动时不会整页重排；播放状态只在 MusicPlayer，展开收起不碰它。
-// 有声书 / 播客的播放页不动，仍用原来的 sheet（MusicPresence.showBookPlayer）。
+// 1.23.267 有声书 / 播客也走这个覆盖层（原来是 MusicPresence.showBookPlayer 的 sheet）：外壳、手势、共享封面同一套，
+// 里面换成有声书播放页（AudiobookNowPlayingView，按钮和布局照旧）；中途换成音乐 / 换回有声书只换里面的页面，不收起。
 
 /// 1.23.266 歌词态左上小封面的尺寸与位置（播放页占位、测量、共享封面飞行终点共用一份）
 enum LyricsMiniArt {
@@ -31,6 +32,10 @@ final class MusicExpand {
     private(set) var presented = false
     /// 歌词态：换歌、收起再展开都保留
     var lyrics = false
+    /// 1.23.267 有声书 / 播客的文稿态（封面缩到左上、下面文字稿 / 节目简介），换章、收起再展开都保留；和音乐的歌词态分开
+    var bookText = false
+    /// 1.23.267 有声书章节自己没封面时用书的封面（播放页报上来；单条缓存，只认当前这一章）
+    private(set) var bookCover: (id: String, cover: String?) = ("", nil)
     /// 迷你条、迷你条封面、播放页上封面现在的位置（全局坐标）
     private(set) var barFrame: CGRect = .zero
     private(set) var miniCover: CGRect = .zero
@@ -58,6 +63,13 @@ final class MusicExpand {
     func reportBar(_ r: CGRect) { if r != barFrame { barFrame = r } }
     func reportMiniCover(_ r: CGRect) { if r != miniCover { miniCover = r } }
     func reportCover(_ r: CGRect) { if r != coverTarget, r.width > 1 { coverTarget = r } }
+    func reportBookCover(_ id: String, _ c: String?) { if bookCover.id != id || bookCover.cover != c { bookCover = (id, c) } }
+
+    /// 覆盖层（飞行封面 / 背景）用的封面：有声书章节没封面时用播放页报上来的书封面
+    func cover(for t: MusicTrack) -> String? {
+        if let c = t.cover { return c }
+        return bookCover.id == t.id ? bookCover.cover : nil
+    }
 
     // MARK: 展开 / 收起
 
@@ -71,7 +83,7 @@ final class MusicExpand {
         animate(to: 0, velocity: 0)
     }
 
-    /// 不要动画直接收掉（例如换成有声书，交给 sheet）
+    /// 不要动画直接收掉
     func dismissNow() {
         stopLink()
         dragging = false; axis = 0
@@ -230,11 +242,15 @@ private struct MusicExpandStage: View {
             ZStack(alignment: .topLeading) {
                 // 接手势的底：只在容器框内（mask 不影响点击，所以单独画一层）
                 shape.fill(Color.black.opacity(0.001))
-                NowPlayingBackdrop(track: player.current)
+                let book = player.current.map { MusicExpand.isBook($0) } ?? false
+                NowPlayingBackdrop(track: player.current, cover: player.current.flatMap { ex.cover(for: $0) }, book: book)
                     .frame(width: size.width, height: size.height)
                     .opacity(min(1, cp * 4))
                     .allowsHitTesting(false)
-                NowPlayingView()
+                // 1.23.267 有声书 / 播客：同一个外壳里放有声书播放页（原来是 sheet）
+                Group {
+                    if book { AudiobookNowPlayingView() } else { NowPlayingView() }
+                }
                     .padding(.top, insets.top)
                     .padding(.bottom, insets.bottom)
                     .frame(width: size.width, height: size.height)
@@ -259,13 +275,6 @@ private struct MusicExpandStage: View {
                         .onChanged { ex.dragChanged($0.translation) }
                         .onEnded { ex.dragEnded($0) },
                      including: settled ? .subviews : .all)
-        }
-        .onChange(of: player.current?.id) { _, _ in
-            // 换成有声书 / 播客：交给原来的有声书播放页（sheet）
-            if let t = player.current, MusicExpand.isBook(t) {
-                ex.dismissNow()
-                presence.showBookPlayer = true
-            }
         }
         .onChange(of: presence.active) { _, v in if !v { ex.collapse() } }
     }
@@ -316,17 +325,23 @@ private struct MusicExpandStage: View {
     @ViewBuilder private func flyingCover(cp: CGFloat, origin: CGPoint, bar: CGRect, size: CGSize) -> some View {
         if let t = player.current, ex.progress < 0.999 {
             let radio = RadioStore.isRadio(t)
+            let book = MusicExpand.isBook(t)
+            // 1.23.267 有声书：小封面态 = 文稿态（ex.bookText），大封面圆角 6（有声书播放页原来的封面圆角）
+            let small = book ? ex.bookText : ex.lyrics
             let from = miniCoverRect(origin: origin, bar: bar)
             let to: CGRect = {
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
-                let cs = min(size.width - 56, 400)
-                return ex.lyrics ? CGRect(x: LyricsMiniArt.leading, y: insets.top + 8 + 5 + LyricsMiniArt.top,
-                                          width: LyricsMiniArt.size, height: LyricsMiniArt.size)
-                                 : CGRect(x: (size.width - cs) / 2, y: insets.top + 120, width: cs, height: cs)
+                let cs = book ? max(130, min(size.width * 0.56, size.height - 610, 360)) : min(size.width - 56, 400)
+                if small {
+                    return CGRect(x: LyricsMiniArt.leading, y: insets.top + (book ? 44 : 8 + 5) + LyricsMiniArt.top,
+                                  width: LyricsMiniArt.size, height: LyricsMiniArt.size)
+                }
+                return book ? CGRect(x: 26, y: insets.top + 120, width: cs, height: cs)
+                            : CGRect(x: (size.width - cs) / 2, y: insets.top + 120, width: cs, height: cs)
             }()
             let r = Self.lerp(from, to, radio ? 0 : cp)
-            let corner: CGFloat = 6 + ((ex.lyrics ? 8 : 12) - 6) * cp
-            MusicCoverFill(cover: t.cover)
+            let corner: CGFloat = 6 + ((small ? 8 : (book ? 6 : 12)) - 6) * cp
+            MusicCoverFill(cover: ex.cover(for: t))
                 .frame(width: r.width, height: r.height)
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 .shadow(color: .black.opacity(0.25 * Double(cp)), radius: 18 * cp, y: 8 * cp)
@@ -362,8 +377,12 @@ private struct BoxShape: Shape {
 /// 1.23.252 补：改用和专辑页 / 歌手页同一个 BackgroundCrossfade（MusicTransitionKit.swift）：
 /// 黑底 → 封面小模糊图 → 主色 / 黑渐变；换歌两层叠放 0.5 秒交叉淡入，新图生成好之前留着上一张（连切不闪黑 / 白），
 /// 版本号只认最后一首的结果；模糊图 / 主色按封面缓存（内存 + 磁盘），后台生成。电台仍是主色渐变
+/// 1.23.267 有声书 / 播客也用它：cover 传书 / 节目封面（章节没封面时），book = true 时不叠电影级图层、换书 / 换节目 0.42 秒交叉淡入；
+/// 换章 / 换集封面没变时键不变，不重新淡入
 struct NowPlayingBackdrop: View {
     let track: MusicTrack?
+    var cover: String? = nil
+    var book = false
     @State private var radioTint: UIColor?
 
     var body: some View {
@@ -373,7 +392,7 @@ struct NowPlayingBackdrop: View {
             if isRadio {
                 LinearGradient(colors: [CoverTint.vivid(radioTint), CoverTint.vividDeep(radioTint)], startPoint: .top, endPoint: .bottom)
             } else {
-                BackgroundCrossfade(key: track?.cover ?? "", cinematic: true)
+                BackgroundCrossfade(key: cover ?? track?.cover ?? "", cinematic: !book, fade: book ? 0.42 : MusicMotion.crossfade)
             }
         }
         .ignoresSafeArea()

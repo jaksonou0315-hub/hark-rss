@@ -452,20 +452,16 @@ final class MusicOffline: ObservableObject {
 final class MusicPresence: ObservableObject {
     static let shared = MusicPresence()
     @Published private(set) var active = false
-    /// 1.23.252 第四阶段：音乐播放页改成从迷你条展开的同层覆盖层（MusicExpand），不再用 sheet；
-    /// 有声书 / 播客的播放页不动，仍用 sheet（showBookPlayer）。原来设 showNowPlaying = true 的地方照旧能打开。
-    @Published var showBookPlayer = false
+    /// 1.23.252 第四阶段：音乐播放页改成从迷你条展开的同层覆盖层（MusicExpand），不再用 sheet。
+    /// 1.23.267 有声书 / 播客也走同一个覆盖层（原 showBookPlayer sheet 去掉）。原来设 showNowPlaying = true 的地方照旧能打开。
     var showNowPlaying: Bool {
-        get { showBookPlayer || MusicExpand.shared.isOpen }
+        get { MusicExpand.shared.isOpen }
         set {
             if newValue { openNowPlaying() }
-            else { showBookPlayer = false; MusicExpand.shared.collapse() }
+            else { MusicExpand.shared.collapse() }
         }
     }
-    func openNowPlaying() {
-        if let t = MusicPlayer.shared.current, MusicExpand.isBook(t) { showBookPlayer = true }
-        else { MusicExpand.shared.expand() }
-    }
+    func openNowPlaying() { MusicExpand.shared.expand() }
     func sync(_ v: Bool) { if active != v { active = v } }
     /// 当前显示着的音乐页面（音乐页、专辑页、歌手页…），非空时右下角搜索只搜音乐
     @Published private(set) var pages: Set<UUID> = []

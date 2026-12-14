@@ -264,6 +264,8 @@ struct BackgroundCrossfade: View {
     var flow = false
     /// 1.23.252 补 第五阶段：专辑页 / 歌手页 / 播放页传 true，叠电影级图层（受总开关和自动降级控制）
     var cinematic = false
+    /// 1.23.267 交叉淡入时长（有声书 / 播客播放页 0.42 秒，其余照旧 0.5 秒）
+    var fade: Double = MusicMotion.crossfade
     var onLook: ((AlbumLook.Look) -> Void)? = nil
 
     @State private var current: AlbumLook.Look?
@@ -337,7 +339,7 @@ struct BackgroundCrossfade: View {
         onLook?(l)
         if incoming?.key == l.key { incoming = l; return }
         current = incoming
-        withAnimation(.easeInOut(duration: MusicMotion.crossfade)) {
+        withAnimation(.easeInOut(duration: fade)) {
             incoming = l
         } completion: {
             if token == my { current = nil }

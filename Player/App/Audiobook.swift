@@ -480,20 +480,6 @@ struct AudiobookHome: View {
 
 // MARK: - 有声书播放页
 
-/// 放有声书 / 播客时用有声书播放页，其他用音乐播放页
-struct MusicNowPlayingRoot: View {
-    @ObservedObject private var player = MusicPlayer.shared
-    var body: some View {
-        if let t = player.current, MusicStore.shared.kind(of: t) == .audiobook || MusicStore.shared.kind(of: t) == .podcast {
-            AudiobookNowPlayingView()
-        } else {
-            // 只在有声书 sheet 里中途换成音乐时走到这里（音乐平时在 MusicExpandHost 覆盖层里）
-            NowPlayingView()
-                .presentationBackground { NowPlayingBackdrop(track: player.current) }
-        }
-    }
-}
-
 struct AudiobookNowPlayingView: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var store = MusicStore.books      // 1.23.188 有声书库（扫描 / 读标签提示）
@@ -509,8 +495,15 @@ struct AudiobookNowPlayingView: View {
     @State private var goto: MusicGoto?
     @State private var markNote: String?
     @ObservedObject private var job = TranscriptJob.shared
+    @ObservedObject private var podcasts = PodcastStore.shared       // 1.23.267 播客文稿态读节目简介
+    /// 1.23.267 播放页挂在 MusicExpandHost 覆盖层里（从迷你条展开）；文稿态放在 MusicExpand（换章、收起再展开都保留）
+    private let ex = MusicExpand.shared
+    @Environment(\.nowPlayingInOverlay) private var inOverlay
+    @Environment(\.nowPlayingCoverHidden) private var coverHidden
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var coverNS
     /// 播放页中间显示文字稿（代替封面）
-    @State private var inlineText = false
+    private var inlineText: Bool { ex.bookText }
     @State private var savedLines: [TranscriptJob.Line] = []
 
     /// 前景白色，背景是这本书封面的毛玻璃
@@ -527,10 +520,14 @@ struct AudiobookNowPlayingView: View {
         // 一屏放下：封面边长按屏幕高度算，剩下的控件高度大约 600pt
         let side = max(130, min(win.width * 0.56, win.height - 610, 360))
         let dur = max(player.duration, 1)
+        let cover = t?.cover ?? book?.cover
+        let canText = t.map { hasText($0) } ?? false
         VStack(alignment: .leading, spacing: 0) {
+            // 1.23.267 上半段（顶栏 → 书名）：覆盖层里往下拖收起；进度条 / 音量条在下半段，不和它抢手势
+            VStack(alignment: .leading, spacing: 0) {
             // 顶栏
             HStack(spacing: 22) {
-                Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title2.weight(.medium)) }
+                Button { if inOverlay { ex.collapse() } else { dismiss() } } label: { Image(systemName: "chevron.down").font(.title2.weight(.medium)) }
                 Spacer()
                 RoutePickerButton(tint: .white).frame(width: 34, height: 34)
                 if let book {
@@ -542,10 +539,22 @@ struct AudiobookNowPlayingView: View {
                 LockedMenu { moreMenu(book) } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 34, height: 34) }
             }
             .padding(.top, 10)
+            .overlay(alignment: .top) {
+                // 1.23.267 顶部把手 = 收起（同音乐播放页）；画在顶栏按钮上方的空白里，不改布局、不挡按钮
+                if inOverlay {
+                    Capsule().fill(Color.white.opacity(0.25)).frame(width: 40, height: 5)
+                        .frame(width: 120, height: 18)
+                        .contentShape(Rectangle())
+                        .onTapGesture { ex.collapse() }
+                        .offset(y: -9)
+                        .accessibilityLabel("收起播放页")
+                        .accessibilityAddTraits(.isButton)
+                }
+            }
 
             // 文字稿生成中：顶部一个小胶囊，点一下在封面和文字稿之间切换
             if let t, job.running, job.trackId == t.id {
-                Button { withAnimation(.easeInOut(duration: 0.25)) { inlineText.toggle() } } label: {
+                Button { flip(!inlineText) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "waveform").font(.caption)
                         Text("文字稿 · " + job.progressText).font(.caption.weight(.medium)).monospacedDigit()
@@ -559,20 +568,25 @@ struct AudiobookNowPlayingView: View {
             }
 
             if inlineText, let t {
-                // 小封面 + 书名
+                // 1.23.267 文稿态：大封面缩到左上（尺寸 / 左距 / 上下间距同音乐歌词态 LyricsMiniArt），书名在旁边；点小封面 / 书名回到封面
                 HStack(spacing: 12) {
-                    MusicCover(cover: t.cover ?? book?.cover, size: 46, corner: 4)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(book?.title ?? t.album).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if let book, book.artist != "未知歌手" { Text(book.artist).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
+                    coverArt(cover, small: true)
+                        .frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size)
+                        .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if ex.bookText { ex.reportCover($0) } }
+                        .opacity(coverHidden ? 0 : 1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(book?.title ?? t.album).font(.headline).lineLimit(1)
+                        if let book, book.artist != "未知歌手" { Text(book.artist).font(.subheadline).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
                     }
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { inlineText = false } }
-                .padding(.top, 14)
-                inlinePanel(t)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onTapGesture { flip(false) }
+                .padding(.leading, max(0, LyricsMiniArt.leading - 26))
+                .padding(.top, LyricsMiniArt.top)
+                .padding(.bottom, LyricsMiniArt.below)
+                .transition(.opacity)
             } else {
             HStack(spacing: 12) {
                 Text("正在收听").font(.footnote).tracking(2).foregroundStyle(.white.opacity(0.7))
@@ -584,10 +598,13 @@ struct AudiobookNowPlayingView: View {
 
             // 封面和右边「当前章节 … 剩约 x 分钟」上下居中对齐
             HStack(alignment: .center, spacing: 20) {
-                MusicCover(cover: t?.cover ?? book?.cover, size: side, corner: 6)
+                coverArt(cover, small: false)
+                    .frame(width: side, height: side)
                     .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
-                    // 1.23.30：点封面切到文字稿
-                    .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { inlineText = true } }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !ex.bookText { ex.reportCover($0) } }
+                    .opacity(coverHidden ? 0 : 1)      // 展开 / 收起途中由覆盖层的共享封面代画
+                    // 1.23.30：点封面切到文字稿；1.23.267 有文字稿 / 节目简介才切，都没有时点了不动
+                    .onTapGesture { if canText { flip(true) } }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("当前章节").font(.footnote).tracking(1).foregroundStyle(.white.opacity(0.7))
                     Text("\(idx + 1)").font(.system(size: 40, weight: .regular, design: .serif))
@@ -622,6 +639,16 @@ struct AudiobookNowPlayingView: View {
                 Text(book.artist).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 4)
             }
 
+            }
+            }
+            .contentShape(Rectangle())
+            .gesture(collapseDrag, including: inOverlay ? .all : .subviews)
+            .frame(maxHeight: inlineText ? nil : .infinity)
+
+            if inlineText, let t {
+                inlinePanel(t)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
             }
 
             // 章节名 + 上一章 / 下一章
@@ -687,7 +714,7 @@ struct AudiobookNowPlayingView: View {
                 Spacer(minLength: 4)
                 Button { showToc = true } label: { bottomItem(Image(systemName: "list.bullet"), "目录") }
                 Spacer(minLength: 4)
-                Button { withAnimation(.easeInOut(duration: 0.25)) { inlineText.toggle() } } label: {
+                Button { flip(!inlineText) } label: {
                     bottomItem(Image(systemName: "text.quote"), "文字稿").foregroundStyle(inlineText ? Color.red : ink)
                 }
                     .disabled(t == nil)
@@ -706,15 +733,11 @@ struct AudiobookNowPlayingView: View {
         .foregroundStyle(ink)
         .buttonStyle(.plain)
         .background {
-            // 当前这本书封面的毛玻璃（静态一张，不在滚动视图里）
-            ZStack {
-                MusicCoverFill(cover: t?.cover ?? book?.cover)
-                    .blur(radius: 50, opaque: true)
-                    .scaleEffect(1.4)
-                Color.black.opacity(0.38)
-            }
-            .ignoresSafeArea()
+            // 1.23.267 背景改成 NowPlayingBackdrop（模糊封面 + 主色深色遮罩，换书 / 换节目 0.42 秒交叉淡入，换章同封面不重淡）；
+            // 在覆盖层里由覆盖层画（和展开进度一起淡入），这里只在不在覆盖层时画
+            if !inOverlay { NowPlayingBackdrop(track: t, cover: cover, book: true) }
         }
+        .task(id: (t?.id ?? "") + "|" + (cover ?? "")) { if let t { ex.reportBookCover(t.id, cover) } }
         .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showToc) { if let book { BookTocSheet(book: book) } }
         .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t) } }
@@ -730,6 +753,43 @@ struct AudiobookNowPlayingView: View {
             .modifier(MusicDeleteHost())
             .modifier(MusicEditHost())
         }
+    }
+
+    // MARK: 1.23.267 文稿态 / 共享封面 / 拖动收起
+
+    /// 封面 ⇄ 文稿态：封面缓慢缩到左上 / 放大回去（同音乐 morphCover 的弹簧）；减弱动态效果时只淡入淡出
+    private func flip(_ on: Bool) {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.05)) { ex.bookText = on }
+    }
+
+    /// 唯一一张封面：大封面和左上小封面是同一个 matchedGeometry 元素，切换时位置 / 大小连续过渡
+    @ViewBuilder private func coverArt(_ cover: String?, small: Bool) -> some View {
+        MusicCoverFill(cover: cover)
+            .clipShape(RoundedRectangle(cornerRadius: small ? 8 : 6, style: .continuous))
+            .modifier(BookCoverMorph(id: "bookCover", ns: coverNS, on: !reduceMotion))
+    }
+
+    /// 有没有可显示的文稿：有声书 = 已有 / 正在生成的文字稿；播客另外算节目简介 / 章节
+    private func hasText(_ t: MusicTrack) -> Bool {
+        if job.trackId == t.id && (job.running || !job.lines.isEmpty) { return true }
+        if !savedLines.isEmpty { return true }
+        return podcastNotes(t) != nil
+    }
+
+    /// 播客这一集的 shownotes（没有就用节目简介）
+    private func podcastNotes(_ t: MusicTrack) -> String? {
+        guard PodcastStore.isPodcast(t), let s = podcasts.show(t.folderId) else { return nil }
+        let pre = "pod:" + s.id.uuidString + ":"
+        let e = s.episodes.first { pre + $0.id == t.id }
+        let n = (e?.summary ?? s.summary)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n?.isEmpty == false ? n : nil
+    }
+
+    /// 播放页往下拖：交给 MusicExpand（同音乐播放页）
+    private var collapseDrag: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { v in if inOverlay { ex.dragChanged(v.translation) } }
+            .onEnded { v in if inOverlay { ex.dragEnded(v) } }
     }
 
     /// 找这一章所在的书：先用曲库里这首现在的分组（读标签 / 合并季之后 key 会变），找不到就用播放队列拼一本，保证全书进度和剩余时间总能显示
@@ -765,6 +825,11 @@ struct AudiobookNowPlayingView: View {
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
+        } else if lines.isEmpty, let notes = podcastNotes(t) {
+            // 1.23.267 播客：没有文字稿时显示这一集的 shownotes（有时间戳章节就列出来，点了跳过去）；原来的「生成文字稿」放在最后
+            PodcastNotesView(text: notes, trackId: t.id,
+                             status: mine && !job.status.isEmpty && !job.running ? job.status : nil,
+                             otherRunning: job.running && !mine) { job.start(t) }
         } else if lines.isEmpty {
             VStack(spacing: 10) {
                 Spacer(minLength: 0)
@@ -1353,5 +1418,93 @@ struct TranscriptFollowView: View {
             }
             .onAppear { if let c = cur { proxy.scrollTo(c, anchor: .center) } }
         }
+    }
+}
+
+// MARK: - 1.23.267 有声书 / 播客播放页：封面 ⇄ 文稿态
+
+/// 大封面和文稿态左上小封面登记成同一个 matchedGeometry 元素（切换时位置 / 大小连续过渡）；减弱动态效果时不登记，只淡入淡出
+struct BookCoverMorph: ViewModifier {
+    let id: String
+    let ns: Namespace.ID
+    var on: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if on { content.matchedGeometryEffect(id: id, in: ns) } else { content }
+    }
+}
+
+/// 播客文稿态：这一集的 shownotes。里面有「12:34 标题」这种时间戳行（至少两行、时间递增）就当章节列在上面：
+/// 说到哪一章亮哪一章，点一章跳过去；下面是全文。原来空文稿页的「生成文字稿」放在最后（同一个功能，没加新按钮）
+struct PodcastNotesView: View {
+    var text: String
+    var trackId: String
+    var status: String? = nil
+    var otherRunning = false
+    var generate: () -> Void
+    @ObservedObject private var clock = MusicClock.shared
+    @ObservedObject private var job = TranscriptJob.shared
+
+    /// 时间戳章节：行首（可带括号）h:mm:ss 或 mm:ss，后面是标题
+    static func chapters(_ s: String) -> [TranscriptJob.Line] {
+        guard let re = try? NSRegularExpression(pattern: #"^\s*[\[\(（【]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\]\)）】]?\s*[-–—:：|·]?\s*(.+)$"#) else { return [] }
+        var out: [TranscriptJob.Line] = []
+        for raw in s.components(separatedBy: .newlines) {
+            let line = raw as NSString
+            guard let m = re.firstMatch(in: raw, range: NSRange(location: 0, length: line.length)), m.numberOfRanges >= 3 else { continue }
+            let stamp = line.substring(with: m.range(at: 1))
+            let title = line.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
+            let sec = stamp.split(separator: ":").compactMap { Double($0) }.reduce(0) { $0 * 60 + $1 }
+            guard !title.isEmpty else { continue }
+            if let last = out.last, sec <= last.at { continue }
+            out.append(TranscriptJob.Line(at: sec, text: title))
+        }
+        return out.count >= 2 ? out : []
+    }
+
+    var body: some View {
+        let chs = Self.chapters(text)
+        let playing = MusicPlayer.shared.current?.id == trackId
+        let cur: Int? = playing ? chs.lastIndex(where: { $0.at <= clock.elapsed + 0.15 }) : nil
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if !chs.isEmpty {
+                    Text("章节").font(.footnote).tracking(1).foregroundStyle(.white.opacity(0.6))
+                    ForEach(Array(chs.enumerated()), id: \.offset) { i, c in
+                        let on = i == cur
+                        Button { if playing { MusicPlayer.shared.seek(c.at) } } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(MusicTime.text(c.at)).font(.subheadline).monospacedDigit()
+                                    .foregroundStyle(.white.opacity(on ? 0.9 : 0.5))
+                                    .frame(minWidth: 52, alignment: .leading)
+                                Text(c.text).font(.system(size: on ? 19 : 17, weight: on ? .bold : .semibold))
+                                    .foregroundStyle(on ? Color.white : Color.white.opacity(cur == nil ? 0.8 : 0.45))
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .animation(.easeOut(duration: 0.25), value: on)
+                    }
+                    Rectangle().fill(Color.white.opacity(0.2)).frame(height: 1).padding(.vertical, 6)
+                }
+                Text("节目简介").font(.footnote).tracking(1).foregroundStyle(.white.opacity(0.6))
+                Text(text).font(.body).foregroundStyle(.white.opacity(0.85))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                VStack(spacing: 8) {
+                    if let status { Text(status).font(.caption).foregroundStyle(.orange).multilineTextAlignment(.center) }
+                    Button(action: generate) { Label("生成文字稿", systemImage: "waveform.and.mic").font(.footnote.weight(.medium)) }
+                        .padding(.horizontal, 14).padding(.vertical, 7).background(Capsule().fill(Color.white.opacity(0.16)))
+                        .disabled(job.running)
+                    if otherRunning { Text("另一章正在生成，等它完成").font(.caption).foregroundStyle(.white.opacity(0.6)) }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 10)
+            }
+            .padding(.vertical, 12)
+        }
+        .scrollIndicators(.hidden)
     }
 }

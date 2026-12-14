@@ -94,8 +94,7 @@ struct RootView: View {
         .overlay { MusicExpandHost() }
         .modifier(MusicDeleteHost())
         .modifier(MusicEditHost())
-        // 有声书 / 播客播放页仍是 sheet
-        .sheet(isPresented: $music.showBookPlayer) { MusicNowPlayingRoot().modifier(MusicDeleteHost()).modifier(MusicEditHost()) }
+        // 1.23.267 有声书 / 播客播放页也在上面的 MusicExpandHost 覆盖层里（原来是 sheet）
 
         .fullScreenCover(item: $router.request) { r in
             PlayerEntry(request: r)
