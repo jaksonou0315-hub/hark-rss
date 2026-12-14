@@ -645,14 +645,17 @@ struct BookDetailView: View {
         .background(AmbientBackground(book: book, strength: 0.7))
         .ignoresSafeArea(edges: .top)
         .navigationBarBackButtonHidden()
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+        // 1.23.262：返回 / ⋯ 不再放系统 toolbar（iOS 26 会给 toolbar 按钮自动套一层玻璃，再加自绘圆底就成了双层圈），
+        // 改成浮在页面顶部的单层 44×44 玻璃圆按钮，安全区内
+        .toolbar(.hidden, for: .navigationBar)
+        .overlay(alignment: .top) {
+            HStack {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(Ink.ink)
                         .glassCircle()
                 }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
+                .buttonStyle(.plain)
+                Spacer()
                 Menu {
                     Button { showMatch = true } label: { Label(book.bangumiID == nil ? "联网匹配信息" : "重新匹配", systemImage: "sparkle.magnifyingglass") }
                     Button { showEdit = true } label: { Label("编辑信息", systemImage: "square.and.pencil") }
@@ -667,7 +670,9 @@ struct BookDetailView: View {
                     Image(systemName: "ellipsis").font(Ink.headline).foregroundStyle(Ink.ink)
                         .glassCircle()
                 }
+                .buttonStyle(.plain)
             }
+            .padding(.horizontal, 16).padding(.top, 4)
         }
         .alert("重命名", isPresented: $renaming) {
             TextField("书名", text: $newTitle)
@@ -1043,7 +1048,7 @@ struct ReaderView: View {
         VStack(alignment: .leading, spacing: Self.gap) {
             HStack(spacing: Self.gap) {
                 ForEach(ReadMode.allCases) { m in
-                    chip("\(m.rawValue)模式", m.arrow, on: mode == m) { withAnimation(.snappy) { mode = m } }
+                    chip("\(m.rawValue)模式", m.arrow, on: mode == m, tag: false) { withAnimation(.snappy) { mode = m } }
                 }
             }
             // 第二行 4 等分、第三行 3 等分，所有胶囊同高；条漫下「双页」变灰不隐藏
@@ -1057,7 +1062,7 @@ struct ReaderView: View {
             HStack(spacing: Self.gap) {
                 Button { showTranslate = true } label: {
                     chipLabel(cfg.translate == .off ? "翻译" : langName(cfg.targetLang), "character.bubble",
-                              on: cfg.translate != .off, trailing: "chevron.down")
+                              on: cfg.translate != .off, trailing: "chevron.down", tag: true)
                 }
                 .buttonStyle(.plain)
                 chip(cruising ? "巡航中 \(cruiseSeconds)s" : "自动巡航", cruising ? "pause.fill" : "play.fill", on: cruising) {
@@ -1259,21 +1264,32 @@ struct ReaderView: View {
         .preferredColorScheme(.dark)
     }
 
-    private func chip(_ t: String, _ icon: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { chipLabel(t, icon, on: on) }.buttonStyle(.plain)
+    /// tag：开关类芯片已开时尾部显示「ON」小胶囊（位置一直预留，开关时芯片和文字都不跳）；模式三选一不显示
+    private func chip(_ t: String, _ icon: String, on: Bool, tag: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) { chipLabel(t, icon, on: on, tag: tag) }.buttonStyle(.plain)
     }
-    private func chipLabel(_ t: String, _ icon: String, on: Bool, trailing: String? = nil, fill: Bool = true) -> some View {
-        HStack(spacing: 4) {
+    // 1.23.262 照参考视频的开关样式，颜色用墨与纸自己的朱红：
+    // 未开 = 深灰半透明底 + 白字图标；已开 = 朱红淡色填充 + 1pt 朱红描边 + 朱红文字 +「ON」胶囊
+    private func chipLabel(_ t: String, _ icon: String, on: Bool, trailing: String? = nil, fill: Bool = true, tag: Bool = false) -> some View {
+        HStack(spacing: tag ? 3 : 4) {
             Image(systemName: icon).font(.system(size: Self.textSize))
-            Text(t).font(.system(size: Self.textSize, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(t).font(.system(size: Self.textSize, weight: .medium)).lineLimit(1).minimumScaleFactor(0.65)
+            if tag { ChipOnTag().opacity(on ? 1 : 0) }
             if let trailing { Image(systemName: trailing).font(.system(size: 10, weight: .semibold)) }
         }
-        .foregroundStyle(on ? .white : .white.opacity(0.8))
-        .padding(.horizontal, fill ? 6 : 14)
+        .foregroundStyle(on ? Self.chipAccentText : .white)
+        .padding(.horizontal, fill ? 5 : 14)
         .frame(maxWidth: fill ? .infinity : nil).frame(height: Self.chipHeight)
-        .contentShape(Rectangle().inset(by: -6))
-        .nativeGlass(Capsule(), active: on)
+        .background { Capsule().fill(Self.chipOffFill).overlay(Capsule().fill(on ? Self.chipOnFill : Color.clear)) }
+        .overlay(Capsule().strokeBorder(on ? Ink.seal : Color.white.opacity(0.08), lineWidth: 1))
+        .contentShape(Capsule().inset(by: -6))
+        .animation(.easeOut(duration: 0.15), value: on)
     }
+
+    // 芯片配色（墨与纸 accent = Ink.seal 朱红；文字在深底上提亮一点保证看得清）
+    static let chipOffFill = Color(white: 0.16).opacity(0.78)
+    static let chipOnFill = Ink.seal.opacity(0.22)
+    static let chipAccentText = Ink.seal.mix(with: .white, by: 0.28)
 
     private var chapterSheet: some View {
         NavigationStack {
@@ -1396,6 +1412,16 @@ struct MeView: View {
 
 #Preview { MYZRootView().environment(Library()) }
 
+
+/// 阅读器芯片尾部「ON」小胶囊（1.23.262）
+struct ChipOnTag: View {
+    var body: some View {
+        Text("ON").font(.system(size: 8, weight: .bold)).foregroundStyle(ReaderView.chipAccentText)
+            .padding(.horizontal, 3).frame(height: 13)
+            .background(Ink.seal.opacity(0.3), in: Capsule())
+            .fixedSize()
+    }
+}
 
 // MARK: - 阅读器原生玻璃
 // 阅读器工具栏用苹果原生 Liquid Glass（iOS 26 的 glassEffect），选中态是更亮的玻璃，不加颜色。

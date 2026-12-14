@@ -49,6 +49,13 @@ struct PageView: View {
     @State private var scale: CGFloat = 1
     @State private var phase: AIPhase?
     @State private var aiError: String?
+    /// 1.23.262：当前显示的图是哪一页、按哪组 AI 开关出的（彩色 / 黑白），避免切开关时彩色黑白来回跳
+    @State private var shown: Shown?
+    /// latest-wins：每次加载 +1，旧加载的结果不准再写回画面
+    @State private var generation = 0
+
+    struct Shown: Equatable { let page: String; let autoCrop: Bool; let colorize: Bool; let enhance: Bool; let final: Bool }
+    struct LoadID: Equatable { let page: String; let options: PageOptions }
 
     /// 本机 AI 处理到哪一步（角标用）
     enum AIPhase: Equatable { case preparing(MYZModel), coloring, enhancing }
@@ -66,7 +73,7 @@ struct PageView: View {
         .scaleEffect(scale)
         .gesture(MagnifyGesture().onChanged { scale = max(1, min($0.magnification, 3)) }
                     .onEnded { _ in withAnimation(.bouncy) { scale = 1 } })
-        .task(id: options) { await load() }
+        .task(id: LoadID(page: page.key, options: options)) { await load() }   // 换页（复用的视图）也要重新加载
         // 本地翻译：系统 Translation 框架，离线
         .translationTask(translationConfig) { session in
             let reqs = blocks.map { TranslationSession.Request(sourceText: $0.source, clientIdentifier: $0.id.uuidString) }
@@ -112,48 +119,77 @@ struct PageView: View {
         }
     }
 
+    /// 只在这次加载仍是最新的时候改画面
+    private func show(_ img: UIImage, gen: Int, colorize: Bool, enhance: Bool, final: Bool, animated: Bool = true) {
+        guard gen == generation, !Task.isCancelled else { return }
+        if animated { withAnimation(.easeInOut(duration: 0.35)) { image = img } } else { image = img }
+        shown = Shown(page: page.key, autoCrop: options.autoCrop, colorize: colorize, enhance: enhance, final: final)
+    }
+
     private func load() async {
-        let item = page
+        generation += 1
+        let gen = generation
+        let item = page, opts = options
+        // 1.23.262：先查 AI 结果缓存，命中直接换图，不先闪回黑白原稿
+        if opts.colorize || opts.enhance, let hit = await MYZAICache.read(MYZAICache.key(item, opts)) {
+            guard gen == generation, !Task.isCancelled else { return }
+            show(hit, gen: gen, colorize: opts.colorize, enhance: opts.enhance, final: true, animated: image != nil)
+            aiError = nil; phase = nil; blocks = []; translationConfig = nil
+            await translate(hit, gen: gen)
+            return
+        }
         guard let src = await MYZDrive.load(item) else { return }   // 1.23.250 网盘页等下载（本机书照旧 item.load()）
-        let base = await PageProcessor.shared.process(src, key: page.key, options: options)
-        image = base
+        let base = await PageProcessor.shared.process(src, key: item.key, options: opts)
+        guard gen == generation, !Task.isCancelled else { return }
+        // 正在显示的图和新开关的「彩色/黑白」一致（同页、同裁边）就先留着，等新结果；不一致才退回原稿
+        // （例：开着上色再开增强，不会先变黑白；关掉上色只留增强，立刻回黑白，不会继续显示上色图）
+        let keep = shown.map { $0.page == item.key && $0.autoCrop == opts.autoCrop && $0.colorize == opts.colorize } ?? false
+        if !keep || !(opts.colorize || opts.enhance) {
+            show(base, gen: gen, colorize: false, enhance: false, final: !(opts.colorize || opts.enhance), animated: image != nil)
+        }
         blocks = []
         translationConfig = nil
         aiError = nil
         phase = nil
 
         // 上色 / 增强和翻译同时进行；文字在黑白原稿上识别更准，坐标是归一化的，套到处理后的图上一样对得上
-        async let processed = runAI(base: base)
+        async let processed = runAI(base: base, opts: opts, gen: gen)
+        await translate(base, gen: gen)
 
-        if options.translate != .off, let cg = base.cgImage {
-            let found = await TextRecognizer.recognize(cg)
-            switch options.translate {
-            case .ai:
-                blocks = await MYZAITranslator.translate(found, to: options.targetLang)
-            case .local:
-                blocks = found
-                translationConfig = .init(source: options.sourceLang == "auto" ? nil : Locale.Language(identifier: options.sourceLang),
-                                         target: Locale.Language(identifier: options.targetLang))
-            case .off: break
-            }
+        if let p = await processed {
+            show(p, gen: gen, colorize: opts.colorize, enhance: opts.enhance, final: true)
         }
-
-        if let p = await processed, !Task.isCancelled {
-            withAnimation(.easeInOut(duration: 0.35)) { image = p }
-        }
-        if !Task.isCancelled { withAnimation { phase = nil } }
+        if gen == generation, !Task.isCancelled { withAnimation { phase = nil } }
     }
 
-    /// 本机 AI：缓存 → 上色（ColorUNet）→ 增强（Real-ESRGAN，原图分辨率）；模型第一次用时下载。页面离开即中止。
-    private func runAI(base: UIImage) async -> UIImage? {
-        let opts = options, item = page
+    private func translate(_ img: UIImage, gen: Int) async {
+        let opts = options
+        guard opts.translate != .off, let cg = img.cgImage else { blocks = []; translationConfig = nil; return }
+        let found = await TextRecognizer.recognize(cg)
+        guard gen == generation, !Task.isCancelled else { return }
+        switch opts.translate {
+        case .ai:
+            let b = await MYZAITranslator.translate(found, to: opts.targetLang)
+            if gen == generation, !Task.isCancelled { blocks = b }
+        case .local:
+            blocks = found
+            translationConfig = .init(source: opts.sourceLang == "auto" ? nil : Locale.Language(identifier: opts.sourceLang),
+                                     target: Locale.Language(identifier: opts.targetLang))
+        case .off: break
+        }
+    }
+
+    /// 本机 AI：上色（ColorUNet）→ 增强（Real-ESRGAN，原图分辨率）；模型第一次用时下载。页面离开 / 开关变了即中止。
+    /// 管线只看这次加载拍下的 opts：只开增强 = 原稿（黑白）直接增强，绝不经过上色；两个都开才 上色→增强。
+    private func runAI(base: UIImage, opts: PageOptions, gen: Int) async -> UIImage? {
+        let item = page
         guard opts.colorize || opts.enhance else { return nil }
         let key = MYZAICache.key(item, opts)
-        if let hit = await MYZAICache.read(key) { return hit }
         guard let baseCG = base.cgImage else { return nil }
         let orientation = base.imageOrientation
         let models = MYZModels.shared
         var cacheable = true
+        func live() -> Bool { gen == generation && !Task.isCancelled }
 
         // 增强要原图分辨率（网盘页阅读时按 2600px 降采样过）；只上色时模型本身限 1600px，用显示图即可
         var work = baseCG
@@ -164,14 +200,14 @@ struct PageView: View {
             let cg = await Task.detached(priority: .userInitiated) { crop ? (SmartCrop.crop(full) ?? full) : full }.value
             work = cg; sourceLong = max(cg.width, cg.height)
         }
-        if Task.isCancelled { return nil }
+        if !live() { return nil }
 
-        // 1. 上色
+        // 1. 上色（只有开了上色才跑）
         if opts.colorize {
             phase = .preparing(.colorize)
             do {
                 let url = try await models.ensure(.colorize)
-                if Task.isCancelled { return nil }
+                if !live() { return nil }
                 phase = .coloring
                 let input = work, enhanceNext = opts.enhance
                 guard let r = await MYZAI.shared.perform({ c -> CGImage in
@@ -179,40 +215,47 @@ struct PageView: View {
                     // 只上色：套回原稿亮度保持线条清晰；接着要增强的话直接用上色图
                     return enhanceNext ? col : (MYZAI.shared.lumaMerge(base: input, color: col) ?? col)
                 }) else { return nil }
+                if !live() { return nil }
                 switch r {
                 case .success(let cg):
                     work = cg
-                    if opts.enhance { withAnimation(.easeInOut(duration: 0.35)) { image = UIImage(cgImage: cg, scale: 1, orientation: orientation) } }
+                    // 两个都开：先把上色结果给用户看着，等增强
+                    if opts.enhance {
+                        show(UIImage(cgImage: cg, scale: 1, orientation: orientation), gen: gen, colorize: true, enhance: false, final: false)
+                    }
                 case .failure(let e):
                     aiError = "上色失败：\(e.localizedDescription)"; cacheable = false
                 }
             } catch {
+                if !live() { return nil }
                 aiError = error.localizedDescription; cacheable = false
             }
         }
-        if Task.isCancelled { return nil }
+        if !live() { return nil }
 
-        // 2. 画质增强
+        // 2. 画质增强（只开增强时 work 就是原稿）
         if opts.enhance {
             phase = .preparing(.enhance)
             var done = false
             if !MYZModels.isInstalled(.enhance) {
                 // 模型还没下好：先给 Core Image 基础增强看着
-                if let ci = await PageProcessor.shared.ciEnhance(work), !Task.isCancelled {
-                    withAnimation(.easeInOut(duration: 0.35)) { image = UIImage(cgImage: ci, scale: 1, orientation: orientation) }
+                if let ci = await PageProcessor.shared.ciEnhance(work), live() {
+                    show(UIImage(cgImage: ci, scale: 1, orientation: orientation), gen: gen, colorize: opts.colorize && cacheable, enhance: true, final: false)
                 }
             }
             do {
                 let url = try await models.ensure(.enhance)
-                if Task.isCancelled { return nil }
+                if !live() { return nil }
                 phase = .enhancing
                 let input = work, long = sourceLong
                 guard let r = await MYZAI.shared.perform({ c in try MYZAI.shared.enhance(input, model: url, sourceLong: long, cancel: c) }) else { return nil }
+                if !live() { return nil }
                 switch r {
                 case .success(let cg): work = cg; done = true
                 case .failure(let e): if aiError == nil { aiError = "AI 增强失败，已用基础增强：\(e.localizedDescription)" }
                 }
             } catch {
+                if !live() { return nil }
                 if aiError == nil { aiError = "\(error.localizedDescription)，已用基础增强" }
             }
             if !done {
@@ -220,7 +263,7 @@ struct PageView: View {
                 if let ci = await PageProcessor.shared.ciEnhance(work) { work = ci }
             }
         }
-        if Task.isCancelled { return nil }
+        if !live() { return nil }
 
         let out = UIImage(cgImage: work, scale: 1, orientation: orientation)
         if cacheable { MYZAICache.write(out, key: key) }

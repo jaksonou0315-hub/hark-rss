@@ -121,7 +121,8 @@ struct YUELibraryView: View {
                     if grid { gridView } else { listView }
                 }
                 .padding(.horizontal, isPad ? 32 : 20).padding(.top, isPad ? 0 : 8).padding(.bottom, 40)
-            })
+            }
+            .background { YUEBackdrop(books: library.books) })
             // 从「文件」或其他 App 拖 TXT / EPUB / PDF 到书架即可导入（iPad 分屏好用）
             .dropDestination(for: URL.self) { urls, _ in
                 let ok = urls.filter { YUELibrary.isSupported($0) }
@@ -208,7 +209,11 @@ struct YUELibraryView: View {
         .padding(.horizontal, 20)
         .padding(.top, 6)
         .padding(.bottom, 8)
-        .background(Color(.systemBackground).ignoresSafeArea(edges: .top))
+        // 1.23.262：有随机封面背景时顶栏用系统磨砂，透出背景；没有封面时照旧纯色
+        .background {
+            if YUERandomBG.cover(library.books) != nil { Rectangle().fill(.bar).ignoresSafeArea(edges: .top) }
+            else { Color(.systemBackground).ignoresSafeArea(edges: .top) }
+        }
     }
 
     // MARK: iPhone 主页（仿 Apple 图书「主页」）
@@ -222,6 +227,7 @@ struct YUELibraryView: View {
             }
             .padding(.horizontal, 20).padding(.bottom, 40)
         }
+        .background { YUEBackdrop(books: library.books) }
         .navigationTitle("主页")
         .navigationDestination(for: YUEBook.self) { YUEBookDetailView(book: $0, onRead: { homeReading = $0 }) }
         .fullScreenCover(item: $homeReading) { YUEBookReader(book: $0).environmentObject(stats) }
@@ -429,6 +435,46 @@ struct YUECover: View {
         }
         .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
         .shadow(color: .black.opacity(0.18), radius: 10, y: 6)
+    }
+}
+
+// MARK: - 1.23.262 阅 背景：照音乐通道 1.23.95 那套（随机一张封面、磨砂模糊、每次启动换一张、静态不动画）
+
+/// 随机挑一本有封面的电子书，整个启动期间固定这一张；没有书 / 都没封面时返回 nil，背景退回原来的系统底色
+@MainActor enum YUERandomBG {
+    private static var picked: URL?
+    private static var unreadable: Set<URL> = []      // 读不出来的封面不再每次重试
+    static func cover(_ books: [YUEBook]) -> UIImage? {
+        if let picked, let b = books.first(where: { $0.coverURL == picked }), let img = YUECoverArt.image(for: b) { return img }
+        let withCover = books.filter { $0.coverURL.map { !unreadable.contains($0) } ?? false }.shuffled()
+        for b in withCover {
+            if let img = YUECoverArt.image(for: b) { picked = b.coverURL; return img }
+            if let u = b.coverURL { unreadable.insert(u) }
+        }
+        return nil
+    }
+}
+
+struct YUEBackdrop: View {
+    let books: [YUEBook]
+    var body: some View {
+        if let img = YUERandomBG.cover(books) {
+            GeometryReader { g in
+                ZStack {
+                    Color(.systemBackground)
+                    Image(uiImage: img).resizable().scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height).clipped()
+                        .blur(radius: 50).opacity(0.9)
+                    // 音乐那套是黑色压暗；阅 的文字跟随系统深浅色，所以压一层系统底色保证字看得清
+                    Color(.systemBackground).opacity(0.55)
+                }
+                .frame(width: g.size.width, height: g.size.height).clipped()
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        } else {
+            Color(.systemBackground).ignoresSafeArea()
+        }
     }
 }
 

@@ -387,24 +387,22 @@ struct PagePickerView: View {
 }
 
 // MARK: - 详情页的简介块（折叠 3 行，点击展开）
+// 1.23.262：「展开」贴在第 3 行行尾（文字…展开 同一行），点开后高度平滑拉到全文最后一行，「收起」贴在最后一行行尾
 
 struct SummaryBlock: View {
     let book: Book
     var onMatch: () -> Void
     @State private var expanded = false
+    @State private var width: CGFloat = 0
+
+    static let collapsedLines = 3
+    static let lineSpacing: CGFloat = 4
+    static let uiFont = UIFont.systemFont(ofSize: 15)          // = Ink.body
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let s = book.summary {
-                Text(s).font(Ink.body).foregroundStyle(Ink.ink.opacity(0.85)).lineSpacing(4)
-                    .lineLimit(expanded ? nil : 3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .onTapGesture { withAnimation(.snappy) { expanded.toggle() } }
-                if s.count > 60 {
-                    Button(expanded ? "收起" : "展开") { withAnimation(.snappy) { expanded.toggle() } }
-                        .font(Ink.sub.weight(.medium)).foregroundStyle(Ink.seal)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
+                summary(s)
             } else {
                 Button(action: onMatch) {
                     Label("还没有简介，点这里联网匹配", systemImage: "sparkle.magnifyingglass")
@@ -420,5 +418,83 @@ struct SummaryBlock: View {
         }
         .padding(16)
         .glass(18)
+    }
+
+    @ViewBuilder private func summary(_ s: String) -> some View {
+        let layout = width > 0 ? SummaryLayout.make(s, width: width) : nil
+        Group {
+            if let layout, layout.truncates {
+                ZStack(alignment: .topLeading) {
+                    // 收起态：前 3 行 + 「…展开」
+                    (Text(layout.prefix + "…") + Text(" 展开").font(Ink.body.weight(.medium)).foregroundColor(Ink.seal))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .opacity(expanded ? 0 : 1)
+                    // 展开态：全文 + 「收起」贴在最后一行行尾
+                    (Text(s) + Text(" 收起").font(Ink.body.weight(.medium)).foregroundColor(Ink.seal))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .opacity(expanded ? 1 : 0)
+                }
+                .frame(height: expanded ? layout.fullHeight : layout.collapsedHeight, alignment: .top)
+                .clipped()
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.easeInOut(duration: 0.32)) { expanded.toggle() } }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(expanded ? "收起" : "展开")
+            } else {
+                // 不超过 3 行（或还没量到宽度）：整段显示，不放展开
+                Text(s).lineLimit(width > 0 ? nil : Self.collapsedLines)
+            }
+        }
+        .font(Ink.body).foregroundStyle(Ink.ink.opacity(0.85)).lineSpacing(Self.lineSpacing)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+/// 用 TextKit 量行数：找出前 3 行放得下「…展开」的最长前缀，以及全文 + 「收起」的总高度
+struct SummaryLayout {
+    let truncates: Bool
+    let prefix: String
+    let collapsedHeight: CGFloat
+    let fullHeight: CGFloat
+
+    @MainActor private static var cache: [String: SummaryLayout] = [:]
+
+    @MainActor static func make(_ s: String, width: CGFloat) -> SummaryLayout {
+        let k = "\(Int(width))|\(s.hashValue)"
+        if let c = cache[k] { return c }
+        let w = max(40, width - 4)       // 留一点余量，SwiftUI 和 TextKit 断行偶尔差一个字
+        let maxLines = SummaryBlock.collapsedLines
+        let fullLines = lines(s + " 收起", w)
+        let r: SummaryLayout
+        if lines(s, w) <= maxLines {
+            r = SummaryLayout(truncates: false, prefix: s, collapsedHeight: height(lines(s, w)), fullHeight: height(lines(s, w)))
+        } else {
+            let chars = Array(s)
+            var lo = 0, hi = chars.count
+            while lo < hi {                                  // 二分：最长的能放进 3 行的前缀
+                let mid = (lo + hi + 1) / 2
+                let p = String(chars[0..<mid]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if lines(p + "… 展开", w) <= maxLines { lo = mid } else { hi = mid - 1 }
+            }
+            let p = String(chars[0..<lo]).trimmingCharacters(in: .whitespacesAndNewlines)
+            r = SummaryLayout(truncates: true, prefix: p, collapsedHeight: height(maxLines), fullHeight: height(fullLines))
+        }
+        if cache.count > 64 { cache.removeAll() }
+        cache[k] = r
+        return r
+    }
+
+    private static func lines(_ t: String, _ w: CGFloat) -> Int {
+        let f = SummaryBlock.uiFont
+        let rect = (t as NSString).boundingRect(with: CGSize(width: w, height: .greatestFiniteMagnitude),
+                                                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                attributes: [.font: f], context: nil)
+        return max(1, Int((rect.height / f.lineHeight).rounded()))
+    }
+
+    private static func height(_ n: Int) -> CGFloat {
+        let f = SummaryBlock.uiFont
+        return ceil(CGFloat(n) * f.lineHeight + CGFloat(max(0, n - 1)) * SummaryBlock.lineSpacing) + 2
     }
 }

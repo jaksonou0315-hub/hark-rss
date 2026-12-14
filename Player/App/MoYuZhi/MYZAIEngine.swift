@@ -626,7 +626,10 @@ enum MYZAICache {
     nonisolated(unsafe) private static let memory: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 8; return c }()
 
     static func key(_ page: PageItem, _ o: PageOptions) -> String {
-        let raw = "\(page.key)|crop=\(o.autoCrop)|enh=\(o.enhance)|col=\(o.colorize)|v1"
+        // 1.23.262 v2：两个开关各自带上所用模型（sha 前 8 位），没开的写 off；管线版本变了旧结果自动作废
+        let col = o.colorize ? String(MYZModel.colorize.sha256.prefix(8)) : "off"
+        let enh = o.enhance ? String(MYZModel.enhance.sha256.prefix(8)) : "off"
+        let raw = "\(page.key)|crop=\(o.autoCrop)|col=\(col)|enh=\(enh)|pipe=col>enh|v2"
         return SHA256.hash(data: Data(raw.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
     static func file(_ key: String) -> URL { dir.appendingPathComponent(key + ".jpg") }
