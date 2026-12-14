@@ -1,0 +1,615 @@
+import SwiftUI
+import UIKit
+
+// MARK: - 1.23.255 影视全屏播放页：CinematicPlayer Phase3 界面（PlayerScreen.swift 照搬，类型加 CP 前缀）
+// 画面层仍是 Hark 内核自己的视图（VideoSurface：VLC / MPV / AVPlayerLayer），控制层、面板、动画、自动隐藏照 Phase3。
+// Hark 原有的手势（双击快进退 / 长按倍速 / 左右滑亮度音量 / 上滑下一集 / 双指字幕位置 / 捏合填充）、
+// 进度记忆、锁屏遥控（PlaybackFocus）、画中画、自动下一集、片头片尾跳过、AI 实时字幕、系统翻译、弹幕都接在这里。
+
+struct CPPlayerScreen: View {
+    @StateObject private var vm: CPPlayerViewModel
+    @Environment(\.dismiss) private var dismiss
+    let onNext: (PlayRequest) -> Void
+
+    /// 切集 / 换内核时新页面接手，旧页面消失时不要把屏幕转回竖屏
+    static var switching = false
+    static var slideIn = false
+
+    @State private var swipeY: CGFloat = 0
+    @State private var didOrient = false
+    @State private var longActive = false
+    @State private var longLocked = false
+    @State private var rateBeforeLong: Float = 1
+    @State private var longSpeed: Double = 2
+    @State private var subPosStart: Double = 100
+
+    @AppStorage("ctl.fwd") private var fwdStep = 10
+    @AppStorage("ctl.back") private var backStep = 10
+    @AppStorage("ctl.dtCenter") private var dtCenter = "play"     // play | none
+    @AppStorage("ctl.dtSides") private var dtSides = "seek"       // seek | play | none
+    @AppStorage("ctl.swipeLevels") private var swipeLevels = true
+    @AppStorage("ctl.pinch") private var pinchZoom = true
+    @AppStorage("ctl.lockGestures") private var lockGestures = true
+    @AppStorage("ctl.longPress") private var longPressOn = true
+    @AppStorage("ctl.longRate") private var longRate = 2.0
+    @AppStorage("ctl.longSlide") private var longSlide = true
+    @AppStorage("ctl.longLock") private var longLockOn = true
+    @AppStorage("ctl.longRestore") private var longRestore = "prev"  // prev | one
+    @AppStorage("av.followVideo") private var followVideo = true
+
+    /// 入口用：PlayerController（VLC / MPV / AVEngine）
+    init(request: PlayRequest, onNext: @escaping (PlayRequest) -> Void = { _ in }) {
+        _vm = StateObject(wrappedValue: CPPlayerViewModel(backend: CPControllerBackend(PlayerController(request))))
+        self.onNext = onNext
+    }
+
+    /// 任意内核适配器（如 CPNativeBackend 包 NativePlayerModel）
+    init(backend: @escaping @autoclosure () -> CPPlaybackBackend, onNext: @escaping (PlayRequest) -> Void = { _ in }) {
+        _vm = StateObject(wrappedValue: CPPlayerViewModel(backend: backend()))
+        self.onNext = onNext
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color.black.ignoresSafeArea()
+
+                VideoSurface(view: vm.backend.videoView)
+                    .ignoresSafeArea()
+                    .offset(y: swipeY)
+
+                gestureLayer
+                    .ignoresSafeArea()
+
+                if swipeY < -20 {
+                    VStack {
+                        Spacer()
+                        Label(!vm.backend.hasNext ? "没有下一集了" : (swipeY < -120 ? "松手播放下一集" : "上滑播放下一集"), systemImage: "chevron.up")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 12)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(.bottom, 40)
+                    }
+                    .allowsHitTesting(false)
+                }
+
+                if vm.danmakuEnabled {
+                    CPDanmakuLayer(store: vm.danmaku, vm: vm)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+
+                if let c = vm.controller {
+                    LiveCaptionOverlay(captioner: c.captioner)
+                    if !c.secondaryLine.isEmpty {
+                        VStack {
+                            Text(c.secondaryLine)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                                .shadow(color: .black.opacity(0.9), radius: 2)
+                                .padding(.horizontal, 60)
+                                .padding(.top, vm.controlsVisible ? 84 : 16)
+                            Spacer()
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
+
+                if let h = vm.levelHUD {
+                    Text(h)
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .allowsHitTesting(false)
+                }
+
+                if longActive {
+                    VStack {
+                        HStack(spacing: 6) {
+                            Image(systemName: longLocked ? "lock.fill" : "forward.fill")
+                            Text("\(longSpeed, specifier: "%g")× 快进\(longLocked ? "（已锁定，点按恢复）" : "")")
+                        }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.top, 24)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                }
+
+                if vm.controlsVisible && !vm.locked {
+                    CPControlLayer(vm: vm, backStep: backStep, fwdStep: fwdStep, onClose: { close() })
+                        .transition(.opacity)
+                }
+
+                if vm.locked && vm.controlsVisible {
+                    HStack {
+                        CPCircleButton(symbol: "lock.fill", size: 52) {
+                            vm.locked = false
+                            vm.showControls()
+                        }
+                        .padding(.leading, 42)
+                        Spacer()
+                    }
+                    .foregroundStyle(.white)
+                    .transition(.opacity)
+                }
+
+                if let c = vm.controller, let sk = c.activeSkip, !vm.locked, vm.activePanel == nil {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            CPActionPill(symbol: "forward.end.fill", title: sk.label) { c.skipActive() }
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.trailing, 42)
+                        .padding(.bottom, vm.controlsVisible ? 150 : 42)
+                    }
+                    .transition(.opacity)
+                }
+
+                if let panel = vm.activePanel {
+                    Color.black.opacity(0.12)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { vm.closePanel() }
+
+                    CPPanelView(vm: vm, panel: panel)
+                        .frame(maxWidth: Self.panelWidth(panel, geometry.size.width))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Self.panelAlignment(panel))
+                        .padding(.horizontal, panel == .episodes ? 32 : 28)
+                        .padding(.top, Self.panelTop(panel))
+                        .padding(.bottom, Self.panelBottom(panel))
+                        .transition(panel == .episodes
+                                     ? AnyTransition.move(edge: .bottom).combined(with: .opacity)
+                                     : AnyTransition.move(edge: .trailing).combined(with: .opacity))
+                }
+
+                if vm.isLoading {
+                    ProgressView()
+                        .tint(.white)
+                        .scaleEffect(1.2)
+                        .padding(22)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                }
+
+                if let message = vm.statusMessage {
+                    VStack {
+                        Spacer()
+                        Text(message)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 12)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(.bottom, 28)
+                            .padding(.horizontal, 40)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .onTapGesture { vm.statusMessage = nil }
+                    .task(id: message) {
+                        // Hark 的提示 2.2 秒后自动收起；播放错误一直留着（用左上角 X 关闭）
+                        guard vm.backend.errorText == nil else { return }
+                        try? await Task.sleep(nanoseconds: 2_200_000_000)
+                        if vm.statusMessage == message { withAnimation { vm.statusMessage = nil } }
+                    }
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .animation(.spring(response: 0.34, dampingFraction: 0.88), value: vm.activePanel)
+            .animation(.easeInOut(duration: 0.2), value: vm.controlsVisible)
+            .onAppear { vm.screenSize = geometry.size }
+            .onChange(of: geometry.size) { _, v in
+                vm.screenSize = v
+                vm.backend.applyFill(vm.fillMode, screen: v)
+            }
+        }
+        .ignoresSafeArea()
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .preferredColorScheme(.dark)
+        .modifier(CPTranslationHost(controller: vm.controller))
+        .task {
+            vm.backend.onSwitch = { r in CPPlayerScreen.switching = true; onNext(r) }
+            await vm.backend.start()
+            vm.scheduleAutoHide()
+        }
+        .task(id: vm.danmakuEnabled) { if vm.danmakuEnabled { await vm.danmaku.load(vm.backend.request) } }
+        .onAppear {
+            if CPPlayerScreen.slideIn {
+                CPPlayerScreen.slideIn = false
+                swipeY = max(UIScreen.main.bounds.height, 400)
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) { swipeY = 0 }
+            }
+            vm.landscape = true
+            if !CPPlayerScreen.switching { OrientationLock.set(.landscape, force: .landscapeRight) }
+            // 旧页面的 onDisappear 可能晚于新页面的 onAppear（换内核 / 下一集）：稍后再清标记
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { CPPlayerScreen.switching = false }
+            vm.scheduleAutoHide()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            // 切回 App 后保持原来的方向，并重新铺一次画面
+            vm.applyOrientation()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { vm.backend.applyFill(vm.fillMode, screen: vm.screenSize) }
+        }
+        .onDisappear {
+            vm.backend.stop()
+            if !CPPlayerScreen.switching { OrientationLock.set(.portrait, force: .portrait) }
+        }
+        .onChange(of: vm.ended) { _, ended in if ended && !CPPlayerScreen.switching { close() } }
+        .onChange(of: vm.hasError) { _, e in if e { vm.controlsVisible = true } }
+        .onChange(of: vm.currentTime) { _, t in
+            guard !didOrient, t > 0.3 else { return }
+            didOrient = true
+            vm.backend.applyFill(vm.fillMode, screen: vm.screenSize)
+            let d = vm.backend.videoDims
+            if followVideo, d.height > d.width * 1.05, d.width > 0 { vm.landscape = false; vm.applyOrientation() }
+        }
+        .sheet(item: $vm.sheet) { s in CPSheetContent(kind: s, vm: vm) }
+        .fullScreenCover(isPresented: $vm.showDanmakuSearch) {
+            DanmakuSearchView(store: vm.danmaku) { vm.danmakuEnabled = true }
+        }
+    }
+
+    // MARK: panel placement (Phase3 原样：选集从底部、三个工作区居中、其余面板右上)
+
+    private static func panelWidth(_ p: CPPlayerPanel, _ w: CGFloat) -> CGFloat {
+        if p == .episodes { return min(920, w - 64) }
+        if p.isWorkspace { return min(1040, w - 72) }
+        return min(440, w - 32)
+    }
+    private static func panelAlignment(_ p: CPPlayerPanel) -> Alignment {
+        if p == .episodes { return .bottom }
+        return p.isWorkspace ? .center : .topTrailing
+    }
+    private static func panelTop(_ p: CPPlayerPanel) -> CGFloat {
+        if p == .episodes { return 0 }
+        return p.isWorkspace ? 28 : 74
+    }
+    private static func panelBottom(_ p: CPPlayerPanel) -> CGFloat {
+        if p == .episodes { return 92 }
+        if p.isWorkspace { return 28 }
+        // Hark 加进来的长面板可滚动，底部留边
+        return (p == .more || p == .subtitleSettings || p == .danmakuSettings) ? 24 : 0
+    }
+
+    // MARK: gestures (Hark GestureLayer；单击 = Phase3 的点按逻辑)
+
+    private var gestureLayer: some View {
+        GestureLayer(
+            onTap: {
+                if longLocked { endLong(force: true); return }
+                if vm.locked {
+                    if vm.controlsVisible { vm.controlsVisible = false } else { vm.showControls() }
+                    return
+                }
+                if vm.activePanel != nil {
+                    vm.closePanel()
+                } else if vm.controlsVisible {
+                    withAnimation(.easeOut(duration: 0.22)) { vm.controlsVisible = false }
+                } else {
+                    withAnimation(.easeIn(duration: 0.22)) { vm.showControls() }
+                }
+            },
+            onDoubleTap: { z in
+                if vm.locked && !lockGestures { vm.showControls(); return }
+                let act = z == .center ? (dtCenter == "play" ? "play" : "none") : dtSides
+                switch act {
+                case "play":
+                    vm.togglePlayback()
+                    vm.statusMessage = vm.isPlaying ? "播放" : "暂停"
+                case "seek":
+                    if z == .left { vm.skip(Double(-backStep)); vm.statusMessage = "后退 \(backStep) 秒" }
+                    else if z == .right { vm.skip(Double(fwdStep)); vm.statusMessage = "快进 \(fwdStep) 秒" }
+                    else { vm.showControls() }
+                default:
+                    vm.showControls()
+                }
+            },
+            onLongBegan: {
+                guard longPressOn, !(vm.locked && !lockGestures), vm.isPlaying else { return }
+                if longLocked { return }
+                rateBeforeLong = vm.playbackRate
+                longSpeed = longRate
+                vm.backend.setRate(Float(longSpeed))
+                longActive = true
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            },
+            onLongMoved: { d in
+                guard longActive, !longLocked else { return }
+                if longLockOn, d.height < -70 { longLocked = true; UIImpactFeedbackGenerator(style: .medium).impactOccurred(); return }
+                if longSlide {
+                    let steps = (d.width / 40).rounded()
+                    let v = min(4, max(1.25, longRate + Double(steps) * 0.25))
+                    if v != longSpeed { longSpeed = v; vm.backend.setRate(Float(v)) }
+                }
+            },
+            onLongEnded: { if !longLocked { endLong(force: false) } },
+            onPan: { began, left, dy, ended in
+                guard swipeLevels, !vm.locked else { return }
+                if ended { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { vm.levelHUD = nil }; return }
+                if began { return }
+                if left {
+                    SystemLevels.brightness += dy
+                    vm.levelHUD = "☀︎ 亮度 \(Int(SystemLevels.brightness * 100))%"
+                } else {
+                    SystemLevels.volume += Float(dy)
+                    vm.levelHUD = "音量 \(Int(SystemLevels.volume * 100))%"
+                }
+            },
+            onSwipe: { dy, ended in
+                guard !vm.locked else { return }
+                if !ended { swipeY = min(0, dy); return }
+                if dy < -120, vm.backend.hasNext {
+                    withAnimation(.easeIn(duration: 0.25)) { swipeY = -max(vm.screenSize.height, 400) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { CPPlayerScreen.slideIn = true; vm.backend.playNext() }
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { swipeY = 0 }
+                }
+            },
+            onTwoFingerPan: { began, dy, ended in
+                guard !vm.locked, let c = vm.controller else { return }
+                let st = SubtitleStyle.shared
+                if began { subPosStart = st.position; return }
+                let v = max(0, min(100, subPosStart + Double(dy) * 100))
+                if !c.engine.setSubPosition(v) {
+                    if ended { vm.statusMessage = "当前内核不支持调整字幕位置" }
+                    return
+                }
+                if ended { st.position = v; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { vm.levelHUD = nil } }
+                else { vm.levelHUD = "字幕位置 " + (v >= 99.5 ? "底部" : v <= 0.5 ? "顶部" : "\(Int(v))%") }
+            },
+            onPinch: { scale, ended in
+                guard pinchZoom, !vm.locked, ended else { return }
+                if scale > 1.12 { vm.setFill(1); vm.statusMessage = "填充屏幕" }
+                else if scale < 0.9 { vm.setFill(0); vm.statusMessage = "适应屏幕" }
+            })
+    }
+
+    private func endLong(force: Bool) {
+        guard longActive else { return }
+        longActive = false
+        longLocked = false
+        vm.backend.setRate(longRestore == "one" ? 1 : rateBeforeLong)
+    }
+
+    private func close() {
+        vm.backend.stop()
+        OrientationLock.leavePlayer { dismiss() }
+    }
+}
+
+/// 系统翻译需要挂在播放页上的 translationTask（只有 PlayerController 路径有）
+struct CPTranslationHost: ViewModifier {
+    let controller: PlayerController?
+    @ViewBuilder func body(content: Content) -> some View {
+        if let c = controller {
+            content.modifier(TranslationHost(bridge: c.bridge))
+        } else {
+            content
+        }
+    }
+}
+
+/// Hark 真实弹幕（DanmakuStore + DanmakuLayerView）放在 Phase3 弹幕覆盖层的位置
+struct CPDanmakuLayer: View {
+    @ObservedObject var store: DanmakuStore
+    @ObservedObject var vm: CPPlayerViewModel
+
+    var body: some View {
+        if !store.comments.isEmpty {
+            DanmakuLayerView(comments: store.comments, timeMs: Int32(max(0, vm.currentTime) * 1000),
+                             playing: vm.isPlaying, rate: vm.playbackRate)
+                .id(vm.danmakuLookKey)
+                .padding(.top, vm.videoInset.height)
+                .padding(.bottom, vm.videoInset.height)
+                .ignoresSafeArea()
+        }
+    }
+}
+
+// MARK: - Control layer（Phase3 PlayerControlLayer）
+
+struct CPControlLayer: View {
+    @ObservedObject var vm: CPPlayerViewModel
+    let backStep: Int
+    let fwdStep: Int
+    let onClose: () -> Void
+    @State private var scrubbing = false
+    @State private var scrubValue: Double = 0
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                stops: [
+                    .init(color: .black.opacity(0.58), location: 0),
+                    .init(color: .clear, location: 0.42),
+                    .init(color: .black.opacity(0.62), location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            VStack(spacing: 0) {
+                topBar
+                Spacer()
+                centerControls
+                Spacer()
+                timeline
+                bottomBar
+            }
+            .padding(.horizontal, 42)
+            .padding(.top, 22)
+            .padding(.bottom, 22)
+        }
+        .foregroundStyle(.white)
+    }
+
+    private var subtitleLine: String {
+        var parts: [String] = []
+        if vm.isSeries, let e = vm.currentEpisode { parts.append(e.displayNumber) }
+        if !vm.resolutionLabel.isEmpty { parts.append(vm.resolutionLabel) }
+        return parts.isEmpty ? vm.backend.engineName : parts.joined(separator: " · ")
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 13) {
+            circleButton("xmark", size: 42, action: onClose)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(vm.movieTitle)
+                    .font(.system(size: 18, weight: .semibold))
+                    .lineLimit(1)
+                Text(subtitleLine)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.62))
+            }
+
+            HStack(spacing: 6) {
+                if let range = vm.rangeLabel {
+                    Text(range)
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(.white.opacity(0.14), in: Capsule())
+                }
+                if let audio = vm.audioBadgeLabel {
+                    Text(audio)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.72))
+                }
+            }
+
+            Spacer()
+
+            circleButton("ellipsis", size: 42) { vm.togglePanel(.source) }
+        }
+    }
+
+    private var centerControls: some View {
+        HStack(spacing: 48) {
+            circleButton(PlayerView.seekIcon("gobackward", backStep), size: 58) { vm.skip(Double(-backStep)) }
+            Button { vm.togglePlayback() } label: {
+                Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 27, weight: .semibold))
+                    .frame(width: 76, height: 76)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            circleButton(PlayerView.seekIcon("goforward", fwdStep), size: 58) { vm.skip(Double(fwdStep)) }
+        }
+    }
+
+    private var timeline: some View {
+        HStack(spacing: 12) {
+            Text(scrubbing ? CPPlayerViewModel.timeString(scrubValue) : vm.currentTimeText)
+                .frame(minWidth: 44, alignment: .leading)
+            // 拖动时只改显示，松手才 seek（网络流 / VLC 连续 seek 会卡）
+            Slider(value: Binding(
+                get: { scrubbing ? scrubValue : min(vm.currentTime, max(vm.duration, 1)) },
+                set: { scrubValue = $0 }
+            ), in: 0...max(vm.duration, 1), onEditingChanged: { editing in
+                if editing {
+                    scrubValue = vm.currentTime
+                    scrubbing = true
+                } else {
+                    vm.seek(to: scrubValue)
+                    scrubbing = false
+                }
+            })
+            .tint(.white)
+            Text(vm.durationText)
+                .frame(minWidth: 44, alignment: .trailing)
+        }
+        .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
+        .padding(.bottom, 15)
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            Button {
+                vm.setRate(vm.playbackRate >= 2 ? 0.75 : vm.playbackRate + 0.25)
+            } label: {
+                Text(String(format: "%gx", Double(vm.playbackRate)))
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 58, height: 48)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 8)
+
+            actionPill("captions.bubble", "字幕") { vm.togglePanel(.subtitles) }
+            actionPill("waveform", "音频") { vm.togglePanel(.audio) }
+            actionPill("text.bubble", "弹幕", active: vm.danmakuEnabled) { vm.togglePanel(.danmaku) }
+            actionPill("sparkles", "AI 助手") { vm.togglePanel(.ai) }
+            actionPill("list.bullet.rectangle", "选集", active: vm.activePanel == .episodes) { vm.togglePanel(.episodes) }
+            actionPill("rectangle.portrait", "画面") { vm.togglePanel(.display) }
+
+            Spacer(minLength: 8)
+
+            circleButton("arrow.up.left.and.arrow.down.right", size: 44) {
+                vm.togglePanel(.display)
+            }
+        }
+    }
+
+    private func circleButton(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+        CPCircleButton(symbol: symbol, size: size, action: action)
+    }
+
+    private func actionPill(_ symbol: String, _ title: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+        CPActionPill(symbol: symbol, title: title, active: active, action: action)
+    }
+}
+
+/// Phase3 circleButton
+struct CPCircleButton: View {
+    let symbol: String
+    let size: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: size, height: size)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Phase3 actionPill
+struct CPActionPill: View {
+    let symbol: String
+    let title: String
+    var active: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 15)
+                .frame(height: 46)
+                .background(active ? AnyShapeStyle(Color.white.opacity(0.2)) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(active ? 0.32 : 0.15), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
