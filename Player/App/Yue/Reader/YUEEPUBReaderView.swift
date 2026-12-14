@@ -1,6 +1,7 @@
 // EPUB 阅读（改编自「书斋」EPUBWebReader，合并进「阅」2026-12-13）
 // 每章一个 XHTML，用 WKWebView 加载并注入 CSS：背景/文字色取阅的 ReaderTheme，字体/字号/行距取阅的设置。
 // 点左/右 30% 上下翻一屏（到顶/底时换章），点中间呼出工具栏。
+// 1.23.271：「翻页方式」选左右翻页时改为横向分页（CSS 分栏），左右滑或点左右翻页。
 import SwiftUI
 import UIKit
 import WebKit
@@ -15,6 +16,8 @@ struct YUEEPUBStyle: Equatable {
     /// 字间距 / 左右边距（2026-12-13）：CSS letter-spacing（em）与 body 左右 padding
     var letterSpacing: YUELetterSpacing = .standard
     var margin: YUEPageMargin = .standard
+    /// 1.23.271：「翻页方式」选左右翻页时按屏分栏（CSS 多栏 + 横向分页滚动）；上下滚动保持原样
+    var paged: Bool = false
 
     var css: String {
         let ui = font.uiFont(CGFloat(fontSize))
@@ -30,6 +33,20 @@ struct YUEEPUBStyle: Equatable {
         p{margin:0 0 \(Int(lineSpacing + fontSize * 0.4))px 0;text-indent:2em;}
         img,svg,image{max-width:100% !important;height:auto !important;}
         a{color:inherit;}
+        """ + (paged ? pagedCSS : "")
+    }
+
+    /// 分页：html 按视口宽度分栏，每栏一屏；上下边距放在 html 上，每页都有
+    private var pagedCSS: String {
+        let pad = "max(\(Int(margin.points))px, calc((100vw - 680px) / 2))"
+        return """
+        html{height:100vh !important;width:100vw !important;margin:0 !important;box-sizing:border-box !important;
+        padding:calc(env(safe-area-inset-top) + 44px) \(pad) calc(env(safe-area-inset-bottom) + 48px) \(pad) !important;
+        -webkit-column-width:calc(100vw - 2 * \(pad)) !important;column-width:calc(100vw - 2 * \(pad)) !important;
+        -webkit-column-gap:calc(2 * \(pad)) !important;column-gap:calc(2 * \(pad)) !important;
+        column-fill:auto !important;overflow-y:hidden !important;}
+        body{padding:0 !important;margin:0 !important;height:auto !important;}
+        img,svg,image{max-height:calc(100vh - 140px) !important;object-fit:contain;break-inside:avoid;}
         """
     }
 }
@@ -69,7 +86,7 @@ struct YUEEPUBReaderView: View {
     private var accent: Color { Color.bookAccent(book, dark: theme.isDark) }
     private var style: YUEEPUBStyle {
         YUEEPUBStyle(theme: theme, font: font, customFontName: customFontName, fontSize: fontSize, lineSpacing: lineSpacing,
-                  letterSpacing: letterSpacing, margin: pageMargin)
+                  letterSpacing: letterSpacing, margin: pageMargin, paged: mode == .page)
     }
 
     var body: some View {
@@ -81,7 +98,7 @@ struct YUEEPUBReaderView: View {
                             onTapCenter: { chrome.toggle() },
                             onScroll: { c, ratio in library.update(book, chapter: c, offset: ratio) },
                             onReachEnd: { c in if c == book.chapters.count - 1 { stats.markFinished(book) } },
-                            onPrevChapter: { if chapter > 0 { go(to: chapter - 1) } },
+                            onPrevChapter: { if chapter > 0 { go(to: chapter - 1, atEnd: mode == .page) } },
                             onNextChapter: { if chapter + 1 < book.chapters.count { go(to: chapter + 1) } },
                             onOpenChapter: { go(to: $0) },
                             onHighlight: { c, text in
@@ -237,9 +254,10 @@ struct YUEEPUBReaderView: View {
         ready = true
     }
 
-    private func go(to c: Int) {
+    /// atEnd：分页时往前翻到上一章，停在上一章最后一页
+    private func go(to c: Int, atEnd: Bool = false) {
         chapter = max(0, min(c, book.chapters.count - 1))
-        startRatio = 0
+        startRatio = atEnd ? 1 : 0
         findText = nil
         library.update(book, chapter: chapter, offset: 0)
     }
@@ -311,6 +329,7 @@ struct YUEEPUBWebView: UIViewRepresentable {
         let bg = UIColor(style.theme.bg)
         wv.backgroundColor = bg
         wv.scrollView.backgroundColor = bg
+        c.setPaged(style.paged)
         if chapter != c.loadedChapter || conversion != c.loadedConversion || jumpToken != c.lastJump {
             c.lastJump = jumpToken
             c.load(chapter: chapter)
@@ -324,22 +343,48 @@ struct YUEEPUBWebView: UIViewRepresentable {
     }
 
     /// 滚动上报进度；点左右 30% 翻一屏，到顶/底再点换章；点中间呼出工具栏
+    /// 1.23.271：分页时（window.__yuePaged）横向一屏一页，左右滑 / 点左右翻页，首页右滑、末页左滑换章
     static let bridgeJS = """
     (function(){
       var post=function(m){ window.webkit.messageHandlers.yue.postMessage(m); };
+      var paged=function(){ return window.__yuePaged===true; };
+      var W=function(){ return window.innerWidth; };
       var maxY=function(){ return document.documentElement.scrollHeight-window.innerHeight; };
+      var maxX=function(){ return Math.max(0, document.documentElement.scrollWidth-W()); };
+      var ratio=function(){ if(paged()){ var m=maxX(); return m>0?window.scrollX/m:1; } var h=maxY(); return h>0?window.scrollY/h:1; };
+      window.__yueGo=function(r){
+        if(paged()){ var w=W(), m=maxX(); var x=Math.min(Math.round(r*m/w)*w, Math.ceil(m/w)*w); window.scrollTo(Math.max(0,x),0); }
+        else { window.scrollTo(0,maxY()*r); }
+      };
+      window.__yueSnap=function(){ if(paged()){ var w=W(); window.scrollTo(Math.round(window.scrollX/w)*w,0); } };
       var t=null;
       window.addEventListener('scroll',function(){ clearTimeout(t); t=setTimeout(function(){
-        var h=maxY(); post({type:'scroll',ratio:h>0?window.scrollY/h:1});
+        post({type:'scroll',ratio:ratio()});
       },250);});
+      window.addEventListener('resize',function(){ setTimeout(window.__yueSnap,60); });
       document.addEventListener('click',function(e){
         if(e.target.closest('a')) return;
         var s=window.getSelection(); if(s && s.toString().length>0) return;
         var x=e.clientX/window.innerWidth;
+        if(paged()){
+          var w=W();
+          if(x<0.3){ if(window.scrollX<=2){post({type:'prev'});} else {window.scrollTo({left:Math.max(0,Math.round(window.scrollX/w)*w-w),top:0,behavior:'smooth'});} return; }
+          if(x>0.7){ if(window.scrollX>=maxX()-2){post({type:'next'});} else {window.scrollTo({left:Math.round(window.scrollX/w)*w+w,top:0,behavior:'smooth'});} return; }
+          post({type:'tap'}); return;
+        }
         if(x<0.3){ if(window.scrollY<=2){post({type:'prev'});} else {window.scrollBy({top:-window.innerHeight*0.88,behavior:'smooth'});} return; }
         if(x>0.7){ if(window.scrollY>=maxY()-2){post({type:'next'});} else {window.scrollBy({top:window.innerHeight*0.88,behavior:'smooth'});} return; }
         post({type:'tap'});
       });
+      var sx=0,sy=0,sl=0;
+      document.addEventListener('touchstart',function(e){ if(e.touches.length!==1) return; sx=e.touches[0].clientX; sy=e.touches[0].clientY; sl=window.scrollX; },{passive:true});
+      document.addEventListener('touchend',function(e){
+        if(!paged() || e.changedTouches.length!==1) return;
+        var dx=e.changedTouches[0].clientX-sx, dy=e.changedTouches[0].clientY-sy;
+        if(Math.abs(dx)<60 || Math.abs(dx)<Math.abs(dy)*1.5) return;
+        if(dx>0 && sl<=2){ post({type:'prev'}); }
+        else if(dx<0 && sl>=maxX()-2){ post({type:'next'}); }
+      },{passive:true});
     })();
     """
 
@@ -355,6 +400,19 @@ struct YUEEPUBWebView: UIViewRepresentable {
         private var pendingFind: String?
 
         init(_ p: YUEEPUBWebView) { parent = p }
+
+        private var paged: Bool?
+        /// 分页：横向整屏分页滚动，不留安全区内边距（边距由 CSS 给）；滚动：原设置
+        func setPaged(_ on: Bool) {
+            guard paged != on, let sv = webView?.scrollView else { return }
+            paged = on
+            sv.isPagingEnabled = on
+            sv.contentInsetAdjustmentBehavior = on ? .never : .always
+            sv.showsHorizontalScrollIndicator = !on
+            sv.alwaysBounceVertical = !on
+            sv.alwaysBounceHorizontal = on
+            sv.isDirectionalLockEnabled = true
+        }
 
         func load(chapter: Int) {
             let book = parent.book
@@ -392,28 +450,28 @@ struct YUEEPUBWebView: UIViewRepresentable {
             let js = """
             (function(){var m=document.querySelector('meta[name=viewport]');
             if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}
-            m.content='width=device-width,initial-scale=1,maximum-scale=1';
+            m.content='width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover';
             var s=document.getElementById('yue-style');
             if(!s){s=document.createElement('style');s.id='yue-style';(document.head||document.documentElement).appendChild(s);}
-            s.textContent=`\(css)`;})();
+            s.textContent=`\(css)`;
+            window.__yuePaged=\(parent.style.paged ? "true" : "false");
+            if(window.__yueGo){ requestAnimationFrame(function(){ window.__yueGo(\(lastRatio)); }); }})();
             """
             wv.evaluateJavaScript(js, completionHandler: nil)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            applyStyle()
             let ratio = pendingRatio
             let find = pendingFind
             pendingFind = nil
             lastRatio = ratio
+            applyStyle()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 if let find, !find.isEmpty {
                     let q = find.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "'", with: "\\'")
-                    webView.evaluateJavaScript("window.find('\(q)',false,false,true)", completionHandler: nil)
+                    webView.evaluateJavaScript("window.find('\(q)',false,false,true);if(window.__yueSnap){window.__yueSnap();}", completionHandler: nil)
                 } else if ratio > 0 {
-                    webView.evaluateJavaScript(
-                        "window.scrollTo(0,(document.documentElement.scrollHeight-window.innerHeight)*\(ratio))",
-                        completionHandler: nil)
+                    webView.evaluateJavaScript("window.__yueGo(\(ratio))", completionHandler: nil)
                 }
             }
         }
