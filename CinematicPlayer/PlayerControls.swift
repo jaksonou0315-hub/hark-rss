@@ -81,10 +81,6 @@ struct PlayerControlOverlay: View {
 
             Spacer()
 
-            topIcon("text.bubble", active: panel == .danmaku) { toggle(.danmaku) }
-            topIcon("captions.bubble", active: panel == .subtitles) { toggle(.subtitles) }
-            topIcon("waveform", active: panel == .audio) { toggle(.audio) }
-            topIcon("gearshape", active: panel == .more) { toggle(.more) }
             topIcon("ellipsis") { vm.activeSheet = .videoInfo }
         }
     }
@@ -145,6 +141,7 @@ struct PlayerControlOverlay: View {
             Spacer(minLength: 12)
 
             bottomPill("captions.bubble", "字幕", selected: panel == .subtitles) { toggle(.subtitles) }
+            bottomPill("waveform", "音频", selected: panel == .audio) { toggle(.audio) }
             bottomPill("text.bubble", "弹幕", selected: panel == .danmaku) { toggle(.danmaku) }
             bottomPill("sparkles", "AI 助手", selected: vm.showAI) {
                 withAnimation(.spring(response: 0.35)) { vm.showAI.toggle() }
