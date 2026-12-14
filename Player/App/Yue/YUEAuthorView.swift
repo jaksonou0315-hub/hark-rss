@@ -1,0 +1,136 @@
+import SwiftUI
+
+// 1.23.269 阅：详情页封面放大转场 + 作者页（用户授权的界面破例，只这两项；阅其它界面不动）
+// - 转场 id「y|排|书 id」：书库网格 ygrid / 书库列表 ylist / 主页书库排 yhome / 作者页 yperson#页实例
+// - 作者页仿歌手页（MusicArtistView / BookPersonView）：顶部大图（第一本有封面的书）0.5x 视差缩小淡出、名字随滚动缩小淡出、
+//   顶栏小标题淡入、顶栏毛玻璃；背景沿用阅书库的 YUEBackdrop（静态，不加动态背景）；下面是同一作者的书，点封面 zoom 进详情。
+// - 署名拆分用 YUEZhFold.people（去国籍标记、著/译/编等后缀），比较键 ReadingPeople.keys（简繁折叠 + 括号别名）；只读阅自己的书库
+
+/// 带转场来源的详情页路由。相等 / 哈希只看书 id + 来源，不对整本书（含正文）做哈希
+struct YUEBookRoute: Hashable {
+    let book: YUEBook
+    let src: String
+    static func == (a: YUEBookRoute, b: YUEBookRoute) -> Bool { a.book.id == b.book.id && a.src == b.src }
+    func hash(into h: inout Hasher) { h.combine(book.id); h.combine(src) }
+}
+
+enum YUEZoom {
+    static func src(_ id: UUID, _ row: String) -> String { "y|" + row + "|" + id.uuidString }
+    static func route(_ b: YUEBook, _ row: String) -> YUEBookRoute { YUEBookRoute(book: b, src: src(b.id, row)) }
+}
+
+/// 作者页（name = 详情页上点的那一个人名）
+struct YUEAuthorView: View {
+    @EnvironmentObject var library: YUELibrary
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let name: String
+    @State private var scroll = ArtistHeaderScroll()
+    @State private var shown = false
+    /// 本页实例标记：栈里同一作者的页面出现两次也不会有两个同 id 的 zoom 来源
+    @State private var scope = String(UUID().uuidString.prefix(6))
+
+    var body: some View {
+        let w = ReadingPeople.collect(library.books, people: { YUEZhFold.people($0.author) }, for: [name])
+        let title = w.names.first ?? name
+        let hero = w.items.first { $0.coverURL != nil } ?? w.items.first
+        let isPad = sizeClass == .regular
+        let heroH = min(Device.windowSize.width * 1.1, 600)
+        ZStack(alignment: .top) {
+            YUEBackdrop(books: library.books)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ReadingHeroImage(url: hero?.coverURL, placeholder: Color(hex: hero?.coverHex ?? 0x8E8E93))
+                        .containerRelativeFrame(.horizontal)
+                        .frame(height: heroH)
+                        .clipped()
+                        .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .clear, location: 1)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .modifier(ArtistParallaxHero(height: heroH))
+                    VStack(spacing: 8) {
+                        Text(title).font(.system(size: 34, weight: .bold, design: .serif)).lineLimit(2).minimumScaleFactor(0.6)
+                            .multilineTextAlignment(.center)
+                            .modifier(MusicHeaderTitle())
+                            .musicStagger(shown, 0, reduceMotion)
+                        Text("\(w.items.count) 本书").font(.subheadline).foregroundStyle(.secondary)
+                            .musicStagger(shown, 1, reduceMotion)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20).padding(.top, -84)
+
+                    if w.items.isEmpty {
+                        Text("没有找到这位作者的其它书").font(.footnote).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    } else {
+                        Group {
+                            Text("书籍").font(.system(.title3, design: .serif).weight(.bold))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 30).padding(.bottom, 12)
+                            grid(w.items, isPad: isPad)
+                        }
+                        .padding(.horizontal, isPad ? 32 : 20)
+                        .musicStagger(shown, 2, reduceMotion)
+                    }
+                    if w.names.count > 1 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("名字写法").font(.headline)
+                            Text(w.names.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("书库署名里这些写法都归到这一页。").font(.caption).foregroundStyle(.tertiary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, isPad ? 32 : 20).padding(.top, 30)
+                        .musicStagger(shown, 3, reduceMotion)
+                    }
+                }
+                .padding(.bottom, 60)
+            }
+            .ignoresSafeArea(edges: .top)
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                (g.contentOffset.y + g.contentInsets.top).rounded()
+            } action: { _, y in
+                scroll.update(y, hero: heroH)
+            }
+            ArtistTopGlass(scroll: scroll)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .hideTopEdge()
+        .toolbar {
+            ToolbarItem(placement: .principal) { ReadingPersonTitle(scroll: scroll, name: title) }
+        }
+        .onAppear { if !shown { shown = true } }
+    }
+
+    private func grid(_ books: [YUEBook], isPad: Bool) -> some View {
+        // 同书库网格：iPhone 一行 3 本，iPad 自适应列
+        let columns = isPad
+            ? [GridItem(.adaptive(minimum: 140), spacing: 28)]
+            : Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
+        let row = "yperson#" + scope
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: isPad ? 30 : 20) {
+            ForEach(Array(books.enumerated()), id: \.element.id) { i, b in
+                NavigationLink(value: YUEZoom.route(b, row)) {
+                    VStack(alignment: .leading, spacing: isPad ? 8 : 6) {
+                        YUECover(book: b).aspectRatio(0.69, contentMode: .fit)
+                            .bookZoomSource(YUEZoom.src(b.id, row), corner: 4)
+                        Text(b.title).font(isPad ? .subheadline.weight(.medium) : .footnote.weight(.medium))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(percentText(b)).font(isPad ? .caption : .caption2).foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .buttonStyle(.plain)
+                .musicRowIn(shown, i, reduceMotion)
+            }
+        }
+    }
+
+    private func percentText(_ b: YUEBook) -> String {
+        let p = library.percent(of: b)
+        return p == 0 ? "未读" : (p >= 0.99 ? "已读完" : "\(Int(p * 100))%")
+    }
+}

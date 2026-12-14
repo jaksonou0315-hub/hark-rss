@@ -33,6 +33,8 @@ struct YUELibraryView: View {
     @AppStorage("autoFetchMetadata") private var autoFetchMetadata = true
     /// iPhone 标签：0 主页 / 1 书库（主页「显示更多」切到书库）
     @State private var tab = 0
+    /// 1.23.269 封面 → 详情页 zoom 转场的 Namespace（阅自己的栈根，经环境值 detailZoomNS 传下去）
+    @Namespace private var zoomNS
 
     private var isPad: Bool { sizeClass == .regular }
 
@@ -58,14 +60,17 @@ struct YUELibraryView: View {
                     sidebar
                 } detail: {
                     NavigationStack { content }
+                        .environment(\.detailZoomNS, zoomNS)
                 }
             } else {
                 // iPhone：仿 Apple 图书 —— 「主页」+「书库」两个标签
                 TabView(selection: $tab) {
                     NavigationStack { home }
+                        .environment(\.detailZoomNS, zoomNS)
                         .tabItem { Label("主页", systemImage: "house.fill") }
                         .tag(0)
                     NavigationStack { content }
+                        .environment(\.detailZoomNS, zoomNS)
                         .tabItem { Label("书库", systemImage: "books.vertical.fill") }
                         .tag(1)
                 }
@@ -130,6 +135,10 @@ struct YUELibraryView: View {
                 return !ok.isEmpty
             }
             .navigationDestination(for: YUEBook.self) { YUEBookDetailView(book: $0, onRead: { reading = $0 }) }
+            // 1.23.269 带转场来源的详情页（封面 zoom 放大进来、返回缩回）
+            .navigationDestination(for: YUEBookRoute.self) { r in
+                YUEBookDetailView(book: r.book, onRead: { reading = $0 }).readingZoomDestination(r.src)
+            }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .epub, .pdf], allowsMultipleSelection: true) { r in
                 do { library.importBooks(try r.get()) }
                 catch { importError = error.localizedDescription }
@@ -230,6 +239,9 @@ struct YUELibraryView: View {
         .background { YUEBackdrop(books: library.books) }
         .navigationTitle("主页")
         .navigationDestination(for: YUEBook.self) { YUEBookDetailView(book: $0, onRead: { homeReading = $0 }) }
+        .navigationDestination(for: YUEBookRoute.self) { r in
+            YUEBookDetailView(book: r.book, onRead: { homeReading = $0 }).readingZoomDestination(r.src)
+        }
         .fullScreenCover(item: $homeReading) { YUEBookReader(book: $0).environmentObject(stats) }
     }
 
@@ -266,9 +278,10 @@ struct YUELibraryView: View {
                     ForEach(0..<3, id: \.self) { i in
                         if i < items.count {
                             let b = items[i]
-                            NavigationLink(value: b) {
+                            NavigationLink(value: YUEZoom.route(b, "yhome")) {
                                 VStack(alignment: .leading, spacing: 6) {
                                     YUECover(book: b).aspectRatio(0.69, contentMode: .fit)
+                                        .bookZoomSource(YUEZoom.src(b.id, "yhome"), corner: 4)      // 1.23.269 封面 → 详情页 zoom
                                     Text(b.title).font(.footnote.weight(.medium)).lineLimit(1)
                                     Text(percentText(b)).font(.caption2).foregroundStyle(.secondary)
                                 }
@@ -345,9 +358,10 @@ struct YUELibraryView: View {
             : Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
         return LazyVGrid(columns: columns, alignment: .leading, spacing: isPad ? 30 : 20) {
             ForEach(shown) { b in
-                NavigationLink(value: b) {
+                NavigationLink(value: YUEZoom.route(b, "ygrid")) {
                     VStack(alignment: .leading, spacing: isPad ? 8 : 6) {
                         YUECover(book: b).aspectRatio(0.69, contentMode: .fit)
+                            .bookZoomSource(YUEZoom.src(b.id, "ygrid"), corner: 4)      // 1.23.269 封面 → 详情页 zoom
                         Text(b.title).font(isPad ? .subheadline.weight(.medium) : .footnote.weight(.medium))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -367,9 +381,10 @@ struct YUELibraryView: View {
     private var listView: some View {
         VStack(spacing: 0) {
             ForEach(shown) { b in
-                NavigationLink(value: b) {
+                NavigationLink(value: YUEZoom.route(b, "ylist")) {
                     HStack(spacing: 14) {
                         YUECover(book: b).frame(width: 44, height: 64)
+                            .bookZoomSource(YUEZoom.src(b.id, "ylist"), corner: 4)      // 1.23.269 封面 → 详情页 zoom
                         VStack(alignment: .leading, spacing: 4) {
                             Text(b.title).font(.body.weight(.medium))
                             Text(metaText(b)).font(.caption).foregroundStyle(.secondary)

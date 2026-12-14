@@ -10,6 +10,11 @@ struct YUEBookDetailView: View {
 
     @State private var summaryExpanded = false
     @State private var editing = false
+    /// 1.23.269 点作者 → 作者页（值 = 点的那一个人名）
+    @State private var person: String?
+    /// 1.23.269 标题区淡入（减弱动态效果时只淡入不位移）
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 书库里的最新版本（编辑后标题 / 封面 / 简介立即刷新）；书被删时退回传入的副本
     private var current: YUEBook { library.books.first { $0.id == book.id } ?? book }
@@ -26,13 +31,12 @@ struct YUEBookDetailView: View {
                     VStack(spacing: 4) {
                         Text(book.title).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
                             .lineLimit(2)
-                        Text(book.format == .txt ? book.author : "\(book.author) · \(book.format.displayName)")
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        authorLine(book)
                         if let pub = book.publisher, !pub.isEmpty {
                             Text(pub).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
+                    .staggerIn(shown, 0, reduceMotion)
                     .padding(.top, 16)
                     HStack(spacing: 12) {
                         if book.format == .pdf {
@@ -87,7 +91,42 @@ struct YUEBookDetailView: View {
         .sheet(isPresented: $editing) {
             YUEEditBookInfoView(book: current).environmentObject(library)
         }
+        .navigationDestination(item: $person) { YUEAuthorView(name: $0) }
+        .onAppear { if !shown { shown = true } }
         .tint(Color.bookAccent(book))          // 按钮、「读到这里」跟随封面色
+    }
+
+    // MARK: 作者（1.23.269 原位置的作者文字改为可点，后面一个小箭头；没有可识别人名时照旧纯文字）
+
+    @ViewBuilder private func authorLine(_ book: YUEBook) -> some View {
+        let text = book.format == .txt ? book.author : "\(book.author) · \(book.format.displayName)"
+        let names = YUEZhFold.people(book.author)
+        if names.isEmpty {
+            Text(text)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        } else if names.count == 1 {
+            Button { person = names[0] } label: { authorLabel(text) }
+                .buttonStyle(.plain)
+        } else {
+            // 作者 + 译者等多人：点了先选是哪一位
+            Menu {
+                ForEach(names, id: \.self) { n in
+                    Button(n) { person = n }
+                }
+            } label: { authorLabel(text) }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func authorLabel(_ text: String) -> some View {
+        HStack(spacing: 4) {
+            Text(text).lineLimit(1)
+            Image(systemName: "chevron.right").font(.caption.bold())
+        }
+        .foregroundStyle(.secondary)
+        .contentShape(Rectangle())
     }
 
     // MARK: 简介 / 开篇
