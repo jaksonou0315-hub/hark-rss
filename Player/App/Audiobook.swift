@@ -531,15 +531,46 @@ struct AudiobookNowPlayingView: View {
     var body: some View {
         let t = player.current
         let book = bookFor(t)
-        let idx = t.flatMap { tr in book?.tracks.firstIndex { $0.id == tr.id } } ?? player.index
-        let total = book?.tracks.count ?? player.queue.count
+        let idx: Int = t.flatMap { tr in book?.tracks.firstIndex { $0.id == tr.id } } ?? player.index
+        let total: Int = book?.tracks.count ?? player.queue.count
         let st = book.map { BookStats.listened($0) }
         let win = Device.windowSize
         // 一屏放下：封面边长按屏幕高度算，剩下的控件高度大约 600pt
-        let side = max(130, min(win.width * 0.56, win.height - 610, 360))
-        let dur = max(player.duration, 1)
-        let cover = t?.cover ?? book?.cover
-        let canText = t.map { hasText($0) } ?? false
+        let side: CGFloat = max(130, min(win.width * 0.56, win.height - 610, 360))
+        let dur: Double = max(player.duration, 1)
+        let cover: String? = t?.cover ?? book?.cover
+        let canText: Bool = t.map { hasText($0) } ?? false
+        let tid: String = t?.id ?? ""
+        let coverKey: String = tid + "|" + (cover ?? "")
+        let jobKey: String = tid + (job.running ? "r" : "d")
+        mainStack(t, book: book, idx: idx, total: total, st: st, side: side, dur: dur, cover: cover, canText: canText)
+        .task(id: coverKey) { if let t { ex.reportBookCover(t.id, cover) } }
+        .environment(\.colorScheme, .dark)
+        .sheet(isPresented: $showToc) { if let book { BookTocSheet(book: book) } }
+        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t) } }
+        .task(id: jobKey) { savedLines = t.flatMap { TranscriptJob.saved($0.id) } ?? [] }
+        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book) } }
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
+        .sheet(item: $goto) { g in
+            NavigationStack {
+                MusicRouteView(route: g.route)
+                    .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { Button { goto = nil } label: { Image(systemName: "chevron.down") } } }
+            }
+            .modifier(MusicDeleteHost())
+            .modifier(MusicEditHost())
+        }
+    }
+
+    // MARK: 1.23.267 文稿态 / 共享封面 / 拖动收起
+
+    /// 封面 ⇄ 文稿态：封面缓慢缩到左上 / 放大回去（同音乐 morphCover 的弹簧）；减弱动态效果时只淡入淡出
+    private func flip(_ on: Bool) {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.05)) { ex.bookText = on }
+    }
+
+    // 1.23.270 补：主体从 body 拆出（body 只留计算和 sheet）
+    @ViewBuilder private func mainStack(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int, st: (fraction: Double, remaining: Double, done: Int)?, side: CGFloat, dur: Double, cover: String?, canText: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // 1.23.267 上半段（顶栏 → 书名）：覆盖层里往下拖收起；进度条 / 音量条在下半段，不和它抢手势
             VStack(alignment: .leading, spacing: 0) {
@@ -586,29 +617,6 @@ struct AudiobookNowPlayingView: View {
             // 在覆盖层里由覆盖层画（和展开进度一起淡入），这里只在不在覆盖层时画
             if !inOverlay { NowPlayingBackdrop(track: t, cover: cover, book: true) }
         }
-        .task(id: (t?.id ?? "") + "|" + (cover ?? "")) { if let t { ex.reportBookCover(t.id, cover) } }
-        .environment(\.colorScheme, .dark)
-        .sheet(isPresented: $showToc) { if let book { BookTocSheet(book: book) } }
-        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t) } }
-        .task(id: (t?.id ?? "") + (job.running ? "r" : "d")) { savedLines = t.flatMap { TranscriptJob.saved($0.id) } ?? [] }
-        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book) } }
-        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
-        .sheet(item: $goto) { g in
-            NavigationStack {
-                MusicRouteView(route: g.route)
-                    .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
-                    .toolbar { ToolbarItem(placement: .topBarLeading) { Button { goto = nil } label: { Image(systemName: "chevron.down") } } }
-            }
-            .modifier(MusicDeleteHost())
-            .modifier(MusicEditHost())
-        }
-    }
-
-    // MARK: 1.23.267 文稿态 / 共享封面 / 拖动收起
-
-    /// 封面 ⇄ 文稿态：封面缓慢缩到左上 / 放大回去（同音乐 morphCover 的弹簧）；减弱动态效果时只淡入淡出
-    private func flip(_ on: Bool) {
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.05)) { ex.bookText = on }
     }
 
     // 1.23.270 补：顶栏从 body 拆出
