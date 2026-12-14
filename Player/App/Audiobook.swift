@@ -2,6 +2,7 @@ import SwiftUI
 import PhotosUI
 import Speech
 import AVFoundation
+import Combine
 
 // MARK: - 有声书（1.23.16）
 // 书的设置（跳过片头片尾、在首页显示、归档、标记为音乐、从 App 移除）、书签都只存本机：Audiobooks/books.json（1.23.188 前在 Music/）
@@ -325,95 +326,110 @@ struct BookInfoSheet: View {
     }
 }
 
-// MARK: - 有声书首页：继续收听 / 新增有声书 / 书架
+// MARK: - 有声书首页（1.23.272 按用户的 Ting 录屏改版）
+// 问候 + 搜索 / 导入 → 继续收听大卡片（封面主色）→ 今日已听 / 连续天数 → 最近导入 → 我的书库（排序、筛选、三列）→ 文件夹提示。
+// 背景（AudiobookHomeBackdrop）在 MusicView 有声书分支里铺；颜色来自 AudiobookTint，换书时 0.45 秒交叉淡入。
+
+struct AudiobookRecent: Identifiable {
+    let book: MusicAlbum
+    let at: Date
+    var id: String { book.id }
+}
 
 struct AudiobookHome: View {
     var books: [MusicAlbum]
     @ObservedObject private var prefs = BookPrefs.shared
     @ObservedObject private var resume = MusicResume.shared
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var tint = AudiobookTint.shared
     @AppStorage("book.shelfSort") private var sort = 0
     @State private var showArchived = false
     @State private var edit: MusicAlbum?
     @State private var coverFor: String?
     @State private var pickPhoto = false
+    @State private var filter: AudiobookFilter = .all
+    @State private var searching = false
+    @State private var query = ""
+    @State private var showImport = false
 
-    /// 1.23.30：书架 iPhone 每行 4 本（iPad 6 本）
-    private let cols = Array(repeating: GridItem(.flexible(), spacing: 12), count: Device.isPad ? 6 : 3)   // 1.23.127 iPhone 每行 3 本
+    /// 书架 iPhone 每行 3 本（iPad 6 本）：等宽格子、正方形封面、书名一行，筛选时格子大小不变
+    private let cols: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: Device.isPad ? 6 : 3)
+    private let heroSide: CGFloat = Device.isPad ? 260 : 200
 
     var body: some View {
-        let live = books.filter { !prefs.get($0.id).archived }
-        let cont = live.filter { b in
-            let p = prefs.get(b.id)
-            let started = b.tracks.contains { resume.items[$0.id] != nil }
-            let done = b.tracks.allSatisfy { resume.finished($0.id) }
-            return p.pinned || (started && !done)
-        }
-        .sorted { (resume.lastPlayed($0.tracks.map(\.id)) ?? .distantPast) > (resume.lastPlayed($1.tracks.map(\.id)) ?? .distantPast) }
-        let newest = books.filter { $0.tracks.contains { $0.added != nil } }
-            .sorted { ($0.tracks.compactMap(\.added).max() ?? .distantPast) > ($1.tracks.compactMap(\.added).max() ?? .distantPast) }
-            .prefix(12)
-        VStack(alignment: .leading, spacing: 22) {
-            if !cont.isEmpty {
-                Text("继续收听").font(.title2.bold())
-                // 1.23.268 套用音乐首页「最近添加专辑」的排列：150pt 圆角 14 封面、间距 14、左右出血到屏幕边
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(cont) { b in continueCard(b) }
-                    }
-                    .padding(.horizontal, 16)
-                }
-                .scrollIndicators(.hidden)
-                .padding(.horizontal, -16)
-            }
-            if !newest.isEmpty {
-                Text("新增有声书").font(.title2.bold())
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(Array(newest)) { b in
-                            NavigationLink(value: BookZoom.route(b.id, "bnew", cover: b.cover)) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    MusicCover(cover: b.cover, size: 130, corner: 10)
-                                        .bookZoomSource(BookZoom.src(b.id, "bnew"), corner: 10)      // 1.23.268 封面 → 详情页 zoom
-                                    Text(b.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                    Text("\(b.tracks.count) 章").font(.caption).foregroundStyle(.secondary)
-                                }
-                                .frame(width: 130)
-                            }
-                            .buttonStyle(.plain)
-                            .lockedContextMenu { menu(b) }
-                        }
-                    }
-                }
-                .scrollIndicators(.hidden)
-            }
-            HStack {
-                Text(showArchived ? "已归档" : "书架").font(.title2.bold())
-                Spacer()
-                LockedMenu {
-                    Picker("排序", selection: $sort) {
-                        Text("最近收听").tag(0)
-                        Text("最近添加").tag(1)
-                        Text("书名").tag(2)
-                    }
-                    Button { showArchived.toggle() } label: {
-                        Label(showArchived ? "回到书架" : "查看已归档", systemImage: "archivebox")
-                    }
-                    if !prefs.hiddenKeys.isEmpty {
-                        Button { prefs.restoreHidden() } label: { Label("恢复从 App 移除的书（\(prefs.hiddenKeys.count)）", systemImage: "arrow.uturn.backward") }
-                    }
-                } label: { Image(systemName: "line.3.horizontal").font(.title3) }
-            }
-            let shelf = sorted(books.filter { prefs.get($0.id).archived == showArchived })
-            if shelf.isEmpty {
-                Text(showArchived ? "没有归档的书" : "书架是空的").font(.footnote).foregroundStyle(.secondary)
-            }
-            LazyVGrid(columns: cols, spacing: 18) {
-                ForEach(shelf) { b in shelfCard(b) }
-            }
+        let hero: MusicAlbum? = heroBook()
+        let accent: Color = tint.accent
+        let key: String = heroKey(hero)
+        VStack(alignment: .leading, spacing: 26) {
+            header(accent)
+            if let h = hero { continueCard(h, accent: accent) }
+            AudiobookStatChips(accent: accent)
+            recentSection(accent)
+            librarySection(accent)
+            hintCard
         }
         .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
+        .sheet(isPresented: $showImport) { AudiobookImportSheet() }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: coverFor ?? ""))
+        .task(id: key) { await tint.update(hero?.cover) }
+        .task { await AudiobookImport.autoCheck() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await AudiobookImport.autoCheck() }
+        }
+    }
+
+    // MARK: 数据
+
+    private func heroKey(_ b: MusicAlbum?) -> String {
+        guard let b else { return "" }
+        return b.id + "|" + (b.cover ?? "")
+    }
+
+    /// 正在放的那本；没有就是最近听过、还没听完的那本
+    private func heroBook() -> MusicAlbum? {
+        if let cur = player.current, let b = books.first(where: { $0.id == cur.albumKey }) { return b }
+        var best: MusicAlbum?
+        var bestAt: Date = .distantPast
+        for b in books {
+            let p = prefs.get(b.id)
+            if p.archived { continue }
+            guard p.pinned || status(b) == .listening else { continue }
+            let at: Date = resume.lastPlayed(b.tracks.map(\.id)) ?? .distantPast
+            if best == nil || at > bestAt {
+                best = b
+                bestAt = at
+            }
+        }
+        return best
+    }
+
+    private func status(_ b: MusicAlbum) -> AudiobookFilter {
+        if b.tracks.isEmpty { return .notStarted }
+        if b.tracks.allSatisfy({ resume.finished($0.id) }) { return .finished }
+        if b.tracks.contains(where: { resume.items[$0.id] != nil }) { return .listening }
+        return .notStarted
+    }
+
+    private func recentBooks() -> [AudiobookRecent] {
+        var out: [AudiobookRecent] = []
+        for b in books {
+            if let d = b.tracks.compactMap(\.added).max() { out.append(AudiobookRecent(book: b, at: d)) }
+        }
+        out.sort { $0.at > $1.at }
+        return Array(out.prefix(12))
+    }
+
+    private func shelfBooks() -> [MusicAlbum] {
+        let q: String = query.trimmed
+        var bs: [MusicAlbum] = books.filter { prefs.get($0.id).archived == showArchived }
+        if filter != .all { bs = bs.filter { status($0) == filter } }
+        if !q.isEmpty { bs = bs.filter { matches($0, q) } }
+        return sorted(bs)
+    }
+
+    private func matches(_ b: MusicAlbum, _ q: String) -> Bool {
+        if b.title.localizedCaseInsensitiveContains(q) { return true }
+        return b.artist.localizedCaseInsensitiveContains(q)
     }
 
     private func sorted(_ bs: [MusicAlbum]) -> [MusicAlbum] {
@@ -428,63 +444,327 @@ struct AudiobookHome: View {
         BookMenu(book: b, onEdit: { edit = b }, onCover: { coverFor = b.id; pickPhoto = true })
     }
 
-    private func continueCard(_ b: MusicAlbum) -> some View {
-        let i = BookStats.resumeIndex(b)
-        let st = BookStats.listened(b)
-        // 1.23.268 样式同音乐首页「最近添加专辑」卡片：封面 150 / 圆角 14（生成封面兜底）→ 书名 subheadline medium → 章节 caption 次级 → 进度 caption2 三级，行距 3；
-        // 右下角播放键、点封面 / 文字进书都照旧
-        return VStack(alignment: .leading, spacing: 3) {
-            ZStack(alignment: .bottomTrailing) {
-                NavigationLink(value: BookZoom.route(b.id, "bcont", cover: b.cover)) {
-                    MusicCover(cover: b.cover, size: 150, corner: 14, gen: (b.title, b.artist))
-                        .bookZoomSource(BookZoom.src(b.id, "bcont"), corner: 14)
-                }
-                Button { player.play(b.tracks, start: i) } label: {
-                    Image(systemName: "play.circle.fill").font(.system(size: 34)).symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .black.opacity(0.45)).padding(8)
-                }
+    // MARK: 顶部：问候 + 搜索 / 导入
+
+    @ViewBuilder private func header(_ accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Text(AudiobookText.greeting()).font(.largeTitle.bold()).lineLimit(1)
+                Spacer(minLength: 0)
+                circleButton("magnifyingglass", fill: Color.white.opacity(0.1), fg: Color.white) { toggleSearch() }
+                circleButton("plus", fill: accent, fg: Color.black) { showImport = true }
             }
+            if searching { searchField }
+        }
+    }
+
+    private var searchField: some View {
+        TextField("搜索书名、作者", text: $query)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.search)
+            .padding(12)
+            .background(AudiobookTheme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    private func toggleSearch() {
+        withAnimation(.easeInOut(duration: 0.3)) {
+            searching.toggle()
+            if !searching { query = "" }
+        }
+    }
+
+    private func circleButton(_ icon: String, fill: Color, fg: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.headline).foregroundStyle(fg)
+                .frame(width: 46, height: 46)
+                .background(fill, in: Circle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 继续收听
+
+    private func continueCard(_ b: MusicAlbum, accent: Color) -> some View {
+        let st = BookStats.listened(b)
+        let isCur: Bool = player.current?.albumKey == b.id
+        let chapter: Int = chapterNumber(b, isCur: isCur)
+        let bg: Color = accent.opacity(0.12).mix(with: Color.black, by: 0.5)
+        let remain: String = remainText(b, fraction: st.fraction, remaining: st.remaining)
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("继续收听").font(.footnote.weight(.semibold)).foregroundStyle(accent)
+            heroCover(b).frame(maxWidth: .infinity)
+            heroInfo(b, accent: accent, playing: isCur && player.playing)
+            AudiobookBar(value: st.fraction, color: accent, height: 4)
+            HStack {
+                Text("第 \(chapter) 章")
+                Spacer()
+                Text(remain)
+            }
+            .font(.footnote).foregroundStyle(.secondary)
+        }
+        .padding(18)
+        .background(bg, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+        .animation(.easeInOut(duration: 0.45), value: b.id)
+        .lockedContextMenu { menu(b) }
+    }
+
+    private func heroCover(_ b: MusicAlbum) -> some View {
+        NavigationLink(value: BookZoom.route(b.id, "bcont", cover: b.cover)) {
+            ZStack {
+                MusicCover(cover: b.cover, size: heroSide, corner: 14, gen: (b.title, b.artist))
+                    .bookZoomSource(BookZoom.src(b.id, "bcont"), corner: 14)
+                    .id(b.id)
+                    .transition(.opacity)
+            }
+            .frame(width: heroSide, height: heroSide)
+            .shadow(color: Color.black.opacity(0.4), radius: 12, y: 6)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func heroInfo(_ b: MusicAlbum, accent: Color, playing: Bool) -> some View {
+        HStack(alignment: .center, spacing: 12) {
             NavigationLink(value: BookZoom.route(b.id, "bcont", cover: b.cover)) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(b.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Text("第 \(i + 1) 章，共 \(b.tracks.count) 章").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    Text("全书 \(Int(st.fraction * 100))%").font(.caption2).foregroundStyle(.tertiary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(b.title).font(.title2.bold()).lineLimit(1)
+                    Text(AudiobookText.author(b)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button { playHero(b) } label: {
+                Image(systemName: playing ? "pause.fill" : "play.fill")
+                    .font(.title2).foregroundStyle(Color.black)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 58, height: 58)
+                    .background(accent, in: Circle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func playHero(_ b: MusicAlbum) {
+        if player.current?.albumKey == b.id {
+            player.toggle()
+        } else {
+            player.play(b.tracks, start: BookStats.resumeIndex(b))
+        }
+    }
+
+    private func chapterNumber(_ b: MusicAlbum, isCur: Bool) -> Int {
+        if isCur, let cur = player.current, let i = b.tracks.firstIndex(where: { $0.id == cur.id }) { return i + 1 }
+        let last: Int = max(b.tracks.count - 1, 0)
+        return min(BookStats.resumeIndex(b), last) + 1
+    }
+
+    private func remainText(_ b: MusicAlbum, fraction: Double, remaining: Double) -> String {
+        if remaining > 0 { return AudiobookText.remaining(remaining) }
+        if fraction >= 1 { return "已听完" }
+        return "共 \(b.tracks.count) 章"
+    }
+
+    // MARK: 最近导入
+
+    @ViewBuilder private func recentSection(_ accent: Color) -> some View {
+        let list: [AudiobookRecent] = recentBooks()
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("最近导入").font(.title2.bold())
+                    Spacer()
+                    Text("\(list.count) 本").font(.subheadline).foregroundStyle(.secondary)
+                }
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(list) { item in recentCard(item.book, at: item.at, accent: accent) }
+                    }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, 16)
+                }
+                .scrollTargetBehavior(.viewAligned)
+                .scrollIndicators(.hidden)
+                .padding(.horizontal, -16)
             }
         }
-        .frame(width: 150)
+    }
+
+    private func recentCard(_ b: MusicAlbum, at: Date, accent: Color) -> some View {
+        let isNew: Bool = Date().timeIntervalSince(at) < 7 * 86400
+        let files: Int = Set(b.tracks.map(\.file.id)).count
+        let line: String = AudiobookText.ago(at) + " · \(files) 个文件"
+        return NavigationLink(value: BookZoom.route(b.id, "bnew", cover: b.cover)) {
+            HStack(spacing: 12) {
+                MusicCover(cover: b.cover, size: 64, corner: 10, gen: (b.title, b.artist))
+                    .bookZoomSource(BookZoom.src(b.id, "bnew"), corner: 10)
+                    .overlay(alignment: .topTrailing) { if isNew { newBadge(accent) } }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(b.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(AudiobookText.author(b)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .frame(width: 230, alignment: .leading)
+            .background(AudiobookTheme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
         .buttonStyle(.plain)
         .lockedContextMenu { menu(b) }
     }
 
-    private func shelfCard(_ b: MusicAlbum) -> some View {
-        let st = BookStats.listened(b)
-        let now = player.current.map { $0.albumKey == b.id } ?? false
-        return NavigationLink(value: BookZoom.route(b.id, "bshelf", cover: b.cover)) {
-            VStack(alignment: .leading, spacing: 5) {
-                MusicCover(cover: b.cover)
-                    .bookZoomSource(BookZoom.src(b.id, "bshelf"), corner: 8)      // 1.23.268 封面 → 详情页 zoom
-                    .overlay {
-                        if now {
-                            ZStack {
-                                Color.black.opacity(0.35)
-                                VStack(spacing: 4) {
-                                    Image(systemName: "waveform").font(.title3)
-                                    Text("正在播放").font(.caption2.weight(.semibold))
-                                }
-                                .foregroundStyle(.white)
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        }
-                    }
-                ProgressView(value: st.fraction).tint(.green)
-                Text(b.title).font(.caption.weight(.medium)).lineLimit(1).foregroundStyle(now ? Color.green : .primary)
-                Text("已听完 \(st.done)/\(b.tracks.count)")
-                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+    private func newBadge(_ accent: Color) -> some View {
+        Text("新").font(.caption2.bold()).foregroundStyle(Color.black)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(accent, in: Capsule())
+            .offset(x: 6, y: -6)
+    }
+
+    // MARK: 我的书库
+
+    private func librarySection(_ accent: Color) -> some View {
+        let shelf: [MusicAlbum] = shelfBooks()
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(showArchived ? "已归档" : "我的书库").font(.title2.bold())
+                Spacer()
+                sortMenu
             }
+            filterChips(accent)
+            if shelf.isEmpty {
+                Text(emptyText).font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 30)
+            } else {
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 18) {
+                    ForEach(shelf) { b in shelfCard(b, accent: accent) }
+                }
+            }
+        }
+    }
+
+    private var emptyText: String {
+        if !query.trimmed.isEmpty { return "没有找到相关的书" }
+        if showArchived { return "没有归档的书" }
+        return filter == .all ? "书架是空的" : "这里还没有书"
+    }
+
+    private var sortTitle: String {
+        switch sort {
+        case 1: return "最近添加"
+        case 2: return "书名"
+        default: return "最近收听"
+        }
+    }
+
+    private var sortMenu: some View {
+        LockedMenu {
+            Picker("排序", selection: $sort) {
+                Text("最近收听").tag(0)
+                Text("最近添加").tag(1)
+                Text("书名").tag(2)
+            }
+            Button { showArchived.toggle() } label: {
+                Label(showArchived ? "回到书架" : "查看已归档", systemImage: "archivebox")
+            }
+            if !prefs.hiddenKeys.isEmpty {
+                Button { prefs.restoreHidden() } label: { Label("恢复从 App 移除的书（\(prefs.hiddenKeys.count)）", systemImage: "arrow.uturn.backward") }
+            }
+        } label: {
+            Text(sortTitle + " ▾").font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    private func filterChips(_ accent: Color) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(AudiobookFilter.allCases) { f in filterChip(f, accent: accent) }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func filterChip(_ f: AudiobookFilter, accent: Color) -> some View {
+        let on: Bool = filter == f
+        let fill: Color = on ? accent : Color.white.opacity(0.08)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.25)) { filter = f }
+        } label: {
+            Text(f.title).font(.subheadline.weight(.medium))
+                .foregroundStyle(on ? Color.black : Color.white)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(fill, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func shelfCard(_ b: MusicAlbum, accent: Color) -> some View {
+        let st = BookStats.listened(b)
+        let now: Bool = player.current.map { $0.albumKey == b.id } ?? false
+        let s: AudiobookFilter = status(b)
+        let value: Double = s == .finished ? 1 : st.fraction
+        let titleColor: Color = now ? accent : Color.primary
+        return NavigationLink(value: BookZoom.route(b.id, "bshelf", cover: b.cover)) {
+            VStack(alignment: .leading, spacing: 4) {
+                shelfCover(b, now: now)
+                Text(b.title).font(.caption.weight(.semibold)).lineLimit(1)
+                    .foregroundStyle(titleColor)
+                    .padding(.top, 4)
+                Text(AudiobookText.author(b)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                AudiobookBar(value: value, color: accent)
+                    .padding(.vertical, 3)
+                Text(statusText(s, value)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.plain)
         .lockedContextMenu { menu(b) }
+    }
+
+    private func shelfCover(_ b: MusicAlbum, now: Bool) -> some View {
+        MusicCover(cover: b.cover, corner: 10, gen: (b.title, b.artist))
+            .bookZoomSource(BookZoom.src(b.id, "bshelf"), corner: 10)      // 1.23.268 封面 → 详情页 zoom
+            .overlay { if now { nowOverlay } }
+    }
+
+    private var nowOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.35)
+            VStack(spacing: 4) {
+                Image(systemName: "waveform").font(.title3)
+                Text("正在播放").font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(Color.white)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func statusText(_ s: AudiobookFilter, _ fraction: Double) -> String {
+        switch s {
+        case .finished: return "已听完"
+        case .notStarted: return "未开始"
+        default: return "已听 \(Int(fraction * 100))%"
+        }
+    }
+
+    // MARK: 文件夹提示
+
+    private var hintCard: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "folder.badge.plus").font(.title3).foregroundStyle(Color.white)
+                .frame(width: 44, height: 44)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Text("把有声书拖进“文件”App 的「Hark 影音 › 有声书」文件夹，也会自动出现在这里")
+                .font(.footnote).foregroundStyle(Color.white.opacity(0.75))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
     }
 }
 

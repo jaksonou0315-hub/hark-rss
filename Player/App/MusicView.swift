@@ -183,6 +183,8 @@ struct MusicHomeView: View {
                     .padding(.bottom, player.current == nil ? 30 : 100)
                 }
                 .modifier(BookTagRefresh(on: bookPage))
+                // 1.23.272 有声书首页：深色底 + 封面主色径向渐变（用户批准，只此一页；换书时交叉淡入，不持续动画）
+                .background { if bookPage { AudiobookHomeBackdrop() } }
             }
         }
         .onAppear { MusicArtworkQueueWatch.shared.start(); AlbumPaletteStore.warm() }     // 1.23.252 补 换歌时预取当前 / 下一首封面（只读播放队列）；主色缓存后台预读
@@ -217,10 +219,11 @@ struct MusicHomeView: View {
         .onChange(of: tab) { _, _ in if !deleting { picked = [] } }
         .onChange(of: radio) { _, r in if r && !deleting { endSelect() } }
         .onChange(of: podcast) { _, r in if r && !deleting { endSelect() } }
-        .posterTopFade(player.current?.cover ?? RandomBG.albumCover(), blur: tab == 6 && !radio && !podcast && kind == .music)
+        .posterTopFade(player.current?.cover ?? RandomBG.albumCover(), blur: tab == 6 && !radio && !podcast && kind == .music, hidden: bookPage)
         .background(MusicBackdrop())
         .environment(\.colorScheme, .dark)
         .navigationTitle(radio ? "电台" : podcast ? "播客" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))
+        .navigationBarTitleDisplayMode(bookPage ? .inline : .automatic)     // 1.23.272 有声书首页顶部是「晚上好」大标题，导航栏标题改小
         .toolbar(.visible, for: .navigationBar)
         .modifier(MusicPageMark())
         .toolbar {

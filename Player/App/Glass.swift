@@ -430,6 +430,8 @@ struct PosterTopFade: ViewModifier {
     var cover: String?
     /// 1.23.113 MV 页：磨砂底，内容不再从状态栏后面透出
     var blur = false
+    /// 1.23.272 有声书首页自己铺封面色背景，不要这层顶部压暗
+    var hidden = false
     @State private var tint: UIColor?
     func body(content: Content) -> some View {
         content
@@ -452,6 +454,7 @@ struct PosterTopFade: ViewModifier {
                     }
                 }
                 .allowsHitTesting(false)
+                .opacity(hidden ? 0 : 1)
             }
             .task(id: cover) { tint = await CoverTint.color(cover) }
     }
@@ -470,7 +473,7 @@ private struct HideTopEdge: ViewModifier {
 }
 
 extension View {
-    func posterTopFade(_ cover: String?, blur: Bool = false) -> some View { modifier(PosterTopFade(cover: cover, blur: blur)) }
+    func posterTopFade(_ cover: String?, blur: Bool = false, hidden: Bool = false) -> some View { modifier(PosterTopFade(cover: cover, blur: blur, hidden: hidden)) }
     /// 1.23.116 大海报页去掉 iOS 26 顶部滚动边缘模糊
     func hideTopEdge() -> some View { modifier(HideTopEdge()) }
 }
