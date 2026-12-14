@@ -106,8 +106,8 @@ struct PageView: View {
             case .verifying:          return "校验\(m == .colorize ? "上色" : "增强")模型…"
             default:                  return "准备\(m == .colorize ? "上色" : "增强")模型…"
             }
-        case .coloring?:  return "ColorUNet 上色中…"
-        case .enhancing?: return "AI 画质增强中…"
+        case .coloring?:  return "上色中…"
+        case .enhancing?: return "画质增强中…"
         case nil:         return nil
         }
     }
@@ -356,7 +356,7 @@ struct ColorServiceView: View {
                     }
                 } header: { Text(m.title) } footer: {
                     Text(m == .colorize
-                         ? "在本机离线给黑白漫画上色，阅读器里打开「ColorUNet-Manga上色」时自动下载。\(m.license)"
+                         ? "在本机离线给黑白漫画上色，阅读器里打开「漫画上色」时自动下载。\(m.license)"
                          : "阅读器里打开「画质增强」时自动下载，按原图分辨率放大去噪；没下好或失败时用基础增强。\(m.license)")
                 }
             }

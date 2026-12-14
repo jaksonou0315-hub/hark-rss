@@ -1050,7 +1050,7 @@ struct ReaderView: View {
             HStack(spacing: Self.gap) {
                 chip("画质增强", "sparkles", on: cfg.enhance) { cfg.enhance.toggle() }
                 chip("智能裁边", "crop", on: cfg.autoCrop) { cfg.autoCrop.toggle() }
-                chip("ColorUNet-Manga上色", "paintpalette", on: cfg.colorize) { cfg.colorize.toggle() }
+                chip("漫画上色", "paintpalette", on: cfg.colorize) { cfg.colorize.toggle() }
                 chip(cfg.filter == .original ? "滤镜" : cfg.filter.rawValue, "camera.filters",
                      on: cfg.filter != .original) { withAnimation(.snappy) { optionBar = .filter } }
             }

@@ -21,8 +21,8 @@ enum MYZModel: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .colorize: return "ColorUNet-Manga 上色"
-        case .enhance:  return "Real-ESRGAN 画质增强"
+        case .colorize: return "漫画上色"
+        case .enhance:  return "画质增强"
         }
     }
     var file: String {
