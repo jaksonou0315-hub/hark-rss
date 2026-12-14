@@ -9,6 +9,8 @@ import PhotosUI
 //   3. 手动：更换封面（从书里选一页 / 从相册）、编辑信息
 //
 // 不需要 API Key。Bangumi 要求请求带上自己的 User-Agent（见 MYZBangumi.userAgent）。
+// 1.23.265：导入后的自动匹配改走 MYZScrape.swift 的 5 源回退链（ComicInfo → Bangumi → MangaUpdates → AniList → MangaDex），
+// 手动「重新匹配」仍是这里的 Bangumi 列表。
 
 // MARK: - 工具
 
@@ -147,7 +149,8 @@ struct BGMSubject: Decodable, Identifiable, Hashable {
 }
 
 enum MYZBangumi {
-    static let userAgent = "MoYuZhi-Comic/2.0 (iOS; https://github.com/your-name/moyuzhi)"   // 换成你自己的
+    /// 1.23.265 Bangumi 要求的真实 App UA（开发者/应用名/版本 (主页)），和刮削链共用
+    static var userAgent: String { MYZNet.ua }
     private struct Paged: Decodable { let data: [BGMSubject] }
 
     /// 只搜书籍类（type 1）
@@ -179,15 +182,46 @@ enum MYZBangumi {
 // MARK: - Library：匹配 / 换封面 / 编辑
 
 extension Library {
-    /// 导入后自动匹配：只有一个结果，或第一个结果的书名和清洗后的书名一致，才自动用
+    /// 导入后自动匹配（1.23.265 起走 5 源回退链）：文件自带（ComicInfo / OPF / 手动编辑）的字段不动，只补空着的；
+    /// 自己没有封面（EPUB 自带或手动换过的不算）时用匹配到的封面
     func autoMatch(_ id: UUID) async {
-        guard let book = book(id), book.bangumiID == nil else { return }
-        let q = Metadata.searchTitle(book.title)
-        guard let results = try? await MYZBangumi.search(q, limit: 5), let top = results.first else { return }
-        let n = Metadata.normalized(q)
-        let sure = results.count == 1 || Metadata.normalized(top.name) == n || Metadata.normalized(top.name_cn ?? "") == n
-        guard sure else { return }
-        await apply(top, to: id, keepTitle: true, replaceCover: !hasOwnCover(book))
+        guard let book = book(id) else { return }
+        let q = Self.scrapeQuery(book, wantCover: !hasOwnCover(book))
+        await MYZScraper.shared.scrape(q)
+        guard let now = self.book(id) else { return }
+        let m = MYZScraper.shared.merged(q.key, known: q.known, locked: q.locked)
+        var newCover = false
+        if !hasOwnCover(now), let src = m.from["cover"], src != "local", let img = await MYZScraper.shared.cover(q.key, known: q.known) {
+            await Task.detached { Importer.saveCover(img, for: id) }.value
+            newCover = true
+        }
+        updateBook(id) { b in
+            if b.author == nil, let a = m.author { b.author = a }
+            if b.summary == nil, let s = m.summary { b.summary = s }
+            if let t = m.tags, b.tags == nil || b.tags?.isEmpty == true { b.tags = Array(t.prefix(6)) }
+            if let st = m.status, !(b.tags ?? []).contains(st) { b.tags = (b.tags ?? []) + [st] }
+            if b.score == nil, let sc = m.score { b.score = sc }
+            if b.bangumiID == nil, let bid = m.bangumiID { b.bangumiID = bid }
+            if newCover { b.coverVersion = (b.coverVersion ?? 0) + 1 }
+        }
+    }
+
+    /// 本机导入的书 → 刮削请求（书里已有的字段都锁定，不被网上的覆盖）
+    static func scrapeQuery(_ book: Book, wantCover: Bool) -> MYZScrapeQuery {
+        var k = MYZScrapePart()
+        k.title = book.title
+        if let a = book.author, !a.isEmpty { k.authors = [a] }
+        k.summary = book.summary
+        k.tags = book.tags ?? []
+        k.score = book.score
+        let names = MYZText.uniq([Metadata.searchTitle(book.title), ReadName.clean(book.title), book.title])
+        var q = MYZScrapeQuery(key: "local|" + book.id.uuidString, names: names)
+        q.authors = book.author.map(YUEZhFold.people) ?? []
+        q.known = k
+        q.locked = ["title", "author", "summary", "tags"]
+        q.skipBangumi = book.bangumiID != nil          // 手动匹配过 Bangumi 的不再自动搜 Bangumi
+        q.wantCover = wantCover
+        return q
     }
 
     /// 应用一个匹配结果。手动选时会把书名换成 Bangumi 的中文名
@@ -223,7 +257,7 @@ extension Library {
     }
 
     /// EPUB 自带封面或已经手动换过，自动匹配时不覆盖
-    private func hasOwnCover(_ b: Book) -> Bool { b.format == .epub || (b.coverVersion ?? 0) > 0 }
+    func hasOwnCover(_ b: Book) -> Bool { b.format == .epub || (b.coverVersion ?? 0) > 0 }
 }
 
 // MARK: - 匹配界面

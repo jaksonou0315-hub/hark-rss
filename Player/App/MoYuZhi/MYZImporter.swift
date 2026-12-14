@@ -335,8 +335,9 @@ final class Library {
                     guard let self else { return }
                     self.books.insert(book, at: 0)
                     self.save()
-                    // 文件里没带简介：按书名去 Bangumi 自动匹配（「我的」里可关）
-                    if book.summary == nil, UserDefaults.standard.object(forKey: "autoMatch") as? Bool ?? true {
+                    // 文件里缺资料：按书名走刮削链自动补全（1.23.265 ComicInfo → Bangumi → MangaUpdates → AniList → MangaDex；「我的」里可关）
+                    if book.summary == nil || book.author == nil || book.tags == nil || book.score == nil,
+                       UserDefaults.standard.object(forKey: "autoMatch") as? Bool ?? true {
                         Task { await self.autoMatch(book.id) }
                     }
                     withAnimation { self.jobs.removeAll { $0.id == id } }

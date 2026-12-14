@@ -212,6 +212,8 @@ enum MYZBridge {
     private static var coverQueue: [String] = []
     private static var coverTask: Task<Void, Never>?
     private static var countSave: Task<Void, Never>?
+    /// 1.23.265 每本网盘漫画的刮削请求（base() 里算好，resync 里排队）
+    private static var scrapeQs: [String: MYZScrapeQuery] = [:]
 
     static func isBridged(_ id: UUID) -> Bool { ids.contains(id) }
 
@@ -233,6 +235,18 @@ enum MYZBridge {
             }
             .store(in: &bag)
         ReadAfter.run(1.5) { ReadingMeta.shared.autoFill(ReadingStore.shared.list(.comic)) }
+        // 1.23.265 刮削链查完一本：重建（字段合并在 base() 里），缺封面的补封面
+        NotificationCenter.default.publisher(for: MYZScraper.updated)
+            .debounce(for: .seconds(0.8), scheduler: RunLoop.main)
+            .sink { _ in Task { @MainActor in resync() } }
+            .store(in: &bag)
+        // 以前导入、还缺资料的本机书：开频道后慢慢补（已经查过的源有缓存，不会重复请求）
+        ReadAfter.run(4) {
+            guard UserDefaults.standard.object(forKey: "autoMatch") as? Bool ?? true else { return }
+            let todo = library.books.filter { !ids.contains($0.id) && ($0.summary == nil || $0.author == nil || $0.tags == nil || $0.score == nil) }.map(\.id)
+            guard !todo.isEmpty else { return }
+            Task { @MainActor in for id in todo { await library.autoMatch(id) } }
+        }
     }
 
     static func uuid(_ s: String) -> UUID {
@@ -294,7 +308,49 @@ enum MYZBridge {
         b.score = (m?.score ?? 0) > 0 ? m?.score : nil
         b.bangumiID = m?.subject
         b.coverVersion = coverTick[rb.id]
+        // 1.23.265 刮削链：ComicInfo / 阅读通道的 Bangumi 结果在前（不被覆盖），MangaUpdates → AniList → MangaDex 补空着的；中文优先
+        let q = scrapeQuery(rb, m, b)
+        scrapeQs[rb.id] = q
+        let s = MYZScraper.shared.merged(rb.id, known: q.known, locked: q.locked)
+        b.author = s.author
+        b.summary = s.summary
+        var tags = (s.tags ?? b.tags).map { Array($0.prefix(6)) } ?? []
+        if let st = s.status, !tags.contains(st) { tags.append(st) }
+        b.tags = tags.isEmpty ? nil : tags
+        b.score = s.score
+        if b.bangumiID == nil { b.bangumiID = s.bangumiID }
         return b
+    }
+
+    /// 网盘漫画 → 刮削请求。第 1 层 = ComicInfo（锁定）+ 阅读通道已有的 Bangumi / AniList 资料
+    private static func scrapeQuery(_ rb: ReadBook, _ m: ReadMeta?, _ b: Book) -> MYZScrapeQuery {
+        var k = MYZScrapePart()
+        let ci = m?.ci
+        k.title = b.title
+        k.original = m?.name
+        let ciAuthors = [ci?.writer, ci?.penciller].compactMap { $0 }.filter { !$0.isEmpty }
+        k.authors = MYZText.uniq(ciAuthors.isEmpty ? (m?.authors ?? []) : ciAuthors)
+        if k.authors.isEmpty, let a = b.author, !a.isEmpty { k.authors = [a] }
+        k.summary = b.summary
+        k.tags = b.tags ?? []
+        k.score = b.score
+        k.cover = m?.cover
+        k.year = (ci?.year).flatMap { Int($0.prefix(4)) } ?? (m?.date).flatMap { Int($0.prefix(4)) }
+        var locked: Set<String> = ["title"]
+        if !ciAuthors.isEmpty { locked.insert("author") }
+        if let cs = ci?.summary, !cs.isEmpty { locked.insert("summary") }
+        if (m?.tags ?? []).isEmpty, let g = ci?.genre, !g.isEmpty { locked.insert("tags") }
+        let series = (ci?.series).map(ReadName.clean) ?? ""
+        var q = MYZScrapeQuery(key: rb.id, names: MYZText.uniq([b.title, series, m?.nameCN ?? "", ReadName.clean(rb.title)]))
+        q.original = m?.name
+        q.authors = k.authors
+        q.year = k.year
+        q.known = k
+        q.locked = locked
+        // 阅读通道已经在 Bangumi 匹配到 / 确认查无（或手动锁定）：不重复查 Bangumi
+        q.skipBangumi = m?.locked == true || m?.state == .matched || m?.state == .notFound
+        q.wantCover = !FileManager.default.fileExists(atPath: Store.cover(uuid(rb.id)).path) && !FileManager.default.fileExists(atPath: ReadingCovers.file(rb.id).path)
+        return q
     }
 
     private static func make(_ rb: ReadBook) -> Book {
@@ -340,6 +396,12 @@ enum MYZBridge {
             library.books = local + fresh
         }
         for (u, r) in map where !FileManager.default.fileExists(atPath: Store.cover(u).path) { enqueueCover(r, force: false) }
+        // 1.23.265 刮削链排队：等阅读通道自己的 Bangumi 补全跑完（不在忙、状态不是「未开始」）再查后面的源
+        let rm = ReadingMeta.shared
+        for r in map.values {
+            guard let q = scrapeQs[r], !rm.busy.contains(r), let st = rm.meta(r)?.state, st != ReadMeta.State.none else { continue }
+            MYZScraper.shared.enqueue(q)
+        }
     }
 
     // MARK: 封面：阅读频道的封面缓存（ReadingCovers）→ Store.cover(id)
@@ -358,6 +420,8 @@ enum MYZBridge {
                 guard let rb = ReadingStore.shared.book(r) else { continue }
                 var img = ReadingCovers.cached(r)
                 if img == nil { img = await ReadingCovers.load(rb) }
+                // 1.23.265 书里取不到封面（大包没下载、Range 也不行）：用刮削到的封面（缓存的 JPEG）
+                if img == nil { img = await MYZScraper.shared.cover(r, known: scrapeQs[r]?.known ?? MYZScrapePart()) }
                 guard let img else { continue }
                 let u = uuid(r)
                 await Task.detached(priority: .utility) {
@@ -518,6 +582,8 @@ enum MYZBridge {
         overlays[r] = nil
         if let d = try? JSONEncoder().encode(overlays) { UserDefaults.standard.set(d, forKey: "myz.overlays") }
         try? FileManager.default.removeItem(at: Store.dir(b.id))
+        scrapeQs[r] = nil
+        MYZScraper.shared.forget(r)
     }
 
     /// 阅读频道其他入口（搜索结果等）打开漫画时用：找到对应的墨与纸 Book

@@ -561,6 +561,8 @@ struct StorageDetailView: View {
             // 1.23.256 墨与纸漫画：本机 ColorUNet-Manga / Real-ESRGAN 模型（不算缓存，「清理全部缓存」不删）和处理结果 JPEG
             Row(id: "漫画 AI 模型", dirs: [MYZModels.dir]),
             Row(id: "漫画 AI 处理缓存", dirs: [MYZAICache.dir, MYZAICache.legacyDir]),
+            // 1.23.265 墨与纸漫画刮削结果（Bangumi / MangaUpdates / AniList / MangaDex 按源缓存 + 封面 JPEG）；清掉后会重新联网补全
+            Row(id: "漫画元数据缓存", dirs: [MYZScraper.dir]),
             // 1.23.187 电子书朗读 Kokoro 离线人声（不算缓存，「清理全部缓存」不删）
             Row(id: "朗读人声模型", dirs: [sup.appendingPathComponent("Reading/tts")]),
             // 1.23.213 听书背景音乐、导入的阅读字体（不算缓存）
@@ -575,9 +577,9 @@ struct StorageDetailView: View {
             Row(id: "环境音下载", dirs: [JingDownloads.dir]),
         ]
     }
-    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存", "漫画 AI 处理缓存", "阅读元数据缓存", "歌手与专辑简介", "音乐封面缓存"]
+    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存", "漫画 AI 处理缓存", "漫画元数据缓存", "阅读元数据缓存", "歌手与专辑简介", "音乐封面缓存"]
     /// 图片缓存（整个 Caches）里不算、不清这些自己有一行的目录
-    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize", "music-artwork", "music-blur", "myz-models", "myz-ai", "colorized"]
+    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize", "music-artwork", "music-blur", "myz-models", "myz-ai", "myz-scrape", "colorized"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
@@ -628,6 +630,7 @@ struct StorageDetailView: View {
             if r.id == "朗读人声模型" { ReadingKokoro.shared.deleteModel(); continue }
             if r.id == "漫画 AI 模型" { for m in MYZModel.allCases { MYZModels.shared.delete(m) }; continue }
             if r.id == "漫画 AI 处理缓存" { MYZAICache.clear(); continue }
+            if r.id == "漫画元数据缓存" { MYZScraper.shared.clearAll(); continue }
             for d in r.dirs {
                 var isDir: ObjCBool = false
                 guard fm.fileExists(atPath: d.path, isDirectory: &isDir) else { continue }
@@ -666,13 +669,16 @@ struct StorageDetailView: View {
             let readCovers = size(caches.appendingPathComponent("reading-covers")), readFiles = size(caches.appendingPathComponent("reading-files"))
             let readBgm = size(caches.appendingPathComponent("reading-bgm")), readTr = size(caches.appendingPathComponent("reading-translate")), readCol = size(caches.appendingPathComponent("reading-colorize"))
             let musicArt = size(caches.appendingPathComponent("music-artwork")), musicBlur = size(caches.appendingPathComponent("music-blur"))
-            let myzModels = size(caches.appendingPathComponent("myz-models")), myzAI = size(caches.appendingPathComponent("myz-ai")), myzOld = size(caches.appendingPathComponent("colorized"))
+            let myzModels = size(caches.appendingPathComponent("myz-models")), myzAI = size(caches.appendingPathComponent("myz-ai")), myzOld = size(caches.appendingPathComponent("colorized")), myzScrape = size(caches.appendingPathComponent("myz-scrape"))
             for i in out.indices {
                 for d in out[i].dirs { let (b, n) = size(d); out[i].bytes += b; out[i].count += n }
                 if out[i].id == "视频缓存" { out[i].bytes = max(0, out[i].bytes - subs) }
                 if out[i].id == "图片缓存" {
-                    out[i].bytes = max(0, out[i].bytes - posters.0 - readCovers.0 - readFiles.0 - readBgm.0 - readTr.0 - readCol.0 - musicArt.0 - musicBlur.0 - myzModels.0 - myzAI.0 - myzOld.0)
-                    out[i].count = max(0, out[i].count - posters.1 - readCovers.1 - readFiles.1 - readBgm.1 - readTr.1 - readCol.1 - musicArt.1 - musicBlur.1 - myzModels.1 - myzAI.1 - myzOld.1)
+                    let own: [(Int64, Int)] = [posters, readCovers, readFiles, readBgm, readTr, readCol, musicArt, musicBlur, myzModels, myzAI, myzOld, myzScrape]
+                    let ownBytes: Int64 = own.reduce(Int64(0)) { $0 + $1.0 }
+                    let ownCount: Int = own.reduce(0) { $0 + $1.1 }
+                    out[i].bytes = max(0, out[i].bytes - ownBytes)
+                    out[i].count = max(0, out[i].count - ownCount)
                 }
             }
             return out
