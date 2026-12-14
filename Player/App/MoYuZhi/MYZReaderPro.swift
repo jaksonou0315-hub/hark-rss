@@ -7,7 +7,8 @@ import Security
 import CryptoKit
 
 // 墨与纸 · 阅读器增强（与 ComicApp.swift / Importer.swift / WebDAV.swift 放在同一个 target，iOS 18+）
-// 画质增强 · 智能裁边 · AI 上色（云端：你的 Worker → 百炼 qwen-image；赛璐璐/水彩/厚涂/复古印刷）· 翻译（AI 翻译 / 本地翻译）
+// 画质增强（本机 Real-ESRGAN ×4，缺模型时退回 Core Image）· 智能裁边 · ColorUNet-Manga 本机上色 · 翻译（AI 翻译 / 本地翻译）
+// 1.23.256：去掉云端 Worker 上色和画风分类，两个 ONNX 模型见 MYZAIEngine.swift
 
 // MARK: - 选项
 
@@ -26,11 +27,11 @@ enum TranslateMode: String, CaseIterable, Identifiable {
 struct PageOptions: Hashable {
     var enhance = false
     var autoCrop = true
-    var colorStyle: ColorStyle = .none
+    var colorize = false             // 1.23.256 ColorUNet-Manga 本机上色（原 colorStyle 画风）
     var translate: TranslateMode = .off
     var targetLang = "zh-Hans"
     var sourceLang = "auto"          // auto / ja / ko / en
-    var processKey: String { "\(enhance)-\(autoCrop)" }
+    var processKey: String { "\(enhance)-\(autoCrop)-\(colorize)" }
 }
 
 let targetLanguages: [(String, String)] = [
@@ -46,15 +47,18 @@ struct PageView: View {
     @State private var blocks: [TextBlock] = []
     @State private var translationConfig: TranslationSession.Configuration?
     @State private var scale: CGFloat = 1
-    @State private var coloring = false
-    @State private var colorError: String?
+    @State private var phase: AIPhase?
+    @State private var aiError: String?
+
+    /// 本机 AI 处理到哪一步（角标用）
+    enum AIPhase: Equatable { case preparing(MYZModel), coloring, enhancing }
 
     var body: some View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
                     .overlay { TranslationOverlay(blocks: blocks) }
-                    .overlay(alignment: .bottom) { colorBadge }
+                    .overlay(alignment: .bottom) { aiBadge }
             } else {
                 ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 420)
             }
@@ -72,16 +76,16 @@ struct PageView: View {
         }
     }
 
-    // 「赛璐璐上色中…」状态角标：墨色胶囊，出错时朱红图标
-    @ViewBuilder private var colorBadge: some View {
-        if options.colorStyle != .none, coloring || colorError != nil {
+    // 「ColorUNet 上色中…」「下载模型 42%」状态角标：墨色胶囊，出错时朱红图标（原样式）
+    @ViewBuilder private var aiBadge: some View {
+        if options.colorize || options.enhance, let text = badgeText {
             HStack(spacing: 6) {
-                if let colorError {
+                if aiError != nil {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(Ink.seal)
-                    Text(colorError).lineLimit(2)
+                    Text(text).lineLimit(2)
                 } else {
                     ProgressView().controlSize(.mini).tint(.white)
-                    Text("\(options.colorStyle.rawValue)上色中…")
+                    Text(text)
                 }
             }
             .font(Ink.caption).foregroundStyle(.white)
@@ -93,6 +97,21 @@ struct PageView: View {
         }
     }
 
+    private var badgeText: String? {
+        if let aiError { return aiError }
+        switch phase {
+        case .preparing(let m)?:
+            switch MYZModels.shared.state(m) {
+            case .downloading(let p): return "下载\(m == .colorize ? "上色" : "增强")模型 \(Int(p * 100))%"
+            case .verifying:          return "校验\(m == .colorize ? "上色" : "增强")模型…"
+            default:                  return "准备\(m == .colorize ? "上色" : "增强")模型…"
+            }
+        case .coloring?:  return "ColorUNet 上色中…"
+        case .enhancing?: return "AI 画质增强中…"
+        case nil:         return nil
+        }
+    }
+
     private func load() async {
         let item = page
         guard let src = await MYZDrive.load(item) else { return }   // 1.23.250 网盘页等下载（本机书照旧 item.load()）
@@ -100,12 +119,11 @@ struct PageView: View {
         image = base
         blocks = []
         translationConfig = nil
-        colorError = nil
+        aiError = nil
+        phase = nil
 
-        // 上色和翻译同时进行；文字在黑白原稿上识别更准，坐标是归一化的，套到上色图上一样对得上
-        let style = options.colorStyle
-        coloring = style != .none
-        async let colored = colorize(base, style: style)
+        // 上色 / 增强和翻译同时进行；文字在黑白原稿上识别更准，坐标是归一化的，套到处理后的图上一样对得上
+        async let processed = runAI(base: base)
 
         if options.translate != .off, let cg = base.cgImage {
             let found = await TextRecognizer.recognize(cg)
@@ -120,20 +138,93 @@ struct PageView: View {
             }
         }
 
-        if let c = await colored, !Task.isCancelled {
-            withAnimation(.easeInOut(duration: 0.35)) { image = c }
+        if let p = await processed, !Task.isCancelled {
+            withAnimation(.easeInOut(duration: 0.35)) { image = p }
         }
-        withAnimation { coloring = false }
+        if !Task.isCancelled { withAnimation { phase = nil } }
     }
 
-    private func colorize(_ page: UIImage, style: ColorStyle) async -> UIImage? {
-        guard style != .none else { return nil }
-        do {
-            return try await Colorizer.shared.colorize(page, key: self.page.key + "|" + options.processKey, style: style)   // 1.23.250 编译修正：参数 page 遮住了 self.page
-        } catch {
-            if !Task.isCancelled { colorError = error.localizedDescription }
-            return nil
+    /// 本机 AI：缓存 → 上色（ColorUNet）→ 增强（Real-ESRGAN，原图分辨率）；模型第一次用时下载。页面离开即中止。
+    private func runAI(base: UIImage) async -> UIImage? {
+        let opts = options, item = page
+        guard opts.colorize || opts.enhance else { return nil }
+        let key = MYZAICache.key(item, opts)
+        if let hit = await MYZAICache.read(key) { return hit }
+        guard let baseCG = base.cgImage else { return nil }
+        let orientation = base.imageOrientation
+        let models = MYZModels.shared
+        var cacheable = true
+
+        // 增强要原图分辨率（网盘页阅读时按 2600px 降采样过）；只上色时模型本身限 1600px，用显示图即可
+        var work = baseCG
+        var sourceLong = max(baseCG.width, baseCG.height)
+        if opts.enhance, let full = await MYZDrive.loadFull(item)?.cgImage, max(full.width, full.height) > sourceLong, !Task.isCancelled {
+            // 和显示图同样裁边（不进 PageProcessor 的内存缓存，原图太大）
+            let crop = opts.autoCrop
+            let cg = await Task.detached(priority: .userInitiated) { crop ? (SmartCrop.crop(full) ?? full) : full }.value
+            work = cg; sourceLong = max(cg.width, cg.height)
         }
+        if Task.isCancelled { return nil }
+
+        // 1. 上色
+        if opts.colorize {
+            phase = .preparing(.colorize)
+            do {
+                let url = try await models.ensure(.colorize)
+                if Task.isCancelled { return nil }
+                phase = .coloring
+                let input = work, enhanceNext = opts.enhance
+                guard let r = await MYZAI.shared.perform({ c -> CGImage in
+                    let col = try MYZAI.shared.colorize(input, model: url, cancel: c)
+                    // 只上色：套回原稿亮度保持线条清晰；接着要增强的话直接用上色图
+                    return enhanceNext ? col : (MYZAI.shared.lumaMerge(base: input, color: col) ?? col)
+                }) else { return nil }
+                switch r {
+                case .success(let cg):
+                    work = cg
+                    if opts.enhance { withAnimation(.easeInOut(duration: 0.35)) { image = UIImage(cgImage: cg, scale: 1, orientation: orientation) } }
+                case .failure(let e):
+                    aiError = "上色失败：\(e.localizedDescription)"; cacheable = false
+                }
+            } catch {
+                aiError = error.localizedDescription; cacheable = false
+            }
+        }
+        if Task.isCancelled { return nil }
+
+        // 2. 画质增强
+        if opts.enhance {
+            phase = .preparing(.enhance)
+            var done = false
+            if !MYZModels.isInstalled(.enhance) {
+                // 模型还没下好：先给 Core Image 基础增强看着
+                if let ci = await PageProcessor.shared.ciEnhance(work), !Task.isCancelled {
+                    withAnimation(.easeInOut(duration: 0.35)) { image = UIImage(cgImage: ci, scale: 1, orientation: orientation) }
+                }
+            }
+            do {
+                let url = try await models.ensure(.enhance)
+                if Task.isCancelled { return nil }
+                phase = .enhancing
+                let input = work, long = sourceLong
+                guard let r = await MYZAI.shared.perform({ c in try MYZAI.shared.enhance(input, model: url, sourceLong: long, cancel: c) }) else { return nil }
+                switch r {
+                case .success(let cg): work = cg; done = true
+                case .failure(let e): if aiError == nil { aiError = "AI 增强失败，已用基础增强：\(e.localizedDescription)" }
+                }
+            } catch {
+                if aiError == nil { aiError = "\(error.localizedDescription)，已用基础增强" }
+            }
+            if !done {
+                cacheable = false
+                if let ci = await PageProcessor.shared.ciEnhance(work) { work = ci }
+            }
+        }
+        if Task.isCancelled { return nil }
+
+        let out = UIImage(cgImage: work, scale: 1, orientation: orientation)
+        if cacheable { MYZAICache.write(out, key: key) }
+        return out
     }
 }
 
@@ -170,23 +261,26 @@ actor PageProcessor {
     private var cache: [String: UIImage] = [:]
 
     func process(_ src: UIImage, key: String, options: PageOptions) -> UIImage {
-        let cacheKey = key + options.processKey
+        let cacheKey = key + "-\(options.autoCrop)"
         if let hit = cache[cacheKey] { return hit }
         guard var cg = src.cgImage else { return src }
 
+        // 1.23.256：这里只裁边；画质增强 / 上色在 PageView.runAI（本机模型，后台）
         if options.autoCrop, let cropped = SmartCrop.crop(cg) { cg = cropped }
-        var ci = CIImage(cgImage: cg)
-        if options.enhance { ci = Enhancer.enhance(ci) }
-
-        guard let out = ctx.createCGImage(ci, from: ci.extent) else { return src }
-        let img = UIImage(cgImage: out, scale: src.scale, orientation: src.imageOrientation)
+        let img = UIImage(cgImage: cg, scale: src.scale, orientation: src.imageOrientation)
         if cache.count > 60 { cache.removeAll() }
         cache[cacheKey] = img
         return img
     }
+
+    /// Core Image 基础增强：Real-ESRGAN 模型没下好 / 跑失败时的退路
+    func ciEnhance(_ cg: CGImage) -> CGImage? {
+        let ci = Enhancer.enhance(CIImage(cgImage: cg))
+        return ctx.createCGImage(ci, from: ci.extent)
+    }
 }
 
-// 画质增强：降噪 → 小图 2 倍 Lanczos 放大 → 亮度锐化，线条更干净
+// 基础画质增强（Core Image，Real-ESRGAN 的退路）：降噪 → 小图 2 倍 Lanczos 放大 → 亮度锐化，线条更干净
 enum Enhancer {
     static func enhance(_ input: CIImage) -> CIImage {
         let nr = CIFilter.noiseReduction()
@@ -239,175 +333,63 @@ enum SmartCrop {
     }
 }
 
-// MARK: - AI 上色（云端）
-//
-// App ──► 你自己的 Cloudflare Worker（colorize-worker.js）──► 阿里云百炼 qwen-image
-// 百炼 Key 只放在 Worker 里，App 只存 Worker 地址和你自定的访问口令（钥匙串）。
-// 每页首次上色约 10–30 秒、约 $0.03/张（turbo 约 $0.016/张）；结果按「页面 + 画风」存盘，同一页只花一次钱。
+// MARK: - 我的 › AI 上色：本机模型状态 / 下载 / 清除缓存（1.23.256 起不再有服务地址和口令）
 
-enum ColorStyle: String, CaseIterable, Identifiable {
-    case none = "原图"
-    case cel = "赛璐璐"
-    case watercolor = "水彩"
-    case impasto = "厚涂"
-    case retro = "复古印刷"
-    var id: String { rawValue }
-
-    var caption: String {
-        switch self {
-        case .none:       return "不上色，保留黑白原稿"
-        case .cel:        return "平涂色块、硬边阴影，像 TV 动画"
-        case .watercolor: return "通透淡彩、晕染和纸纹，轻盈柔和"
-        case .impasto:    return "厚涂笔触、浓郁色彩、戏剧性轮廓光"
-        case .retro:      return "80 年代彩页、复古 CMYK 和网点、微黄纸"
-        }
-    }
-
-    /// 色块渐变（阅读设置里的选择器用）
-    var swatch: [Color] {
-        switch self {
-        case .none:       return [Color(white: 0.95), Color(white: 0.25)]
-        case .cel:        return [Color(red: 0.36, green: 0.66, blue: 0.95), Color(red: 0.98, green: 0.62, blue: 0.55)]
-        case .watercolor: return [Color(red: 0.80, green: 0.90, blue: 0.93), Color(red: 0.96, green: 0.84, blue: 0.86)]
-        case .impasto:    return [Color(red: 0.55, green: 0.20, blue: 0.12), Color(red: 0.95, green: 0.65, blue: 0.25)]
-        case .retro:      return [Color(red: 0.93, green: 0.86, blue: 0.70), Color(red: 0.75, green: 0.35, blue: 0.30)]
-        }
-    }
-
-    private static let keep = "Colorize this black-and-white manga page. Keep every line, character, pose, panel layout and speech bubble text exactly as in the input; do not redraw, move or translate anything. Speech bubbles stay white. No added text, no watermark. Style: "
-
-    var prompt: String? {
-        switch self {
-        case .none: return nil
-        case .cel: return Self.keep + "modern anime cel shading, flat clean color blocks with crisp two-tone hard shadows, bright saturated TV-anime palette."
-        case .watercolor: return Self.keep + "soft transparent watercolor, gentle color bleeds and paper texture, light pastel washes, airy and luminous."
-        case .impasto: return Self.keep + "rich painterly thick-paint (atsunuri) digital painting, dense layered brush strokes, deep saturated colors, dramatic warm rim lighting."
-        case .retro: return Self.keep + "retro 1980s printed manga color page, muted vintage CMYK palette, visible halftone dots, slightly yellowed paper."
-        }
-    }
-}
-
-enum ColorizeError: LocalizedError {
-    case noProxy, bad(String)
-    var errorDescription: String? {
-        switch self {
-        case .noProxy: return "先在「我的 › AI 上色」里填服务地址"
-        case .bad(let m): return m
-        }
-    }
-}
-
-/// 结果按「页面 + 处理参数 + 画风」的 SHA256 缓存到磁盘；同一页同时请求只发一次
-actor Colorizer {
-    static let shared = Colorizer()
-    private var inflight: [String: Task<UIImage, Error>] = [:]
-    private let dir: URL = {
-        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("colorized", isDirectory: true)
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d
-    }()
-
-    func colorize(_ page: UIImage, key pageKey: String, style: ColorStyle) async throws -> UIImage {
-        guard let prompt = style.prompt else { throw ColorizeError.bad("原图无需上色") }
-        let key = SHA256.hash(data: Data((pageKey + style.rawValue).utf8)).map { String(format: "%02x", $0) }.joined()
-        let file = dir.appendingPathComponent(key + ".png")
-        if let img = UIImage(contentsOfFile: file.path) { return img }
-        if let t = inflight[key] { return try await t.value }
-
-        let task = Task<UIImage, Error> {
-            guard let s = UserDefaults.standard.string(forKey: "colorProxy"), !s.isEmpty, let proxy = URL(string: s)
-            else { throw ColorizeError.noProxy }
-            // 本地页面没有公网地址，转成 data URI 发给 Worker（长边压到 1600，JPEG 0.85）
-            guard let jpeg = Self.uploadJPEG(page) else { throw ColorizeError.bad("页面图片无法编码") }
-
-            var req = URLRequest(url: proxy)
-            req.httpMethod = "POST"
-            req.timeoutInterval = 120
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            if let token = MYZKeychain.read("colorToken"), !token.isEmpty {
-                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            }
-            req.httpBody = try JSONSerialization.data(withJSONObject: [
-                "image": "data:image/jpeg;base64," + jpeg.base64EncodedString(),
-                "prompt": prompt
-            ])
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let out = json["image"] as? String, let outURL = URL(string: out) else {
-                let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-                throw ColorizeError.bad(msg ?? "上色失败")
-            }
-            // 百炼结果链接 24 小时过期，立刻存盘
-            let (imgData, _) = try await URLSession.shared.data(from: outURL)
-            guard let img = UIImage(data: imgData) else { throw ColorizeError.bad("结果图片无法读取") }
-            try? imgData.write(to: file)
-            return img
-        }
-        inflight[key] = task
-        defer { inflight[key] = nil }
-        return try await task.value
-    }
-
-    func clearCache() {
-        try? FileManager.default.removeItem(at: dir)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    }
-
-    func cacheSize() -> Int {
-        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-        return files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
-    }
-
-    private static func uploadJPEG(_ img: UIImage) -> Data? {
-        let longSide = max(img.size.width, img.size.height) * img.scale
-        guard longSide > 1600 else { return img.jpegData(compressionQuality: 0.85) }
-        let k = 1600 / longSide
-        let size = CGSize(width: img.size.width * img.scale * k, height: img.size.height * img.scale * k)
-        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: fmt)
-            .image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
-            .jpegData(compressionQuality: 0.85)
-    }
-}
-
-/// 我的 › AI 上色：服务地址 / 访问口令 / 默认画风 / 清除上色缓存
 struct ColorServiceView: View {
-    @AppStorage("colorProxy") private var proxy = ""
-    @AppStorage("colorStyle") private var style: ColorStyle = .none
-    @State private var token = MYZKeychain.read("colorToken") ?? ""
-    @State private var cacheMB = 0.0
+    @State private var cacheBytes: Int64 = 0
     @State private var cleared = false
+    private var models: MYZModels { MYZModels.shared }
 
     var body: some View {
         Form {
-            Section {
-                Picker("默认画风", selection: $style) {
-                    ForEach(ColorStyle.allCases) { Text($0.rawValue).tag($0) }
+            ForEach(MYZModel.allCases) { m in
+                Section {
+                    LabeledContent("状态", value: stateText(m))
+                    LabeledContent("大小", value: ByteCountFormatter.string(fromByteCount: m.size, countStyle: .file))
+                    switch models.state(m) {
+                    case .ready:
+                        Button("删除模型", role: .destructive) { models.delete(m) }
+                    case .downloading, .verifying:
+                        HStack { ProgressView(value: progress(m)); Text("\(Int(progress(m) * 100))%").monospacedDigit().foregroundStyle(.secondary) }
+                    case .missing, .failed:
+                        Button("下载模型") { models.start(m) }
+                    }
+                } header: { Text(m.title) } footer: {
+                    Text(m == .colorize
+                         ? "在本机离线给黑白漫画上色，阅读器里打开「ColorUNet-Manga上色」时自动下载。\(m.license)"
+                         : "阅读器里打开「画质增强」时自动下载，按原图分辨率放大去噪；没下好或失败时用基础增强。\(m.license)")
                 }
-            } footer: { Text(style.caption) }
-
-            Section {
-                TextField("服务地址 https://…workers.dev", text: $proxy)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                SecureField("访问口令", text: $token)
-            } header: { Text("上色服务") } footer: {
-                Text("填你部署的 Worker 地址和自定口令。百炼 Key 只在 Worker 里，不进 App。每页首次上色约 10–30 秒，之后从缓存读取。")
             }
 
             Section {
-                LabeledContent("缓存", value: String(format: "%.1f MB", cacheMB))
-                Button(cleared ? "已清除" : "清除上色缓存", role: .destructive) {
-                    Task { await Colorizer.shared.clearCache(); cacheMB = 0; cleared = true }
+                LabeledContent("处理结果缓存", value: ByteCountFormatter.string(fromByteCount: cacheBytes, countStyle: .file))
+                Button(cleared ? "已清除" : "清除上色与增强缓存", role: .destructive) {
+                    MYZAICache.clear(); cacheBytes = 0; cleared = true
                 }
-                .disabled(cacheMB == 0)
-            }
+                .disabled(cacheBytes == 0)
+            } footer: { Text("每页处理一次后存成 JPEG，再翻到这页直接读取。模型存在缓存目录，系统空间不足时可能被清掉，届时会重新下载。") }
         }
         .navigationTitle("AI 上色")
         .navigationBarTitleDisplayMode(.inline)
-        .task { cacheMB = Double(await Colorizer.shared.cacheSize()) / 1_048_576 }
-        .onDisappear { MYZKeychain.save("colorToken", token) }
+        .task {
+            models.refresh()
+            cacheBytes = await Task.detached(priority: .utility) { MYZAICache.size() }.value
+        }
+    }
+
+    private func progress(_ m: MYZModel) -> Double {
+        if case .downloading(let p) = models.state(m) { return p }
+        return models.state(m) == .verifying ? 1 : 0
+    }
+
+    private func stateText(_ m: MYZModel) -> String {
+        switch models.state(m) {
+        case .missing:            return "未下载"
+        case .downloading(let p): return "下载中 \(Int(p * 100))%"
+        case .verifying:          return "校验中…"
+        case .ready:              return "已就绪"
+        case .failed(let e):      return e
+        }
     }
 }
 

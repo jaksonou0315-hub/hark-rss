@@ -14,8 +14,10 @@ final class ReadColorize: @unchecked Sendable {
     static let maxFull = 1600      // 整页输入长边上限（控制内存）
 
     static var modelURL: URL? {
-        Bundle.main.url(forResource: "colorizer-fp16", withExtension: "onnx", subdirectory: "colorize")
-            ?? Bundle.main.url(forResource: "colorizer-fp16", withExtension: "onnx")
+        // 1.23.256 模型不再随包：用墨与纸下载到 Caches/myz-models 的同一个文件
+        if let b = Bundle.main.url(forResource: "colorizer-fp16", withExtension: "onnx", subdirectory: "colorize")
+            ?? Bundle.main.url(forResource: "colorizer-fp16", withExtension: "onnx") { return b }
+        return MYZModels.isInstalled(.colorize) ? MYZModels.fileURL(.colorize) : nil
     }
     static var available: Bool { modelURL != nil }
 

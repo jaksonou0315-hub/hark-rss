@@ -16,6 +16,8 @@ enum MYZDrive {
     /// 网盘页的 PageRef：.image("drive/<章节键>/<页序号>")
     static let prefix = "drive/"
     static let maxPixel = 2600
+    /// 1.23.256 漫画画质增强取原图分辨率用（再大也只解到这里）
+    static let fullPixel = 4096
 
     enum Resolved: @unchecked Sendable {
         case zip(ReadZip, [ReadZip.Entry])
@@ -64,7 +66,7 @@ enum MYZDrive {
         return decode(r, t.i)
     }
 
-    private static func decode(_ r: Resolved, _ i: Int) -> UIImage? {
+    private static func decode(_ r: Resolved, _ i: Int, maxPixel: Int = MYZDrive.maxPixel) -> UIImage? {
         switch r {
         case .zip(let z, let e):
             guard e.indices.contains(i), let d = try? z.data(e[i]) else { return nil }
@@ -74,7 +76,7 @@ enum MYZDrive {
             return ReadImage.downsample(data: d, maxPixel: maxPixel)
         case .pdf(let d):
             guard let pg = d.v.page(at: i) else { return nil }
-            return PageLoader.render(pg, longSide: 2200)
+            return PageLoader.render(pg, longSide: maxPixel > MYZDrive.maxPixel ? 3200 : 2200)
         case .folder(let sid, let files):
             guard files.indices.contains(i), ReadingFiles.isCached(sid, files[i]) else { return nil }
             return ReadImage.downsample(url: ReadingFiles.localURL(sid, files[i]), maxPixel: maxPixel)
@@ -93,6 +95,18 @@ enum MYZDrive {
         }
         let i = t.i
         return await Task.detached(priority: .userInitiated) { decode(r, i) }.value
+    }
+
+    /// 1.23.256 画质增强用：网盘页按原图分辨率（上限 fullPixel）再解一次；本机书 load() 本来就是原图，返回 nil 让调用方用已有的图
+    static func loadFull(_ item: PageItem) async -> UIImage? {
+        guard case .image(let rel) = item.ref, rel.hasPrefix(prefix), let t = parse(rel) else { return nil }
+        guard let r = await MYZBridge.resolve(t.h) else { return nil }
+        if case .folder(let sid, let files) = r {
+            guard files.indices.contains(t.i), let u = try? await ReadingFiles.local(sid, files[t.i]) else { return nil }
+            return await Task.detached(priority: .userInitiated) { ReadImage.downsample(url: u, maxPixel: fullPixel) }.value
+        }
+        let i = t.i
+        return await Task.detached(priority: .userInitiated) { decode(r, i, maxPixel: fullPixel) }.value
     }
 
     /// PageThumb：出图 + 缩到 300px，都在后台

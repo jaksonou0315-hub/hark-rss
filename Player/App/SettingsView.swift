@@ -558,6 +558,9 @@ struct StorageDetailView: View {
             Row(id: "阅读在线封面", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm")]),
             // 1.23.197 漫画 AI 上色后的页面
             Row(id: "漫画上色缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),
+            // 1.23.256 墨与纸漫画：本机 ColorUNet-Manga / Real-ESRGAN 模型（不算缓存，「清理全部缓存」不删）和处理结果 JPEG
+            Row(id: "漫画 AI 模型", dirs: [MYZModels.dir]),
+            Row(id: "漫画 AI 处理缓存", dirs: [MYZAICache.dir, MYZAICache.legacyDir]),
             // 1.23.187 电子书朗读 Kokoro 离线人声（不算缓存，「清理全部缓存」不删）
             Row(id: "朗读人声模型", dirs: [sup.appendingPathComponent("Reading/tts")]),
             // 1.23.213 听书背景音乐、导入的阅读字体（不算缓存）
@@ -572,9 +575,9 @@ struct StorageDetailView: View {
             Row(id: "环境音下载", dirs: [JingDownloads.dir]),
         ]
     }
-    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存", "阅读元数据缓存", "歌手与专辑简介", "音乐封面缓存"]
+    private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存", "漫画 AI 处理缓存", "阅读元数据缓存", "歌手与专辑简介", "音乐封面缓存"]
     /// 图片缓存（整个 Caches）里不算、不清这些自己有一行的目录
-    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize", "music-artwork", "music-blur"]
+    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize", "music-artwork", "music-blur", "myz-models", "myz-ai", "colorized"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
@@ -604,6 +607,7 @@ struct StorageDetailView: View {
             if ask?.id == "文档目录" { Text("会删除导入到本机文档目录的文件。") }
             else if ask?.id == "离线下载" { Text("已下载的视频会被删除。") }
             else if ask?.id == "有声书本机缓存" { Text("缓存到本机的有声书章节会被删除，以后播放改为在线读取。") }
+            else if ask?.id == "漫画 AI 模型" { Text("删除漫画上色和画质增强模型（约 80 MB），下次在阅读器打开对应开关时重新下载。") }
             else if ask?.id == "朗读人声模型" { Text("删除 Kokoro 人声模型（含下载了一半的包），电子书朗读改用系统语音；以后可在朗读设置里重新下载（约 348 MB）。") }
         }
         .alert("要清理全部缓存吗？", isPresented: $askAll) {
@@ -622,6 +626,8 @@ struct StorageDetailView: View {
             if r.id == "阅读在线封面" { BgmImages.clearMemory() }
             if r.id == "清除阅读缓存" { ReadingCovers.clearMemory(); BgmImages.clearMemory(); ReadingCache.clearAll(); continue }
             if r.id == "朗读人声模型" { ReadingKokoro.shared.deleteModel(); continue }
+            if r.id == "漫画 AI 模型" { for m in MYZModel.allCases { MYZModels.shared.delete(m) }; continue }
+            if r.id == "漫画 AI 处理缓存" { MYZAICache.clear(); continue }
             for d in r.dirs {
                 var isDir: ObjCBool = false
                 guard fm.fileExists(atPath: d.path, isDirectory: &isDir) else { continue }
@@ -660,12 +666,13 @@ struct StorageDetailView: View {
             let readCovers = size(caches.appendingPathComponent("reading-covers")), readFiles = size(caches.appendingPathComponent("reading-files"))
             let readBgm = size(caches.appendingPathComponent("reading-bgm")), readTr = size(caches.appendingPathComponent("reading-translate")), readCol = size(caches.appendingPathComponent("reading-colorize"))
             let musicArt = size(caches.appendingPathComponent("music-artwork")), musicBlur = size(caches.appendingPathComponent("music-blur"))
+            let myzModels = size(caches.appendingPathComponent("myz-models")), myzAI = size(caches.appendingPathComponent("myz-ai")), myzOld = size(caches.appendingPathComponent("colorized"))
             for i in out.indices {
                 for d in out[i].dirs { let (b, n) = size(d); out[i].bytes += b; out[i].count += n }
                 if out[i].id == "视频缓存" { out[i].bytes = max(0, out[i].bytes - subs) }
                 if out[i].id == "图片缓存" {
-                    out[i].bytes = max(0, out[i].bytes - posters.0 - readCovers.0 - readFiles.0 - readBgm.0 - readTr.0 - readCol.0 - musicArt.0 - musicBlur.0)
-                    out[i].count = max(0, out[i].count - posters.1 - readCovers.1 - readFiles.1 - readBgm.1 - readTr.1 - readCol.1 - musicArt.1 - musicBlur.1)
+                    out[i].bytes = max(0, out[i].bytes - posters.0 - readCovers.0 - readFiles.0 - readBgm.0 - readTr.0 - readCol.0 - musicArt.0 - musicBlur.0 - myzModels.0 - myzAI.0 - myzOld.0)
+                    out[i].count = max(0, out[i].count - posters.1 - readCovers.1 - readFiles.1 - readBgm.1 - readTr.1 - readCol.1 - musicArt.1 - musicBlur.1 - myzModels.1 - myzAI.1 - myzOld.1)
                 }
             }
             return out

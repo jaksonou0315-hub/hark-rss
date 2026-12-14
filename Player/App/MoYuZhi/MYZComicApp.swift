@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 // 墨与纸 · 漫画导入阅读
 // 米白纸感 + 墨黑 + 朱红。导入你自己的漫画：ZIP / CBZ、RAR / CBR、EPUB、PDF、图片文件夹，
 // 来源支持「文件」App、分享/用本 App 打开、拖放（iPad）、共享文件夹自动导入、WebDAV。
-// iOS 18+。同一 target 里还有：Importer.swift（书库与解析）、WebDAV.swift、ReaderPro.swift（画质增强 / 智能裁边 / 云端上色 / 翻译）。
+// iOS 18+。同一 target 里还有：Importer.swift（书库与解析）、WebDAV.swift、ReaderPro.swift（画质增强 / 智能裁边 / 本机上色 / 翻译）。
 // 需要的 Swift Package 和 Info.plist 配置写在 Importer.swift 开头。
 
 // MARK: - 主题
@@ -709,12 +709,11 @@ struct ReaderView: View {
     @State private var scrubbing = false
     @State private var showStrip = false
     @State private var showTools = true
-    @State private var optionBar: OptionBar?          // 上色 / 滤镜 的二级选项条
+    @State private var optionBar: OptionBar?          // 滤镜 的二级选项条（1.23.256 上色改成单个开关）
     @State private var showTranslate = false
     @State private var showCruise = false
     @State private var confirmApplyAll = false
     @State private var cruising = false
-    @State private var showColorService = false
 
     @AppStorage("readMode") private var mode: ReadMode = .manga
     @AppStorage("cruiseSeconds") private var cruiseSeconds = 5
@@ -724,7 +723,7 @@ struct ReaderView: View {
     @State private var cfg: ReaderConfig
     @State private var bookHasOwn: Bool
 
-    enum OptionBar { case color, filter }
+    enum OptionBar { case filter }
 
     init(book: Book, chapterIndex: Int, startPage: Int) {
         self.book = book
@@ -740,7 +739,7 @@ struct ReaderView: View {
     var hasPrev: Bool { chapterIndex > 0 }
     var hasNext: Bool { chapterIndex + 1 < book.chapters.count }
     var options: PageOptions {
-        PageOptions(enhance: cfg.enhance, autoCrop: cfg.autoCrop, colorStyle: cfg.colorStyle,
+        PageOptions(enhance: cfg.enhance, autoCrop: cfg.autoCrop, colorize: cfg.colorize,
                     translate: cfg.translate, targetLang: cfg.targetLang, sourceLang: cfg.sourceLang)
     }
 
@@ -810,7 +809,6 @@ struct ReaderView: View {
         .sheet(isPresented: $showChapters) { chapterSheet.presentationBackground(.ultraThinMaterial) }
         .sheet(isPresented: $showTranslate) { translateSheet.presentationBackground(.ultraThinMaterial) }
         .sheet(isPresented: $showCruise) { cruiseSheet.presentationBackground(.ultraThinMaterial) }
-        .sheet(isPresented: $showColorService) { NavigationStack { ColorServiceView() } }
     }
 
     // 点击分区：中间显隐工具栏；两侧翻页（日漫左侧是下一页，美漫右侧是下一页）
@@ -1052,8 +1050,7 @@ struct ReaderView: View {
             HStack(spacing: Self.gap) {
                 chip("画质增强", "sparkles", on: cfg.enhance) { cfg.enhance.toggle() }
                 chip("智能裁边", "crop", on: cfg.autoCrop) { cfg.autoCrop.toggle() }
-                chip(cfg.colorStyle == .none ? "漫画上色" : cfg.colorStyle.rawValue, "paintpalette",
-                     on: cfg.colorStyle != .none) { withAnimation(.snappy) { optionBar = .color } }
+                chip("ColorUNet-Manga上色", "paintpalette", on: cfg.colorize) { cfg.colorize.toggle() }
                 chip(cfg.filter == .original ? "滤镜" : cfg.filter.rawValue, "camera.filters",
                      on: cfg.filter != .original) { withAnimation(.snappy) { optionBar = .filter } }
             }
@@ -1119,19 +1116,13 @@ struct ReaderView: View {
         .environment(\.colorScheme, .dark)
     }
 
-    // MARK: 二级选项条（漫画上色 / 滤镜）
+    // MARK: 二级选项条（滤镜）
 
     private func optionStrip(_ bar: OptionBar) -> some View {
         HStack(spacing: Self.gap) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Self.gap) {
                     switch bar {
-                    case .color:
-                        ForEach(ColorStyle.allCases) { st in
-                            optionPill(st.rawValue, st == .none ? "circle.slash" : "paintpalette", on: cfg.colorStyle == st) { cfg.colorStyle = st }
-                        }
-                        Button { showColorService = true } label: { chipLabel("服务设置", "gearshape", on: false, fill: false) }
-                            .buttonStyle(.plain)
                     case .filter:
                         ForEach(ReaderFilter.allCases) { f in
                             optionPill(f.rawValue, f.icon, on: cfg.filter == f) { cfg.filter = f }
@@ -1349,7 +1340,7 @@ struct MeView: View {
                         .pickerStyle(.segmented).frame(width: 170)
                     }
                     Divider().overlay(Ink.line)
-                    link("AI 上色", value: ReaderConfigStore.global().colorStyle.rawValue) { ColorServiceView() }
+                    link("AI 上色", value: MYZModels.shared.state(.colorize) == .ready ? "模型已就绪" : "未下载模型") { ColorServiceView() }
                     Divider().overlay(Ink.line)
                     link("AI 翻译服务", value: "") { AISettingsView() }
                     Divider().overlay(Ink.line)
@@ -1428,15 +1419,53 @@ extension View {
 struct ReaderConfig: Codable, Equatable {
     var enhance = false
     var autoCrop = true
-    var colorStyle: ColorStyle = .none
+    var colorize = false          // 1.23.256 ColorUNet-Manga 上色开关（替代 colorStyle 画风）
     var filter: ReaderFilter = .original
     var translate: TranslateMode = .off
     var sourceLang = "auto"
     var targetLang = "zh-Hans"
     var doublePage = false
-}
 
-extension ColorStyle: Codable {}
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case enhance, autoCrop, colorize, colorStyle, filter, translate, sourceLang, targetLang, doublePage
+    }
+
+    /// 缺的键用默认值；旧版存的 colorStyle（"原图" / "赛璐璐" / "水彩" / "厚涂" / "复古印刷"）迁移成开 / 关
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enhance = try c.decodeIfPresent(Bool.self, forKey: .enhance) ?? false
+        autoCrop = try c.decodeIfPresent(Bool.self, forKey: .autoCrop) ?? true
+        if let on = try? c.decodeIfPresent(Bool.self, forKey: .colorize) {
+            colorize = on
+        } else {
+            colorize = ReaderConfig.legacyColorOn((try? c.decodeIfPresent(String.self, forKey: .colorStyle)) ?? nil)
+        }
+        filter = (try? c.decodeIfPresent(ReaderFilter.self, forKey: .filter)) ?? .original
+        translate = (try? c.decodeIfPresent(TranslateMode.self, forKey: .translate)) ?? .off
+        sourceLang = try c.decodeIfPresent(String.self, forKey: .sourceLang) ?? "auto"
+        targetLang = try c.decodeIfPresent(String.self, forKey: .targetLang) ?? "zh-Hans"
+        doublePage = try c.decodeIfPresent(Bool.self, forKey: .doublePage) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(enhance, forKey: .enhance)
+        try c.encode(autoCrop, forKey: .autoCrop)
+        try c.encode(colorize, forKey: .colorize)
+        try c.encode(filter, forKey: .filter)
+        try c.encode(translate, forKey: .translate)
+        try c.encode(sourceLang, forKey: .sourceLang)
+        try c.encode(targetLang, forKey: .targetLang)
+        try c.encode(doublePage, forKey: .doublePage)
+    }
+
+    static func legacyColorOn(_ style: String?) -> Bool {
+        guard let style, !style.isEmpty else { return false }
+        return style != "原图"
+    }
+}
 extension TranslateMode: Codable {}
 
 enum ReaderConfigStore {
@@ -1450,7 +1479,7 @@ enum ReaderConfigStore {
         var c = ReaderConfig()
         if ud.object(forKey: "enhance") != nil { c.enhance = ud.bool(forKey: "enhance") }
         if ud.object(forKey: "autoCrop") != nil { c.autoCrop = ud.bool(forKey: "autoCrop") }
-        if let v = ud.string(forKey: "colorStyle"), let st = ColorStyle(rawValue: v) { c.colorStyle = st }
+        if let v = ud.string(forKey: "colorStyle") { c.colorize = ReaderConfig.legacyColorOn(v) }
         if let v = ud.string(forKey: "targetLang") { c.targetLang = v }
         if ud.object(forKey: "doublePage") != nil { c.doublePage = ud.bool(forKey: "doublePage") }
         return c
