@@ -9,6 +9,18 @@ import QuartzCore
 // 播放页本身（NowPlayingView）不读，所以拖动时不会整页重排；播放状态只在 MusicPlayer，展开收起不碰它。
 // 有声书 / 播客的播放页不动，仍用原来的 sheet（MusicPresence.showBookPlayer）。
 
+/// 1.23.266 歌词态左上小封面的尺寸与位置（播放页占位、测量、共享封面飞行终点共用一份）
+enum LyricsMiniArt {
+    /// 边长（原 56）
+    static let size: CGFloat = 74
+    /// 左边距 = 歌词行左边距（LyricsPane .padding(.horizontal, 28)）
+    static let leading: CGFloat = 28
+    /// 把手（top 8 + 高 5）下方到封面顶（原 14）
+    static let top: CGFloat = 24
+    /// 封面底到歌词列表顶
+    static let below: CGFloat = 24
+}
+
 @MainActor @Observable
 final class MusicExpand {
     static let shared = MusicExpand()
@@ -308,7 +320,8 @@ private struct MusicExpandStage: View {
             let to: CGRect = {
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
                 let cs = min(size.width - 56, 400)
-                return ex.lyrics ? CGRect(x: 28, y: insets.top + 27, width: 56, height: 56)
+                return ex.lyrics ? CGRect(x: LyricsMiniArt.leading, y: insets.top + 8 + 5 + LyricsMiniArt.top,
+                                          width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                                  : CGRect(x: (size.width - cs) / 2, y: insets.top + 120, width: cs, height: cs)
             }()
             let r = Self.lerp(from, to, radio ? 0 : cp)

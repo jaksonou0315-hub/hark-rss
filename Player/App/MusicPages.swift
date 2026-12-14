@@ -1024,7 +1024,7 @@ struct NowPlayingView: View {
                     // 1.23.151：歌词态；1.23.252 第四阶段：封面（下面 overlay 那张）缩到左上角、歌名在旁边，下面歌词淡入
                     // 点小封面 / 歌名或歌词空白处回到封面卡；覆盖层里在这一行往下拖收起
                     HStack(spacing: 12) {
-                        Color.clear.frame(width: 56, height: 56)
+                        Color.clear.frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size)   // 1.23.266 56 → 74
                         VStack(alignment: .leading, spacing: 3) {
                             Text(t.title).font(.headline).lineLimit(1)
                             Text([t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -1032,7 +1032,9 @@ struct NowPlayingView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 28).padding(.top, 14)
+                    // 1.23.266 左边距与歌词行一致（28）；把手下留 24；歌词从小封面下 24 开始
+                    .padding(.horizontal, LyricsMiniArt.leading).padding(.top, LyricsMiniArt.top)
+                    .padding(.bottom, LyricsMiniArt.below)
                     .contentShape(Rectangle())
                     .onTapGesture { flip(false) }
                     .gesture(collapseDrag, including: inOverlay ? .all : .subviews)
@@ -1168,9 +1170,11 @@ struct NowPlayingView: View {
         .frame(width: Device.windowSize.width)
         .overlay(alignment: .topLeading) {
             // 1.23.252 歌词态小封面的位置：一直量着（不占布局，和歌词态那一行的占位重合），切换时封面直接飞到准确位置
-            Color.clear.frame(width: 56, height: 56)
-                .padding(.leading, 28).padding(.top, 8 + 5 + 14)
+            // 1.23.266 修：原来 onGeometryChange 挂在 padding 外面，量到的是「左边距+封面」整块（≈84×83，原点贴屏幕左上），
+            // 小封面因此贴死左边、偏大；改为先量封面本身再加 padding
+            Color.clear.frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { lyricsFrame = $0; if showLyrics { ex.reportCover($0) } }
+                .padding(.leading, LyricsMiniArt.leading).padding(.top, 8 + 5 + LyricsMiniArt.top)
                 .allowsHitTesting(false)
         }
         .overlay(alignment: .topLeading) { morphCover.opacity(coverHidden ? 0 : 1) }
@@ -1301,7 +1305,7 @@ struct NowPlayingView: View {
                     ? CGRect(x: 28, y: 120, width: min(W - 56, 400), height: min(W - 56, 400))
                     : cardFrame.offsetBy(dx: -o.x, dy: -o.y)
                 let small = lyricsFrame == .zero
-                    ? CGRect(x: 28, y: 60, width: 56, height: 56)
+                    ? CGRect(x: LyricsMiniArt.leading, y: 59 + 8 + 5 + LyricsMiniArt.top, width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                     : lyricsFrame.offsetBy(dx: -o.x, dy: -o.y)
                 let r = showLyrics ? small : card
                 // 同一首只是信息变了（换封面）就用最新的；换歌时先显示旧的那首，下一拍再换（见 trackChanged）
