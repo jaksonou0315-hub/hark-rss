@@ -76,7 +76,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "用 iPhone 本机语音识别为影片生成 AI 字幕"
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "用于访问局域网内的 SMB、WebDAV、Emby、Jellyfin 媒体服务器"
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "用于访问局域网内的 SMB、WebDAV、Emby、Jellyfin 媒体服务器，以及电子书 Wi‑Fi 传书和局域网 Kokoro 语音"
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "播放时截图保存到相册"
         INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

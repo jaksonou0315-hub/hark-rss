@@ -34,6 +34,12 @@ struct HarkPlayerApp: App {
             .preferredColorScheme(.dark)
             .sheet(item: $catPick.pick) { CategorySheet(pick: $0) }
             .tint(.pink)
+            // 1.23.254 原 YueApp 的 onOpenURL：「用 Hark 影音打开」/ 共享来的 txt、epub、pdf 导入「阅」书库
+            .onOpenURL { url in
+                guard url.isFileURL, ["txt", "epub", "pdf"].contains(url.pathExtension.lowercased()) else { return }
+                YUEBridge.start()
+                YUEBridge.library.importBooks([url])
+            }
         }
     }
 }

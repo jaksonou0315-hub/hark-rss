@@ -683,3 +683,4 @@
 - 1.23.253: fix home/brand pages shifted up-left and clipped (hero blur backdrop scaledToFill inflated ZStack); detail hero no longer shrinks on scroll (parallax + fade only).
 - 1.23.254 (440): 首页/品牌页大海报顶边按 ScrollView 实际顶部内边距对齐屏幕顶（原固定减 safeTop，内边距为 0 时海报被推高一截）；详情页「风格」标题补 20pt 左边距对齐。
 - 1.23.254 (440) 补: 漫画封面 Cover 改为 2:3 透明底 + overlay 裁切（非 2:3 封面撑宽书架/详情页）；漫画详情页模糊头图、AmbientBackground 图片放 overlay 不再撑大布局。
+- 1.23.254 (440) 补: 电子书「阅」补齐原 App 入口——「用 Hark 影音打开」/共享 txt/epub/pdf 导入阅书库（onOpenURL + 文档类型 + EPUB 类型声明）；阅的听书接入 PlaybackFocus（和音乐/视频/朗读互斥，锁屏遥控只给当前播放者，不再清掉音乐锁屏信息，来电中断后恢复）；本地网络权限说明加 Wi‑Fi 传书/Kokoro。

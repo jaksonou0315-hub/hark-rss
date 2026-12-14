@@ -71,6 +71,23 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     var current: String { sentences.indices.contains(index) ? sentences[index] : "" }
     var progress: Double { sentences.isEmpty ? 0 : Double(index) / Double(sentences.count) }
 
+    /// Hark 影音 1.23.254：接入全局 PlaybackFocus（和音乐、视频、朗读互斥，锁屏遥控只交给当前播放者）。
+    /// 阅读器各自有一个 Narrator，这里记住正在出声的那个
+    static weak var current: YUENarrator?
+    private static var resumeAfterInterruption = false
+    private var ownsFocus: Bool { YUENarrator.current === self && PlaybackFocus.shared.owner == .speech }
+    private func claimFocus() {
+        YUENarrator.current = self
+        ReadingSpeech.shared.yieldFocus()
+        PlaybackFocus.shared.claim(.speech)
+    }
+    /// 别的播放者开始出声：暂停听书（不关迷你条）
+    static func yieldFocus() { if let n = current, n.isPlaying { n.toggle() } }
+    static func interruption(began: Bool) {
+        if began { resumeAfterInterruption = current?.isPlaying == true; yieldFocus() }
+        else if resumeAfterInterruption, let n = current, !n.isPlaying, n.isActive { resumeAfterInterruption = false; n.toggle() }
+    }
+
     override init() {
         super.init()
         synth.delegate = self
@@ -83,23 +100,28 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
 
     private func setupRemoteCommands() {
         let c = MPRemoteCommandCenter.shared()
-        c.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor in if self?.isPlaying == false { self?.toggle() } }; return .success }
-        c.pauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in if self?.isPlaying == true { self?.toggle() } }; return .success }
-        c.togglePlayPauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.toggle() }; return .success }
-        c.nextTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.skip(1) }; return .success }
-        c.previousTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.skip(-1) }; return .success }
-        c.skipBackwardCommand.preferredIntervals = [15]
-        c.skipBackwardCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.skipParagraph(false) }; return .success }
+        // Hark 影音：不是当前播放者时返回 noActionableNowPlayingItem，交给音乐 / 视频自己的 target
+        func add(_ cmd: MPRemoteCommand, _ act: @escaping @MainActor (YUENarrator) -> Void) {
+            cmd.addTarget { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.ownsFocus, self.isActive else { return .noActionableNowPlayingItem }
+                    act(self)
+                    return .success
+                }
+            }
+        }
+        add(c.playCommand) { if !$0.isPlaying { $0.toggle() } }
+        add(c.pauseCommand) { if $0.isPlaying { $0.toggle() } }
+        add(c.togglePlayPauseCommand) { $0.toggle() }
+        add(c.nextTrackCommand) { $0.skip(1) }
+        add(c.previousTrackCommand) { $0.skip(-1) }
+        add(c.skipBackwardCommand) { $0.skipParagraph(false) }
     }
 
     private func updateNowPlaying() {
-        guard isActive else { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; return }
+        // Hark 影音：只在自己是当前播放者时改锁屏信息，不清掉音乐 / 视频的
+        guard ownsFocus else { return }
+        guard isActive else { PlaybackFocus.shared.release(.speech); return }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: nowPlaying.chapter.isEmpty ? "听书" : nowPlaying.chapter,
             MPMediaItemPropertyArtist: current.replacingOccurrences(of: "\u{2029}", with: ""),
@@ -126,6 +148,7 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     func start(text: String, from sentence: String? = nil) {
         sentences = Self.split(text)
         index = sentence.flatMap { s in sentences.firstIndex { $0.contains(s) || s.contains($0) } } ?? 0
+        claimFocus()                         // Hark 影音
         isActive = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -133,6 +156,7 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     }
 
     func toggle() {
+        if !isPlaying { claimFocus() }       // Hark 影音：继续播放时重新占有
         if let p = player {
             if p.isPlaying { p.pause(); isPlaying = false } else { p.play(); isPlaying = true }
             return

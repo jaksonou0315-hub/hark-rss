@@ -37,7 +37,7 @@ final class PlaybackFocus {
         owner = o
         if o != .video { videoToken = nil; video = nil }
         if o != .music { MusicPlayer.shared.yieldFocus() }
-        if o != .speech { ReadingSpeech.shared.yieldFocus() }
+        if o != .speech { ReadingSpeech.shared.yieldFocus(); YUENarrator.yieldFocus() }   // 1.23.254 阅的听书也让出
         if o != .video { interrupted = .none }
         configureCommands()
     }
@@ -72,7 +72,8 @@ final class PlaybackFocus {
         if began {
             switch owner {
             case .music: interrupted = MusicPlayer.shared.playing ? .music : .none; MusicPlayer.shared.pause()
-            case .speech: interrupted = (ReadingSpeech.shared.active && !ReadingSpeech.shared.paused) ? .speech : .none; ReadingSpeech.shared.pause()
+            case .speech: interrupted = (ReadingSpeech.shared.active && !ReadingSpeech.shared.paused) || YUENarrator.current?.isPlaying == true ? .speech : .none
+                ReadingSpeech.shared.pause(); YUENarrator.interruption(began: true)
             case .video: interrupted = (video?.isPlaying ?? false) ? .video : .none; if video?.isPlaying == true { video?.toggle() }
             case .none: interrupted = .none
             }
@@ -83,7 +84,7 @@ final class PlaybackFocus {
         guard shouldResume, was != .none, was == owner else { return }
         switch was {
         case .music: MusicPlayer.shared.resume()
-        case .speech: ReadingSpeech.shared.resume()
+        case .speech: if ReadingSpeech.shared.active { ReadingSpeech.shared.resume() }; YUENarrator.interruption(began: false)
         case .video: if video?.isPlaying == false { video?.toggle() }
         case .none: break
         }
