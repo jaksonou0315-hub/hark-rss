@@ -543,32 +543,7 @@ struct AudiobookNowPlayingView: View {
         VStack(alignment: .leading, spacing: 0) {
             // 1.23.267 上半段（顶栏 → 书名）：覆盖层里往下拖收起；进度条 / 音量条在下半段，不和它抢手势
             VStack(alignment: .leading, spacing: 0) {
-            // 顶栏
-            HStack(spacing: 22) {
-                Button { if inOverlay { ex.collapse() } else { dismiss() } } label: { Image(systemName: "chevron.down").font(.title2.weight(.medium)) }
-                Spacer()
-                RoutePickerButton(tint: .white).frame(width: 34, height: 34)
-                if let book {
-                    let fav = book.tracks.allSatisfy { user.isFavorite($0.id) }
-                    Button { for x in book.tracks where user.isFavorite(x.id) == fav { user.toggleFavorite(x.id) } } label: {
-                        Image(systemName: fav ? "heart.fill" : "heart").font(.title2).foregroundStyle(fav ? Color.red : ink)
-                    }
-                }
-                LockedMenu { moreMenu(book) } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 34, height: 34) }
-            }
-            .padding(.top, 10)
-            .overlay(alignment: .top) {
-                // 1.23.267 顶部把手 = 收起（同音乐播放页）；画在顶栏按钮上方的空白里，不改布局、不挡按钮
-                if inOverlay {
-                    Capsule().fill(Color.white.opacity(0.25)).frame(width: 40, height: 5)
-                        .frame(width: 120, height: 18)
-                        .contentShape(Rectangle())
-                        .onTapGesture { ex.collapse() }
-                        .offset(y: -9)
-                        .accessibilityLabel("收起播放页")
-                        .accessibilityAddTraits(.isButton)
-                }
-            }
+            topBar(book)
 
             // 文字稿生成中：顶部一个小胶囊，点一下在封面和文字稿之间切换
             if let t, job.running, job.trackId == t.id {
@@ -601,6 +576,73 @@ struct AudiobookNowPlayingView: View {
                     .transition(.opacity)
             }
 
+            lowerControls(t, idx: idx, dur: dur)
+        }
+        .padding(.horizontal, 26)
+        .foregroundStyle(ink)
+        .buttonStyle(.plain)
+        .background {
+            // 1.23.267 背景改成 NowPlayingBackdrop（模糊封面 + 主色深色遮罩，换书 / 换节目 0.42 秒交叉淡入，换章同封面不重淡）；
+            // 在覆盖层里由覆盖层画（和展开进度一起淡入），这里只在不在覆盖层时画
+            if !inOverlay { NowPlayingBackdrop(track: t, cover: cover, book: true) }
+        }
+        .task(id: (t?.id ?? "") + "|" + (cover ?? "")) { if let t { ex.reportBookCover(t.id, cover) } }
+        .environment(\.colorScheme, .dark)
+        .sheet(isPresented: $showToc) { if let book { BookTocSheet(book: book) } }
+        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t) } }
+        .task(id: (t?.id ?? "") + (job.running ? "r" : "d")) { savedLines = t.flatMap { TranscriptJob.saved($0.id) } ?? [] }
+        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book) } }
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
+        .sheet(item: $goto) { g in
+            NavigationStack {
+                MusicRouteView(route: g.route)
+                    .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { Button { goto = nil } label: { Image(systemName: "chevron.down") } } }
+            }
+            .modifier(MusicDeleteHost())
+            .modifier(MusicEditHost())
+        }
+    }
+
+    // MARK: 1.23.267 文稿态 / 共享封面 / 拖动收起
+
+    /// 封面 ⇄ 文稿态：封面缓慢缩到左上 / 放大回去（同音乐 morphCover 的弹簧）；减弱动态效果时只淡入淡出
+    private func flip(_ on: Bool) {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.05)) { ex.bookText = on }
+    }
+
+    // 1.23.270 补：顶栏从 body 拆出
+    @ViewBuilder private func topBar(_ book: MusicAlbum?) -> some View {
+            HStack(spacing: 22) {
+                Button { if inOverlay { ex.collapse() } else { dismiss() } } label: { Image(systemName: "chevron.down").font(.title2.weight(.medium)) }
+                Spacer()
+                RoutePickerButton(tint: .white).frame(width: 34, height: 34)
+                if let book {
+                    let fav = book.tracks.allSatisfy { user.isFavorite($0.id) }
+                    Button { for x in book.tracks where user.isFavorite(x.id) == fav { user.toggleFavorite(x.id) } } label: {
+                        Image(systemName: fav ? "heart.fill" : "heart").font(.title2).foregroundStyle(fav ? Color.red : ink)
+                    }
+                }
+                LockedMenu { moreMenu(book) } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 34, height: 34) }
+            }
+            .padding(.top, 10)
+            .overlay(alignment: .top) {
+                // 1.23.267 顶部把手 = 收起（同音乐播放页）；画在顶栏按钮上方的空白里，不改布局、不挡按钮
+                if inOverlay {
+                    Capsule().fill(Color.white.opacity(0.25)).frame(width: 40, height: 5)
+                        .frame(width: 120, height: 18)
+                        .contentShape(Rectangle())
+                        .onTapGesture { ex.collapse() }
+                        .offset(y: -9)
+                        .accessibilityLabel("收起播放页")
+                        .accessibilityAddTraits(.isButton)
+                }
+            }
+    }
+
+    // 1.23.270 补：下半段（章节名 → 音量）从 body 拆出
+    @ViewBuilder private func lowerControls(_ t: MusicTrack?, idx: Int, dur: Double) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             // 章节名 + 上一章 / 下一章
             HStack(spacing: 14) {
                 Text("\(idx + 1)").font(.title3.weight(.semibold))
@@ -679,37 +721,6 @@ struct AudiobookNowPlayingView: View {
             .padding(.top, 10)
             .padding(.bottom, 8)
         }
-        .padding(.horizontal, 26)
-        .foregroundStyle(ink)
-        .buttonStyle(.plain)
-        .background {
-            // 1.23.267 背景改成 NowPlayingBackdrop（模糊封面 + 主色深色遮罩，换书 / 换节目 0.42 秒交叉淡入，换章同封面不重淡）；
-            // 在覆盖层里由覆盖层画（和展开进度一起淡入），这里只在不在覆盖层时画
-            if !inOverlay { NowPlayingBackdrop(track: t, cover: cover, book: true) }
-        }
-        .task(id: (t?.id ?? "") + "|" + (cover ?? "")) { if let t { ex.reportBookCover(t.id, cover) } }
-        .environment(\.colorScheme, .dark)
-        .sheet(isPresented: $showToc) { if let book { BookTocSheet(book: book) } }
-        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t) } }
-        .task(id: (t?.id ?? "") + (job.running ? "r" : "d")) { savedLines = t.flatMap { TranscriptJob.saved($0.id) } ?? [] }
-        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book) } }
-        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
-        .sheet(item: $goto) { g in
-            NavigationStack {
-                MusicRouteView(route: g.route)
-                    .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
-                    .toolbar { ToolbarItem(placement: .topBarLeading) { Button { goto = nil } label: { Image(systemName: "chevron.down") } } }
-            }
-            .modifier(MusicDeleteHost())
-            .modifier(MusicEditHost())
-        }
-    }
-
-    // MARK: 1.23.267 文稿态 / 共享封面 / 拖动收起
-
-    /// 封面 ⇄ 文稿态：封面缓慢缩到左上 / 放大回去（同音乐 morphCover 的弹簧）；减弱动态效果时只淡入淡出
-    private func flip(_ on: Bool) {
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.05)) { ex.bookText = on }
     }
 
     // 1.23.270 补：从 body 拆出，避免类型检查超时
