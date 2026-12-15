@@ -92,12 +92,17 @@ struct MusicMVTile: View {
                     .overlay { MVThumbView(mv: mv) }
                     .overlay(alignment: .bottomTrailing) {
                         if let d = mv.duration, d > 0 {
-                            Text(MusicTime.text(d)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
-                                .padding(.horizontal, 7).padding(.vertical, 3)
-                                .background(Color.black.opacity(0.55), in: Capsule()).padding(8)
+                            // 1.23.275 时长 = 玻璃小胶囊（暗底保证在亮画面上也看得清）
+                            Text(MusicTime.text(d)).font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background { Capsule().fill(Color.black.opacity(0.35)) }
+                            .background { MusicGlassSurface(shape: Capsule()) }
+                            .padding(8)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .musicCoverRim(14)        // 1.23.275 玻璃边框（仍是 16:9）
                     .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                 Text(mv.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
                 if showArtist {
@@ -114,13 +119,15 @@ struct MusicMVTile: View {
 struct MusicMVGrid: View {
     var list: [MusicTrack]
     var showArtist = true
+    @Environment(\.musicWidth) private var mWidth
+    @Environment(\.horizontalSizeClass) private var hSize
 
     var body: some View {
         if list.isEmpty {
             Text("还没有 MV。把放 MV 的文件夹按「音乐」加进音乐库，或重新扫描已经加过的音乐文件夹，里面的视频文件就会出现在这里。")
                 .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 20)
         } else {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], alignment: .leading, spacing: 18) {
+            LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading, spacing: 18) {     // 1.23.275 iPad 自适应列
                 ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist) }
             }
         }

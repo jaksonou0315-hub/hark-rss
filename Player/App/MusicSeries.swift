@@ -189,6 +189,7 @@ struct MusicSeriesTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             MusicCover(cover: series.cover)
+                .musicCoverRim(8)
                 .overlay(alignment: .bottomTrailing) {
                     Text("\(series.albums.count)")
                         .font(.caption.bold()).foregroundStyle(.white)
@@ -224,7 +225,10 @@ struct MusicSeriesView: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @Environment(\.dismiss) private var dismiss
-    private let cols = Device.isPad ? [GridItem(.adaptive(minimum: 150), spacing: 16)] : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
+    @Environment(\.musicWidth) private var mWidth
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var cols: [GridItem] { MusicLayout.gridColumns(mWidth, hSize) }
 
     static func summary(_ s: MusicSeries) -> String {
         let n = s.tracks.count
@@ -244,9 +248,10 @@ struct MusicSeriesView: View {
                     HStack(spacing: 16) {
                         Button { player.play(s.tracks, shuffled: true) } label: { RoundIcon(system: "shuffle") }
                         Button { player.play(s.tracks) } label: {
-                            Label("播放整个系列", systemImage: "play.fill").font(.title3.bold()).foregroundStyle(.black)
+                            Label("播放整个系列", systemImage: "play.fill").font(.title3.bold()).foregroundStyle(Color.white)
                                 .frame(maxWidth: .infinity).frame(height: 58)
-                                .background(Color.white, in: Capsule())
+                                .contentShape(Capsule())
+                                .musicGlassCapsule(true)      // 1.23.275 粉色玻璃主操作
                         }
                     }
                     .buttonStyle(.plain)

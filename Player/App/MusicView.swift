@@ -103,7 +103,11 @@ struct MusicHomeView: View {
     @State private var deleteResult: String?
 
     // 1.23.107：手机一行三张（专辑 / 有声书 / 电子书），iPad 自适应
-    private let cols = Device.isPad ? [GridItem(.adaptive(minimum: 150), spacing: 16)] : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    /// 1.23.275 按宽度类别：regular 自适应列（分屏变 compact 回到一行三张）
+    @Environment(\.horizontalSizeClass) private var hSize
+    /// 音乐页内容区量到的宽度（下面 pageContent 里量）
+    @State private var contentW: CGFloat = 0
+    private var cols: [GridItem] { MusicLayout.gridColumns(contentW, hSize) }
     @AppStorage(MusicSeriesIndex.enabledKey) private var seriesOn = true
 
     var body: some View {
@@ -304,7 +308,14 @@ struct MusicHomeView: View {
         } else if let mk = MusicKind(rawValue: k), mk != .music {
             bookPageContent(mk)
         } else {
-            musicPageContent
+            // 1.23.275 iPad：音乐页内容量宽度（主页排行 / 最近添加并排、格子列数），全屏很宽时限宽居中
+            VStack(alignment: .leading, spacing: 16) { musicPageContent }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .musicWidthProbe()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                    if abs(w - contentW) > 0.5 { contentW = w }
+                }
+                .musicReadable()
         }
     }
 
@@ -319,6 +330,9 @@ struct MusicHomeView: View {
         HStack(spacing: 10) {
             Button { withAnimation { tab = 5; endSelect() } } label: {
                 Label("主页", systemImage: "chevron.left").font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12).frame(height: 34)
+                    .contentShape(Capsule())
+                    .musicGlassCapsule()      // 1.23.275 玻璃胶囊
             }
             .buttonStyle(.plain).foregroundStyle(Color.pink)
             Text(Self.tabTitles[tab] ?? "").font(.title3.bold())
@@ -452,6 +466,7 @@ struct MusicHomeView: View {
         let tile = VStack(alignment: .leading, spacing: 4) {
             MusicCover(cover: a.cover, gen: (a.title, a.artist))
                 .musicZoomSource(a.id, row: "grid", corner: 8)
+                .musicCoverRim(8)
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
                 .overlay(alignment: .topTrailing) {
                     if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
@@ -470,12 +485,15 @@ struct MusicHomeView: View {
 
     // 1.23.104：歌手改成一行三个（圆形头像 + 名字）
     private var artistList: some View {
-        let side = floor((Device.windowSize.width - 40 - 28) / 3)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 18) {
+        // 1.23.275 iPad：按内容宽多列、头像不再按整个窗口宽放大；手机照旧
+        let g = MusicLayout.artistGrid(contentW, hSize, phoneInset: 40 + 28)
+        let side: CGFloat = g.side
+        return LazyVGrid(columns: g.cols, spacing: 18) {
             ForEach(store.artists.filter { match($0.name) }) { a in
                 let tile = VStack(spacing: 6) {
                     MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
                         .musicArtistZoomSource(a.name, row: "grid")     // 1.23.252 补
+                        .musicAvatarRim()
                         .overlay(alignment: .topTrailing) {
                             if let sel = artistPick { MusicCheck(on: sel.contains(a.name)).background(Circle().fill(.black.opacity(0.35))) }
                         }
@@ -518,12 +536,14 @@ struct MusicHomeView: View {
     private var songList: some View {
         let list = store.musicTracks.filter { match($0.title) || match($0.artist) || match($0.album) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        return LazyVStack(alignment: .leading, spacing: 0) {
+        // 1.23.275 每首一张轻玻璃行卡（几千行不用实时模糊）
+        return LazyVStack(alignment: .leading, spacing: 8) {
             ForEach(Array(list.prefix(3000).enumerated()), id: \.element.id) { i, t in
                 TrackRow(track: t, showCover: true,
                          select: MusicSelect(on: selecting, picked: picked.contains(t.id), toggle: { toggle(t.id) },
                                              begin: { picked = [t.id]; selecting = true })) { player.play(list, start: i) }
-                Divider().padding(.leading, 64)
+                    .padding(.horizontal, 10)
+                    .musicGlassLite(16, on: player.current?.id == t.id)
             }
         }
     }
@@ -550,7 +570,7 @@ struct MusicHomeView: View {
                     }
                 }
                 .padding(12)
-                .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 12))
+                .musicGlass(16)       // 1.23.275 液态玻璃
                 .contentShape(Rectangle())
                 .onTapGesture { if selecting { toggle(f.id.uuidString) } }
             }
@@ -582,8 +602,23 @@ struct MusicRouteView: View {
         default: MusicListView(route: route)
         }
         }
+        // 1.23.275 iPad：列表 / 网格页很宽时限宽居中（专辑 / 歌手详情自己分两栏，不加）；量内容宽给里面的格子 / 两栏用
+        .modifier(MusicReadableMargins(on: route.musicReadableList))
+        .musicWidthProbe()
         .modifier(MusicPageMark())
         .modifier(MusicZoomDestination(route: route))      // 1.23.252 专辑封面 → 专辑页 / 歌手头像 → 歌手页 zoom 转场；1.23.268 有声书 / 播客封面 → 详情页
+    }
+}
+
+extension MusicRoute {
+    /// 1.23.275 iPad 很宽时限宽居中的音乐列表 / 网格页（专辑 / 歌手详情自己分两栏；有声书 / 播客 / 电台页不动）
+    var musicReadableList: Bool {
+        switch self {
+        case .favorites, .recent, .offline, .playlist, .artistSongs, .artistAlbums, .artistMVs, .recentAlbums, .series, .region:
+            return true
+        default:
+            return false
+        }
     }
 }
 
@@ -808,7 +843,7 @@ struct OfflineCacheRow: View {
             Button("清空") { confirm = true }.disabled(offline.musicCachedIds.isEmpty)
         }
         .padding(12)
-        .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 12))
+        .musicGlass(16)       // 1.23.275 液态玻璃
         .confirmationDialog("删除全部缓存的歌曲？", isPresented: $confirm, titleVisibility: .visible) {
             Button("全部删除", role: .destructive) { offline.removeAll() }
         }
@@ -829,11 +864,19 @@ struct MusicPlaylistsSection: View {
             HStack {
                 Text("歌单").font(.headline)
                 Spacer()
-                Button { name = ""; naming = true } label: { Label("新建", systemImage: "plus") }
+                Button { name = ""; naming = true } label: {
+                    Label("新建", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(Color.white)
+                        .padding(.horizontal, 14).frame(height: 34)
+                        .contentShape(Capsule())
+                        .musicGlassCapsule(true)      // 1.23.275 粉色玻璃主操作
+                }
+                .buttonStyle(.plain)
             }
             .padding(.top, 18).padding(.bottom, 6)
             if user.playlists.isEmpty {
                 Text("长按歌曲或专辑 ›「加入歌单」，或点「新建」。").font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 22).padding(.horizontal, 16)
+                    .musicGlass(20)
             }
             ForEach(user.playlists) { p in
                 row(.playlist(p.id), p.name, "music.note.list", .purple, p.tracks.count)
@@ -852,7 +895,7 @@ struct MusicPlaylistsSection: View {
         NavigationLink(value: r) {
             HStack(spacing: 12) {
                 Image(systemName: icon).foregroundStyle(color).frame(width: 44, height: 44)
-                    .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 8))
+                    .musicGlassLite(10)       // 1.23.275 轻玻璃图标底
                 Text(title).lineLimit(1)
                 Spacer()
                 Text("\(n)").foregroundStyle(.secondary)
@@ -906,11 +949,12 @@ struct MusicListView: View {
         } : nil
         List { Group {
             Section {
+                // 1.23.275 播放 = 粉色玻璃，随机 = 无色玻璃（.plain：一行两个按钮各点各的）
                 HStack(spacing: 12) {
-                    Button { player.play(list) } label: { Label("播放", systemImage: "play.fill").frame(maxWidth: .infinity) }
-                    Button { player.play(list, shuffled: true) } label: { Label("随机", systemImage: "shuffle").frame(maxWidth: .infinity) }
+                    Button { player.play(list) } label: { MusicGlassPill(title: "播放", icon: "play.fill", primary: true) }
+                    Button { player.play(list, shuffled: true) } label: { MusicGlassPill(title: "随机", icon: "shuffle", primary: false) }
                 }
-                .buttonStyle(.bordered).controlSize(.large).disabled(list.isEmpty)
+                .buttonStyle(.plain).disabled(list.isEmpty)
                 .listRowBackground(Color.clear)
             }
             Section {
@@ -1031,10 +1075,10 @@ struct MiniPlayerBar: View {
                 MusicClockView { e in
                     GeometryReader { g in
                         Capsule().fill(Color.pink.opacity(0.8))
-                            .frame(width: g.size.width * min(1, e / max(player.duration, 1)), height: 2)
+                            .frame(width: g.size.width * min(1, e / max(player.duration, 1)), height: 1.5)
                     }
                 }
-                .frame(height: 2)
+                .frame(height: 1.5)       // 1.23.275 细线
                 .padding(.horizontal, embedded ? 14 : 18)
             }
             .modifier(MiniBarBackground(embedded: embedded))

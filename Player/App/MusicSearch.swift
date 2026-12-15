@@ -101,6 +101,7 @@ struct MusicSearchView: View {
                                     VStack(spacing: 4) {
                                         MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: av, corner: av / 2)
                                             .musicArtistZoomSource(a.name, row: "searchHot")     // 1.23.252 补
+                                            .musicAvatarRim()
                                         Text(ArtistAlias.display(a.name)).font(.caption.weight(.medium)).lineLimit(1).frame(width: av + 8)
                                     }
                                 }.buttonStyle(.plain)
@@ -119,6 +120,7 @@ struct MusicSearchView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         MusicCover(cover: a.cover, size: al, corner: 10, gen: (a.title, a.artist))
                                             .musicZoomSource(a.id, row: "searchRecent", corner: 10)
+                                            .musicCoverRim(10)
                                         Text(a.title.isEmpty ? "未知专辑" : a.title).font(.caption.weight(.medium)).lineLimit(1)
                                         Text(ArtistAlias.display(a.artist)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                     }.frame(width: al, alignment: .leading)

@@ -170,8 +170,9 @@ private struct HomeHeader<Dest: Hashable>: View {
 }
 
 private extension View {
+    /// 1.23.275 主页卡片 = 音乐液态玻璃卡
     func homeCard(_ r: CGFloat = 20) -> some View {
-        glassCard(r)
+        musicGlass(r)
     }
 }
 
@@ -220,6 +221,12 @@ struct MusicHomeSections: View {
     @ObservedObject private var user = MusicUserData.shared
     @State private var flowId: String?
     @State private var tint: UIColor?
+    /// Cover Flow 主区量到的宽度（决定封面大小 / 间距）
+    @State private var heroWidth: CGFloat = 0
+    /// 1.23.275 iPad：内容宽 + 宽度类别（宽屏时排行 / 最近添加并排、收藏入口一行）
+    @Environment(\.musicWidth) private var mWidth
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var wide: Bool { MusicLayout.wide(mWidth, hSize) }
     @AppStorage(RecentAlbumSort.key) private var recentSort: RecentAlbumSort = .added
     /// 收藏卡片里的 专辑 / 歌手 / 歌单 / 文件夹：切到音乐页对应的标签
     var openTab: ((Int) -> Void)? = nil
@@ -239,25 +246,17 @@ struct MusicHomeSections: View {
         let flow = flowAlbums()
         VStack(alignment: .leading, spacing: 0) {
             if !flow.isEmpty {
-                MusicCoverFlow(albums: flow, current: $flowId).padding(.horizontal, -16)
-                let cur = flow.first { $0.id == flowId } ?? flow[0]
-                VStack(spacing: 4) {
-                    Text(cur.title.isEmpty ? "未知专辑" : cur.title).font(.headline).lineLimit(1)
-                    Text(cur.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 6)
-                .animation(nil, value: flowId)
+                flowHero(flow)
             }
             // 1.23.65：胶囊小一号，颜色跟当前封面
+            // 1.23.275 液态玻璃：随机播放 = 封面色染色玻璃，全部播放 = 无色玻璃（颜色仍跟轮播封面）
             HStack(spacing: 12) {
                 Button { player.play(all, shuffled: true) } label: {
-                    Label("随机播放", systemImage: "shuffle").font(.subheadline.weight(.semibold)).foregroundStyle(accent.onFill)
-                        .frame(maxWidth: .infinity).frame(height: 42).background(accent.fill, in: Capsule())
+                    MusicGlassPill(title: "随机播放", icon: "shuffle", primary: true, tint: accent.fill, height: 42)
                 }
                 Button { player.play(all) } label: {
                     Label("全部播放", systemImage: "play.fill").font(.subheadline.weight(.semibold)).foregroundStyle(accent.fill)
-                        .frame(maxWidth: .infinity).frame(height: 42).background(accent.fill.opacity(0.18), in: Capsule())
+                        .frame(maxWidth: .infinity).frame(height: 42).contentShape(Capsule()).musicGlassCapsule()
                 }
             }
             .buttonStyle(.plain)
@@ -270,11 +269,65 @@ struct MusicHomeSections: View {
 
             continueSection
             favoritesSection
-            MusicChartSection()
-            artistsSection
-            recentAlbumsSection
+            if wide {
+                // 1.23.275 iPad 宽屏：听歌排行 | 最近添加专辑 并排（窄 / 分屏回到单栏原顺序）
+                HStack(alignment: .top, spacing: 24) {
+                    MusicChartSection().frame(maxWidth: .infinity, alignment: .topLeading)
+                    VStack(alignment: .leading, spacing: 0) { recentAlbumsSection }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                artistsSection
+            } else {
+                MusicChartSection()
+                artistsSection
+                recentAlbumsSection
+            }
             MusicRegionRow()      // 1.23.69 用户：地区放到最最最下面
         }
+    }
+
+    // MARK: Cover Flow v10 主区（1.23.275）
+
+    /// 轮播 + 当前专辑名 / 歌手 + 附近小圆点；背后是当前封面的氛围背景（模糊封面 + 主色光晕 + 慢漂移）
+    @ViewBuilder private func flowHero(_ flow: [MusicAlbum]) -> some View {
+        let idx: Int = flow.firstIndex { $0.id == flowId } ?? 0
+        let cur: MusicAlbum = flow[idx]
+        VStack(spacing: 0) {
+            MusicCoverFlow(albums: flow, current: $flowId, width: heroWidth)
+            flowCaption(cur)
+            MusicFlowDots(count: flow.count, index: idx).padding(.top, 10)
+        }
+        .padding(.horizontal, -16)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+            if abs(w - heroWidth) > 0.5 { heroWidth = w }
+        }
+        .background { flowBackdrop(cur.cover) }
+    }
+
+    private func flowCaption(_ a: MusicAlbum) -> some View {
+        let title: String = a.title.isEmpty ? "未知专辑" : a.title
+        return VStack(spacing: 4) {
+            Text(title).font(.headline).lineLimit(1)
+            Text(a.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.top, 2)
+        .contentTransition(.opacity)
+        .animation(.easeInOut(duration: 0.25), value: a.id)
+    }
+
+    /// 背景比主区大一圈，上下渐隐融进页面（不画硬边）
+    private func flowBackdrop(_ cover: String?) -> some View {
+        MusicFlowAtmosphere(cover: cover)
+            .padding(.vertical, -40)
+            .mask {
+                LinearGradient(stops: [.init(color: .clear, location: 0),
+                                       .init(color: .black, location: 0.18),
+                                       .init(color: .black, location: 0.72),
+                                       .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
     }
 
     /// 轮播：常听的专辑在前，其余按最近添加
@@ -335,14 +388,17 @@ struct MusicHomeSections: View {
                         }
                         .frame(width: 92, height: 92)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .musicCoverRim(18)
+                        .shadow(color: MusicGlassTone.pink.opacity(0.35), radius: 10)
                     }
                 }
                 .buttonStyle(.plain)
                 if let openTab {
+                    let rows: [[(Int, String, String, String)]] = wide ? [entryRows.flatMap { $0 }] : entryRows   // 1.23.275 iPad 宽屏一行
                     VStack(spacing: 8) {
-                        ForEach(0..<entryRows.count, id: \.self) { r in
+                        ForEach(0..<rows.count, id: \.self) { r in
                             HStack(spacing: 8) {
-                                ForEach(entryRows[r], id: \.0) { e in
+                                ForEach(rows[r], id: \.0) { e in
                                     Button { openTab(e.0) } label: {
                                         VStack(spacing: 3) {
                                             Image(systemName: e.2).font(.system(size: 17)).foregroundStyle(accent.fill)
@@ -350,7 +406,7 @@ struct MusicHomeSections: View {
                                             Text(e.3).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                         }
                                         .frame(maxWidth: .infinity).frame(height: 62)
-                                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        .musicGlassLite(14)
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -386,6 +442,7 @@ struct MusicHomeSections: View {
                             VStack(spacing: 6) {
                                 MusicCover(cover: a.cover, size: 96, corner: 48)
                                     .musicArtistZoomSource(a.name, row: "home")     // 1.23.252 补 头像 → 歌手页 zoom
+                                    .musicAvatarRim()
                                 Text(ArtistAlias.display(a.name)).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Text("\(a.plays) 次").font(.caption).foregroundStyle(.secondary)
                             }
@@ -423,21 +480,24 @@ struct MusicHomeSections: View {
                 } label: {
                     HStack(spacing: 3) { Text(recentSort.rawValue); Image(systemName: "chevron.up.chevron.down").font(.caption2) }
                         .font(.caption).foregroundStyle(.secondary)
-                        .padding(.horizontal, 10).frame(height: 28).background(Color.primary.opacity(0.07), in: Capsule())
+                        .padding(.horizontal, 10).frame(height: 28).musicGlassCapsule()
                 }
                 Spacer(minLength: 4)
                 Button { player.play(list.flatMap(\.tracks)) } label: {
-                    Image(systemName: "play.fill").font(.caption.weight(.bold)).foregroundStyle(accent.onFill)
-                        .frame(width: 30, height: 30).background(accent.fill, in: Circle())
+                    Image(systemName: "play.fill").font(.caption.weight(.bold)).foregroundStyle(Color.white)
+                        .frame(width: 30, height: 30).musicGlassCircle(true, tint: accent.fill)
                 }
                 .buttonStyle(.plain)
                 NavigationLink(value: MusicRoute.recentAlbums) {
                     Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 30, height: 30).musicGlassCircle()
                 }
                 .buttonStyle(.plain)
             }
             .padding(.top, 26).padding(.bottom, 10)
+            if wide {
+                recentGrid(list)
+            } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(list) { a in
@@ -445,6 +505,7 @@ struct MusicHomeSections: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 MusicCover(cover: a.cover, size: 150, corner: 14, gen: (a.title, a.artist))
                                     .musicZoomSource(a.id, row: "recent", corner: 14)     // 1.23.252 封面 → 专辑页 zoom
+                                    .musicCoverRim(14)
                                 Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 Text("\(a.tracks.count) 首").font(.caption2).foregroundStyle(.tertiary)
@@ -457,104 +518,33 @@ struct MusicHomeSections: View {
                 .padding(.horizontal, 16)
             }
             .padding(.horizontal, -16)
-        }
-    }
-}
-
-/// 1.23.208 Cover Flow（Stand-alone，用户要求）：不再借 ScrollView，自己按「当前位置」排版 + 拖动手势 + 弹簧吸附，
-/// 停下一定是整数位置 → 中间那张永远正对。中间平放，两边转 60° 紧紧叠在一起，下面带倒影；点两边的转到中间，点中间的进专辑。
-struct MusicCoverFlow: View {
-    var albums: [MusicAlbum]
-    @Binding var current: String?
-    @State private var pos: CGFloat = 0        // 停下时的整数位置
-    @State private var drag: CGFloat = 0       // 拖动中的偏移（单位：张）
-    /// 1.23.273 手指按着轮播：横拖时暂停音乐页外层左右翻页
-    @GestureState private var touching = false
-
-    var body: some View {
-        let side: CGFloat = Device.isPad ? 300 : 220
-        let refl = side * 0.32
-        let unit = side * 0.45                     // 手指移动多少 pt 算一张
-        let p = pos + drag
-        GeometryReader { geo in
-            let cx = geo.size.width / 2
-            ZStack {
-                ForEach(Array(albums.enumerated()), id: \.element.id) { i, a in
-                    let d = CGFloat(i) - p
-                    if abs(d) < 7 {
-                        let s: CGFloat = d < 0 ? -1 : 1
-                        let a1 = min(abs(d), 1)
-                        let x = abs(d) <= 1 ? d * side * 0.62 : s * (side * 0.62 + (abs(d) - 1) * side * 0.2)
-                        item(a, idx: i, side: side, refl: refl)
-                            .rotation3DEffect(.degrees(Double(-s * a1 * 60)), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.45)
-                            .scaleEffect(1 - a1 * 0.12)
-                            .opacity(1 - max(0, abs(d) - 3) * 0.3)
-                            .position(x: cx + x, y: (side + refl) / 2 + 8)
-                            .zIndex(-Double(abs(d)))
-                    }
-                }
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 12)
-                    .updating($touching) { _, state, _ in state = true }
-                    .onChanged { v in
-                        guard abs(v.translation.width) > abs(v.translation.height) || drag != 0 else { return }
-                        MusicPagerGate.shared.set(true)
-                        drag = -v.translation.width / unit
-                    }
-                    .onEnded { v in
-                        MusicPagerGate.shared.set(false)
-                        guard drag != 0 else { return }
-                        let t = (pos - v.predictedEndTranslation.width / unit).rounded()
-                        go(to: Int(t), animated: true)
-                    }
-            )
-        }
-        .frame(height: side + refl + 24)
-        .onChange(of: touching) { _, t in if !t { MusicPagerGate.shared.set(false) } }
-        .onDisappear { MusicPagerGate.shared.set(false) }
-        .onAppear {
-            if current == nil { current = albums.first?.id }
-            pos = CGFloat(albums.firstIndex { $0.id == current } ?? 0)
-        }
-        .onChange(of: current) { _, id in
-            if drag == 0, let i = albums.firstIndex(where: { $0.id == id }), CGFloat(i) != pos {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { pos = CGFloat(i) }
             }
         }
     }
 
-    private func go(to i: Int, animated: Bool) {
-        guard !albums.isEmpty else { return }
-        let k = min(max(0, i), albums.count - 1)
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { pos = CGFloat(k); drag = 0 }
-        current = albums[k].id
+    /// 1.23.275 iPad 宽屏：最近添加专辑改自适应网格（右半栏里一行 3–4 张，1:1 封面）
+    private func recentGrid(_ list: [MusicAlbum]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 14, alignment: .top)], alignment: .leading, spacing: 16) {
+            ForEach(list) { a in
+                NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a) }
+                    .buttonStyle(.plain)
+            }
+        }
     }
 
-    @ViewBuilder private func item(_ a: MusicAlbum, idx: Int, side: CGFloat, refl: CGFloat) -> some View {
-        let art = VStack(spacing: 2) {
-            MusicCover(cover: a.cover, size: side, corner: 6, gen: (a.title, a.artist))
-                .musicZoomSource(a.id, row: "flow", corner: 6)     // 1.23.252 只有封面本身（不含倒影）是 zoom 来源
-            // 倒影
-            MusicCover(cover: a.cover, size: side, corner: 6, gen: (a.title, a.artist))
-                .scaleEffect(x: 1, y: -1)
-                .frame(width: side, height: refl, alignment: .top)
-                .clipped()
-                .mask(LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
-                .allowsHitTesting(false)
-        }
-        if a.id == current {
-            NavigationLink(value: MusicZoom.route(a.id, "flow")) { art }
-                .buttonStyle(.plain)
-                .lockedContextMenu { MusicAlbumMenu(album: a) }
-        } else {
-            Button { go(to: idx, animated: true) } label: { art }
-                .buttonStyle(.plain)
+    private func recentTile(_ a: MusicAlbum) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            MusicCover(cover: a.cover, corner: 14, gen: (a.title, a.artist))
+                .musicZoomSource(a.id, row: "recent", corner: 14)
+                .musicCoverRim(14)
+            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+            Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text("\(a.tracks.count) 首").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 }
+
+// 1.23.275 MusicCoverFlow 换成 v10 版，见 MusicCoverFlowV10.swift
 
 // MARK: - 听歌排行
 
@@ -615,7 +605,7 @@ struct MusicChartSection: View {
                 } label: {
                     HStack(spacing: 4) { Text(period.rawValue); Image(systemName: "chevron.up.chevron.down").font(.caption) }
                         .font(.subheadline).foregroundStyle(.secondary)
-                        .padding(.horizontal, 14).frame(height: 36).background(Color.primary.opacity(0.07), in: Capsule())
+                        .padding(.horizontal, 14).frame(height: 36).musicGlassCapsule()
                 }
             }
             .padding(.top, 26)
@@ -623,9 +613,9 @@ struct MusicChartSection: View {
                 ForEach(ChartKind.allCases) { k in
                     Button { kind = k; expanded = false } label: {
                         Text(k.rawValue).font(.subheadline.weight(kind == k ? .semibold : .regular))
-                            .foregroundStyle(kind == k ? Color.primary : Color.secondary)
+                            .foregroundStyle(kind == k ? Color.white : Color.secondary)
                             .padding(.horizontal, 16).frame(height: 38)
-                            .background(Color.primary.opacity(kind == k ? 0.14 : 0.06), in: Capsule())
+                            .musicGlassCapsule(kind == k)
                     }
                     .buttonStyle(.plain)
                 }
@@ -647,7 +637,7 @@ struct MusicChartSection: View {
                     VStack(spacing: 0) {
                         ForEach(Array(rest.enumerated()), id: \.element.id) { i, e in
                             row(e, rank: i + 4, maxCount: top)
-                            Divider().padding(.leading, 16)
+                            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 16)
                         }
                         if list.count > 5 {
                             Button { withAnimation { expanded.toggle() } } label: {
@@ -674,7 +664,10 @@ struct MusicChartSection: View {
                 let size: CGFloat = i == 0 ? 118 : 92
                 VStack(spacing: 4) {
                     if i == 0 { Image(systemName: "crown.fill").foregroundStyle(.yellow) }
-                    tap(e) { MusicCover(cover: e.cover, size: size, corner: kind == .artists ? size / 2 : 16, gen: (e.title, e.sub)) }
+                    tap(e) {
+                        MusicCover(cover: e.cover, size: size, corner: kind == .artists ? size / 2 : 16, gen: (e.title, e.sub))
+                            .musicCoverRim(kind == .artists ? size / 2 : 16)
+                    }
                     Text(e.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                     if !e.sub.isEmpty { Text(e.sub).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     HStack(spacing: 4) {
@@ -683,17 +676,23 @@ struct MusicChartSection: View {
                     }
                     Text("\(i + 1)").font(.system(size: i == 0 ? 34 : 26, weight: .heavy))
                         .frame(maxWidth: .infinity).frame(height: i == 0 ? 72 : i == 1 ? 52 : 40)
-                        .background(LinearGradient(colors: [Color.pink.opacity(0.28), Color.pink.opacity(0.08)], startPoint: .top, endPoint: .bottom),
-                                    in: UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14))
+                        .background { podiumBase(first: i == 0) }
                 }
                 .frame(maxWidth: .infinity)
             }
         }
     }
 
+    /// 1.23.275 领奖台底座：玻璃（第一名粉色染色）
+    private func podiumBase(first: Bool) -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14)
+        let tint: Color = MusicGlassTone.pink.opacity(first ? 0.5 : 0.22)
+        return MusicGlassSurface(shape: shape, tint: tint, glow: first)
+    }
+
     private var badge: some View {
         Text("新上榜").font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Color.primary.opacity(0.1), in: Capsule())
+            .background { MusicGlassLite(shape: Capsule()) }
     }
 
     private func row(_ e: ChartEntry, rank: Int, maxCount: Double) -> some View {
@@ -708,10 +707,8 @@ struct MusicChartSection: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(e.title).fontWeight(.semibold).lineLimit(1)
                     if !e.sub.isEmpty { Text(e.sub).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                    GeometryReader { g in
-                        Capsule().fill(Color.pink.opacity(0.7)).frame(width: max(6, g.size.width * Double(e.count) / max(maxCount, 1)), height: 4)
-                    }
-                    .frame(height: 4)
+                    // 1.23.275 次数条改 1.5pt 细线
+                    MusicHairline(frac: Double(e.count) / max(maxCount, 1), track: false)
                 }
                 VStack(alignment: .trailing, spacing: 3) {
                     Text("\(e.count) 次").font(.subheadline.weight(.semibold))
@@ -783,7 +780,10 @@ struct MusicChartSection: View {
 struct MusicRecentAlbumsView: View {
     @ObservedObject private var store = MusicStore.shared
     @AppStorage(RecentAlbumSort.key) private var sort: RecentAlbumSort = .added
-    private let cols = Device.isPad ? [GridItem(.adaptive(minimum: 150), spacing: 16)] : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
+    @Environment(\.musicWidth) private var mWidth
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var cols: [GridItem] { MusicLayout.gridColumns(mWidth, hSize) }
 
     var body: some View {
         ScrollView {
@@ -793,6 +793,7 @@ struct MusicRecentAlbumsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             MusicCover(cover: a.cover, gen: (a.title, a.artist))
                                 .musicZoomSource(a.id, row: "recentAll", corner: 8)
+                                .musicCoverRim(8)
                             Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
                             Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
