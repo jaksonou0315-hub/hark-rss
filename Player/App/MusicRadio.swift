@@ -1,7 +1,12 @@
 import SwiftUI
+import Combine
+import Network
 import UniformTypeIdentifiers
 
 // MARK: - 电台（1.23.00）：自己添加直播流地址，或导入 M3U / M3U8 列表
+// 1.23.276 电台通道按新设计改版（首页 NOW PLAYING / 我的收藏 / 我的电台、播放页、睡眠定时、更多电台、整理 / 批量删除、
+// 排序、导入、订阅、设置）。数据仍只存在电台自己的目录 Application Support/Radio/radio.json，和音乐 / 书 / 视频分开。
+// 这个文件：数据模型 + RadioStore + 台标（RadioLogo / RadioArt）+ 长按菜单。界面在 RadioHome / RadioPlayer / RadioPages。
 
 struct RadioStation: Codable, Identifiable, Hashable {
     var id = UUID()
@@ -11,12 +16,38 @@ struct RadioStation: Codable, Identifiable, Hashable {
     var group: String?
     /// 来自哪个订阅（刷新订阅时整体替换）
     var subId: UUID?
+    /// 1.23.276 导入电台时选的颜色（#RRGGBB），没有就按台名算
+    var color: String?
+    /// 1.23.276 加入顺序（排序里的「默认」按它排）
+    var seq: Int?
 }
 
 struct RadioSub: Codable, Identifiable, Hashable {
     var id = UUID()
     var url: String
     var updated: Date?
+    /// 1.23.276 订阅显示名（没有就用链接里的文件名 / 域名）
+    var name: String?
+}
+
+/// 1.23.276 电台设置（只给电台用，存在 radio.json 里）
+struct RadioPrefs: Codable, Equatable {
+    /// 0 = 高（不限码率）1 = 标准 128 kbps 2 = 省流 64 kbps（只对 HLS 直播生效）
+    var quality: Int = 0
+    var wifiOnly: Bool = false
+    /// 上次选的睡眠定时分钟数（0 = 没选过）
+    var sleepMinutes: Int = 0
+
+    static let qualityTitles: [String] = ["高 · 不限码率", "标准 · 128 kbps", "省流 · 64 kbps"]
+    var qualityTitle: String { Self.qualityTitles[min(max(quality, 0), 2)] }
+    /// AVPlayerItem.preferredPeakBitRate（0 = 不限）
+    var peakBitRate: Double {
+        switch quality {
+        case 1: return 128_000
+        case 2: return 64_000
+        default: return 0
+        }
+    }
 }
 
 @MainActor
@@ -29,7 +60,18 @@ final class RadioStore: ObservableObject {
     @Published private(set) var subs: [RadioSub] = []
     /// 首页大卡默认显示的台
     @Published private(set) var homeId: UUID?
-    private struct Saved: Codable { var stations: [RadioStation]; var subs: [RadioSub]?; var homeId: UUID? }
+    /// 1.23.276 我的收藏（按收藏先后）
+    @Published private(set) var favs: [UUID] = []
+    /// 1.23.276 电台设置
+    @Published private(set) var prefs = RadioPrefs()
+
+    private struct Saved: Codable {
+        var stations: [RadioStation]
+        var subs: [RadioSub]?
+        var homeId: UUID?
+        var favs: [UUID]?
+        var prefs: RadioPrefs?
+    }
     /// 1.23.188：电台自己的目录，旧的 Music/radio.json 第一次启动时复制过来
     private static var file: URL { ChannelDirs.radio.appendingPathComponent("radio.json") }
 
@@ -37,18 +79,65 @@ final class RadioStore: ObservableObject {
         ChannelDirs.adopt(MusicStore.dir.appendingPathComponent("radio.json"), Self.file)
         if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
             stations = s.stations; subs = s.subs ?? []; homeId = s.homeId
+            favs = s.favs ?? []
+            prefs = s.prefs ?? RadioPrefs()
+        }
+        // 旧数据没有加入顺序：按现在的顺序补上
+        if stations.contains(where: { $0.seq == nil }) {
+            var next: Int = (stations.compactMap(\.seq).max() ?? -1) + 1
+            for i in stations.indices where stations[i].seq == nil {
+                stations[i].seq = next
+                next += 1
+            }
         }
     }
 
     private func save() {
-        if let d = try? JSONEncoder().encode(Saved(stations: stations, subs: subs, homeId: homeId)) { try? d.write(to: Self.file, options: .atomic) }
+        let s = Saved(stations: stations, subs: subs, homeId: homeId, favs: favs, prefs: prefs)
+        if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
     }
+
+    private var nextSeq: Int { (stations.compactMap(\.seq).max() ?? -1) + 1 }
 
     func setHome(_ id: UUID?) { homeId = id; save() }
     func sortByName() {
         stations.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         save()
     }
+
+    // MARK: 1.23.276 收藏 / 排序 / 设置
+
+    func isFav(_ id: UUID) -> Bool { favs.contains(id) }
+    func toggleFav(_ id: UUID) {
+        if let i = favs.firstIndex(of: id) { favs.remove(at: i) } else { favs.append(id) }
+        save()
+    }
+    var favStations: [RadioStation] {
+        let byId: [UUID: RadioStation] = Dictionary(stations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return favs.compactMap { byId[$0] }
+    }
+
+    /// 排序面板「完成」：按给的 id 顺序重排（不在里面的放到最后）
+    func setOrder(_ ids: [UUID]) {
+        var rank: [UUID: Int] = [:]
+        for (i, id) in ids.enumerated() { rank[id] = i }
+        let big: Int = ids.count + 1
+        stations.sort { (rank[$0.id] ?? big) < (rank[$1.id] ?? big) }
+        save()
+    }
+
+    func setPrefs(_ p: RadioPrefs) {
+        guard p != prefs else { return }
+        prefs = p
+        save()
+    }
+
+    func station(for t: MusicTrack?) -> RadioStation? {
+        guard let t, Self.isRadio(t) else { return nil }
+        return stations.first { "radio:" + $0.id.uuidString == t.id }
+    }
+
+    // MARK: 订阅
 
     /// 添加订阅：下载 M3U，台都挂在这个订阅下；返回导入个数
     func addSub(_ url: String) async throws -> Int {
@@ -69,14 +158,26 @@ final class RadioStore: ObservableObject {
         let text = MusicCue.decode(d) ?? String(decoding: d, as: UTF8.self)   // A14 M3U 编码检测（GBK/Big5）
         let parsed = Self.parse(text).map { var s = $0; s.subId = id; return s }
         guard !parsed.isEmpty else { throw URLError(.cannotParseResponse) }
-        let old = Dictionary(stations.filter { $0.subId == id }.map { ($0.url, $0.id) }, uniquingKeysWith: { a, _ in a })
-        let keep = parsed.map { s -> RadioStation in var s = s; if let i = old[s.url] { s.id = i }; return s }
+        let oldList: [RadioStation] = stations.filter { $0.subId == id }
+        let old: [String: RadioStation] = Dictionary(oldList.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
+        var seq: Int = nextSeq
+        let keep: [RadioStation] = parsed.map { s -> RadioStation in
+            var s = s
+            if let o = old[s.url] {
+                s.id = o.id; s.color = o.color; s.seq = o.seq
+            } else {
+                s.seq = seq; seq += 1
+            }
+            return s
+        }
         if let i = stations.firstIndex(where: { $0.subId == id }) {
             stations.removeAll { $0.subId == id }
             stations.insert(contentsOf: keep, at: min(i, stations.count))
         } else {
             stations.append(contentsOf: keep)
         }
+        let alive = Set(stations.map(\.id))
+        favs.removeAll { !alive.contains($0) }
         if let i = subs.firstIndex(where: { $0.id == id }) { subs[i].updated = Date() }
         save()
         return keep.count
@@ -85,6 +186,8 @@ final class RadioStore: ObservableObject {
     func removeSub(_ id: UUID) {
         subs.removeAll { $0.id == id }
         stations.removeAll { $0.subId == id }
+        let alive = Set(stations.map(\.id))
+        favs.removeAll { !alive.contains($0) }
         save()
     }
 
@@ -92,14 +195,43 @@ final class RadioStore: ObservableObject {
         for s in subs { _ = try? await refresh(s.id) }
     }
 
+    func renameSub(_ id: UUID, _ name: String) {
+        guard let i = subs.firstIndex(where: { $0.id == id }) else { return }
+        let n: String = name.trimmed
+        subs[i].name = n.isEmpty ? nil : n
+        save()
+    }
+
+    func stationCount(sub id: UUID) -> Int { stations.filter { $0.subId == id }.count }
+
+    static func subTitle(_ s: RadioSub) -> String {
+        if let n = s.name, !n.isEmpty { return n }
+        guard let u = URL(string: s.url) else { return s.url }
+        let base: String = u.deletingPathExtension().lastPathComponent
+        if !base.isEmpty && base != "/" { return base }
+        return u.host ?? s.url
+    }
+
+    // MARK: 台
+
     @discardableResult
-    func add(name: String, url: String, logo: String? = nil) -> Bool {
+    func add(name: String, url: String, logo: String? = nil, group: String? = nil, color: String? = nil) -> Bool {
         let u = url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parsed = URL(string: u), parsed.scheme != nil, !stations.contains(where: { $0.url == u }) else { return false }
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        stations.append(RadioStation(name: n.isEmpty ? (parsed.host ?? "电台") : n, url: u, logo: logo?.isEmpty == false ? logo : nil))
+        var s = RadioStation(name: n.isEmpty ? (parsed.host ?? "电台") : n, url: u, logo: logo?.isEmpty == false ? logo : nil)
+        s.group = group
+        s.color = color
+        s.seq = nextSeq
+        stations.append(s)
         save()
         return true
+    }
+
+    /// 刚加的那个台（add 返回 true 之后）
+    func station(url: String) -> RadioStation? {
+        let u = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        return stations.first { $0.url == u }
     }
 
     func rename(_ id: UUID, _ name: String) {
@@ -108,14 +240,22 @@ final class RadioStore: ObservableObject {
         save()
     }
 
-    func remove(_ ids: Set<UUID>) { stations.removeAll { ids.contains($0.id) }; save() }
-    func removeAll() { stations = []; subs = []; homeId = nil; save() }
+    func remove(_ ids: Set<UUID>) {
+        stations.removeAll { ids.contains($0.id) }
+        favs.removeAll { ids.contains($0) }
+        if let h = homeId, ids.contains(h) { homeId = nil }
+        save()
+    }
+    func removeAll() { stations = []; subs = []; homeId = nil; favs = []; save() }
     func move(from: IndexSet, to: Int) { stations.move(fromOffsets: from, toOffset: to); save() }
 
     /// 解析 M3U：#EXTINF 行带 tvg-logo / group-title，逗号后是台名，下一行是地址。纯地址列表也行。返回新增个数。
     func importM3U(_ text: String) -> Int {
         var added = 0
+        var seq: Int = nextSeq
         for s in Self.parse(text) where !stations.contains(where: { $0.url == s.url }) {
+            var s = s
+            s.seq = seq; seq += 1
             stations.append(s); added += 1
         }
         if added > 0 { save() }
@@ -174,121 +314,196 @@ final class RadioStore: ObservableObject {
         if e.isEmpty { return URL(string: s.url)?.scheme?.uppercased() ?? "" }
         return e.uppercased()
     }
-}
-
-/// 音乐页顶部「电台」分类下的内容
-struct MusicRadioSection: View {
-    @ObservedObject private var radio = RadioStore.shared
-    @ObservedObject private var player = MusicPlayer.shared
-
-    private let cols = [GridItem(.adaptive(minimum: Device.isPad ? 130 : 100), spacing: 14)]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if radio.stations.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 40)).foregroundStyle(.secondary)
-                    Text("还没有电台").font(.headline)
-                    Text("可以手动添加直播地址（m3u8 / mp3 / aac 等），批量粘贴，或添加 M3U 订阅链接，台名、台标和分组会一起读进来。")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    NavigationLink(value: MusicRoute.radioManage) { Label("添加电台", systemImage: "plus") }
-                        .buttonStyle(.borderedProminent).tint(.pink)
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, 40)
-            } else {
-                hero
-                HStack {
-                    Text("我的电台").font(.title3.bold())
-                    Spacer()
-                    NavigationLink(value: MusicRoute.radioManage) {
-                        Text("管理 · \(radio.stations.count)").font(.subheadline.weight(.medium)).foregroundStyle(Color.pink)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.top, 8)
-                LazyVGrid(columns: cols, spacing: 16) {
-                    ForEach(radio.stations) { s in stationTile(s) }
-                }
-            }
+    /// 1.23.276 新设计里的格式说明：HLS / MP3 / AAC / FLAC / OGG，其他都叫「直播流」
+    static func formatLabel(_ s: RadioStation) -> String {
+        let e = (URL(string: s.url)?.pathExtension ?? "").lowercased()
+        switch e {
+        case "m3u8": return "HLS"
+        case "mp3": return "MP3"
+        case "aac", "aacp", "adts": return "AAC"
+        case "flac": return "FLAC"
+        case "ogg", "opus": return "OGG"
+        default: return "直播流"
         }
-    }
-
-    private var playingStation: RadioStation? {
-        guard let c = player.current, RadioStore.isRadio(c) else { return nil }
-        return radio.stations.first { "radio:" + $0.id.uuidString == c.id }
-    }
-
-    /// 顶部大卡：正在放的台（没在放就是首页电台 / 第一个），上一台 / 播放 / 下一台
-    private var hero: some View {
-        let s = playingStation ?? radio.stations.first { $0.id == radio.homeId } ?? radio.stations[0]
-        let idx = radio.stations.firstIndex(of: s) ?? 0
-        let live = playingStation != nil
-        return HStack(spacing: 16) {
-            RadioLogo(station: s, size: 110)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Label("电台", systemImage: "radio").font(.caption.weight(.semibold))
-                    Spacer()
-                    Text("\(idx + 1) / \(radio.stations.count)").font(.caption).monospacedDigit()
-                }
-                .foregroundStyle(.white.opacity(0.8))
-                Text(s.name).font(.headline).foregroundStyle(.white).lineLimit(2)
-                Text(RadioStore.streamType(s)).font(.caption).foregroundStyle(.white.opacity(0.7))
-                HStack(spacing: 14) {
-                    circle("chevron.left") { step(-1, from: idx) }
-                    Button {
-                        if live { player.toggle() } else { play(idx) }
-                    } label: {
-                        Image(systemName: live && player.playing ? "pause.fill" : "play.fill").font(.title3)
-                            .foregroundStyle(Color.red).frame(width: 46, height: 46).background(.white, in: Circle())
-                    }
-                    circle("chevron.right") { step(1, from: idx) }
-                }
-                .padding(.top, 4)
-            }
-        }
-        .padding(16)
-        .glassCard(24)   // 1.23.91 去掉大红底，跟音乐首页一样的玻璃卡
-        .buttonStyle(.plain)
-    }
-
-    private func circle(_ icon: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            Image(systemName: icon).font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                .frame(width: 34, height: 34).background(.white.opacity(0.18), in: Circle())
-        }
-    }
-
-    private func step(_ d: Int, from i: Int) {
-        let n = radio.stations.count
-        guard n > 0 else { return }
-        play(((i + d) % n + n) % n)
-    }
-
-    private func play(_ i: Int) { player.play(radio.tracks, start: i) }
-
-    private func stationTile(_ s: RadioStation) -> some View {
-        let on = playingStation?.id == s.id
-        let side: CGFloat = Device.isPad ? 130 : 100
-        return Button {
-            if let i = radio.stations.firstIndex(of: s) { on ? player.toggle() : play(i) }
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                RadioLogo(station: s, size: side)
-                    .overlay { if on { RoundedRectangle(cornerRadius: side * 0.18, style: .continuous).stroke(Color.pink, lineWidth: 3) } }
-                Text(s.name).font(.footnote.weight(.medium)).lineLimit(1)
-                    .foregroundStyle(on ? Color.pink : .primary)
-                Text(s.group ?? RadioStore.streamType(s)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            }
-        }
-        .buttonStyle(.plain)
-        .lockedContextMenu { RadioStationMenu(station: s) }
     }
 }
 
+// MARK: - 播放（电台页的所有入口都走这里：仅 Wi-Fi 检查 + 从电台列表起播）
+
+@MainActor
+enum RadioPlay {
+    /// 播放这个台；返回提示（nil = 开始播放了）
+    @discardableResult
+    static func play(_ s: RadioStation) -> String? {
+        let radio: RadioStore = RadioStore.shared
+        if radio.prefs.wifiOnly && !RadioNet.shared.onWiFi {
+            return "已开启仅 Wi-Fi 播放，当前不是 Wi-Fi"
+        }
+        guard let i = radio.stations.firstIndex(where: { $0.id == s.id }) else { return nil }
+        MusicPlayer.shared.play(radio.tracks, start: i)
+        return nil
+    }
+
+    /// 正在放这个台就暂停 / 继续，否则换台
+    @discardableResult
+    static func tap(_ s: RadioStation) -> String? {
+        let p: MusicPlayer = MusicPlayer.shared
+        if RadioStore.shared.station(for: p.current)?.id == s.id {
+            p.toggle()
+            return nil
+        }
+        return play(s)
+    }
+
+    /// 上一台 / 下一台（按「我的电台」的顺序，首尾相接）
+    @discardableResult
+    static func step(_ d: Int, from s: RadioStation?) -> String? {
+        let list: [RadioStation] = RadioStore.shared.stations
+        let n: Int = list.count
+        guard n > 0 else { return nil }
+        let cur: Int = s.flatMap { x in list.firstIndex { $0.id == x.id } } ?? 0
+        let j: Int = ((cur + d) % n + n) % n
+        return play(list[j])
+    }
+}
+
+/// 1.23.276 仅 Wi-Fi 播放用：网络状态
+@MainActor
+final class RadioNet: ObservableObject {
+    static let shared = RadioNet()
+    @Published private(set) var onWiFi = true
+    private let monitor = NWPathMonitor()
+
+    private init() {
+        monitor.pathUpdateHandler = { path in
+            let wifi: Bool = path.status == .satisfied && !path.isExpensive && !path.usesInterfaceType(.cellular)
+            Task { @MainActor in RadioNet.shared.set(wifi) }
+        }
+        monitor.start(queue: DispatchQueue(label: "radio.net"))
+    }
+
+    private func set(_ v: Bool) { if v != onWiFi { onWiFi = v } }
+}
+
+/// 1.23.276 播放页「已收听 mm:ss」：当前台连续收听的时长（暂停不计，换台归零）
+@MainActor
+final class RadioListenClock {
+    static let shared = RadioListenClock()
+    private var stationId: String?
+    private var accum: TimeInterval = 0
+    private var since: Date?
+    private var bag: AnyCancellable?
+
+    private init() {}
+
+    func start() {
+        guard bag == nil else { return }
+        update()
+        bag = MusicPlayer.shared.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { _ in RadioListenClock.shared.update() }
+    }
+
+    private func update() {
+        let p: MusicPlayer = MusicPlayer.shared
+        let id: String? = p.current.flatMap { RadioStore.isRadio($0) ? $0.id : nil }
+        let on: Bool = id != nil && p.playing
+        let now = Date()
+        if id != stationId {
+            stationId = id
+            accum = 0
+            since = on ? now : nil
+            return
+        }
+        if on, since == nil { since = now }
+        if !on, let s = since { accum += now.timeIntervalSince(s); since = nil }
+    }
+
+    func elapsed(_ now: Date) -> TimeInterval {
+        let live: TimeInterval = since.map { now.timeIntervalSince($0) } ?? 0
+        return accum + max(live, 0)
+    }
+
+    static func text(_ t: TimeInterval) -> String {
+        let s: Int = Int(t)
+        let h: Int = s / 3600
+        let m: Int = (s % 3600) / 60
+        let sec: Int = s % 60
+        if h > 0 { return String(format: "%d:%02d:%02d", h, m, sec) }
+        return String(format: "%02d:%02d", m, sec)
+    }
+}
+
+// MARK: - 台标
+
+/// 1.23.276 台的颜色和台标上的字
+enum RadioArt {
+    static let palette: [String] = ["#F28C6B", "#3FA9F5", "#A35CFF", "#5CC9A7", "#F2B33D", "#F2545B"]
+    static let categories: [String] = ["流行", "新闻", "电子", "爵士", "古典", "其他"]
+
+    static func rgb(_ hex: String) -> (Double, Double, Double)? {
+        var h: String = hex.trimmingCharacters(in: .whitespaces)
+        if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6, let n = UInt32(h, radix: 16) else { return nil }
+        let r: Double = Double((n >> 16) & 0xFF) / 255
+        let g: Double = Double((n >> 8) & 0xFF) / 255
+        let b: Double = Double(n & 0xFF) / 255
+        return (r, g, b)
+    }
+
+    static func color(_ s: RadioStation) -> Color {
+        if let c = s.color, let v = rgb(c) { return Color(red: v.0, green: v.1, blue: v.2) }
+        return Color(hue: RadioLogo.hue(s.name), saturation: 0.55, brightness: 0.72)
+    }
+
+    static func dark(_ s: RadioStation) -> Color {
+        if let c = s.color, let v = rgb(c) { return Color(red: v.0 * 0.38, green: v.1 * 0.38, blue: v.2 * 0.38) }
+        let h: Double = RadioLogo.hue(s.name)
+        return Color(hue: fmod(h + 0.08, 1), saturation: 0.7, brightness: 0.32)
+    }
+
+    static func uiColor(_ s: RadioStation) -> UIColor {
+        if let c = s.color, let v = rgb(c) { return UIColor(red: v.0, green: v.1, blue: v.2, alpha: 1) }
+        return UIColor(hue: RadioLogo.hue(s.name), saturation: 0.55, brightness: 0.72, alpha: 1)
+    }
+
+    /// 台标上的两行字：「BCC 中广流行」→（中广流行, BCC）；「Capital FM」→（Capital, FM）；「CNA 938」→（938, CNA）
+    static func faceText(_ name: String) -> (String, String) {
+        let t: String = name.trimmingCharacters(in: .whitespaces)
+        let words: [String] = t.split(separator: " ").map(String.init)
+        if words.count >= 2 {
+            let first: String = words[0]
+            let rest: String = words.dropFirst().joined(separator: " ")
+            let allASCII: Bool = t.allSatisfy { $0.isASCII }
+            if allASCII {
+                let last: String = words[words.count - 1]
+                return (words.dropLast().joined(separator: " "), last)
+            }
+            if first.allSatisfy({ $0.isASCII }) { return (rest, first) }
+            return (first, rest)
+        }
+        let latin = t.prefix { $0.isASCII }
+        if !latin.isEmpty && latin.count < t.count {
+            return (String(t.dropFirst(latin.count)), String(latin))
+        }
+        if latin.isEmpty && t.count > 4 { return (String(t.prefix(4)), String(t.dropFirst(4))) }
+        return (t, "")
+    }
+
+    /// 大封面 / 快速切台用的首字母
+    static func initial(_ name: String) -> String {
+        guard let c = name.trimmingCharacters(in: .whitespaces).first else { return "台" }
+        return String(c).uppercased()
+    }
+}
+
+/// 台标：有图用图；没有按台名 / 颜色生成（左上 ((•)) 标、左下两行台名）
 struct RadioLogo: View {
     var station: RadioStation
     var size: CGFloat
+    /// true = 大写首字母（播放页大封面 / 快速切台）
+    var letter: Bool = false
+
     static func hue(_ s: String) -> Double {
         var h: UInt32 = 2166136261
         for b in s.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
@@ -304,193 +519,94 @@ struct RadioLogo: View {
         if latin.isEmpty && t.count > 4 { return (String(t.prefix(4)), String(t.dropFirst(4))) }
         return (t, "")
     }
+
+    private var corner: CGFloat { size * 0.2 }
+
     var body: some View {
         if station.logo != nil {
-            MusicCover(cover: station.logo, size: size, corner: size * 0.18)
-        } else {
-            // 1.23.91 没台标：按台名生成——稳定配色渐变 + 台名大字（不再是一排一样的灰色收音机）
-            let (top, sub) = Self.split(station.name)
-            let h = Self.hue(station.name)
-            ZStack(alignment: .topLeading) {
-                LinearGradient(colors: [Color(hue: h, saturation: 0.55, brightness: 0.72), Color(hue: fmod(h + 0.08, 1), saturation: 0.7, brightness: 0.38)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: size * 0.13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55)).padding(size * 0.1)
-                VStack(alignment: .leading, spacing: 0) {
-                    Spacer(minLength: 0)
-                    Text(top).font(.system(size: size * 0.22, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.5)
-                    if !sub.isEmpty { Text(sub).font(.system(size: size * 0.13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6).opacity(0.85) }
+            MusicCover(cover: station.logo, size: size, corner: corner)
+                .overlay {
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
                 }
-                .foregroundStyle(.white).padding(size * 0.1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.18, style: .continuous))
-            .frame(width: size, height: size)
+        } else {
+            generated
         }
+    }
+
+    private var gradient: LinearGradient {
+        LinearGradient(colors: [RadioArt.color(station), RadioArt.dark(station)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    @ViewBuilder private var generated: some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        ZStack(alignment: .topLeading) {
+            gradient
+            if letter { letterFace } else { textFace }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay { shape.stroke(Color.white.opacity(0.16), lineWidth: 0.8) }
+    }
+
+    private var letterFace: some View {
+        Text(RadioArt.initial(station.name))
+            .font(.system(size: size * 0.42, weight: .heavy, design: .rounded))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.18), radius: size * 0.03, y: size * 0.01)
+            .frame(width: size, height: size)
+    }
+
+    private var textFace: some View {
+        let parts: (String, String) = RadioArt.faceText(station.name)
+        return ZStack(alignment: .topLeading) {
+            RadioBadge(size: size)
+                .padding(size * 0.09)
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 0)
+                Text(parts.0).font(.system(size: size * 0.15, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.5)
+                if !parts.1.isEmpty {
+                    Text(parts.1).font(.system(size: size * 0.105, weight: .medium)).lineLimit(1).minimumScaleFactor(0.6).opacity(0.88)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(size * 0.09)
+            .frame(width: size, height: size, alignment: .bottomLeading)
+        }
+        .frame(width: size, height: size, alignment: .topLeading)
     }
 }
 
+/// 台标左上角的 ((•)) 小标
+struct RadioBadge: View {
+    var size: CGFloat
+    var body: some View {
+        Image(systemName: "dot.radiowaves.left.and.right")
+            .font(.system(size: max(size * 0.08, 8), weight: .bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, max(size * 0.05, 5))
+            .padding(.vertical, max(size * 0.025, 3))
+            .background(Color.black.opacity(0.28), in: Capsule())
+    }
+}
+
+/// 长按台的菜单（选了只做这件事，不跳页）
 struct RadioStationMenu: View {
     var station: RadioStation
+    var onRename: (() -> Void)? = nil
     @ObservedObject private var radio = RadioStore.shared
     var body: some View {
+        let fav: Bool = radio.isFav(station.id)
+        Button { radio.toggleFav(station.id) } label: {
+            Label(fav ? "取消收藏" : "收藏", systemImage: fav ? "heart.slash" : "heart")
+        }
         Button { radio.setHome(radio.homeId == station.id ? nil : station.id) } label: {
             Label(radio.homeId == station.id ? "取消首页电台" : "设为首页电台", systemImage: "house")
         }
+        if let onRename {
+            Button(action: onRename) { Label("重命名", systemImage: "pencil") }
+        }
         Button { UIPasteboard.general.string = station.url } label: { Label("复制地址", systemImage: "doc.on.doc") }
         Button(role: .destructive) { radio.remove([station.id]) } label: { Label("删除", systemImage: "trash") }
-    }
-}
-
-/// 管理电台：搜索、订阅、批量添加、排序、删除
-struct RadioManageView: View {
-    @ObservedObject private var radio = RadioStore.shared
-    @ObservedObject private var player = MusicPlayer.shared
-    @State private var q = ""
-    @State private var adding = false
-    @State private var subbing = false
-    @State private var batch = false
-    @State private var importFile = false
-    @State private var name = ""
-    @State private var url = ""
-    @State private var subURL = ""
-    @State private var batchText = ""
-    @State private var note: String?
-    @State private var busy = false
-    @State private var renaming: RadioStation?
-    @State private var newName = ""
-
-    private var list: [RadioStation] {
-        q.isEmpty ? radio.stations : radio.stations.filter {
-            $0.name.localizedCaseInsensitiveContains(q) || ($0.group ?? "").localizedCaseInsensitiveContains(q) || $0.url.localizedCaseInsensitiveContains(q)
-        }
-    }
-
-    var body: some View {
-        List { Group {
-            if !radio.subs.isEmpty || note != nil || busy {
-                Section {
-                    if busy { HStack { ProgressView(); Text("正在下载…").foregroundStyle(.secondary) } }
-                    if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
-                    ForEach(radio.subs) { s in
-                        HStack {
-                            Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Color.pink)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.url).font(.footnote).lineLimit(1).truncationMode(.middle)
-                                Text("\(radio.stations.filter { $0.subId == s.id }.count) 个台" + (s.updated.map { " · " + $0.formatted(.relative(presentation: .named)) + "更新" } ?? ""))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .swipeActions {
-                            Button(role: .destructive) { radio.removeSub(s.id) } label: { Label("删除订阅", systemImage: "trash") }
-                            Button { run { let n = try await radio.refresh(s.id); return "更新了 \(n) 个台。" } } label: { Label("更新", systemImage: "arrow.clockwise") }.tint(.blue)
-                        }
-                    }
-                } header: { Text(radio.subs.isEmpty ? "" : "\(radio.subs.count) 份订阅") }
-            }
-            Section {
-                ForEach(list) { s in
-                    let i = (radio.stations.firstIndex(of: s) ?? 0)
-                    Button { player.play(radio.tracks, start: i) } label: {
-                        HStack(spacing: 12) {
-                            RadioLogo(station: s, size: 52)
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 4) {
-                                    Text(s.name).fontWeight(.medium).lineLimit(1)
-                                    if radio.homeId == s.id { Image(systemName: "house.fill").font(.caption2).foregroundStyle(Color.pink) }
-                                }
-                                Text("#\(i + 1) · \(RadioStore.streamType(s))" + (s.group.map { " · " + $0 } ?? ""))
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            Spacer()
-                            LockedMenu {
-                                Button { newName = s.name; renaming = s } label: { Label("重命名", systemImage: "pencil") }
-                                RadioStationMenu(station: s)
-                            } label: { Image(systemName: "ellipsis").frame(width: 32, height: 32) }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .onDelete { idx in radio.remove(Set(idx.map { list[$0].id })) }
-                .onMove(perform: q.isEmpty ? moveRows : nil)
-            }
-        }.glassRows() }.glassPage(music: true)
-        .navigationTitle("电台")
-        .searchable(text: $q, prompt: "搜索电台、分组或地址")
-        .refreshable { if !radio.subs.isEmpty { await radio.refreshAll(); note = "订阅已更新。" } }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                LockedMenu {
-                    Button { batch = true } label: { Label("批量添加电台", systemImage: "text.badge.plus") }
-                    Button { adding = true } label: { Label("添加电台", systemImage: "plus") }
-                    Button { subbing = true } label: { Label("添加订阅", systemImage: "arrow.triangle.2.circlepath") }
-                    Button { importFile = true } label: { Label("从文件导入 M3U", systemImage: "doc") }
-                    Divider()
-                    Button { radio.sortByName() } label: { Label("按名称排序", systemImage: "arrow.up.arrow.down") }
-                    if !radio.stations.isEmpty {
-                        Button(role: .destructive) { radio.removeAll() } label: { Label("删除全部电台", systemImage: "trash") }
-                    }
-                } label: { Image(systemName: "plus") }
-            }
-            ToolbarItem(placement: .topBarTrailing) { ZhEditButton() }
-        }
-        .alert("添加电台", isPresented: $adding) {
-            TextField("台名（可不填）", text: $name)
-            TextField("直播地址 https://…", text: $url).textInputAutocapitalization(.never).keyboardType(.URL)
-            Button("添加") {
-                note = radio.add(name: name, url: url) ? nil : "地址无效或已经添加过。"
-                name = ""; url = ""
-            }
-            Button("取消", role: .cancel) { name = ""; url = "" }
-        }
-        .alert("添加订阅", isPresented: $subbing) {
-            TextField("M3U 链接 https://…", text: $subURL).textInputAutocapitalization(.never).keyboardType(.URL)
-            Button("添加") { let u = subURL; subURL = ""; run { let n = try await radio.addSub(u); return "订阅导入了 \(n) 个台。" } }
-            Button("取消", role: .cancel) { subURL = "" }
-        } message: { Text("订阅里的台会跟着链接更新，下拉这个页面就能刷新。") }
-        .alert("重命名", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("台名", text: $newName)
-            Button("好") { if let r = renaming { radio.rename(r.id, newName) }; renaming = nil }
-            Button("取消", role: .cancel) { renaming = nil }
-        }
-        .sheet(isPresented: $batch) {
-            NavigationStack {
-                TextEditor(text: $batchText)
-                    .font(.footnote.monospaced())
-                    .padding(.horizontal)
-                    .overlay(alignment: .topLeading) {
-                        if batchText.isEmpty {
-                            Text("每行一个：台名,地址\n或直接粘贴 M3U 内容").font(.footnote).foregroundStyle(.tertiary).padding(.horizontal, 22).padding(.top, 8).allowsHitTesting(false)
-                        }
-                    }
-                    .navigationTitle("批量添加电台").navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("取消") { batch = false } }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("添加") { note = "添加了 \(radio.importM3U(batchText)) 个电台。"; batchText = ""; batch = false }
-                                .disabled(batchText.trimmed.isEmpty)
-                        }
-                    }
-            }
-        }
-        .fileImporter(isPresented: $importFile, allowedContentTypes: [UTType(filenameExtension: "m3u") ?? .plainText, UTType(filenameExtension: "m3u8") ?? .plainText, .plainText], allowsMultipleSelection: false) { r in
-            guard case .success(let urls) = r, let u = urls.first else { return }
-            let ok = u.startAccessingSecurityScopedResource()
-            defer { if ok { u.stopAccessingSecurityScopedResource() } }
-            if let d = try? Data(contentsOf: u) {
-                let text = String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
-                note = "导入了 \(radio.importM3U(text)) 个电台。"
-            } else { note = "读不了这个文件。" }
-        }
-    }
-
-    private var moveRows: ((IndexSet, Int) -> Void)? { { radio.move(from: $0, to: $1) } }
-
-    private func run(_ work: @escaping @MainActor () async throws -> String) {
-        busy = true
-        Task { @MainActor in
-            do { note = try await work() } catch { note = "失败：\(error.localizedDescription)" }
-            busy = false
-        }
     }
 }

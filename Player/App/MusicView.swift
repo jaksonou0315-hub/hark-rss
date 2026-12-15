@@ -596,6 +596,7 @@ struct MusicRouteView: View {
         case .artistMVs(let aid): MusicArtistMVsView(name: MusicEntity.name(aid))
         case .recentAlbums: MusicRecentAlbumsView()
         case .radioManage: RadioManageView()
+        case .radio(let p): RadioPageView(page: p)     // 1.23.276 电台通道推入页
         case .podcast(let id, _): PodcastShowView(id: id)
         case .series(let id): MusicSeriesView(seriesId: id)
         case .region(let r): MusicRegionView(region: MusicRegion(rawValue: r) ?? .other)
@@ -640,6 +641,8 @@ enum MusicRoute: Hashable {
     case artistMVs(String)
     case recentAlbums
     case radioManage
+    /// 1.23.276 电台通道：更多电台 / 整理电台 / 我的收藏 / 电台订阅 / 设置
+    case radio(RadioPage)
     /// 1.23.36 在线播客的一个节目（1.23.268 带转场上下文）
     case podcast(UUID, MusicNavContext? = nil)
     /// 1.23.53 专辑系列

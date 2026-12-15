@@ -600,7 +600,10 @@ final class MusicPlayer: ObservableObject {
         // CUE 分轨到终点先停住：下一轨是同一文件的接着放（不重新加载），否则正常切
         player.actionAtItemEnd = track.isCue ? .pause : .advance
         av = player
-        if RadioStore.isRadio(track) { radioMeta.attach(item) }     // A11 读 ICY / HLS 里的当前歌名
+        if RadioStore.isRadio(track) {
+            radioMeta.attach(item)     // A11 读 ICY / HLS 里的当前歌名
+            item.preferredPeakBitRate = RadioStore.shared.prefs.peakBitRate     // 1.23.276 电台设置「音质」（HLS 才生效）
+        }
         applyMix(item, asset: asset, track: track, fadeIn: true)
         attach(item, asset: asset, media: m, track: track)
         if cueOffset > 0 {
