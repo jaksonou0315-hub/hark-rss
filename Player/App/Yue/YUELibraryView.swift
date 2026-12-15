@@ -31,8 +31,6 @@ struct YUELibraryView: View {
     @State private var showWiFi = false
     /// 导入后自动联网补全封面与简介（与 Library.autoFetchMetadata 同一个 UserDefaults 键）
     @AppStorage("autoFetchMetadata") private var autoFetchMetadata = true
-    /// iPhone 标签：0 主页 / 1 书库（主页「显示更多」切到书库）
-    @State private var tab = 0
     /// 1.23.269 封面 → 详情页 zoom 转场的 Namespace（阅自己的栈根，经环境值 detailZoomNS 传下去）
     @Namespace private var zoomNS
 
@@ -63,17 +61,8 @@ struct YUELibraryView: View {
                         .environment(\.detailZoomNS, zoomNS)
                 }
             } else {
-                // iPhone：仿 Apple 图书 —— 「主页」+「书库」两个标签
-                TabView(selection: $tab) {
-                    NavigationStack { home }
-                        .environment(\.detailZoomNS, zoomNS)
-                        .tabItem { Label("主页", systemImage: "house.fill") }
-                        .tag(0)
-                    NavigationStack { content }
-                        .environment(\.detailZoomNS, zoomNS)
-                        .tabItem { Label("书库", systemImage: "books.vertical.fill") }
-                        .tag(1)
-                }
+                // 1.23.274 iPhone：去掉底部「主页 / 书库」标签，只有主页；主页「书库」排的「显示更多 ›」推入书架页（可返回 / 侧滑返回）
+                phoneStack
             }
         }
         .tint(.yueAccent)
@@ -225,109 +214,21 @@ struct YUELibraryView: View {
         }
     }
 
-    // MARK: iPhone 主页（仿 Apple 图书「主页」）
+    // MARK: iPhone（1.23.274 液态玻璃 2.0：只有主页；书架页从主页推入）
 
-    private var home: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                if let b = library.currentlyReading { currentHero(b) }
-                YUEReadingGoalsCard()
-                libraryRow
-            }
-            .padding(.horizontal, 20).padding(.bottom, 40)
+    private var phoneStack: some View {
+        NavigationStack {
+            YUEPhoneHome(onRead: { homeReading = $0 })
+                .navigationDestination(for: YUEBook.self) { YUEBookDetailView(book: $0, onRead: { homeReading = $0 }) }
+                .navigationDestination(for: YUEBookRoute.self) { r in
+                    YUEBookDetailView(book: r.book, onRead: { homeReading = $0 }).readingZoomDestination(r.src)
+                }
+                .navigationDestination(for: YUEShelfRoute.self) { _ in
+                    YUEPhoneShelf(grid: $grid, query: $query)
+                }
         }
-        .background { YUEBackdrop(books: library.books) }
-        .navigationTitle("主页")
-        .navigationDestination(for: YUEBook.self) { YUEBookDetailView(book: $0, onRead: { homeReading = $0 }) }
-        .navigationDestination(for: YUEBookRoute.self) { r in
-            YUEBookDetailView(book: r.book, onRead: { homeReading = $0 }).readingZoomDestination(r.src)
-        }
+        .environment(\.detailZoomNS, zoomNS)
         .fullScreenCover(item: $homeReading) { YUEBookReader(book: $0).environmentObject(stats) }
-    }
-
-    /// 全部书按最近阅读排序（读过的按最后阅读时间，未读的按加入时间）
-    private var recentBooks: [YUEBook] {
-        library.books.sorted { a, b in
-            let ra = library.progress[a.id]?.lastRead, rb = library.progress[b.id]?.lastRead
-            switch (ra, rb) {
-            case let (x?, y?): return x > y
-            case (.some, .none): return true
-            case (.none, .some): return false
-            case (.none, .none): return a.addedAt > b.addedAt
-            }
-        }
-    }
-
-    /// 主页「书库」：一行 3 本（三等分、不滚动），右侧「显示更多 ›」切到书库标签
-    @ViewBuilder private var libraryRow: some View {
-        let items = Array(recentBooks.prefix(3))
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    sectionTitle("书库")
-                    Spacer()
-                    Button { tab = 1 } label: {
-                        HStack(spacing: 2) {
-                            Text("显示更多")
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                        }
-                        .font(.subheadline)
-                    }
-                }
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(0..<3, id: \.self) { i in
-                        if i < items.count {
-                            let b = items[i]
-                            NavigationLink(value: YUEZoom.route(b, "yhome")) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    YUECover(book: b).aspectRatio(0.69, contentMode: .fit)
-                                        .bookZoomSource(YUEZoom.src(b.id, "yhome"), corner: 4)      // 1.23.269 封面 → 详情页 zoom
-                                    Text(b.title).font(.footnote.weight(.medium)).lineLimit(1)
-                                    Text(percentText(b)).font(.caption2).foregroundStyle(.secondary)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            Color.clear.frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// 主页区块标题：.title3 衬线粗体
-    private func sectionTitle(_ t: String) -> some View {
-        Text(t).font(.system(.title3, design: .serif).weight(.bold))
-    }
-
-    /// 「当前阅读」大卡：封面色渐变背景 + 大封面 + 「继续」胶囊按钮
-    private func currentHero(_ b: YUEBook) -> some View {
-        let pct = library.percent(of: b)
-        return VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("当前阅读")
-            HStack(alignment: .bottom, spacing: 18) {
-                YUECover(book: b).frame(width: 118, height: 172)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(b.title).font(.system(.title3, design: .serif).weight(.semibold)).lineLimit(2)
-                    Text(b.author).font(.subheadline).foregroundStyle(.secondary)
-                    Text("已读 \(Int(pct * 100))% · 剩余约 \(library.minutesLeft(of: b)) 分钟")
-                        .font(.caption).foregroundStyle(.secondary).padding(.top, 4)
-                    Button("继续") { homeReading = b }
-                        .buttonStyle(YUECapsuleButtonStyle(fill: Color.bookAccent(b), foreground: .white))
-                        .padding(.top, 6)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(colors: [Color(hex: b.coverHex).opacity(0.28), Color(.secondarySystemBackground)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-        .padding(.top, 8)
     }
 
     private func continueCard(_ b: YUEBook) -> some View {
@@ -339,7 +240,7 @@ struct YUELibraryView: View {
                     Text(b.title).font(.headline)
                     Text(library.locationTitle(of: b))
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    ProgressView(value: library.percent(of: b)).tint(Color.bookAccent(b))
+                    YUEHairline(value: library.percent(of: b), tint: .yueAccent)      // 1.23.274 进度条改细线
                     Text("已读 \(Int(library.percent(of: b) * 100))% · 剩余约 \(library.minutesLeft(of: b)) 分钟").font(.caption2).foregroundStyle(.secondary)
                 }
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
@@ -416,40 +317,84 @@ struct YUELibraryView: View {
 
 /// 封面（仿 Apple 图书）：小圆角、书脊高光、上浅下深光泽、双层投影。
 /// 有封面图（EPUB 内置封面 / PDF 首页）时显示图片，否则为纯色封面 + 书名作者。
+/// 1.23.274：body 里只查缓存，不再同步解码；没缓存时 .task 后台读（YUECoverArt.loadImage），读到后显示。
+/// 图片 scaledToFill + 裁切，任何外框比例都不变形。
 struct YUECover: View {
     let book: YUEBook
+    @State private var loaded: UIImage?
+    @State private var loadedKey: String?
+    @State private var failedKey: String?
+
+    private var key: String? { book.coverURL?.path }
+
+    private var shownImage: UIImage? {
+        if let c = YUECoverArt.cachedImage(for: book) { return c }
+        if let k = key, loadedKey == k { return loaded }
+        return nil
+    }
+
+    /// 没有封面文件，或封面文件读不出来时，在纯色封面上写书名作者
+    private var showsText: Bool {
+        guard let k = key else { return true }
+        return failedKey == k
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if let img = YUECoverArt.image(for: book) {
-                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: book.coverHex))
-                    .overlay(Image(uiImage: img).resizable().scaledToFill())
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-            } else {
-                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: book.coverHex))
-            }
+            base
             // 光泽：上浅下深
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .fill(LinearGradient(colors: [.white.opacity(0.14), .clear, .black.opacity(0.12)],
                                      startPoint: .top, endPoint: .bottom))
-            // 书脊：左侧压痕高光
-            HStack(spacing: 0) {
-                LinearGradient(colors: [.black.opacity(0.22), .white.opacity(0.18), .clear],
-                               startPoint: .leading, endPoint: .trailing).frame(width: 10)
-                Spacer()
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-            if book.coverFile == nil || YUECoverArt.image(for: book) == nil {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(book.title).font(.system(size: 15, weight: .semibold, design: .serif))
-                        .foregroundStyle(.white).lineLimit(3).minimumScaleFactor(0.6)
-                    Spacer()
-                    Text(book.author).font(.system(size: 10)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-                }
-                .padding(.leading, 16).padding([.top, .bottom, .trailing], 10)
-            }
+            spine
+            if showsText { titleBlock }
         }
         .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
         .shadow(color: .black.opacity(0.18), radius: 10, y: 6)
+        .task(id: key) { await load() }
+    }
+
+    @ViewBuilder private var base: some View {
+        if let img = shownImage {
+            RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: book.coverHex))
+                .overlay(Image(uiImage: img).resizable().scaledToFill())
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        } else {
+            RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: book.coverHex))
+        }
+    }
+
+    // 书脊：左侧压痕高光
+    private var spine: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(0.22), .white.opacity(0.18), .clear],
+                           startPoint: .leading, endPoint: .trailing).frame(width: 10)
+            Spacer()
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(book.title).font(.system(size: 15, weight: .semibold, design: .serif))
+                .foregroundStyle(.white).lineLimit(3).minimumScaleFactor(0.6)
+            Spacer()
+            Text(book.author).font(.system(size: 10)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+        }
+        .padding(.leading, 16).padding([.top, .bottom, .trailing], 10)
+    }
+
+    private func load() async {
+        guard let k = key, YUECoverArt.cachedImage(for: book) == nil else { return }
+        let img = await YUECoverArt.loadImage(for: book)
+        guard !Task.isCancelled else { return }
+        if let img {
+            loaded = img
+            loadedKey = k
+            failedKey = nil
+        } else {
+            failedKey = k
+        }
     }
 }
 

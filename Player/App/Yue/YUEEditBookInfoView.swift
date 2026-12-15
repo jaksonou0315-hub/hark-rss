@@ -1,3 +1,4 @@
+// 1.23.274 液态玻璃 2.0：背景 = 本书封面铺满模糊 + 磨砂；输入框 / 胶囊改玻璃、象牙白文字、金色标签（标签仍在输入框上方），字段与按钮不变。
 // 封面与简介（2026-12-13）：编辑书籍信息 —— 书名、作者、出版社、简介；相册换封面 / 恢复默认 / 联网查找
 // 1.23.257：界面照录屏重做（白底、无卡片/Form）。尺寸全部固定（录屏 1020px 宽屏幕 ÷ 2.595 ≈ pt）：
 // 顶栏 60（文字中线 35）· 封面 136×198 · 胶囊 44 高（1.23.258 统一，原 113/98×50）· 标签 14pt 高 20 · 输入框 347×50 圆角 12 · 简介框 172 高 ·
@@ -81,19 +82,21 @@ struct YUEEditBookInfoView: View {
         static let wLookup: CGFloat = 100
     }
 
-    private static let fieldFill = Color(red: 235/255, green: 236/255, blue: 231/255)   // #EBECE7
-    private static let ink = Color(red: 29/255, green: 29/255, blue: 29/255)            // #1D1D1D 标题
-    private static let textInk = Color(red: 17/255, green: 17/255, blue: 15/255)        // 输入文字
-    private static let gray = Color(red: 79/255, green: 80/255, blue: 75/255)           // #4F504B 标签/副标题
-    private static let divider = Color(red: 239/255, green: 239/255, blue: 239/255)     // #EFEFEF
-    private static let placeholder = Color(red: 160/255, green: 161/255, blue: 156/255)
+    // 1.23.274 液态玻璃 2.0：深色玻璃底 + 象牙白文字 + 金色标签（不再在 body 里取封面色）
+    private static let ink = YUEInk.ivory                       // 标题
+    private static let textInk = YUEInk.ivory                   // 输入文字
+    private static let gray = YUEInk.gold                       // 标签 / 副标题
+    private static let divider = YUEInk.gold.opacity(0.22)
+    private static let placeholder = YUEInk.ivory.opacity(0.42)
 
-    /// 绿色 = 阅现有主题色（跟随封面的强调色）
-    private var accent: Color { Color.bookAccent(book) }
+    /// 金色强调（取消、聚焦描边、胶囊文字）
+    private var accent: Color { YUEInk.gold }
 
     var body: some View {
         ZStack(alignment: .top) {
-            Color.white.ignoresSafeArea()
+            // 1.23.274 玻璃页：本书封面铺满模糊 + 一层磨砂
+            YUECoverBackdrop(book: book)
+            Rectangle().fill(.ultraThinMaterial).opacity(0.55).ignoresSafeArea().allowsHitTesting(false)
             VStack(spacing: 0) {
                 topBar
                 form
@@ -109,7 +112,7 @@ struct YUEEditBookInfoView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
         .tint(accent)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
@@ -135,7 +138,7 @@ struct YUEEditBookInfoView: View {
             let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
             YUEWebLookupView(query: t.isEmpty ? book.title : t,
                              current: YUEWebLookupFill(title: title, author: author, publisher: publisher, summary: summary),
-                             accent: accent) { fill in applyWeb(fill) }
+                             accent: YUEInk.darkGold) { fill in applyWeb(fill) }
                 .environment(\.colorScheme, .light)
         }
     }
@@ -166,12 +169,11 @@ struct YUEEditBookInfoView: View {
                 ProgressView().tint(accent)
             } else {
                 Button { focus = nil; save() } label: {
-                    Text("完成").font(.system(size: 17, weight: .bold)).foregroundStyle(accent)
+                    Text("完成").font(.system(size: 17, weight: .bold)).foregroundStyle(YUEInk.vermilionLight)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .background(Color.white)
         .zIndex(1)
     }
 
@@ -260,7 +262,7 @@ struct YUEEditBookInfoView: View {
     /// 1.23.258：米灰胶囊跟阅通道统一尺寸（高 44、17 semibold）。
     /// 1.23.264 加了第三颗「网页查找」：三颗改固定宽（112 + 100 + 100 + 间距 18 = 330，窄屏也放得下、不随文字跳）
     private func capsuleStyle(_ w: CGFloat) -> YUECapsuleButtonStyle {
-        YUECapsuleButtonStyle(fill: Self.fieldFill, foreground: accent, width: .fixed(w))
+        YUECapsuleButtonStyle(fill: YUEInk.glassTint, foreground: accent, width: .fixed(w), glass: true)
     }
 
     private func label(_ text: String) -> some View {
@@ -281,7 +283,7 @@ struct YUEEditBookInfoView: View {
             .padding(.horizontal, M.fieldInset)
             .frame(maxWidth: .infinity)
             .frame(height: M.fieldH)
-            .background(RoundedRectangle(cornerRadius: M.fieldRadius, style: .continuous).fill(Self.fieldFill))
+            .yueGlass(RoundedRectangle(cornerRadius: M.fieldRadius, style: .continuous))
             .overlay(focusRing(focus == field))
             .contentShape(RoundedRectangle(cornerRadius: M.fieldRadius, style: .continuous))
             .onTapGesture { focus = field }
@@ -308,7 +310,7 @@ struct YUEEditBookInfoView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: M.summaryH)
-        .background(RoundedRectangle(cornerRadius: M.fieldRadius, style: .continuous).fill(Self.fieldFill))
+        .yueGlass(RoundedRectangle(cornerRadius: M.fieldRadius, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: M.fieldRadius, style: .continuous))
         .overlay(focusRing(focus == .summary))
     }
@@ -456,8 +458,12 @@ struct YUEEditBookInfoView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(
             UnevenRoundedRectangle(topLeadingRadius: M.panelRadius, topTrailingRadius: M.panelRadius, style: .continuous)
-                .fill(Color.white)
-                .shadow(color: .black.opacity(0.06), radius: 10, y: -3)
+                .fill(.regularMaterial)
+                .overlay(UnevenRoundedRectangle(topLeadingRadius: M.panelRadius, topTrailingRadius: M.panelRadius, style: .continuous)
+                    .fill(YUEInk.warmBase.opacity(0.55)))
+                .overlay(UnevenRoundedRectangle(topLeadingRadius: M.panelRadius, topTrailingRadius: M.panelRadius, style: .continuous)
+                    .stroke(YUEInk.rim, lineWidth: 0.8))
+                .shadow(color: .black.opacity(0.25), radius: 10, y: -3)
         )
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: M.panelRadius, topTrailingRadius: M.panelRadius, style: .continuous))
         .contentShape(Rectangle())

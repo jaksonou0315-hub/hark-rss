@@ -1,6 +1,7 @@
 import SwiftUI
 
 // 页面 2：书籍详情 —— 封面、出版社、简介、进度、目录，点任意章节直接读
+// 1.23.274 液态玻璃 2.0：背景 = 本书封面铺满模糊；竖排书名 + 印章、竖排作者（仍可点进作者页）/ 出版社，统计玻璃胶囊，朱红玻璃主按钮，简介玻璃卡，目录轻玻璃卡
 struct YUEBookDetailView: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -21,92 +22,171 @@ struct YUEBookDetailView: View {
 
     var body: some View {
         let book = current
-        let p = library.progress(of: book)
-        List {
-            Section {
-                // 1.23.258：间距固定（封面 118×172 → 16 → 书名/作者 → 18 → 统计 → 20 → 主按钮 160×44），
-                // 统计三列等宽 72，数字变化不推动左右；主按钮不再通栏
-                VStack(spacing: 0) {
-                    YUECover(book: book).frame(width: 118, height: 172)
-                    VStack(spacing: 4) {
-                        Text(book.title).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
-                            .lineLimit(2)
-                        authorLine(book)
-                        if let pub = book.publisher, !pub.isEmpty {
-                            Text(pub).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    .staggerIn(shown, 0, reduceMotion)
-                    .padding(.top, 16)
-                    HStack(spacing: 12) {
-                        if book.format == .pdf {
-                            stat("\(book.pageCount ?? 0)", "页数")
-                            stat("\(book.chapters.count)", "目录")
-                        } else {
-                            stat("\(book.chapters.count)", "章节")
-                            stat(wordText(book), "字数")
-                        }
-                        stat("\(Int(library.percent(of: book) * 100))%", "已读")
-                    }
-                    .padding(.top, 18)
-                    Button(p.lastRead == nil ? "开始阅读" : "继续阅读") { onRead(book) }
-                        .buttonStyle(YUECapsuleButtonStyle(fill: Color.bookAccent(book), foreground: .white,
-                                                           width: .fixed(YUECapsuleMetrics.primaryWidth)))
-                        .padding(.top, 20)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, isPhone ? 4 : 8)
-                .padding(.bottom, 8)
-                .listRowBackground(Color.clear)
+        GeometryReader { g in
+            ScrollView(.vertical) {
+                page(book, width: max(0, min(g.size.width - 40, 620)))
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, isPhone ? 4 : 16)
+                    .padding(.bottom, 40)
             }
-
-            if let intro = introText(book) {
-                Section {
-                    introCard(title: intro.title, text: intro.text, accent: Color.bookAccent(book))
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-            }
-
-            Section("目录") {
-                ForEach(book.chapters) { c in
-                    Button {
-                        // PDF 的进度按页记，目录项跳到它所在的页
-                        library.update(book, chapter: book.format == .pdf ? (c.pageIndex ?? 0) : c.id, offset: 0)
-                        onRead(book)
-                    } label: {
-                        HStack {
-                            Text(c.title).foregroundStyle(c.id < p.chapter ? Color.secondary : Color.primary)
-                            Spacer()
-                            if c.id == p.chapter && p.lastRead != nil {
-                                Text("读到这里").font(.caption).foregroundStyle(.tint)
-                            }
-                        }
-                    }
-                }
-            }
+            .scrollIndicators(.hidden)
         }
-        .modifier(DetailChrome(isPhone: isPhone, accent: Color.bookAccent(book),
+        .background { YUECoverBackdrop(book: book) }
+        .modifier(DetailChrome(isPhone: isPhone, accent: YUEInk.gold,
                                back: { dismiss() }, edit: { editing = true }))
         .sheet(isPresented: $editing) {
             YUEEditBookInfoView(book: current).environmentObject(library)
         }
         .navigationDestination(item: $person) { YUEAuthorView(name: $0) }
         .onAppear { if !shown { shown = true } }
-        .tint(Color.bookAccent(book))          // 按钮、「读到这里」跟随封面色
+        .tint(YUEInk.gold)
+        .environment(\.colorScheme, .dark)
     }
 
-    // MARK: 作者（1.23.269 原位置的作者文字改为可点，后面一个小箭头；没有可识别人名时照旧纯文字）
+    // MARK: 1.23.274 液态玻璃 2.0：竖排书名 + 印章、竖排作者 / 出版社、统计玻璃胶囊、朱红「继续阅读」、简介玻璃卡、目录
 
-    @ViewBuilder private func authorLine(_ book: YUEBook) -> some View {
+    private func page(_ book: YUEBook, width: CGFloat) -> some View {
+        VStack(spacing: 20) {
+            header(book, width: width)
+            statsCapsule(book)
+            readButton(book)
+            introSection(book)
+            tocCard(book)
+        }
+        .frame(width: width)
+    }
+
+    private func header(_ book: YUEBook, width: CGFloat) -> some View {
+        let coverW: CGFloat = min(width * 0.52, 250)
+        let coverH: CGFloat = coverW * 1.5
+        return HStack(alignment: .top, spacing: 12) {
+            titleColumn(book, height: coverH)
+            infoColumns(book, height: coverH)
+                .staggerIn(shown, 0, reduceMotion)
+            Spacer(minLength: 0)
+            YUECover(book: book)
+                .frame(width: coverW, height: coverH)
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(YUEInk.rim, lineWidth: 0.8))
+        }
+        .frame(width: width, alignment: .topLeading)
+    }
+
+    /// 竖排书名（按封面高自动缩字号，太长截断加「︙」）+ 印章
+    private func titleColumn(_ book: YUEBook, height: CGFloat) -> some View {
+        VStack(spacing: 10) {
+            YUEVerticalText(text: book.title, size: 32, weight: .bold, color: YUEInk.ivory,
+                            maxLength: max(60, height - 36), minSize: 16)
+            YUESeal(text: "书", size: 24)
+        }
+        .staggerIn(shown, 0, reduceMotion)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// 竖排作者（可点 → 作者页）和出版社
+    private func infoColumns(_ book: YUEBook, height: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            authorLine(book, height: height)
+            if let pub = book.publisher, !pub.isEmpty {
+                YUEVerticalText(text: pub, size: 14, color: YUEInk.ivory.opacity(0.7),
+                                maxLength: height, minSize: 11)
+                    .padding(.top, 10)
+            }
+        }
+    }
+
+    private func statsCapsule(_ book: YUEBook) -> some View {
+        HStack(spacing: 0) {
+            if book.format == .pdf {
+                stat("\(book.pageCount ?? 0)", "页数")
+                statDivider
+                stat("\(book.chapters.count)", "目录")
+            } else {
+                stat("\(book.chapters.count)", "章节")
+                statDivider
+                stat(wordText(book), "字数")
+            }
+            statDivider
+            stat("\(Int(library.percent(of: book) * 100))%", "已读")
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 10)
+        .yueGlass(Capsule())
+    }
+
+    private var statDivider: some View {
+        Rectangle().fill(YUEInk.gold.opacity(0.45)).frame(width: 0.8, height: 28)
+    }
+
+    private func readButton(_ book: YUEBook) -> some View {
+        let p = library.progress(of: book)
+        return Button(p.lastRead == nil ? "开始阅读" : "继续阅读") { onRead(book) }
+            .buttonStyle(YUEVermilionButtonStyle(minWidth: 180))
+    }
+
+    @ViewBuilder private func introSection(_ book: YUEBook) -> some View {
+        if let intro = introText(book) {
+            introCard(title: intro.title, text: intro.text, accent: YUEInk.gold)
+        }
+    }
+
+    /// 目录：轻玻璃卡，行高 ≥ 44，读过的章节变淡，当前章「读到这里」
+    private func tocCard(_ book: YUEBook) -> some View {
+        let p = library.progress(of: book)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("目录")
+                .font(YUEInk.serif(20, .bold))
+                .foregroundStyle(YUEInk.gold)
+                .accessibilityAddTraits(.isHeader)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(book.chapters) { c in
+                    tocRow(book, c, p)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .yuePlainGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func tocRow(_ book: YUEBook, _ c: YUEChapter, _ p: YUEProgress) -> some View {
+        let here: Bool = c.id == p.chapter && p.lastRead != nil
+        let done: Bool = c.id < p.chapter
+        return Button {
+            // PDF 的进度按页记，目录项跳到它所在的页
+            library.update(book, chapter: book.format == .pdf ? (c.pageIndex ?? 0) : c.id, offset: 0)
+            onRead(book)
+        } label: {
+            HStack {
+                Text(c.title)
+                    .font(YUEInk.serif(16))
+                    .foregroundStyle(done ? YUEInk.ivory.opacity(0.45) : YUEInk.ivory)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                if here {
+                    Text("读到这里").font(.caption).foregroundStyle(YUEInk.vermilionLight)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(YUEInk.gold.opacity(0.15)).frame(height: 0.5)
+        }
+    }
+
+    // MARK: 作者（1.23.269 作者文字可点，后面一个小箭头；没有可识别人名时照旧纯文字。1.23.274 改竖排）
+
+    @ViewBuilder private func authorLine(_ book: YUEBook, height: CGFloat) -> some View {
         let text = book.format == .txt ? book.author : "\(book.author) · \(book.format.displayName)"
         let names = YUEZhFold.people(book.author)
         if names.isEmpty {
-            Text(text)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            YUEVerticalText(text: text, size: 15, color: YUEInk.gold, maxLength: height, minSize: 11)
+                .frame(minWidth: 44)
         } else if names.count == 1 {
-            Button { person = names[0] } label: { authorLabel(text) }
+            Button { person = names[0] } label: { authorLabel(text, height: height) }
                 .buttonStyle(.plain)
         } else {
             // 作者 + 译者等多人：点了先选是哪一位
@@ -114,18 +194,18 @@ struct YUEBookDetailView: View {
                 ForEach(names, id: \.self) { n in
                     Button(n) { person = n }
                 }
-            } label: { authorLabel(text) }
+            } label: { authorLabel(text, height: height) }
             .menuStyle(.button)
             .buttonStyle(.plain)
         }
     }
 
-    private func authorLabel(_ text: String) -> some View {
-        HStack(spacing: 4) {
-            Text(text).lineLimit(1)
-            Image(systemName: "chevron.right").font(.caption.bold())
+    private func authorLabel(_ text: String, height: CGFloat) -> some View {
+        VStack(spacing: 4) {
+            YUEVerticalText(text: text, size: 15, color: YUEInk.gold, maxLength: max(40, height - 20), minSize: 11)
+            Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(YUEInk.gold)
         }
-        .foregroundStyle(.secondary)
+        .frame(minWidth: 44)
         .contentShape(Rectangle())
     }
 
@@ -151,11 +231,11 @@ struct YUEBookDetailView: View {
     private func introCard(title: String, text: String, accent: Color) -> some View {
         let long = text.count > 66 || text.filter { $0 == "\n" }.count >= 3
         return VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(.title3, design: .serif).weight(.bold))
+            Text(title).font(YUEInk.serif(20, .bold)).foregroundStyle(YUEInk.gold)
             Text(text)
-                .font(.system(size: 15))
+                .font(YUEInk.serif(15))
                 .lineSpacing(4)
-                .foregroundStyle(Color.primary.opacity(0.85))
+                .foregroundStyle(YUEInk.ivory.opacity(0.9))
                 .lineLimit(summaryExpanded ? nil : 3)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,12 +245,14 @@ struct YUEBookDetailView: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(accent)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .buttonStyle(.plain)
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .yueGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private func wordText(_ book: YUEBook) -> String {
@@ -180,10 +262,11 @@ struct YUEBookDetailView: View {
 
     private func stat(_ v: String, _ l: String) -> some View {
         VStack(spacing: 2) {
-            Text(v).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            Text(l).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(v).font(YUEInk.serif(18, .semibold).monospacedDigit()).foregroundStyle(YUEInk.ivory)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Text(l).font(YUEInk.serif(12)).foregroundStyle(YUEInk.gold).lineLimit(1)
         }
-        .frame(width: 72)
+        .frame(width: 80)
     }
 
     private var isPhone: Bool { sizeClass != .regular }
@@ -205,12 +288,12 @@ private struct DetailChrome: ViewModifier {
                 .navigationBarBackButtonHidden(true)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     HStack {
-                        Button(action: back) { YUECircleIcon(systemName: "chevron.left") }
+                        Button(action: back) { YUEGlassCircle(systemName: "chevron.left") }
                             .buttonStyle(.plain)
                             .accessibilityLabel("返回")
                         Spacer(minLength: 0)
                         Button("编辑", action: edit)
-                            .buttonStyle(YUECapsuleButtonStyle(fill: .clear, foreground: accent, glass: true))
+                            .buttonStyle(YUECapsuleButtonStyle(fill: YUEInk.glassTint, foreground: accent, glass: true))
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 4)

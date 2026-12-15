@@ -17,6 +17,24 @@ enum YUECoverArt {
         return img
     }
 
+    /// 1.23.274 只查缓存、不解码（给 body 用）
+    static func cachedImage(for book: YUEBook) -> UIImage? {
+        guard let url = book.coverURL else { return nil }
+        return images.object(forKey: url.path as NSString)
+    }
+
+    /// 1.23.274 后台读封面并放进同一个缓存（换封面时 store / forget 会一并清掉）
+    static func loadImage(for book: YUEBook) async -> UIImage? {
+        if let c = cachedImage(for: book) { return c }
+        guard let url = book.coverURL else { return nil }
+        let img: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let i = UIImage(contentsOfFile: url.path) else { return nil }
+            return i.preparingForDisplay() ?? i
+        }.value
+        if let img { images.setObject(img, forKey: url.path as NSString) }
+        return img
+    }
+
     /// 封面图平均色（有缓存）；没有封面图返回 nil，调用方退回 coverHex
     static func averageColor(for book: YUEBook) -> UIColor? {
         guard let url = book.coverURL else { return nil }
