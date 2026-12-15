@@ -16,35 +16,64 @@ struct MusicKindChips: View {
     @State private var dragging: String?
     /// 1.23.245 环境音：单独通道，点标签打开「静」页面
     @State private var showJing = false
+    /// 1.23.273 选中底块只有一个，用 matchedGeometryEffect 在胶囊之间滑动
+    @Namespace private var sliderNS
+    /// 1.23.273 切换瞬间底块横向拉长，随后弹回 1
+    @State private var stretch: CGFloat = 1
+    /// 1.23.273 横向分页拖动进度（底块跟手偏一点）
+    @ObservedObject private var drift = MusicChannelDrift.shared
 
-    /// 现有的标签按用户的顺序排；没排过的接在后面（默认：第一个类型、电台、其余类型）
-    private var keys: [String] {
-        var present = kinds.map(\.rawValue)
+    /// 现有的标签按用户的顺序排；没排过的接在后面（默认：第一个类型、电台、其余类型）。音乐页的分页顺序也用它
+    static func orderedKeys(_ kinds: [MusicKind], _ orderRaw: String) -> [String] {
+        var present: [String] = kinds.map(\.rawValue)
         if !present.contains("ambient") { present.append("ambient") }
         present.insert("radio", at: min(1, present.count))
         present.insert("podcast", at: min(2, present.count))
-        let saved = orderRaw.split(separator: ",").map(String.init)
+        let saved: [String] = orderRaw.split(separator: ",").map(String.init)
         return saved.filter { present.contains($0) } + present.filter { !saved.contains($0) }
     }
 
+    private var keys: [String] { Self.orderedKeys(kinds, orderRaw) }
+
+    /// 选中的 key（和音乐页分页 key 一样）
+    private var selectedKey: String {
+        if radio { return "radio" }
+        if podcast { return "podcast" }
+        if kind != .ambient && kinds.contains(kind) { return kind.rawValue }
+        return MusicKind.music.rawValue
+    }
+
     var body: some View {
-        let ks = keys
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(ks, id: \.self) { key in
-                    chipFor(key)
-                        .opacity(dragging == key ? 0.5 : 1)
-                        // 长按拖动换位置
-                        .onDrag {
-                            dragging = key
-                            return NSItemProvider(object: key as NSString)
-                        }
-                        .onDrop(of: [.text], delegate: ChipDrop(key: key, keys: ks, dragging: $dragging) { orderRaw = $0.joined(separator: ",") })
-                }
+        let ks: [String] = keys
+        let sel: String = selectedKey
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                chipRow(ks)
+                    .padding(.vertical, 2)
+                    .animation(MusicChannel.spring, value: sel)
             }
-            .padding(.vertical, 2)
+            .onChange(of: sel) { _, new in
+                pulse()
+                withAnimation(MusicChannel.spring) { proxy.scrollTo(new) }
+            }
         }
         .fullScreenCover(isPresented: $showJing) { JingAmbientRoot() }
+    }
+
+    private func chipRow(_ ks: [String]) -> some View {
+        HStack(spacing: 10) {
+            ForEach(ks, id: \.self) { key in
+                chipFor(key)
+                    .opacity(dragging == key ? 0.5 : 1)
+                    // 长按拖动换位置
+                    .onDrag {
+                        dragging = key
+                        return NSItemProvider(object: key as NSString)
+                    }
+                    .onDrop(of: [.text], delegate: ChipDrop(key: key, keys: ks, dragging: $dragging) { orderRaw = $0.joined(separator: ",") })
+                    .id(key)
+            }
+        }
     }
 
     @ViewBuilder private func chipFor(_ key: String) -> some View {
@@ -60,17 +89,47 @@ struct MusicKindChips: View {
     }
 
     private func chip(_ title: String, _ icon: String, on: Bool, _ act: @escaping () -> Void) -> some View {
-        Button { withAnimation(.snappy) { act() } } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.body.weight(.semibold))
-                if on { Text(title).font(.subheadline.weight(.semibold)) }
-            }
-            .padding(.horizontal, on ? 16 : 14).frame(height: 44)
-            .foregroundStyle(on ? Color.white : Color.primary)
-            .background(on ? Color.pink.opacity(0.9) : Color.primary.opacity(0.08), in: Capsule())
+        Button { withAnimation(MusicChannel.spring) { act() } } label: {
+            chipLabel(title, icon, on: on)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+    }
+
+    private func chipLabel(_ title: String, _ icon: String, on: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.body.weight(.semibold))
+            if on { Text(title).font(.subheadline.weight(.semibold)).lineLimit(1) }
+        }
+        .padding(.horizontal, on ? 16 : 14).frame(height: 44)
+        .foregroundStyle(on ? Color.white : Color.primary)
+        .background { chipBackground(on) }
+    }
+
+    /// 选中：唯一的滑块（matchedGeometryEffect 跟着选中项走）；没选中：灰底
+    @ViewBuilder private func chipBackground(_ on: Bool) -> some View {
+        if on {
+            Capsule().fill(Color.pink.opacity(0.9))
+                .matchedGeometryEffect(id: "musicChannelSlider", in: sliderNS)
+                .scaleEffect(x: sliderScale, y: 1)
+                .offset(x: drift.frac * 16)
+        } else {
+            Capsule().fill(Color.primary.opacity(0.08))
+        }
+    }
+
+    private var sliderScale: CGFloat {
+        let dragged: CGFloat = 1 + min(abs(drift.frac), 1) * (MusicChannel.maxStretch - 1)
+        return max(stretch, dragged)
+    }
+
+    /// 切换时底块先拉长一点，再带回弹落回原比例
+    private func pulse() {
+        withAnimation(.easeOut(duration: 0.12)) { stretch = MusicChannel.maxStretch }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            withAnimation(MusicChannel.settle) { stretch = 1 }
+        }
     }
 }
 
@@ -409,6 +468,8 @@ struct MusicCoverFlow: View {
     @Binding var current: String?
     @State private var pos: CGFloat = 0        // 停下时的整数位置
     @State private var drag: CGFloat = 0       // 拖动中的偏移（单位：张）
+    /// 1.23.273 手指按着轮播：横拖时暂停音乐页外层左右翻页
+    @GestureState private var touching = false
 
     var body: some View {
         let side: CGFloat = Device.isPad ? 300 : 220
@@ -437,11 +498,14 @@ struct MusicCoverFlow: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 12)
+                    .updating($touching) { _, state, _ in state = true }
                     .onChanged { v in
                         guard abs(v.translation.width) > abs(v.translation.height) || drag != 0 else { return }
+                        MusicPagerGate.shared.set(true)
                         drag = -v.translation.width / unit
                     }
                     .onEnded { v in
+                        MusicPagerGate.shared.set(false)
                         guard drag != 0 else { return }
                         let t = (pos - v.predictedEndTranslation.width / unit).rounded()
                         go(to: Int(t), animated: true)
@@ -449,6 +513,8 @@ struct MusicCoverFlow: View {
             )
         }
         .frame(height: side + refl + 24)
+        .onChange(of: touching) { _, t in if !t { MusicPagerGate.shared.set(false) } }
+        .onDisappear { MusicPagerGate.shared.set(false) }
         .onAppear {
             if current == nil { current = albums.first?.id }
             pos = CGFloat(albums.firstIndex { $0.id == current } ?? 0)

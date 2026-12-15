@@ -82,6 +82,11 @@ struct MusicHomeView: View {
     @State private var kind: MusicKind = .music
     @State private var radio = false
     @State private var podcast = false
+    /// 1.23.273 横向分页当前页（通道 key），和 kind / radio / podcast 双向同步
+    @State private var pageID: String?
+    @AppStorage("musicChipOrder") private var chipOrder = ""
+    /// 点胶囊触发的程序滚动进行中：途经的页不算用户选中（跨几页时 scrollPosition 可能先报中间页）
+    @State private var pageGuard = MusicPageGuard()
     @State private var showAPI = false
     /// 1.23.252 补 第五阶段 电影级背景（专辑页 / 歌手页 / 播放页背景）
     @AppStorage(CinematicPrefs.master) private var cinematicOn = true
@@ -112,79 +117,8 @@ struct MusicHomeView: View {
                     Text("在「文件源」里长按存放音乐的文件夹，选「添加到音乐库」，再选目录里的内容（音乐、有声书、环境音）。所有网盘、WebDAV、SMB、Emby 和 Jellyfin 都可以。")
                 }
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        let kinds = store.kindsPresent
-                        MusicKindChips(kinds: kinds, kind: $kind, radio: $radio, podcast: $podcast)
-                        if radio {
-                            MusicRadioSection()
-                        } else if podcast {
-                            MusicPodcastSection()
-                        } else if kind == .music || !kinds.contains(kind) {
-                        // 顶部分段标签已去掉（1.23.12），入口在主页「收藏」卡片里；子页面左上角回主页
-                        if tab != 5 {
-                            HStack(spacing: 10) {
-                                Button { withAnimation { tab = 5; endSelect() } } label: {
-                                    Label("主页", systemImage: "chevron.left").font(.subheadline.weight(.semibold))
-                                }
-                                .buttonStyle(.plain).foregroundStyle(Color.pink)
-                                Text([0: "专辑", 1: "歌手", 2: "歌曲", 4: "歌单", 3: "文件夹", 6: "MV"][tab] ?? "").font(.title3.bold())
-                                Spacer()
-                                if tab == 1 {
-                                    if let sel = artistPick {
-                                        Button("合并（\(sel.count)）") { askMerge = true }
-                                            .font(.subheadline.weight(.semibold)).disabled(sel.count < 2)
-                                        Button("取消") { artistPick = nil }.font(.subheadline)
-                                    } else {
-                                        Button("选择") { artistPick = [] }.font(.subheadline.weight(.semibold))
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .confirmationDialog("合并后显示哪个名字？", isPresented: $askMerge, titleVisibility: .visible) {
-                                ForEach(Array(artistPick ?? []).sorted(), id: \.self) { n in
-                                    Button(n) {
-                                        for o in artistPick ?? [] where o != n { ArtistAlias.shared.merge(o, into: n) }
-                                        artistPick = nil
-                                    }
-                                }
-                                Button("取消", role: .cancel) {}
-                            } message: { Text("只改归类，不改歌曲标签；歌曲、专辑、MV 都归到这位歌手。可在歌手页 ⋯ 里取消合并。") }
-                        }
-                        if let s = store.scanning, store.showsNote(.music) {
-                            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
-                        } else if let r = store.lastResult, store.showsNote(.music) {
-                            Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
-                        }
-                        switch tab == 5 && !q.isEmpty ? 2 : tab {
-                        case 5: MusicHomeSections(openTab: { t in withAnimation { tab = t } })
-                        case 0: albumGrid(filtered(store.albums))
-                        case 1: artistList
-                        case 2: songList
-                        case 4: MusicPlaylistsSection()
-                        case 6: MusicMVGrid(list: store.allMVs)
-                        default: folderList
-                        }
-                        } else {
-                            let ks = MusicStore.store(forKind: kind)
-                            if let s = ks.scanning, ks.showsNote(kind) {
-                                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
-                            } else if let r = ks.lastResult, ks.showsNote(kind) {
-                                Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { ks.lastResult = nil }
-                            }
-                            if kind == .audiobook && q.isEmpty {
-                                AudiobookHome(books: store.books(.audiobook))
-                            } else {
-                                bookGrid(filtered(store.books(kind)), kind: kind)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, player.current == nil ? 30 : 100)
-                }
-                .modifier(BookTagRefresh(on: bookPage))
-                // 1.23.272 有声书首页：深色底 + 封面主色径向渐变（用户批准，只此一页；换书时交叉淡入，不持续动画）
-                .background { if bookPage { AudiobookHomeBackdrop() } }
+                // 1.23.273 通道分段控件：顶部胶囊固定，下面每个通道一页，左右滑 / 点胶囊切换（同一个弹簧）
+                channelBody
             }
         }
         .onAppear { MusicArtworkQueueWatch.shared.start(); AlbumPaletteStore.warm() }     // 1.23.252 补 换歌时预取当前 / 下一首封面（只读播放队列）；主色缓存后台预读
@@ -277,6 +211,177 @@ struct MusicHomeView: View {
         .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
         .sheet(isPresented: $showCinematic) { MusicCinematicSettingsView() }
         .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+    }
+
+    // MARK: 1.23.273 通道分页（音乐 / 有声书 / 电台 / 播客 …，顺序跟胶囊一样；环境音点了是打开「静」，不是页）
+
+    /// 当前选中的通道 key（和胶囊的 key 一样："music" / "audiobook" / "radio" / "podcast"）
+    private var selectedKey: String {
+        if radio { return "radio" }
+        if podcast { return "podcast" }
+        let ks: [MusicKind] = store.kindsPresent
+        if kind != .ambient && ks.contains(kind) { return kind.rawValue }
+        return MusicKind.music.rawValue
+    }
+
+    private func pageKeys(_ kinds: [MusicKind]) -> [String] {
+        MusicKindChips.orderedKeys(kinds, chipOrder).filter { $0 != MusicKind.ambient.rawValue }
+    }
+
+    private var channelBody: some View {
+        let kinds: [MusicKind] = store.kindsPresent
+        let keys: [String] = pageKeys(kinds)
+        let cur: String = selectedKey
+        let bookIndex: Int? = keys.firstIndex(of: MusicKind.audiobook.rawValue)
+        return VStack(spacing: 0) {
+            MusicKindChips(kinds: kinds, kind: $kind, radio: $radio, podcast: $podcast)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+                .zIndex(1)
+            MusicChannelPager(keys: keys, current: cur, pageID: $pageID) { k in
+                channelPage(k)
+            }
+        }
+        // 1.23.273 有声书背景只铺在有声书这一页后面，跟着页面左右滑（整屏，含顶部胶囊 / 导航栏后面）
+        .background { MusicChannelBookBackdrop(index: bookIndex) }
+        .onAppear {
+            if pageID == nil {
+                pageGuard.begin(cur)        // 首次布局时 scrollPosition 可能先报第一页，不能把选中改过去
+                pageID = cur
+            }
+        }
+        .onChange(of: pageID) { _, id in pageSettled(id) }
+        .onChange(of: cur) { _, new in selectionChanged(new) }
+    }
+
+    /// 用户左右滑停在某一页：把选中状态改过去
+    private func pageSettled(_ id: String?) {
+        guard let id else { return }
+        if id == selectedKey { pageGuard.clear(); return }
+        if pageGuard.blocks(id) { return }
+        withAnimation(MusicChannel.spring) { applyChannel(id) }
+    }
+
+    private func applyChannel(_ id: String) {
+        if id == "radio" {
+            podcast = false; radio = true
+        } else if id == "podcast" {
+            radio = false; podcast = true
+        } else if let k = MusicKind(rawValue: id) {
+            radio = false; podcast = false; kind = k
+        }
+    }
+
+    /// 选中变了（点胶囊 / 滑页）：轻触反馈；点胶囊时页面用同一个弹簧滑过去
+    private func selectionChanged(_ new: String) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        if pageID != new {
+            pageGuard.begin(new)
+            withAnimation(MusicChannel.spring) { pageID = new }
+        }
+    }
+
+    /// 一个通道一页，各自竖向滚动
+    private func channelPage(_ k: String) -> some View {
+        let bottom: CGFloat = player.current == nil ? 30 : 100
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                pageContent(k)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, bottom)
+        }
+        .modifier(BookTagRefresh(on: k == MusicKind.audiobook.rawValue))
+    }
+
+    @ViewBuilder private func pageContent(_ k: String) -> some View {
+        if k == "radio" {
+            MusicRadioSection()
+        } else if k == "podcast" {
+            MusicPodcastSection()
+        } else if let mk = MusicKind(rawValue: k), mk != .music {
+            bookPageContent(mk)
+        } else {
+            musicPageContent
+        }
+    }
+
+    @ViewBuilder private var musicPageContent: some View {
+        // 顶部分段标签已去掉（1.23.12），入口在主页「收藏」卡片里；子页面左上角回主页
+        if tab != 5 { musicTabHeader }
+        musicScanNote
+        musicTabBody
+    }
+
+    private var musicTabHeader: some View {
+        HStack(spacing: 10) {
+            Button { withAnimation { tab = 5; endSelect() } } label: {
+                Label("主页", systemImage: "chevron.left").font(.subheadline.weight(.semibold))
+            }
+            .buttonStyle(.plain).foregroundStyle(Color.pink)
+            Text(Self.tabTitles[tab] ?? "").font(.title3.bold())
+            Spacer()
+            if tab == 1 { artistPickButtons }
+        }
+        .buttonStyle(.plain)
+        .confirmationDialog("合并后显示哪个名字？", isPresented: $askMerge, titleVisibility: .visible) {
+            ForEach(Array(artistPick ?? []).sorted(), id: \.self) { n in
+                Button(n) {
+                    for o in artistPick ?? [] where o != n { ArtistAlias.shared.merge(o, into: n) }
+                    artistPick = nil
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { Text("只改归类，不改歌曲标签；歌曲、专辑、MV 都归到这位歌手。可在歌手页 ⋯ 里取消合并。") }
+    }
+
+    private static let tabTitles: [Int: String] = [0: "专辑", 1: "歌手", 2: "歌曲", 4: "歌单", 3: "文件夹", 6: "MV"]
+
+    @ViewBuilder private var artistPickButtons: some View {
+        if let sel = artistPick {
+            Button("合并（\(sel.count)）") { askMerge = true }
+                .font(.subheadline.weight(.semibold)).disabled(sel.count < 2)
+            Button("取消") { artistPick = nil }.font(.subheadline)
+        } else {
+            Button("选择") { artistPick = [] }.font(.subheadline.weight(.semibold))
+        }
+    }
+
+    @ViewBuilder private var musicScanNote: some View {
+        if let s = store.scanning, store.showsNote(.music) {
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
+        } else if let r = store.lastResult, store.showsNote(.music) {
+            Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
+        }
+    }
+
+    @ViewBuilder private var musicTabBody: some View {
+        switch tab == 5 && !q.isEmpty ? 2 : tab {
+        case 5: MusicHomeSections(openTab: { t in withAnimation { tab = t } })
+        case 0: albumGrid(filtered(store.albums))
+        case 1: artistList
+        case 2: songList
+        case 4: MusicPlaylistsSection()
+        case 6: MusicMVGrid(list: store.allMVs)
+        default: folderList
+        }
+    }
+
+    /// 有声书 / 其他书类：扫描提示 + 有声书首页或书格子
+    @ViewBuilder private func bookPageContent(_ k: MusicKind) -> some View {
+        let ks: MusicStore = MusicStore.store(forKind: k)
+        if let s = ks.scanning, ks.showsNote(k) {
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
+        } else if let r = ks.lastResult, ks.showsNote(k) {
+            Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { ks.lastResult = nil }
+        }
+        if k == .audiobook && q.isEmpty {
+            AudiobookHome(books: store.books(.audiobook))
+        } else {
+            bookGrid(filtered(store.books(k)), kind: k)
+        }
     }
 
     private func match(_ s: String) -> Bool { store.matches(s, q) }
