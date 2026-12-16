@@ -217,6 +217,8 @@ struct MusicHomeView: View {
                     }
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
+                // 1.23.281 电台通道：右上 ⋯ 不用粉色强调，改白色（iOS 26 工具栏玻璃底 = 冰川白玻璃）；其他通道不变
+                .tint(radio ? Color.white : nil)
             }
         }
         .sheet(isPresented: $showAPI) { MusicAPISettingsView() }

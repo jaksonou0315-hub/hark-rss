@@ -80,7 +80,7 @@ private struct RadioToastHost: ViewModifier {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 18).padding(.vertical, 10)
-                    .radioGlassCapsule(tint: RadioPalette.deepSea.opacity(0.35))
+                    .radioGlassCapsule(tint: RadioPalette.night.opacity(0.40))
                     .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .allowsHitTesting(false)
@@ -107,7 +107,7 @@ struct RadioSheetBackground: View {
     var body: some View {
         ZStack {
             Rectangle().fill(.ultraThinMaterial)
-            LinearGradient(colors: [RadioPalette.haze.opacity(0.55), RadioPalette.deepSea.opacity(0.92)],
+            LinearGradient(colors: [RadioPalette.periwinkle.opacity(0.55), RadioPalette.night.opacity(0.92)],
                            startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
@@ -182,7 +182,7 @@ struct RadioSearchField: View {
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 50)
-        .radioGlass(18, tint: RadioPalette.glacier.opacity(0.16))
+        .radioGlass(18, tint: Color(red: 0.72, green: 0.78, blue: 1.0).opacity(0.18))
     }
 }
 
@@ -222,12 +222,12 @@ struct RadioTileLabel: View {
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .shadow(color: RadioPalette.deepSea.opacity(0.35), radius: 4, y: 1)
+                .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)
             Text(RadioStore.formatLabel(station))
                 .font(.caption)
-                .foregroundStyle(RadioPalette.glacier.opacity(0.85))
+                .foregroundStyle(RadioPalette.glacier.opacity(0.88))
                 .lineLimit(1)
-                .shadow(color: RadioPalette.deepSea.opacity(0.30), radius: 3, y: 1)
+                .shadow(color: RadioPalette.inkShadow, radius: 3, y: 1)
         }
         .padding(8)
         .frame(width: side, alignment: .center)
@@ -246,7 +246,7 @@ struct RadioTileLabel: View {
         if playing {
             RadioLevel(color: .white, on: MusicPlayer.shared.playing, bars: 4, height: 12)
                 .padding(8)
-                .background(RadioPalette.deepSea.opacity(0.4), in: Capsule())
+                .background(RadioPalette.night.opacity(0.45), in: Capsule())
                 .padding(inner * 0.07)
         }
     }
@@ -392,6 +392,9 @@ struct RadioGridPage: View {
                 if selecting { endSelect() } else { picked = []; withAnimation(.snappy) { selecting = true } }
             }
             .fontWeight(.semibold)
+            // 1.23.281 不再用粉色强调：白字（iOS 26 工具栏自带玻璃底 = 冰川白玻璃）
+            .tint(Color.white)
+            .foregroundStyle(Color.white)
             }
         }
     }
@@ -408,7 +411,7 @@ struct RadioGridPage: View {
                 }
                 .padding(6)
             }
-            .radioGlass(28, tint: RadioPalette.deepSea.opacity(0.12))
+            .radioGlass(28, tint: RadioPalette.cardTint)
         }
     }
 
@@ -435,15 +438,15 @@ struct RadioGridPage: View {
     }
 
     @ViewBuilder private func cell(_ s: RadioStation, side: CGFloat, playing: Bool) -> some View {
+        // 1.23.281 红色减号只在点「选择」后出现；平时整理页没有
         if selecting {
             Button { toggle(s.id) } label: {
                 RadioTileLabel(station: s, side: side, playing: playing)
                     .overlay(alignment: .topTrailing) { RadioCheck(on: picked.contains(s.id)).padding(side * 0.05) }
             }
             .buttonStyle(.plain)
-        } else if organize {
-            RadioTile(station: s, side: side, playing: playing, onRename: { newName = s.name; renaming = s })
-                .overlay(alignment: .topLeading) { minus(s) }
+            .overlay(alignment: .topLeading) { minus(s) }
+            .transition(.opacity)
         } else {
             RadioTile(station: s, side: side, playing: playing, onRename: { newName = s.name; renaming = s })
         }
@@ -495,7 +498,7 @@ struct RadioGridPage: View {
         .font(.body.weight(.semibold))
         .foregroundStyle(.white)
         .padding(.leading, 20).padding(.trailing, 10).padding(.vertical, 8)
-        .radioGlassCapsule(tint: RadioPalette.deepSea.opacity(0.35))
+        .radioGlassCapsule(tint: RadioPalette.night.opacity(0.40))
         .frame(maxWidth: 560)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
@@ -680,11 +683,13 @@ struct RadioSubsPage: View {
         ToolbarItem(placement: .topBarTrailing) {
             Button { adding = true } label: { Image(systemName: "plus") }
                 .accessibilityLabel("添加订阅")
+                .tint(Color.white)
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button("刷新全部") { Task { await refreshAll() } }
                 .fontWeight(.semibold)
                 .disabled(radio.subs.isEmpty || busyAll)
+                .tint(Color.white)
         }
     }
 

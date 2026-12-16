@@ -555,36 +555,31 @@ struct RadioLogo: View {
         }
     }
 
-    /// 1.23.279 柔和渐变（五个主题色，按台原来的颜色固定映射），不再用深色饱和渐变
-    private var pastel: RadioPastel { RadioPastel.of(station) }
-
-    private var gradient: LinearGradient { pastel.gradient }
-
+    /// 1.23.281 没有台标：梦幻风景小图（RadioScene1…8，按台名哈希固定选一张）+ 下沿柔和压暗，白字；外面一圈玻璃白边 + 顶部高光
     @ViewBuilder private var generated: some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         ZStack(alignment: .topLeading) {
-            gradient
+            RadioSceneFill(name: station.name, width: size, height: size)
             if letter { letterFace } else { textFace }
         }
         .frame(width: size, height: size)
         .clipShape(shape)
-        .overlay { shape.stroke(Color.white.opacity(0.45), lineWidth: 0.8) }
+        .overlay { shape.fill(RadioPalette.sheen).allowsHitTesting(false) }
+        .overlay { shape.stroke(RadioPalette.rim, lineWidth: 1.0) }
     }
 
     private var letterFace: some View {
-        let p: RadioPastel = pastel
-        return Text(RadioArt.initial(station.name))
+        Text(RadioArt.initial(station.name))
             .font(.system(size: size * 0.42, weight: .heavy, design: .rounded))
-            .foregroundStyle(p.ink)
-            .shadow(color: p.inkShadow, radius: size * 0.03, y: size * 0.01)
+            .foregroundStyle(Color.white)
+            .shadow(color: RadioPalette.inkShadow, radius: size * 0.03, y: size * 0.01)
             .frame(width: size, height: size)
     }
 
     private var textFace: some View {
         let parts: (String, String) = RadioArt.faceText(station.name)
-        let p: RadioPastel = pastel
         return ZStack(alignment: .topLeading) {
-            RadioBadge(size: size, ink: p.ink, fill: p.badgeFill)
+            RadioBadge(size: size, ink: Color.white, fill: Color.white.opacity(0.22))
                 .padding(size * 0.09)
             VStack(alignment: .leading, spacing: 0) {
                 Spacer(minLength: 0)
@@ -593,8 +588,8 @@ struct RadioLogo: View {
                     Text(parts.1).font(.system(size: size * 0.105, weight: .medium)).lineLimit(1).minimumScaleFactor(0.6).opacity(0.88)
                 }
             }
-            .foregroundStyle(p.ink)
-            .shadow(color: p.inkShadow, radius: max(size * 0.025, 1.5), y: 0.5)
+            .foregroundStyle(Color.white)
+            .shadow(color: RadioPalette.inkShadow, radius: max(size * 0.025, 1.5), y: 0.5)
             .padding(size * 0.09)
             .frame(width: size, height: size, alignment: .bottomLeading)
         }
@@ -615,6 +610,7 @@ struct RadioBadge: View {
             .padding(.horizontal, max(size * 0.05, 5))
             .padding(.vertical, max(size * 0.025, 3))
             .background(fill, in: Capsule())
+            .overlay { Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.6) }
     }
 }
 

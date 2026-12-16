@@ -7,10 +7,21 @@ import SwiftUI
 //         只有播放页壁纸是动的（用户 2026-12-17 特许）：很慢的漂移 + 流光，换台交叉淡入；「减弱动态效果」时完全静止
 // - 玻璃：磨砂卡片（iOS 26 glassEffect / 旧系统 ultraThinMaterial + 白色高光描边）、玻璃圆钮、渐变胶囊按钮（天蓝 → 薰衣草）
 // 图片都是资源目录里的 JPEG，Image(name) 交给系统解码缓存，body 里不取色、不解码
+// 1.23.281「梦幻蓝紫玻璃」：首页 / 推入页背景换黄昏蓝紫湖（RadioBgDusk，长春花蓝 → 薰衣草天、粉橙日落倒影、湖面往下沉到蓝紫深海蓝），
+//   四张播放页壁纸换成同一调子的新图（动效不变）；玻璃统一蓝紫冷调磨砂 + 白色细亮边 + 顶部高光；
+//   台标改「圆角玻璃块 + 梦幻风景小图」（RadioScene1…8 按台名哈希选，有真台标用真台标）；NOW PLAYING 封面改圆形玻璃泡、三个按钮改玻璃水泡
 
 enum RadioPalette {
-    /// 蓝湖页面上卡片的染色：1.23.279 改成很淡的冰川白（更亮更透，像概念图），白字靠柔和阴影
-    static let cardTint: Color = Color(red: 0.93, green: 0.95, blue: 0.97).opacity(0.08)
+    /// 玻璃卡片的染色：1.23.281 改成蓝紫冷调（长春花蓝），通透薄玻璃，白字靠柔和阴影
+    static let cardTint: Color = Color(red: 0.52, green: 0.56, blue: 0.95).opacity(0.16)
+    /// 长春花蓝（天顶）
+    static let periwinkle: Color = Color(red: 0.48, green: 0.55, blue: 0.93)
+    /// 夜蓝紫（背景底色 / 压暗用，代替纯黑，不发灰）
+    static let night: Color = Color(red: 0.12, green: 0.13, blue: 0.36)
+    /// 冰川白 / 雾霾蓝玻璃按钮的染色（代替原来的粉色强调）
+    static let iceTint: Color = Color(red: 0.78, green: 0.86, blue: 1.0).opacity(0.22)
+    /// 字的柔和阴影色
+    static let inkShadow: Color = Color(red: 0.10, green: 0.10, blue: 0.32).opacity(0.45)
     /// 雾霾蓝
     static let haze: Color = Color(red: 0.56, green: 0.66, blue: 0.79)
     /// 薰衣草紫
@@ -37,8 +48,14 @@ enum RadioPalette {
 
     /// 玻璃高光描边：左上亮白 → 中段几乎透明 → 右下一点薰衣草
     static var rim: LinearGradient {
-        LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.10), lavender.opacity(0.30)],
+        LinearGradient(colors: [Color.white.opacity(0.78), Color.white.opacity(0.22), lavender.opacity(0.40)],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    /// 1.23.281 玻璃顶部高光（上沿一层白光，往下淡掉）
+    static var sheen: LinearGradient {
+        LinearGradient(colors: [Color.white.opacity(0.20), Color.white.opacity(0.04), Color.white.opacity(0)],
+                       startPoint: .top, endPoint: .center)
     }
 }
 
@@ -121,15 +138,15 @@ struct RadioFillImage: View {
     }
 }
 
-/// 首页 / 推入页的静态蓝湖背景（模糊已烘进图里；上面一层淡雾霾蓝、下面沉到深海蓝，白字看得清）
+/// 首页 / 推入页的静态背景（名字沿用）：1.23.281 换黄昏蓝紫湖 RadioBgDusk（长春花蓝 → 薰衣草天、粉紫云、粉橙日落倒影，湖面往下成蓝紫深海蓝）；
+/// 不动画。上沿 / 下沿用夜蓝紫轻压（不用黑，不发灰）
 struct RadioLakeBackground: View {
     var body: some View {
         ZStack {
-            RadioPalette.deepSea
-            RadioFillImage(name: "RadioBgLake")
-            // 1.23.279 压暗减轻：整体明亮清新，只在最上（状态栏字）和最下（迷你条）稍沉一点
-            LinearGradient(colors: [RadioPalette.deepSea.opacity(0.16), RadioPalette.haze.opacity(0.04),
-                                    RadioPalette.deepSea.opacity(0.10), RadioPalette.deepSea.opacity(0.42)],
+            RadioPalette.night
+            RadioFillImage(name: "RadioBgDusk")
+            LinearGradient(colors: [RadioPalette.night.opacity(0.18), Color.clear,
+                                    RadioPalette.night.opacity(0.06), RadioPalette.night.opacity(0.46)],
                            startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
@@ -146,7 +163,7 @@ struct RadioLiveWallpaper: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            RadioPalette.night
             ZStack {
                 ForEach([wallpaper], id: \.self) { w in
                     RadioDriftLayer(wallpaper: w, still: reduceMotion)
@@ -247,9 +264,11 @@ struct RadioLightSweep: View {
 struct RadioWallpaperShade: View {
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color.black.opacity(0.30), Color.black.opacity(0.06), Color.black.opacity(0.22), Color.black.opacity(0.62)],
+            // 1.23.281 压暗改夜蓝紫（原来纯黑发灰），壁纸更饱和
+            LinearGradient(colors: [RadioPalette.night.opacity(0.34), RadioPalette.night.opacity(0.04),
+                                    RadioPalette.night.opacity(0.22), RadioPalette.night.opacity(0.66)],
                            startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Color.clear, Color.black.opacity(0.28)], center: .center, startRadius: 160, endRadius: 620)
+            RadialGradient(colors: [Color.clear, RadioPalette.night.opacity(0.30)], center: .center, startRadius: 160, endRadius: 620)
         }
         .allowsHitTesting(false)
     }
@@ -325,14 +344,18 @@ struct RadioGlassSurface<S: Shape>: View {
 
     var body: some View {
         base
-            .overlay { shape.stroke(RadioPalette.rim, lineWidth: 0.9) }
+            .overlay { shape.fill(RadioPalette.sheen).allowsHitTesting(false) }
+            .overlay { shape.stroke(RadioPalette.rim, lineWidth: 1.0) }
     }
+
+    /// 1.23.281 默认染色 = 蓝紫冷调
+    private var tintColor: Color { tint ?? RadioPalette.cardTint }
 
     @ViewBuilder private var base: some View {
         if lite {
             ZStack {
-                shape.fill(Color.white.opacity(0.13))
-                if let tint { shape.fill(tint) }
+                shape.fill(Color(red: 0.80, green: 0.82, blue: 1.0).opacity(0.12))
+                shape.fill(tintColor)
             }
         } else {
             glass
@@ -341,11 +364,11 @@ struct RadioGlassSurface<S: Shape>: View {
 
     @ViewBuilder private var glass: some View {
         if #available(iOS 26.0, *) {
-            Color.clear.glassEffect(Glass.clear.tint(tint ?? RadioPalette.glacier.opacity(0.10)), in: shape)
+            Color.clear.glassEffect(Glass.clear.tint(tintColor), in: shape)
         } else {
             ZStack {
-                shape.fill(.ultraThinMaterial).opacity(0.62)
-                shape.fill(tint ?? RadioPalette.glacier.opacity(0.10))
+                shape.fill(.ultraThinMaterial).opacity(0.55)
+                shape.fill(tintColor)
             }
         }
     }
@@ -604,5 +627,156 @@ struct RadioTopFade: ViewModifier {
             Color.black
         }
         .ignoresSafeArea(edges: .bottom)
+    }
+}
+
+// MARK: - 1.23.281 梦幻风景小图（台标 / 玻璃泡封面的底图）
+
+/// 八张风景 / 星空 / 日落小图（RadioScene1…8，400px JPEG），按台名哈希固定选一张
+enum RadioScene {
+    static let count: Int = 8
+
+    static func index(_ name: String) -> Int {
+        var h: UInt32 = 2166136261
+        for b in name.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+        return Int(h % UInt32(count)) + 1
+    }
+
+    static func asset(_ name: String) -> String {
+        "RadioScene" + String(index(name))
+    }
+}
+
+/// 风景小图 + 下沿柔和压暗（左下白字看得清）
+struct RadioSceneFill: View {
+    let name: String
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        let shade: LinearGradient = LinearGradient(
+            colors: [Color.clear, RadioPalette.night.opacity(0.10), RadioPalette.night.opacity(0.48)],
+            startPoint: .top, endPoint: .bottom)
+        return ZStack {
+            Image(RadioScene.asset(name))
+                .resizable()
+                .scaledToFill()
+                .frame(width: width, height: height)
+                .clipped()
+            Rectangle().fill(shade)
+        }
+        .frame(width: width, height: height)
+    }
+}
+
+// MARK: - 1.23.281 NOW PLAYING 圆形玻璃泡封面
+
+/// 圆形玻璃泡：里面放台标（有真台标用真台标；否则梦幻风景小图 + 左下台名大字 / 副名），内高光 + 白色细描边 + 柔和阴影
+struct RadioBubbleCover: View {
+    let station: RadioStation
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            content
+            RadioBubbleGloss(size: size)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: RadioPalette.night.opacity(0.35), radius: size * 0.10, y: size * 0.05)
+    }
+
+    @ViewBuilder private var content: some View {
+        if station.logo != nil {
+            MusicCover(cover: station.logo, size: size, corner: size / 2)
+                .clipShape(Circle())
+        } else {
+            ZStack(alignment: .bottomLeading) {
+                RadioSceneFill(name: station.name, width: size, height: size)
+                label
+            }
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+        }
+    }
+
+    private var label: some View {
+        let parts: (String, String) = RadioArt.faceText(station.name)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(parts.0)
+                .font(.system(size: size * 0.15, weight: .heavy))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            if !parts.1.isEmpty {
+                Text(parts.1)
+                    .font(.system(size: size * 0.10, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .opacity(0.85)
+            }
+        }
+        .foregroundStyle(Color.white)
+        .shadow(color: RadioPalette.inkShadow, radius: max(size * 0.03, 2), y: 1)
+        .frame(maxWidth: size * 0.70, alignment: .leading)
+        .padding(.leading, size * 0.15)
+        .padding(.bottom, size * 0.20)
+    }
+}
+
+/// 玻璃泡的光：边缘一圈内发光 + 左上高光 + 右下小亮点 + 白色细描边
+struct RadioBubbleGloss: View {
+    let size: CGFloat
+
+    var body: some View {
+        let edge: RadialGradient = RadialGradient(
+            colors: [Color.white.opacity(0), Color.white.opacity(0.04), Color.white.opacity(0.30)],
+            center: .center, startRadius: size * 0.30, endRadius: size * 0.50)
+        let top: LinearGradient = LinearGradient(
+            colors: [Color.white.opacity(0.55), Color.white.opacity(0)],
+            startPoint: .top, endPoint: .bottom)
+        let ring: LinearGradient = LinearGradient(
+            colors: [Color.white.opacity(0.90), Color.white.opacity(0.30), RadioPalette.lavender.opacity(0.55)],
+            startPoint: .topLeading, endPoint: .bottomTrailing)
+        return ZStack {
+            Circle().fill(edge)
+            Ellipse()
+                .fill(top)
+                .frame(width: size * 0.56, height: size * 0.26)
+                .offset(x: -size * 0.06, y: -size * 0.30)
+            Circle()
+                .fill(Color.white.opacity(0.55))
+                .frame(width: size * 0.05, height: size * 0.05)
+                .blur(radius: size * 0.012)
+                .offset(x: size * 0.30, y: size * 0.27)
+            Circle().stroke(ring, lineWidth: max(size * 0.010, 1.2))
+        }
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 1.23.281 透明玻璃水泡圆钮（NOW PLAYING 三个按钮）
+
+struct RadioBubbleButtonBack: View {
+    let size: CGFloat
+
+    var body: some View {
+        let fill: RadialGradient = RadialGradient(
+            colors: [Color.white.opacity(0.26), RadioPalette.periwinkle.opacity(0.14), Color.white.opacity(0.10)],
+            center: UnitPoint(x: 0.35, y: 0.30), startRadius: 1, endRadius: size * 0.62)
+        return ZStack {
+            Circle().fill(.ultraThinMaterial).opacity(0.35)
+            Circle().fill(fill)
+            RadioBubbleGloss(size: size)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: RadioPalette.night.opacity(0.28), radius: size * 0.16, y: size * 0.06)
+    }
+}
+
+extension View {
+    /// 玻璃水泡圆钮底
+    func radioBubbleButton(_ size: CGFloat) -> some View {
+        background { RadioBubbleButtonBack(size: size) }
     }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 // NOW PLAYING 大卡 + 我的收藏 + 我的电台；右上 ⋯ 菜单（导入电台 / 排序 / 电台订阅 / 设置）。
 // 手机：我的电台横向滑动；iPad 宽屏（regular 且实测宽 ≥ 600）：自适应多列格子，大卡限宽。
 // 1.23.278 换「蓝湖」主题：静态晨雾蓝湖背景（不动画）+ 多层磨砂玻璃卡片；布局 / 功能 / 文字不变。
+// 1.23.281「梦幻蓝紫玻璃」：NOW PLAYING 大卡改通透蓝紫薄玻璃，封面改圆形玻璃泡，三个按钮改玻璃水泡；⋯ 改冰川白玻璃。
 
 struct MusicRadioSection: View {
     @ObservedObject private var radio = RadioStore.shared
@@ -74,7 +75,7 @@ struct MusicRadioSection: View {
             Text("NOW PLAYING")
                 .font(.system(size: 22, weight: .heavy))
                 .foregroundStyle(.white)
-                .shadow(color: RadioPalette.deepSea.opacity(0.35), radius: 6, y: 1)
+                .shadow(color: RadioPalette.inkShadow, radius: 6, y: 1)
             Spacer()
             Button {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { menuOpen.toggle() }
@@ -83,7 +84,7 @@ struct MusicRadioSection: View {
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .radioGlassCircle(tint: RadioPalette.cardTint)
+                    .radioGlassCircle(tint: RadioPalette.iceTint)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -208,12 +209,13 @@ struct RadioSectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).font(.title2.weight(.heavy)).foregroundStyle(.white)
-                .shadow(color: RadioPalette.deepSea.opacity(0.35), radius: 6, y: 1)
+                .shadow(color: RadioPalette.inkShadow, radius: 6, y: 1)
             Spacer()
             NavigationLink(value: MusicRoute.radio(route)) {
                 Text(link)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.78))
+                    .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -241,7 +243,7 @@ struct RadioMenuPanel: View {
         .buttonStyle(.plain)
         .padding(.vertical, 8)
         .frame(width: 260)
-        .radioGlass(28, tint: RadioPalette.deepSea.opacity(0.45))
+        .radioGlass(28, tint: RadioPalette.night.opacity(0.45))
         .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
     }
 }
@@ -268,14 +270,14 @@ struct RadioHomeBackdrop: View {
         GeometryReader { g in
             let h: CGFloat = min(max(g.size.width * 2.17, 760), 1500)
             ZStack(alignment: .top) {
-                RadioPalette.deepSea
+                RadioPalette.night
                 VStack(spacing: 0) {
-                    RadioFillImage(name: "RadioBgLake")
+                    RadioFillImage(name: "RadioBgDusk")
                         .frame(height: min(h, g.size.height))
                     Spacer(minLength: 0)
                 }
-                LinearGradient(colors: [RadioPalette.deepSea.opacity(0.22), RadioPalette.haze.opacity(0.06),
-                                        RadioPalette.deepSea.opacity(0.28), RadioPalette.deepSea.opacity(0.75), RadioPalette.deepSea],
+                LinearGradient(colors: [RadioPalette.night.opacity(0.18), Color.clear,
+                                        RadioPalette.night.opacity(0.20), RadioPalette.night.opacity(0.70), RadioPalette.night],
                                startPoint: .top, endPoint: .bottom)
             }
         }
@@ -309,12 +311,12 @@ struct RadioNowCard: View {
 
     private var coverSide: CGFloat {
         let w: CGFloat = width > 0 ? width : 340
-        return min(max(w * 0.36, 96), 156)
+        return min(max(w * 0.38, 96), 160)
     }
 
     private func card(_ s: RadioStation) -> some View {
         HStack(alignment: .center, spacing: 16) {
-            Button(action: openPlayer) { RadioLogo(station: s, size: coverSide) }
+            Button(action: openPlayer) { RadioBubbleCover(station: s, size: coverSide) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("打开播放器")
             info(s)
@@ -341,17 +343,17 @@ struct RadioNowCard: View {
                 Text("\(idx) / \(radio.stations.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
                     .foregroundStyle(.white.opacity(0.8))
                     .lineLimit(1)
-                    .shadow(color: RadioPalette.deepSea.opacity(0.30), radius: 4, y: 1)
+                    .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)
             }
             Button(action: openPlayer) {
                 Text(s.name).font(.title2.weight(.bold)).foregroundStyle(.white)
                     .lineLimit(2).multilineTextAlignment(.leading)
-                    .shadow(color: RadioPalette.deepSea.opacity(0.35), radius: 5, y: 1)
+                    .shadow(color: RadioPalette.inkShadow, radius: 5, y: 1)
             }
             .buttonStyle(.plain)
             RadioLevel(color: RadioPalette.glacier.opacity(0.85), on: live && player.playing, bars: 5, height: 6)
-            Text(subtitle(s)).font(.subheadline).foregroundStyle(.white.opacity(0.82)).lineLimit(1)
-                .shadow(color: RadioPalette.deepSea.opacity(0.30), radius: 4, y: 1)
+            Text(subtitle(s)).font(.subheadline).foregroundStyle(.white.opacity(0.88)).lineLimit(1)
+                .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)
             controls(s)
         }
         .foregroundStyle(.white)
@@ -388,9 +390,10 @@ struct RadioNowCard: View {
                         .offset(x: on ? 0 : 2)
                 }
             }
+            .shadow(color: RadioPalette.inkShadow, radius: 3, y: 1)
             .frame(width: 58, height: 58)
-            .radioGlassCircle(tint: RadioPalette.glacier.opacity(0.14))
-            .shadow(color: RadioPalette.deepSea.opacity(0.30), radius: 10, y: 3)
+            .radioBubbleButton(58)
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(on ? "暂停" : "播放")
@@ -399,8 +402,9 @@ struct RadioNowCard: View {
     private func iconButton(_ icon: String, label: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                .shadow(color: RadioPalette.inkShadow, radius: 3, y: 1)
                 .frame(width: 44, height: 44)
-                .radioGlassCircle(tint: RadioPalette.glacier.opacity(0.10))
+                .radioBubbleButton(44)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -445,7 +449,7 @@ struct RadioCardStack: View {
     private func plate(inset: CGFloat, alpha: Double) -> some View {
         let shape: RoundedRectangle = RoundedRectangle(cornerRadius: 30, style: .continuous)
         return shape
-            .fill(Color.white.opacity(alpha))
+            .fill(Color(red: 0.82, green: 0.84, blue: 1.0).opacity(alpha))
             .overlay { shape.stroke(RadioPalette.rim, lineWidth: 0.7) }
             .frame(height: 70)
             .padding(.horizontal, inset)
