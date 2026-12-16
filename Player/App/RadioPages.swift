@@ -1702,7 +1702,7 @@ struct RadioAddFailView: View {
     let onRetry: () -> Void
     let onEdit: () -> Void
 
-    private let tips: [String] = ["检查链接是否完整", "确认是 MP3 / M3U8 / AAC 地址", "切换网络后重试"]
+    static let tips: [String] = ["检查链接是否完整", "确认是 MP3 / M3U8 / AAC 地址", "切换网络后重试"]
 
     var body: some View {
         VStack(spacing: 16) {
@@ -1745,7 +1745,7 @@ struct RadioAddFailView: View {
 
     private var tipsCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(tips.enumerated()), id: \.offset) { pair in
+            ForEach(Array(Self.tips.enumerated()), id: \.offset) { pair in
                 if pair.offset > 0 {
                     Rectangle().fill(Color.white.opacity(0.18)).frame(height: 0.7)
                 }

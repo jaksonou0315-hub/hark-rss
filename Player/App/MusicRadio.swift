@@ -524,7 +524,7 @@ struct RadioLogo: View {
     /// true = 大写首字母（播放页大封面 / 快速切台）
     var letter: Bool = false
 
-    static func hue(_ s: String) -> Double {
+    nonisolated static func hue(_ s: String) -> Double {
         var h: UInt32 = 2166136261
         for b in s.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
         return Double(h % 360) / 360
