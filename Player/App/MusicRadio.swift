@@ -217,7 +217,7 @@ final class RadioStore: ObservableObject {
     @discardableResult
     func add(name: String, url: String, logo: String? = nil, group: String? = nil, color: String? = nil) -> Bool {
         let u = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parsed = URL(string: u), parsed.scheme != nil, !stations.contains(where: { $0.url == u }) else { return false }
+        guard let parsed = URL(string: u), parsed.scheme != nil, duplicate(of: u) == nil else { return false }
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var s = RadioStation(name: n.isEmpty ? (parsed.host ?? "电台") : n, url: u, logo: logo?.isEmpty == false ? logo : nil)
         s.group = group
@@ -226,6 +226,26 @@ final class RadioStore: ObservableObject {
         stations.append(s)
         save()
         return true
+    }
+
+    /// 1.23.278 判重用的地址：去空白、协议和域名小写、去掉末尾的 /
+    nonisolated static func normalizedURL(_ url: String) -> String {
+        var u: String = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        while u.hasSuffix("/") { u.removeLast() }
+        guard let r = u.range(of: "://") else { return u }
+        let scheme: String = String(u[..<r.lowerBound]).lowercased()
+        let rest: Substring = u[r.upperBound...]
+        let hostEnd: String.Index = rest.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) ?? rest.endIndex
+        let host: String = String(rest[..<hostEnd]).lowercased()
+        let tail: String = String(rest[hostEnd...])
+        return scheme + "://" + host + tail
+    }
+
+    /// 1.23.278 同一个流地址的台（导入页「重复添加」用）
+    func duplicate(of url: String) -> RadioStation? {
+        let key: String = Self.normalizedURL(url)
+        guard !key.isEmpty else { return nil }
+        return stations.first { Self.normalizedURL($0.url) == key }
     }
 
     /// 刚加的那个台（add 返回 true 之后）

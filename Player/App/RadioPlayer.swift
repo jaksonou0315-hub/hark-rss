@@ -2,7 +2,10 @@ import SwiftUI
 
 // MARK: - 1.23.276 电台播放页（NOW PLAYING 大卡的封面 / 台名点进来）
 // 手机 / 窄屏：一栏居中（最宽 520）；iPad 横屏 / 宽窗口：左边大封面 + 台名，右边频谱、控制、收藏 / 睡眠 / AirPlay / 分享、音量、快速切台。
-// 下拉或点左上角收起。背景只用台的颜色画柔光；有台标时垫一层模糊台标（scaledToFill + clipped，不变形，不在 body 解码）。
+// 下拉或点左上角收起。
+// 1.23.278 背景换成全屏风景壁纸（A 蓝海 / B 紫极光 / C 粉日落 / D 绿森林，按台的颜色选，没有台 = 紫极光），
+// 柔和暗渐变 + 很慢的漂移和流光（用户特许的动画，只有这一页会动），换台交叉淡入；播放时播放键后面有声波涟漪；
+// 「减弱动态效果」时壁纸静止、没有涟漪。控件改透明玻璃；进度 / 音量条不动；布局和功能不变。
 
 struct RadioPlayerView: View {
     @ObservedObject private var radio = RadioStore.shared
@@ -19,10 +22,10 @@ struct RadioPlayerView: View {
             let size: CGSize = geo.size
             ZStack {
                 if let s = station {
-                    RadioPlayerBackdrop(station: s)
+                    RadioLiveWallpaper(wallpaper: RadioWallpaper.of(s))
                     content(s, size: size)
                 } else {
-                    Color.black.ignoresSafeArea()
+                    RadioLiveWallpaper(wallpaper: RadioWallpaper.fallback)
                     Text("还没有电台").foregroundStyle(.secondary)
                 }
             }
@@ -57,7 +60,7 @@ struct RadioPlayerView: View {
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
-                .musicGlassCircle()
+                .radioGlassCircle()
         }
         .buttonStyle(.plain)
         .padding(.leading, 16)
@@ -83,8 +86,7 @@ struct RadioPlayerView: View {
             VStack(spacing: 18) {
                 VStack(spacing: 18) {
                     topLabel
-                    RadioLogo(station: s, size: cover, letter: true)
-                        .shadow(color: RadioArt.color(s).opacity(0.55), radius: 40, y: 10)
+                    RadioPlayerCover(station: s, size: cover)
                         .padding(.top, 4)
                 }
                 .frame(maxWidth: .infinity)
@@ -111,8 +113,7 @@ struct RadioPlayerView: View {
         return HStack(alignment: .center, spacing: 48) {
             VStack(spacing: 22) {
                 topLabel
-                RadioLogo(station: s, size: cover, letter: true)
-                    .shadow(color: RadioArt.color(s).opacity(0.55), radius: 40, y: 10)
+                RadioPlayerCover(station: s, size: cover)
                 RadioPlayerTitle(station: s)
             }
             .frame(width: left)
@@ -139,27 +140,26 @@ struct RadioPlayerView: View {
     }
 }
 
-/// 背景：深底 + 台色柔光；有台标时垫一层模糊台标
-struct RadioPlayerBackdrop: View {
+/// 1.23.278 播放页大封面：有台标用台标；没有就用这个台的壁纸 + 首字母；外面一圈玻璃高光和壁纸色的柔光
+struct RadioPlayerCover: View {
     let station: RadioStation
+    let size: CGFloat
+
     var body: some View {
-        ZStack {
-            Color(red: 0.08, green: 0.07, blue: 0.09)
-            if station.logo != nil {
-                GeometryReader { g in
-                    MusicCoverFill(cover: station.logo)
-                        .frame(width: g.size.width, height: g.size.height)
-                        .clipped()
-                        .blur(radius: 50)
-                        .opacity(0.45)
-                }
-            }
-            RadialGradient(colors: [RadioArt.color(station).opacity(0.55), .clear], center: UnitPoint(x: 0.3, y: 0.3), startRadius: 0, endRadius: 520)
-            RadialGradient(colors: [Color(red: 0.25, green: 0.4, blue: 0.6).opacity(0.25), .clear], center: UnitPoint(x: 0.85, y: 0.85), startRadius: 0, endRadius: 420)
-            LinearGradient(colors: [.clear, Color.black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
+        let wall: RadioWallpaper = RadioWallpaper.of(station)
+        let inner: CGFloat = max(size - 12, 40)
+        return face(wall, inner)
+            .padding(6)
+            .radioGlass(inner * 0.16 + 6, tint: RadioPalette.glacier.opacity(0.08))
+            .shadow(color: wall.glow.opacity(0.45), radius: 34, y: 10)
+    }
+
+    @ViewBuilder private func face(_ wall: RadioWallpaper, _ inner: CGFloat) -> some View {
+        if station.logo != nil {
+            RadioLogo(station: station, size: inner, letter: true)
+        } else {
+            RadioWallpaperCover(wallpaper: wall, name: station.name, size: inner)
         }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
     }
 }
 
@@ -173,10 +173,11 @@ struct RadioPlayerTitle: View {
             Text(station.name)
                 .font(.system(size: 30, weight: .heavy))
                 .foregroundStyle(.white)
+                .shadow(color: Color.black.opacity(0.3), radius: 8, y: 2)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
-            Text(subtitle).font(.title3).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            Text(subtitle).font(.title3).foregroundStyle(RadioPalette.glacier.opacity(0.72)).lineLimit(1)
             if let now = nowTitle {
                 Text(now).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
             }
@@ -217,7 +218,7 @@ struct RadioPlayerControls: View {
 
     var body: some View {
         VStack(spacing: 22) {
-            RadioSpectrum(color: RadioArt.color(station), on: on)
+            RadioSpectrum(color: RadioWallpaper.of(station).glow, on: on)
                 .frame(height: 56)
             transport
             actions
@@ -227,20 +228,21 @@ struct RadioPlayerControls: View {
 
     private var transport: some View {
         HStack(spacing: 0) {
-            step("chevron.left", -1, label: "上一台")
+            step("backward.fill", -1, label: "上一台")
             Spacer()
             playButton
             Spacer()
-            step("chevron.right", 1, label: "下一台")
+            step("forward.fill", 1, label: "下一台")
         }
         .padding(.horizontal, 36)
     }
 
     private func step(_ icon: String, _ d: Int, label: String) -> some View {
         Button { RadioToast.shared.showIf(RadioPlay.step(d, from: station)) } label: {
-            Image(systemName: icon).font(.system(size: 30, weight: .semibold)).foregroundStyle(.white)
+            Image(systemName: icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: 60, height: 60)
-                .contentShape(Rectangle())
+                .radioGlassCircle()
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -261,11 +263,19 @@ struct RadioPlayerControls: View {
                 }
             }
             .frame(width: 84, height: 84)
-            .musicGlassCircle()
-            .shadow(color: RadioArt.color(station).opacity(0.5), radius: 18)
+            .radioGlassCircle(tint: RadioPalette.glacier.opacity(0.10))
+            .shadow(color: RadioWallpaper.of(station).glow.opacity(0.45), radius: 18)
+            .background { ripple }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(on ? "暂停" : "播放")
+    }
+
+    /// 播放时播放键后面一圈圈扩散的声波涟漪（不挡点按）
+    private var ripple: some View {
+        RadioRipple(color: RadioPalette.glacier, on: on)
+            .frame(width: 190, height: 190)
+            .allowsHitTesting(false)
     }
 
     private var actions: some View {
@@ -310,7 +320,7 @@ struct RadioPlayerControls: View {
         ZStack {
             RadioActionLabel(icon: "airplayaudio", title: "AirPlay", tint: .white)
             RoutePickerButton(tint: .clear)
-                .frame(width: 64, height: 56)
+                .frame(width: 64, height: 66)
                 .opacity(0.02)
         }
         .accessibilityLabel("AirPlay")
@@ -346,8 +356,9 @@ struct RadioActionLabel: View {
     let tint: Color
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 24, weight: .medium)).foregroundStyle(tint)
-                .frame(height: 28)
+            Image(systemName: icon).font(.system(size: 20, weight: .medium)).foregroundStyle(tint)
+                .frame(width: 54, height: 40)
+                .radioGlass(12, tint: tint == .white ? nil : tint.opacity(0.16))
             Text(title).font(.subheadline).monospacedDigit().foregroundStyle(.white.opacity(0.75)).lineLimit(1)
         }
         .frame(maxWidth: .infinity, minHeight: 56)
@@ -375,7 +386,7 @@ struct RadioSpectrum: View {
         let gap: CGFloat = 5
         let w: CGFloat = max((size.width - gap * (n - 1)) / n, 2)
         let shading = GraphicsContext.Shading.linearGradient(
-            Gradient(colors: [color.opacity(0.75), Color.white.opacity(0.85)]),
+            Gradient(colors: [color.opacity(0.8), RadioPalette.lavender.opacity(0.85), RadioPalette.glacier.opacity(0.9)]),
             startPoint: CGPoint(x: 0, y: size.height), endPoint: CGPoint(x: 0, y: 0))
         for i in 0..<bars {
             let h: CGFloat = size.height * level(i, t)
@@ -430,7 +441,7 @@ struct RadioQuickSwitch: View {
                 .padding(4)
                 .overlay {
                     if on {
-                        RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(Color.white, lineWidth: 3)
+                        RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(RadioPalette.glacier, lineWidth: 3)
                     }
                 }
         }

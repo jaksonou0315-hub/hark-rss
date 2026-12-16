@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: - 1.23.276 电台通道首页（音乐页顶部「电台」那一页）
 // NOW PLAYING 大卡 + 我的收藏 + 我的电台；右上 ⋯ 菜单（导入电台 / 排序 / 电台订阅 / 设置）。
 // 手机：我的电台横向滑动；iPad 宽屏（regular 且实测宽 ≥ 600）：自适应多列格子，大卡限宽。
+// 1.23.278 换「蓝湖」主题：静态晨雾蓝湖背景（不动画）+ 多层磨砂玻璃卡片；布局 / 功能 / 文字不变。
 
 struct MusicRadioSection: View {
     @ObservedObject private var radio = RadioStore.shared
@@ -34,10 +35,15 @@ struct MusicRadioSection: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
         }
-        .background(alignment: .top) { RadioHomeGlow(color: RadioAccent.color) }
+        .background(alignment: .top) {
+            RadioHomeBackdrop()
+                .padding(.horizontal, -16)
+                .padding(.top, -8)
+                .padding(.bottom, -160)
+        }
         .overlay(alignment: .topTrailing) { menuLayer }
         .radioToastHost()
-        .sheet(isPresented: $showImport) { RadioImportSheet() }
+        .fullScreenCover(isPresented: $showImport) { RadioImportSheet(onOpen: openFromImport) }
         .sheet(isPresented: $showSort) { RadioSortSheet() }
         .fullScreenCover(isPresented: $showPlayer) { RadioPlayerView() }
         .alert("重命名", isPresented: renameBinding) {
@@ -47,6 +53,15 @@ struct MusicRadioSection: View {
         }
         .onAppear { RadioListenClock.shared.start() }
         .onDisappear { menuOpen = false }
+    }
+
+    /// 导入页「打开这个电台」：先收起导入页，再打开播放页
+    private func openFromImport(_ s: RadioStation) {
+        showImport = false
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            showPlayer = true
+        }
     }
 
     private var renameBinding: Binding<Bool> {
@@ -62,6 +77,7 @@ struct MusicRadioSection: View {
             Text("NOW PLAYING")
                 .font(.system(size: 22, weight: .heavy))
                 .foregroundStyle(.white)
+                .shadow(color: RadioPalette.deepSea.opacity(0.35), radius: 6, y: 1)
             Spacer()
             Button {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { menuOpen.toggle() }
@@ -70,7 +86,7 @@ struct MusicRadioSection: View {
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .musicGlassCircle()
+                    .radioGlassCircle(tint: RadioPalette.cardTint)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -112,12 +128,12 @@ struct MusicRadioSection: View {
                 Button { showImport = true } label: {
                     Label("导入电台", systemImage: "square.and.arrow.down").fontWeight(.semibold)
                         .padding(.horizontal, 18).frame(minHeight: 44)
-                        .musicGlassCapsule(true)
+                        .background { Capsule().fill(RadioPalette.buttonGradient) }
                 }
                 NavigationLink(value: MusicRoute.radio(.subs)) {
                     Label("电台订阅", systemImage: "dot.radiowaves.up.forward").fontWeight(.semibold)
                         .padding(.horizontal, 18).frame(minHeight: 44)
-                        .musicGlassCapsule()
+                        .radioGlassCapsule(tint: RadioPalette.cardTint)
                 }
             }
             .buttonStyle(.plain)
@@ -195,6 +211,7 @@ struct RadioSectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).font(.title2.weight(.heavy)).foregroundStyle(.white)
+                .shadow(color: RadioPalette.deepSea.opacity(0.35), radius: 6, y: 1)
             Spacer()
             NavigationLink(value: MusicRoute.radio(route)) {
                 Text(link)
@@ -227,7 +244,7 @@ struct RadioMenuPanel: View {
         .buttonStyle(.plain)
         .padding(.vertical, 8)
         .frame(width: 260)
-        .musicGlass(28)
+        .radioGlass(28, tint: RadioPalette.deepSea.opacity(0.45))
         .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
     }
 }
@@ -248,21 +265,23 @@ struct RadioMenuRow: View {
     }
 }
 
-/// 首页背后的柔光（台的颜色，跟着内容滚）
-struct RadioHomeGlow: View {
-    var color: Color
+/// 1.23.278 首页背景：静态晨雾蓝湖（远山 + 薄雾，模糊烘在图里），顶部留白干净，下面沉到深海蓝；不动画
+struct RadioHomeBackdrop: View {
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            Circle()
-                .fill(RadialGradient(colors: [color.opacity(0.38), .clear], center: .center, startRadius: 0, endRadius: 260))
-                .frame(width: 520, height: 520)
-                .offset(x: -200, y: -220)
-            Circle()
-                .fill(RadialGradient(colors: [Color(red: 0.32, green: 0.45, blue: 0.26).opacity(0.25), .clear], center: .center, startRadius: 0, endRadius: 240))
-                .frame(width: 480, height: 480)
-                .offset(x: 180, y: 260)
+        GeometryReader { g in
+            let h: CGFloat = min(max(g.size.width * 2.17, 760), 1500)
+            ZStack(alignment: .top) {
+                RadioPalette.deepSea
+                VStack(spacing: 0) {
+                    RadioFillImage(name: "RadioBgLake")
+                        .frame(height: min(h, g.size.height))
+                    Spacer(minLength: 0)
+                }
+                LinearGradient(colors: [RadioPalette.deepSea.opacity(0.22), RadioPalette.haze.opacity(0.06),
+                                        RadioPalette.deepSea.opacity(0.28), RadioPalette.deepSea.opacity(0.75), RadioPalette.deepSea],
+                               startPoint: .top, endPoint: .bottom)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -305,7 +324,8 @@ struct RadioNowCard: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .musicGlass(30)
+        .radioGlass(30, tint: RadioPalette.cardTint)
+        .background { RadioCardStack() }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
         }
@@ -317,7 +337,8 @@ struct RadioNowCard: View {
             HStack(spacing: 6) {
                 Text("电台").font(.caption.weight(.bold))
                     .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Color.black.opacity(0.45), in: Capsule())
+                    .background { Capsule().fill(RadioPalette.glacier.opacity(0.22)) }
+                    .overlay { Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.6) }
                 if live { RadioLivePill(small: true) }
                 Spacer(minLength: 4)
                 Text("\(idx) / \(radio.stations.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
@@ -328,7 +349,7 @@ struct RadioNowCard: View {
                     .lineLimit(2).multilineTextAlignment(.leading)
             }
             .buttonStyle(.plain)
-            RadioLevel(color: RadioArt.color(s), on: live && player.playing, bars: 5, height: 6)
+            RadioLevel(color: RadioPalette.glacier.opacity(0.85), on: live && player.playing, bars: 5, height: 6)
             Text(subtitle(s)).font(.subheadline).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
             controls(s)
         }
@@ -343,9 +364,9 @@ struct RadioNowCard: View {
 
     private func controls(_ s: RadioStation) -> some View {
         HStack(spacing: 6) {
-            iconButton("chevron.left", label: "上一台") { RadioToast.shared.showIf(RadioPlay.step(-1, from: s)) }
+            iconButton("backward.fill", label: "上一台") { RadioToast.shared.showIf(RadioPlay.step(-1, from: s)) }
             playButton(s)
-            iconButton("chevron.right", label: "下一台") { RadioToast.shared.showIf(RadioPlay.step(1, from: s)) }
+            iconButton("forward.fill", label: "下一台") { RadioToast.shared.showIf(RadioPlay.step(1, from: s)) }
         }
         .padding(.top, 2)
     }
@@ -357,7 +378,6 @@ struct RadioNowCard: View {
             if live { player.toggle() } else { RadioToast.shared.showIf(RadioPlay.play(s)) }
         } label: {
             ZStack {
-                Circle().fill(Color(red: 0.95, green: 0.33, blue: 0.36))
                 if busy {
                     ProgressView().tint(.white)
                 } else {
@@ -368,7 +388,8 @@ struct RadioNowCard: View {
                 }
             }
             .frame(width: 58, height: 58)
-            .shadow(color: Color(red: 0.95, green: 0.33, blue: 0.36).opacity(0.45), radius: 12)
+            .radioGlassCircle(tint: RadioPalette.glacier.opacity(0.14))
+            .shadow(color: RadioPalette.deepSea.opacity(0.30), radius: 10, y: 3)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(on ? "暂停" : "播放")
@@ -376,9 +397,10 @@ struct RadioNowCard: View {
 
     private func iconButton(_ icon: String, label: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Image(systemName: icon).font(.title2.weight(.semibold)).foregroundStyle(.white)
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+                .radioGlassCircle(tint: RadioPalette.glacier.opacity(0.10))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -396,5 +418,37 @@ struct RadioLivePill: View {
         .padding(.horizontal, small ? 8 : 14)
         .padding(.vertical, small ? 3 : 6)
         .background(Color(red: 0.86, green: 0.05, blue: 0.12), in: Capsule())
+    }
+}
+
+/// 1.23.278 大卡后面叠着的两层玻璃薄片（多层磨砂的层次感，轻玻璃，不做实时模糊；只露出大卡下沿的两条边）
+struct RadioCardStack: View {
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            plate(inset: 22, alpha: 0.06).offset(y: 16)
+            plate(inset: 11, alpha: 0.09).offset(y: 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .mask { below }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func plate(inset: CGFloat, alpha: Double) -> some View {
+        let shape: RoundedRectangle = RoundedRectangle(cornerRadius: 30, style: .continuous)
+        return shape
+            .fill(Color.white.opacity(alpha))
+            .overlay { shape.stroke(RadioPalette.rim, lineWidth: 0.7) }
+            .frame(height: 70)
+            .padding(.horizontal, inset)
+    }
+
+    /// 只留大卡下沿往下的一条
+    private var below: some View {
+        GeometryReader { g in
+            Rectangle()
+                .frame(width: g.size.width + 40, height: 34)
+                .offset(x: -20, y: g.size.height - 2)
+        }
     }
 }
