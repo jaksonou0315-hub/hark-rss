@@ -313,7 +313,7 @@ struct MusicRegionRow: View {
         let list = MusicRegion.allCases.filter { (cnt[$0] ?? 0) > 0 }
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Text("地区").font(.title3.bold()).padding(.top, 22).padding(.bottom, 8)
+                Text("地区").font(.system(size: 22, weight: .bold)).padding(.top, 22).padding(.bottom, 8)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 10) {
                         ForEach(list, id: \.self) { r in
@@ -350,21 +350,25 @@ struct MusicRegionRow: View {
     /// 1.23.94 用户：越来越丑，要小——小胶囊卡：左边一张小封面，右边名字 + 首数，玻璃底
     /// 1.23.275 液态玻璃小胶囊：圆形小封面 + 名字 / 首数，仍是一排横滑
     private func card(_ r: MusicRegion, count: Int, covers: [String]) -> some View {
-        HStack(spacing: 10) {
+        // 1.23.279 参考图 03：玻璃圆角卡，左边方形小封面，右边 地区名 / 「3,210 首」
+        HStack(spacing: 12) {
             if let c = covers.first {
-                MusicCover(cover: c, size: 40, corner: 20).musicAvatarRim()
+                MusicCover(cover: c, size: 46, corner: 10).musicCoverRim(10)
             } else {
-                Circle().fill(LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 40, height: 40)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 46, height: 46)
             }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(r.title).font(.subheadline.bold()).lineLimit(1)
-                Text("\(count) 首").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.title).font(.system(size: 18, weight: .bold)).lineLimit(1)
+                Text("\(MusicLG.count(count)) 首").font(.system(size: 14)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
+            Spacer(minLength: 0)
         }
-        .padding(.leading, 6).padding(.trailing, 16).padding(.vertical, 6)
-        .contentShape(Capsule())
-        .background { MusicGlassSurface(shape: Capsule()) }
+        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 8)
+        .frame(minWidth: 150)
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 22, style: .continuous), clear: true) }
     }
 }
 
@@ -374,13 +378,16 @@ struct MusicRegionView: View {
     var region: MusicRegion
     @ObservedObject private var regions = MusicRegions.shared
     @ObservedObject private var store = MusicStore.shared
-    @State private var tab = 0
+    @ObservedObject private var player = MusicPlayer.shared
+    /// 1.23.279 参考图 13：多一个「全部」（歌手 / 专辑 / 歌曲 三块叠在一页），默认打开它；0 歌手 1 专辑 2 歌曲 照旧
+    @State private var tab = 3
     /// 华语：nil = 全部
     @State private var sub: MusicCSub?
     /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
     private var cols: [GridItem] { MusicLayout.gridColumns(mWidth, hSize) }
+    private var w: CGFloat { mWidth > 0 ? MusicLayout.readable(mWidth, hSize) : Device.windowSize.width }
 
     private func match(_ t: MusicTrack) -> Bool {
         guard let g = regions.tag(t), g.region == region else { return false }
@@ -390,69 +397,36 @@ struct MusicRegionView: View {
     var body: some View {
         let (artists, albumsSorted, tracks) = organized()
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .center, spacing: 14) {
+                RegionFan(covers: Array(albumsSorted.compactMap(\.cover).prefix(5)), colors: region.colors, width: w)
+                    .padding(.top, 4)
+                VStack(spacing: 4) {
+                    Text(region.title).font(.system(size: 30, weight: .heavy))
+                    Text("\(MusicLG.count(tracks.count)) 首 · \(MusicLG.count(artists.count)) 位歌手")
+                        .font(.system(size: 15)).foregroundStyle(.white.opacity(0.55)).monospacedDigit()
+                }
+                MusicLGPlayPair(playTitle: "全部播放", shuffleTitle: "随机播放", height: 46, disabled: tracks.isEmpty,
+                                onPlay: { player.play(tracks) }, onShuffle: { player.play(tracks, shuffled: true) })
+                    .frame(maxWidth: 440)
+                    .padding(.horizontal, 20)
+                regionTabs
+                    .frame(maxWidth: 440)
+                    .padding(.horizontal, 12)
                 if region == .cpop {
                     HStack(spacing: 8) {
                         subChip("全部", nil)
                         ForEach(MusicCSub.allCases, id: \.self) { subChip($0.title, $0) }
                     }
                 }
-                regionTabs     // 1.23.275 歌手 / 专辑 / 歌曲：玻璃分段（选中粉色玻璃）
                 Group {
-                switch tab {
-                case 0:
-                    let g = MusicLayout.artistGrid(MusicLayout.readable(mWidth, hSize) - 32, hSize, phoneInset: 32 + 28 + 24)    // 1.23.275 iPad 多列
-                    let side: CGFloat = g.side
-                    LazyVGrid(columns: g.cols, spacing: 18) {
-                        ForEach(artists) { a in
-                            NavigationLink(value: MusicZoom.artistRoute(a.name, "region")) {
-                                VStack(spacing: 6) {
-                                    MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
-                                        .musicArtistZoomSource(a.name, row: "region")     // 1.23.252 补
-                                        .musicAvatarRim()
-                                    Text(ArtistAlias.display(a.name)).font(.subheadline.weight(.medium)).lineLimit(1)
-                                    Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                case 1:
-                    LazyVGrid(columns: cols, spacing: 18) {
-                        ForEach(albumsSorted) { a in
-                            NavigationLink(value: MusicZoom.route(a.id, "region")) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    MusicCover(cover: a.cover, gen: (a.title, a.artist))
-                                        .musicZoomSource(a.id, row: "region", corner: 8)
-                                        .musicCoverRim(8)
-                                    Text(a.title.isEmpty ? "未知专辑" : a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                    Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                default:
-                    HStack(spacing: 14) {
-                        Button { MusicPlayer.shared.play(tracks, shuffled: true) } label: {
-                            MusicGlassPill(title: "随机播放", icon: "shuffle", primary: true, height: 42)
-                        }
-                        Button { MusicPlayer.shared.play(tracks) } label: {
-                            Label("全部播放", systemImage: "play.fill").font(.subheadline.weight(.semibold)).foregroundStyle(MusicGlassTone.pink)
-                                .frame(maxWidth: .infinity).frame(height: 42).contentShape(Capsule()).musicGlassCapsule()
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(tracks.isEmpty)
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
-                            TrackRow(track: t, showCover: true) { MusicPlayer.shared.play(tracks, start: i) }
-                        }
+                    switch tab {
+                    case 0: artistGrid(artists)
+                    case 1: albumGrid(albumsSorted)
+                    case 2: songCard(tracks, limit: nil)
+                    default: overview(artists, albumsSorted, tracks)
                     }
                 }
-                }
-                .padding(12)
-                .musicGlass(22)        // 1.23.104：地区页用毛玻璃；1.23.275 液态玻璃
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if tracks.isEmpty {
                     Text("这里还没有歌").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                 }
@@ -462,7 +436,139 @@ struct MusicRegionView: View {
         }
         .background(MusicBackdrop())
         .scrollContentBackground(.hidden)
-        .navigationTitle(region.title)
+        .environment(\.colorScheme, .dark)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // MARK: 全部：歌手一排 → 专辑一排 → 歌曲（前 30 首，查看全部切到歌曲）
+
+    @ViewBuilder private func overview(_ artists: [MusicArtist], _ albums: [MusicAlbum], _ tracks: [MusicTrack]) -> some View {
+        if !artists.isEmpty {
+            sectionHeader("歌手") { tab = 0 }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(artists.prefix(30)) { a in artistTile(a, side: 74) }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 4)
+            }
+            .padding(.horizontal, -16)
+        }
+        if !albums.isEmpty {
+            sectionHeader("专辑") { tab = 1 }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(albums.prefix(30)) { a in albumTile(a, side: 96) }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 4)
+            }
+            .padding(.horizontal, -16)
+        }
+        if !tracks.isEmpty {
+            sectionHeader("歌曲") { tab = 2 }
+            songCard(tracks, limit: 30)
+        }
+    }
+
+    private func sectionHeader(_ title: String, more: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title).font(.system(size: 20, weight: .bold))
+            Spacer()
+            Button(action: more) { MusicLGSeeAll() }.buttonStyle(.plain)
+        }
+        .padding(.top, 8)
+    }
+
+    private func artistTile(_ a: MusicArtist, side: CGFloat) -> some View {
+        NavigationLink(value: MusicZoom.artistRoute(a.name, "region")) {
+            VStack(spacing: 6) {
+                MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
+                    .musicArtistZoomSource(a.name, row: "region")     // 1.23.252 补
+                    .padding(4)
+                    .background { MusicGlassSurface(shape: Circle(), clear: true) }
+                Text(ArtistAlias.display(a.name)).font(.system(size: 14, weight: .medium)).lineLimit(1)
+            }
+            .frame(width: side + 12)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func albumTile(_ a: MusicAlbum, side: CGFloat?) -> some View {
+        NavigationLink(value: MusicZoom.route(a.id, "region")) {
+            VStack(alignment: .leading, spacing: 3) {
+                MusicCover(cover: a.cover, size: side, corner: 10, gen: (a.title, a.artist))
+                    .musicZoomSource(a.id, row: "region", corner: 10)
+                    .musicCoverRim(10)
+                    .musicLGFrame(10, inset: 5)
+                    .padding(.bottom, 3)
+                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            }
+            .frame(width: side.map { $0 + 10 }, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .lockedContextMenu { MusicAlbumMenu(album: a) }
+    }
+
+    private func artistGrid(_ artists: [MusicArtist]) -> some View {
+        let g = MusicLayout.artistGrid(MusicLayout.readable(mWidth, hSize) - 32, hSize, phoneInset: 32 + 28 + 24)    // 1.23.275 iPad 多列
+        let side: CGFloat = g.side
+        return LazyVGrid(columns: g.cols, spacing: 18) {
+            ForEach(artists) { a in
+                NavigationLink(value: MusicZoom.artistRoute(a.name, "region")) {
+                    VStack(spacing: 6) {
+                        MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: side, corner: side / 2)
+                            .musicArtistZoomSource(a.name, row: "region")
+                            .padding(4)
+                            .background { MusicGlassSurface(shape: Circle(), clear: true) }
+                        Text(ArtistAlias.display(a.name)).font(.subheadline.weight(.medium)).lineLimit(1)
+                        Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func albumGrid(_ albums: [MusicAlbum]) -> some View {
+        LazyVGrid(columns: cols, spacing: 18) {
+            ForEach(albums) { a in albumTile(a, side: nil) }
+        }
+    }
+
+    /// 歌曲：一张玻璃大卡，每行 封面 / 歌名 / 歌手 / ▶，细分隔线（长按菜单照旧）
+    private func songCard(_ tracks: [MusicTrack], limit: Int?) -> some View {
+        let shown: [MusicTrack] = limit.map { Array(tracks.prefix($0)) } ?? tracks
+        return LazyVStack(spacing: 0) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, t in
+                regionSong(t, index: i, all: tracks)
+                if i < shown.count - 1 {
+                    Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 64)
+                }
+            }
+        }
+        .padding(.vertical, 6).padding(.horizontal, 10)
+        .background { MusicGlassLite(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
+    }
+
+    private func regionSong(_ t: MusicTrack, index i: Int, all: [MusicTrack]) -> some View {
+        let now: Bool = player.current?.id == t.id
+        return Button { player.play(all, start: i) } label: {
+            HStack(spacing: 12) {
+                MusicCover(cover: t.cover, size: 44, corner: 8).musicCoverRim(8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.title).font(.system(size: 16, weight: .medium)).lineLimit(1)
+                        .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
+                    Text(t.artist).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: 30) }
+            }
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .lockedContextMenu { TrackMenu(tracks: [t]) }
     }
 
     private func organized() -> ([MusicArtist], [MusicAlbum], [MusicTrack]) {
@@ -496,38 +602,88 @@ struct MusicRegionView: View {
     }
 
     private func subChip(_ title: String, _ s: MusicCSub?) -> some View {
-        Button { sub = s } label: {
-            Text(title).font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 16).frame(height: 34)
-                .foregroundStyle(sub == s ? Color.white : Color.primary)
+        let on: Bool = sub == s
+        return Button { sub = s } label: {
+            Text(title).font(.system(size: 14, weight: on ? .semibold : .regular))
+                .padding(.horizontal, 14).frame(height: 30)
+                .foregroundStyle(on ? Color.white : Color.white.opacity(0.75))
                 .contentShape(Capsule())
-                .musicGlassCapsule(sub == s)
+                .musicGlassCapsule(on)
+                .frame(height: 44)
         }
         .buttonStyle(.plain)
     }
 
-    /// 1.23.275 原 segmented Picker 换成玻璃分段：同样三项、同样的 tab 值
+    /// 1.23.279 全部 | 歌手 | 专辑 | 歌曲 一条玻璃分段（选中 = 亮玻璃）
     private var regionTabs: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
+            regionTab("全部", 3)
             regionTab("歌手", 0)
             regionTab("专辑", 1)
             regionTab("歌曲", 2)
         }
-        .padding(4)
+        .padding(3)
         .background { MusicGlassSurface(shape: Capsule()) }
     }
 
     private func regionTab(_ title: String, _ v: Int) -> some View {
         let on: Bool = tab == v
         return Button { tab = v } label: {
-            Text(title).font(.subheadline.weight(on ? .semibold : .regular))
-                .foregroundStyle(on ? Color.white : Color.secondary)
-                .frame(maxWidth: .infinity).frame(height: 34)
+            Text(title).font(.system(size: 15, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Color.white : Color.white.opacity(0.7))
+                .frame(maxWidth: .infinity).frame(height: 38)
                 .contentShape(Capsule())
-                .background { if on { MusicGlassLite(shape: Capsule(), on: true) } }
+                .background { if on { MusicGlassLite(shape: Capsule(), on: false).overlay { Capsule().fill(Color.white.opacity(0.12)) } } }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// 1.23.279 地区页顶部：前几张专辑封面扇形叠放（中间大，两边依次缩小、往里转），下面淡倒影；只是展示
+private struct RegionFan: View {
+    var covers: [String]
+    var colors: [Color]
+    var width: CGFloat
+
+    var body: some View {
+        let big: CGFloat = min(170, max(120, width * 0.4))
+        let order: [Int] = fanOrder(covers.count)
+        ZStack {
+            if covers.isEmpty {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: big, height: big)
+                    .musicCoverRim(18)
+            }
+            ForEach(order, id: \.self) { i in
+                let d: CGFloat = slot(i)
+                MusicCover(cover: covers[i], size: big, corner: 16)
+                    .musicCoverRim(16)
+                    .shadow(color: .black.opacity(0.45), radius: 12, y: 8)
+                    .scaleEffect(max(0.62, 1 - abs(d) * 0.18))
+                    .rotation3DEffect(.degrees(Double(d) * -22), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+                    .offset(x: d * big * 0.52)
+                    .zIndex(10 - Double(abs(d)))
+            }
+        }
+        .frame(height: big + 24)
+        .frame(maxWidth: .infinity)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// 第 0 张放中间，1 左、2 右、3 更左、4 更右
+    private func slot(_ i: Int) -> CGFloat {
+        if i == 0 { return 0 }
+        let n: CGFloat = CGFloat((i + 1) / 2)
+        return i % 2 == 1 ? -n : n
+    }
+
+    /// 先画外面的，后画中间的
+    private func fanOrder(_ n: Int) -> [Int] {
+        Array(0..<n).sorted { abs(slot($0)) > abs(slot($1)) }
     }
 }
 

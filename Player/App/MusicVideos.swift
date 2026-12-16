@@ -92,21 +92,28 @@ struct MusicMVTile: View {
                     .overlay { MVThumbView(mv: mv) }
                     .overlay(alignment: .bottomTrailing) {
                         if let d = mv.duration, d > 0 {
-                            // 1.23.275 时长 = 玻璃小胶囊（暗底保证在亮画面上也看得清）
-                            Text(MusicTime.text(d)).font(.caption2.weight(.semibold).monospacedDigit())
+                            // 1.23.279 参考图 10：时长 + ▶ 的玻璃小胶囊
+                            HStack(spacing: 5) {
+                                Text(MusicTime.text(d)).font(.caption.weight(.semibold).monospacedDigit())
+                                Image(systemName: "play.circle.fill").font(.caption)
+                            }
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
                             .background { Capsule().fill(Color.black.opacity(0.35)) }
                             .background { MusicGlassSurface(shape: Capsule()) }
                             .padding(8)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .musicCoverRim(14)        // 1.23.275 玻璃边框（仍是 16:9）
+                    .musicCoverRim(14)
+                    .musicLGFrame(14, inset: 5)        // 1.23.279 玻璃相框（画面仍是 16:9）
                     .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-                Text(mv.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                    .padding(.bottom, 2)
+                Text(mv.title).font(.system(size: 16, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                    .padding(.horizontal, 6)
                 if showArtist {
-                    Text(mv.artist).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    Text(mv.artist).font(.system(size: 14)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                        .padding(.horizontal, 6)
                 }
             }
             .contentShape(Rectangle())

@@ -21,8 +21,10 @@ enum MusicFlowGeometry {
             let c: CGFloat = min(max(w * 0.3, 300), 340)
             return (c, c * 0.68)
         }
-        let c: CGFloat = min(max(w * 0.6, 150), 238)
-        return (c, c * 0.597)        // v10：238 → 142
+        // 1.23.279 照 v10 CinematicHomeHero：coverWidth 238、spacing 142；窄屏（< 360）按宽 × 0.66 等比缩小
+        if w <= 0 || w >= 360 { return (238, 142) }
+        let c: CGFloat = max(150, w * 0.66)
+        return (c, c * 142 / 238)
     }
 }
 
@@ -42,12 +44,14 @@ struct MusicCoverFlow: View {
 
     var body: some View {
         let m = MusicFlowGeometry.metrics(width: boxWidth)
-        let h: CGFloat = m.cover * 1.34 + 28
+        // 1.23.279 v10：高度 = coverWidth × 1.34，裁切
+        let h: CGFloat = m.cover * 1.34
         ZStack {
             cards(cover: m.cover, spacing: m.spacing)
         }
         .frame(maxWidth: .infinity)
         .frame(height: h)
+        .clipped()
         .contentShape(Rectangle())
         .gesture(dragGesture(cover: m.cover, spacing: m.spacing))
         .onChange(of: touching) { _, t in if !t { endTouch() } }
@@ -59,9 +63,10 @@ struct MusicCoverFlow: View {
 
     // MARK: 卡片
 
-    private func liveCenter(_ spacing: CGFloat) -> CGFloat {
+    private func liveCenter(_ cover: CGFloat) -> CGFloat {
         // 手指往右（dragX > 0）→ 中心位置往前一张的方向走 → 卡片跟着往右
-        CGFloat(pos) - dragX / max(spacing, 1)
+        // 1.23.279 v10：拖动影响 = 位移 / (coverWidth × 0.72)
+        CGFloat(pos) - dragX / max(cover * 0.72, 1)
     }
 
     private func window(_ center: CGFloat) -> [Int] {
@@ -74,7 +79,7 @@ struct MusicCoverFlow: View {
     }
 
     @ViewBuilder private func cards(cover: CGFloat, spacing: CGFloat) -> some View {
-        let center = liveCenter(spacing)
+        let center = liveCenter(cover)
         ForEach(window(center), id: \.self) { i in
             let d: CGFloat = CGFloat(i) - center
             if abs(d) <= 4.5 {
@@ -106,11 +111,12 @@ struct MusicCoverFlow: View {
     // MARK: 手势
 
     private func dragGesture(cover: CGFloat, spacing: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 10)
+        DragGesture(minimumDistance: 8)
             .updating($touching) { _, state, _ in state = true }
             .onChanged { v in onDrag(v) }
             .onEnded { v in onRelease(v, cover: cover, spacing: spacing) }
     }
+
 
     private func onDrag(_ v: DragGesture.Value) {
         if !horizontal {
@@ -133,7 +139,7 @@ struct MusicCoverFlow: View {
         let predicted: CGFloat = v.predictedEndTranslation.width
         let moved: CGFloat = v.translation.width
         let movement: CGFloat = abs(predicted) > abs(moved) * 1.25 ? predicted : moved
-        let steps: Int = min(2, Int(abs(movement) / threshold))
+        let steps: Int = max(1, min(2, Int(abs(movement) / threshold)))     // 1.23.279 v10：至少翻一张，最多两张
         let dir: Int = movement < 0 ? 1 : -1          // 左滑 = 下一张
         go(to: pos + dir * steps)
     }
@@ -278,7 +284,7 @@ struct MusicFlowAtmosphere: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.8), value: look?.key)
+        .animation(.easeInOut(duration: 1.0), value: look?.key)      // 1.23.279 v10：换专辑 1 秒交叉淡入
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear { visible = true; updateDrift() }
@@ -305,6 +311,8 @@ struct MusicFlowAtmosphere: View {
     }
 }
 
+/// 1.23.279 照 v10 AlbumAtmosphereBackground：深底 → 当前封面（大、柔、低对比，blur 58 / 18%）慢漂移 →
+/// 主色径向光晕（0.62 / 0.18 / 透明，中心随漂移移动）→ 上下黑渐变 → 一层 12% 的 ultraThinMaterial
 private struct MusicFlowAtmosphereLayer: View {
     let look: AlbumLook.Look
     let drift: Bool
@@ -312,22 +320,27 @@ private struct MusicFlowAtmosphereLayer: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                blurred(geo.size)
+                Color(red: 0.025, green: 0.027, blue: 0.045)
+                artwork(geo.size)
                 glow(geo.size)
+                LinearGradient(colors: [Color.black.opacity(0.22), Color.clear, Color.black.opacity(0.74)],
+                               startPoint: .top, endPoint: .bottom)
+                Rectangle().fill(.ultraThinMaterial).opacity(0.12)
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
         }
     }
 
-    @ViewBuilder private func blurred(_ s: CGSize) -> some View {
+    @ViewBuilder private func artwork(_ s: CGSize) -> some View {
         if let img = look.img {
-            Color.clear
-                .frame(width: s.width * 1.25, height: s.height * 1.1)
-                .overlay { Image(uiImage: img).resizable().scaledToFill() }
+            Image(uiImage: img)
+                .resizable()
+                .scaledToFill()
+                .frame(width: s.width * 1.25, height: s.height * 1.05)
                 .clipped()
-                .blur(radius: 28)
-                .opacity(0.55)
+                .blur(radius: 58)
+                .opacity(0.18)
                 .scaleEffect(drift ? 1.10 : 1.02)
                 .offset(x: drift ? 24 : -18, y: drift ? -18 : 16)
         }
@@ -339,5 +352,107 @@ private struct MusicFlowAtmosphereLayer: View {
         return RadialGradient(colors: [c.opacity(0.62), c.opacity(0.18), .clear],
                               center: center, startRadius: 8, endRadius: max(s.width, 1) * 0.78)
             .blur(radius: 30)
+    }
+}
+
+/// 1.23.279 主页 Cover Flow 主区 = 用户 v10 CinematicHomeHero 的排布：
+/// 问候 + 「沉浸聆听」→ Cover Flow（238 / 142）→ 专辑名（23 圆体 · 字距 2.2）/ 歌手（14 · 64%）/ 副标题（11 · 字距 1.8 · 40%）→
+/// 页码胶囊（选中 19 宽）；背后是当前专辑的氛围背景。数据是真实专辑：副标题 = 年份 · 曲数
+struct MusicFlowHero: View {
+    let albums: [MusicAlbum]
+    @Binding var current: String?
+    var width: CGFloat
+
+    private var selectedIndex: Int { albums.firstIndex { $0.id == current } ?? 0 }
+
+    var body: some View {
+        let idx: Int = selectedIndex
+        VStack(spacing: 0) {
+            header
+            Color.clear.frame(height: 12)
+            MusicCoverFlow(albums: albums, current: $current, width: width)
+                .padding(.horizontal, 4)
+            if albums.indices.contains(idx) {
+                caption(albums[idx])
+                    .padding(.top, 6)
+                    .animation(.easeInOut(duration: 0.25), value: idx)
+            }
+            pageIndicator(idx)
+                .padding(.top, 18)
+            Color.clear.frame(height: 20)
+        }
+        .padding(.top, 12)
+        .foregroundStyle(Color.white)
+        .background { backdrop(albums.indices.contains(idx) ? albums[idx].cover : nil) }
+    }
+
+    private var greeting: String {
+        let h: Int = Calendar.current.component(.hour, from: Date())
+        if h >= 5 && h < 12 { return "GOOD MORNING" }
+        if h >= 12 && h < 18 { return "GOOD AFTERNOON" }
+        return "GOOD EVENING"
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(greeting)
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(2.4)
+                    .foregroundStyle(Color.white.opacity(0.52))
+                Text("沉浸聆听")
+                    .font(.system(size: 25, weight: .bold, design: .rounded))
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+    }
+
+    private func caption(_ a: MusicAlbum) -> some View {
+        let sub: String = [a.year.map { String($0) }, "\(a.tracks.count) 首"].compactMap { $0 }.joined(separator: " · ")
+        return VStack(spacing: 7) {
+            Text(a.title.isEmpty ? "未知专辑" : a.title)
+                .font(.system(size: 23, weight: .semibold, design: .rounded))
+                .tracking(2.2)
+                .lineLimit(1)
+                .contentTransition(.opacity)
+            Text(ArtistAlias.display(a.artist))
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.64))
+                .lineLimit(1)
+            Text(sub)
+                .font(.system(size: 11, weight: .medium))
+                .tracking(1.8)
+                .foregroundStyle(Color.white.opacity(0.40))
+                .padding(.top, 3)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+    }
+
+    private func pageIndicator(_ idx: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(albums.indices, id: \.self) { i in
+                Capsule()
+                    .fill(i == idx ? Color.white : Color.white.opacity(0.25))
+                    .frame(width: i == idx ? 19 : 5, height: 5)
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: idx)
+        .accessibilityHidden(true)
+    }
+
+    /// 背景比主区大一圈（往上铺到通道胶囊下面），底部渐隐融进页面
+    private func backdrop(_ cover: String?) -> some View {
+        MusicFlowAtmosphere(cover: cover)
+            .padding(.top, -60)
+            .padding(.bottom, -30)
+            .mask {
+                LinearGradient(stops: [.init(color: .clear, location: 0),
+                                       .init(color: .black, location: 0.12),
+                                       .init(color: .black, location: 0.78),
+                                       .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
     }
 }

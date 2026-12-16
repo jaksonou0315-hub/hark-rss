@@ -380,16 +380,16 @@ private struct MusicExpandStage: View {
             let from = miniCoverRect(origin: origin, bar: bar)
             let to: CGRect = {
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
-                let cs = book ? max(130, min(size.width * 0.56, size.height - 610, 360)) : min(size.width - 56, 400)
+                let cs = book ? max(130, min(size.width * 0.56, size.height - 610, 360)) : NowPlayingChrome.cover(size.width)
                 if small {
-                    return CGRect(x: LyricsMiniArt.leading, y: insets.top + (book ? 44 : 8 + 5) + LyricsMiniArt.top,
+                    return CGRect(x: LyricsMiniArt.leading, y: insets.top + (book ? 44 : NowPlayingChrome.top) + LyricsMiniArt.top,
                                   width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                 }
                 return book ? CGRect(x: 26, y: insets.top + 120, width: cs, height: cs)
                             : CGRect(x: (size.width - cs) / 2, y: insets.top + 120, width: cs, height: cs)
             }()
             let r = Self.lerp(from, to, radio ? 0 : cp)
-            let corner: CGFloat = 6 + ((small ? 8 : (book ? 6 : 12)) - 6) * cp
+            let corner: CGFloat = 6 + ((small ? 8 : (book ? 6 : NowPlayingChrome.corner)) - 6) * cp
             MusicCoverFill(cover: ex.cover(for: t))
                 .frame(width: r.width, height: r.height)
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))

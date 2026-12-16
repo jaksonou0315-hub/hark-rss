@@ -187,9 +187,10 @@ enum MusicSeriesIndex {
 struct MusicSeriesTile: View {
     var series: MusicSeries
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            MusicCover(cover: series.cover)
-                .musicCoverRim(8)
+        // 1.23.279 和专辑列表同款：玻璃相框封面 + 居中两行字
+        VStack(spacing: 3) {
+            MusicCover(cover: series.cover, corner: 14)
+                .musicCoverRim(14)
                 .overlay(alignment: .bottomTrailing) {
                     Text("\(series.albums.count)")
                         .font(.caption.bold()).foregroundStyle(.white)
@@ -197,9 +198,14 @@ struct MusicSeriesTile: View {
                         .background(Capsule().fill(.black.opacity(0.6)))
                         .padding(6)
                 }
-            Text(series.title).font(.subheadline.weight(.medium)).lineLimit(1)
-            Text(MusicSeriesView.summary(series)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .musicLGFrame(14, inset: 8)
+                .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+                .padding(.bottom, 6)
+            Text(series.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+            Text(MusicSeriesView.summary(series)).font(.system(size: 14)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
         }
+        .frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center)
     }
 }
 

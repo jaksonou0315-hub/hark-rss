@@ -144,89 +144,217 @@ struct MusicSearchView: View {
         .padding(.top, 2).padding(.bottom, 6)
     }
 
+    // MARK: 1.23.279 参考图 05：粉色玻璃搜索框 + 取消、全部 / 歌曲 / 专辑 / 歌手 / 歌单 胶囊、每条结果一张玻璃卡
+
+    @State private var filter = "全部"
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { q.trimmingCharacters(in: .whitespaces) }
+    private var playlistHits: [MusicPlaylist] {
+        let t = trimmed
+        guard !t.isEmpty else { return [] }
+        return user.playlists.filter { store.matches($0.name, t) }
+    }
+    private func shows(_ k: String) -> Bool { filter == "全部" || filter == k }
+
     var body: some View {
         NavigationStack(path: $navPath) {
-            List { Group {
-                if q.trimmingCharacters(in: .whitespaces).isEmpty {
-                    idle.listRowSeparator(.hidden).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)   // 1.23.141 空搜索页不要整块玻璃底
-                } else if songs.isEmpty && albums.isEmpty && artists.isEmpty && books.isEmpty && mvs.isEmpty {
-                    Text("音乐库里没有找到「\(q)」").font(.footnote).foregroundStyle(.secondary)
-                }
-                if !artists.isEmpty {
-                    Section("歌手") {
-                        ForEach(artists) { a in
-                            NavigationLink(value: MusicZoom.artistRoute(a.name, "search")) {
-                                HStack(spacing: 12) {
-                                    MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 44, corner: 22)
-                                        .musicArtistZoomSource(a.name, row: "search")     // 1.23.252 补
-                                    VStack(alignment: .leading) {
-                                        Text(ArtistAlias.display(a.name)).lineLimit(1)
-                                        Text("\(a.albums.count) 张专辑").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    searchField
+                    if trimmed.isEmpty {
+                        idle.padding(.horizontal, -16).padding(.top, 14)
+                    } else {
+                        MusicLGChipRow(items: ["全部", "歌曲", "专辑", "歌手", "歌单"], selected: filter) { filter = $0 }
+                            .padding(.top, 12)
+                        results
                     }
                 }
-                if !songs.isEmpty {
-                    Section(artists.isEmpty ? (songs.count >= 300 ? "歌曲（前 300 首）" : "歌曲") : "热门歌曲") {
-                        ForEach(Array(songs.enumerated()), id: \.element.id) { i, t in
-                            TrackRow(track: t, showCover: true) { player.play(songs, start: i) }
-                        }
-                    }
-                }
-                if !albums.isEmpty {
-                    Section("专辑") {
-                        ForEach(albums) { a in
-                            NavigationLink(value: MusicZoom.route(a.id, "search")) {
-                                HStack(spacing: 12) {
-                                    MusicCover(cover: a.cover, size: 44, corner: 6, gen: (a.title, a.artist))
-                                        .musicZoomSource(a.id, row: "search", corner: 6)
-                                    VStack(alignment: .leading) {
-                                        Text(a.title.isEmpty ? "未知专辑" : a.title).lineLimit(1)
-                                        Text(ArtistAlias.display(a.artist)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if !mvs.isEmpty {
-                    Section("MV") {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(spacing: 12) {
-                                ForEach(mvs) { MusicMVTile(mv: $0, showArtist: false).frame(width: 240) }
-                            }
-                        }
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                    }
-                }
-                if !books.isEmpty {
-                    Section("有声书 · 播客 · 环境音") {
-                        ForEach(books, id: \.album.id) { b in
-                            NavigationLink(value: MusicRoute.book(b.album.id)) {
-                                HStack(spacing: 12) {
-                                    MusicCover(cover: b.album.cover, size: 44, corner: 6)
-                                    VStack(alignment: .leading) {
-                                        Text(b.album.title.isEmpty ? "未命名" : b.album.title).lineLimit(1)
-                                        Text(b.kind.title).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }.glassRows() }.glassPage(music: true)
-            .listStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 120)
+            }
             .scrollDismissesKeyboard(.immediately)
+            .scrollIndicators(.hidden)
+            .background(MusicBackdrop())
+            .environment(\.colorScheme, .dark)
             .navigationTitle("搜索")
-            .contentMargins(.top, q.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : nil, for: .scrollContent)
-            .searchable(text: $q, prompt: "歌名、歌手、专辑")
             .onChange(of: q) { _, _ in run() }
             .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
             .modifier(MusicNavMark())
         }
         .environment(\.detailZoomNS, zoomNS)
         .modifier(MusicStackRoot(id: "search", path: $navPath))      // 1.23.252 补 播放页「前往」推到这个栈
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 20, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+                TextField("歌名、歌手、专辑", text: $q)
+                    .font(.system(size: 19))
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                if !q.isEmpty {
+                    Button { q = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 20)).foregroundStyle(.white.opacity(0.6))
+                            .frame(width: 36, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清除")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 54)
+            .background {
+                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                                  tint: MusicGlassTone.pink.opacity(focused ? 0.32 : 0.18), glow: focused)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
+            if focused || !q.isEmpty {
+                Button { q = ""; focused = false } label: {
+                    Text("取消").font(.system(size: 18)).foregroundStyle(.white.opacity(0.75)).frame(height: 44)
+                }
+                .buttonStyle(.plain)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: focused)
+        .padding(.top, 4)
+    }
+
+    @ViewBuilder private var results: some View {
+        let none: Bool = songs.isEmpty && albums.isEmpty && artists.isEmpty && books.isEmpty && mvs.isEmpty && playlistHits.isEmpty
+        if none {
+            Text("音乐库里没有找到「\(q)」").font(.footnote).foregroundStyle(.secondary).padding(.top, 24)
+        }
+        if shows("歌手") && !artists.isEmpty {
+            resultHeader("歌手")
+            VStack(spacing: 8) {
+                ForEach(filter == "歌手" ? artists : Array(artists.prefix(5))) { a in artistCard(a) }
+            }
+        }
+        if shows("歌曲") && !songs.isEmpty {
+            resultHeader(artists.isEmpty ? (songs.count >= 300 ? "歌曲（前 300 首）" : "歌曲") : "热门歌曲")
+            LazyVStack(spacing: 8) {
+                ForEach(Array(songs.enumerated()), id: \.element.id) { i, t in
+                    MusicLGTrackCard(track: t) { player.play(songs, start: i) }
+                }
+            }
+        }
+        if shows("专辑") && !albums.isEmpty {
+            resultHeader("专辑")
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(albums) { a in albumTile(a) }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 4)
+            }
+            .padding(.horizontal, -16)
+        }
+        if filter == "全部" && !mvs.isEmpty {
+            resultHeader("MV")
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(mvs) { MusicMVTile(mv: $0, showArtist: false).frame(width: 240) }
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.horizontal, -16)
+        }
+        if shows("歌单") && !playlistHits.isEmpty {
+            resultHeader("歌单")
+            VStack(spacing: 8) {
+                ForEach(playlistHits) { p in
+                    NavigationLink(value: MusicRoute.playlist(p.id)) {
+                        rowCard(icon: "music.note.list", title: p.name, sub: "\(p.tracks.count) 首")
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        if filter == "全部" && !books.isEmpty {
+            resultHeader("有声书 · 播客 · 环境音")
+            VStack(spacing: 8) {
+                ForEach(books, id: \.album.id) { b in
+                    NavigationLink(value: MusicRoute.book(b.album.id)) {
+                        HStack(spacing: 12) {
+                            MusicCover(cover: b.album.cover, size: 48, corner: 10).musicCoverRim(10)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(b.album.title.isEmpty ? "未命名" : b.album.title).font(.system(size: 17, weight: .medium)).lineLimit(1)
+                                Text(b.kind.title).font(.system(size: 14)).foregroundStyle(.white.opacity(0.55))
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.4))
+                        }
+                        .padding(10).frame(minHeight: 60)
+                        .contentShape(Rectangle())
+                        .musicLGRowCard()
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func resultHeader(_ t: String) -> some View {
+        Text(t).font(.system(size: 22, weight: .bold)).padding(.top, 22).padding(.bottom, 10)
+    }
+
+    private func artistCard(_ a: MusicArtist) -> some View {
+        let n: Int = a.albums.reduce(0) { $0 + $1.tracks.count }
+        return NavigationLink(value: MusicZoom.artistRoute(a.name, "search")) {
+            HStack(spacing: 12) {
+                MusicCover(cover: a.albums.first { $0.cover != nil }?.cover, size: 56, corner: 28)
+                    .musicArtistZoomSource(a.name, row: "search")     // 1.23.252 补
+                    .musicAvatarRim()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(ArtistAlias.display(a.name)).font(.system(size: 19, weight: .semibold)).lineLimit(1)
+                    Text("\(MusicLG.count(n)) 首").font(.system(size: 14)).foregroundStyle(.white.opacity(0.55))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10).frame(minHeight: 72)
+            .contentShape(Rectangle())
+            .background {
+                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 22, style: .continuous), clear: true)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func rowCard(icon: String, title: String, sub: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(MusicGlassTone.pink)
+                .frame(width: 48, height: 48).musicGlassLite(10)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 17, weight: .medium)).lineLimit(1)
+                Text(sub).font(.system(size: 14)).foregroundStyle(.white.opacity(0.55))
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.4))
+        }
+        .padding(10).frame(minHeight: 60)
+        .contentShape(Rectangle())
+        .musicLGRowCard()
+    }
+
+    private func albumTile(_ a: MusicAlbum) -> some View {
+        NavigationLink(value: MusicZoom.route(a.id, "search")) {
+            VStack(spacing: 2) {
+                MusicCover(cover: a.cover, size: 104, corner: 14, gen: (a.title, a.artist))
+                    .musicZoomSource(a.id, row: "search", corner: 14)
+                    .musicCoverRim(14)
+                    .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+                    .padding(.bottom, 5)
+                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                Text(ArtistAlias.display(a.artist)).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            }
+            .frame(width: 110)
+        }
+        .buttonStyle(.plain)
+        .lockedContextMenu { MusicAlbumMenu(album: a) }
     }
 }
