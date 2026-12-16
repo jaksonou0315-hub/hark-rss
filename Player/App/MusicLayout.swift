@@ -39,7 +39,7 @@ enum MusicLayout {
 
 extension MusicLayout {
     /// 圆头像歌手格子：手机一行三个、边长按窗口宽（原样）；iPad regular 宽 ≥ 560 按宽度多列，头像 ≤ 170
-    static func artistGrid(_ width: CGFloat, _ size: UserInterfaceSizeClass?, phoneInset: CGFloat) -> (cols: [GridItem], side: CGFloat) {
+    @MainActor static func artistGrid(_ width: CGFloat, _ size: UserInterfaceSizeClass?, phoneInset: CGFloat) -> (cols: [GridItem], side: CGFloat) {
         if size == .regular && width >= 560 {
             let n: Int = max(3, Int((width + 14) / 164))
             let side: CGFloat = min(170, floor((width - 14 * CGFloat(n - 1)) / CGFloat(n)) - 8)
