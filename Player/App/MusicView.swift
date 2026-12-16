@@ -107,6 +107,8 @@ struct MusicHomeView: View {
     @Environment(\.horizontalSizeClass) private var hSize
     /// 音乐页内容区量到的宽度（下面 pageContent 里量）
     @State private var contentW: CGFloat = 0
+    /// 1.23.282 通道页整宽（导航栏里通道胶囊按它算可用宽度）
+    @State private var barW: CGFloat = 0
     private var cols: [GridItem] { MusicLayout.gridColumns(contentW, hSize) }
     @AppStorage(MusicSeriesIndex.enabledKey) private var seriesOn = true
     /// 1.23.279 参考图 08 / 09 / 10：歌曲 / 专辑 / MV 页的排序胶囊（只改显示顺序；"" = 原来的顺序）
@@ -167,11 +169,18 @@ struct MusicHomeView: View {
         .posterTopFade(player.current?.cover ?? RandomBG.albumCover(), blur: tab == 6 && !radio && !podcast && kind == .music, hidden: bookPage || radio)
         .background(MusicBackdrop())
         .environment(\.colorScheme, .dark)
+        // 1.23.282 通道页：标题不再显示（导航栏中间换成通道胶囊；标题字仍留给推入页的返回键用），一律小标题栏
         .navigationTitle(radio ? "电台" : podcast ? "播客" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))
-        .navigationBarTitleDisplayMode(bookPage ? .inline : .automatic)     // 1.23.272 有声书首页顶部是「晚上好」大标题，导航栏标题改小
+        .navigationBarTitleDisplayMode(channelOn || bookPage ? .inline : .automatic)     // 1.23.272 有声书首页顶部是「晚上好」大标题，导航栏标题改小
         .toolbar(.visible, for: .navigationBar)
         .modifier(MusicPageMark())
         .toolbar {
+            // 1.23.282 通道胶囊放到导航栏中间（返回键和右上 ⋯ 之间），按可用宽度整体缩小
+            if channelOn {
+                ToolbarItem(placement: .principal) {
+                    MusicChannelBarHeader(kinds: store.kindsPresent, kind: $kind, radio: $radio, podcast: $podcast, barWidth: barW)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 LockedMenu {
                     if bookPage {
@@ -228,6 +237,13 @@ struct MusicHomeView: View {
 
     // MARK: 1.23.273 通道分页（音乐 / 有声书 / 电台 / 播客 …，顺序跟胶囊一样；环境音点了是打开「静」，不是页）
 
+    /// 1.23.282 是否显示通道分页（加载完、库不空或在电台 / 播客）；显示时导航栏中间放通道胶囊
+    private var channelOn: Bool {
+        if !store.loaded || !bookStore.loaded { return false }
+        let empty: Bool = MusicStore.allTracks.isEmpty && MusicStore.allFolders.isEmpty
+        return !empty || radio || podcast
+    }
+
     /// 当前选中的通道 key（和胶囊的 key 一样："music" / "audiobook" / "radio" / "podcast"）
     private var selectedKey: String {
         if radio { return "radio" }
@@ -247,14 +263,14 @@ struct MusicHomeView: View {
         let cur: String = selectedKey
         let bookIndex: Int? = keys.firstIndex(of: MusicKind.audiobook.rawValue)
         let radioIndex: Int? = keys.firstIndex(of: "radio")
+        // 1.23.282 原来的胶囊行删掉（胶囊在导航栏中间），分页直接接在导航栏下面
         return VStack(spacing: 0) {
-            MusicKindChips(kinds: kinds, kind: $kind, radio: $radio, podcast: $podcast)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
-                .zIndex(1)
             MusicChannelPager(keys: keys, current: cur, pageID: $pageID) { k in
                 channelPage(k)
             }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+            if abs(w - barW) > 0.5 { barW = w }
         }
         // 1.23.273 有声书背景只铺在有声书这一页后面，跟着页面左右滑（整屏，含顶部胶囊 / 导航栏后面）
         .background { MusicChannelBookBackdrop(index: bookIndex) }
@@ -300,13 +316,15 @@ struct MusicHomeView: View {
     /// 一个通道一页，各自竖向滚动
     private func channelPage(_ k: String) -> some View {
         let bottom: CGFloat = player.current == nil ? 30 : 100
+        // 1.23.282 电台页顶部 22pt 渐隐现在紧贴导航栏：静止时 NOW PLAYING 留在渐隐下面
+        let top: CGFloat = k == "radio" ? RadioTopFade.height : 8
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 pageContent(k)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(.top, top)
             .padding(.bottom, bottom)
         }
         .modifier(BookTagRefresh(on: k == MusicKind.audiobook.rawValue))
@@ -1486,5 +1504,65 @@ struct BookTagRefresh: ViewModifier {
     var on: Bool
     func body(content: Content) -> some View {
         if on { content.refreshable { await MusicStore.shared.continueTags(.audiobook) } } else { content }
+    }
+}
+
+
+// MARK: - 1.23.282 导航栏中间的通道胶囊（MusicKindChips 原样，只按可用宽度整体等比缩小）
+
+struct MusicChannelBarHeader: View {
+    let kinds: [MusicKind]
+    @Binding var kind: MusicKind
+    @Binding var radio: Bool
+    @Binding var podcast: Bool
+    /// 通道页整宽（0 = 还没量到）
+    let barWidth: CGFloat
+
+    /// 返回键 + 右上 ⋯ 各占的宽度（16 边距 + 44 圆钮 + 12 间隔），中间项居中所以两边都留
+    static let reserved: CGFloat = 144
+    /// 胶囊一行高度（44 + 上下 2）
+    static let rowHeight: CGFloat = 48
+    /// 再窄也不小于这个比例（更窄时胶囊在行内横滑，不截断）
+    static let minScale: CGFloat = 0.62
+
+    @State private var rowW: CGFloat = 0
+    @State private var maxW: CGFloat = 0
+
+    var body: some View {
+        let s: CGFloat = scale
+        let avail: CGFloat = available
+        let natural: CGFloat = rowW > 0 ? rowW : avail / s
+        let w: CGFloat = min(natural, avail / s)
+        let h: CGFloat = Self.rowHeight
+        return MusicKindChips(kinds: kinds, kind: $kind, radio: $radio, podcast: $podcast,
+                              onRowWidth: { v in rowChanged(v) })
+            .frame(width: w, height: h)
+            .scaleEffect(s)
+            .frame(width: w * s, height: h * s)
+            .onChange(of: kinds.count) { _, _ in maxW = 0 }
+    }
+
+    /// 导航栏中间可用宽度
+    private var available: CGFloat {
+        let full: CGFloat = barWidth > 0 ? barWidth : 393
+        return max(full - Self.reserved, 120)
+    }
+
+    /// 用出现过的最宽一行算比例，切换通道时比例不跳
+    private var scale: CGFloat {
+        if maxW <= 0 { return 1 }
+        let r: CGFloat = available / maxW
+        return max(min(r, 1), Self.minScale)
+    }
+
+    private func rowChanged(_ v: CGFloat) {
+        if v > maxW + 0.5 { maxW = v }
+        if abs(v - rowW) > 0.5 {
+            if rowW <= 0 {
+                rowW = v
+            } else {
+                withAnimation(MusicChannel.spring) { rowW = v }
+            }
+        }
     }
 }

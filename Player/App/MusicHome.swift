@@ -11,6 +11,8 @@ struct MusicKindChips: View {
     @Binding var radio: Bool
     /// 1.23.36 在线播客，排在电台后面
     @Binding var podcast: Bool
+    /// 1.23.282 报告胶囊一行的自然宽度（导航栏里按可用宽度整体缩放用；外观 / 动效 / 点击不变）
+    var onRowWidth: ((CGFloat) -> Void)? = nil
     /// 用户拖动排好的顺序（"music,radio,audiobook…"），存本机
     @AppStorage("musicChipOrder") private var orderRaw = ""
     @State private var dragging: String?
@@ -51,6 +53,9 @@ struct MusicKindChips: View {
                 chipRow(ks)
                     .padding(.vertical, 2)
                     .animation(MusicChannel.spring, value: sel)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                        onRowWidth?(w)
+                    }
             }
             .onChange(of: sel) { _, new in
                 pulse()

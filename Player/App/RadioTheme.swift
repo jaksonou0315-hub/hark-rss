@@ -611,6 +611,8 @@ struct RadioChannelBackdrop: View {
 /// 1.23.279 电台首页往上滚到胶囊下面时顶部柔和淡出（不再硬切）
 struct RadioTopFade: ViewModifier {
     var on: Bool
+    /// 渐隐高度（1.23.282 胶囊移到导航栏后紧贴导航栏下沿；电台页顶部留白同这个高度）
+    static let height: CGFloat = 22
 
     @ViewBuilder func body(content: Content) -> some View {
         if on {
@@ -623,7 +625,7 @@ struct RadioTopFade: ViewModifier {
     private var mask: some View {
         VStack(spacing: 0) {
             LinearGradient(colors: [Color.black.opacity(0), Color.black], startPoint: .top, endPoint: .bottom)
-                .frame(height: 22)
+                .frame(height: Self.height)
             Color.black
         }
         .ignoresSafeArea(edges: .bottom)
@@ -679,6 +681,11 @@ struct RadioBubbleCover: View {
     var body: some View {
         ZStack {
             content
+            // 1.23.282 玻璃泡上方居中漂一颗玻璃心（只在风景图封面上；真台标不盖）
+            if station.logo == nil {
+                RadioGlassHeart(size: size * 0.28)
+                    .offset(y: -size * 0.20)
+            }
             RadioBubbleGloss(size: size)
         }
         .frame(width: size, height: size)
@@ -719,6 +726,39 @@ struct RadioBubbleCover: View {
         .frame(maxWidth: size * 0.70, alignment: .leading)
         .padding(.leading, size * 0.15)
         .padding(.bottom, size * 0.20)
+    }
+}
+
+/// 1.23.282 玻璃心：白色低透明填充 + 左上白色渐变高光 + 白色细描边 + 柔和阴影；静态、纯装饰
+struct RadioGlassHeart: View {
+    let size: CGFloat
+
+    var body: some View {
+        let glyph: CGFloat = size * 0.86
+        let shine: LinearGradient = LinearGradient(
+            colors: [Color.white.opacity(0.70), Color.white.opacity(0.18), Color.white.opacity(0)],
+            startPoint: .topLeading, endPoint: .center)
+        return ZStack {
+            Image(systemName: "heart.fill")
+                .font(.system(size: glyph, weight: .ultraLight))
+                .foregroundStyle(Color.white.opacity(0.25))
+            Image(systemName: "heart.fill")
+                .font(.system(size: glyph, weight: .ultraLight))
+                .foregroundStyle(shine)
+            Image(systemName: "heart")
+                .font(.system(size: glyph, weight: .ultraLight))
+                .foregroundStyle(Color.white.opacity(0.60))
+            Ellipse()
+                .fill(Color.white.opacity(0.65))
+                .frame(width: size * 0.16, height: size * 0.09)
+                .rotationEffect(.degrees(-35))
+                .blur(radius: max(size * 0.02, 0.5))
+                .offset(x: -size * 0.22, y: -size * 0.20)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: RadioPalette.night.opacity(0.28), radius: size * 0.10, y: size * 0.05)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
