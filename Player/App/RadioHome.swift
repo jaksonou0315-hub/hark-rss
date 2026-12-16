@@ -31,16 +31,13 @@ struct MusicRadioSection: View {
                 mineSection
             }
         }
+        // 1.23.279 最后一行滚得出迷你条 + 标签栏
+        .padding(.bottom, 96)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
         }
-        .background(alignment: .top) {
-            RadioHomeBackdrop()
-                .padding(.horizontal, -16)
-                .padding(.top, -8)
-                .padding(.bottom, -160)
-        }
+        // 1.23.279 蓝湖背景改成整屏铺在通道后面（MusicView 的 RadioChannelBackdrop，含顶部胶囊 / 导航栏），这里不再跟着内容滚
         .overlay(alignment: .topTrailing) { menuLayer }
         .radioToastHost()
         .fullScreenCover(isPresented: $showImport) { RadioImportSheet(onOpen: openFromImport) }
@@ -342,15 +339,19 @@ struct RadioNowCard: View {
                 if live { RadioLivePill(small: true) }
                 Spacer(minLength: 4)
                 Text("\(idx) / \(radio.stations.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(1)
+                    .shadow(color: RadioPalette.deepSea.opacity(0.30), radius: 4, y: 1)
             }
             Button(action: openPlayer) {
                 Text(s.name).font(.title2.weight(.bold)).foregroundStyle(.white)
                     .lineLimit(2).multilineTextAlignment(.leading)
+                    .shadow(color: RadioPalette.deepSea.opacity(0.35), radius: 5, y: 1)
             }
             .buttonStyle(.plain)
             RadioLevel(color: RadioPalette.glacier.opacity(0.85), on: live && player.playing, bars: 5, height: 6)
-            Text(subtitle(s)).font(.subheadline).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            Text(subtitle(s)).font(.subheadline).foregroundStyle(.white.opacity(0.82)).lineLimit(1)
+                .shadow(color: RadioPalette.deepSea.opacity(0.30), radius: 4, y: 1)
             controls(s)
         }
         .foregroundStyle(.white)
@@ -410,14 +411,21 @@ struct RadioNowCard: View {
 struct RadioLivePill: View {
     var small = false
     var body: some View {
+        // 1.23.279 固定一行（窄卡里不再折成「LIV / E」）：小红胶囊 + 白点
         HStack(spacing: small ? 4 : 7) {
-            Circle().fill(Color.white.opacity(0.85)).frame(width: small ? 5 : 7, height: small ? 5 : 7)
-            Text("LIVE").font(small ? .caption2.weight(.heavy) : .subheadline.weight(.heavy)).kerning(1)
+            Circle().fill(Color.white.opacity(0.9)).frame(width: small ? 5 : 7, height: small ? 5 : 7)
+            Text("LIVE")
+                .font(small ? .caption2.weight(.heavy) : .subheadline.weight(.heavy))
+                .kerning(small ? 0.6 : 1)
+                .lineLimit(1)
+                .fixedSize()
         }
         .foregroundStyle(.white)
         .padding(.horizontal, small ? 8 : 14)
         .padding(.vertical, small ? 3 : 6)
-        .background(Color(red: 0.86, green: 0.05, blue: 0.12), in: Capsule())
+        .background(Color(red: 0.93, green: 0.20, blue: 0.24), in: Capsule())
+        .fixedSize()
+        .layoutPriority(2)
     }
 }
 

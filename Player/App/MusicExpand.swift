@@ -53,6 +53,20 @@ final class MusicExpand {
 
     var isOpen: Bool { presented }
 
+    /// 1.23.279 电台在放时，迷你条点开 / 上拖打开的是电台播放页（RadioPlayerView，根视图上的全屏页），不是这个覆盖层
+    var radioOpen = false
+    @ObservationIgnored private var radioDrag = false
+
+    private var currentIsRadio: Bool {
+        guard let t = MusicPlayer.shared.current else { return false }
+        return RadioStore.isRadio(t)
+    }
+
+    func openRadio() {
+        if presented { dismissNow() }
+        if !radioOpen { radioOpen = true }
+    }
+
     static func isBook(_ t: MusicTrack) -> Bool {
         let k = MusicStore.shared.kind(of: t)
         return k == .audiobook || k == .podcast
@@ -74,6 +88,7 @@ final class MusicExpand {
     // MARK: 展开 / 收起
 
     func expand() {
+        if currentIsRadio { openRadio(); return }
         presented = true
         animate(to: 1, velocity: 0)
     }
@@ -101,6 +116,12 @@ final class MusicExpand {
             axis = abs(translation.width) > abs(translation.height) ? 1 : 2
         }
         guard axis == 2 else { return }
+        // 1.23.279 电台：不拖覆盖层，松手时往上拖够了就打开电台播放页
+        if radioDrag { return }
+        if !dragging && !presented && currentIsRadio {
+            radioDrag = true
+            return
+        }
         if !dragging {
             dragging = true
             stopLink()
@@ -115,6 +136,11 @@ final class MusicExpand {
 
     func dragEnded(_ v: DragGesture.Value) {
         defer { axis = 0 }
+        if radioDrag {
+            radioDrag = false
+            if v.translation.height < -60 || v.predictedEndTranslation.height < -180 { openRadio() }
+            return
+        }
         guard dragging else { return }
         dragging = false
         let vel = min(max(-v.velocity.height / travel, -8), 8)   // 每秒多少进度
@@ -200,6 +226,22 @@ extension EnvironmentValues {
 
 // MARK: - 覆盖层
 
+/// 1.23.279 电台播放页的全屏入口（迷你条点开 / 上拖电台时）：挂在根视图背景里的透明层上
+struct RadioPlayerPresenter: View {
+    private let ex = MusicExpand.shared
+
+    var body: some View {
+        let open: Bool = ex.radioOpen
+        let binding: Binding<Bool> = Binding<Bool>(
+            get: { open },
+            set: { (v: Bool) in if MusicExpand.shared.radioOpen != v { MusicExpand.shared.radioOpen = v } })
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .fullScreenCover(isPresented: binding) { RadioPlayerView() }
+    }
+}
+
 /// 放在 RootView 的 TabView 上面（.overlay），收起时什么都不画，不挡任何点击
 struct MusicExpandHost: View {
     private let ex = MusicExpand.shared
@@ -277,6 +319,13 @@ private struct MusicExpandStage: View {
                      including: settled ? .subviews : .all)
         }
         .onChange(of: presence.active) { _, v in if !v { ex.collapse() } }
+        // 1.23.279 覆盖层不给电台用：展开着时换成了电台，就收掉换电台播放页
+        .onChange(of: player.current?.id) { _, _ in
+            if let t = player.current, RadioStore.isRadio(t) { ex.openRadio() }
+        }
+        .onAppear {
+            if let t = player.current, RadioStore.isRadio(t) { ex.openRadio() }
+        }
     }
 
     /// 迷你条在覆盖层里的位置；拿不到（或附件位坐标不在同一个窗口坐标系）时按标签栏上方估一个

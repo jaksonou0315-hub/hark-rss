@@ -222,10 +222,12 @@ struct RadioTileLabel: View {
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
+                .shadow(color: RadioPalette.deepSea.opacity(0.35), radius: 4, y: 1)
             Text(RadioStore.formatLabel(station))
                 .font(.caption)
-                .foregroundStyle(RadioPalette.glacier.opacity(0.65))
+                .foregroundStyle(RadioPalette.glacier.opacity(0.85))
                 .lineLimit(1)
+                .shadow(color: RadioPalette.deepSea.opacity(0.30), radius: 3, y: 1)
         }
         .padding(8)
         .frame(width: side, alignment: .center)
@@ -300,7 +302,8 @@ struct RadioMoreTile: View {
 /// 推入页的底部留白（全局迷你播放条在下面）
 @MainActor
 enum RadioInset {
-    static var bottom: CGFloat { MusicPlayer.shared.current == nil ? 30 : 110 }
+    /// 1.23.279 加高：最后一行滚得出迷你条 + 标签栏
+    static var bottom: CGFloat { MusicPlayer.shared.current == nil ? 110 : 190 }
 }
 
 // MARK: - 更多电台 / 整理电台（批量删除）
@@ -354,7 +357,7 @@ struct RadioGridPage: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, selecting ? 120 : RadioInset.bottom)
+            .padding(.bottom, selecting ? 200 : RadioInset.bottom)
             .frame(maxWidth: 1100)
             .frame(maxWidth: .infinity)
         }
@@ -1115,7 +1118,7 @@ struct RadioSortRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Circle().fill(RadioArt.color(station)).frame(width: 12, height: 12)
+            Circle().fill(RadioPastel.of(station).mid).frame(width: 12, height: 12)
             Text(station.name).font(.headline).foregroundStyle(.white).lineLimit(1)
             Spacer(minLength: 6)
             Text(RadioStore.formatLabel(station)).font(.subheadline).foregroundStyle(.white.opacity(0.55))

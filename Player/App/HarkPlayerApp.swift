@@ -92,6 +92,7 @@ struct RootView: View {
         .modifier(MusicAccessory(active: music.active))
         // 1.23.252 第四阶段：音乐播放页 = 同层覆盖层，从迷你条展开（不再是 sheet）；底部标签栏不动，展开后被盖住
         .overlay { MusicExpandHost() }
+        .background { RadioPlayerPresenter() }     // 1.23.279 电台在放时迷你条打开电台播放页
         .modifier(MusicDeleteHost())
         .modifier(MusicEditHost())
         // 1.23.267 有声书 / 播客播放页也在上面的 MusicExpandHost 覆盖层里（原来是 sheet）

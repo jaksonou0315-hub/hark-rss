@@ -160,6 +160,12 @@ actor ArtworkManager {
     }()
 
     private static func produce(_ cover: String, _ tier: ArtworkTier) async -> UIImage? {
+        // 1.23.279 电台没台标：画柔和渐变台标图（不读文件、不落盘）
+        if RadioArtImage.isKey(cover) {
+            guard let img = RadioArtImage.render(cover, pixel: tier == .thumb ? 256 : 600) else { return nil }
+            remember(img, cover, tier)
+            return img
+        }
         if cover.hasPrefix("http") {
             // 磁盘：先找要的这一份；要 thumb 而只有 hero 在盘上，从 hero 缩
             if let d = try? Data(contentsOf: diskFile(cover, tier)), let img = downsample(d, tier.maxPixel) {

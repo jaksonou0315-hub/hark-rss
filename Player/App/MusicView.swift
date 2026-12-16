@@ -157,7 +157,7 @@ struct MusicHomeView: View {
         .onChange(of: tab) { _, _ in if !deleting { picked = [] } }
         .onChange(of: radio) { _, r in if r && !deleting { endSelect() } }
         .onChange(of: podcast) { _, r in if r && !deleting { endSelect() } }
-        .posterTopFade(player.current?.cover ?? RandomBG.albumCover(), blur: tab == 6 && !radio && !podcast && kind == .music, hidden: bookPage)
+        .posterTopFade(player.current?.cover ?? RandomBG.albumCover(), blur: tab == 6 && !radio && !podcast && kind == .music, hidden: bookPage || radio)
         .background(MusicBackdrop())
         .environment(\.colorScheme, .dark)
         .navigationTitle(radio ? "电台" : podcast ? "播客" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))
@@ -237,6 +237,7 @@ struct MusicHomeView: View {
         let keys: [String] = pageKeys(kinds)
         let cur: String = selectedKey
         let bookIndex: Int? = keys.firstIndex(of: MusicKind.audiobook.rawValue)
+        let radioIndex: Int? = keys.firstIndex(of: "radio")
         return VStack(spacing: 0) {
             MusicKindChips(kinds: kinds, kind: $kind, radio: $radio, podcast: $podcast)
                 .padding(.horizontal, 16)
@@ -248,6 +249,8 @@ struct MusicHomeView: View {
         }
         // 1.23.273 有声书背景只铺在有声书这一页后面，跟着页面左右滑（整屏，含顶部胶囊 / 导航栏后面）
         .background { MusicChannelBookBackdrop(index: bookIndex) }
+        // 1.23.279 电台：蓝湖整屏铺在电台这一页后面（含顶部胶囊 / 导航栏），跟着页面滑，和下面内容是同一张图
+        .background { RadioChannelBackdrop(index: radioIndex) }
         .onAppear {
             if pageID == nil {
                 pageGuard.begin(cur)        // 首次布局时 scrollPosition 可能先报第一页，不能把选中改过去
@@ -298,6 +301,7 @@ struct MusicHomeView: View {
             .padding(.bottom, bottom)
         }
         .modifier(BookTagRefresh(on: k == MusicKind.audiobook.rawValue))
+        .modifier(RadioTopFade(on: k == "radio"))     // 1.23.279 电台页滚到胶囊下面顶部柔和淡出
     }
 
     @ViewBuilder private func pageContent(_ k: String) -> some View {

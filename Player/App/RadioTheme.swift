@@ -9,8 +9,8 @@ import SwiftUI
 // 图片都是资源目录里的 JPEG，Image(name) 交给系统解码缓存，body 里不取色、不解码
 
 enum RadioPalette {
-    /// 蓝湖页面上卡片的染色：一点深海蓝，白字在浅色天空上也看得清
-    static let cardTint: Color = Color(red: 0.11, green: 0.22, blue: 0.37).opacity(0.20)
+    /// 蓝湖页面上卡片的染色：1.23.279 改成很淡的冰川白（更亮更透，像概念图），白字靠柔和阴影
+    static let cardTint: Color = Color(red: 0.93, green: 0.95, blue: 0.97).opacity(0.08)
     /// 雾霾蓝
     static let haze: Color = Color(red: 0.56, green: 0.66, blue: 0.79)
     /// 薰衣草紫
@@ -127,8 +127,9 @@ struct RadioLakeBackground: View {
         ZStack {
             RadioPalette.deepSea
             RadioFillImage(name: "RadioBgLake")
-            LinearGradient(colors: [RadioPalette.deepSea.opacity(0.28), RadioPalette.haze.opacity(0.10),
-                                    RadioPalette.deepSea.opacity(0.30), RadioPalette.deepSea.opacity(0.62)],
+            // 1.23.279 压暗减轻：整体明亮清新，只在最上（状态栏字）和最下（迷你条）稍沉一点
+            LinearGradient(colors: [RadioPalette.deepSea.opacity(0.16), RadioPalette.haze.opacity(0.04),
+                                    RadioPalette.deepSea.opacity(0.10), RadioPalette.deepSea.opacity(0.42)],
                            startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
@@ -330,7 +331,7 @@ struct RadioGlassSurface<S: Shape>: View {
     @ViewBuilder private var base: some View {
         if lite {
             ZStack {
-                shape.fill(Color.white.opacity(0.10))
+                shape.fill(Color.white.opacity(0.13))
                 if let tint { shape.fill(tint) }
             }
         } else {
@@ -343,7 +344,7 @@ struct RadioGlassSurface<S: Shape>: View {
             Color.clear.glassEffect(Glass.clear.tint(tint ?? RadioPalette.glacier.opacity(0.10)), in: shape)
         } else {
             ZStack {
-                shape.fill(.ultraThinMaterial).opacity(0.78)
+                shape.fill(.ultraThinMaterial).opacity(0.62)
                 shape.fill(tint ?? RadioPalette.glacier.opacity(0.10))
             }
         }
@@ -428,5 +429,180 @@ struct RadioGlassBubble<Icon: View>: View {
         .frame(width: size, height: size)
         .shadow(color: RadioPalette.deepSea.opacity(0.25), radius: 18, y: 8)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 1.23.279 台标柔和渐变（只用五个主题色：雾霾蓝 / 薰衣草紫 / 日落粉 / 冰川白 / 深海蓝）
+// 按台原来的颜色（没有就按台名哈希的色相）固定映射到一种；浅色台标上的字：中间色调用白字 + 柔和阴影，冰川白用深海蓝字
+
+enum RadioPastel: Int, CaseIterable, Sendable {
+    case haze, lavender, sunset, glacier, deepSea
+
+    /// 台 → 渐变
+    static func of(_ s: RadioStation) -> RadioPastel {
+        of(hex: s.color, name: s.name)
+    }
+
+    static func of(hex: String?, name: String) -> RadioPastel {
+        if let hex, let v = RadioArt.rgb(hex) {
+            return of(r: v.0, g: v.1, b: v.2)
+        }
+        return of(hue: RadioLogo.hue(name), sat: 0.55, bright: 0.72)
+    }
+
+    static func of(r: Double, g: Double, b: Double) -> RadioPastel {
+        let mx: Double = max(r, max(g, b))
+        let mn: Double = min(r, min(g, b))
+        let d: Double = mx - mn
+        let sat: Double = mx > 0 ? d / mx : 0
+        var h: Double = 0
+        if d > 0.0001 {
+            if mx == r {
+                h = (g - b) / d
+            } else if mx == g {
+                h = (b - r) / d + 2
+            } else {
+                h = (r - g) / d + 4
+            }
+            h = h / 6
+            if h < 0 { h += 1 }
+        }
+        return of(hue: h, sat: sat, bright: mx)
+    }
+
+    /// 红 / 粉 → 日落粉；黄 → 冰川白；绿 / 青 → 雾霾蓝；蓝 → 深海蓝；紫 → 薰衣草紫；很淡 → 冰川白；很暗的灰 → 深海蓝
+    static func of(hue: Double, sat: Double, bright: Double) -> RadioPastel {
+        if sat < 0.18 { return bright > 0.7 ? .glacier : .deepSea }
+        if hue < 0.08 || hue >= 0.86 { return .sunset }
+        if hue < 0.22 { return .glacier }
+        if hue < 0.47 { return .haze }
+        if hue < 0.66 { return .deepSea }
+        return .lavender
+    }
+
+    /// 三段渐变（左上 → 右下），0…1 RGB
+    var stops: [(Double, Double, Double)] {
+        switch self {
+        case .haze: return [(0.78, 0.86, 0.95), (0.62, 0.72, 0.86), (0.76, 0.70, 0.93)]
+        case .lavender: return [(0.86, 0.80, 0.98), (0.72, 0.62, 0.94), (0.95, 0.74, 0.80)]
+        case .sunset: return [(0.99, 0.80, 0.72), (0.95, 0.62, 0.58), (0.79, 0.66, 0.93)]
+        case .glacier: return [(0.97, 0.98, 1.00), (0.90, 0.93, 0.97), (0.91, 0.87, 0.98)]
+        case .deepSea: return [(0.67, 0.76, 0.88), (0.47, 0.58, 0.74), (0.36, 0.46, 0.63)]
+        }
+    }
+
+    /// 冰川白太浅：字用深海蓝
+    var lightTile: Bool { self == .glacier }
+
+    var colors: [Color] {
+        stops.map { (v: (Double, Double, Double)) -> Color in Color(red: v.0, green: v.1, blue: v.2) }
+    }
+
+    var gradient: LinearGradient {
+        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    /// 台标上的字色
+    var ink: Color { lightTile ? RadioPalette.deepSea : Color.white }
+    /// 字的柔和阴影
+    var inkShadow: Color { lightTile ? Color.white.opacity(0.0) : RadioPalette.deepSea.opacity(0.32) }
+    /// 左上 ((•)) 小标的底
+    var badgeFill: Color { lightTile ? RadioPalette.deepSea.opacity(0.10) : Color.white.opacity(0.24) }
+    /// 中间色（光晕 / 选中描边用）
+    var mid: Color { colors[1] }
+}
+
+/// 1.23.279 迷你条 / 锁屏用的台标图：封面字符串「radioart:<渐变序号>:<首字>」，ArtworkManager / MusicCoverCache 认这个前缀，
+/// 后台用 UIGraphicsImageRenderer 画一张柔和渐变 + 首字的方图（和 RadioLogo 同一套颜色），不读文件
+enum RadioArtImage {
+    static let prefix: String = "radioart:"
+
+    static func key(_ s: RadioStation) -> String {
+        let p: RadioPastel = RadioPastel.of(s)
+        return prefix + String(p.rawValue) + ":" + RadioArt.initial(s.name)
+    }
+
+    static func isKey(_ c: String) -> Bool { c.hasPrefix(prefix) }
+
+    /// 任何线程可调
+    static func render(_ key: String, pixel: Int) -> UIImage? {
+        guard isKey(key) else { return nil }
+        let body: String = String(key.dropFirst(prefix.count))
+        let parts: [Substring] = body.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, let n = Int(parts[0]), let pastel = RadioPastel(rawValue: n) else { return nil }
+        let letter: String = String(parts[1])
+        let side: CGFloat = CGFloat(max(pixel, 64))
+        let fmt: UIGraphicsImageRendererFormat = UIGraphicsImageRendererFormat.default()
+        fmt.scale = 1
+        fmt.opaque = true
+        let renderer: UIGraphicsImageRenderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt)
+        return renderer.image { (ctx: UIGraphicsImageRendererContext) in
+            drawGradient(ctx.cgContext, pastel: pastel, side: side)
+            drawLetter(letter, pastel: pastel, side: side)
+        }
+    }
+
+    private static func drawGradient(_ cg: CGContext, pastel: RadioPastel, side: CGFloat) {
+        let cols: [CGColor] = pastel.stops.map { (v: (Double, Double, Double)) -> CGColor in
+            UIColor(red: CGFloat(v.0), green: CGFloat(v.1), blue: CGFloat(v.2), alpha: 1).cgColor
+        }
+        let space: CGColorSpace = CGColorSpaceCreateDeviceRGB()
+        let locs: [CGFloat] = [0, 0.55, 1]
+        guard let g = CGGradient(colorsSpace: space, colors: cols as CFArray, locations: locs) else { return }
+        cg.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: side, y: side), options: [])
+    }
+
+    private static func drawLetter(_ letter: String, pastel: RadioPastel, side: CGFloat) {
+        let ink: UIColor = pastel.lightTile ? UIColor(red: 0.11, green: 0.22, blue: 0.37, alpha: 1) : UIColor.white
+        let base: UIFont = UIFont.systemFont(ofSize: side * 0.44, weight: .heavy)
+        let font: UIFont = base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: side * 0.44) } ?? base
+        let shadow: NSShadow = NSShadow()
+        shadow.shadowColor = pastel.lightTile ? UIColor.clear : UIColor(red: 0.11, green: 0.22, blue: 0.37, alpha: 0.30)
+        shadow.shadowBlurRadius = side * 0.04
+        shadow.shadowOffset = CGSize(width: 0, height: side * 0.012)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink, .shadow: shadow]
+        let text: NSString = letter as NSString
+        let sz: CGSize = text.size(withAttributes: attrs)
+        let origin: CGPoint = CGPoint(x: (side - sz.width) / 2, y: (side - sz.height) / 2)
+        text.draw(at: origin, withAttributes: attrs)
+    }
+}
+
+// MARK: - 1.23.279 电台通道整屏蓝湖（含顶部胶囊 / 导航栏后面，跟着分页左右滑；同有声书页的做法）
+
+struct RadioChannelBackdrop: View {
+    var index: Int?
+    @ObservedObject private var drift = MusicChannelDrift.shared
+
+    var body: some View {
+        if let index, drift.width > 0 {
+            let d: CGFloat = CGFloat(index) - drift.position
+            if abs(d) < 1 {
+                RadioLakeBackground()
+                    .offset(x: d * drift.width)
+            }
+        }
+    }
+}
+
+/// 1.23.279 电台首页往上滚到胶囊下面时顶部柔和淡出（不再硬切）
+struct RadioTopFade: ViewModifier {
+    var on: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if on {
+            content.mask { mask }
+        } else {
+            content
+        }
+    }
+
+    private var mask: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Color.black.opacity(0), Color.black], startPoint: .top, endPoint: .bottom)
+                .frame(height: 22)
+            Color.black
+        }
+        .ignoresSafeArea(edges: .bottom)
     }
 }

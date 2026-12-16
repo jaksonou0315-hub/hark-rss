@@ -323,7 +323,8 @@ final class RadioStore: ObservableObject {
         let u = URL(string: s.url)
         let f = RemoteFile(id: s.url, name: s.name + "." + (u?.pathExtension.isEmpty == false ? u!.pathExtension : "stream"), path: s.url, isDir: false)
         return MusicTrack(id: "radio:" + s.id.uuidString, sourceId: Self.sid, folderId: Self.sid, file: f,
-                          title: s.name, artist: s.group ?? "电台", album: "电台", track: nil, disc: nil, duration: nil, cover: s.logo)
+                          title: s.name, artist: s.group ?? "电台", album: "电台", track: nil, disc: nil, duration: nil,
+                          cover: s.logo ?? RadioArtImage.key(s))     // 1.23.279 没台标时迷你条 / 锁屏用柔和渐变台标图
     }
 
     var tracks: [MusicTrack] { stations.map(track) }
@@ -554,9 +555,10 @@ struct RadioLogo: View {
         }
     }
 
-    private var gradient: LinearGradient {
-        LinearGradient(colors: [RadioArt.color(station), RadioArt.dark(station)], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
+    /// 1.23.279 柔和渐变（五个主题色，按台原来的颜色固定映射），不再用深色饱和渐变
+    private var pastel: RadioPastel { RadioPastel.of(station) }
+
+    private var gradient: LinearGradient { pastel.gradient }
 
     @ViewBuilder private var generated: some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
@@ -566,21 +568,23 @@ struct RadioLogo: View {
         }
         .frame(width: size, height: size)
         .clipShape(shape)
-        .overlay { shape.stroke(Color.white.opacity(0.16), lineWidth: 0.8) }
+        .overlay { shape.stroke(Color.white.opacity(0.45), lineWidth: 0.8) }
     }
 
     private var letterFace: some View {
-        Text(RadioArt.initial(station.name))
+        let p: RadioPastel = pastel
+        return Text(RadioArt.initial(station.name))
             .font(.system(size: size * 0.42, weight: .heavy, design: .rounded))
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.18), radius: size * 0.03, y: size * 0.01)
+            .foregroundStyle(p.ink)
+            .shadow(color: p.inkShadow, radius: size * 0.03, y: size * 0.01)
             .frame(width: size, height: size)
     }
 
     private var textFace: some View {
         let parts: (String, String) = RadioArt.faceText(station.name)
+        let p: RadioPastel = pastel
         return ZStack(alignment: .topLeading) {
-            RadioBadge(size: size)
+            RadioBadge(size: size, ink: p.ink, fill: p.badgeFill)
                 .padding(size * 0.09)
             VStack(alignment: .leading, spacing: 0) {
                 Spacer(minLength: 0)
@@ -589,7 +593,8 @@ struct RadioLogo: View {
                     Text(parts.1).font(.system(size: size * 0.105, weight: .medium)).lineLimit(1).minimumScaleFactor(0.6).opacity(0.88)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(p.ink)
+            .shadow(color: p.inkShadow, radius: max(size * 0.025, 1.5), y: 0.5)
             .padding(size * 0.09)
             .frame(width: size, height: size, alignment: .bottomLeading)
         }
@@ -600,13 +605,16 @@ struct RadioLogo: View {
 /// 台标左上角的 ((•)) 小标
 struct RadioBadge: View {
     var size: CGFloat
+    /// 1.23.279 浅色台标上的小标：图标色 / 底色跟着渐变
+    var ink: Color = .white
+    var fill: Color = Color.white.opacity(0.24)
     var body: some View {
         Image(systemName: "dot.radiowaves.left.and.right")
             .font(.system(size: max(size * 0.08, 8), weight: .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(ink)
             .padding(.horizontal, max(size * 0.05, 5))
             .padding(.vertical, max(size * 0.025, 3))
-            .background(Color.black.opacity(0.28), in: Capsule())
+            .background(fill, in: Capsule())
     }
 }
 

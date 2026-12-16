@@ -1294,6 +1294,12 @@ enum MusicCoverCache {
         guard let c = cover, !c.isEmpty else { return nil }
         if let i = cache.object(forKey: c as NSString) { return i }
         guard !c.hasPrefix("http") else { return nil }
+        // 1.23.279 电台没台标：锁屏用同一张柔和渐变台标图
+        if RadioArtImage.isKey(c) {
+            guard let r = RadioArtImage.render(c, pixel: 400) else { return nil }
+            cache.setObject(r, forKey: c as NSString)
+            return r
+        }
         if bad.contains(c) { return nil }
         guard let i = UIImage(contentsOfFile: MusicStore.coverURL(c).path) else { return nil }
         // 1.23.65：标签里读坏的封面（解出来是雪花噪点）当作没有封面
