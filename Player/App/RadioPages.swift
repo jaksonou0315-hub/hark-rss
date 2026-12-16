@@ -323,19 +323,15 @@ struct RadioGridPage: View {
     @State private var renaming: RadioStation?
     @State private var newName = ""
 
+    /// 1.23.283 分类：有分组（M3U group-title 等）用分组，没有就按台名关键词归类（RadioCategory）；空分类不出现
     private var categories: [String] {
-        var count: [String: Int] = [:]
-        for s in radio.stations {
-            if let g = s.group, !g.isEmpty { count[g, default: 0] += 1 }
-        }
-        let top: [String] = count.sorted { a, b in a.value != b.value ? a.value > b.value : a.key < b.key }.prefix(24).map(\.key)
-        return top
+        RadioCategory.ordered(radio.stations)
     }
 
     private var list: [RadioStation] {
         let needle: String = q.trimmed
         return radio.stations.filter { s in
-            let okC: Bool = cat == "全部" || s.group == cat
+            let okC: Bool = cat == "全部" || RadioCategory.of(s) == cat
             if !okC { return false }
             if needle.isEmpty { return true }
             let hay: String = s.name + " " + (s.group ?? "") + " " + s.url
@@ -379,10 +375,29 @@ struct RadioGridPage: View {
         }
         .radioToastHost()
         .environment(\.colorScheme, .dark)
+        // 1.23.283 选择 / 删除只作用于当前可见项：换分类 / 搜索时把看不见的已选去掉；分类删空了回到「全部」
+        .onChange(of: cat) { _, _ in trimPicked() }
+        .onChange(of: q) { _, _ in trimPicked() }
+        .onChange(of: radio.stations.count) { _, _ in resetCatIfGone() }
     }
 
     private var renameBinding: Binding<Bool> {
         Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    }
+
+    /// 当前可见项里被选中的
+    private var visiblePicked: Set<UUID> {
+        let ids: Set<UUID> = Set(list.map(\.id))
+        return picked.intersection(ids)
+    }
+
+    private func trimPicked() {
+        guard !picked.isEmpty else { return }
+        picked = visiblePicked
+    }
+
+    private func resetCatIfGone() {
+        if cat != "全部" && !categories.contains(cat) { cat = "全部" }
     }
 
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
@@ -475,22 +490,23 @@ struct RadioGridPage: View {
     private var selectBar: some View {
         let ids: [UUID] = list.map(\.id)
         let all: Bool = !ids.isEmpty && ids.allSatisfy { picked.contains($0) }
+        let chosen: Set<UUID> = visiblePicked
         return HStack(spacing: 6) {
-            Text("已选 \(picked.count) 个").font(.headline).foregroundStyle(.white)
+            Text("已选 \(chosen.count) 个").font(.headline).foregroundStyle(.white)
             Spacer(minLength: 4)
             Button(all ? "取消全选" : "全选") {
                 if all { picked.subtract(ids) } else { picked.formUnion(ids) }
             }
             .frame(minHeight: 44).padding(.horizontal, 8)
             Button {
-                pendingDelete = Array(picked)
+                pendingDelete = Array(chosen)
                 askDelete = true
             } label: {
                 Text("删除").fontWeight(.bold).foregroundStyle(.white)
                     .padding(.horizontal, 20).frame(minHeight: 44)
-                    .background(Color.red.opacity(picked.isEmpty ? 0.35 : 1), in: Capsule())
+                    .background(Color.red.opacity(chosen.isEmpty ? 0.35 : 1), in: Capsule())
             }
-            .disabled(picked.isEmpty)
+            .disabled(chosen.isEmpty)
             Button("取消") { endSelect() }
                 .frame(minHeight: 44).padding(.horizontal, 8)
         }
@@ -530,6 +546,66 @@ struct RadioGridPage: View {
         if wasPlaying { player.pause() }
         endSelect()
         RadioToast.shared.show(ids.count > 1 ? "已删除 \(ids.count) 个电台" : "已删除 \(first)")
+    }
+}
+
+// MARK: - 1.23.283 电台分类（整理 / 更多电台顶部的分类胶囊）
+
+/// 优先用电台已有的分组字段（group，M3U 的 group-title / 导入时填的分组）；没有分组就按台名关键词归到固定几类。
+/// 是算出来的、不写回数据：新添加的台立刻按同样规则归类，也不影响别处显示的分组。
+@MainActor
+enum RadioCategory {
+    static let other: String = "其他"
+
+    /// 关键词类（顺序 = 匹配优先级；交通 / 经济 / 外语 / 曲艺先判，避免被「音乐」「新闻」抢走）
+    private static let rules: [(String, [String])] = [
+        ("交通", ["交通", "路况", "高速", "出行", "traffic"]),
+        ("经济", ["经济", "财经", "金融", "股市", "证券", "理财", "business", "finance"]),
+        ("外语", ["外语", "英语", "english", "日语", "韩语", "环球", "cri", "bbc", "voa", "nhk", "kbs", "rfi", "npr"]),
+        ("曲艺·戏曲", ["曲艺", "戏曲", "戏剧", "评书", "相声", "京剧", "越剧", "黄梅", "豫剧", "粤剧", "昆曲", "秦腔", "川剧", "二人转", "评弹"]),
+        ("文艺", ["文艺", "文化", "故事", "小说", "读书", "阅读", "有声", "娱乐", "综艺", "文学"]),
+        ("音乐", ["音乐", "music", "歌", "流行", "摇滚", "爵士", "古典", "民谣", "金曲", "hit", "jazz", "pop", "rock"]),
+        ("新闻", ["新闻", "资讯", "时事", "中国之声", "综合", "news"])
+    ]
+
+    /// 固定顺序（「其他」放最后）
+    static let fixed: [String] = rules.map(\.0) + [other]
+
+    private static var cache: [String: String] = [:]
+
+    static func of(_ s: RadioStation) -> String {
+        if let g = s.group?.trimmingCharacters(in: .whitespaces), !g.isEmpty { return g }
+        return byName(s.name)
+    }
+
+    static func byName(_ name: String) -> String {
+        if let hit = cache[name] { return hit }
+        let low: String = name.lowercased()
+        var found: String = other
+        for rule in rules {
+            let words: [String] = rule.1
+            if words.contains(where: { low.contains($0) }) {
+                found = rule.0
+                break
+            }
+        }
+        cache[name] = found
+        return found
+    }
+
+    /// 有台的分类：关键词类按固定顺序在前，其余分组按台数多到少，「其他」最后；最多 24 个
+    static func ordered(_ stations: [RadioStation]) -> [String] {
+        var count: [String: Int] = [:]
+        for s in stations { count[of(s), default: 0] += 1 }
+        let head: [String] = rules.map(\.0).filter { (count[$0] ?? 0) > 0 }
+        let rest: [(key: String, value: Int)] = count.filter { kv in
+            !fixed.contains(kv.key)
+        }.sorted { a, b in
+            a.value != b.value ? a.value > b.value : a.key < b.key
+        }
+        var out: [String] = head + rest.map(\.key)
+        if (count[other] ?? 0) > 0 { out.append(other) }
+        return Array(out.prefix(24))
     }
 }
 

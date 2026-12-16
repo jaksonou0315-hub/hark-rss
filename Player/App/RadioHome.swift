@@ -5,6 +5,8 @@ import SwiftUI
 // 手机：我的电台横向滑动；iPad 宽屏（regular 且实测宽 ≥ 600）：自适应多列格子，大卡限宽。
 // 1.23.278 换「蓝湖」主题：静态晨雾蓝湖背景（不动画）+ 多层磨砂玻璃卡片；布局 / 功能 / 文字不变。
 // 1.23.281「梦幻蓝紫玻璃」：NOW PLAYING 大卡改通透蓝紫薄玻璃，封面改圆形玻璃泡，三个按钮改玻璃水泡；⋯ 改冰川白玻璃。
+// 1.23.283 v18：大框压矮约 20%（玻璃泡 / 按钮同比缩小）；我的电台小块横滑（按实测宽度约露 3.5 块）；
+// 下面「＋ 添加电台」胶囊（约 50pt）+ 同高玻璃爱心圆（进我的收藏页）；主页「我的收藏」整块删掉；区块间距收紧。
 
 struct MusicRadioSection: View {
     @ObservedObject private var radio = RadioStore.shared
@@ -21,15 +23,15 @@ struct MusicRadioSection: View {
     private var wide: Bool { hSize == .regular && width >= 600 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 16) {
             header
             if radio.stations.isEmpty {
                 emptyState
             } else {
                 RadioNowCard(openPlayer: { showPlayer = true })
                     .frame(maxWidth: 640, alignment: .leading)
-                favSection
                 mineSection
+                actionRow
             }
         }
         // 1.23.279 最后一行滚得出迷你条 + 标签栏
@@ -73,7 +75,7 @@ struct MusicRadioSection: View {
     private var header: some View {
         HStack(alignment: .center) {
             Text("NOW PLAYING")
-                .font(.system(size: 22, weight: .heavy))
+                .font(.system(size: 20, weight: .heavy))
                 .foregroundStyle(.white)
                 .shadow(color: RadioPalette.inkShadow, radius: 6, y: 1)
             Spacer()
@@ -141,39 +143,32 @@ struct MusicRadioSection: View {
         .padding(.vertical, 40)
     }
 
-    // MARK: 我的收藏
-
-    private var favSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            RadioSectionHeader(title: "我的收藏", link: "更多 ›", route: .favorites)
-            favContent
-        }
-    }
-
-    @ViewBuilder private var favContent: some View {
-        let favs: [RadioStation] = radio.favStations
-        if favs.isEmpty {
-            Text("在播放页点 ♡ 收藏电台，它会出现在这里。")
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.5))
-                .padding(.vertical, 12)
-        } else {
-            row(favs, more: false)
-        }
-    }
-
     // MARK: 我的电台
 
     private var mineSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            RadioSectionHeader(title: "我的电台", link: "整理 · \(radio.stations.count)", route: .organize)
+        VStack(alignment: .leading, spacing: 8) {
+            RadioSectionHeader(title: "我的电台", link: "整理 · \(radio.stations.count)", route: .organize, chevron: true)
             if wide { mineGrid } else { row(radio.stations, more: true) }
         }
     }
 
+    /// 1.23.283 小块边长：按实测宽度让屏上约露 3.5 块（3 个间距 + 3.5 块），手机不写死
     private var rowSide: CGFloat {
         let w: CGFloat = width > 0 ? width : 360
-        return min(max((w - RadioLayout.gap * 2) / 2.75, 100), 150)
+        let gaps: CGFloat = RadioLayout.gap * 3
+        let side: CGFloat = (w - gaps) / 3.5
+        return min(max(side, 80), 140)
+    }
+
+    // MARK: 1.23.283 添加电台 + 收藏
+
+    private var actionRow: some View {
+        let h: CGFloat = RadioHomeMetrics.actionHeight
+        return HStack(spacing: 12) {
+            RadioAddCapsule(height: h) { showImport = true }
+            RadioFavCircle(size: h)
+        }
+        .frame(maxWidth: 640, alignment: .leading)
     }
 
     private func row(_ list: [RadioStation], more: Bool) -> some View {
@@ -206,18 +201,25 @@ struct RadioSectionHeader: View {
     let title: String
     let link: String
     let route: RadioPage
+    /// 1.23.283 链接后面加一个小 ›
+    var chevron: Bool = false
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).font(.title2.weight(.heavy)).foregroundStyle(.white)
                 .shadow(color: RadioPalette.inkShadow, radius: 6, y: 1)
             Spacer()
             NavigationLink(value: MusicRoute.radio(route)) {
-                Text(link)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.78))
-                    .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    Text(link)
+                    if chevron {
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.78))
+                .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -309,19 +311,21 @@ struct RadioNowCard: View {
         }
     }
 
+    /// 1.23.283 大框压矮约 20%：玻璃泡 0.38 → 0.30 宽（上限 160 → 128）
     private var coverSide: CGFloat {
         let w: CGFloat = width > 0 ? width : 340
-        return min(max(w * 0.38, 96), 160)
+        return min(max(w * 0.30, 80), 128)
     }
 
     private func card(_ s: RadioStation) -> some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 14) {
             Button(action: openPlayer) { RadioBubbleCover(station: s, size: coverSide) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("打开播放器")
             info(s)
         }
-        .padding(18)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
         .frame(maxWidth: .infinity, alignment: .leading)
         .radioGlass(30, tint: RadioPalette.cardTint)
         .background { RadioCardStack() }
@@ -332,7 +336,7 @@ struct RadioNowCard: View {
 
     private func info(_ s: RadioStation) -> some View {
         let idx: Int = (radio.stations.firstIndex(where: { $0.id == s.id }) ?? 0) + 1
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Text("电台").font(.caption.weight(.bold))
                     .padding(.horizontal, 10).padding(.vertical, 4)
@@ -346,7 +350,7 @@ struct RadioNowCard: View {
                     .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)
             }
             Button(action: openPlayer) {
-                Text(s.name).font(.title2.weight(.bold)).foregroundStyle(.white)
+                Text(s.name).font(.title3.weight(.bold)).foregroundStyle(.white)
                     .lineLimit(2).multilineTextAlignment(.leading)
                     .shadow(color: RadioPalette.inkShadow, radius: 5, y: 1)
             }
@@ -366,12 +370,12 @@ struct RadioNowCard: View {
     }
 
     private func controls(_ s: RadioStation) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             iconButton("backward.fill", label: "上一台") { RadioToast.shared.showIf(RadioPlay.step(-1, from: s)) }
             playButton(s)
             iconButton("forward.fill", label: "下一台") { RadioToast.shared.showIf(RadioPlay.step(1, from: s)) }
         }
-        .padding(.top, 2)
+        .padding(.top, 0)
     }
 
     private func playButton(_ s: RadioStation) -> some View {
@@ -385,14 +389,14 @@ struct RadioNowCard: View {
                     ProgressView().tint(.white)
                 } else {
                     Image(systemName: on ? "pause.fill" : "play.fill")
-                        .font(.title2)
+                        .font(.title3)
                         .foregroundStyle(.white)
                         .offset(x: on ? 0 : 2)
                 }
             }
             .shadow(color: RadioPalette.inkShadow, radius: 3, y: 1)
-            .frame(width: 58, height: 58)
-            .radioBubbleButton(58)
+            .frame(width: 48, height: 48)
+            .radioBubbleButton(48)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -401,11 +405,12 @@ struct RadioNowCard: View {
 
     private func iconButton(_ icon: String, label: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+            Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                 .shadow(color: RadioPalette.inkShadow, radius: 3, y: 1)
-                .frame(width: 44, height: 44)
-                .radioBubbleButton(44)
-                .contentShape(Circle())
+                .frame(width: 38, height: 38)
+                .radioBubbleButton(38)
+                .frame(width: 42, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -462,5 +467,66 @@ struct RadioCardStack: View {
                 .frame(width: g.size.width + 40, height: 34)
                 .offset(x: -20, y: g.size.height - 2)
         }
+    }
+}
+
+// MARK: - 1.23.283 添加电台胶囊 + 收藏玻璃爱心圆（同高，静态）
+
+enum RadioHomeMetrics {
+    /// 「＋ 添加电台」胶囊和右边爱心圆的高度
+    static let actionHeight: CGFloat = 50
+}
+
+/// 「＋ 添加电台」玻璃胶囊：点了打开导入电台页
+struct RadioAddCapsule: View {
+    let height: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            label
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("添加电台")
+    }
+
+    private var label: some View {
+        let shape: Capsule = Capsule()
+        return HStack(spacing: 8) {
+            Image(systemName: "plus")
+                .font(.system(size: 17, weight: .semibold))
+            Text("添加电台")
+                .font(.system(size: 17, weight: .semibold))
+        }
+        .foregroundStyle(Color.white)
+        .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .radioGlassCapsule(tint: RadioPalette.iceTint)
+        .contentShape(shape)
+    }
+}
+
+/// 收藏：独立玻璃水泡圆（heart.fill），点了进「我的收藏」页
+struct RadioFavCircle: View {
+    let size: CGFloat
+
+    var body: some View {
+        NavigationLink(value: MusicRoute.radio(.favorites)) {
+            icon
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("我的收藏")
+    }
+
+    private var icon: some View {
+        let glyph: CGFloat = size * 0.40
+        return Image(systemName: "heart.fill")
+            .font(.system(size: glyph, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(0.92))
+            .shadow(color: RadioPalette.inkShadow, radius: 3, y: 1)
+            .frame(width: size, height: size)
+            .radioBubbleButton(size)
+            .contentShape(Circle())
     }
 }
