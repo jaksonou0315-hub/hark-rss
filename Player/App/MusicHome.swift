@@ -433,151 +433,124 @@ struct MusicChartSection: View {
         }
     }
 
-    // MARK: 玻璃领奖台（2 1 3；第一名大一号、皇冠，二 / 三名角标；不画假底座文字以外的东西）
+    // MARK: 圆柱领奖台（2 1 3；1.23.357，同主页）
 
+    /// 封面摆在白色透明圆柱中间，绕底边微微内倒，像立在椭圆台面中央；
+    /// 歌名 / 歌手 / 次数落进柱身下部，大数字沉底，1 号最高，底部一条基线。
     private func podium(_ top: [ChartEntry]) -> some View {
         let order: [Int] = [1, 0, 2].filter { $0 < top.count }
         let k: CGFloat = MusicLG.k(min(w, 520))
-        return HStack(alignment: .bottom, spacing: 8 * k) {
-            ForEach(order, id: \.self) { i in
-                podiumColumn(top[i], rank: i + 1, k: k)
-                    .frame(maxWidth: .infinity)
+        return VStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: 8 * k) {
+                ForEach(order, id: \.self) { i in
+                    podiumColumn(top[i], rank: i + 1, k: k)
+                        .frame(maxWidth: .infinity)
+                }
             }
+            Capsule().fill(Color.white.opacity(0.35))
+                .frame(height: 3 * k)
         }
-        .padding(.horizontal, 2)   // 1.23.287 参考图 01：台面几乎铺满内容宽
-        .padding(.bottom, 2)
-        .background(alignment: .bottom) { podiumStage(k) }
+        .padding(.horizontal, 2)
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
     }
 
-    // 1.23.287 参考图 01 领奖台：封面缩小（1 号约 82、2/3 号约 67，手机宽），微微后仰，
-    // 1 号头顶金皇冠压住封面上沿，2/3 号外上角斜放小号牌（在封面后面露出上半截），
-    // 歌名 / 歌手贴在台面前沿，台面下方金 / 银 / 铜名次圆章；台上不显示次数 / 新上榜
     private func podiumColumn(_ e: ChartEntry, rank: Int, k: CGFloat) -> some View {
         let first: Bool = rank == 1
-        let side: CGFloat = (first ? 92 : 78) * k   // 1.23.305 领奖台同主页比例
+        let side: CGFloat = (first ? 108 : 90) * k
         let round: Bool = kind == .artists
-        let corner: CGFloat = round ? side / 2 : (first ? 12 : 10)
-        return VStack(spacing: 3) {
-            if first {
-                ZStack {
-                    Image(systemName: "crown.fill").font(.system(size: 25 * k)).foregroundStyle(
-                        LinearGradient(colors: [Color(red: 1, green: 0.85, blue: 0.35), Color(red: 0.95, green: 0.62, blue: 0.1)],
-                                       startPoint: .top, endPoint: .bottom))
-                        .shadow(color: .yellow.opacity(0.6), radius: 8)
-                    Text("1").font(.system(size: 12 * k, weight: .heavy)).foregroundStyle(Color.black.opacity(0.75)).offset(y: 3)
-                }
-                .frame(height: 24 * k)
-                .offset(y: 7 * k)
-                .zIndex(1)
+        let corner: CGFloat = round ? side / 2 : 14 * k
+        // 圆柱高含文字与大数字；封面下半压进柱身，底边落在台面中央
+        let cylH: CGFloat = (rank == 1 ? 188 : (rank == 2 ? 168 : 156)) * k
+        let overlap: CGFloat = (first ? 50 : 44) * k
+        let navy = Color(red: 0.09, green: 0.10, blue: 0.22)
+        return ZStack(alignment: .bottom) {
+            podiumBlock(rank: rank, height: cylH, k: k,
+                        contactY: side - overlap, contactW: side * 0.72)
+            // 歌名 / 歌手 / 次数：深海军蓝落进白色柱身下部，大数字上方
+            VStack(spacing: 1) {
+                Text(e.title).font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(navy.opacity(0.92))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2).minimumScaleFactor(0.75).allowsTightening(true)
+                    .frame(height: 35 * k, alignment: .top)
+                Text(e.sub.isEmpty ? " " : e.sub).font(.system(size: 12))
+                    .foregroundStyle(navy.opacity(0.62))
+                    .lineLimit(1).minimumScaleFactor(0.75).allowsTightening(true)
+                    .frame(height: 15 * k)
+                Text("\(e.count) 次").font(.system(size: 12)).monospacedDigit()
+                    .foregroundStyle(navy.opacity(0.62))
+                    .frame(height: 15 * k)
             }
-            tap(e) {
-                ZStack(alignment: rank == 2 ? .topLeading : .topTrailing) {
-                    if !first { rankTag(rank, k: k) }
+            .padding(.horizontal, 6 * k)
+            .padding(.bottom, (rank == 1 ? 54 : (rank == 2 ? 46 : 40)) * k)
+            // 封面居中立在圆柱中间，绕底边内倒（顶向内倾）带透视
+            VStack(spacing: 0) {
+                tap(e) {
                     MusicCover(cover: e.cover, size: side, corner: corner, gen: (e.title, e.sub))
                         .musicCoverRim(corner)
-                        .shadow(color: (first ? MusicGlassTone.pink : Color.black).opacity(0.4), radius: first ? 14 : 8, y: 4)
+                        .shadow(color: Color.black.opacity(0.35), radius: first ? 12 : 8, y: 4)
+                        .rotation3DEffect(.degrees(13), axis: (x: 1, y: 0, z: 0),
+                                          anchor: .bottom, perspective: 0.55)
                 }
-                // 封面微微后仰（上边往后倒），和参考图一样有一点 3D 台面感
-                .rotation3DEffect(.degrees(-7), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.45)
+                Spacer(minLength: 0)
             }
-            Text(e.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).padding(.top, 5)
-            if !e.sub.isEmpty { Text(e.sub).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1) }
-            medal(rank, k: k).padding(.top, 6).padding(.bottom, 10 * k)
         }
+        .frame(height: side + cylH - overlap)
     }
 
-    /// 二 / 三名封面外上角的斜放小号牌（深色玻璃 + 银 / 铜描边，露出封面上方一截）
-    private func rankTag(_ rank: Int, k: CGFloat) -> some View {
-        let c: Color = rank == 2 ? Color(white: 0.85) : Color(red: 0.92, green: 0.62, blue: 0.45)
-        return Text("\(rank)").font(.system(size: 13 * k, weight: .heavy)).foregroundStyle(Color.white)
-            .frame(width: 23 * k, height: 20 * k)
-            .background {
-                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 5, style: .continuous),
-                                  tint: Color(red: 0.16, green: 0.15, blue: 0.24).opacity(0.55))
-                    .overlay { RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(c.opacity(0.65), lineWidth: 0.8) }
-            }
-            .rotationEffect(.degrees(rank == 2 ? -8 : 8))
-            .offset(x: rank == 2 ? -5 * k : 5 * k, y: -11 * k)
-    }
-
-    /// 台面前沿的名次圆章：1 号金色 + 两侧月桂，2 号银、3 号铜
-    private func medal(_ rank: Int, k: CGFloat) -> some View {
-        let c: Color = rank == 1 ? Color(red: 1, green: 0.78, blue: 0.25)
-            : (rank == 2 ? Color(white: 0.88) : Color(red: 0.92, green: 0.62, blue: 0.45))
-        return ZStack {
-            if rank == 1 {
-                HStack(spacing: 20 * k) {
-                    Image(systemName: "laurel.leading")
-                    Image(systemName: "laurel.trailing")
-                }
-                .font(.system(size: 15 * k, weight: .semibold))
-                .foregroundStyle(c)
-                .shadow(color: c.opacity(0.5), radius: 4)
-            }
-            Text("\(rank)").font(.system(size: 15 * k, weight: .bold)).foregroundStyle(c)
-                .frame(width: 30 * k, height: 30 * k)
-                .background { MusicGlassSurface(shape: Circle(), tint: c.opacity(0.22)) }
-                .overlay { Circle().stroke(c.opacity(rank == 1 ? 0.95 : 0.65), lineWidth: rank == 1 ? 1.4 : 1) }
-                .shadow(color: c.opacity(rank == 1 ? 0.45 : 0.2), radius: 5)
-        }
-        .frame(height: 30 * k)
-    }
-
-    /// 1.23.337 透明凸形领奖台（同主页）：1 号台最高凸起、2/3 号低台，
-    /// 台身透明清玻璃，不要霓虹色边，只留白色高光反光描边与台面反光，歌名/名次章在台前。
-    private func podiumStage(_ k: CGFloat) -> some View {
-        GeometryReader { g in
-            HStack(alignment: .bottom, spacing: 8 * k) {
-                podiumBlock(rank: 2, height: 88 * k, k: k)
-                podiumBlock(rank: 1, height: 116 * k, k: k)
-                podiumBlock(rank: 3, height: 76 * k, k: k)
-            }
-            .padding(.horizontal, 2)
-            .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
-        }
-        .frame(height: 116 * k)
-        .allowsHitTesting(false)
-    }
-
-    private func podiumBlock(rank: Int, height: CGFloat, k: CGFloat) -> some View {
-        // 1.23.337 去霓虹色边：台身透明清玻璃，只靠白色反光塑形（rank 只决定台高）
-        _ = rank
+    /// 白色透明圆柱（同主页）：椭圆台面 + 透明柱身。柱身白玻璃渐变（上浓下透）
+    /// 叠横向曲面反光，极光透过柱身；封面底边接触影落在台面中央，大数字沉底。
+    private func podiumBlock(rank: Int, height: CGFloat, k: CGFloat,
+                             contactY: CGFloat, contactW: CGFloat) -> some View {
+        let capH: CGFloat = 26 * k
+        let body = UnevenRoundedRectangle(topLeadingRadius: 2 * k, topTrailingRadius: 2 * k,
+                                          bottomLeadingRadius: 16 * k, bottomTrailingRadius: 16 * k,
+                                          style: .continuous)
         return ZStack(alignment: .top) {
-            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 12 * k, style: .continuous),
-                              tint: Color(red: 0.20, green: 0.16, blue: 0.31).opacity(0.08), clear: true)
+            MusicGlassSurface(shape: body, tint: Color.white.opacity(rank == 1 ? 0.30 : 0.22), clear: true)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 12 * k, style: .continuous)
-                        .fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.03),
-                                                      Color.white.opacity(0.09)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                    body.fill(LinearGradient(colors: [Color.white.opacity(0.52), Color.white.opacity(0.20)],
+                                             startPoint: .top, endPoint: .bottom))
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 12 * k, style: .continuous)
-                        .stroke(LinearGradient(colors: [Color.white.opacity(0.85), Color.white.opacity(0.22),
-                                                        Color.white.opacity(0.50)],
+                    // 圆柱曲面：左亮、中透、右缘压暗
+                    body.fill(LinearGradient(colors: [Color.white.opacity(0.34), Color.white.opacity(0.02),
+                                                      Color.white.opacity(0.16), Color.black.opacity(0.10)],
+                                             startPoint: .leading, endPoint: .trailing))
+                }
+                .overlay {
+                    body.stroke(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.30),
+                                                        Color.white.opacity(0.55)],
                                                startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 }
                 .shadow(color: Color.black.opacity(0.25), radius: 8, y: 3)
+                .frame(height: height - capH / 2)
+                .offset(y: capH / 2)
+            // 椭圆台面：封面就立在这块台面中央
             Ellipse()
-                .fill(LinearGradient(colors: [Color.white.opacity(0.38), Color.white.opacity(0.08)],
+                .fill(LinearGradient(colors: [Color.white.opacity(0.68), Color.white.opacity(0.30)],
                                      startPoint: .top, endPoint: .bottom))
+                .overlay { Ellipse().stroke(Color.white.opacity(0.95), lineWidth: 1) }
                 .overlay {
-                    Ellipse()
-                        .fill(Color.white.opacity(0.35))
-                        .frame(height: 7 * k)
-                        .padding(.horizontal, 18 * k)
-                        .blur(radius: 3)
-                        .offset(y: -4 * k)
+                    Ellipse().stroke(Color.white.opacity(0.45), lineWidth: 1)
+                        .padding(.horizontal, 10 * k).padding(.vertical, 4 * k)
                 }
-                .overlay { Ellipse().stroke(Color.white.opacity(0.9), lineWidth: 1) }
-                .frame(height: 18 * k)
-                .padding(.horizontal, 3)
-                .offset(y: -8 * k)
+                .frame(height: capH)
+            // 封面底边接触影
+            Ellipse().fill(Color.black.opacity(0.22))
+                .frame(width: contactW, height: 16 * k)
+                .blur(radius: 5)
+                .offset(y: contactY - 7 * k)
+            Text("\(rank)").font(.system(size: (rank == 1 ? 44 : (rank == 2 ? 36 : 30)) * k, weight: .heavy))
+                .monospacedDigit()
+                .foregroundStyle(Color(red: 0.09, green: 0.10, blue: 0.22).opacity(0.88))
+                .padding(.bottom, 7 * k)
+                .frame(maxHeight: .infinity, alignment: .bottom)
         }
         .frame(maxWidth: .infinity)
         .frame(height: height)
+        .allowsHitTesting(false)
     }
 
     private func entries() -> [ChartEntry] {

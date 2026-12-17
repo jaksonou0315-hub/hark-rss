@@ -164,8 +164,8 @@ extension AlbumLook {
 }
 
 /// 背景本体（一层）：底色 → 模糊封面（铺满裁切）→ 一道竖向压暗渐变
-/// （navy 时换深蓝紫遮罩 + 固定光晕）。1.23.342 专属配色取消：封面主色流动渐变 /
-/// 电影级图层（Mesh / 光斑 / 胶片 / 陀螺仪视差）与设置入口一并删除，背景只留静态封面氛围
+/// （navy 时换深蓝紫遮罩 + 固定光晕）。1.23.355 专辑页 / 歌手页背景动画由
+/// CinematicBackdropOverlay 另行叠加（默认开、无专属配色开关），本层仍只负责静态封面氛围
 struct DynamicAlbumBackground: View {
     let image: UIImage?
     let accentColor: Color?

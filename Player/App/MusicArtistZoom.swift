@@ -69,6 +69,7 @@ struct ArtistParallaxBackdrop<Content: View>: View {
                 .padding(.top, -40)
                 .padding(.bottom, -160)
                 .modifier(MusicBackdropParallax(scroll: scroll))
+                .environment(\.musicBackdropScroll, scroll)   // 1.23.355 背景动画光斑额外跟滚动视差
                 .ignoresSafeArea()
         }
         .allowsHitTesting(false)

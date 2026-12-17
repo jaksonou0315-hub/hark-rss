@@ -316,12 +316,12 @@ private struct AlbumPosterBackdrop: View {
                     .scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
-                    .blur(radius: 12)
-                    .saturation(1.08)
-                    .mask(LinearGradient(stops: [.init(color: .white.opacity(0.92), location: 0),
-                                                 .init(color: .white.opacity(0.84), location: 0.45),
-                                                 .init(color: .white.opacity(0.48), location: 0.75),
-                                                 .init(color: .white.opacity(0.24), location: 1)],
+                    .blur(radius: 10)   // 1.23.354 背景取该专辑海报放大，雾化再轻一档海报看得清
+                    .saturation(1.10)
+                    .mask(LinearGradient(stops: [.init(color: .white.opacity(0.94), location: 0),
+                                                 .init(color: .white.opacity(0.90), location: 0.45),
+                                                 .init(color: .white.opacity(0.62), location: 0.75),
+                                                 .init(color: .white.opacity(0.34), location: 1)],
                                          startPoint: .top, endPoint: .bottom))
                     .scaleEffect(reduceMotion ? 1.06 : scale)
             }
@@ -369,6 +369,8 @@ struct MusicAlbumView: View {
     @State private var selecting = false
     @State private var picked: Set<String> = []
     @ObservedObject private var del = MusicDeleteCenter.shared
+    @ObservedObject private var regions = MusicRegions.shared   // 1.23.354 你可能也喜欢按地区推荐，分类算好后刷新
+    @State private var likeCache = MusicDerivedCache<[MusicAlbum]>()
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
     private var aid: String { job.moved[albumId] ?? albumId }
@@ -392,12 +394,12 @@ struct MusicAlbumView: View {
         // 主色：缓存里有就同步用上（进来就是最终颜色）；背景层换图时通过 onLook 同步过渡
         let coverKey = store.album(aid)?.cover ?? ""
         let pal = (lookKey == coverKey ? palette : nil) ?? AlbumPaletteStore.cached(coverKey)
-        // 1.23.279 参考图 14：居中封面（约 0.46 宽，玻璃厚边 + 淡倒影），不再整宽大海报
-        let side: CGFloat = min(max(w * 0.42, 140), 170)   // 1.23.305 专辑封面约屏宽 42%（393 宽约 165）
+        // 1.23.354 海报增大照参考图：居中大海报约屏宽 64%（393 宽约 252，旧 42% 上限 170 太小）
+        let side: CGFloat = min(max(w * 0.64, 200), 264)
         let top: CGFloat = MusicLG.safeTop + 52
         let heroH: CGFloat = top + side + side * 0.16
         ZStack(alignment: .top) {
-            // 1.23.252 补 背景：黑底 → 模糊封面 → 慢速主色流动渐变（只有专辑页）→ 渐变遮罩；换封面 0.5 秒交叉淡入；只 0.2x 平移
+            // 1.23.355 背景：黑底 → 模糊封面 → 放大海报 → 电影级动画层 → 渐变遮罩；换封面交叉淡入；只 0.2x 平移
             ArtistParallaxBackdrop(scroll: scroll) {
                 ZStack {
                     BackgroundCrossfade(key: coverKey, navy: true) { l in
@@ -407,13 +409,15 @@ struct MusicAlbumView: View {
                     // navy mask 顶 0.40 渐隐 + 双层遮罩把封面压没了，真机只剩紫色雾面），
                     // 向下渐隐融入深海军蓝，上层深蓝紫遮罩 + 极光光晕与主题融合
                     if !coverKey.isEmpty { AlbumPosterBackdrop(cover: coverKey) }
+                    // 1.23.355 背景动画加回：Mesh 流动 + 漂移光斑 + 胶片层叠在海报之上、遮罩之下，默认开无开关
+                    CinematicBackdropOverlay(palette: pal)
                 }
             }
             // 1.23.331 放大 cover 海报之上的深蓝紫遮罩 + 极光光晕：顶部压一点保状态栏/返回钮对比，
             // 中部透出 cover，往下压回深海军蓝托标题与曲目卡；多段平滑渐变无斜率突变、无横带硬边
             ZStack {
                 LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.42), location: 0),
-                                       .init(color: MusicHomePalette.base.opacity(0.20), location: 0.38),
+                                       .init(color: MusicHomePalette.base.opacity(0.14), location: 0.38),   // 1.23.354 中部少压，海报透出
                                        .init(color: MusicHomePalette.base.opacity(0.48), location: 0.70),
                                        .init(color: MusicHomePalette.baseDeep.opacity(0.68), location: 1)],
                                startPoint: .top, endPoint: .bottom)
@@ -448,6 +452,7 @@ struct MusicAlbumView: View {
                     albumTracks(a)
                     .padding(.horizontal, 16).padding(.top, 16)
                     albumMore(a)
+                    albumLike(a)
                 }
                 .padding(.bottom, 120)
             } else {
@@ -594,27 +599,33 @@ struct MusicAlbumView: View {
         .musicStagger(shown, 4, reduceMotion)
     }
 
-    /// 参考图 14 底部「XX 的专辑」：同一歌手的其他专辑，一排玻璃相框封面（不画底座）
-    @ViewBuilder private func albumMore(_ a: MusicAlbum) -> some View {
-        let others: [MusicAlbum] = MusicArtistData.albums(a.artist).filter { $0.id != a.id }
-        if !others.isEmpty {
+    /// 1.23.354 底部横滚大卡一排（照参考图：封面约屏宽 34% ≈ 132，标题/副题左对齐自动缩字）
+    @ViewBuilder private func albumRail(title: String, albums: [MusicAlbum], row: String,
+                                        subtitle: @escaping (MusicAlbum) -> String?) -> some View {
+        if !albums.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("\(ArtistAlias.display(a.artist))的专辑").font(.system(size: 18, weight: .bold))
+                Text(title).font(.system(size: MusicLG.sectionTitle, weight: .bold))
+                    .lineLimit(1).minimumScaleFactor(0.7)
                     .padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(others) { o in
-                            NavigationLink(value: MusicZoom.route(o.id, "albumMore")) {
+                        ForEach(albums) { o in
+                            NavigationLink(value: MusicZoom.route(o.id, row)) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    MusicCover(cover: o.cover, size: 84, corner: 12, gen: (o.title, o.artist))   // 1.23.305 底部专辑约屏宽 21%
-                                        .musicZoomSource(o.id, row: "albumMore", corner: 12)
+                                    MusicCover(cover: o.cover, size: 132, corner: 12, gen: (o.title, o.artist))
+                                        .musicZoomSource(o.id, row: row, corner: 12)
                                         .musicCoverRim(12)
                                         .musicLGFrame(12, inset: 3, live: true)
                                         .padding(.bottom, 3)
-                                    Text(o.title.isEmpty ? "未知专辑" : o.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                                    if let y = o.year { Text(String(y)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)) }
+                                    Text(o.title.isEmpty ? "未知专辑" : o.title)
+                                        .font(.system(size: 13, weight: .medium))
+                                        .lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading)
+                                    if let sub = subtitle(o), !sub.isEmpty {
+                                        Text(sub).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                                            .lineLimit(1).minimumScaleFactor(0.7)
+                                    }
                                 }
-                                .frame(width: 100, alignment: .leading)
+                                .frame(width: 132, alignment: .leading)
                             }
                             .buttonStyle(.plain)
                             .lockedContextMenu { MusicAlbumMenu(album: o) }
@@ -624,8 +635,58 @@ struct MusicAlbumView: View {
                 }
             }
             .padding(.top, 20)
-            .musicStagger(shown, 5, reduceMotion)
         }
+    }
+
+    /// 1.23.354「更多 XX 的作品」：同一歌手的其他专辑（旧「XX 的专辑」小卡 84 改大卡横滚）
+    @ViewBuilder private func albumMore(_ a: MusicAlbum) -> some View {
+        let others: [MusicAlbum] = MusicArtistData.albums(a.artist).filter { $0.id != a.id }
+        albumRail(title: "更多\(ArtistAlias.display(a.artist))的作品", albums: others, row: "albumMore") { o in
+            o.year.map { "\($0)年" }
+        }
+        .musicStagger(shown, 5, reduceMotion)
+    }
+
+    /// 1.23.354「你可能也喜欢」：本地推荐——同地区 +3、同流派 +2、年份接近 +1、本机常听加权；
+    /// 排除本专辑与同歌手（同歌手已在「更多作品」），走派生缓存不进滚动帧全库扫描
+    @ViewBuilder private func albumLike(_ a: MusicAlbum) -> some View {
+        albumRail(title: "你可能也喜欢", albums: likeAlbums(a), row: "albumLike") { o in
+            ArtistAlias.display(o.artist)
+        }
+        .musicStagger(shown, 6, reduceMotion)
+    }
+
+    private func likeAlbums(_ a: MusicAlbum) -> [MusicAlbum] {
+        let key = MusicLibKey.mix([store.albums.count, store.musicTracks.count, regions.byTrack.count, a.id.hashValue])
+        return likeCache.get(key) {
+            let mine = ArtistAlias.canon(a.artist)
+            let myTag = regions.tag(album: a)
+            let myGenre = Self.genreHead(a)
+            let plays = user.plays
+            var scored: [(MusicAlbum, Int)] = []
+            for o in store.albums where o.id != a.id && ArtistAlias.canon(o.artist) != mine {
+                var score = 0
+                if let myTag, let t = regions.tag(album: o), t.region == myTag.region { score += 3 }
+                if let myGenre, Self.genreHead(o) == myGenre { score += 2 }
+                if let y = a.year, let oy = o.year, abs(y - oy) <= 3 { score += 1 }
+                guard score > 0 else { continue }
+                score += min(o.tracks.reduce(0) { $0 + (plays[$1.id] ?? 0) }, 10)
+                scored.append((o, score))
+            }
+            return scored.sorted {
+                if $0.1 != $1.1 { return $0.1 > $1.1 }
+                if ($0.0.year ?? 0) != ($1.0.year ?? 0) { return ($0.0.year ?? 0) > ($1.0.year ?? 0) }
+                return $0.0.title.localizedStandardCompare($1.0.title) == .orderedAscending
+            }.prefix(12).map(\.0)
+        }
+    }
+
+    /// 流派第一段（小写）：「Pop / 音乐」取 pop，和标题元信息同口径
+    private static func genreHead(_ a: MusicAlbum) -> String? {
+        let raw: String? = a.tracks.compactMap(\.genre).first { !$0.isEmpty }
+        let head = raw?.components(separatedBy: CharacterSet(charactersIn: "/／、,，")).first?
+            .trimmingCharacters(in: .whitespaces).lowercased()
+        return (head?.isEmpty == false) ? head : nil
     }
 
     /// iPad 宽屏两栏：左 封面 + 标题 + 按钮 + 简介，右 曲目（各自滚动）；窄屏 / 手机走原来的大海报单栏
@@ -658,6 +719,7 @@ struct MusicAlbumView: View {
                     albumTracks(a)
                         .padding(.trailing, 20).padding(.top, 16)
                     albumMore(a)
+                    albumLike(a)
                 }
                 .padding(.bottom, 120)
             }
@@ -801,7 +863,8 @@ struct MusicArtistView: View {
         let spellings = alias.spellings(of: name)
         ZStack(alignment: .top) {
             // 1.23.339 Apple Music 式背景：歌手图主色整页延续——顶部与大图底部同色衔接，
-            // 往下滑同色相渐深（保白字与透明清玻璃卡对比）；次色光晕同色系，不再叠海军蓝遮罩/极光
+            // 往下滑同色相渐深（保白字与透明清玻璃卡对比）；次色光晕同色系，不再叠海军蓝遮罩/极光。
+            // 1.23.355 在此静态主色之上叠电影级背景动画（见下方 CinematicBackdropOverlay）
             ZStack {
                 LinearGradient(stops: [.init(color: palette?.pageTop ?? MusicHomePalette.base, location: 0),
                                        .init(color: palette?.pageMid ?? MusicHomePalette.base, location: 0.45),
@@ -817,6 +880,9 @@ struct MusicArtistView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .animation(.easeInOut(duration: MusicMotion.crossfade), value: palette)
+            // 1.23.355 背景动画加回：主色 Mesh 流动 + 漂移光斑 + 胶片层，默认开无开关；大图与内容仍在上层
+            CinematicBackdropOverlay(palette: palette)
+                .environment(\.musicBackdropScroll, scroll)
         if wideArtist {
             HStack(alignment: .top, spacing: 8) {
                 ScrollView {
