@@ -294,7 +294,7 @@ struct MusicHomeBackdrop: View {
             let w = g.size.width, h = g.size.height
             ZStack {
                 Self.base
-                // 1.23.329 顶部雾化随机大海报：封面放大铺顶部区域、人物隐约可见（曲库空时不显示，露出默认极光）
+                // 1.23.338 随机 cover 放大铺满整屏、镜面贴图光泽（曲库空时不显示，露出默认极光）
                 MusicHomeRandomBackdrop(width: w, height: h)
                 // 深蓝紫渐变遮罩（保文字清晰，只压背景不遮内容）：别压太黑，
                 // 顶部较透、隐约透出封面人像和粉紫蓝光，往下渐深托住卡片区
@@ -302,10 +302,11 @@ struct MusicHomeBackdrop: View {
                 // 任何封面颜色（红/绿）都不整页染色；卡片自带玻璃底，文字仍清晰
                 // 双重遮罩减轻：只留这一道深蓝紫渐变（顶 0.28/中 0.46/底 0.72）+ 弱暗角，
                 // 删掉原先叠加的顶部 0.15 渐变；封面顶部氛围透得出，底部仍海军蓝压住
-                // 1.23.326 照预览图：遮罩再轻一档，极光做主角；1.23.329 顶部海报人物透出、遮罩不压没
-                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.16), location: 0),
-                                       .init(color: MusicHomePalette.base.opacity(0.32), location: 0.45),
-                                       .init(color: MusicHomePalette.base.opacity(0.56), location: 1)],
+                // 1.23.338 cover 铺满做主角：外层遮罩再轻一档（深蓝紫压住主要在图层内），
+                // 避免双重遮罩把封面压没；底部仍压深托卡片区、保文字对比
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.08), location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.18), location: 0.45),
+                                       .init(color: MusicHomePalette.base.opacity(0.38), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                 // 暗角压边缘纵深；极光在暗角之上，不被压掉
                 RadialGradient(colors: [.clear, MusicHomePalette.base.opacity(0.14)],
@@ -316,19 +317,19 @@ struct MusicHomeBackdrop: View {
                 // screen 混合提亮深底，渐变收边、粉不铺满；动态 Canvas 在其上漂移呼吸
                 // 1.23.326 强度照预览图不要淡：粉紫右上大面积斜落成光幕、蓝左中、青蓝左下，
                 // 底部蓝粉托住领奖台；粉仍只在光晕/按钮，不铺满整页
-                auroraBand(MusicHomePalette.neonPurple.color, 0.68, x: w * 0.86, y: h * 0.06,
+                auroraBand(MusicHomePalette.neonPurple.color, 0.52, x: w * 0.86, y: h * 0.06,
                            bw: w * 1.35, bh: h * 0.52, angle: -28)
-                auroraBand(MusicHomePalette.fluorescentPink.color, 0.42, x: w * 0.62, y: h * 0.24,
+                auroraBand(MusicHomePalette.fluorescentPink.color, 0.34, x: w * 0.62, y: h * 0.24,
                            bw: w * 1.05, bh: h * 0.42, angle: -28)
-                auroraBand(MusicHomePalette.twilightPurple.color, 0.48, x: w * 0.08, y: h * 0.04,
+                auroraBand(MusicHomePalette.twilightPurple.color, 0.40, x: w * 0.08, y: h * 0.04,
                            bw: w * 0.95, bh: h * 0.38, angle: 24)
-                auroraBand(MusicHomePalette.auroraBlue.color, 0.56, x: w * 0.00, y: h * 0.48,
+                auroraBand(MusicHomePalette.auroraBlue.color, 0.48, x: w * 0.00, y: h * 0.48,
                            bw: w * 1.15, bh: h * 0.54, angle: 18)
-                auroraBand(MusicHomePalette.auroraCyanBlue.color, 0.50, x: w * 0.08, y: h * 0.92,
+                auroraBand(MusicHomePalette.auroraCyanBlue.color, 0.42, x: w * 0.08, y: h * 0.92,
                            bw: w * 1.10, bh: h * 0.46, angle: -16)
-                auroraBand(MusicHomePalette.twilightPurple.color, 0.42, x: w * 0.82, y: h * 0.74,
+                auroraBand(MusicHomePalette.twilightPurple.color, 0.36, x: w * 0.82, y: h * 0.74,
                            bw: w * 1.20, bh: h * 0.52, angle: 14)
-                auroraBand(MusicHomePalette.auroraBlue.color, 0.38, x: w * 0.55, y: h * 1.02,
+                auroraBand(MusicHomePalette.auroraBlue.color, 0.32, x: w * 0.55, y: h * 1.02,
                            bw: w * 1.30, bh: h * 0.40, angle: 0)
                 // 极光光幕条纹（预览图右上/左中的竖向光帘感）：细长斜椭圆 screen 叠加
                 auroraRay(MusicHomePalette.fluorescentPink.color, 0.34, x: w * 0.78, y: h * 0.14, len: h * 0.46, angle: -32)
@@ -460,7 +461,7 @@ struct MusicHomeBackdrop: View {
 /// ④ 0.34 小尺寸 + scaleEffect 放大图层结构脆弱。
 /// 修法：序号（seq）代替布尔守卫、后到者胜不互相吞；候选优先已在内存缓存的封面（立刻显示），
 /// 未缓存的并发竞速取第一个成功的（6s 超时兜底）；候选池专辑封面 + 曲目封面；
-/// 图层顶部大海报 scaledToFill + 原图轻雾化 blur 14（1.23.329，人物隐约可见）；
+/// 图层 cover 放大铺满整屏 + 镜面贴图光泽（1.23.338，轻雾化 blur 3 仍看得清图）；
 /// 两层显式共存交叉淡入、旧层延时移除；遮罩再减、封面提亮提饱和。
 /// 曲库空 / 无封面 / 都加载失败时不显示、回默认极光渐变。减弱动态效果直接换图。
 struct MusicHomeRandomBackdrop: View {
@@ -602,48 +603,88 @@ struct MusicHomeRandomBackdrop: View {
     }
 }
 
-/// 1.23.329 顶部雾化随机大海报：随机封面放大铺 Cover Flow 顶部到屏幕顶部区域，
-/// 原图轻雾化（blur 14，人物隐约可见、不是预模糊小图的色块），深蓝紫染色 +
-/// 极光光带在上层叠加与主题融合，向下渐隐融入深海军蓝背景（照参考图顶部人像）。
-/// 海报高约屏高 58%，渐隐在海报内完成；scale 1.12→1.08 缓慢落定并盖住 blur 边缘。
+/// 1.23.338 主页背景 cover 放大镜面贴图：随机封面放大铺满整屏（不再只顶部海报），
+/// 像一面镜子贴在背景上——图本身看得清（轻雾化 blur 3 去锯齿、不糊成色块），
+/// 上面压镜面光泽层：斜向高光带（主带 + 窄副带）+ 四边边缘反射描边 + 顶部亮线 +
+/// 底部地面反光，screen 混合只提亮不发灰；深蓝紫染色压住与极光主题融合、
+/// 保状态栏/通道胶囊/卡片文字对比，极光光带在上层叠加。scale 1.10→1.06
+/// 缓慢落定并盖住 blur 边缘。
 private struct MusicHomeBackdropLayer: View {
     var image: UIImage
     var width: CGFloat
     var height: CGFloat
     var reduceMotion: Bool
-    @State private var scale: CGFloat = 1.12
+    @State private var scale: CGFloat = 1.10
 
     var body: some View {
-        let posterH = height * 0.58
-        ZStack(alignment: .top) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: width, height: posterH)
-                .clipped()
-                .blur(radius: 14)
-                .saturation(1.08)
-                .contrast(1.02)
-                // 深蓝紫染色融合主题：顶部压一点保状态栏/通道胶囊对比，
-                // 中部透出人物，底部压回海军蓝与背景衔接
-                .overlay(LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.42), location: 0),
-                                                .init(color: MusicHomePalette.base.opacity(0.18), location: 0.38),
-                                                .init(color: MusicHomePalette.base.opacity(0.62), location: 1)],
-                                        startPoint: .top, endPoint: .bottom))
-                // 海报 alpha：顶部人物明显、向下渐隐到透明融入极光背景
-                .mask(LinearGradient(stops: [.init(color: .white.opacity(0.92), location: 0),
-                                             .init(color: .white.opacity(0.85), location: 0.45),
-                                             .init(color: .white.opacity(0.42), location: 0.78),
-                                             .init(color: .clear, location: 1)],
-                                     startPoint: .top, endPoint: .bottom))
-                .scaleEffect(reduceMotion ? 1.08 : scale, anchor: .top)
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: width, height: height)
+            .clipped()
+            .blur(radius: 3)
+            .saturation(1.12)
+            .contrast(1.05)
+            .brightness(-0.04)
+            // 深蓝紫染色融合极光主题：顶部压一点保状态栏/通道胶囊对比，
+            // 中上部封面看得清，往下渐深托卡片区、保文字对比
+            .overlay(LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.34), location: 0),
+                                            .init(color: MusicHomePalette.base.opacity(0.22), location: 0.35),
+                                            .init(color: MusicHomePalette.base.opacity(0.42), location: 0.65),
+                                            .init(color: MusicHomePalette.base.opacity(0.62), location: 1)],
+                                    startPoint: .top, endPoint: .bottom))
+            // 镜面光泽层（贴镜效果）：斜向高光带 + 边缘反射 + 顶部亮线 + 底部反光
+            .overlay(mirrorSheen)
+            // 整屏铺满不渐隐消失：底部略收 alpha 融入深海军蓝底
+            .mask(LinearGradient(stops: [.init(color: .white.opacity(0.97), location: 0),
+                                         .init(color: .white.opacity(0.94), location: 0.5),
+                                         .init(color: .white.opacity(0.84), location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .scaleEffect(reduceMotion ? 1.06 : scale)
+            .frame(width: width, height: height)
+            .clipped()
+            .onAppear {
+                if reduceMotion { scale = 1.06; return }
+                withAnimation(.easeOut(duration: 1.0)) { scale = 1.06 }
+            }
+    }
+
+    /// 镜面反光：左上到右下斜高光带（宽主带 + 窄副带，镜面贴膜的光泽走向）、
+    /// 四边边缘反射描边（左上亮、右下弱）、顶部横向亮线、底部地面反光渐亮。
+    /// 全部白色低 alpha + screen，只出光泽不盖图、不盖内容（背景层在内容之下）
+    private var mirrorSheen: some View {
+        ZStack {
+            // 斜向高光带：主带约 0.34-0.52 处最亮，副带 0.78 处窄亮
+            LinearGradient(stops: [.init(color: .clear, location: 0),
+                                   .init(color: .white.opacity(0.05), location: 0.26),
+                                   .init(color: .white.opacity(0.20), location: 0.42),
+                                   .init(color: .white.opacity(0.06), location: 0.52),
+                                   .init(color: .clear, location: 0.66),
+                                   .init(color: .white.opacity(0.11), location: 0.80),
+                                   .init(color: .clear, location: 0.92)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            // 底部地面反光：下缘向上渐亮一小截，像镜面下沿反光
+            LinearGradient(stops: [.init(color: .clear, location: 0.78),
+                                   .init(color: .white.opacity(0.10), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+            // 顶部亮线：镜面上沿受光，横向中间亮、两端收
+            LinearGradient(stops: [.init(color: .clear, location: 0),
+                                   .init(color: .white.opacity(0.30), location: 0.5),
+                                   .init(color: .clear, location: 1)],
+                           startPoint: .leading, endPoint: .trailing)
+                .frame(height: 2)
+                .frame(maxHeight: .infinity, alignment: .top)
+            // 四边边缘反射描边：左上白高光 → 右下弱反光，镜面贴边的厚度感
+            Rectangle()
+                .strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.38), location: 0),
+                                                     .init(color: .white.opacity(0.10), location: 0.45),
+                                                     .init(color: .white.opacity(0.22), location: 1)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing),
+                              lineWidth: 1.5)
         }
-        .frame(width: width, height: height, alignment: .top)
-        .clipped()
-        .onAppear {
-            if reduceMotion { scale = 1.08; return }
-            withAnimation(.easeOut(duration: 1.0)) { scale = 1.08 }
-        }
+        .frame(width: width, height: height)
+        .blendMode(.screen)
+        .allowsHitTesting(false)
     }
 }
 
@@ -1812,8 +1853,8 @@ struct MusicHomeChart: View {
         .frame(height: 26)
     }
 
-    /// 1.23.332 凸形领奖台：1 号台最高凸起、2/3 号低台，台身有厚度侧面，
-    /// 顶部台面椭圆高光 + 霓虹边缘光，封面站台面，歌名/名次章在台前下方。
+    /// 1.23.337 透明凸形领奖台：1 号台最高凸起、2/3 号低台，台身透明清玻璃侧面，
+    /// 不要霓虹色边，只留白色高光反光描边与台面反光，封面站台面，歌名/名次章在台前下方。
     private var podiumStage: some View {
         GeometryReader { g in
             HStack(alignment: .bottom, spacing: 6) {
@@ -1829,29 +1870,38 @@ struct MusicHomeChart: View {
     }
 
     private func podiumBlock(rank: Int, height: CGFloat) -> some View {
-        let c: Color = rank == 1 ? Color(red: 1, green: 0.80, blue: 0.35)
-            : (rank == 2 ? MusicHomePalette.fluorescentPink.color : MusicHomePalette.electricBlue.color)
+        // 1.23.337 去霓虹色边：台身透明清玻璃，只靠白色反光塑形（rank 只决定台高）
+        _ = rank
         return ZStack(alignment: .top) {
-            // 台身侧面：深紫玻璃厚度，向下渐暗
+            // 台身侧面：透明清玻璃，极光透过；斜向白色反光带 + 上亮下暗的反光描边
             MusicHomeGlass(shape: RoundedRectangle(cornerRadius: 10, style: .continuous),
-                           tint: MusicHomePalette.deepPurple.opacity(0.55))
+                           tint: MusicHomePalette.deepPurple.opacity(0.08))
                 .overlay {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(LinearGradient(colors: [c.opacity(0.28), Color.black.opacity(0.35)],
-                                             startPoint: .top, endPoint: .bottom))
+                        .fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.03),
+                                                      Color.white.opacity(0.09)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(LinearGradient(colors: [c.opacity(0.9), c.opacity(0.25)],
-                                               startPoint: .top, endPoint: .bottom), lineWidth: 1.2)
+                        .stroke(LinearGradient(colors: [Color.white.opacity(0.85), Color.white.opacity(0.22),
+                                                        Color.white.opacity(0.50)],
+                                               startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 }
-                .shadow(color: c.opacity(0.45), radius: 9, y: 3)
-            // 台面：椭圆高光面，封面站的那个面
+                .shadow(color: Color.black.opacity(0.25), radius: 8, y: 3)
+            // 台面：椭圆反光面（上缘亮、向下透），中央一道柔光斑，封面站的那个面
             Ellipse()
-                .fill(LinearGradient(colors: [Color.white.opacity(0.55), c.opacity(0.35)],
+                .fill(LinearGradient(colors: [Color.white.opacity(0.38), Color.white.opacity(0.08)],
                                      startPoint: .top, endPoint: .bottom))
-                .overlay { Ellipse().stroke(c.opacity(0.95), lineWidth: 1.4) }
-                .shadow(color: c.opacity(0.6), radius: 6)
+                .overlay {
+                    Ellipse()
+                        .fill(Color.white.opacity(0.35))
+                        .frame(height: 6)
+                        .padding(.horizontal, 18)
+                        .blur(radius: 3)
+                        .offset(y: -4)
+                }
+                .overlay { Ellipse().stroke(Color.white.opacity(0.9), lineWidth: 1) }
                 .frame(height: 16)
                 .padding(.horizontal, 3)
                 .offset(y: -7)

@@ -524,8 +524,8 @@ struct MusicChartSection: View {
         .frame(height: 30 * k)
     }
 
-    /// 1.23.332 凸形领奖台（同主页）：1 号台最高凸起、2/3 号低台，
-    /// 台身有厚度侧面 + 顶部椭圆台面 + 霓虹边缘光，歌名/名次章在台前。
+    /// 1.23.337 透明凸形领奖台（同主页）：1 号台最高凸起、2/3 号低台，
+    /// 台身透明清玻璃，不要霓虹色边，只留白色高光反光描边与台面反光，歌名/名次章在台前。
     private func podiumStage(_ k: CGFloat) -> some View {
         GeometryReader { g in
             HStack(alignment: .bottom, spacing: 8 * k) {
@@ -541,27 +541,36 @@ struct MusicChartSection: View {
     }
 
     private func podiumBlock(rank: Int, height: CGFloat, k: CGFloat) -> some View {
-        let c: Color = rank == 1 ? Color(red: 1, green: 0.80, blue: 0.35)
-            : (rank == 2 ? MusicGlassTone.pink : Color(red: 0.24, green: 0.37, blue: 0.68))
+        // 1.23.337 去霓虹色边：台身透明清玻璃，只靠白色反光塑形（rank 只决定台高）
+        _ = rank
         return ZStack(alignment: .top) {
             MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 12 * k, style: .continuous),
-                              tint: Color(red: 0.20, green: 0.16, blue: 0.31).opacity(0.55), clear: true)
+                              tint: Color(red: 0.20, green: 0.16, blue: 0.31).opacity(0.08), clear: true)
                 .overlay {
                     RoundedRectangle(cornerRadius: 12 * k, style: .continuous)
-                        .fill(LinearGradient(colors: [c.opacity(0.28), Color.black.opacity(0.35)],
-                                             startPoint: .top, endPoint: .bottom))
+                        .fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.03),
+                                                      Color.white.opacity(0.09)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: 12 * k, style: .continuous)
-                        .stroke(LinearGradient(colors: [c.opacity(0.9), c.opacity(0.25)],
-                                               startPoint: .top, endPoint: .bottom), lineWidth: 1.2)
+                        .stroke(LinearGradient(colors: [Color.white.opacity(0.85), Color.white.opacity(0.22),
+                                                        Color.white.opacity(0.50)],
+                                               startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 }
-                .shadow(color: c.opacity(0.45), radius: 9, y: 3)
+                .shadow(color: Color.black.opacity(0.25), radius: 8, y: 3)
             Ellipse()
-                .fill(LinearGradient(colors: [Color.white.opacity(0.55), c.opacity(0.35)],
+                .fill(LinearGradient(colors: [Color.white.opacity(0.38), Color.white.opacity(0.08)],
                                      startPoint: .top, endPoint: .bottom))
-                .overlay { Ellipse().stroke(c.opacity(0.95), lineWidth: 1.4) }
-                .shadow(color: c.opacity(0.6), radius: 6)
+                .overlay {
+                    Ellipse()
+                        .fill(Color.white.opacity(0.35))
+                        .frame(height: 7 * k)
+                        .padding(.horizontal, 18 * k)
+                        .blur(radius: 3)
+                        .offset(y: -4 * k)
+                }
+                .overlay { Ellipse().stroke(Color.white.opacity(0.9), lineWidth: 1) }
                 .frame(height: 18 * k)
                 .padding(.horizontal, 3)
                 .offset(y: -8 * k)
