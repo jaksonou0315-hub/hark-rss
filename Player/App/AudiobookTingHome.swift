@@ -65,14 +65,14 @@ final class AudiobookTint: ObservableObject {
         return p
     }
 
-    private static func hsb(_ r: Double, _ g: Double, _ b: Double) -> (h: CGFloat, s: CGFloat, v: CGFloat) {
+    private nonisolated static func hsb(_ r: Double, _ g: Double, _ b: Double) -> (h: CGFloat, s: CGFloat, v: CGFloat) {
         var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
         UIColor(red: r, green: g, blue: b, alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &a)
         return (h, s, v)
     }
 
     /// 主色提亮提饱和（同参考代码）；主色发灰时先找有颜色的次色
-    static func accent(_ p: AlbumPalette) -> Color {
+    nonisolated static func accent(_ p: AlbumPalette) -> Color {
         var cands: [[Double]] = [[p.r, p.g, p.b]]
         if let alts = p.alts { cands.append(contentsOf: alts) }
         var pick: (h: CGFloat, s: CGFloat, v: CGFloat) = hsb(p.r, p.g, p.b)
@@ -87,18 +87,52 @@ final class AudiobookTint: ObservableObject {
     }
 }
 
-/// 有声书首页背景：深色底 + 顶部径向渐变（封面主色）
+/// 1.23.367 有声书首页背景照预览图：只用「继续收听」海报提取的颜色做整屏渐变，
+/// 不是海报图本身。主色先压灰压暗保白字对比，上亮下深 + 一团同色光晕。
 struct AudiobookHomeBackdrop: View {
     @ObservedObject private var tint = AudiobookTint.shared
     var body: some View {
         let c: Color = tint.accent
+        let top: Color = c.mix(with: Color.white, by: 0.42).mix(with: MusicGlassTone.navy, by: 0.38)
+        let mid: Color = c.mix(with: MusicGlassTone.navy, by: 0.55)
+        let bottom: Color = c.mix(with: Color.black, by: 0.72)
         ZStack {
-            AudiobookTheme.bg
-            RadialGradient(colors: [c.opacity(0.55), Color.clear], center: .top, startRadius: 0, endRadius: 520)
+            LinearGradient(colors: [top, mid, bottom], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [c.opacity(0.38), Color.clear], center: UnitPoint(x: 0.5, y: 0.18), startRadius: 0, endRadius: 460)
+            LinearGradient(colors: [Color.white.opacity(0.10), Color.clear, Color.black.opacity(0.28)],
+                           startPoint: .top, endPoint: .bottom)
         }
         .animation(.easeInOut(duration: 0.45), value: tint.key)
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+}
+
+/// 1.23.367 书籍封面盖一层比封面大一点的透明玻璃（照预览图/362 玻璃叠层）：
+/// 玻璃只做 background + 高光边 overlay，不用 glassEffect 盖封面（309 教训）；
+/// 长网格走静态面保滚动帧率，少量大卡传 live=true 走真 Glass.clear。
+struct AudiobookCoverGlass<Content: View>: View {
+    var corner: CGFloat = 10
+    var inset: CGFloat = 5
+    var live: Bool = false
+    @ViewBuilder var content: Content
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: corner + inset, style: .continuous)
+        content
+            .padding(inset)
+            .background {
+                if live {
+                    MusicGlassSurface(shape: shape, tint: MusicGlassTone.deepPurple.opacity(0.22), clear: true)
+                } else {
+                    MusicRowStaticSurface(shape: shape)
+                }
+            }
+            .overlay {
+                shape.stroke(LinearGradient(
+                    colors: [Color.white.opacity(0.70), Color.white.opacity(0.20), MusicGlassTone.pink.opacity(0.32)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
@@ -224,7 +258,7 @@ struct AudiobookStatChips: View {
     @ObservedObject private var log = AudiobookListenLog.shared
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             todayChip
             streakChip
             Spacer(minLength: 0)
@@ -238,12 +272,12 @@ struct AudiobookStatChips: View {
         return HStack(spacing: 10) {
             AudiobookRing(value: v, color: accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text("今日已听 \(m) 分钟").font(.subheadline.bold()).lineLimit(1)
-                Text("目标 \(goal) 分钟").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text("今日已听 \(m) 分钟").font(.system(size: 13, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
+                Text("目标 \(goal) 分钟").font(.system(size: 13)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(AudiobookTheme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .musicGlass(18)
     }
 
     private var streakChip: some View {
@@ -253,12 +287,12 @@ struct AudiobookStatChips: View {
                 .frame(width: 32, height: 32)
                 .background(Color.white.opacity(0.08), in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text("连续 \(n) 天").font(.subheadline.bold()).lineLimit(1)
-                Text("保持住").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text("连续 \(n) 天").font(.system(size: 13, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
+                Text("保持住").font(.system(size: 13)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(AudiobookTheme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .musicGlass(18)
     }
 }
 

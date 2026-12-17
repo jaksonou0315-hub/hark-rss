@@ -57,21 +57,59 @@ struct MusicRowStaticCircle: View {
     }
 }
 
-/// 1.23.342 专辑主页大卡透明清玻璃框（照图1）：极淡填充透出背景、斜向反光带、
-/// 高光描边；长列表用静态面不逐卡真玻璃折射，玻璃在封面之下不盖内容
-struct MusicAlbumGlassFrame: View {
+/// 1.23.362 专辑卡玻璃叠层（照参考图比例，取代 360 长方体）：
+/// 底部横长方形透明玻璃（宽高比约 1.19）→ 中间专辑封面（约底宽 74%）→
+/// 上面盖一层比海报每边长约 2.2% 底宽的透明玻璃框。两层都是透明玻璃：
+/// 底走真 Glass.clear（MusicGlassSurface），上层只做透明面 + 高光边 + 斜反光，
+/// 不用 glassEffect 盖封面，避免折射模糊封面与角标（309 教训）。
+struct MusicAlbumGlassStack<Content: View>: View {
+    @ViewBuilder var content: Content
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        ZStack {
-            shape.fill(LinearGradient(colors: [Color.white.opacity(0.10), MusicGlassTone.deepPurple.opacity(0.16),
-                                               Color.white.opacity(0.04)],
-                                      startPoint: .topLeading, endPoint: .bottomTrailing))
-            shape.fill(LinearGradient(stops: [.init(color: .clear, location: 0.35),
-                                              .init(color: Color.white.opacity(0.14), location: 0.5),
-                                              .init(color: .clear, location: 0.65)],
-                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = w / 1.188
+            let cover = w * 0.74
+            let frame = cover + w * 0.044
+            let bottom = RoundedRectangle(cornerRadius: w * 0.055, style: .continuous)
+            let top = RoundedRectangle(cornerRadius: cover * 0.075, style: .continuous)
+            ZStack {
+                // 底部长方形透明玻璃：深紫清玻璃 + 左上斜反光 + 右下一点粉
+                MusicGlassSurface(shape: bottom, tint: MusicGlassTone.deepPurple.opacity(0.30), clear: true)
+                    .frame(width: w, height: h)
+                    .overlay {
+                        bottom.fill(LinearGradient(
+                            colors: [Color.white.opacity(0.16), Color.white.opacity(0.03), MusicGlassTone.pink.opacity(0.08)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: w, height: h)
+                    }
+                    .allowsHitTesting(false)
+                // 中间专辑封面（略偏左，照参考图右下露出更多底玻璃）
+                content.frame(width: cover, height: cover)
+                    .offset(x: -w * 0.018)
+                // 上层透明玻璃框：比海报长一点，透明面 + 高光渐变边 + 内圈细边 + 左上反光带
+                ZStack {
+                    top.fill(Color.white.opacity(0.045))
+                    top.stroke(LinearGradient(
+                        colors: [Color.white.opacity(0.75), Color.white.opacity(0.22), MusicGlassTone.pink.opacity(0.38)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
+                    top.stroke(Color.white.opacity(0.18), lineWidth: 0.6).padding(2)
+                    Path { p in
+                        p.move(to: CGPoint(x: 0, y: frame * 0.42))
+                        p.addLine(to: CGPoint(x: frame * 0.30, y: 0))
+                        p.addLine(to: CGPoint(x: frame * 0.52, y: 0))
+                        p.addLine(to: CGPoint(x: 0, y: frame * 0.72))
+                        p.closeSubpath()
+                    }
+                    .fill(Color.white.opacity(0.07))
+                    .clipShape(top)
+                }
+                .frame(width: frame, height: frame)
+                .offset(x: -w * 0.018)
+                .allowsHitTesting(false)
+            }
+            .frame(width: w, height: h)
         }
-        .overlay { shape.stroke(MusicGlassTone.rim, lineWidth: 0.9) }
+        .aspectRatio(1.188, contentMode: .fit)
     }
 }
 
@@ -436,9 +474,8 @@ struct MusicHomeView: View {
         .background { MusicChannelBookBackdrop(index: bookIndex) }
         // 1.23.279 电台：蓝湖整屏铺在电台这一页后面（含顶部胶囊 / 导航栏），跟着页面滑，和下面内容是同一张图
         .background { RadioChannelBackdrop(index: radioIndex) }
-        // 1.23.348 音乐通道全部标签与主页统一背景（镜面 cover + 极光）：主页动态，
-        // 专辑/歌手/歌曲/歌单/文件夹/MV/搜索结果静态版，跟着分页滑
-        .background { MusicHomeChannelBackdrop(index: musicIndex, on: true, animated: tab == 5 && q.isEmpty) }
+        // 1.23.361 音乐通道全部标签与主页统一毛玻璃放大专辑背景，跟着分页滑
+        .background { MusicHomeChannelBackdrop(index: musicIndex, on: true) }
         .onAppear {
             if pageID == nil {
                 pageGuard.begin(cur)        // 首次布局时 scrollPosition 可能先报第一页，不能把选中改过去
@@ -759,7 +796,7 @@ struct MusicHomeView: View {
     }
 
     @ViewBuilder private func albumGrid(_ items: [MusicGridItem]) -> some View {
-        LazyVGrid(columns: albumCols, spacing: 20) {
+        LazyVGrid(columns: albumCols, spacing: 16) {
             ForEach(items) { item in
                 switch item {
                 case .series(let s):
@@ -774,19 +811,21 @@ struct MusicHomeView: View {
 
     @ViewBuilder private func albumTile(_ a: MusicAlbum) -> some View {
         let tile = VStack(spacing: 3) {
-            MusicCover(cover: a.cover, corner: 14, gen: (a.title, a.artist))
-                .musicZoomSource(a.id, row: "grid", corner: 14)
-                .musicCoverRim(14)
-                .overlay(alignment: .topTrailing) {
-                    if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
-                }
-                .padding(.horizontal, 14).padding(.vertical, 12)
-                .background { MusicAlbumGlassFrame() }
-                .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-                .padding(.bottom, 6)
-            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).minimumScaleFactor(0.8)
-            if let y = a.year { Text(String(y)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.42)) }
+            // 1.23.362 玻璃叠层照参考图：底长方形玻璃近满列宽，字体大小统一 13
+            MusicAlbumGlassStack {
+                MusicCover(cover: a.cover, corner: 10, gen: (a.title, a.artist))
+                    .musicZoomSource(a.id, row: "grid", corner: 10)
+                    .musicCoverRim(10)
+                    .overlay(alignment: .topTrailing) {
+                        if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
+                    }
+            }
+            .shadow(color: .black.opacity(0.35), radius: 9, y: 5)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 6)
+            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(ArtistAlias.display(a.artist)).font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)
+            if let y = a.year { Text(String(y)).font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)) }
         }
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
@@ -1634,6 +1673,11 @@ struct MiniPlayerBar: View {
     private let ex = MusicExpand.shared
     /// 拖动方向：0 未定，1 横向（切歌），2 竖向（拖着展开；1.23.267 有声书 / 播客也一样，不再松手打开 sheet）
     @State private var axis = 0
+    /// 展开进度头 12% 的 smoothstep（与覆盖层背景淡入同段）
+    private static func fade(_ p: CGFloat) -> Double {
+        let t = Double(min(max(p / 0.12, 0), 1))
+        return t * t * (3 - 2 * t)
+    }
 
     var body: some View {
         if let t = player.current {
@@ -1665,7 +1709,6 @@ struct MiniPlayerBar: View {
                 }
             }
             .foregroundStyle(.white)
-            .opacity(ex.presented ? 0 : 1)   // 展开期间由覆盖层画（飞行封面 + 淡出的歌名）
             .padding(.horizontal, 10).padding(.vertical, embedded ? 2 : 8)
             .overlay(alignment: .bottom) {
                 MusicClockView { e in
@@ -1678,6 +1721,9 @@ struct MiniPlayerBar: View {
                 .padding(.horizontal, embedded ? 14 : 18)
             }
             .modifier(MiniBarBackground(embedded: embedded))
+            // 1.23.363 整条（含玻璃底+进度线，原来只藏内容、玻璃底残影重叠）随展开进度头 12% 淡出、
+            // 收起尾 12% 淡回，与覆盖层背景交叉淡入淡出，落点不跳变
+            .opacity(1 - Self.fade(ex.progress))
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ex.reportBar($0) }
             .contentShape(Rectangle())
             .onTapGesture(perform: open)

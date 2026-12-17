@@ -139,6 +139,8 @@ final class MusicPlayer: ObservableObject {
 
     func play(_ tracks: [MusicTrack], start: Int = 0, shuffled: Bool = false) {
         guard !tracks.isEmpty else { return }
+        // 1.23.368：换书 / 换队列前先存当前这章的位置（以前直接换队列，旧书位置靠 5 秒定时保存，可能丢）
+        if pendingSeek == nil { saveResume() }
         applyKind(MusicStore.shared.kind(of: tracks[max(0, min(start, tracks.count - 1))]))
         if shuffled { mode = .shuffle }
         queue = tracks
@@ -274,6 +276,7 @@ final class MusicPlayer: ObservableObject {
 
     func jump(to i: Int) {
         guard queue.indices.contains(i) else { return }
+        if pendingSeek == nil { saveResume() }
         history.append(index)
         index = i
         load()
@@ -315,6 +318,7 @@ final class MusicPlayer: ObservableObject {
     func previous() {
         guard !queue.isEmpty else { return }
         if elapsed > 3, !isLive { seek(0); return }          // A11 直播没有「回到开头」
+        if pendingSeek == nil { saveResume() }
         if mode == .shuffle, let h = history.popLast() { index = h }
         else { index = index > 0 ? index - 1 : queue.count - 1 }
         load()
@@ -566,6 +570,8 @@ final class MusicPlayer: ObservableObject {
             // 从头开始的章节：跳过片头
             let intro = BookPrefs.shared.get(tr.albumKey).intro
             if pendingSeek == nil, intro > 0 { pendingSeek = intro }
+            // 1.23.368：开始放就记最近收听，首页继续收听立刻换成这本（不等 5 秒定时保存）
+            if !reload { MusicResume.shared.touch(tr) }
         }
         loading = true
         playing = true
@@ -607,6 +613,7 @@ final class MusicPlayer: ObservableObject {
     private func loadPodcast(_ tr: MusicTrack) {
         guard let u = PodcastStore.url(tr.file.path) else { playing = false; error = "单集地址无效"; return }
         pendingSeek = MusicResume.shared.position(tr.id)
+        MusicResume.shared.touch(tr)
         loading = true
         playing = true
         lyrics = []; lyricsFor = tr.id

@@ -186,14 +186,14 @@ struct DynamicAlbumBackground: View {
                 Color.clear.overlay {
                     Image(uiImage: image).resizable().scaledToFill()
                 }.clipped()
-                // navy：当前封面模糊只透氛围（有效 alpha 顶 0.40 顶部渐隐，中部以下基本消失），
-                // alpha 并入 mask，不再 opacity+mask 双重压暗
+                // 1.23.361 navy 改毛玻璃：预模糊封面放大铺满整屏重模糊（alpha 顶 0.96 底 0.90，
+                // 不再只顶部透氛围），alpha 并入 mask，不再 opacity+mask 双重压暗
                 .mask {
                     if navy {
-                        LinearGradient(stops: [.init(color: .white.opacity(0.40), location: 0),
-                                               .init(color: .white.opacity(0.34), location: 0.30),
-                                               .init(color: .white.opacity(0.10), location: 0.55),
-                                               .init(color: .clear, location: 0.72)],
+                        LinearGradient(stops: [.init(color: .white.opacity(0.96), location: 0),
+                                               .init(color: .white.opacity(0.94), location: 0.30),
+                                               .init(color: .white.opacity(0.92), location: 0.55),
+                                               .init(color: .white.opacity(0.90), location: 1)],
                                        startPoint: .top, endPoint: .bottom)
                     } else {
                         Color.white
@@ -201,19 +201,19 @@ struct DynamicAlbumBackground: View {
                 }
             }
             if navy {
-                // 深蓝紫遮罩压住封面色 + 固定光晕布局（亮粉紫右上/荧光粉左/电光蓝右/蓝紫左下）
-                // 双重遮罩减轻：与主页同一档（顶 0.32/中 0.52/底 0.78），封面 mask 已压过一层
-                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.32), location: 0),
-                                       .init(color: MusicHomePalette.base.opacity(0.52), location: 0.45),
-                                       .init(color: MusicHomePalette.base.opacity(0.78), location: 1)],
+                // 1.23.361 毛玻璃：深蓝紫遮罩减轻（顶 0.18/中 0.24/底 0.42）让色块透出，
+                // 固定光晕收一档不抢封面色；白雾面纱由调用页叠 MusicFrostedVeil
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.18), location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.24), location: 0.45),
+                                       .init(color: MusicHomePalette.base.opacity(0.42), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.12), .clear],
+                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.07), .clear],
                                center: UnitPoint(x: 0.88, y: 0.02), startRadius: 0, endRadius: 340)
-                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.10), .clear],
+                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.06), .clear],
                                center: UnitPoint(x: -0.05, y: 0.42), startRadius: 0, endRadius: 300)
-                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.14), .clear],
+                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.08), .clear],
                                center: UnitPoint(x: 1.05, y: 0.40), startRadius: 0, endRadius: 320)
-                RadialGradient(colors: [MusicHomePalette.cyan.color.opacity(0.12), .clear],
+                RadialGradient(colors: [MusicHomePalette.cyan.color.opacity(0.07), .clear],
                                center: UnitPoint(x: 0.05, y: 0.95), startRadius: 0, endRadius: 280)
             } else {
                 // 原两道黑渐变叠加合并为一道（等效压暗不变，少一层全屏渐变）

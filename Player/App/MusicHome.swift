@@ -504,8 +504,9 @@ struct MusicChartSection: View {
     private func podiumBlock(rank: Int, height: CGFloat, k: CGFloat,
                              contactY: CGFloat, contactW: CGFloat) -> some View {
         let capH: CGFloat = 26 * k
-        let body = UnevenRoundedRectangle(topLeadingRadius: 2 * k, topTrailingRadius: 2 * k,
-                                          bottomLeadingRadius: 16 * k, bottomTrailingRadius: 16 * k,
+        // 1.23.365 参数顺序修正：topLeading/bottomLeading/bottomTrailing/topTrailing
+        let body = UnevenRoundedRectangle(topLeadingRadius: 2 * k, bottomLeadingRadius: 16 * k,
+                                          bottomTrailingRadius: 16 * k, topTrailingRadius: 2 * k,
                                           style: .continuous)
         return ZStack(alignment: .top) {
             MusicGlassSurface(shape: body, tint: Color.white.opacity(rank == 1 ? 0.30 : 0.22), clear: true)

@@ -16,8 +16,10 @@ enum LyricsMiniArt {
     static let size: CGFloat = 74
     /// 左边距 = 歌词行左边距（LyricsPane .padding(.horizontal, 28)）
     static let leading: CGFloat = 28
-    /// 顶栏（NowPlayingChrome.top）下方到小封面顶
+    /// 顶栏（NowPlayingChrome.top）下方到小封面顶（有声书文稿态用）
     static let top: CGFloat = 24
+    /// 1.23.366 音乐歌词态小封面往上提，贴近把手（照用户图2位置；原 24）
+    static let musicTop: CGFloat = 6
     /// 封面底到歌词列表顶
     static let below: CGFloat = 24
 }
@@ -277,9 +279,12 @@ private struct MusicExpandStage: View {
             let full = CGRect(origin: .zero, size: size)
             let bar = barRect(size: size, origin: origin)
             let box = Self.lerp(bar, full, cp)
-            let radius: CGFloat = p >= 0.999 ? 0 : bar.height / 2 + (48 - bar.height / 2) * cp
+            // 1.23.363 圆角连续收到 0（原 p>=0.999 时 48→0 跳变闪一下）
+            let radius: CGFloat = cp < 0.85 ? bar.height / 2 + (44 - bar.height / 2) * (cp / 0.85)
+                                            : 44 * (1 - (cp - 0.85) / 0.15)
             let shape = BoxShape(rect: box, radius: radius)
-            let contentAlpha = Self.smooth((cp - 0.3) / 0.55)
+            // 1.23.363 内容晚淡入：框还没长满时不露被裁掉的标题/控件（原 0.3 起淡入，中途标题被框边切掉）
+            let contentAlpha = Self.smooth((cp - 0.5) / 0.45)
             let settled = p >= 0.98
             ZStack(alignment: .topLeading) {
                 // 接手势的底：只在容器框内（mask 不影响点击，所以单独画一层）
@@ -287,7 +292,8 @@ private struct MusicExpandStage: View {
                 let book = player.current.map { MusicExpand.isBook($0) } ?? false
                 NowPlayingBackdrop(track: player.current, cover: player.current.flatMap { ex.cover(for: $0) }, book: book)
                     .frame(width: size.width, height: size.height)
-                    .opacity(min(1, cp * 4))
+                    // 1.23.363 与迷你条同段交叉淡入淡出（迷你条 progress<0.12 淡出），收起落点不跳变/不双影
+                    .opacity(Self.smooth(cp / 0.12))
                     .allowsHitTesting(false)
                 // 1.23.267 有声书 / 播客：同一个外壳里放有声书播放页（原来是 sheet）
                 Group {
@@ -305,9 +311,10 @@ private struct MusicExpandStage: View {
             }
             .frame(width: size.width, height: size.height)
             .mask { shape.fill(Color.black) }
+            // 1.23.363 遮罩在 mask 外：展开/收起途中压暗底层页面，不透出原页面与播放卡重叠残影
+            .background { Color.black.opacity(0.45 * Self.smooth(cp / 0.6)).allowsHitTesting(false) }
             .overlay(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
-                    ghostBar(bar: bar, cp: cp, origin: origin)
                     flyingCover(cp: cp, origin: origin, bar: bar, size: size)
                 }
                 .allowsHitTesting(false)
@@ -344,21 +351,6 @@ private struct MusicExpandStage: View {
         CGRect(x: 16, y: size.height - bottomInset - 49 - 8 - 48, width: size.width - 32, height: 48)
     }
 
-    /// 迷你条上的歌名，随展开淡出（真的迷你条内容在展开期间藏起来了）
-    @ViewBuilder private func ghostBar(bar: CGRect, cp: CGFloat, origin: CGPoint) -> some View {
-        if let t = player.current, cp < 0.34 {
-            let cover = miniCoverRect(origin: origin, bar: bar)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(t.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                Text(t.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            .foregroundStyle(.white)
-            .frame(width: max(10, bar.maxX - cover.maxX - 110), alignment: .leading)
-            .position(x: cover.maxX + 10 + max(10, bar.maxX - cover.maxX - 110) / 2, y: bar.midY)
-            .opacity(Double(max(0, 1 - cp * 3)))
-        }
-    }
-
     private func miniCoverRect(origin: CGPoint, bar: CGRect) -> CGRect {
         let raw = ex.barFrame.offsetBy(dx: -origin.x, dy: -origin.y)
         var c = ex.miniCover.offsetBy(dx: -origin.x, dy: -origin.y)
@@ -383,7 +375,7 @@ private struct MusicExpandStage: View {
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
                 let cs = book ? max(130, min(size.width * 0.56, size.height - 610, 360)) : NowPlayingChrome.cover(size.width)
                 if small {
-                    return CGRect(x: LyricsMiniArt.leading, y: insets.top + (book ? 44 : NowPlayingChrome.top) + LyricsMiniArt.top,
+                    return CGRect(x: LyricsMiniArt.leading, y: insets.top + (book ? 44 + LyricsMiniArt.top : NowPlayingChrome.top + LyricsMiniArt.musicTop),
                                   width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                 }
                 return book ? CGRect(x: 26, y: insets.top + 120, width: cs, height: cs)
@@ -449,64 +441,17 @@ struct NowPlayingBackdrop: View {
 
     var body: some View {
         let isRadio = track.map(RadioStore.isRadio) ?? false
-        let coverKey = cover ?? track?.cover ?? ""
+        let coverKey: String = cover ?? track?.cover ?? ""
         // 主色：缓存里有就同步用上；无封面时为 nil，动画层整层不画（不残留上一首颜色）
         let pal: AlbumPalette? = coverKey.isEmpty ? nil
             : ((lookKey == coverKey ? palette : nil) ?? AlbumPaletteStore.cached(coverKey))
-        ZStack {
+        // 1.23.365 拆分图层：原 body 单表达式过大，359 CI type-check 超时（MusicExpand:489）
+        return ZStack {
             MusicHomePalette.baseDeep
             if isRadio {
-                // 1.23.310 电台也深海军蓝底，台标色只做顶部光晕，不整页染色
-                LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
-                               startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [CoverTint.vivid(radioTint).opacity(0.35), .clear],
-                               center: UnitPoint(x: 0.5, y: 0.18), startRadius: 10, endRadius: 340)
-                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.18), .clear],
-                               center: UnitPoint(x: -0.05, y: 0.45), startRadius: 0, endRadius: 300)
-                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.22), .clear],
-                               center: UnitPoint(x: 1.05, y: 0.40), startRadius: 0, endRadius: 320)
+                radioLayers
             } else {
-                // 1.23.310 播放页背景 = 当前歌曲封面模糊，但深蓝紫遮罩压住只透氛围（navy 模式：
-                // 封面层 0.40 顶部渐隐 + 遮罩顶 0.45/中 0.65/底 0.85 + 固定粉紫蓝青光晕）；
-                // 有声书/播客（book）保持原封面氛围 + 原遮罩
-                BackgroundCrossfade(key: coverKey,
-                                    fade: book ? 0.42 : MusicMotion.crossfade, navy: !book) { l in
-                    withAnimation(.easeInOut(duration: MusicMotion.crossfade)) { palette = l.pal; lookKey = l.key }
-                }
-                if book {
-                    // BackgroundCrossfade 自带一层遮罩，这里只再轻压底部托文字；
-                    // 旧值底 0.96 双重叠加近乎全黑、封面层次埋没，现底 0.78
-                    LinearGradient(stops: [.init(color: Color(red: 0.03, green: 0.03, blue: 0.10).opacity(0.10), location: 0),
-                                           .init(color: Color(red: 0.03, green: 0.03, blue: 0.12).opacity(0.30), location: 0.45),
-                                           .init(color: Color(red: 0.02, green: 0.02, blue: 0.09).opacity(0.62), location: 0.75),
-                                           .init(color: Color(red: 0.02, green: 0.02, blue: 0.08).opacity(0.78), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                } else {
-                    // 1.23.358 参考图风格：当前 cover 放大雾化铺满（换歌交叉淡入，与主色同步），
-                    // 深蓝紫深压托白字，封面后粉色光晕；动画层叠在海报之上、深压之下
-                    ZStack {
-                        if !coverKey.isEmpty {
-                            AlbumPosterBackdrop(cover: coverKey, blur: 16)
-                                .id(coverKey)
-                                .transition(.opacity)
-                        }
-                    }
-                    .animation(.easeInOut(duration: MusicMotion.crossfade), value: coverKey)
-                    // 1.23.358 背景动画加回：Mesh 流动 + 漂移光斑 + 胶片层，默认开无开关
-                    CinematicBackdropOverlay(palette: pal)
-                    LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.38), location: 0),
-                                           .init(color: MusicHomePalette.base.opacity(0.46), location: 0.45),
-                                           .init(color: MusicHomePalette.baseDeep.opacity(0.72), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                    RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.30), .clear],
-                                   center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 330)
-                        .blendMode(.screen)
-                    // 1.23.315 封面后方环境光呼吸（随播放）+ 底部轻压，托住控制区
-                    MusicEnergyGlow()
-                    LinearGradient(stops: [.init(color: .clear, location: 0.55),
-                                           .init(color: MusicHomePalette.baseDeep.opacity(0.35), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                }
+                coverLayers(coverKey: coverKey, pal: pal)
             }
         }
         .ignoresSafeArea()
@@ -514,6 +459,133 @@ struct NowPlayingBackdrop: View {
         .accessibilityHidden(true)
         .onAppear { MusicArtworkQueueWatch.shared.start() }     // 1.23.252 补 预取当前 / 下一首封面
         .task(id: isRadio ? (track?.id ?? "") + "|" + (track?.cover ?? "") : "") { await loadRadio() }
+        .task(id: book && !isRadio ? coverKey : "") { await loadBookPalette(coverKey) }
+    }
+
+    /// 1.23.310 电台也深海军蓝底，台标色只做顶部光晕，不整页染色
+    @ViewBuilder
+    private var radioLayers: some View {
+        LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
+                       startPoint: .top, endPoint: .bottom)
+        RadialGradient(colors: [CoverTint.vivid(radioTint).opacity(0.35), Color.clear],
+                       center: UnitPoint(x: 0.5, y: 0.18), startRadius: 10, endRadius: 340)
+        RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.18), Color.clear],
+                       center: UnitPoint(x: -0.05, y: 0.45), startRadius: 0, endRadius: 300)
+        RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.22), Color.clear],
+                       center: UnitPoint(x: 1.05, y: 0.40), startRadius: 0, endRadius: 320)
+    }
+
+    /// 1.23.310 播放页背景 = 当前歌曲封面模糊，但深蓝紫遮罩压住只透氛围（navy 模式）；
+    /// 有声书/播客（book）保持原封面氛围 + 原遮罩
+    @ViewBuilder
+    private func coverLayers(coverKey: String, pal: AlbumPalette?) -> some View {
+        if book {
+            // 1.23.369 有声书/播客播放页背景只用封面提取的颜色渐变，不是海报图本身（同 367 首页）
+            bookColorLayers(pal: pal)
+            bookVeil
+        } else {
+            BackgroundCrossfade(key: coverKey, navy: true) { l in
+                withAnimation(.easeInOut(duration: MusicMotion.crossfade)) { palette = l.pal; lookKey = l.key }
+            }
+            musicLayers(coverKey: coverKey, pal: pal)
+        }
+    }
+
+    /// 1.23.369 封面色渐变：主色压灰压暗上亮下深 + 同色光晕，白字对比保；换书颜色交叉过渡
+    @ViewBuilder
+    private func bookColorLayers(pal: AlbumPalette?) -> some View {
+        let c: Color = pal.map { AudiobookTint.accent($0) } ?? AudiobookTheme.fallbackAccent
+        let top: Color = c.mix(with: Color.white, by: 0.42).mix(with: MusicGlassTone.navy, by: 0.38)
+        let mid: Color = c.mix(with: MusicGlassTone.navy, by: 0.55)
+        let bottom: Color = c.mix(with: Color.black, by: 0.72)
+        ZStack {
+            LinearGradient(colors: [top, mid, bottom], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [c.opacity(0.38), Color.clear],
+                           center: UnitPoint(x: 0.5, y: 0.18), startRadius: 0, endRadius: 460)
+            LinearGradient(colors: [Color.white.opacity(0.10), Color.clear, Color.black.opacity(0.28)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+        .animation(.easeInOut(duration: 0.45), value: lookKey)
+    }
+
+    /// 1.23.369 书模式取色（缓存优先，没有就后台算主色进 AlbumPaletteStore，同 AudiobookTint）
+    private func loadBookPalette(_ k: String) async {
+        guard book, !k.isEmpty, lookKey != k else { return }
+        var p: AlbumPalette? = AlbumPaletteStore.cached(k)
+        if p == nil {
+            await AlbumPaletteStore.ready()
+            p = AlbumPaletteStore.cached(k)
+        }
+        if p == nil, let img = await ArtworkManager.shared.image(k, .thumb), let cg = img.cgImage {
+            p = await Task.detached(priority: .utility) { () -> AlbumPalette? in
+                AlbumLook.dominant(cg)
+            }.value
+            if let p { AlbumPaletteStore.put(p, k) }
+        }
+        if Task.isCancelled { return }
+        withAnimation(.easeInOut(duration: 0.45)) { palette = p; lookKey = k }
+    }
+
+    /// BackgroundCrossfade 自带一层遮罩，这里只再轻压底部托文字；
+    /// 旧值底 0.96 双重叠加近乎全黑、封面层次埋没，现底 0.78
+    private var bookVeil: some View {
+        let stops: [Gradient.Stop] = [
+            Gradient.Stop(color: Color(red: 0.03, green: 0.03, blue: 0.10).opacity(0.10), location: 0),
+            Gradient.Stop(color: Color(red: 0.03, green: 0.03, blue: 0.12).opacity(0.30), location: 0.45),
+            Gradient.Stop(color: Color(red: 0.02, green: 0.02, blue: 0.09).opacity(0.62), location: 0.75),
+            Gradient.Stop(color: Color(red: 0.02, green: 0.02, blue: 0.08).opacity(0.78), location: 1),
+        ]
+        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+
+    /// 1.23.358 参考图风格：当前 cover 放大雾化铺满（换歌交叉淡入，与主色同步），
+    /// 深蓝紫深压托白字，封面后粉色光晕；动画层叠在海报之上、深压之下
+    @ViewBuilder
+    private func musicLayers(coverKey: String, pal: AlbumPalette?) -> some View {
+        posterLayer(coverKey: coverKey)
+        // 1.23.358 背景动画加回：Mesh 流动 + 漂移光斑 + 胶片层，默认开无开关
+        CinematicBackdropOverlay(palette: pal)
+        // 1.23.361 毛玻璃质感：白雾面纱 + 深压减轻，当前封面毛玻璃色块做主角、底部仍托白字
+        MusicFrostedVeil()
+        musicShade
+        pinkGlow
+        // 1.23.315 封面后方环境光呼吸（随播放）+ 底部轻压，托住控制区
+        MusicEnergyGlow()
+        bottomShade
+    }
+
+    private func posterLayer(coverKey: String) -> some View {
+        ZStack {
+            if !coverKey.isEmpty {
+                AlbumPosterBackdrop(cover: coverKey)
+                    .id(coverKey)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: MusicMotion.crossfade), value: coverKey)
+    }
+
+    private var musicShade: some View {
+        let stops: [Gradient.Stop] = [
+            Gradient.Stop(color: MusicHomePalette.baseDeep.opacity(0.26), location: 0),
+            Gradient.Stop(color: MusicHomePalette.base.opacity(0.30), location: 0.45),
+            Gradient.Stop(color: MusicHomePalette.baseDeep.opacity(0.55), location: 1),
+        ]
+        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+
+    private var pinkGlow: some View {
+        RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.22), Color.clear],
+                       center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 330)
+            .blendMode(.screen)
+    }
+
+    private var bottomShade: some View {
+        let stops: [Gradient.Stop] = [
+            Gradient.Stop(color: Color.clear, location: 0.55),
+            Gradient.Stop(color: MusicHomePalette.baseDeep.opacity(0.35), location: 1),
+        ]
+        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
 
     private func loadRadio() async {

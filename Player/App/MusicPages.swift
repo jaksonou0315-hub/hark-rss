@@ -302,22 +302,18 @@ struct RoundIcon: View {
     }
 }
 
-/// 1.23.331 专辑页背景海报：cover 原图放大铺满 + 轻雾化（blur 16，照主页 329 顶部海报，
-/// 不是 200px 预模糊小图的色块），alpha 顶 0.92 向下渐隐融入深海军蓝极光背景；
-/// 深蓝紫遮罩与极光光晕在上层（album 页 overlay）与主题融合、保文字对比。
-/// 缩略图先上、大图后台解码好再换上；拿不到图就不画（露出下层 navy 极光背景，不出占位图标）
+/// 1.23.361 专辑 / 播放 / 歌手页背景海报改毛玻璃质感（照预览图）：该页自己的封面放大铺满，
+/// 用 AlbumLook 预模糊小图（200px 高斯模糊，内存 / 磁盘缓存）拉伸重模糊、只剩色块，
+/// 静态显示不做逐帧 blur；白雾面纱由调用页叠 MusicFrostedVeil。拿不到图就不画
+/// （露出下层背景，不出占位图标）
 struct AlbumPosterBackdrop: View {
     var cover: String
-    /// 1.23.358 播放页复用：雾化更重一档（16），专辑页保持 10
-    var blur: CGFloat = 10
     @State private var image: UIImage?
-    @State private var scale: CGFloat = 1.10
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(cover: String) {
         self.cover = cover
-        // 1.23.344 背景雾化图只用 thumb（512px）：blur 后与 hero 1200px 无区别，省解码/显存
-        _image = State(initialValue: ArtworkManager.cached(cover, .thumb) ?? ArtworkManager.cached(cover, .hero))
+        // 内存里已有预模糊图就第一帧直接上，不闪底色
+        _image = State(initialValue: AlbumLook.cachedLook(cover)?.img)
     }
 
     var body: some View {
@@ -328,35 +324,26 @@ struct AlbumPosterBackdrop: View {
                     .scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
-                    .blur(radius: blur)   // 1.23.354 背景取该专辑海报放大，雾化再轻一档海报看得清
-                    .saturation(1.10)
-                    .mask(LinearGradient(stops: [.init(color: .white.opacity(0.94), location: 0),
-                                                 .init(color: .white.opacity(0.90), location: 0.45),
-                                                 .init(color: .white.opacity(0.62), location: 0.75),
-                                                 .init(color: .white.opacity(0.34), location: 1)],
+                    .saturation(1.15)
+                    .mask(LinearGradient(stops: [.init(color: .white.opacity(0.98), location: 0),
+                                                 .init(color: .white.opacity(0.96), location: 0.45),
+                                                 .init(color: .white.opacity(0.92), location: 0.75),
+                                                 .init(color: .white.opacity(0.88), location: 1)],
                                          startPoint: .top, endPoint: .bottom))
-                    .scaleEffect(reduceMotion ? 1.06 : scale)
+                    .scaleEffect(1.03)
             }
         }
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .task(id: cover) { await load() }
-        .onAppear {
-            if reduceMotion { scale = 1.06; return }
-            withAnimation(.easeOut(duration: 1.0)) { scale = 1.06 }
-        }
     }
 
     private func load() async {
-        // 1.23.344 只加载 thumb 做雾化背景，不再为背景解 hero 大图
-        let c = cover
         if image != nil { return }
-        let t = await ArtworkManager.shared.image(c, .thumb)
-        guard !Task.isCancelled else { return }
-        if let t, image == nil {
-            withAnimation(.easeOut(duration: 0.35)) { image = t }
-        }
+        let img = await AlbumLook.look(cover)?.img
+        guard !Task.isCancelled, let img, image == nil else { return }
+        withAnimation(.easeOut(duration: 0.35)) { image = img }
     }
 }
 
@@ -428,18 +415,21 @@ struct MusicAlbumView: View {
             // 1.23.331 放大 cover 海报之上的深蓝紫遮罩 + 极光光晕：顶部压一点保状态栏/返回钮对比，
             // 中部透出 cover，往下压回深海军蓝托标题与曲目卡；多段平滑渐变无斜率突变、无横带硬边
             ZStack {
-                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.42), location: 0),
-                                       .init(color: MusicHomePalette.base.opacity(0.14), location: 0.38),   // 1.23.354 中部少压，海报透出
-                                       .init(color: MusicHomePalette.base.opacity(0.48), location: 0.70),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.68), location: 1)],
+                // 1.23.361 毛玻璃质感：白雾面纱 + 深蓝紫遮罩减轻（毛玻璃色块做主角，
+                // 只压顶部保状态栏、底部托标题曲目），光晕收一档不抢封面色
+                MusicFrostedVeil()
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.30), location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.08), location: 0.38),
+                                       .init(color: MusicHomePalette.base.opacity(0.28), location: 0.70),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.52), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.24), .clear],   // 顶部粉紫光晕
+                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.12), .clear],
                                center: UnitPoint(x: 0.5, y: -0.05), startRadius: 0, endRadius: 340)
                     .blendMode(.screen)
-                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.14), .clear],       // #E15BB6 左粉
+                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.08), .clear],
                                center: UnitPoint(x: 0.02, y: 0.45), startRadius: 0, endRadius: 300)
                     .blendMode(.screen)
-                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.16), .clear],             // #3E5EAD 右蓝
+                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.10), .clear],
                                center: UnitPoint(x: 0.98, y: 0.65), startRadius: 0, endRadius: 320)
                     .blendMode(.screen)
             }
@@ -878,10 +868,14 @@ struct MusicArtistView: View {
             // 往下滑同色相渐深（保白字与透明清玻璃卡对比）；次色光晕同色系，不再叠海军蓝遮罩/极光。
             // 1.23.355 在此静态主色之上叠电影级背景动画（见下方 CinematicBackdropOverlay）
             ZStack {
-                LinearGradient(stops: [.init(color: palette?.pageTop ?? MusicHomePalette.base, location: 0),
-                                       .init(color: palette?.pageMid ?? MusicHomePalette.base, location: 0.45),
-                                       .init(color: palette?.pageBottom ?? MusicHomePalette.baseDeep, location: 1)],
+                // 1.23.361 毛玻璃质感：歌手图预模糊放大垫底，主色延续渐变改半透压在上面
+                // （顶部大图与背景同色衔接不变，下滑是毛玻璃色块 + 主色渐深），再压白雾面纱
+                if let heroHi, !heroHi.isEmpty { AlbumPosterBackdrop(cover: heroHi) }
+                LinearGradient(stops: [.init(color: (palette?.pageTop ?? MusicHomePalette.base).opacity(0.82), location: 0),
+                                       .init(color: (palette?.pageMid ?? MusicHomePalette.base).opacity(0.88), location: 0.45),
+                                       .init(color: (palette?.pageBottom ?? MusicHomePalette.baseDeep).opacity(0.94), location: 1)],
                                startPoint: .top, endPoint: .bottom)
+                MusicFrostedVeil()
                 RadialGradient(colors: [(palette?.flow.dropFirst().first ?? MusicHomePalette.neonPinkPurple.color).opacity(0.22), .clear],
                                center: UnitPoint(x: 0.85, y: 0.30), startRadius: 0, endRadius: 340)
                 // 顶部轻压一层暗，状态栏/返回与 ⋯ 圆钮在亮图色上仍看得清
@@ -1467,20 +1461,35 @@ struct NowPlayingView: View {
                 } else if showLyrics {
                     // 1.23.151：歌词态；1.23.252 第四阶段：封面（下面 overlay 那张）缩到左上角、歌名在旁边，下面歌词淡入
                     // 点小封面 / 歌名或歌词空白处回到封面卡；覆盖层里在这一行往下拖收起
-                    HStack(spacing: 12) {
-                        Color.clear.frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size)   // 1.23.266 56 → 74
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(t.title).font(.headline).lineLimit(1)
-                            Text([t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    // 1.23.366 照图2：小封面往上提（musicTop 6），只显示歌名 + 小字歌手名（去专辑名），
+                    // 右侧心号收藏 + 三点菜单与歌名/歌手平行居中；点小封面/歌名回大海报，按钮不触发回退
+                    HStack(alignment: .center, spacing: 12) {
+                        HStack(spacing: 12) {
+                            Color.clear.frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(t.title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                                if !t.artist.isEmpty {
+                                    Text(t.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                                }
+                            }
                         }
+                        .contentShape(Rectangle())
+                        .onTapGesture { flip(false) }
                         Spacer(minLength: 0)
+                        FavoriteButton(isFavorite: fav.isTrackFavorite(t.id), size: 22, frameSize: 40) {
+                            fav.toggleTrack(t.id)
+                        }
+                        LockedMenu {
+                            TrackMenu(tracks: [t], onGoto: { r in
+                                if !MusicNav.open(r) { goto = MusicGoto(route: r) }
+                            }, onLyrics: { player.searchLyricsOnline() })
+                        } label: {
+                            Image(systemName: "ellipsis").font(.title3.weight(.semibold)).foregroundStyle(fg).frame(width: 36, height: 40)
+                        }
                     }
-                    // 1.23.266 左边距与歌词行一致（28）；把手下留 24；歌词从小封面下 24 开始
-                    .padding(.horizontal, LyricsMiniArt.leading).padding(.top, LyricsMiniArt.top)
+                    // 1.23.266 左边距与歌词行一致（28）；1.23.366 顶部上提照图2；歌词从小封面下 24 开始
+                    .padding(.horizontal, LyricsMiniArt.leading).padding(.top, LyricsMiniArt.musicTop)
                     .padding(.bottom, LyricsMiniArt.below)
-                    .contentShape(Rectangle())
-                    .onTapGesture { flip(false) }
                     .gesture(collapseDrag, including: inOverlay ? .all : .subviews)
                     .transition(.opacity)
                     LyricsPane(big: true, onActivity: nil, onBlank: { flip(false) })
@@ -1510,7 +1519,7 @@ struct NowPlayingView: View {
             // 小封面因此贴死左边、偏大；改为先量封面本身再加 padding
             Color.clear.frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { lyricsFrame = $0; if showLyrics && !splitWide { ex.reportCover($0) } }
-                .padding(.leading, LyricsMiniArt.leading).padding(.top, NowPlayingChrome.top + LyricsMiniArt.top)
+                .padding(.leading, LyricsMiniArt.leading).padding(.top, NowPlayingChrome.top + LyricsMiniArt.musicTop)
                 .allowsHitTesting(false)
         }
         .overlay(alignment: .topLeading) { morphCover.opacity(coverHidden ? 0 : 1) }
@@ -1853,7 +1862,7 @@ struct NowPlayingView: View {
                     ? CGRect(x: (W - NowPlayingChrome.cover(W)) / 2, y: 120, width: NowPlayingChrome.cover(W), height: NowPlayingChrome.cover(W))
                     : cardFrame.offsetBy(dx: -o.x, dy: -o.y)
                 let small = lyricsFrame == .zero
-                    ? CGRect(x: LyricsMiniArt.leading, y: 59 + 8 + 5 + LyricsMiniArt.top, width: LyricsMiniArt.size, height: LyricsMiniArt.size)
+                    ? CGRect(x: LyricsMiniArt.leading, y: 59 + 8 + 5 + LyricsMiniArt.musicTop, width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                     : lyricsFrame.offsetBy(dx: -o.x, dy: -o.y)
                 // 1.23.275 iPad 宽屏：一直是大封面（A / B 只是横向位置不同）
                 let wide = splitWide
@@ -1872,23 +1881,27 @@ struct NowPlayingView: View {
                         .overlay {
                             // 1.23.279 参考图 16：封面玻璃厚边（高光描边 + 内侧一圈淡白）
                             // 1.23.358 清玻璃边框反光：斜向反光带扫过封面 + 高光渐变边（左上白 → 右下粉），只改封面不动控件
-                            if !lyr {
+                            // 1.23.364 边框常驻只淡透明度，不再 if 条件插入/移除：插入的视图一出现就是最终大尺寸，
+                            // 封面还在从小长大，于是先冒出一个大框框等封面长进去（回大海报时视频里那个框）；
+                            // 常驻后边框尺寸跟封面同一个动画一起长缩，歌词态只是透明
+                            Group {
                                 LinearGradient(stops: [.init(color: .white.opacity(0.20), location: 0),
                                                        .init(color: .white.opacity(0.04), location: 0.38),
                                                        .init(color: .clear, location: 0.55),
                                                        .init(color: .white.opacity(0.08), location: 1)],
                                                startPoint: .topLeading, endPoint: .bottomTrailing)
-                                    .clipShape(RoundedRectangle(cornerRadius: NowPlayingChrome.corner, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: lyr ? 8 : NowPlayingChrome.corner, style: .continuous))
                                     .blendMode(.screen)
-                                RoundedRectangle(cornerRadius: NowPlayingChrome.corner, style: .continuous)
+                                RoundedRectangle(cornerRadius: lyr ? 8 : NowPlayingChrome.corner, style: .continuous)
                                     .stroke(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.18),
                                                                     MusicHomePalette.accentPink.color.opacity(0.45)],
                                                            startPoint: .topLeading, endPoint: .bottomTrailing),
                                             lineWidth: 1.4)
-                                RoundedRectangle(cornerRadius: NowPlayingChrome.corner - 3, style: .continuous)
+                                RoundedRectangle(cornerRadius: (lyr ? 8 : NowPlayingChrome.corner) - 3, style: .continuous)
                                     .stroke(Color.white.opacity(0.12), lineWidth: 0.8)
                                     .padding(2)
                             }
+                            .opacity(lyr ? 0 : 1)
                         }
                         .shadow(color: .black.opacity(lyr ? 0.2 : 0.25), radius: lyr ? 6 : 18, y: lyr ? 3 : 8)
                         .shadow(color: lyr ? .clear : MusicHomePalette.accentPink.color.opacity(0.32),

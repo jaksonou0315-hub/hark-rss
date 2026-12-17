@@ -822,6 +822,20 @@ final class MusicResume: ObservableObject {
         last[t.albumKey] = t.id
         persist()
     }
+    /// 1.23.368：刚开始放这一章就记「最近收听」（只更新时间 / 最近一集，不动已存位置）。
+    /// 以前只靠播放中每 5 秒的定时保存记时间：换书后听不到 5 秒、或还在加载就暂停 / 切去听歌，
+    /// 新书没有记录，首页「继续收听」回退到上一本。已听完的章节重听时位置清零（本来就从头放）。
+    func touch(_ t: MusicTrack) {
+        let r = route(t.id); if r !== self { r.touch(t); return }
+        notify()
+        var e = items[t.id] ?? Entry(pos: 0, dur: t.duration ?? 0, at: Date())
+        if e.dur > 0, e.dur - e.pos < 20 { e.pos = 0 }
+        if e.dur <= 0, let d = t.duration { e.dur = d }
+        e.at = Date()
+        items[t.id] = e
+        last[t.albumKey] = t.id
+        persist()
+    }
     func reset(_ ids: [String]) {
         let pods = self === Self.shared ? ids.filter(Self.isPod) : []
         if !pods.isEmpty { Self.podcasts.reset(pods) }
