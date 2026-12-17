@@ -310,13 +310,15 @@ struct MusicHomeView: View {
         } message: {
             Text(deleteResult ?? "")
         }
-        .onChange(of: tab) { _, _ in if !deleting { picked = [] } }
+        .onChange(of: tab) { _, _ in if !deleting { picked = []; artistPick = nil } }   // 1.23.345 切子页清歌手合并选择态
         .onChange(of: radio) { _, r in if r && !deleting { endSelect() } }
         .onChange(of: podcast) { _, r in if r && !deleting { endSelect() } }
         // 1.23.288 音乐主页整页固定深蓝紫极光背景，顶部不再压封面色渐隐
         .posterTopFade(player.current?.cover ?? RandomBG.albumCover(), blur: tab == 6 && !radio && !podcast && kind == .music,
                        hidden: bookPage || radio || kind == .music)   // 1.23.310 音乐页背景统一深蓝紫，顶部不再叠当前封面色压暗（红/绿封面会染顶栏）
-        .background(MusicBackdrop())
+        // 1.23.348 根背景：音乐通道内由通道统一背景铺（这里只垫静态底防双层镜面）；
+        // 加载/空库时直接统一背景；电台/播客/有声书通道垫静态底（各自背景在上层）
+        .background { if kind == .music && !radio && !podcast && !channelOn { MusicUnifiedBackdrop() } else { MusicBackdrop() } }
         .environment(\.colorScheme, .dark)
         // 1.23.282 通道页：标题不再显示（导航栏中间换成通道胶囊；标题字仍留给推入页的返回键用），一律小标题栏
         .navigationTitle(radio ? "电台" : podcast ? "播客" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))
@@ -333,6 +335,8 @@ struct MusicHomeView: View {
                     }
                 }
             }
+            // 1.23.345 歌手列表页放弃右上角三点菜单（右上只留页内「选择」合并入口）；其他页不变
+            if !(kind == .music && tab == 1 && !radio && !podcast) {
             ToolbarItem(placement: .topBarTrailing) {
                 LockedMenu {
                     if bookPage {
@@ -352,6 +356,7 @@ struct MusicHomeView: View {
                 } label: { Image(systemName: radio ? "gearshape" : "ellipsis.circle") }     // 1.23.283 电台通道右上改设置图标（菜单不变）
                 // 1.23.281 电台通道：右上 ⋯ 不用粉色强调，改白色（iOS 26 工具栏玻璃底 = 冰川白玻璃）；其他通道不变
                 .tint(radio ? Color.white : nil)
+            }
             }
         }
         .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
@@ -431,10 +436,9 @@ struct MusicHomeView: View {
         .background { MusicChannelBookBackdrop(index: bookIndex) }
         // 1.23.279 电台：蓝湖整屏铺在电台这一页后面（含顶部胶囊 / 导航栏），跟着页面滑，和下面内容是同一张图
         .background { RadioChannelBackdrop(index: radioIndex) }
-        // 1.23.288 音乐主页：整页固定深蓝紫极光铺在音乐通道后面（只主页标签，子页面 / 其他通道不变）
-        .background { MusicHomeChannelBackdrop(index: musicIndex, on: tab == 5 && q.isEmpty) }
-        // 1.23.302 歌手列表：深蓝紫 + 粉蓝光晕静态背景（同主页色板），跟着分页滑
-        .background { MusicHomeChannelBackdrop(index: musicIndex, on: tab == 1, artistList: true) }
+        // 1.23.348 音乐通道全部标签与主页统一背景（镜面 cover + 极光）：主页动态，
+        // 专辑/歌手/歌曲/歌单/文件夹/MV/搜索结果静态版，跟着分页滑
+        .background { MusicHomeChannelBackdrop(index: musicIndex, on: true, animated: tab == 5 && q.isEmpty) }
         .onAppear {
             if pageID == nil {
                 pageGuard.begin(cur)        // 首次布局时 scrollPosition 可能先报第一页，不能把选中改过去
@@ -528,23 +532,22 @@ struct MusicHomeView: View {
     }
 
     @ViewBuilder private var musicPageContent: some View {
-        // 顶部分段标签已去掉（1.23.12），入口在主页「收藏」卡片里；子页面左上角回主页
+        // 顶部分段标签已去掉（1.23.12），入口在主页「收藏」卡片里；子页面返回走顶部返回键
         if tab != 5 { musicTabHeader }
         musicScanNote
         musicTabBody
     }
 
-    /// 1.23.279 子页面头部（参考图 08 / 09 / 10 / 11 / 12）：左上返回胶囊 / 圆钮，大标题 + 灰色数量；
+    /// 1.23.279 子页面头部（参考图 08 / 09 / 10 / 11 / 12）：大标题（1.23.345 返回胶囊取消，顶部已有返回） + 灰色数量；
     /// 歌单 / MV 标题居中（右上 ＋ 新建歌单），其余左对齐大标题。顶部通道胶囊不动
     private var musicTabHeader: some View {
         VStack(alignment: .leading, spacing: 14) {
             if tab == 4 || tab == 6 {
                 centeredTabHeader
             } else {
-                HStack(spacing: 10) {
-                    backButton
-                    Spacer()
-                    if tab == 1 { artistPickButtons }
+                // 1.23.345 多余「< 音乐」返回胶囊取消（顶部已有返回）；歌手页右上只留「选择」合并入口
+                if tab == 1 {
+                    HStack(spacing: 10) { Spacer(); artistPickButtons }
                 }
                 // 1.23.302 歌手列表标题 26 / 数量 13（其余子页面保持原大标题）
                 MusicLGPageTitle(title: Self.tabTitles[tab] ?? "", count: tabCount, width: contentW,
@@ -563,26 +566,10 @@ struct MusicHomeView: View {
         } message: { Text("只改归类，不改歌曲标签；歌曲、专辑、MV 都归到这位歌手。可在歌手页 ⋯ 里取消合并。") }
     }
 
-    private var backButton: some View {
-        Button { withAnimation { tab = 5; endSelect() } } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
-                Text("音乐").font(.system(size: 17, weight: .medium))
-            }
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 14).frame(height: 44)
-            .contentShape(Capsule())
-            .musicGlassCapsule()
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("返回音乐主页")
-    }
-
     private var centeredTabHeader: some View {
         HStack(alignment: .center, spacing: 8) {
-            Button { withAnimation { tab = 5; endSelect() } } label: { MusicLGCircle(icon: "chevron.left") }
-                .buttonStyle(.plain)
-                .accessibilityLabel("返回音乐主页")
+            // 1.23.345 返回圆钮取消（顶部已有返回），留等宽占位保标题居中
+            Color.clear.frame(width: 44, height: 44)
             Spacer(minLength: 4)
             VStack(spacing: 2) {
                 Text(Self.tabTitles[tab] ?? "").font(.system(size: 30 * MusicLG.k(contentW), weight: .heavy)).lineLimit(1)
@@ -842,7 +829,11 @@ struct MusicHomeView: View {
                         if artistPick!.contains(a.name) { artistPick!.remove(a.name) } else { artistPick!.insert(a.name) }
                     } label: { tile }.buttonStyle(.plain)
                 } else {
+                    // 1.23.345 长按歌手进选择合并（预选这位，再点选重复歌手如 4minute/4Minute，右上「合并」持久化）
                     NavigationLink(value: MusicZoom.artistRoute(a.name, "grid")) { tile }.buttonStyle(.plain)
+                        .lockedContextMenu {
+                            Button { artistPick = [a.name] } label: { Label("选择合并…", systemImage: "arrow.triangle.merge") }
+                        }
                 }
             }
         }
@@ -1531,7 +1522,7 @@ struct MusicListView: View {
                     Text("有 \(p.tracks.count - list.count) 首在这台设备没添加的文件源里。")
                 }
             }
-        }.glassRows() }.glassPage(music: true)
+        }.glassRows() }.glassPage(unified: true)   // 1.23.348 与主页统一（收藏/最近/缓存/歌单详情）
         .listStyle(.plain)
         .listSectionSpacing(0)
         .navigationBarTitleDisplayMode(.inline)

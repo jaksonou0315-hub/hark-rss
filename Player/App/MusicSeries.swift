@@ -288,6 +288,7 @@ struct MusicSeriesView: View {
                     .padding(.top, 80)
             }
         }
+        .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一（原无自有背景）
         .navigationTitle("系列")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

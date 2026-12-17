@@ -186,7 +186,7 @@ struct MusicSearchView: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .scrollIndicators(.hidden)
-            .background(MusicBackdrop())
+            .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一
             .environment(\.colorScheme, .dark)
             .navigationTitle("搜索")
             .onChange(of: q) { _, _ in run() }

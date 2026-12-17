@@ -67,9 +67,10 @@ enum MusicCoverSearch {
         var data: Data?
     }
 
-    private static func json(_ u: URL) async -> Any? {
+    private static func json(_ u: URL, referer: String? = nil) async -> Any? {
         var r = URLRequest(url: u, timeoutInterval: 12)
         r.setValue("HarkPlayer/1.0 (https://github.com/jaksonou0315-hub/HarkPlayer)", forHTTPHeaderField: "User-Agent")
+        if let referer { r.setValue(referer, forHTTPHeaderField: "Referer") }
         guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONSerialization.jsonObject(with: d)
     }
@@ -152,20 +153,50 @@ enum MusicCoverSearch {
         return []
     }
 
-    /// 1.23.133 自动歌手照片必须核对（用户：本多RuRu 配成了别人）：Deezer 歌手名完全一致，
-    /// 且它名下至少有一张专辑名和本地这位歌手的专辑对得上，才用它的照片；对不上就不用（页面退回最新专辑封面）
-    static func verifiedArtistPhoto(names: Set<String>, albums: Set<String>) async -> URL? {
-        guard !albums.isEmpty else { return nil }
-        for n in names.prefix(4) {
-            guard let u = url("https://api.deezer.com/search/artist", ["q": n, "limit": "5"]),
+    /// 1.23.349 标题核对：完全一致，或较短一方至少 3 字且是另一方前缀（单曲名带后缀也算）
+    private static func titleMatch(_ got: [String], _ local: Set<String>) -> Bool {
+        got.contains { t in local.contains { $0 == t || (min($0.count, t.count) >= 3 && ($0.hasPrefix(t) || t.hasPrefix($0))) } }
+    }
+
+    /// 1.23.349 网易云歌手人物图（华语歌手 Deezer 常查不到）：名字/别名完全一致且只一位同名才用，防配错人
+    private static func neteaseArtistPhoto(queries: [String], names: Set<String>) async -> URL? {
+        for q in queries.prefix(3) {
+            guard let u = url("https://music.163.com/api/search/get/web", ["s": q, "type": "100", "limit": "10", "offset": "0"]),
+                  let o = await json(u, referer: "https://music.163.com/") as? [String: Any],
+                  let list = (o["result"] as? [String: Any])?["artists"] as? [[String: Any]] else { continue }
+            let hits = list.filter { a in
+                var ns = [a["name"] as? String ?? ""] + ((a["alias"] as? [String]) ?? []) + ((a["alia"] as? [String]) ?? [])
+                if let t = a["trans"] as? String { ns.append(t) }
+                return ns.contains { !$0.isEmpty && names.contains(norm($0)) }
+            }
+            let ids = Set(hits.compactMap { $0["id"].map { "\($0)" } })
+            guard ids.count == 1, let a = hits.first,
+                  let pic = (a["picUrl"] as? String) ?? (a["img1v1Url"] as? String), !pic.isEmpty else { continue }
+            return URL(string: pic.contains("?") ? pic : pic + "?param=1080y1080")
+        }
+        return nil
+    }
+
+    /// 1.23.133 自动歌手照片必须核对（用户：本多RuRu 配成了别人）；1.23.349 放宽证据链：
+    /// 网易云人物图（同名唯一）优先，Deezer 用原始写法查询（旧版用规整名查，中文/带空格名常查不到），
+    /// Deezer 名完全一致且专辑名或热门歌曲名与本地对得上才用；都拿不到才退封面
+    static func verifiedArtistPhoto(names: Set<String>, albums: Set<String>, queries: [String], tracks: Set<String>) async -> URL? {
+        if let u = await neteaseArtistPhoto(queries: queries, names: names) { return u }
+        for q in queries.prefix(4) {
+            guard let u = url("https://api.deezer.com/search/artist", ["q": q, "limit": "5"]),
                   let o = await json(u) as? [String: Any], let rs = o["data"] as? [[String: Any]] else { continue }
             for r in rs {
                 let an = norm(r["name"] as? String ?? "")
-                guard names.contains(an), let id = r["id"], let pic = r["picture_xl"] as? String, !pic.contains("/artist//"),
-                      let au = url("https://api.deezer.com/artist/\(id)/albums", ["limit": "100"]),
-                      let ao = await json(au) as? [String: Any], let ar = ao["data"] as? [[String: Any]] else { continue }
-                let titles = ar.compactMap { ($0["title"] as? String).map(norm) }.filter { !$0.isEmpty }
-                if titles.contains(where: { t in albums.contains { $0 == t || (min($0.count, t.count) >= 3 && ($0.hasPrefix(t) || t.hasPrefix($0))) } }) {
+                guard names.contains(an), let id = r["id"], let pic = r["picture_xl"] as? String, !pic.contains("/artist//") else { continue }
+                if albums.isEmpty && tracks.isEmpty { return URL(string: pic) }
+                if let au = url("https://api.deezer.com/artist/\(id)/albums", ["limit": "100"]),
+                   let ao = await json(au) as? [String: Any], let ar = ao["data"] as? [[String: Any]],
+                   titleMatch(ar.compactMap { ($0["title"] as? String).map { norm(cleanAlbum($0)) } }.filter { !$0.isEmpty }, albums) {
+                    return URL(string: pic)
+                }
+                if let tu = url("https://api.deezer.com/artist/\(id)/top", ["limit": "50"]),
+                   let to = await json(tu) as? [String: Any], let tr = to["data"] as? [[String: Any]],
+                   titleMatch(tr.compactMap { ($0["title"] as? String).map(norm) }.filter { !$0.isEmpty }, tracks) {
                     return URL(string: pic)
                 }
             }

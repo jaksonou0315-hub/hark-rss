@@ -466,9 +466,10 @@ extension View {
     /// 以前铺的是音乐背景风格（随机海报 / 模糊封面），在文件源等页面变成灰色，和顶部接不上。
     /// 只有音乐播放页、专辑、歌手页继续跟封面色；影视详情页保留海报背景（它们不用这个）。
     /// 1.23.131 影视类页面（文件源、服务器、设置、搜索…）= 放大海报毛玻璃；音乐类页面传 music: true = 专辑封面毛玻璃
-    func glassPage(music: Bool = false) -> some View {
+    /// 1.23.348 unified = 音乐浏览页与主页统一背景（镜面 cover + 极光静态版）
+    func glassPage(music: Bool = false, unified: Bool = false) -> some View {
         scrollContentBackground(.hidden)
-            .background { if music { MusicBackdrop() } else { VideoBackdrop() } }
+            .background { if unified { MusicUnifiedBackdrop() } else if music { MusicBackdrop() } else { VideoBackdrop() } }
     }
     /// 1.23.129 公用页面背景（ScrollView / VStack 页面用）：新页面默认用它 + glassCard
     func appBackground() -> some View {

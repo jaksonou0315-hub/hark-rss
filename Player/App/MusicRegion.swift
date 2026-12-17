@@ -775,11 +775,7 @@ struct MusicRegionView: View {
             .padding(.horizontal, 16).padding(.top, 6)
             .padding(.bottom, 110)
         }
-        // 1.23.303 背景必然可见：旧版 .background(MusicBackdrop()) → TimeMeshBackground
-        // 自 1.23.252 起只是 HomeStyle.bg 暖灰纯色（动态背景已取消），所以地区页没背景。
-        // 改地区页自带背景（同歌手列表页修法）：深海军蓝底 + 地区封面模糊氛围 + 粉紫蓝光晕，
-        // 封面加载失败也还有底色+光晕，不会退回棕灰
-        .background { MusicRegionBackdrop(cover: albumsSorted.first { $0.cover != nil }?.cover) }
+        .background { MusicUnifiedBackdrop() }   // 1.23.348 与主页统一（原地区专属模糊封面背景取消）
         .scrollContentBackground(.hidden)
         .environment(\.colorScheme, .dark)
         .navigationTitle("")
@@ -1055,71 +1051,6 @@ private struct RegionFan: View {
     /// 先画外面的，后画中间的
     private func fanOrder(_ n: Int) -> [Int] {
         Array(0..<n).sorted { abs(slot($0)) > abs(slot($1)) }
-    }
-}
-
-/// 1.23.303 地区页背景：深海军蓝底 + 地区第一张专辑封面全屏模糊氛围 + 粉紫/亮粉/蓝/青光晕
-/// （同歌手列表页 MusicArtistListBackdrop 修法 + 主页封面氛围）。底色与光晕不依赖封面加载，
-/// 必然可见；封面只叠氛围，加载失败/无封面时仍是深蓝紫+霓虹，不退回暖灰。
-private struct MusicRegionBackdrop: View {
-    var cover: String?
-    @State private var image: UIImage?
-
-    var body: some View {
-        GeometryReader { g in
-            let w = g.size.width, h = g.size.height
-            ZStack {
-                LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
-                               startPoint: .top, endPoint: .bottom)
-                if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .frame(width: w, height: h).clipped()
-                        .blur(radius: 55).saturation(1.05)
-                        .scaleEffect(1.08)
-                        // 1.23.310 封面层 0.42 只顶部渐隐透出，不整页染色
-                        .opacity(0.42)
-                        .mask(LinearGradient(stops: [.init(color: .white, location: 0),
-                                                     .init(color: .white.opacity(0.85), location: 0.30),
-                                                     .init(color: .white.opacity(0.25), location: 0.55),
-                                                     .init(color: .clear, location: 0.72)],
-                                             startPoint: .top, endPoint: .bottom))
-                        .transition(.opacity)
-                }
-                // 深蓝紫遮罩：顶部透出封面氛围，往下渐深托住卡片区（多段平滑无硬边）
-                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.45), location: 0),
-                                       .init(color: MusicHomePalette.base.opacity(0.65), location: 0.45),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.85), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                glow(MusicHomePalette.neonPinkPurple.color, 0.24, x: 0.88, y: 0.02, r: w * 0.85)
-                glow(MusicHomePalette.accentPink.color, 0.12, x: -0.08, y: 0.38, r: w * 0.75)
-                glow(MusicHomePalette.blue.color, 0.16, x: 1.08, y: 0.42, r: w * 0.80)
-                glow(MusicHomePalette.cyan.color, 0.15, x: 0.05, y: 0.92, r: w * 0.70)
-                glow(MusicHomePalette.violet.color, 0.20, x: 0.55, y: 0.72, r: w * 0.90)
-            }
-            .frame(width: w, height: h)
-            .clipped()
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .task(id: cover ?? "") { await load() }
-    }
-
-    private func glow(_ c: Color, _ a: Double, x: CGFloat, y: CGFloat, r: CGFloat) -> some View {
-        RadialGradient(colors: [c.opacity(a), c.opacity(a * 0.35), .clear],
-                       center: UnitPoint(x: x, y: y), startRadius: 0, endRadius: r)
-    }
-
-    private func load() async {
-        guard let cover, !cover.isEmpty else { image = nil; return }
-        if let m = ArtworkManager.cached(cover, .hero) ?? ArtworkManager.cached(cover, .thumb) {
-            image = m; return
-        }
-        // 1.23.308 ?? 右侧是同步 autoclosure，不能放 async 调用（307 编译失败根因），拆两步
-        var img = await ArtworkManager.shared.image(cover, .hero)
-        if img == nil { img = await ArtworkManager.shared.image(cover, .thumb) }
-        if Task.isCancelled { return }
-        withAnimation(.easeInOut(duration: 0.8)) { image = img }
     }
 }
 

@@ -338,7 +338,7 @@ struct MyFavoritesView: View {
             .padding(.top, 8)
             .padding(.bottom, 120)
         }
-        .glassPage(music: true)
+        .glassPage(unified: true)   // 1.23.348 与主页统一
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
     }
@@ -399,7 +399,7 @@ struct FavoriteAlbumsView: View {
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
         }
-        .glassPage(music: true)
+        .glassPage(unified: true)   // 1.23.348 与主页统一
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
     }
@@ -470,7 +470,7 @@ struct FavoriteArtistsView: View {
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
         }
-        .glassPage(music: true)
+        .glassPage(unified: true)   // 1.23.348 与主页统一
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
     }

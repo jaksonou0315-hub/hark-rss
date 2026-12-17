@@ -52,9 +52,17 @@ struct MusicGlassSurface<S: Shape>: View {
     var rim: Bool = true
 
     var body: some View {
+        // 1.23.344 无辉光时不挂 shadow 修饰（radius 0 也多一层合成，长列表/多卡片累积）
+        if glow {
+            rimmed.shadow(color: glowColor, radius: MusicGlassTone.glowHotRadius)
+        } else {
+            rimmed
+        }
+    }
+
+    private var rimmed: some View {
         base
             .overlay { if rim { shape.stroke(tint == nil ? MusicGlassTone.rim : MusicGlassTone.rimOn, lineWidth: 0.8) } }
-            .shadow(color: glowColor, radius: glow ? MusicGlassTone.glowHotRadius : 0)
     }
 
     private var glowColor: Color {

@@ -30,8 +30,9 @@ struct VideoBackdrop: View {
     var body: some View { TimeMeshBackground() }
 }
 
-/// 列表/搜索/排行榜等音乐页统一深蓝紫背景（同歌手列表页：海军蓝→深紫底 +
-/// 亮粉紫/荧光粉/电光蓝/蓝紫固定光晕，静态不跑动画）
+/// 静态深蓝紫背景（海军蓝→深紫底 + 粉紫/荧光粉/电光蓝固定光晕，不跑动画）：
+/// 1.23.348 起只做根垫底 / 有声书 / 刮削编辑等 sheet / 播放队列；音乐浏览页
+/// 统一走 MusicUnifiedBackdrop（主页镜面 cover + 极光静态版）
 struct MusicBackdrop: View {
     init() { RandomBG.migrate() }
     var body: some View { MusicArtistListBackdrop() }

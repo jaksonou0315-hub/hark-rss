@@ -154,6 +154,6 @@ struct MusicArtistMVsView: View {
             MusicMVGrid(list: list, showArtist: false).padding(16).padding(.bottom, 120)
         }
         .navigationTitle("\(ArtistAlias.display(name)) 的 MV")
-        .background(MusicBackdrop())   // 1.23.310 统一深蓝紫背景，不再暖灰纯色
+        .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一
     }
 }

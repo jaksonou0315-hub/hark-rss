@@ -298,30 +298,25 @@ struct MusicChartSection: View {
         }
     }
 
-    /// 窄屏：胶囊一行、分段一行；宽一些放在同一行（左胶囊，右分段）
+    /// 1.23.346 类型与时段平排一行（照参考图，主页整页同步）：左胶囊，右分段，字号内距压小放得下
     private var filters: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                kindChips
-                Spacer(minLength: 8)
-                periodBar
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                kindChips
-                periodBar
-            }
+        HStack(spacing: 6) {
+            kindChips
+            Spacer(minLength: 6)
+            periodBar
         }
         .padding(.top, 12)
     }
 
     private var kindChips: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             ForEach(ChartKind.allCases) { k in
                 let on: Bool = kind == k
                 Button { kind = k; expanded = false } label: {
-                    Text(k.rawValue).font(.system(size: 13, weight: on ? .semibold : .regular))
+                    Text(k.rawValue).font(.system(size: 12, weight: on ? .semibold : .regular))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                         .foregroundStyle(on ? Color.black : Color.white.opacity(0.75))
-                        .padding(.horizontal, 14).frame(height: 28)   // 1.23.303 主页排行榜胶囊同高
+                        .padding(.horizontal, 10).frame(height: 28)   // 1.23.303 主页排行榜胶囊同高
                         .background {
                             if on { MusicGlassSurface(shape: Capsule(), tint: Color.white.opacity(0.85), interactive: true) } else { MusicGlassSurface(shape: Capsule(), interactive: true) }
                         }
@@ -341,11 +336,17 @@ struct MusicChartSection: View {
                 let on: Bool = period == p
                 if i > 0 { Rectangle().fill(Color.white.opacity(on || period == ChartPeriod.allCases[i - 1] ? 0 : 0.15)).frame(width: 0.5, height: 14) }
                 Button { period = p; expanded = false } label: {
-                    // 1.23.287 参考图 01：选中的时段是白底黑字胶囊（原来是粉色玻璃，白字）
+                    // 1.23.346 照参考图：选中的时段是粉紫渐变辉光胶囊 + 白字
                     Text(p.rawValue).font(.system(size: 12, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? Color.black : Color.white.opacity(0.7))
-                        .padding(.horizontal, 12).frame(height: 26)
-                        .background { if on { MusicGlassSurface(shape: Capsule(), tint: Color.white.opacity(0.85), interactive: true) } }
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .foregroundStyle(on ? Color.white : Color.white.opacity(0.7))
+                        .padding(.horizontal, 8).frame(height: 26)
+                        .background {
+                            if on {
+                                Capsule().fill(MusicGlassTone.primaryGradient).opacity(0.9)
+                                    .shadow(color: MusicGlassTone.pink.opacity(0.55), radius: 7)
+                            }
+                        }
                         .frame(height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -647,7 +648,7 @@ struct MusicChartView: View {
                 .padding(.bottom, player.current == nil ? 40 : 110)
         }
         .scrollIndicators(.hidden)
-        .background(MusicBackdrop())
+        .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一
         .environment(\.colorScheme, .dark)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -686,6 +687,7 @@ struct MusicRecentAlbumsView: View {
             .padding(16)
             .padding(.bottom, 90)
         }
+        .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一（原无自有背景）
         .navigationTitle("最近添加专辑")
     }
 }

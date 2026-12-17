@@ -304,7 +304,8 @@ private struct AlbumPosterBackdrop: View {
 
     init(cover: String) {
         self.cover = cover
-        _image = State(initialValue: ArtworkManager.cached(cover, .hero) ?? ArtworkManager.cached(cover, .thumb))
+        // 1.23.344 背景雾化图只用 thumb（512px）：blur 后与 hero 1200px 无区别，省解码/显存
+        _image = State(initialValue: ArtworkManager.cached(cover, .thumb) ?? ArtworkManager.cached(cover, .hero))
     }
 
     var body: some View {
@@ -315,9 +316,8 @@ private struct AlbumPosterBackdrop: View {
                     .scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
-                    .blur(radius: 16)
+                    .blur(radius: 12)
                     .saturation(1.08)
-                    .contrast(1.02)
                     .mask(LinearGradient(stops: [.init(color: .white.opacity(0.92), location: 0),
                                                  .init(color: .white.opacity(0.84), location: 0.45),
                                                  .init(color: .white.opacity(0.48), location: 0.75),
@@ -337,22 +337,13 @@ private struct AlbumPosterBackdrop: View {
     }
 
     private func load() async {
+        // 1.23.344 只加载 thumb 做雾化背景，不再为背景解 hero 大图
         let c = cover
-        if let h = ArtworkManager.cached(c, .hero) {
-            if image == nil { image = h }
-            return
-        }
-        if image == nil {
-            let t = await ArtworkManager.shared.image(c, .thumb)
-            guard !Task.isCancelled else { return }
-            if let t, image == nil {
-                withAnimation(.easeOut(duration: 0.35)) { image = t }
-            }
-        }
-        let h = await ArtworkManager.shared.image(c, .hero)
+        if image != nil { return }
+        let t = await ArtworkManager.shared.image(c, .thumb)
         guard !Task.isCancelled else { return }
-        if let h {
-            withAnimation(.easeInOut(duration: 0.5)) { image = h }
+        if let t, image == nil {
+            withAnimation(.easeOut(duration: 0.35)) { image = t }
         }
     }
 }
@@ -1256,7 +1247,7 @@ struct MusicArtistSongsView: View {
             } header: {
                 if songs.played { Text("按播放次数") }
             }
-        }.glassRows() }.glassPage(music: true)
+        }.glassRows() }.glassPage(unified: true)   // 1.23.348 与主页统一
         .navigationTitle(name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1309,6 +1300,7 @@ struct MusicArtistAlbumsView: View {
             .padding(16)
             .padding(.bottom, 90)
         }
+        .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一（原无自有背景）
         .navigationTitle("\(name) 的专辑")
     }
 }
@@ -1847,7 +1839,7 @@ struct NowPlayingView: View {
                     colors: [Color.white, MusicGlassTone.pink],
                     startPoint: .leading, endPoint: .trailing)
                 ZStack(alignment: .topLeading) {
-                    TimelineView(.animation(minimumInterval: 1 / 60, paused: !moving)) { tl in
+                    TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { tl in   // 1.23.344 波浪 60→30fps
                         let ph = tl.date.timeIntervalSinceReferenceDate
                             .truncatingRemainder(dividingBy: 3600) * 2.4
                         M3Wave(phase: ph, wavelength: 40, amp: moving ? 4 : 0)
@@ -2168,13 +2160,22 @@ enum ArtistPhotoStore {
     @MainActor static func photo(_ name: String) async -> String? {
         if let m = manualMap()[name] { return m }
         var map = cacheMap()
-        if let v = map[name] { return v.isEmpty ? nil : v }
+        // 1.23.349 缓存值带时间戳（地址 + tab + epoch）：查无只记 7 天，旧版查无永久缓存导致顶部永远退封面；旧空值立即重查
+        if let v = map[name] {
+            let parts = v.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            if let first = parts.first, !first.isEmpty { return first }
+            if parts.count > 1, let at = Double(parts[1]), Date().timeIntervalSince1970 - at < 7 * 86400 { return nil }
+        }
         let names = MusicCoverSearch.wanted(name)
         let store = MusicStore.shared
-        let albums = Set(store.artists.filter { names.contains(MusicCoverSearch.norm($0.name)) || ArtistAlias.canon($0.name) == name }
-            .flatMap(\.albums).map { MusicCoverSearch.norm($0.title) }.filter { !$0.isEmpty })
-        let hit = await MusicCoverSearch.verifiedArtistPhoto(names: names, albums: albums)
-        map[name] = hit?.absoluteString ?? ""
+        let mine = store.artists.filter { names.contains(MusicCoverSearch.norm($0.name)) || ArtistAlias.canon($0.name) == name }
+        let albums = Set(mine.flatMap(\.albums).map { MusicCoverSearch.norm(MusicCoverSearch.cleanAlbum($0.title)) }.filter { !$0.isEmpty })
+        let tracks = Set(mine.flatMap(\.albums).flatMap(\.tracks).map { MusicCoverSearch.norm($0.title) }.filter { !$0.isEmpty })
+        var seen = Set<String>()
+        let queries = ([ArtistAlias.display(name), name] + ArtistAlias.shared.spellings(of: name))
+            .filter { !$0.trimmed.isEmpty && seen.insert($0.lowercased()).inserted }
+        let hit = await MusicCoverSearch.verifiedArtistPhoto(names: names, albums: albums, queries: queries, tracks: tracks)
+        map[name] = (hit?.absoluteString ?? "") + "\t" + String(Int(Date().timeIntervalSince1970))
         memLock.lock(); memCache = map; memLock.unlock()
         UserDefaults.standard.set(map, forKey: key)
         return hit?.absoluteString
@@ -2182,7 +2183,7 @@ enum ArtistPhotoStore {
     /// 1.23.252 补 已缓存的照片地址（同步，不联网）：手动换的优先
     static func cachedPhoto(_ name: String) -> String? {
         if let m = manualMap()[name] { return m }
-        let v = cacheMap()[name]
+        let v = cacheMap()[name]?.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init)
         return v?.isEmpty == false ? v : nil
     }
     /// 1.23.252 补 最高清版本：Deezer 图床 picture_xl 是 1000px，同一路径换成 1800px（图床能给的最大尺寸，2000 会 403；
