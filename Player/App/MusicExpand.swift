@@ -453,7 +453,7 @@ struct NowPlayingBackdrop: View {
                 // 1.23.310 播放页背景 = 当前歌曲封面模糊，但深蓝紫遮罩压住只透氛围（navy 模式：
                 // 封面层 0.40 顶部渐隐 + 遮罩顶 0.45/中 0.65/底 0.85 + 固定粉紫蓝青光晕）；
                 // 有声书/播客（book）保持原封面氛围 + 原遮罩
-                BackgroundCrossfade(key: cover ?? track?.cover ?? "", cinematic: !book,
+                BackgroundCrossfade(key: cover ?? track?.cover ?? "",
                                     fade: book ? 0.42 : MusicMotion.crossfade, navy: !book)
                 if book {
                     // BackgroundCrossfade 自带一层遮罩，这里只再轻压底部托文字；

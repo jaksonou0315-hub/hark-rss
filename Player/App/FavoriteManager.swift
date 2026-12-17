@@ -346,16 +346,17 @@ struct MyFavoritesView: View {
     private func card(route: MusicRoute, icon: String, title: String, en: String, count: String) -> some View {
         NavigationLink(value: route) {
             VStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 24, weight: .medium))
+                // 1.23.342 收藏标志图标与字体调小：图标 24→19、名 15→13、英文/数量 12→11
+                Image(systemName: icon).font(.system(size: 19, weight: .medium))
                     .foregroundStyle(MusicGlassTone.pink)
-                    .frame(height: 30)
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.white)
-                Text(en).font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
-                Text(count).font(.system(size: 12, weight: .medium))
+                    .frame(height: 24)
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.white)
+                Text(en).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                Text(count).font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.75)).monospacedDigit()
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
+            .padding(.vertical, 11)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .musicGlass(22, tint: MusicGlassTone.pink.opacity(0.10))
         }

@@ -163,29 +163,18 @@ extension AlbumLook {
     }
 }
 
-/// 背景本体（一层）：底色 → 模糊封面（铺满裁切）→ [专辑页才有] 慢速主色流动渐变（低不透明度）
-/// → 一道竖向压暗渐变（navy 时换深蓝紫遮罩 + 固定光晕）
-/// 1.23.252 补 第五阶段：cinematic 不为 nil 时叠电影级图层（MusicCinematic.swift）：模糊封面跟陀螺仪轻微视差 →
-/// 封面 4 色流动 Mesh（替代专辑页原来的流动渐变）→ 漂移光斑（陀螺仪 + 滚动视差）→ 两道遮罩渐变 → 胶片层（Metal 颗粒 / 暗角 / 光扫）
+/// 背景本体（一层）：底色 → 模糊封面（铺满裁切）→ 一道竖向压暗渐变
+/// （navy 时换深蓝紫遮罩 + 固定光晕）。1.23.342 专属配色取消：封面主色流动渐变 /
+/// 电影级图层（Mesh / 光斑 / 胶片 / 陀螺仪视差）与设置入口一并删除，背景只留静态封面氛围
 struct DynamicAlbumBackground: View {
     let image: UIImage?
     let accentColor: Color?
-    /// 专辑页：传主色，叠一层慢速流动渐变；其他页面 nil
-    var flow: AlbumPalette? = nil
-    /// false = 流动渐变静止（减弱动态效果 / 页面不可见 / 正在被盖住的那一层）
-    var animated = true
-    /// 电影级图层用的颜色（三个页面都传）
-    var palette: AlbumPalette? = nil
-    /// nil = 静态模糊（总开关关 / 自动降级）
-    var cinematic: CinematicMode? = nil
     /// 1.23.310 音乐页统一深蓝紫背景：深海军蓝底占主导，封面模糊层降透明度且只顶部渐隐透出，
     /// 深蓝紫遮罩顶 0.32/中 0.52/底 0.78 + 固定亮粉紫/荧光粉/电光蓝/蓝紫光晕，封面颜色不整页染色。
     /// 有声书/播客不传，保持原封面氛围
     var navy = false
 
     var body: some View {
-        let cine = cinematic
-        let gyro = cine?.parallax == true && cine?.animated == true
         ZStack {
             if navy {
                 LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
@@ -196,7 +185,6 @@ struct DynamicAlbumBackground: View {
             if let image {
                 Color.clear.overlay {
                     Image(uiImage: image).resizable().scaledToFill()
-                        .modifier(CinematicGyroShift(depth: 7, on: gyro, zoom: 1.06))
                 }.clipped()
                 // navy：当前封面模糊只透氛围（有效 alpha 顶 0.40 顶部渐隐，中部以下基本消失），
                 // alpha 并入 mask，不再 opacity+mask 双重压暗
@@ -211,25 +199,6 @@ struct DynamicAlbumBackground: View {
                         Color.white
                     }
                 }
-            }
-            if let cine, cine.mesh, let pal = palette {
-                CinematicAmbient(colors: pal.cinematic, animated: cine.animated)
-                    .opacity(navy ? (image == nil ? 0.35 : 0.16) : (image == nil ? 0.5 : 0.3))
-                if cine.stress {
-                    CinematicAmbient(colors: Array(pal.cinematic.reversed()), animated: cine.animated, phase: 37)
-                        .opacity(navy ? 0.10 : 0.18)
-                        .blendMode(.plusLighter)
-                }
-            } else if let flow {
-                AlbumDynamicGlow(palette: flow, animated: animated)
-                    .opacity(navy ? (image == nil ? 0.30 : 0.14) : (image == nil ? 0.45 : 0.24))
-            }
-            if let cine, cine.blobs, let pal = palette {
-                CinematicBlobs(colors: pal.flow, animated: cine.animated, count: cine.stress ? 12 : 3)
-                    .modifier(CinematicGyroShift(depth: 16, on: gyro))
-                    .modifier(CinematicScrollDepth())
-                    .opacity(navy ? (image == nil ? 0.28 : 0.14) : (image == nil ? 0.4 : 0.26))
-                    .blendMode(.plusLighter)
             }
             if navy {
                 // 深蓝紫遮罩压住封面色 + 固定光晕布局（亮粉紫右上/荧光粉左/电光蓝右/蓝紫左下）
@@ -255,37 +224,7 @@ struct DynamicAlbumBackground: View {
                                        .init(color: .black, location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
-            if let cine, cine.shader {
-                CinematicFilm(animated: cine.animated)
-            }
         }
-    }
-}
-
-/// 专辑页专用：封面 2–3 个颜色慢慢流动（约 40–60 秒一圈），低不透明度；减弱动态效果时静止
-struct AlbumDynamicGlow: View {
-    let palette: AlbumPalette
-    var animated: Bool
-
-    var body: some View {
-        let cs = palette.flow
-        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !animated)) { tl in
-            mesh(t: animated ? tl.date.timeIntervalSinceReferenceDate : 0, cs)
-        }
-    }
-
-    private func mesh(t: Double, _ c: [Color]) -> some View {
-        func s(_ k: Double, _ a: Double) -> Float { Float(sin(t * k + a) * 0.16) }
-        let pts: [SIMD2<Float>] = [
-            [0, 0], [0.5 + s(0.11, 0), 0], [1, 0],
-            [0, 0.5 + s(0.09, 1)], [0.5 + s(0.13, 2), 0.5 + s(0.1, 3)], [1, 0.5 + s(0.12, 4)],
-            [0, 1], [0.5 + s(0.1, 5), 1], [1, 1]
-        ]
-        return MeshGradient(width: 3, height: 3, points: pts,
-                            colors: [c[0], c[1], c[2],
-                                     c[2], c[0], c[1],
-                                     c[1], c[2], c[0]],
-                            smoothsColors: true)
     }
 }
 
@@ -300,10 +239,6 @@ struct BackgroundCrossfade: View {
     var interim: [String] = []
     /// 拿到后另存在这个键下（歌手 ID）
     var alias: String? = nil
-    /// 专辑页：叠流动渐变
-    var flow = false
-    /// 1.23.252 补 第五阶段：专辑页 / 歌手页 / 播放页传 true，叠电影级图层（受总开关和自动降级控制）
-    var cinematic = false
     /// 1.23.267 交叉淡入时长（有声书 / 播客播放页 0.42 秒，其余照旧 0.5 秒）
     var fade: Double = MusicMotion.crossfade
     /// 1.23.310 音乐页（专辑/歌手/播放）传 true：深蓝紫统一背景，封面只透氛围
@@ -313,56 +248,24 @@ struct BackgroundCrossfade: View {
     @State private var current: AlbumLook.Look?
     @State private var incoming: AlbumLook.Look?
     @State private var token = 0
-    @State private var visible = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var phase
-    @AppStorage(CinematicPrefs.master) private var cineOn = true
-    @AppStorage(CinematicPrefs.mesh) private var cineMesh = true
-    @AppStorage(CinematicPrefs.blobs) private var cineBlobs = true
-    @AppStorage(CinematicPrefs.shader) private var cineShader = true
-    @AppStorage(CinematicPrefs.parallax) private var cineParallax = true
-    @AppStorage(CinematicPrefs.stress) private var cineStress = false
 
     var body: some View {
-        let mode = cineMode
         ZStack {
             if navy { MusicHomePalette.baseDeep } else { Color.black }
-            if let c = current { layer(c, live: false, mode: mode) }
-            if let n = incoming { layer(n, live: true, mode: mode).id(n.key).transition(.opacity) }
+            if let c = current { layer(c) }
+            if let n = incoming { layer(n).id(n.key).transition(.opacity) }
         }
-        // 开 / 关 / 降级时各层淡入淡出（不闪）；陀螺仪偏移不在这个值里，不被动画
-        .animation(.easeInOut(duration: 0.6), value: mode)
-        .modifier(CinematicGyroLease(active: mode?.parallax == true && mode?.animated == true))
         .allowsHitTesting(false)
-        .onAppear {
-            visible = true
-            if cinematic { CinematicEnv.shared.prewarm(); CinematicHUD.shared.sync() }
-        }
         .onDisappear {
-            visible = false
             // 被盖住 / 离开：丢掉正在淡出的旧层（只留当前这张，回来不闪）
             if incoming != nil { current = nil }
         }
         .task(id: key + "|" + (fallback ?? "")) { await load() }   // 1.23.315 fallback 变化也重载
     }
 
-    /// 电影级图层这一刻的状态：nil = 静态模糊。页面被盖住时图层保留但暂停（animated = false）
-    private var cineMode: CinematicMode? {
-        guard cinematic, cineOn else { return nil }
-        guard CinematicEnv.shared.calm(reduceMotion: reduceMotion, phase: phase) else { return nil }
-        return CinematicMode(mesh: cineMesh, blobs: cineBlobs, shader: cineShader, parallax: cineParallax,
-                             stress: cineStress, animated: visible)
-    }
-
-    private func layer(_ l: AlbumLook.Look, live: Bool, mode: CinematicMode?) -> some View {
-        // 原来的专辑页流动渐变：总开关开着但降级时也停（静态模糊）；后台 / 非活跃一律停
-        let degraded = cinematic && cineOn && mode == nil
-        let flowOn = live && visible && !reduceMotion && phase == .active && !degraded
-        // 1.23.315 旧层停电影级动画：交叉淡入时不再两层 Mesh/光斑/胶片同时全帧率跑
-        var layerMode = mode
-        if !live, var m = layerMode { m.animated = false; layerMode = m }
-        return DynamicAlbumBackground(image: l.img, accentColor: l.pal?.main, flow: flow ? l.pal : nil,
-                                      animated: flowOn, palette: l.pal, cinematic: layerMode, navy: navy)
+    private func layer(_ l: AlbumLook.Look) -> some View {
+        DynamicAlbumBackground(image: l.img, accentColor: l.pal?.main, navy: navy)
     }
 
     private func load() async {

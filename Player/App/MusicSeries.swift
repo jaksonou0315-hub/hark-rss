@@ -198,7 +198,8 @@ struct MusicSeriesTile: View {
                         .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.30)) }
                         .padding(6)
                 }
-                .musicLGFrame(14, inset: 8)
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .background { MusicAlbumGlassFrame() }
                 .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                 .padding(.bottom, 6)
             Text(series.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)

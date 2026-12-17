@@ -157,6 +157,17 @@ struct AlbumPalette: Equatable, Codable {
         }
         return out
     }
+    /// 1.23.339 Apple Music 式歌手页：顶部歌手图什么颜色，往下滑整页背景就是什么颜色。
+    /// 色相不变、饱和度略提，亮度自上而下递减（顶部衔接大图底部，向下压深保白字/清玻璃卡对比）；
+    /// 灰图退中性深灰，不染假色
+    var pageTop: Color { pageTone(0.40) }
+    var pageMid: Color { pageTone(0.27) }
+    var pageBottom: Color { pageTone(0.14) }
+    private func pageTone(_ brightness: CGFloat) -> Color {
+        let c = hsb
+        if c.s < 0.08 { return Color(white: brightness * 0.55) }
+        return Color(hue: c.h, saturation: min(max(c.s * 1.15, 0.28), 0.65), brightness: brightness)
+    }
     /// 「播放」胶囊按钮（亮，配黑字）
     var button: Color {
         let c = hsb

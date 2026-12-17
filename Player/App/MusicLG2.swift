@@ -89,7 +89,22 @@ struct MusicLGPageTitle: View {
     /// 1.23.302 歌手列表页标题收小（26 / 13）；nil = 原来的大标题，其余子页面不变
     var titlePt: CGFloat? = nil
     var countPt: CGFloat? = nil
+    /// 1.23.342 专辑主页照图1：大标题与张数同一行基线对齐（专辑 1,750 张）
+    var inlineCount = false
     var body: some View {
+        if inlineCount {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(title)
+                    .font(.system(size: titlePt ?? MusicLG.titleSize(width), weight: .heavy))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                if let count {
+                    Text(count).font(.system(size: countPt ?? 20 * MusicLG.k(width), weight: .regular))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .monospacedDigit().lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.system(size: titlePt ?? MusicLG.titleSize(width), weight: .heavy))
@@ -101,6 +116,7 @@ struct MusicLGPageTitle: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -293,7 +309,7 @@ enum MusicLGAlbumSort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .name: return "textformat"
+        case .name: return "list.bullet"
         case .artist: return "music.mic"
         case .year: return "calendar"
         case .added: return "clock"
@@ -517,34 +533,32 @@ struct ArtistSongMini: View {
         let now: Bool = player.current?.id == track.id
         let sel: Bool = select?.on == true
         Button { if sel { select?.toggle() } else { action() } } label: {
-            HStack(spacing: 8) {
+            // 1.23.340 常听歌曲小字体照图1：歌名 15 / 歌手 12 / 次数 11，窄右栏自动缩字完整显示不截断；
+            // 封面/播放钮收小、细线与次数同行，行卡压扁（定高行仍与左卡平齐）
+            HStack(spacing: 6) {
                 if sel { MusicCheck(on: select?.picked == true) }
-                MusicCover(cover: track.cover, size: height.map { min(MusicLG.rowCover, max(30, $0 - 12)) } ?? MusicLG.rowCover, corner: 8).musicCoverRim(8)
-                VStack(alignment: .leading, spacing: height == nil ? 2 : 1) {
-                    Text(track.title).font(.system(size: height == nil ? 15 : 14, weight: .semibold)).lineLimit(1)
+                MusicCover(cover: track.cover, size: height.map { min(32, max(28, $0 - 14)) } ?? 34, corner: 8).musicCoverRim(8)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                        .minimumScaleFactor(0.6).allowsTightening(true)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
-                    Text(track.artist).font(.system(size: height == nil ? 12 : 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                        .minimumScaleFactor(0.7).allowsTightening(true)
                     if plays > 0 {
-                        if height == nil {
+                        HStack(spacing: 6) {
                             MusicHairline(frac: Double(plays) / max(top, 1))
-                                .padding(.top, 2)
                             Text("\(plays) 次").font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.5))
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                        } else {
-                            HStack(spacing: 6) {
-                                MusicHairline(frac: Double(plays) / max(top, 1))
-                                Text("\(plays) 次").font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.5))
-                                    .fixedSize()
-                            }
+                                .fixedSize()
                         }
+                        .padding(.top, 1)
                     }
                 }
                 Spacer(minLength: 0)
-                if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: MusicLG.rowPlay) }
+                if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: 24) }
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 6)
             .frame(height: height)
-            .frame(minHeight: height == nil ? MusicLG.rowHeight : 0)
+            .frame(minHeight: height == nil ? 44 : 0)
             .contentShape(Rectangle())
             .musicLGRowCard(now, r: 16)
         }

@@ -57,6 +57,24 @@ struct MusicRowStaticCircle: View {
     }
 }
 
+/// 1.23.342 专辑主页大卡透明清玻璃框（照图1）：极淡填充透出背景、斜向反光带、
+/// 高光描边；长列表用静态面不逐卡真玻璃折射，玻璃在封面之下不盖内容
+struct MusicAlbumGlassFrame: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        ZStack {
+            shape.fill(LinearGradient(colors: [Color.white.opacity(0.10), MusicGlassTone.deepPurple.opacity(0.16),
+                                               Color.white.opacity(0.04)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+            shape.fill(LinearGradient(stops: [.init(color: .clear, location: 0.35),
+                                              .init(color: Color.white.opacity(0.14), location: 0.5),
+                                              .init(color: .clear, location: 0.65)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        .overlay { shape.stroke(MusicGlassTone.rim, lineWidth: 0.9) }
+    }
+}
+
 /// body 里全曲库派生结果（filter+sort / 分组 / resolve 字典）的单槽缓存：
 /// key 是曲库指纹 + 参数，曲库或参数一变 key 就变、自动重算；没变直接拿上次结果，
 /// 不再每次 body 都全量过滤排序。引用类型放 @State，body 里写入不触发刷新。
@@ -211,9 +229,6 @@ struct MusicHomeView: View {
     /// 点胶囊触发的程序滚动进行中：途经的页不算用户选中（跨几页时 scrollPosition 可能先报中间页）
     @State private var pageGuard = MusicPageGuard()
     @State private var showAPI = false
-    /// 1.23.252 补 第五阶段 电影级背景（专辑页 / 歌手页 / 播放页背景）
-    @AppStorage(CinematicPrefs.master) private var cinematicOn = true
-    @State private var showCinematic = false
     /// 多选删除源文件：歌曲存歌曲 id，专辑存专辑 id，文件夹存文件夹 uuid
     @State private var selecting = false
     @State private var picked: Set<String> = []
@@ -340,7 +355,6 @@ struct MusicHomeView: View {
             }
         }
         .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
-        .sheet(isPresented: $showCinematic) { MusicCinematicSettingsView() }
         .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
     }
 
@@ -367,8 +381,6 @@ struct MusicHomeView: View {
                         ForEach([1.0, 2, 3, 5, 8], id: \.self) { Text("\(Int($0)) 秒").tag($0) }
                     } label: { Label("淡入淡出", systemImage: "waveform.path") }
                         .pickerStyle(.menu)
-                    Toggle(isOn: $cinematicOn) { Label("电影级背景", systemImage: "sparkles") }
-                    Button { showCinematic = true } label: { Label("背景效果设置…", systemImage: "slider.horizontal.3") }
                     Button { showAPI = true } label: { Label("自定义歌词 / 封面接口", systemImage: "link") }
                     if canSelect {
                         Button(role: .destructive) { picked = []; selecting = true } label: {
@@ -536,7 +548,7 @@ struct MusicHomeView: View {
                 }
                 // 1.23.302 歌手列表标题 26 / 数量 13（其余子页面保持原大标题）
                 MusicLGPageTitle(title: Self.tabTitles[tab] ?? "", count: tabCount, width: contentW,
-                                 titlePt: tab == 1 ? 26 : nil, countPt: tab == 1 ? 13 : nil)
+                                 titlePt: tab == 1 ? 26 : nil, countPt: tab == 1 ? 13 : nil, inlineCount: tab == 0)
             }
         }
         .buttonStyle(.plain)
@@ -723,30 +735,34 @@ struct MusicHomeView: View {
         }
     }
 
-    /// 名称 / 歌手 / 年份 / 最近添加；再点一次选中的回到原来的顺序
+    /// 1.23.342 名称 / 歌手 / 年份 / 最近添加照图1：四颗等宽撑满、高 38 压扁，
+    /// 选中粉紫渐变辉光；再点一次选中的回到原来的顺序
     private var albumSortChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(MusicLGAlbumSort.allCases) { o in
-                    let on: Bool = albumSort == o
-                    Button { albumSortRaw = on ? "" : o.rawValue } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: o.icon).font(.system(size: 13, weight: .semibold))
-                            Text(o.rawValue).font(.system(size: 15, weight: on ? .semibold : .regular))
-                        }
-                        .foregroundStyle(on ? Color.white : Color.white.opacity(0.8))
-                        .padding(.horizontal, 14).frame(height: 40)
-                        .contentShape(Capsule())
-                        .musicGlassCapsule(on)
-                        .frame(height: 44)
+        HStack(spacing: 10) {
+            ForEach(MusicLGAlbumSort.allCases) { o in
+                let on: Bool = albumSort == o
+                Button { albumSortRaw = on ? "" : o.rawValue } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: o.icon).font(.system(size: 13, weight: .semibold))
+                        Text(o.rawValue).font(.system(size: 14, weight: on ? .semibold : .regular))
+                            .lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .foregroundStyle(on ? Color.white : Color.white.opacity(0.8))
+                    .frame(maxWidth: .infinity).frame(height: 38)
+                    .contentShape(Capsule())
+                    .background {
+                        if on {
+                            Capsule().fill(MusicGlassTone.primaryGradient).opacity(0.85)
+                        }
+                    }
+                    .musicGlassCapsule(on)
+                    .shadow(color: on ? MusicGlassTone.pink.opacity(0.45) : Color.clear, radius: on ? 10 : 0)
+                    .frame(height: 44)
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
-            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, -16)
     }
 
     /// 手机两列（参考图 09）；iPad regular 宽 ≥ 560 自适应（每张 ≥ 170）
@@ -777,11 +793,12 @@ struct MusicHomeView: View {
                 .overlay(alignment: .topTrailing) {
                     if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
                 }
-                .musicRowStaticFrame(14, inset: 8)
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .background { MusicAlbumGlassFrame() }
                 .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                 .padding(.bottom, 6)
-            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-            Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).minimumScaleFactor(0.8)
             if let y = a.year { Text(String(y)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.42)) }
         }
         .frame(maxWidth: .infinity)

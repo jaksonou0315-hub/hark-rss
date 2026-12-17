@@ -385,7 +385,7 @@ struct MusicChartSection: View {
 
     private func badge() -> some View {
         // 1.23.287 参考图 01：「新上榜」是灰色小胶囊 + 白字（原来粉色）
-        Text("新上榜").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.85))
+        Text("新上榜").font(.system(size: 10, weight: .medium)).foregroundStyle(Color.white.opacity(0.85))
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background { MusicRowStaticSurface(shape: Capsule()) }
     }
@@ -402,13 +402,13 @@ struct MusicChartSection: View {
                         .musicCoverRim(round ? MusicLG.rowCover / 2 : 9)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {
-                            Text(e.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                            Text(e.title).font(.system(size: 15, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7).allowsTightening(true)
                             if e.isNew { badge() }
                         }
-                        if !e.sub.isEmpty { Text(e.sub).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1) }
+                        if !e.sub.isEmpty { Text(e.sub).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75).allowsTightening(true) }
                     }
                     Spacer(minLength: 4)
-                    Text("\(e.count) 次").font(.system(size: 12)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
+                    Text("\(e.count) 次").font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.55)).fixedSize()
                 }
                 .contentShape(Rectangle())
             }

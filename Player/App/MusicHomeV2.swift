@@ -1058,10 +1058,11 @@ struct MusicHomeV2: View {
     private func entryTile(_ e: (Int, String, String, String), open: @escaping (Int) -> Void, height: CGFloat) -> some View {
         Button { open(e.0) } label: {
             VStack(spacing: 1) {
-                Image(systemName: e.2).font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.white)
-                    .frame(height: 20)
-                Text(e.1).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text(e.3).font(.system(size: 11)).foregroundStyle(MusicHomePalette.textSecondary)
+                // 1.23.342 我的收藏标志图标与字体调小（满了）：图标 17→14、名 12→11、数量 11→10
+                Image(systemName: e.2).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.white)
+                    .frame(height: 16)
+                Text(e.1).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                Text(e.3).font(.system(size: 10)).foregroundStyle(MusicHomePalette.textSecondary)
                     .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity).frame(height: height)
@@ -1076,10 +1077,10 @@ struct MusicHomeV2: View {
         return ZStack(alignment: .bottomTrailing) {
             NavigationLink(value: MusicRoute.favorites) {
                 VStack(spacing: compact ? 2 : 4) {
-                    MusicLGHeart(size: compact ? 26 : 40)
-                    Text("我喜欢的").font(.system(size: compact ? 12 : 13, weight: .semibold)).lineLimit(1)
+                    MusicLGHeart(size: compact ? 22 : 30)
+                    Text("我喜欢的").font(.system(size: compact ? 11 : 12, weight: .semibold)).lineLimit(1)
                     Text("\(MusicLG.count(user.favorites.count)) 首")
-                        .font(.system(size: compact ? 11 : 11))
+                        .font(.system(size: 10))
                         .foregroundStyle(MusicHomePalette.textSecondary).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity).frame(height: height)
@@ -1949,7 +1950,7 @@ struct MusicHomeChart: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(e.title).font(.system(size: 15, weight: .medium))
-                                .lineLimit(1).truncationMode(.tail)
+                                .lineLimit(1).minimumScaleFactor(0.7).allowsTightening(true)
                             if e.isNew {
                                 Text("新上榜").font(.system(size: 10, weight: .medium))
                                     .foregroundStyle(Color.white.opacity(0.85))
@@ -1959,12 +1960,12 @@ struct MusicHomeChart: View {
                         }
                         if !e.sub.isEmpty {
                             Text(e.sub).font(.system(size: 12)).foregroundStyle(MusicHomePalette.textSecondary)
-                                .lineLimit(1).truncationMode(.tail)
+                                .lineLimit(1).minimumScaleFactor(0.75).allowsTightening(true)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(e.count) 次").font(.system(size: 12)).monospacedDigit()
-                        .foregroundStyle(MusicHomePalette.textSecondary).lineLimit(1)
+                    Text("\(e.count) 次").font(.system(size: 11)).monospacedDigit()
+                        .foregroundStyle(MusicHomePalette.textSecondary).lineLimit(1).fixedSize()
                 }
                 .contentShape(Rectangle())
             }
