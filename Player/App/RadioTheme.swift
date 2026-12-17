@@ -139,7 +139,7 @@ struct RadioFillImage: View {
 }
 
 /// 首页 / 推入页的静态背景（名字沿用）：1.23.281 换黄昏蓝紫湖 RadioBgDusk（长春花蓝 → 薰衣草天、粉紫云、粉橙日落倒影，湖面往下成蓝紫深海蓝）；
-/// 不动画。上沿 / 下沿用夜蓝紫轻压（不用黑，不发灰）
+/// 不动画。上沿 / 下沿用夜蓝紫轻压（不用黑，不发灰）。1.23.327 回退原样（用户：电台只改下半部分）
 struct RadioLakeBackground: View {
     var body: some View {
         ZStack {
@@ -154,6 +154,54 @@ struct RadioLakeBackground: View {
         .accessibilityHidden(true)
     }
 }
+
+/// 播客静态背景：1.23.325 深海军蓝 + 固定极光光带（粉紫右上斜落、极光蓝左中、青蓝左下、暮光紫右下，screen 混合，静态不动画）。
+/// 1.23.327 电台背景回退原黄昏风景，播客极光独立保留在此
+struct PodcastAuroraBackground: View {
+    var body: some View {
+        GeometryReader { g in
+            let w: CGFloat = g.size.width
+            let h: CGFloat = g.size.height
+            ZStack {
+                Color(red: 0.090, green: 0.098, blue: 0.216)
+                LinearGradient(stops: [.init(color: Color(red: 0.196, green: 0.161, blue: 0.306).opacity(0.28), location: 0),
+                                       .init(color: Color(red: 0.090, green: 0.098, blue: 0.216).opacity(0.46), location: 0.45),
+                                       .init(color: Color(red: 0.090, green: 0.098, blue: 0.216).opacity(0.72), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                podcastAuroraBand(Color(red: 0.788, green: 0.294, blue: 0.847), 0.42, x: w * 0.84, y: h * 0.08,
+                                bw: w * 1.10, bh: h * 0.40, angle: -28)
+                podcastAuroraBand(Color(red: 0.882, green: 0.357, blue: 0.714), 0.24, x: w * 0.60, y: h * 0.27,
+                                bw: w * 0.85, bh: h * 0.32, angle: -28)
+                podcastAuroraBand(Color(red: 0.145, green: 0.420, blue: 0.855), 0.36, x: w * 0.02, y: h * 0.48,
+                                bw: w * 0.95, bh: h * 0.44, angle: 18)
+                podcastAuroraBand(Color(red: 0.075, green: 0.580, blue: 0.820), 0.30, x: w * 0.10, y: h * 0.90,
+                                bw: w * 0.90, bh: h * 0.38, angle: -16)
+                podcastAuroraBand(Color(red: 0.380, green: 0.227, blue: 0.416), 0.26, x: w * 0.78, y: h * 0.72,
+                                bw: w * 1.00, bh: h * 0.42, angle: 14)
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// 固定极光光带一团：椭圆径向渐变收边 + screen 混合（同音乐页 1.23.321）
+    private func podcastAuroraBand(_ c: Color, _ a: Double, x: CGFloat, y: CGFloat,
+                                 bw: CGFloat, bh: CGFloat, angle: Double) -> some View {
+        Ellipse()
+            .fill(RadialGradient(stops: [.init(color: c.opacity(a), location: 0),
+                                         .init(color: c.opacity(a * 0.45), location: 0.45),
+                                         .init(color: Color.clear, location: 0.8)],
+                                 center: .center, startRadius: 0, endRadius: max(bw, bh) / 2))
+            .frame(width: bw, height: bh)
+            .rotationEffect(.degrees(angle))
+            .position(x: x, y: y)
+            .blendMode(.screen)
+    }
+}
+
 
 // MARK: - 播放页动态壁纸（唯一会动的背景）
 

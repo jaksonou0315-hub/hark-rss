@@ -34,8 +34,8 @@ struct MusicRadioSection: View {
                 actionRow
             }
         }
-        // 1.23.279 最后一行滚得出迷你条 + 标签栏
-        .padding(.bottom, 96)
+        // 1.23.324 底部留白收（通道层已有 30/100，叠加后不再大片空白），最后一行仍滚得出迷你条
+        .padding(.bottom, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
@@ -148,16 +148,23 @@ struct MusicRadioSection: View {
     private var mineSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             RadioSectionHeader(title: "我的电台", link: "整理 · \(radio.stations.count)", route: .organize, chevron: true)
-            if wide { mineGrid } else { row(radio.stations, more: true) }
+            if wide { mineGrid } else { mineCompactGrid }
         }
     }
 
-    /// 1.23.283 小块边长：按实测宽度让屏上约露 3.5 块（3 个间距 + 3.5 块），手机不写死
-    private var rowSide: CGFloat {
+    /// 1.23.324 手机紧凑格：4 列 × 2 行（前 7 台 + 更多电台），比例照音乐页最近添加（约 20% 屏宽），
+    /// 内容填满下半屏不再大片空白；台多时进「更多电台」整页
+    private var mineCompactGrid: some View {
         let w: CGFloat = width > 0 ? width : 360
-        let gaps: CGFloat = RadioLayout.gap * 3
-        let side: CGFloat = (w - gaps) / 3.5
-        return min(max(side, 80), 140)
+        let side: CGFloat = floor((w - RadioLayout.gap * 3) / 4)
+        let pid: UUID? = playingId
+        let shown: [RadioStation] = Array(radio.stations.prefix(7))
+        return LazyVGrid(columns: RadioLayout.columns(4), alignment: .leading, spacing: 12) {
+            ForEach(shown) { s in
+                RadioTile(station: s, side: side, playing: pid == s.id, onRename: { newName = s.name; renaming = s })
+            }
+            RadioMoreTile(side: side)
+        }
     }
 
     // MARK: 1.23.283 添加电台 + 收藏
@@ -171,24 +178,10 @@ struct MusicRadioSection: View {
         .frame(maxWidth: 640, alignment: .leading)
     }
 
-    private func row(_ list: [RadioStation], more: Bool) -> some View {
-        let side: CGFloat = rowSide
-        let pid: UUID? = playingId
-        return ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: RadioLayout.gap) {
-                ForEach(list) { s in
-                    RadioTile(station: s, side: side, playing: pid == s.id, onRename: { newName = s.name; renaming = s })
-                }
-                if more { RadioMoreTile(side: side) }
-            }
-        }
-        .scrollClipDisabled()
-    }
-
     private var mineGrid: some View {
         let layout: (Int, CGFloat) = RadioLayout.grid(width, regular: true)
         let pid: UUID? = playingId
-        return LazyVGrid(columns: RadioLayout.columns(layout.0), alignment: .leading, spacing: 18) {
+        return LazyVGrid(columns: RadioLayout.columns(layout.0), alignment: .leading, spacing: 12) {
             ForEach(radio.stations) { s in
                 RadioTile(station: s, side: layout.1, playing: pid == s.id, onRename: { newName = s.name; renaming = s })
             }
@@ -205,7 +198,7 @@ struct RadioSectionHeader: View {
     var chevron: Bool = false
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.title2.weight(.heavy)).foregroundStyle(.white)
+            Text(title).font(.system(size: 18.5, weight: .bold)).foregroundStyle(.white)
                 .shadow(color: RadioPalette.inkShadow, radius: 6, y: 1)
             Spacer()
             NavigationLink(value: MusicRoute.radio(route)) {
@@ -215,7 +208,7 @@ struct RadioSectionHeader: View {
                         Image(systemName: "chevron.right").font(.caption.weight(.bold))
                     }
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.78))
                 .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)
                 .frame(minHeight: 44)
@@ -263,28 +256,6 @@ struct RadioMenuRow: View {
         .padding(.horizontal, 22)
         .frame(minHeight: 52)
         .contentShape(Rectangle())
-    }
-}
-
-/// 1.23.278 首页背景：静态晨雾蓝湖（远山 + 薄雾，模糊烘在图里），顶部留白干净，下面沉到深海蓝；不动画
-struct RadioHomeBackdrop: View {
-    var body: some View {
-        GeometryReader { g in
-            let h: CGFloat = min(max(g.size.width * 2.17, 760), 1500)
-            ZStack(alignment: .top) {
-                RadioPalette.night
-                VStack(spacing: 0) {
-                    RadioFillImage(name: "RadioBgDusk")
-                        .frame(height: min(h, g.size.height))
-                    Spacer(minLength: 0)
-                }
-                LinearGradient(colors: [RadioPalette.night.opacity(0.18), Color.clear,
-                                        RadioPalette.night.opacity(0.20), RadioPalette.night.opacity(0.70), RadioPalette.night],
-                               startPoint: .top, endPoint: .bottom)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -474,7 +445,7 @@ struct RadioCardStack: View {
 
 enum RadioHomeMetrics {
     /// 「＋ 添加电台」胶囊和右边爱心圆的高度
-    static let actionHeight: CGFloat = 50
+    static let actionHeight: CGFloat = 44
 }
 
 /// 「＋ 添加电台」玻璃胶囊：点了打开导入电台页
@@ -494,9 +465,9 @@ struct RadioAddCapsule: View {
         let shape: Capsule = Capsule()
         return HStack(spacing: 8) {
             Image(systemName: "plus")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
             Text("添加电台")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
         }
         .foregroundStyle(Color.white)
         .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)

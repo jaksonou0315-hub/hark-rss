@@ -311,7 +311,7 @@ struct PodEpisodeList: View {
         let list: [PodcastEpisode] = sorted
         VStack(alignment: .leading, spacing: m.f(8)) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("全部节目").font(.system(size: m.f(26), weight: .bold))
+                Text("全部节目").font(.system(size: m.f(19), weight: .bold))
                 Text("(\(show.episodes.count))").font(.system(size: m.f(17))).foregroundStyle(PodTheme.ink2)
                 Spacer()
                 LockedMenu {
@@ -443,7 +443,7 @@ struct PodAboutBlock: View {
     var m: PodMetrics
     var body: some View {
         VStack(alignment: .leading, spacing: m.f(14)) {
-            Text("关于这个播客").font(.system(size: m.f(26), weight: .bold))
+            Text("关于这个播客").font(.system(size: m.f(19), weight: .bold))
             if let sum = show.summary {
                 Text(sum).font(.system(size: m.f(16))).foregroundStyle(PodTheme.ink2).lineSpacing(4)
             }

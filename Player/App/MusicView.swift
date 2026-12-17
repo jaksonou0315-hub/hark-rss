@@ -14,10 +14,11 @@ struct MusicRowStaticSurface<S: Shape>: View {
     var body: some View {
         ZStack {
             shape.fill(LinearGradient(
-                colors: [MusicGlassTone.deepPurple.opacity(on ? 0.74 : 0.58),
-                         MusicGlassTone.twilight.opacity(on ? 0.52 : 0.40)],
+                // 1.23.322 半透明深紫透光，极光透过行卡可见，不雾面
+                colors: [MusicGlassTone.deepPurple.opacity(on ? 0.42 : 0.28),
+                         MusicGlassTone.twilight.opacity(on ? 0.30 : 0.18)],
                 startPoint: .topLeading, endPoint: .bottomTrailing))
-            if on { shape.fill(MusicGlassTone.pink.opacity(0.34)) }
+            if on { shape.fill(MusicGlassTone.pink.opacity(0.22)) }
             if let tint { shape.fill(tint) }
         }
         .overlay { shape.stroke(on || tint != nil ? MusicGlassTone.rimOn : MusicGlassTone.rim, lineWidth: 0.8) }
@@ -343,7 +344,7 @@ struct MusicHomeView: View {
         .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
     }
 
-    /// 1.23.286 音乐通道右上 ⋯ 菜单的选项（导航栏和主页标题行的 ⋯ 共用这一份，内容 / 功能不变）
+    /// 1.23.286 音乐通道导航栏右上 ⋯ 菜单的选项（内容 / 功能不变）
     @ViewBuilder private var musicMenuItems: some View {
                     // 1.23.65：增量扫描为默认
                     Button { Task { await store.rescanAll(.newOnly) } } label: { Label("扫描新歌", systemImage: "arrow.clockwise") }
@@ -627,7 +628,7 @@ struct MusicHomeView: View {
 
     @ViewBuilder private var musicTabBody: some View {
         switch tab == 5 && !q.isEmpty ? 2 : tab {
-        case 5: MusicHomeV2(openTab: { t in withAnimation { tab = t } }, moreMenu: AnyView(musicMenuItems))   // 1.23.288 主页重写
+        case 5: MusicHomeV2(openTab: { t in withAnimation { tab = t } })   // 1.23.288 主页重写；1.23.323 自绘标题行已取消
         case 0: albumPage
         case 1: artistList
         case 2: songPage

@@ -932,12 +932,15 @@ struct MusicArtistView: View {
         let inner: CGFloat = max(0, w - 32)
         let leftW: CGFloat = min(155, floor(inner * 0.44))   // 1.23.298 最新发行卡宽约 155
         let rightW: CGFloat = latest == nil ? inner : inner - leftW - 10
+        // 1.23.320 左右同高：左卡定高，右 4 行均分（行高+3 间距=左卡高），顶标题/底部平齐
+        let cardH: CGFloat = leftW + 43
+        let rowH: CGFloat = (cardH - 18) / 4
         GlassGroup(spacing: 10) {
         HStack(alignment: .top, spacing: 10) {
             if let a = latest {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("最新发行").font(.system(size: 18, weight: .bold)).lineLimit(1).frame(minHeight: 28)
-                    latestCard(a, width: leftW)
+                    latestCard(a, width: leftW, height: cardH)
                 }
                 .frame(width: leftW, alignment: .leading)
             }
@@ -950,7 +953,7 @@ struct MusicArtistView: View {
                             .buttonStyle(.plain)
                     }
                     .frame(minHeight: 28)
-                    songPages(Array(songs.list.prefix(20)), all: songs.list, width: rightW)
+                    songPages(Array(songs.list.prefix(20)), all: songs.list, width: rightW, height: latest == nil ? nil : cardH, rowHeight: latest == nil ? nil : rowH)
                 }
                 .frame(width: rightW, alignment: .leading)
             }
@@ -960,7 +963,7 @@ struct MusicArtistView: View {
         .musicStagger(shown, 3, reduceMotion)
     }
 
-    private func latestCard(_ a: MusicAlbum, width: CGFloat) -> some View {
+    private func latestCard(_ a: MusicAlbum, width: CGFloat, height: CGFloat) -> some View {
         let side: CGFloat = max(60, width - 20)
         return NavigationLink(value: MusicZoom.route(a.id, "latest#" + scope)) {
             VStack(spacing: 4) {
@@ -969,12 +972,12 @@ struct MusicArtistView: View {
                     .musicCoverRim(12)
                     .musicLGFrame(12, inset: 5)
                     .padding(.bottom, 6)
-                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 15, weight: .semibold)).lineLimit(2)
+                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     .multilineTextAlignment(.center)
                 Text(a.year.map { String($0) } ?? "\(a.tracks.count) 首歌曲").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
             }
             .padding(.vertical, 8).padding(.horizontal, 8)
-            .frame(width: width)
+            .frame(width: width, height: height)
             .background {
                 // 1.23.297 玻璃相框：半透明深色真玻璃 + 粉色高光边辉光（旧版粉 tint 太重像实心粉）
                 MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
@@ -993,7 +996,7 @@ struct MusicArtistView: View {
     }
 
     /// 每页 4 首，横滑翻页（原来的歌曲横向分页照旧，只是放进右栏）
-    private func songPages(_ list: [MusicTrack], all: [MusicTrack], width: CGFloat) -> some View {
+    private func songPages(_ list: [MusicTrack], all: [MusicTrack], width: CGFloat, height: CGFloat?, rowHeight: CGFloat?) -> some View {
         let cols = stride(from: 0, to: list.count, by: 4).map { Array(list[$0..<min($0 + 4, list.count)]) }
         let top: Double = Double(list.map { user.plays[$0.id] ?? 0 }.max() ?? 0)
         return ScrollView(.horizontal, showsIndicators: false) {
@@ -1001,12 +1004,12 @@ struct MusicArtistView: View {
                 ForEach(cols.indices, id: \.self) { c in
                     VStack(spacing: 6) {
                         ForEach(cols[c]) { t in
-                            ArtistSongMini(track: t, plays: user.plays[t.id] ?? 0, top: top, select: sel(t)) {
+                            ArtistSongMini(track: t, plays: user.plays[t.id] ?? 0, top: top, select: sel(t), height: rowHeight) {
                                 player.play(all, start: all.firstIndex { $0.id == t.id } ?? 0)
                             }
                         }
                     }
-                    .frame(width: width, alignment: .top)
+                    .frame(width: width, height: height, alignment: .top)
                 }
             }
             .scrollTargetLayout()

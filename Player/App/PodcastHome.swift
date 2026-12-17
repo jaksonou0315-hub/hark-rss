@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - 1.23.277 播客通道首页「拾音」（音乐页顶部「播客」那一页；名字不变，MusicView 挂载处不用改）
 // 我的播客 + 搜索 / ⋯；拾音大卡（继续收听）；添加播客；最近更新（横滑）；最近收听；我的播客书架（全部 / 最近更新 / 收藏 / 分类）。
-// 背景：bg_moon 静态图（scaledToFill + clipped，不动画）。尺寸按实测宽度缩放；iPad 宽屏大卡和最近收听并排、书架多列。
+// 背景：1.23.325 深海军蓝 + 固定极光（原月夜风景图撤下）。尺寸按实测宽度缩放；iPad 宽屏大卡和最近收听并排、书架多列。
 
 struct MusicPodcastSection: View {
     @ObservedObject private var store = PodcastStore.shared
@@ -78,29 +78,17 @@ struct MusicPodcastSection: View {
                     .contentShape(Rectangle())
                     .onTapGesture { closeMenu() }
                 PodMoreMenu(m: m, close: closeMenu)
-                    .padding(.top, m.tap(50) + 8)
+                    .padding(.top, m.tap(44) + 8)
                     .transition(.scale(scale: 0.85, anchor: .topTrailing).combined(with: .opacity))
             }
         }
     }
 }
 
-/// 首页静态背景：月夜湖面（bg_moon），下沉到近黑
+/// 首页静态背景：1.23.325 深海军蓝 + 固定极光光带（极光保底可见；1.23.327 起独立于电台背景）
 struct PodHomeBackdrop: View {
     var width: CGFloat
-    var body: some View {
-        let h: CGFloat = min(max(width * 1.5, 560), 980)
-        ZStack(alignment: .top) {
-            PodTheme.bg
-            PodBackdropImage(name: "PodcastBgMoon", focusX: 0.3, aspect: 1600.0 / 883.0)
-                .frame(height: h)
-                .overlay {
-                    LinearGradient(colors: [Color.black.opacity(0.35), Color.black.opacity(0.15), PodTheme.bg.opacity(0.6), PodTheme.bg],
-                                   startPoint: .top, endPoint: .bottom)
-                }
-        }
-        .allowsHitTesting(false)
-    }
+    var body: some View { PodcastAuroraBackground() }
 }
 
 struct PodHomeTopBar: View {
@@ -110,17 +98,17 @@ struct PodHomeTopBar: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             Text("我的播客")
-                .font(.system(size: m.f(34), weight: .bold))
+                .font(.system(size: m.f(28), weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Spacer(minLength: 8)
             NavigationLink(value: MusicRoute.podcastPage(.search(""))) {
-                PodRoundIcon(icon: "magnifyingglass", size: m.tap(50))
+                PodRoundIcon(icon: "magnifyingglass", size: m.tap(44))
             }
             .buttonStyle(PodPressStyle())
             .accessibilityLabel("搜索")
             Button(action: onMore) {
-                PodRoundIcon(icon: "ellipsis", size: m.tap(50))
+                PodRoundIcon(icon: "ellipsis", size: m.tap(44))
                     .overlay(alignment: .topTrailing) {
                         if alert {
                             Circle().fill(PodTheme.bad).frame(width: 9, height: 9)
@@ -272,7 +260,7 @@ struct PodAddButton: View {
         NavigationLink(value: MusicRoute.podcastPage(.add)) {
             Label("添加播客", systemImage: "plus")
         }
-        .buttonStyle(PodPrimaryStyle(height: m.f(60)))
+        .buttonStyle(PodPrimaryStyle(height: m.f(50)))
     }
 }
 
@@ -334,7 +322,7 @@ struct PodUpdateCard: View {
             .accessibilityLabel("播放 " + item.episode.title)
             NavigationLink(value: MusicRoute.podcast(item.show.id)) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.episode.title).font(.system(size: m.f(16), weight: .medium)).lineLimit(1)
+                    Text(item.episode.title).font(.system(size: m.f(15), weight: .medium)).lineLimit(2)
                     Text(item.show.title + " · " + PodText.monthDay(item.episode.date))
                         .font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2).lineLimit(1)
                 }
@@ -360,7 +348,7 @@ struct PodSectionHeader: View {
     var m: PodMetrics
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(size: m.f(24), weight: .bold))
+            Text(title).font(.system(size: m.f(19), weight: .bold))
             Spacer()
             Text(trailing).font(.system(size: m.f(14))).foregroundStyle(PodTheme.ink2)
         }
@@ -378,7 +366,7 @@ struct PodRecentListening: View {
     var body: some View {
         let list: [PodcastStore.Latest] = store.recentListening(m.wide ? 4 : 3)
         VStack(alignment: .leading, spacing: m.f(14)) {
-            Text("最近收听").font(.system(size: m.f(24), weight: .bold))
+            Text("最近收听").font(.system(size: m.f(19), weight: .bold))
             if list.isEmpty {
                 Text("听过的单集会出现在这里，下次接着听。").font(.system(size: m.f(14))).foregroundStyle(PodTheme.ink3)
             }
@@ -585,7 +573,8 @@ struct PodShelfTile: View {
                     .bookZoomSource(BookZoom.podSrc(show.id, row), corner: m.f(18))
                     .shadow(color: Color.black.opacity(0.35), radius: 8, y: 4)
                     .padding(.bottom, 4)
-                Text(show.title + (show.isFav ? " ★" : "")).font(.system(size: m.f(16), weight: .medium)).lineLimit(1)
+                Text(show.title + (show.isFav ? " ★" : "")).font(.system(size: m.f(14), weight: .medium)).lineLimit(2)
+                    .frame(height: m.f(36), alignment: .top)
                 Text("\(show.episodes.count) 期").font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2).lineLimit(1)
             }
             .frame(width: side, alignment: .leading)

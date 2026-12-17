@@ -1,9 +1,9 @@
 import SwiftUI
 
 // MARK: - 1.23.275 音乐「液态玻璃 2.0」公用外观（只给音乐通道用）
-// - 卡片 / 胶囊 / 圆钮：iOS 26 用 Liquid Glass（glassEffect），更早系统退回 ultraThinMaterial + 细高光描边
+// - 卡片 / 胶囊 / 圆钮：iOS 26 用透明清玻璃 Glass.clear（1.23.322 用户：不要毛玻璃雾面，极光透过卡片清晰可见）
 // - 选中态 / 主操作：荧光粉染色玻璃 + 柔和粉色外发光（粉只做光晕/按钮/重点交互）
-// - 密集列表行用 MusicGlassLite：同走真 glassEffect（regular 深紫+电光蓝 tint），选中态粉 tint
+// - 密集列表行用 MusicGlassLite：同走透明清玻璃，tint 极淡，选中态粉 tint
 // - 玻璃一律做 background，内容在玻璃之上，不盖字
 // - 进度细线 MusicHairline：1.5pt（播放页进度条 / 音量条不用它，保持原样）
 
@@ -26,7 +26,7 @@ enum MusicGlassTone {
     static let glowHotRadius: CGFloat = 12
     /// 高光描边：左上亮白 → 中段几乎透明 → 右下一点粉
     static var rim: LinearGradient { LinearGradient(
-        colors: [Color.white.opacity(0.34), Color.white.opacity(0.07), pink.opacity(0.22), electricBlue.opacity(0.22)],
+        colors: [Color.white.opacity(0.55), Color.white.opacity(0.10), pink.opacity(0.28), electricBlue.opacity(0.28)],
         startPoint: .topLeading, endPoint: .bottomTrailing) }
     /// 选中态描边更亮一点
     static var rimOn: LinearGradient { LinearGradient(
@@ -58,31 +58,28 @@ struct MusicGlassSurface<S: Shape>: View {
         return (tint ?? MusicGlassTone.pink).opacity(MusicGlassTone.glowHotOpacity)
     }
 
-    /// 无 tint 时默认深紫+电光蓝染色（无色 clear 玻璃在亮背景上发白、文字对比差）；
-    /// 有 tint 用 tint。玻璃只做 background，内容在玻璃之上不被折射。
+    /// 1.23.322 透明清玻璃：默认 tint 极淡（0.14），极光透过卡片清晰可见、不雾面；
+    /// 文字靠深蓝紫底+白字对比。玻璃只做 background，内容在玻璃之上不被折射。
     private var glassTint: Color {
-        tint ?? MusicGlassTone.glassTint.opacity(clear ? 0.42 : 0.38)
+        tint ?? MusicGlassTone.glassTint.opacity(0.14)
     }
 
     @ViewBuilder private var base: some View {
         if #available(iOS 26.0, *) {
-            if clear {
-                Color.clear.glassEffect(Glass.clear.tint(glassTint).interactive(interactive), in: shape)
-            } else {
-                Color.clear.glassEffect(Glass.regular.tint(glassTint).interactive(interactive), in: shape)
-            }
+            // 1.23.322 全部透明清玻璃：Glass.regular 是毛玻璃雾面，用户明确不要
+            Color.clear.glassEffect(Glass.clear.tint(glassTint).interactive(interactive), in: shape)
         } else {
             // 旧系统回退与真玻璃同 tint：material 压低 + 深紫电光蓝填充，不发白
             ZStack {
-                shape.fill(.ultraThinMaterial).opacity(0.55)
+                shape.fill(.ultraThinMaterial).opacity(0.22)
                 shape.fill(fallbackFill)
             }
         }
     }
 
     private var fallbackFill: Color {
-        if let tint { return tint.opacity(0.42) }
-        return MusicGlassTone.glassTint.opacity(clear ? 0.48 : 0.42)
+        if let tint { return tint.opacity(0.30) }
+        return MusicGlassTone.glassTint.opacity(0.16)
     }
 }
 
@@ -92,8 +89,8 @@ struct MusicGlassLite<S: Shape>: View {
     var shape: S
     var on: Bool = false
     var body: some View {
-        // 1.23.309 行卡/小格改 regular 深蓝紫 tint（clear 太透、亮背景下文字发虚）
-        MusicGlassSurface(shape: shape, tint: on ? MusicGlassTone.pink.opacity(0.38) : nil, clear: false, glow: on)
+        // 1.23.322 行卡/小格透明清玻璃（用户：不要毛玻璃）
+        MusicGlassSurface(shape: shape, tint: on ? MusicGlassTone.pink.opacity(0.30) : nil, clear: true, glow: on)
     }
 }
 

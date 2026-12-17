@@ -362,6 +362,7 @@ struct MusicLGTrackCard: View {
     /// 右边显示粉色心（收藏页）
     var heart = false
     var select: MusicSelect? = nil
+    var height: CGFloat? = nil   // 1.23.320 歌手页右栏定高行（与左卡平齐均分）
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var fav = FavoriteManager.shared
@@ -410,6 +411,7 @@ struct AlbumTrackRow: View {
     var track: MusicTrack
     var number: Int?
     var select: MusicSelect? = nil
+    var height: CGFloat? = nil   // 1.23.320 歌手页右栏定高行（与左卡平齐均分）
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var offline = MusicOffline.shared
@@ -471,6 +473,7 @@ struct ArtistSongMini: View {
     var plays: Int
     var top: Double
     var select: MusicSelect? = nil
+    var height: CGFloat? = nil   // 1.23.320 歌手页右栏定高行（与左卡平齐均分）
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
 
@@ -480,23 +483,32 @@ struct ArtistSongMini: View {
         Button { if sel { select?.toggle() } else { action() } } label: {
             HStack(spacing: 8) {
                 if sel { MusicCheck(on: select?.picked == true) }
-                MusicCover(cover: track.cover, size: 40, corner: 8).musicCoverRim(8)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                MusicCover(cover: track.cover, size: height.map { min(40, max(30, $0 - 12)) } ?? 40, corner: 8).musicCoverRim(8)
+                VStack(alignment: .leading, spacing: height == nil ? 2 : 1) {
+                    Text(track.title).font(.system(size: height == nil ? 15 : 14, weight: .semibold)).lineLimit(1)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
-                    Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(track.artist).font(.system(size: height == nil ? 12 : 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                     if plays > 0 {
-                        MusicHairline(frac: Double(plays) / max(top, 1))
-                            .padding(.top, 2)
-                        Text("\(plays) 次").font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.5))
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+                        if height == nil {
+                            MusicHairline(frac: Double(plays) / max(top, 1))
+                                .padding(.top, 2)
+                            Text("\(plays) 次").font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.5))
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                        } else {
+                            HStack(spacing: 6) {
+                                MusicHairline(frac: Double(plays) / max(top, 1))
+                                Text("\(plays) 次").font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.5))
+                                    .fixedSize()
+                            }
+                        }
                     }
                 }
                 Spacer(minLength: 0)
-                if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: 28) }
+                if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: height == nil ? 28 : 26) }
             }
             .padding(.horizontal, 7)
-            .frame(minHeight: 50)
+            .frame(height: height)
+            .frame(minHeight: height == nil ? 50 : 0)
             .contentShape(Rectangle())
             .musicLGRowCard(now, r: 16)
         }

@@ -31,12 +31,12 @@ struct RadioManageView: View {
 // MARK: - 公用
 
 enum RadioLayout {
-    static let gap: CGFloat = 14
+    static let gap: CGFloat = 10
 
     /// 格子列数 / 边长：手机至少三列；iPad 宽了多几列，单格不超过 180
     static func grid(_ width: CGFloat, regular: Bool) -> (Int, CGFloat) {
         let w: CGFloat = max(width, 280)
-        let minSide: CGFloat = regular ? 140 : 100
+        let minSide: CGFloat = regular ? 140 : 80
         let fit: Int = Int((w + gap) / (minSide + gap))
         let capped: Int = Int(((w + gap) / (180 + gap)).rounded(.up))
         let cols: Int = max(3, max(fit, capped))
@@ -209,8 +209,8 @@ struct RadioTileLabel: View {
     let side: CGFloat
     let playing: Bool
 
-    /// 1.23.278 每个台放在一块磨砂玻璃里（外框宽 = side，台标缩进 8）
-    private var inner: CGFloat { max(side - 16, 40) }
+    /// 1.23.324 紧凑格：外框宽 = side，台标缩进 6（原 8）
+    private var inner: CGFloat { max(side - 12, 40) }
 
     var body: some View {
         VStack(alignment: .center, spacing: 3) {
@@ -218,13 +218,17 @@ struct RadioTileLabel: View {
                 .overlay { ring }
                 .overlay(alignment: .bottomTrailing) { level }
                 .padding(.bottom, 5)
+            // 1.23.324 台名两行完整显示（原一行截断成「BCC中广…」），定高两行各格对齐
             Text(station.name)
-                .font(.subheadline.weight(.bold))
+                .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.white)
-                .lineLimit(1)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.85)
+                .frame(height: 32, alignment: .top)
                 .shadow(color: RadioPalette.inkShadow, radius: 4, y: 1)
             Text(RadioStore.formatLabel(station))
-                .font(.caption)
+                .font(.system(size: 11))
                 .foregroundStyle(RadioPalette.glacier.opacity(0.88))
                 .lineLimit(1)
                 .shadow(color: RadioPalette.inkShadow, radius: 3, y: 1)
@@ -287,9 +291,9 @@ struct RadioMoreTile: View {
         NavigationLink(value: MusicRoute.radio(.more)) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("更多电台 ›")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: side, height: side)
+                    .frame(width: side, height: side + 60)
                     .radioGlassLite(side * 0.16, tint: RadioPalette.cardTint)
                 Spacer(minLength: 0)
             }
@@ -434,7 +438,7 @@ struct RadioGridPage: View {
         let layout: (Int, CGFloat) = RadioLayout.grid(width, regular: hSize == .regular)
         let items: [RadioStation] = list
         let playingId: UUID? = radio.station(for: player.current)?.id
-        return LazyVGrid(columns: RadioLayout.columns(layout.0), alignment: .leading, spacing: 18) {
+        return LazyVGrid(columns: RadioLayout.columns(layout.0), alignment: .leading, spacing: 12) {
             ForEach(items) { s in
                 cell(s, side: layout.1, playing: playingId == s.id)
             }
@@ -670,7 +674,7 @@ struct RadioFavoritesPage: View {
     private func favGrid(_ favs: [RadioStation]) -> some View {
         let layout: (Int, CGFloat) = RadioLayout.grid(width, regular: hSize == .regular)
         let playingId: UUID? = radio.station(for: player.current)?.id
-        return LazyVGrid(columns: RadioLayout.columns(layout.0), alignment: .leading, spacing: 18) {
+        return LazyVGrid(columns: RadioLayout.columns(layout.0), alignment: .leading, spacing: 12) {
             ForEach(favs) { s in
                 RadioTile(station: s, side: layout.1, playing: playingId == s.id)
                     .overlay(alignment: .topTrailing) { unfav(s, side: layout.1) }

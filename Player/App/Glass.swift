@@ -7,12 +7,12 @@ extension View {
     @ViewBuilder
     func glass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+            self.glassEffect(Glass.clear.tint(tint).interactive(interactive), in: shape) // 1.23.322 透明清玻璃不要毛玻璃
         } else {
             // 旧系统回退：无 tint 时用深紫+电光蓝 tint 压住 material，不发白（与音乐玻璃同档）
             self.background(.ultraThinMaterial, in: shape)
                 .overlay(shape.stroke(Color.white.opacity(0.18), lineWidth: 0.7))
-                .background(shape.fill((tint ?? MusicGlassTone.glassTint).opacity(0.55)))
+                .background(shape.fill((tint ?? MusicGlassTone.glassTint).opacity(0.16)))
         }
     }
 
@@ -501,8 +501,8 @@ struct GlassPane<S: Shape>: View {
     }
     @ViewBuilder private var flat: some View {
         // 旧系统/行玻璃回退：深紫+电光蓝 tint 压住 material，不发白
-        shape.fill(.ultraThinMaterial).opacity(0.55)
-        shape.fill(MusicGlassTone.glassTint.opacity(0.38))
+        shape.fill(.ultraThinMaterial).opacity(0.22)
+        shape.fill(MusicGlassTone.glassTint.opacity(0.14))
     }
 }
 

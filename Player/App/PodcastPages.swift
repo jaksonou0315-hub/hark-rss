@@ -2,7 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // MARK: - 1.23.277 播客通道「拾音」：推入页（搜索 / 播客源管理 / 导入记录 / 导入 OPML / 添加播客）和公用外观
-// 暖色近黑底 + 香槟色强调（设计 --bg #13110f、--acc #d9b99b）；尺寸全部按实测宽度缩放（PodMetrics），不写死 iPhone 数值。
+// 1.23.325 与音乐/电台统一设计系统：深海军蓝 #171937 + 极光、透明清玻璃、荧光粉强调（原暖黑底+香槟+毛玻璃与全 App 不统一）；
+// 尺寸全部按实测宽度缩放（PodMetrics），不写死 iPhone 数值。
 
 enum PodcastPage: Hashable {
     case add, addRSS, sources, history, opml
@@ -26,16 +27,21 @@ struct PodcastPageView: View {
 // MARK: - 颜色
 
 enum PodTheme {
-    static let bg: Color = Color(red: 0x13 / 255, green: 0x11 / 255, blue: 0x0f / 255)
-    static let bg2: Color = Color(red: 0x1c / 255, green: 0x19 / 255, blue: 0x16 / 255)
-    static let ink: Color = Color(red: 0xf5 / 255, green: 0xee / 255, blue: 0xe7 / 255)
-    static let ink2: Color = Color(red: 0xf5 / 255, green: 0xee / 255, blue: 0xe7 / 255).opacity(0.7)
-    static let ink3: Color = Color(red: 0xf5 / 255, green: 0xee / 255, blue: 0xe7 / 255).opacity(0.45)
-    static let line: Color = Color(red: 0xf5 / 255, green: 0xee / 255, blue: 0xe7 / 255).opacity(0.1)
-    static let acc: Color = Color(red: 0xd9 / 255, green: 0xb9 / 255, blue: 0x9b / 255)
-    static let accInk: Color = Color(red: 0x1d / 255, green: 0x17 / 255, blue: 0x12 / 255)
-    static let glass: Color = Color(red: 62 / 255, green: 52 / 255, blue: 43 / 255).opacity(0.42)
-    static let ring: Color = Color(red: 1, green: 236 / 255, blue: 216 / 255).opacity(0.14)
+    /// 午夜海军蓝 #171937（与音乐/电台同底色）
+    static let bg: Color = Color(red: 0.090, green: 0.098, blue: 0.216)
+    /// 深紫 #32294E
+    static let bg2: Color = Color(red: 0.196, green: 0.161, blue: 0.306)
+    static let ink: Color = Color.white
+    /// 雾紫白 #A19AC1（次要文字）
+    static let ink2: Color = Color(red: 0.631, green: 0.604, blue: 0.757)
+    static let ink3: Color = Color(red: 0.631, green: 0.604, blue: 0.757).opacity(0.65)
+    static let line: Color = Color.white.opacity(0.12)
+    /// 荧光粉 #E15BB6（只做按钮/重点交互，不铺满）
+    static let acc: Color = Color(red: 0.882, green: 0.357, blue: 0.714)
+    static let accInk: Color = Color.white
+    /// 透明清玻璃染色：深紫极淡，极光透过卡片
+    static let glass: Color = Color(red: 0.196, green: 0.161, blue: 0.306).opacity(0.22)
+    static let ring: Color = Color.white.opacity(0.28)
     static let good: Color = Color(red: 0.45, green: 0.80, blue: 0.50)
     static let bad: Color = Color(red: 0.95, green: 0.50, blue: 0.40)
 }
@@ -77,16 +83,22 @@ struct PodGlassBG<S: Shape>: View {
     var shape: S
     var lite = false
     var body: some View {
+        // 1.23.325 透明清玻璃（同 1.23.322）：iOS 26 真 Glass.clear，不要 material 毛玻璃雾面；
+        // lite = 半透明深紫透光静态面（密集小件，极光仍透得出）
         ZStack {
-            if !lite { shape.fill(.ultraThinMaterial).opacity(0.55) }
-            shape.fill(PodTheme.glass)
-            shape.fill(LinearGradient(colors: [Color(red: 1, green: 0.94, blue: 0.88).opacity(0.14), Color.clear, Color.clear,
-                                               Color(red: 1, green: 0.94, blue: 0.88).opacity(0.05)],
-                                      startPoint: .top, endPoint: .bottom))
+            if lite {
+                shape.fill(PodTheme.glass)
+            } else if #available(iOS 26.0, *) {
+                Color.clear.glassEffect(Glass.clear.tint(PodTheme.glass), in: shape)
+            } else {
+                shape.fill(.ultraThinMaterial).opacity(0.22)
+                shape.fill(PodTheme.glass.opacity(0.7))
+            }
         }
-        .overlay { shape.stroke(PodTheme.ring, lineWidth: 0.6) }
         .overlay {
-            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.28), Color.clear], startPoint: .top, endPoint: .center), lineWidth: 0.8)
+            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.10),
+                                                 PodTheme.acc.opacity(0.28)],
+                                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
         }
         .shadow(color: lite ? Color.clear : Color.black.opacity(0.3), radius: 12, y: 8)
     }
@@ -100,7 +112,7 @@ extension View {
     func podGlassCapsule(lite: Bool = false) -> some View { background { PodGlassBG(shape: Capsule(), lite: lite) } }
 }
 
-/// 香槟色主按钮
+/// 粉紫渐变主按钮（1.23.325 与音乐页主按钮同系统）
 struct PodPrimaryStyle: ButtonStyle {
     var height: CGFloat = 48
     var enabled = true
@@ -111,7 +123,9 @@ struct PodPrimaryStyle: ButtonStyle {
             .frame(maxWidth: .infinity)
             .frame(height: max(44, height))
             .background {
-                Capsule().fill(enabled ? PodTheme.acc : PodTheme.acc.opacity(0.28))
+                Capsule().fill(enabled ? AnyShapeStyle(LinearGradient(colors: [PodTheme.acc, Color(red: 0.380, green: 0.227, blue: 0.416)],
+                                                                      startPoint: .leading, endPoint: .trailing))
+                                       : AnyShapeStyle(PodTheme.acc.opacity(0.28)))
                     .overlay { Capsule().stroke(Color.white.opacity(enabled ? 0.35 : 0.08), lineWidth: 0.6) }
                     .shadow(color: Color.black.opacity(enabled ? 0.3 : 0), radius: 11, y: 8)
             }
@@ -190,7 +204,7 @@ struct PodBadge: View {
     }
 }
 
-/// 分类胶囊（选中 = 香槟描边）
+/// 分类胶囊（选中 = 荧光粉描边）
 struct PodChip: View {
     var title: String
     var on = false
@@ -242,7 +256,7 @@ struct PodFlow: Layout {
     }
 }
 
-/// 细进度条（香槟色）
+/// 细进度条（荧光粉）
 struct PodBar: View {
     var frac: Double
     var body: some View {
@@ -256,42 +270,10 @@ struct PodBar: View {
     }
 }
 
-/// 静态背景图（JPEG，scaledToFill + clipped，按 focusX 取景；不动画）
-struct PodBackdropImage: View {
-    var name: String
-    /// 横向取景点（0 左 … 1 右）
-    var focusX: CGFloat = 0.5
-    var aspect: CGFloat
-    var body: some View {
-        GeometryReader { g in
-            let h: CGFloat = max(g.size.height, g.size.width / aspect)
-            let w: CGFloat = h * aspect
-            let off: CGFloat = min(0, max(g.size.width - w, g.size.width / 2 - w * focusX))
-            Image(name)
-                .resizable()
-                .frame(width: w, height: h)
-                .offset(x: off)
-        }
-        .clipped()
-        .allowsHitTesting(false)
-    }
-}
-
-/// 推入页底色：近黑暖底 + 湖面图（可选）
+/// 推入页底色：1.23.325 深海军蓝 + 固定极光（原湖面风景图撤下）；lake 参数保留兼容调用处
 struct PodPageBackground: View {
     var lake = true
-    var body: some View {
-        ZStack {
-            PodTheme.bg
-            if lake {
-                PodBackdropImage(name: "PodcastBgLake", focusX: 0.5, aspect: 900.0 / 1613.0)
-                    .opacity(0.55)
-                LinearGradient(colors: [PodTheme.bg, PodTheme.bg.opacity(0.75), PodTheme.bg.opacity(0.2), PodTheme.bg.opacity(0.55)],
-                               startPoint: .top, endPoint: .bottom)
-            }
-        }
-        .ignoresSafeArea()
-    }
+    var body: some View { PodcastAuroraBackground() }
 }
 
 /// 推入页统一外观：深色、透明导航栏、量宽度
@@ -384,8 +366,8 @@ extension View {
 struct PodSheetBackground: View {
     var body: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            LinearGradient(colors: [Color(red: 0.25, green: 0.21, blue: 0.17).opacity(0.92), PodTheme.bg2.opacity(0.96)],
+            Rectangle().fill(.ultraThinMaterial).opacity(0.22)
+            LinearGradient(colors: [PodTheme.bg2.opacity(0.85), PodTheme.bg.opacity(0.95)],
                            startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
