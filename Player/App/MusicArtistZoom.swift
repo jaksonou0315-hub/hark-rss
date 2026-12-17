@@ -66,7 +66,6 @@ struct ArtistParallaxBackdrop<Content: View>: View {
         ZStack {
             Color.black.ignoresSafeArea()
             content
-                .environment(\.musicBackdropScroll, scroll)   // 1.23.252 补 第五阶段：光斑额外随滚动视差
                 .padding(.top, -40)
                 .padding(.bottom, -160)
                 .modifier(MusicBackdropParallax(scroll: scroll))
