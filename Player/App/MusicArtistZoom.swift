@@ -26,7 +26,7 @@ final class ArtistHeaderScroll {
     }
 
     /// 1.23.252 补 连续进度（不再是 280pt 一刀切的 collapsed）：顶栏背景 透明 → 毛玻璃
-    var glass: CGFloat { MusicMotion.progress(y, hero - 380, hero - 160) }
+    var glass: CGFloat { MusicMotion.progress(y, max(hero - 240, 60), max(hero - 120, 180)) }   // 1.23.299 顶部 y=0 必须为 0（旧 hero-380 在头图收至 38% 后为负，顶栏玻璃在顶部就半显、底边成横带）
     /// 顶栏小标题淡入（和页面大标题的缩小淡出重叠，见 MusicHeaderTitle）
     var title: CGFloat { MusicMotion.progress(y, hero - 290, hero - 170) }
 }
@@ -80,13 +80,22 @@ struct ArtistParallaxBackdrop<Content: View>: View {
 struct ArtistTopGlass: View {
     let scroll: ArtistHeaderScroll
     var body: some View {
-        Color.clear
-            .frame(height: 46)
-            .frame(maxWidth: .infinity)
-            .background(.regularMaterial, ignoresSafeAreaEdges: .top)
-            .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5) }
-            .opacity(Double(scroll.glass))
-            .allowsHitTesting(false)
+        // 1.23.299 去掉头图中间横向模糊带：旧版 46pt 矩形玻璃 + 底部 0.5pt 白线，
+        // 且 glass 进度在顶部就 >0，玻璃底边在头图上切出一道硬边。
+        // 现在玻璃延伸到状态栏、下沿用渐变 mask 平滑淡出、无分隔线，顶部完全透明。
+        VStack(spacing: 0) {
+            MusicGlassSurface(shape: Rectangle(), clear: true, rim: false)
+                .frame(height: 118)
+                .frame(maxWidth: .infinity)
+                .mask(LinearGradient(stops: [.init(color: .white, location: 0),
+                                             .init(color: .white, location: 0.62),
+                                             .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+            Spacer(minLength: 0)
+        }
+        .ignoresSafeArea(edges: .top)
+        .opacity(Double(scroll.glass))
+        .allowsHitTesting(false)
     }
 }
 

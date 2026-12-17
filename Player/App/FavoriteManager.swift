@@ -109,8 +109,9 @@ struct FavoriteButton: View {
                 .contentShape(Circle())
                 .background {
                     if glass {
-                        Circle().fill(.ultraThinMaterial)
-                            .overlay { Circle().stroke(Color.white.opacity(0.14), lineWidth: 0.8) }
+                        MusicGlassSurface(shape: Circle(),
+                                          tint: isFavorite ? MusicGlassTone.pink.opacity(0.45) : nil,
+                                          glow: isFavorite, interactive: true)
                     }
                 }
         }

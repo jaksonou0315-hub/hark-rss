@@ -160,7 +160,7 @@ struct MusicBGPicker: View {
                     VStack(spacing: 6) {
                         MusicBackdropView(style: s, cover: player.current?.cover, video: video)
                             .frame(height: 120)
-                            .overlay(VStack(spacing: 5) { ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 4).fill(.ultraThinMaterial).frame(height: 14) } }.padding(8))
+                            .overlay(VStack(spacing: 5) { ForEach(0..<3, id: \.self) { _ in MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 4, style: .continuous), clear: true).frame(height: 14) } }.padding(8))
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(raw == s.rawValue ? Color.orange : .clear, lineWidth: 2.5))
                         Text(s.title).font(.caption2).lineLimit(1).foregroundStyle(.primary)

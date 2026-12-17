@@ -742,7 +742,8 @@ struct MusicArtistView: View {
         let collabs = MusicArtistData.collabs(name)
         let latest = albums.first
         let w = Device.windowSize.width
-        let heroH = min(w * 1.25, 680) // 1.23.118
+        // 1.23.297 头图收至约屏高 38%（旧 w*1.25 铺太满，整页被封面棕色吞掉）
+        let heroH = min(max(Device.windowSize.height * 0.38, 300), 430)
         let heroCover = photo ?? latest?.cover
         // 1.23.252 补 歌手照用能拿到的最高清版本（Deezer 1800px，拿不到退回原地址）；先显示已缓存的普通版
         let heroHi = ArtistPhotoStore.hiRes(heroCover)
@@ -756,6 +757,23 @@ struct MusicArtistView: View {
                     withAnimation(.easeInOut(duration: MusicMotion.crossfade)) { palette = l.pal }
                 }
             }
+            // 1.23.297 整页底深蓝紫 + 粉/蓝光晕：头图区透出歌手照，往下强渐隐到深蓝紫，
+            // 封面棕色只留在头图区（真机整页棕黄浑浊）
+            ZStack {
+                LinearGradient(stops: [.init(color: .clear, location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.18), location: 0.22),
+                                       .init(color: MusicHomePalette.base.opacity(0.45), location: 0.38),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.72), location: 0.50),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.88), location: 0.60),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.97), location: 1)],   // 1.23.299 多段平滑，无横带
+                               startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.20), .clear],   // #D94FD8
+                               center: UnitPoint(x: 0.02, y: 0.42), startRadius: 0, endRadius: 300)
+                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.16), .clear],   // #2456E6
+                               center: UnitPoint(x: 0.98, y: 0.62), startRadius: 0, endRadius: 320)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         if wideArtist {
             HStack(alignment: .top, spacing: 8) {
                 ScrollView {
@@ -783,17 +801,17 @@ struct MusicArtistView: View {
                     .frame(width: w, height: heroH)
                     .clipped()
                     // 1.23.132 底部渐隐到毛玻璃背景（不再盖一块纯色）
-                    .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .mask(LinearGradient(stops: [.init(color: .white, location: 0), .init(color: .white, location: 0.55), .init(color: .white.opacity(0.72), location: 0.78), .init(color: .white.opacity(0.32), location: 0.92), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))   // 1.23.299 多段平滑渐隐，中段无斜率突变横带
                     .modifier(ArtistParallaxHero(height: heroH))   // 1.23.252 补 0.5x 视差 + 1.0→0.85 缩小 + 淡出，下拉最多放大 1.15x
                 artistHead(name: name, all: all, accent: accent)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 20).padding(.top, -96)
+                .padding(.horizontal, 16).padding(.top, -104)
 
                 // 1.23.279 参考图 15：最新发行（左）| 常听歌曲（右，每页 4 首，可横滑翻页）
                 artistDuo(latest, songs: songs, name: name, all: all, w: w)
                 artistSections(name: name, songs: songs, full: full, small: small, collabs: collabs, videos: videos, spellings: spellings, w: w, skipSongs: true)
             }
-            .padding(.bottom, 120)
+            .padding(.bottom, 132)
         }
         .ignoresSafeArea(edges: .top)
         .onScrollGeometryChange(for: CGFloat.self) { g in
@@ -852,8 +870,8 @@ struct MusicArtistView: View {
     }
 
     private func sectionTitle(_ t: String) -> some View {
-        Text(t).font(.system(size: 22, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20).padding(.top, 30).padding(.bottom, 12)
+        Text(t).font(.system(size: 18.5, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 7)
     }
 
     /// 歌曲横向分页：每列 4 首，一屏一列
@@ -873,7 +891,7 @@ struct MusicArtistView: View {
                         }
                     }
                     .padding(.vertical, 4)
-                    .musicGlassLite(20)       // 1.23.275 每列一张轻玻璃卡
+                    .musicGlass(20)       // 1.23.297 每列一张真 Liquid Glass 卡
                     .frame(width: colW, alignment: .top)
                 }
             }
@@ -886,7 +904,7 @@ struct MusicArtistView: View {
     /// 专辑 / 单曲与 EP：一排玻璃相框封面（参考图 15：一屏约 4 张，名字 +（年份））
     private func albumRow(_ list: [MusicAlbum], _ row: String) -> some View {
         let base: CGFloat = hSize == .regular ? artistAvail : Device.windowSize.width
-        let side: CGFloat = min(max(floor((base - 32 - 3 * 12) / 4) - 10, 72), 150)
+        let side: CGFloat = min(max(floor((base - 32 - 3 * 12) / 4) - 10, 68), 80)   // 1.23.297 参考图 4 列小封面
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(list) { a in
@@ -898,11 +916,11 @@ struct MusicArtistView: View {
                             .overlay(alignment: .topTrailing) {
                                 if selecting { MusicCheck(on: picked.contains("album:" + a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
                             }
-                            .musicLGFrame(10, inset: 5)
+                            .musicLGFrame(10, inset: 5, live: true)
                             .padding(.bottom, 4)
-                        Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                        Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
                         Text(a.year.map { "(\($0))" } ?? "\(a.tracks.count) 首")
-                            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.5))
+                            .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.5))
                     }
                     .frame(width: side + 10)
                     if selecting {
@@ -923,12 +941,13 @@ struct MusicArtistView: View {
 
     @ViewBuilder private func artistDuo(_ latest: MusicAlbum?, songs: (list: [MusicTrack], played: Bool), name: String, all: [MusicTrack], w: CGFloat) -> some View {
         let inner: CGFloat = max(0, w - 32)
-        let leftW: CGFloat = floor(inner * 0.45)
-        let rightW: CGFloat = latest == nil ? inner : inner - leftW - 12
-        HStack(alignment: .top, spacing: 12) {
+        let leftW: CGFloat = min(155, floor(inner * 0.44))   // 1.23.298 最新发行卡宽约 155
+        let rightW: CGFloat = latest == nil ? inner : inner - leftW - 10
+        GlassGroup(spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
             if let a = latest {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("最新发行").font(.system(size: 22, weight: .bold)).lineLimit(1).frame(minHeight: 44)
+                    Text("最新发行").font(.system(size: 18.5, weight: .bold)).lineLimit(1).frame(minHeight: 28)
                     latestCard(a, width: leftW)
                 }
                 .frame(width: leftW, alignment: .leading)
@@ -936,23 +955,24 @@ struct MusicArtistView: View {
             if !songs.list.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text(songs.played ? "常听歌曲" : "热门歌曲").font(.system(size: 22, weight: .bold)).lineLimit(1)
+                        Text(songs.played ? "常听歌曲" : "热门歌曲").font(.system(size: 18.5, weight: .bold)).lineLimit(1)
                         Spacer(minLength: 4)
                         NavigationLink(value: MusicRoute.artistSongs(MusicEntity.artistID(name))) { MusicLGSeeAll() }
                             .buttonStyle(.plain)
                     }
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 28)
                     songPages(Array(songs.list.prefix(20)), all: songs.list, width: rightW)
                 }
                 .frame(width: rightW, alignment: .leading)
             }
         }
-        .padding(.horizontal, 16).padding(.top, 20)
+        }
+        .padding(.horizontal, 16).padding(.top, 14)
         .musicStagger(shown, 3, reduceMotion)
     }
 
     private func latestCard(_ a: MusicAlbum, width: CGFloat) -> some View {
-        let side: CGFloat = max(60, width - 32)
+        let side: CGFloat = max(60, width - 20)
         return NavigationLink(value: MusicZoom.route(a.id, "latest#" + scope)) {
             VStack(spacing: 4) {
                 MusicCover(cover: a.cover, size: side, corner: 12, gen: (a.title, a.artist))
@@ -960,15 +980,23 @@ struct MusicArtistView: View {
                     .musicCoverRim(12)
                     .musicLGFrame(12, inset: 5)
                     .padding(.bottom, 6)
-                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 16, weight: .semibold)).lineLimit(2)
+                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 14, weight: .semibold)).lineLimit(2)
                     .multilineTextAlignment(.center)
-                Text(a.year.map { String($0) } ?? "\(a.tracks.count) 首歌曲").font(.system(size: 14)).foregroundStyle(.white.opacity(0.55))
+                Text(a.year.map { String($0) } ?? "\(a.tracks.count) 首歌曲").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
             }
-            .padding(.vertical, 11).padding(.horizontal, 6)
+            .padding(.vertical, 8).padding(.horizontal, 8)
             .frame(width: width)
             .background {
-                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
-                                  tint: MusicGlassTone.pink.opacity(0.28), clear: true, glow: true)
+                // 1.23.297 玻璃相框：半透明深色真玻璃 + 粉色高光边辉光（旧版粉 tint 太重像实心粉）
+                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                                  tint: MusicGlassTone.pink.opacity(0.16), clear: true, glow: true)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .stroke(LinearGradient(colors: [Color(red: 1, green: 0.45, blue: 0.85).opacity(0.55),
+                                                            Color.white.opacity(0.15),
+                                                            Color(red: 0.40, green: 0.65, blue: 1).opacity(0.35)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                    }
             }
         }
         .buttonStyle(.plain)
@@ -982,7 +1010,7 @@ struct MusicArtistView: View {
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(cols.indices, id: \.self) { c in
-                    VStack(spacing: 8) {
+                    VStack(spacing: 6) {
                         ForEach(cols[c]) { t in
                             ArtistSongMini(track: t, plays: user.plays[t.id] ?? 0, top: top, select: sel(t)) {
                                 player.play(all, start: all.firstIndex { $0.id == t.id } ?? 0)
@@ -1000,36 +1028,44 @@ struct MusicArtistView: View {
 
     private func header(_ title: String, _ route: MusicRoute) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(size: 22, weight: .bold))
+            Text(title).font(.system(size: 18.5, weight: .bold))
             Spacer()
             NavigationLink(value: route) { MusicLGSeeAll() }
                 .buttonStyle(.plain)
         }
-        .padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 8)
+        .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 7)
     }
 
     // MARK: 1.23.275 抽出来的分块（手机单栏 / iPad 宽屏两栏共用）
 
     private func artistHead(name: String, all: [MusicTrack], accent: Color) -> some View {
-        VStack(spacing: 16) {
-            // 1.23.252 补 逐项出现：名字 → 简介摘要 → 播放 / 收藏全部，错开 60ms；名字随滚动连续缩小淡出
-            Text(ArtistAlias.display(name)).font(.system(size: 40, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
-                .multilineTextAlignment(.center).shadow(color: .black.opacity(0.35), radius: 8, y: 2)
+        VStack(spacing: 12) {
+            // 1.23.297 名字 34 居中 + 下方渐隐暗罩（真机名字压封面文字看不清）；随滚动连续缩小淡出
+            Text(ArtistAlias.display(name)).font(.system(size: 34, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
+                .multilineTextAlignment(.center).shadow(color: .black.opacity(0.45), radius: 8, y: 2)
+                .padding(.horizontal, 18).padding(.vertical, 6)
+                .background {
+                    Capsule().fill(LinearGradient(colors: [.clear, Color.black.opacity(0.42), .clear],
+                                                  startPoint: .leading, endPoint: .trailing))
+                        .blur(radius: 14)
+                }
                 .modifier(MusicHeaderTitle())
                 .musicStagger(shown, 0, reduceMotion)
             ArtistBlurb(name: name)
                 .musicStagger(shown, 1, reduceMotion)
             // 1.23.279 参考图 15：播放（粉色玻璃）/ 随机（无色玻璃）两颗胶囊；右边玻璃圆钮
             // 1.23.291 改为收藏歌手本身（进统一收藏系统，不再逐首收藏全部歌曲）
-            HStack(spacing: 12) {
-                MusicLGPlayPair(height: 48, disabled: all.isEmpty, onPlay: { player.play(all) }, onShuffle: { player.play(all, shuffled: true) })
-                FavoriteButton(isFavorite: fav.isArtistFavorite(MusicEntity.artistID(name)),
-                               size: 19, glass: true, frameSize: 48) {
-                    fav.toggleArtist(MusicEntity.artistID(name))
+            GlassGroup(spacing: 10) {
+                HStack(spacing: 10) {
+                    MusicLGPlayPair(height: 44, fontSize: 15, disabled: all.isEmpty, onPlay: { player.play(all) }, onShuffle: { player.play(all, shuffled: true) })
+                    FavoriteButton(isFavorite: fav.isArtistFavorite(MusicEntity.artistID(name)),
+                                   size: 18, glass: true, frameSize: 44) {
+                        fav.toggleArtist(MusicEntity.artistID(name))
+                    }
                 }
             }
-            .frame(maxWidth: 520)
-            .padding(.horizontal, 8)
+            .frame(maxWidth: 380)
+            .padding(.horizontal, 4)
             .musicStagger(shown, 2, reduceMotion)
         }
     }
@@ -2010,14 +2046,12 @@ struct GrainOverlay: View {
 extension View {
     /// 播放页按钮底板：半透明磨砂 + 封面色
     func npGlass(_ tint: UIColor?, deep: Bool, r: CGFloat = 26) -> some View {
-        background(
-            ZStack {
-                RoundedRectangle(cornerRadius: r, style: .continuous).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: r, style: .continuous)
-                    .fill((deep ? CoverTint.vividDeep(tint) : CoverTint.vivid(tint)).opacity(deep ? 0.75 : 0.3))
-            }
-            .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 0.5))
-        )
+        // 1.23.297 播放页按钮底板走真 Liquid Glass（regular + interactive，封面色 tint）
+        background {
+            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: r, style: .continuous),
+                              tint: (deep ? CoverTint.vividDeep(tint) : CoverTint.vivid(tint)).opacity(deep ? 0.60 : 0.28),
+                              interactive: true)
+        }
     }
 }
 

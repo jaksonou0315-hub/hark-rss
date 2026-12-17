@@ -27,10 +27,14 @@ struct MusicGlassSurface<S: Shape>: View {
     /// 大卡片用 clear（更通透，后面的背景透出来）；按钮 / 胶囊用 regular
     var clear: Bool = false
     var glow: Bool = false
+    /// 1.23.297 按钮 / 胶囊 / 圆钮用 interactive（按压有真玻璃形变）；大卡片不用，省性能
+    var interactive: Bool = false
+    /// 顶栏那种贴边玻璃不要描边
+    var rim: Bool = true
 
     var body: some View {
         base
-            .overlay { shape.stroke(tint == nil ? MusicGlassTone.rim : MusicGlassTone.rimOn, lineWidth: 0.8) }
+            .overlay { if rim { shape.stroke(tint == nil ? MusicGlassTone.rim : MusicGlassTone.rimOn, lineWidth: 0.8) } }
             .shadow(color: glowColor, radius: glow ? 12 : 0)
     }
 
@@ -42,9 +46,9 @@ struct MusicGlassSurface<S: Shape>: View {
     @ViewBuilder private var base: some View {
         if #available(iOS 26.0, *) {
             if clear {
-                Color.clear.glassEffect(Glass.clear.tint(tint), in: shape)
+                Color.clear.glassEffect(Glass.clear.tint(tint).interactive(interactive), in: shape)
             } else {
-                Color.clear.glassEffect(Glass.regular.tint(tint), in: shape)
+                Color.clear.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
             }
         } else {
             ZStack {
@@ -60,16 +64,13 @@ struct MusicGlassSurface<S: Shape>: View {
     }
 }
 
-/// 轻玻璃：密集列表行 / 玻璃卡片里面的小格子（不叠真玻璃）
+/// 1.23.297 全部 Liquid Glass 2.0：原轻玻璃（半透明白底模拟）改走真 glassEffect（clear 通透），
+/// 行卡 / 相框 / 小格子同屏多张也统一真折射；选中态粉色 tint。旧系统由 MusicGlassSurface 退 Material。
 struct MusicGlassLite<S: Shape>: View {
     var shape: S
     var on: Bool = false
     var body: some View {
-        ZStack {
-            shape.fill(Color.white.opacity(on ? 0.10 : 0.055))
-            if on { shape.fill(MusicGlassTone.pink.opacity(0.22)) }
-        }
-        .overlay { shape.stroke(on ? MusicGlassTone.rimOn : MusicGlassTone.rim, lineWidth: 0.7) }
+        MusicGlassSurface(shape: shape, tint: on ? MusicGlassTone.pink.opacity(0.35) : nil, clear: true, glow: on)
     }
 }
 
@@ -82,14 +83,14 @@ extension View {
     /// 玻璃胶囊；on = 粉色染色 + 发光
     func musicGlassCapsule(_ on: Bool = false, tint: Color = MusicGlassTone.pink) -> some View {
         background {
-            MusicGlassSurface(shape: Capsule(), tint: on ? tint.opacity(0.62) : nil, glow: on)
+            MusicGlassSurface(shape: Capsule(), tint: on ? tint.opacity(0.62) : nil, glow: on, interactive: true)
         }
     }
 
     /// 玻璃圆钮；on = 粉色染色 + 发光
     func musicGlassCircle(_ on: Bool = false, tint: Color = MusicGlassTone.pink) -> some View {
         background {
-            MusicGlassSurface(shape: Circle(), tint: on ? tint.opacity(0.62) : nil, glow: on)
+            MusicGlassSurface(shape: Circle(), tint: on ? tint.opacity(0.62) : nil, glow: on, interactive: true)
         }
     }
 

@@ -313,7 +313,7 @@ struct MusicRegionRow: View {
         let list = MusicRegion.allCases.filter { (cnt[$0] ?? 0) > 0 }
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Text("地区").font(.system(size: 20, weight: .bold)).padding(.top, 22).padding(.bottom, 8)   // 1.23.288 参考图分区标题 20pt
+                Text("地区").font(.system(size: 18.5, weight: .bold)).padding(.top, 18).padding(.bottom, 7)   // 1.23.288 参考图分区标题 20pt
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 10) {
                         ForEach(list, id: \.self) { r in
@@ -360,14 +360,14 @@ struct MusicRegionRow: View {
                     .frame(width: 36, height: 36)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(r.title).font(.system(size: 15, weight: .bold)).lineLimit(1).truncationMode(.tail)
+                Text(r.title).font(.system(size: 14, weight: .bold)).lineLimit(1).truncationMode(.tail)
                 Text("\(MusicLG.count(count)) 首").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.8)
             }
             Spacer(minLength: 0)
         }
         .padding(.leading, 7).padding(.trailing, 10)
-        .frame(width: 118, height: 50)
+        .frame(width: 112, height: 48)
         .contentShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
         .background { MusicHomeGlass(shape: RoundedRectangle(cornerRadius: 25, style: .continuous)) }
     }

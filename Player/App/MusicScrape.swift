@@ -514,7 +514,7 @@ struct MusicScrapeResults: View {
         .searchable(text: $q, prompt: "歌名、歌手")
         .onSubmit(of: .search) { search() }
         .disabled(applying)
-        .overlay { if applying { ProgressView("正在写入").padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
+        .overlay { if applying { ProgressView("正在写入").padding(20).background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous), clear: true) } } }
         .alert("写入失败（没有封面，或这首歌已不在音乐库里）", isPresented: $failed) { Button("好", role: .cancel) {} }
         .task {
             guard !searched, q.isEmpty else { return }

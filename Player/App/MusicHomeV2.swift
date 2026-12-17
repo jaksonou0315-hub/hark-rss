@@ -5,7 +5,7 @@ import SwiftUI
 // 尺寸按屏宽放大、Cover Flow 从第 0 张起步导致左侧没封面、领奖台粉色实心、常听艺术家空灰圈。
 // 本文件是干净重写：固定深蓝紫极光背景 + 蓝紫通透玻璃卡 + 参考图绝对尺寸（440 宽不放大），
 // 数据 / 点击 / 路由全部复用 MusicStore / MusicPlayer / MusicUserData 与现有路由。
-// 旧 MusicHome.swift 保留（听歌排行整页 MusicChartView、最近添加整页等还在用），主页入口切到这里。
+// MusicHome.swift 只留共用件（听歌排行整页 MusicChartView、最近添加整页等），旧主页本体已于 1.23.299 删除。
 // 顶部通道分类 / 导航栏、底部标签栏不动。
 
 // MARK: 背景：随机专辑封面主角 + 弱极光环境光（1.23.295 精细化打磨）
@@ -17,6 +17,21 @@ import SwiftUI
 // 两层交叉切换 1000ms（下一张提前加载好再淡入，背景缩放 1.04→1.0），
 // 环境光主色从背景封面提取、1200ms 过渡；音乐库为空 / 无封面用默认极光渐变。
 // 背景是固定层（不随滚动），无颜色断层；小尺寸绘制再放大，blur 成本约 1/9，滚动不掉帧。
+
+/// 1.23.299 背景色板（按用户参考图 + 极光图校准，环境光/边缘霓虹一律用这套准确色值，不偏灰不偏棕）：
+/// 底色深海军蓝 #07081A–#0B0E2A；粉紫霓虹 #D94FD8 / #B355C5；亮粉强调 #FF4FC3；
+/// 紫 #7B4FE0；蓝 #2456E6；青 #12B5D6。
+/// 极光光带布局照极光图：粉紫带从右上斜落、蓝带左中、青光左下。
+enum MusicHomePalette {
+    static let baseDeep = Color(red: 0.027, green: 0.031, blue: 0.102)   // #07081A
+    static let base = Color(red: 0.043, green: 0.055, blue: 0.165)       // #0B0E2A
+    static let neonPinkPurple = AuroraRGB(r: 0.851, g: 0.310, b: 0.847)  // #D94FD8
+    static let neonPurple = AuroraRGB(r: 0.702, g: 0.333, b: 0.773)      // #B355C5
+    static let accentPink = AuroraRGB(r: 1.000, g: 0.310, b: 0.765)      // #FF4FC3
+    static let violet = AuroraRGB(r: 0.482, g: 0.310, b: 0.878)          // #7B4FE0
+    static let blue = AuroraRGB(r: 0.141, g: 0.337, b: 0.902)            // #2456E6
+    static let cyan = AuroraRGB(r: 0.071, g: 0.710, b: 0.839)            // #12B5D6
+}
 
 struct AuroraRGB: Equatable {
     var r: Double, g: Double, b: Double
@@ -59,7 +74,7 @@ final class MusicHomeScrollState: ObservableObject {
 
 /// 1.23.295 顶部通道胶囊随主页滚动连续淡出（只动透明度，不动结构 / 功能）：
 /// 单独小视图订阅滚动进度，MusicView 本体不订阅，滚动时不整页重算。
-/// 淡到 0.35 后停住；进度过 0.6 禁用点按防误触，滚回顶部自动恢复。
+/// 1.23.296 真机淡到 0.35 仍透字压内容：淡到 0.12 + 背后垫深色毛玻璃底，进度过 0.6 禁用点按，滚回恢复。
 struct MusicHomeScrollFade<Content: View>: View {
     var active: Bool
     @ViewBuilder var content: Content
@@ -67,21 +82,27 @@ struct MusicHomeScrollFade<Content: View>: View {
     var body: some View {
         let p = active ? scroll.progress : 0
         content
-            .opacity(1 - 0.65 * p)
+            .background {
+                MusicHomeGlass(shape: Capsule(), tint: Color.black.opacity(0.35), clear: false)
+                    .overlay { Capsule().fill(Color.black.opacity(0.30)) }
+                    .overlay { Capsule().stroke(Color.white.opacity(0.10), lineWidth: 0.8) }
+                    .padding(.horizontal, -8).padding(.vertical, -4)
+                    .opacity(p)
+            }
+            .opacity(1 - 0.88 * p)
             .allowsHitTesting(p < 0.6)
     }
 }
 
-// 注意：不能叫 MusicHomeAurora——MusicCoverFlowV10.swift 已有同名 View（旧主页在用），重名导致 1.23.293 编译失败
+// 旧名 MusicHomeAurora 曾与已删的 MusicCoverFlowV10 同名 View 重名导致 1.23.293 编译失败，保留 Engine 后缀
 @MainActor
 final class MusicHomeAuroraEngine: ObservableObject {
     static let shared = MusicHomeAuroraEngine()
     /// 参考图默认极光：粉紫 / 蓝 / 青 / 深紫
+    /// 默认极光 = 色板四色：粉紫 #D94FD8 / 蓝 #2456E6 / 青 #12B5D6 / 紫 #7B4FE0
     static let fallback: [AuroraRGB] = [
-        AuroraRGB(r: 0.85, g: 0.35, b: 0.95),
-        AuroraRGB(r: 0.15, g: 0.35, b: 0.95),
-        AuroraRGB(r: 0.05, g: 0.75, b: 0.85),
-        AuroraRGB(r: 0.45, g: 0.25, b: 0.90),
+        MusicHomePalette.neonPinkPurple, MusicHomePalette.blue,
+        MusicHomePalette.cyan, MusicHomePalette.violet,
     ]
     @Published private(set) var key: String?
     private var from = MusicHomeAuroraEngine.fallback
@@ -148,7 +169,8 @@ final class MusicHomeAuroraEngine: ObservableObject {
         let m = vivid(main)
         let second = rest.first.map(vivid) ?? hueShift(m, 0.09)
         let third = rest.dropFirst().first.map(vivid) ?? hueShift(m, -0.09)
-        return [m, second, third, hueShift(second, 0.12)]
+        // 1.23.299 封面色向参考色板靠 45%：保留封面氛围，但不偏灰不偏棕
+        return [m, second, third, hueShift(second, 0.12)].enumerated().map { $0.element.mix(fallback[$0.offset], 0.45) }
     }
 
     private static func hsb(_ c: [Double]) -> (h: Double, s: Double, v: Double) {
@@ -194,7 +216,7 @@ struct MusicHomeBackdrop: View {
     }
 
     /// 基础背景：深蓝紫（参考图整页底色；曲库空时默认极光也铺在这上面）
-    private static let base = Color(red: 0.05, green: 0.05, blue: 0.15)
+    private static let base = MusicHomePalette.base   // #0B0E2A 深海军蓝
 
     var body: some View {
         GeometryReader { g in
@@ -209,11 +231,13 @@ struct MusicHomeBackdrop: View {
                 }
                 // 深蓝紫渐变遮罩（保文字清晰，只压背景不遮内容）：别压太黑，
                 // 顶部较透、隐约透出封面人像和粉紫蓝光，往下渐深托住卡片区
-                LinearGradient(stops: [.init(color: Color(red: 0.04, green: 0.04, blue: 0.14).opacity(0.38), location: 0),
-                                       .init(color: Color(red: 0.04, green: 0.04, blue: 0.14).opacity(0.50), location: 0.45),
-                                       .init(color: Color(red: 0.03, green: 0.03, blue: 0.12).opacity(0.64), location: 1)],
+                // 1.23.296 真机太黑：遮罩大幅减弱（顶 0.15→中 0.30→底 0.55），
+                // 封面氛围和粉紫蓝霓虹透得出来；卡片自带玻璃底，文字仍清晰
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.08), location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.22), location: 0.45),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.48), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                LinearGradient(colors: [Self.base.opacity(0.5), .clear],
+                LinearGradient(colors: [Self.base.opacity(0.10), .clear],
                                startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.16))
             }
             .frame(width: w, height: h)
@@ -245,14 +269,16 @@ struct MusicHomeBackdrop: View {
         let bands = MusicAudioEnergy.shared.bands(at: date, playing: player.playing,
                                                   envelope: energyEnvelope(at: date), reduceMotion: reduceMotion)
         return Canvas { ctx, size in
-            // 1.23.295 弱环境光：封面已是主角，光晕透明度约为旧极光的一半
-            blob(&ctx, size, colors[0], 0.15, x: 0.74, y: 0.04, r: 0.68, t: t, period: 16, phase: 0, energy: bands.low)
-            blob(&ctx, size, colors[1], 0.12, x: 0.16, y: 0.50, r: 0.72, t: t, period: 19, phase: 2.1, energy: bands.mid)
-            blob(&ctx, size, colors[2], 0.09, x: 0.36, y: 0.82, r: 0.60, t: t, period: 14, phase: 4.2, energy: bands.high)
-            blob(&ctx, size, colors[3], 0.07, x: 0.92, y: 0.74, r: 0.55, t: t, period: 17.5, phase: 1.3, energy: bands.overall * 0.7)
-            // 参考图左右边缘霓虹：左粉紫、右蓝，固定色透出（不随封面主色变）
-            blob(&ctx, size, Color(red: 1, green: 0.35, blue: 0.85), 0.13, x: -0.05, y: 0.42, r: 0.55, t: t, period: 18, phase: 0.7, energy: bands.low * 0.6)
-            blob(&ctx, size, Color(red: 0.25, green: 0.55, blue: 1), 0.13, x: 1.05, y: 0.38, r: 0.55, t: t, period: 15, phase: 3.4, energy: bands.mid * 0.6)
+            // 1.23.296 真机整页近纯黑：光晕/边缘霓虹加回一档（封面提亮 + 遮罩减弱后一起才看得见）
+            // 极光图光带布局：粉紫带右上斜落（两团沿对角）、蓝带左中、青光左下
+            blob(&ctx, size, colors[0], 0.24, x: 0.86, y: 0.02, r: 0.62, t: t, period: 16, phase: 0, energy: bands.low)
+            blob(&ctx, size, MusicHomePalette.neonPurple.color, 0.18, x: 0.64, y: 0.30, r: 0.52, t: t, period: 17, phase: 1.1, energy: bands.low * 0.8)
+            blob(&ctx, size, colors[1], 0.20, x: 0.10, y: 0.50, r: 0.70, t: t, period: 19, phase: 2.1, energy: bands.mid)
+            blob(&ctx, size, colors[2], 0.16, x: 0.24, y: 0.88, r: 0.58, t: t, period: 14, phase: 4.2, energy: bands.high)
+            blob(&ctx, size, colors[3], 0.11, x: 0.92, y: 0.74, r: 0.55, t: t, period: 17.5, phase: 1.3, energy: bands.overall * 0.7)
+            // 边缘霓虹固定色板色：左亮粉 #FF4FC3、右蓝 #2456E6（不随封面主色变）
+            blob(&ctx, size, MusicHomePalette.accentPink.color, 0.26, x: -0.05, y: 0.42, r: 0.55, t: t, period: 18, phase: 0.7, energy: bands.low * 0.6)
+            blob(&ctx, size, MusicHomePalette.blue.color, 0.26, x: 1.05, y: 0.38, r: 0.55, t: t, period: 15, phase: 3.4, energy: bands.mid * 0.6)
         }
         .frame(width: w * s, height: h * s)
         .blur(radius: 32)
@@ -280,14 +306,22 @@ struct MusicHomeBackdrop: View {
     }
 }
 
-/// 1.23.295 背景主角：随机专辑封面全屏放大铺满 + Gaussian Blur（等效约 56pt）+ 主色环境光。
+/// 1.23.295 背景主角：随机专辑封面全屏放大铺满 + Gaussian Blur + 主色环境光。
 /// 与 Cover Flow / 当前播放两套独立：切 Cover Flow、切歌都不跟随；首次打开随机一张，
 /// 每次重新进入主页 / 下拉刷新重新随机（MusicHomeBackdropShuffle.generation）。
-/// 两层交叉切换：下一张提前加载好（显示后就预载再下一张），交叉淡入 1000ms、缩放 1.04→1.0，
-/// 环境光主色同步 1200ms 过渡（MusicHomeAuroraEngine）。曲库空 / 无封面 / 都加载失败时
-/// 不显示、回默认极光渐变。加载走 ArtworkManager thumb（512px 后台解码，body 不解图）；
-/// 0.34 倍小尺寸绘制 + blur 再放大，模糊不阻塞主线程、成本约 1/9。
-/// 减弱动态效果时直接换图不交叉、不缩放。
+/// 1.23.298 真机反馈「背景完全没变」后重写保证必然可见，排查结论：
+/// ① 封面加载路径与 MusicCover 完全相同（ArtworkManager.image(.thumb)，本地文件名/网络地址都认），
+///    Cover Flow 封面能显示说明 cover 格式没问题；
+/// ② 真正可疑的是旧 rotate() 的 rotating 布尔守卫 + .task(id:) 取消互相吞：
+///    代次变化时新 task 进 rotate 被守卫挡回、旧 task 被取消后 loadRandom 返回 nil，
+///    两边都没人再重试，layers 永远为空，只剩底色+极光（整页深灰紫）；
+/// ③ 候选逐个串行 await，网络封面（Emby 等）一张慢/失败要等满 20s 超时才试下一张；
+/// ④ 0.34 小尺寸 + scaleEffect 放大图层结构脆弱。
+/// 修法：序号（seq）代替布尔守卫、后到者胜不互相吞；候选优先已在内存缓存的封面（立刻显示），
+/// 未缓存的并发竞速取第一个成功的（6s 超时兜底）；候选池专辑封面 + 曲目封面；
+/// 图层简化为全屏 scaledToFill + blur 55（静态图 GPU 模糊可接受，交叉时短暂两层）；
+/// 两层显式共存交叉淡入、旧层延时移除；遮罩再减、封面提亮提饱和。
+/// 曲库空 / 无封面 / 都加载失败时不显示、回默认极光渐变。减弱动态效果直接换图。
 struct MusicHomeRandomBackdrop: View {
     var width: CGFloat
     var height: CGFloat
@@ -297,7 +331,8 @@ struct MusicHomeRandomBackdrop: View {
     @State private var layers: [Layer] = []
     /// 提前加载好的下一张（换背景时直接淡入，不等解码、不闪烁）
     @State private var preloaded: Layer?
-    @State private var rotating = false
+    /// 换背景序号：每次 rotate +1，await 回来序号变了就丢弃结果（后到者胜，不用布尔守卫）
+    @State private var seq = 0
 
     private struct Layer: Identifiable {
         var id = UUID()
@@ -317,99 +352,137 @@ struct MusicHomeRandomBackdrop: View {
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        // 首次 / 重新进入 / 下拉刷新（代次变化）换一张；曲库后加载完且还没背景时补一张
-        .task(id: shuffle.generation) { await rotate() }
-        .onChange(of: store.albums.count) { _, _ in
-            if layers.isEmpty { Task { await rotate() } }
-        }
+        // 首次 / 重新进入 / 下拉刷新（代次变化）换一张；曲库从空加载完（isEmpty 翻转）补一张。
+        // 只跟 isEmpty 不跟 albums.count，避免扫描中数量变化反复重随机
+        .task(id: "\(shuffle.generation)-\(store.albums.isEmpty)") { await rotate() }
     }
 
-    /// 随机换一张：优先用预载好的；候选 = 曲库专辑封面（去重），避开当前背景那张，
-    /// 逐个试加载（最多 6 张）；没候选 / 都失败就清空回默认极光。换完预载再下一张。
+    /// 随机换一张：优先用预载好的；没有就现加载（缓存优先 + 并发竞速）。
+    /// 没候选 / 都失败：已有背景就保留（别清掉），没有才回默认极光。
     private func rotate() async {
-        guard !rotating else { return }
-        rotating = true
-        defer { rotating = false }
+        seq += 1
+        let my = seq
         if let next = preloaded, next.cover != layers.last?.cover {
             preloaded = nil
             show(next)
-            await preload()
+            Task { await preload() }
             return
         }
         preloaded = nil
         guard let layer = await loadRandom(excluding: layers.last?.cover) else {
-            // 只有一张有封面的专辑时换不出新的：保留当前背景，别清掉
-            if !layers.isEmpty, store.albums.contains(where: { !($0.cover ?? "").isEmpty }) { return }
-            if !layers.isEmpty {
-                if reduceMotion { layers = [] }
-                else { withAnimation(.easeInOut(duration: 1.0)) { layers = [] } }
-            }
-            await MusicHomeAuroraEngine.shared.update(nil)
+            if layers.isEmpty { await MusicHomeAuroraEngine.shared.update(nil) }
             return
         }
-        if Task.isCancelled { return }
+        guard my == seq else { return }
         show(layer)
-        await preload()
+        Task { await preload() }
     }
 
     private func show(_ layer: Layer) {
-        if reduceMotion {
-            layers = [layer]
+        if reduceMotion || layers.isEmpty {
+            if reduceMotion { layers = [layer] }
+            else { withAnimation(.easeInOut(duration: 1.0)) { layers = [layer] } }
         } else {
-            // 新封面淡入、旧封面淡出同时进行（交叉 1000ms），旧层由 transition 移除
-            withAnimation(.easeInOut(duration: 1.0)) { layers = [layer] }
+            // 新旧两层显式共存交叉淡入 1000ms，旧层延时移除（不靠 transition 替换猜动画）
+            let old = layers
+            withAnimation(.easeInOut(duration: 1.0)) { layers = old + [layer] }
+            Task {
+                try? await Task.sleep(for: .seconds(1.1))
+                if layers.count > 1, layers.last?.id == layer.id { layers = [layer] }
+            }
         }
         // 环境光主色跟背景封面同步过渡（引擎内 1200ms 交叉渐变）
         Task { await MusicHomeAuroraEngine.shared.update(layer.cover) }
     }
 
-    /// 显示后提前加载下一张随机封面，下次换背景零等待
+    /// 显示后提前加载下一张随机封面，下次换背景零等待（独立 Task，不占 rotate）
     private func preload() async {
         guard preloaded == nil else { return }
-        preloaded = await loadRandom(excluding: layers.last?.cover)
+        let layer = await loadRandom(excluding: layers.last?.cover)
+        if preloaded == nil { preloaded = layer }
     }
 
+    /// 候选池：专辑封面 + 曲目封面去重。先扫内存缓存（thumb/hero 任一命中立刻用，
+    /// Cover Flow 显示过的封面都在缓存里，必然有图）；都没有才并发竞速加载最多 8 张，
+    /// 第一个成功就用，6 秒还没成功就放弃这一轮（图进缓存后下一轮命中）。
     private func loadRandom(excluding: String?) async -> Layer? {
         var pool: [String] = []
         var seen = Set<String>()
-        for a in store.albums {
-            guard let c = a.cover, !c.isEmpty, c != excluding,
-                  seen.insert(c).inserted else { continue }
+        for c in store.albums.compactMap(\.cover) + store.musicTracks.compactMap(\.cover) {
+            guard !c.isEmpty, c != excluding, seen.insert(c).inserted else { continue }
             pool.append(c)
         }
-        for cover in pool.shuffled().prefix(6) {
-            if Task.isCancelled { return nil }
-            guard let img = await ArtworkManager.shared.image(cover, .thumb) else { continue }
-            if Task.isCancelled { return nil }
-            return Layer(cover: cover, image: img)
+        guard !pool.isEmpty else { return nil }
+        let shuffled = pool.shuffled()
+        for cover in shuffled {
+            if let img = ArtworkManager.cached(cover, .thumb) ?? ArtworkManager.cached(cover, .hero) {
+                return Layer(cover: cover, image: img)
+            }
         }
-        return nil
+        let tries = Array(shuffled.prefix(8))
+        enum LoadResult { case layer(Layer), failed, timeout }
+        return await withTaskGroup(of: LoadResult.self) { group in
+            for cover in tries {
+                group.addTask {
+                    if let img = await ArtworkManager.shared.image(cover, .thumb) {
+                        return .layer(Layer(cover: cover, image: img))
+                    }
+                    if let img = await ArtworkManager.shared.image(cover, .hero) {
+                        return .layer(Layer(cover: cover, image: img))
+                    }
+                    return .failed
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(6))
+                return .timeout
+            }
+            var failed = 0
+            for await r in group {
+                switch r {
+                case .layer(let layer):
+                    group.cancelAll()
+                    return layer
+                case .timeout:
+                    group.cancelAll()
+                    return nil
+                case .failed:
+                    failed += 1
+                    if failed >= tries.count { group.cancelAll(); return nil }
+                }
+            }
+            return nil
+        }
     }
 }
 
-/// 背景封面一层：全屏放大铺满，0.34 倍小尺寸 + blur 19 再放大（等效约 56pt），
-/// 出现时缩放 1.04→1.0 缓慢落定（与交叉淡入同为 1000ms）；减弱动态效果时不缩放。
+/// 背景封面一层：全屏放大铺满 + blur 55 + 提亮提饱和，一眼看出是某张专辑封面模糊铺满。
+/// 1.23.298 简化图层（旧 0.34 小尺寸 + scaleEffect 放大结构脆弱，真机看不见氛围）；
+/// 静态图全屏 GPU 模糊成本可接受，交叉淡入时短暂两层。scale 1.12→1.08 缓慢落定，
+/// 同时盖住 blur 边缘的透明衰减；减弱动态效果固定 1.08。
 private struct MusicHomeBackdropLayer: View {
     var image: UIImage
     var width: CGFloat
     var height: CGFloat
     var reduceMotion: Bool
-    @State private var scale: CGFloat = 1.04
+    @State private var scale: CGFloat = 1.12
 
     var body: some View {
         Image(uiImage: image)
             .resizable()
             .scaledToFill()
-            .frame(width: width * 0.34, height: height * 0.34)
-            .clipped()
-            .blur(radius: 19)
-            .scaleEffect(1 / 0.34)
             .frame(width: width, height: height)
             .clipped()
-            .scaleEffect(reduceMotion ? 1 : scale)
+            .blur(radius: 55)
+            .saturation(1.45)
+            .brightness(0.06)
+            .contrast(1.08)
+            .scaleEffect(reduceMotion ? 1.08 : scale)
+            .frame(width: width, height: height)
+            .clipped()
             .onAppear {
-                if reduceMotion { scale = 1; return }
-                withAnimation(.easeOut(duration: 1.0)) { scale = 1 }
+                if reduceMotion { scale = 1.08; return }
+                withAnimation(.easeOut(duration: 1.0)) { scale = 1.08 }
             }
     }
 }
@@ -432,31 +505,51 @@ struct MusicHomeChannelBackdrop: View {
     }
 }
 
-// MARK: 毛玻璃卡（ultraThinMaterial 叠蓝紫深色半透明 + 粉蓝高光边；1.23.295 按参考图色彩降亮去塑料感）
-// Material 让卡片真正透出后面的极光并带层次；深色叠层压住 Material 在深底上发灰的问题。
+// MARK: Liquid Glass 2.0 主页玻璃（1.23.297 全部真 glassEffect，不再 ultraThinMaterial 模拟）
+// 大卡片 Glass.clear（通透、背景封面/极光折射透出），胶囊/圆钮 Glass.regular + interactive
+// （按压真玻璃形变）；tint 默认深蓝紫与参考图同色系，粉色场景传粉 tint。
+// iOS 26 以下退回原 Material 模拟（ultraThinMaterial + 蓝紫叠层 + 粉蓝高光边）。
 
 struct MusicHomeGlass<S: Shape>: View {
     var shape: S
     var tint: Color? = nil
+    /// true = Glass.clear 大卡片；false = Glass.regular 胶囊/圆钮
+    var clear: Bool = true
+    var interactive: Bool = false
+
+    private var glassTint: Color {
+        tint ?? Color(red: 0.16, green: 0.18, blue: 0.45).opacity(clear ? 0.30 : 0.22)
+    }
 
     var body: some View {
-        ZStack {
-            shape.fill(.ultraThinMaterial).opacity(0.6)
-            // 蓝紫半透明玻璃（参考图）：深蓝紫底色让卡片和背景同色系
-            shape.fill(Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.48))
-            shape.fill(LinearGradient(colors: [Color.white.opacity(0.07), Color.white.opacity(0.015),
-                                               Color(red: 0.45, green: 0.35, blue: 0.95).opacity(0.05)],
-                                      startPoint: .topLeading, endPoint: .bottomTrailing))
-            if let tint { shape.fill(tint) }
+        base
+            .overlay {
+                // 边框粉→白→蓝高光渐变、亮度克制（约 12%→5%），玻璃更通透不塑料
+                shape.stroke(LinearGradient(colors: [Color(red: 1, green: 0.45, blue: 0.85).opacity(0.14),
+                                                     Color.white.opacity(0.08),
+                                                     Color(red: 0.40, green: 0.65, blue: 1).opacity(0.12)],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
+            }
+            .shadow(color: Color.black.opacity(0.28), radius: 10, y: 5)
+    }
+
+    @ViewBuilder private var base: some View {
+        if #available(iOS 26.0, *) {
+            if clear {
+                Color.clear.glassEffect(Glass.clear.tint(glassTint).interactive(interactive), in: shape)
+            } else {
+                Color.clear.glassEffect(Glass.regular.tint(glassTint).interactive(interactive), in: shape)
+            }
+        } else {
+            ZStack {
+                shape.fill(.ultraThinMaterial).opacity(0.6)
+                shape.fill(Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.48))
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.07), Color.white.opacity(0.015),
+                                                   Color(red: 0.45, green: 0.35, blue: 0.95).opacity(0.05)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+                if let tint { shape.fill(tint) }
+            }
         }
-        .overlay {
-            // 1.23.295 边框粉→白→蓝高光渐变、亮度克制（约 12%→5%），玻璃更通透不塑料
-            shape.stroke(LinearGradient(colors: [Color(red: 1, green: 0.45, blue: 0.85).opacity(0.14),
-                                                 Color.white.opacity(0.08),
-                                                 Color(red: 0.40, green: 0.65, blue: 1).opacity(0.12)],
-                                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
-        }
-        .shadow(color: Color.black.opacity(0.28), radius: 10, y: 5)
     }
 }
 
@@ -466,7 +559,7 @@ extension View {
         background { MusicHomeGlass(shape: RoundedRectangle(cornerRadius: r, style: .continuous), tint: tint) }
     }
     func musicHomeGlassCapsule(tint: Color? = nil) -> some View {
-        background { MusicHomeGlass(shape: Capsule(), tint: tint) }
+        background { MusicHomeGlass(shape: Capsule(), tint: tint, clear: false, interactive: true) }
     }
 }
 
@@ -514,26 +607,26 @@ struct MusicHomePlayCircle: View {
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(Color.white)
             .frame(width: 28, height: 28)
-            .background { MusicHomeGlass(shape: Circle()) }
+            .background { MusicHomeGlass(shape: Circle(), clear: false, interactive: true) }
             .frame(width: 36, height: 36)
             .contentShape(Circle())
     }
 }
 
-/// 1.23.288 分区标题：20pt 粗 + 右边「查看全部 ›」
+/// 1.23.296 分区标题：19pt 粗（真机 440/393 宽上 20 偏大一圈） + 右边「查看全部 ›」
 private struct MusicHomeHeader<Dest: Hashable>: View {
     var title: String
     var route: Dest?
     var body: some View {
         HStack(alignment: .center) {
-            Text(title).font(.system(size: 20, weight: .bold)).lineLimit(1)
+            Text(title).font(.system(size: 18.5, weight: .bold)).lineLimit(1)
             Spacer()
             if let route {
                 NavigationLink(value: route) { MusicLGSeeAll() }
                     .buttonStyle(.plain)
             }
         }
-        .padding(.top, 22).padding(.bottom, 8)
+        .padding(.top, 18).padding(.bottom, 7)
     }
 }
 
@@ -579,18 +672,18 @@ struct MusicHomeV2: View {
             titleRow
                 .scaleEffect(1 - 0.16 * shrink, anchor: .leading)
                 .offset(y: -6 * shrink)
-                .opacity(1 - 0.30 * p)
+                .opacity(1 - 0.75 * p)
             if !flow.isEmpty {
                 MusicHomeFlowHero(albums: flow, current: $flowId, width: contentW + 32, wide: wide)
                     .padding(.horizontal, -16)
-                    .padding(.top, 12)
+                    .padding(.top, 10)
                     .scaleEffect(1 - 0.22 * shrink, anchor: .top)
                     .offset(y: -26 * shrink)
                     .opacity(1 - 0.85 * p)
                     .allowsHitTesting(p < 0.7)
             }
             playButtons(all)
-                .padding(.top, 12)
+                .padding(.top, 10)
                 .scaleEffect(1 - 0.06 * shrink, anchor: .top)
                 .offset(y: -16 * shrink)
                 .opacity(1 - 0.45 * p)
@@ -619,7 +712,7 @@ struct MusicHomeV2: View {
 
     private var titleRow: some View {
         HStack(alignment: .center, spacing: 10) {
-            Text("音乐").font(.system(size: 30, weight: .heavy)).lineLimit(1)
+            Text("音乐").font(.system(size: 26, weight: .heavy)).lineLimit(1)
             Spacer(minLength: 8)
             Button { NotificationCenter.default.post(name: .musicOpenSearch, object: nil) } label: {
                 MusicLGCircle(icon: "magnifyingglass", size: 40).frame(width: 44, height: 44)
@@ -644,9 +737,11 @@ struct MusicHomeV2: View {
     // MARK: 随机播放 / 全部播放（参考图：两颗等宽玻璃胶囊，高 46）
 
     private func playButtons(_ all: [MusicTrack]) -> some View {
-        HStack(spacing: 14) {
-            Button { player.play(all, shuffled: true) } label: { pill("随机播放", "shuffle", hot: true) }
-            Button { player.play(all) } label: { pill("全部播放", "play.fill") }
+        GlassGroup(spacing: 12) {
+            HStack(spacing: 12) {
+                Button { player.play(all, shuffled: true) } label: { pill("随机播放", "shuffle", hot: true) }
+                Button { player.play(all) } label: { pill("全部播放", "play.fill") }
+            }
         }
         .buttonStyle(MusicHomeCardPressStyle())
         .disabled(all.isEmpty)
@@ -657,22 +752,20 @@ struct MusicHomeV2: View {
 
     private func pill(_ title: String, _ icon: String, hot: Bool = false) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold))
             Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
         }
         .foregroundStyle(Color.white)
-        .frame(maxWidth: .infinity).frame(height: 46)
+        .frame(maxWidth: .infinity).frame(height: 44)
         .contentShape(Capsule())
         .background {
             if hot {
-                // 1.23.295 参考图：随机播放亮粉→紫渐变 + 粉色辉光，全部播放保持玻璃
-                Capsule().fill(LinearGradient(colors: [Color(red: 1, green: 0.30, blue: 0.75),
-                                                       Color(red: 0.62, green: 0.30, blue: 0.98)],
-                                              startPoint: .leading, endPoint: .trailing))
-                    .overlay { Capsule().stroke(Color.white.opacity(0.25), lineWidth: 0.8) }
+                // 1.23.297 随机播放：亮粉 tint 的真 Liquid Glass（regular + interactive）+ 粉色辉光
+                MusicHomeGlass(shape: Capsule(), tint: Color(red: 1, green: 0.30, blue: 0.75).opacity(0.62),
+                               clear: false, interactive: true)
                     .shadow(color: Color(red: 1, green: 0.35, blue: 0.80).opacity(0.45), radius: 12, y: 4)
             } else {
-                MusicHomeGlass(shape: Capsule())
+                MusicHomeGlass(shape: Capsule(), clear: false, interactive: true)
             }
         }
     }
@@ -684,12 +777,14 @@ struct MusicHomeV2: View {
         let list = Array(user.resolve(user.recent).filter { store.kind(of: $0) == .music }.prefix(cols * 2))
         if !list.isEmpty {
             MusicHomeHeader(title: "继续听", route: MusicRoute.recent)
-            let gap: CGFloat = 10
+            let gap: CGFloat = 8
             let cardW: CGFloat = floor((contentW - gap * CGFloat(cols - 1)) / CGFloat(cols))
             let grid: [GridItem] = Array(repeating: GridItem(.fixed(cardW), spacing: gap), count: cols)
-            LazyVGrid(columns: grid, alignment: .leading, spacing: gap) {
-                ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
-                    continueCard(t, list: list, index: i, width: cardW)
+            GlassGroup(spacing: gap) {
+                LazyVGrid(columns: grid, alignment: .leading, spacing: gap) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                        continueCard(t, list: list, index: i, width: cardW)
+                    }
                 }
             }
         }
@@ -699,9 +794,9 @@ struct MusicHomeV2: View {
         let now: Bool = player.current?.id == t.id
         return Button { player.play(list, start: i) } label: {
             HStack(spacing: 7) {
-                MusicCover(cover: t.cover, size: 42, corner: 9, gen: (t.title, t.artist)).musicCoverRim(9)
+                MusicCover(cover: t.cover, size: 40, corner: 9, gen: (t.title, t.artist)).musicCoverRim(9)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title).font(.system(size: 13, weight: .semibold))
+                    Text(t.title).font(.system(size: 13.5, weight: .semibold))
                         .lineLimit(1).truncationMode(.tail)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
                     Text(t.artist).font(.system(size: 11.5))
@@ -713,7 +808,7 @@ struct MusicHomeV2: View {
                 MusicHomePlayCircle(icon: now && player.playing ? "speaker.wave.2.fill" : "play.fill")
             }
             .padding(.leading, 8).padding(.trailing, 4)
-            .frame(width: width, height: 62)
+            .frame(width: width, height: 60)
             .contentShape(Rectangle())
             .musicHomeGlass(16)
         }
@@ -749,14 +844,15 @@ struct MusicHomeV2: View {
             if wide {
                 HStack(spacing: 12) {
                     if let openTab {
-                        ForEach(entries, id: \.0) { e in entryTile(e, open: openTab, height: 84) }
+                        ForEach(entries, id: \.0) { e in entryTile(e, open: openTab, height: 78) }
                     }
-                    likedTile(height: 84, compact: true).frame(width: 150)
+                    likedTile(height: 78, compact: true).frame(width: 142)
                 }
             } else {
                 let gap: CGFloat = 8
-                let likedW: CGFloat = min(132, floor(contentW * 0.34))
-                let tileH: CGFloat = 52
+                let likedW: CGFloat = min(124, floor(contentW * 0.33))
+                let tileH: CGFloat = 48
+                GlassGroup(spacing: 10) {
                 HStack(alignment: .top, spacing: 10) {
                     likedTile(height: tileH * 2 + gap, compact: false)
                         .frame(width: likedW)
@@ -767,6 +863,7 @@ struct MusicHomeV2: View {
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -774,9 +871,9 @@ struct MusicHomeV2: View {
     private func entryTile(_ e: (Int, String, String, String), open: @escaping (Int) -> Void, height: CGFloat) -> some View {
         Button { open(e.0) } label: {
             VStack(spacing: 1) {
-                Image(systemName: e.2).font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.white)
-                    .frame(height: 21)
-                Text(e.1).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                Image(systemName: e.2).font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.white)
+                    .frame(height: 20)
+                Text(e.1).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Text(e.3).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.7)
             }
@@ -792,10 +889,10 @@ struct MusicHomeV2: View {
         return ZStack(alignment: .bottomTrailing) {
             NavigationLink(value: MusicRoute.favorites) {
                 VStack(spacing: compact ? 2 : 4) {
-                    MusicLGHeart(size: compact ? 28 : 38)
-                    Text("我喜欢的").font(.system(size: compact ? 13 : 14, weight: .semibold)).lineLimit(1)
+                    MusicLGHeart(size: compact ? 26 : 34)
+                    Text("我喜欢的").font(.system(size: compact ? 12.5 : 13.5, weight: .semibold)).lineLimit(1)
                     Text("\(MusicLG.count(user.favorites.count)) 首")
-                        .font(.system(size: compact ? 11 : 12))
+                        .font(.system(size: compact ? 11 : 11.5))
                         .foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity).frame(height: height)
@@ -816,33 +913,33 @@ struct MusicHomeV2: View {
         }
     }
 
-    // MARK: 常听艺术家（参考图：头像直径 100，露第 4 个；必须有图，多级兜底）
+    // MARK: 常听艺术家（1.23.296 头像总直径 104=96+玻璃环，间距 10，393 宽也露第 4 个）
 
     @ViewBuilder private var artistsSection: some View {
         let top = topArtists()
         if !top.isEmpty {
             HStack(alignment: .center) {
-                Text("常听艺术家").font(.system(size: 20, weight: .bold)).lineLimit(1)
+                Text("常听艺术家").font(.system(size: 18.5, weight: .bold)).lineLimit(1)
                 Spacer()
                 if let openTab {
                     Button { withAnimation { openTab(1) } } label: { MusicLGSeeAll() }
                         .buttonStyle(.plain)
                 }
             }
-            .padding(.top, 22).padding(.bottom, 8)
+            .padding(.top, 18).padding(.bottom, 7)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 12) {
+                LazyHStack(alignment: .top, spacing: 10) {
                     ForEach(top, id: \.name) { a in
                         NavigationLink(value: MusicZoom.artistRoute(a.name, "home")) {
-                            VStack(spacing: 5) {
+                            VStack(spacing: 4) {
                                 // 1.23.289 不再把整个头像复合视图登记为 zoom 来源（真机整圆不可见），
                                 // 点进歌手页走普通推入；头像本身改用 MusicCover，保证必然显示
-                                MusicHomeArtistAvatar(name: a.name, candidates: a.covers, side: 100)
-                                Text(ArtistAlias.display(a.name)).font(.system(size: 14, weight: .medium))
+                                MusicHomeArtistAvatar(name: a.name, candidates: a.covers, side: 90)
+                                Text(ArtistAlias.display(a.name)).font(.system(size: 13, weight: .medium))
                                     .lineLimit(1).truncationMode(.tail)
-                                Text("\(a.plays) 次").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                                Text("\(a.plays) 次").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.55))
                             }
-                            .frame(width: 108)
+                            .frame(width: 98)
                         }
                         .buttonStyle(.plain)
                     }
@@ -877,30 +974,30 @@ struct MusicHomeV2: View {
         .prefix(15).map { $0 }
     }
 
-    // MARK: 最近添加专辑（参考图：相框外宽 100，露第 4 张；标题旁排序胶囊）
+    // MARK: 最近添加专辑（1.23.296 相框外宽 96、间距 10，露第 4 张；标题旁排序胶囊）
 
     @ViewBuilder private var recentAlbumsSection: some View {
         let list = recentSort.apply(Array(store.recentAlbums().prefix(15)))
         if !list.isEmpty {
             HStack(alignment: .center, spacing: 10) {
-                Text("最近添加专辑").font(.system(size: 20, weight: .bold)).lineLimit(1)
+                Text("最近添加专辑").font(.system(size: 18.5, weight: .bold)).lineLimit(1)
                 LockedMenu {
                     Button { player.play(list.flatMap(\.tracks)) } label: { Label("播放这些专辑", systemImage: "play.fill") }
                     Picker("排序", selection: $recentSort) { ForEach(RecentAlbumSort.allCases) { Text($0.rawValue).tag($0) } }
                 } label: {
                     Text(recentSort == .added ? "排序" : recentSort.rawValue)
-                        .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Color.white)
-                        .padding(.horizontal, 12).frame(height: 28).musicHomeGlassCapsule()
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.white)
+                        .padding(.horizontal, 11).frame(height: 26).musicHomeGlassCapsule()
                         .frame(height: 44).contentShape(Rectangle())
                 }
                 Spacer(minLength: 4)
                 NavigationLink(value: MusicRoute.recentAlbums) { MusicLGSeeAll() }
                     .buttonStyle(.plain)
             }
-            .padding(.top, 22).padding(.bottom, 8)
+            .padding(.top, 18).padding(.bottom, 7)
             if wide {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 14, alignment: .top)],
-                          alignment: .leading, spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12, alignment: .top)],
+                          alignment: .leading, spacing: 14) {
                     ForEach(list) { a in
                         NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: nil) }
                             .buttonStyle(MusicHomeAlbumPressStyle(border: true))
@@ -909,9 +1006,9 @@ struct MusicHomeV2: View {
                 }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 12) {
+                    LazyHStack(alignment: .top, spacing: 10) {
                         ForEach(list) { a in
-                            NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: 100) }
+                            NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: 92) }
                                 .buttonStyle(MusicHomeAlbumPressStyle(border: true))
                                 .lockedContextMenu { MusicAlbumMenu(album: a) }
                         }
@@ -932,35 +1029,30 @@ struct MusicHomeV2: View {
                 .padding(5)
                 .background { MusicHomeGlass(shape: RoundedRectangle(cornerRadius: 16, style: .continuous)) }
                 .padding(.bottom, 4)
-            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 14, weight: .medium))
+            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 13, weight: .medium))
                 .lineLimit(1).truncationMode(.tail)
-            Text(a.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+            Text(a.artist).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.55))
                 .lineLimit(1).truncationMode(.tail)
-            Text("\(a.tracks.count) 首").font(.system(size: 12)).foregroundStyle(.white.opacity(0.4))
+            Text("\(a.tracks.count) 首").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.4))
         }
         .frame(width: outer, alignment: .leading)
     }
 }
 
-/// 1.23.289 艺术家头像：改用现有 MusicCover（其他页面证明能正常显示）做圆形头像，
-/// 渐变 + 首字母垫底。旧版自定义 ZStack + Image scaledToFill + .task 逐个试候选图，
-/// 再把整个复合视图登记为 zoom 来源，真机上整圆完全不可见（连垫底渐变都看不到）。
-/// 新版结构简单可靠：候选里优先选已缓存的一张，没有就用第一张，MusicCover 自己负责加载；
-/// 加载中 / 失败时显示生成封面，垫底渐变保证永远不是空圈。
+/// 1.23.296 艺术家头像：候选图逐个试真实封面/歌手照（缓存歌手照 → 最常听曲目 → 专辑 → 曲目，
+/// 都拿不到再联网核对歌手照），全部失败才露渐变 + 首字母垫底。
+/// 旧版把第一张候选交给 MusicCover，它的生成封面兜底会画「纯色块 + 歌手名文字」（真机 Secret），
+/// 不像头像；新版不用生成封面。结构保持简单（无 zoom 登记，1.23.289 整圆不可见的教训）。
 struct MusicHomeArtistAvatar: View {
     var name: String
     var candidates: [String]
     var side: CGFloat
+    @State private var image: UIImage?
+    @State private var loadedKey: String?
 
     private var hue: Double {
         let h = name.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
         return Double(h % 360) / 360
-    }
-
-    /// 优先已在内存缓存里的候选（立刻显示），否则第一张候选交给 MusicCover 加载
-    private var cover: String? {
-        candidates.first { ArtworkManager.cached($0, .thumb) != nil || ArtworkManager.cached($0, .hero) != nil }
-            ?? candidates.first
     }
 
     var body: some View {
@@ -973,9 +1065,11 @@ struct MusicHomeArtistAvatar: View {
             Text(String(ArtistAlias.display(name).prefix(1)))
                 .font(.system(size: side * 0.36, weight: .bold))
                 .foregroundStyle(Color.white.opacity(0.9))
-            if let cover {
-                MusicCover(cover: cover, size: side, corner: side / 2,
-                           gen: (ArtistAlias.display(name), ""))
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: side, height: side)
+                    .clipped()
+                    .transition(.opacity)
             }
         }
         .frame(width: side, height: side)
@@ -990,6 +1084,35 @@ struct MusicHomeArtistAvatar: View {
                 .padding(1)
         }
         .shadow(color: MusicGlassTone.pink.opacity(0.25), radius: 10)
+        .task(id: name + "|" + candidates.joined(separator: ",")) { await load() }
+    }
+
+    private func load() async {
+        let key = name + "|" + candidates.joined(separator: ",")
+        if loadedKey == key, image != nil { return }
+        // 先同步查内存缓存，命中立刻显示
+        for c in candidates {
+            if let m = ArtworkManager.cached(c, .thumb) ?? ArtworkManager.cached(c, .hero) {
+                image = m; loadedKey = key; return
+            }
+        }
+        // 候选逐个试：一张坏了 / 下不到就换下一张（不显示生成封面）
+        for c in candidates {
+            if Task.isCancelled { return }
+            if let got = await ArtworkManager.shared.image(c, .thumb) {
+                if Task.isCancelled { return }
+                withAnimation(.easeOut(duration: 0.18)) { image = got }
+                loadedKey = key
+                return
+            }
+        }
+        // 还没有：联网查核对过的歌手照（与歌手页同一套），查到再换上
+        if let photo = await ArtistPhotoStore.photo(ArtistAlias.canon(name)),
+           let got = await ArtworkManager.shared.image(photo, .thumb) {
+            if Task.isCancelled { return }
+            withAnimation(.easeOut(duration: 0.18)) { image = got }
+            loadedKey = key
+        }
     }
 }
 
@@ -1019,7 +1142,7 @@ struct MusicHomeFlowHero: View {
     @State private var horizontal = false
     @GestureState private var touching = false
 
-    private var card: CGFloat { wide ? 230 : min(150, max(118, width * 0.36)) }
+    private var card: CGFloat { wide ? 220 : min(148, max(116, width * 0.375)) }
     private var first: CGFloat { card * 0.84 }   // 1.23.295 旋转收至 32° 后侧卡变宽，间距略放避免压住中间卡
     private var step: CGFloat { card * 0.36 }
     private var selected: MusicAlbum? { albums.indices.contains(pos) ? albums[pos] : albums.first }
@@ -1031,17 +1154,17 @@ struct MusicHomeFlowHero: View {
             if let a = selected {
                 VStack(spacing: 2) {
                     Text(a.title.isEmpty ? "未知专辑" : a.title)
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.75)
                     Text(ArtistAlias.display(a.artist))
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.6))
                         .lineLimit(1).truncationMode(.tail)
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 32)
-                .padding(.top, 8)
+                .padding(.top, 6)
                 .animation(.easeInOut(duration: 0.25), value: pos)
             }
         }
@@ -1066,7 +1189,7 @@ struct MusicHomeFlowHero: View {
                 }
             }
         }
-        .frame(width: width, height: card + 42, alignment: .top)
+        .frame(width: width, height: card + 36, alignment: .top)
         .clipped()
         .contentShape(Rectangle())
         .gesture(dragGesture)
@@ -1119,18 +1242,18 @@ struct MusicHomeFlowHero: View {
         let count = albums.count
         let lo: Int = max(0, min(pos - 2, count - 5))
         let hi: Int = min(count - 1, lo + 4)
-        return HStack(spacing: 5) {
+        return HStack(spacing: 4) {
             if count > 1, lo <= hi {
                 ForEach(lo...hi, id: \.self) { i in
                     let on = i == pos
                     let edge = (i == lo && lo > 0) || (i == hi && hi < count - 1)
                     Capsule()
                         .fill(Color.white.opacity(on ? 0.9 : 0.35))
-                        .frame(width: on ? 14 : (edge ? 3 : 4), height: edge && !on ? 3 : 4)
+                        .frame(width: on ? 12 : (edge ? 3 : 4), height: edge && !on ? 3 : 4)
                 }
             }
         }
-        .frame(height: 6)
+        .frame(height: 5)
         .animation(.easeInOut(duration: 0.25), value: pos)
         .accessibilityHidden(true)
     }
@@ -1221,7 +1344,7 @@ private struct MusicHomeFlowCard: View {
             face
             reflection
         }
-        .frame(width: width, height: width + 42, alignment: .top)
+        .frame(width: width, height: width + 36, alignment: .top)
         .contentShape(Rectangle())
     }
 
@@ -1263,7 +1386,7 @@ private struct MusicHomeFlowCard: View {
     private var reflection: some View {
         MusicCover(cover: album.cover, size: width - inset * 2, corner: innerR, gen: (album.title, album.artist))
             .scaleEffect(x: 1, y: -1, anchor: .center)
-            .frame(width: width - inset * 2, height: 42, alignment: .top)
+            .frame(width: width - inset * 2, height: 36, alignment: .top)
             .clipped()
             .mask {
                 LinearGradient(stops: [.init(color: .white.opacity(0.5), location: 0),
@@ -1294,14 +1417,14 @@ struct MusicHomeChart: View {
         let list = entries()
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 6) {
-                Text("听歌排行榜").font(.system(size: 20, weight: .bold)).lineLimit(1)
-                Image(systemName: "crown.fill").font(.system(size: 16)).foregroundStyle(.yellow)
+                Text("听歌排行榜").font(.system(size: 18.5, weight: .bold)).lineLimit(1)
+                Image(systemName: "crown.fill").font(.system(size: 15)).foregroundStyle(.yellow)
                     .shadow(color: .yellow.opacity(0.45), radius: 5)
                 Spacer(minLength: 8)
                 NavigationLink(value: MusicRoute.chart) { MusicLGSeeAll() }.buttonStyle(.plain)
             }
-            .padding(.top, 22)
-            filters.padding(.top, 10)
+            .padding(.top, 18)
+            filters.padding(.top, 8)
             if list.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.bar.xaxis").font(.system(size: 28)).foregroundStyle(.white.opacity(0.4))
@@ -1312,9 +1435,9 @@ struct MusicHomeChart: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 26)
                 .musicHomeGlass(20).padding(.top, 12)
             } else {
-                podium(Array(list.prefix(3))).padding(.top, 16)
+                podium(Array(list.prefix(3))).padding(.top, 12)
                 rows(list)
-                Text("根据本机的播放记录统计。").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.45))
+                Text("根据本机的播放记录统计。").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
                     .frame(maxWidth: .infinity).padding(.top, 8)
             }
         }
@@ -1326,12 +1449,12 @@ struct MusicHomeChart: View {
                 ForEach(ChartKind.allCases) { k in
                     let on: Bool = kind == k
                     Button { kind = k; expanded = false } label: {
-                        Text(k.rawValue).font(.system(size: 13.5, weight: on ? .semibold : .regular))
+                        Text(k.rawValue).font(.system(size: 13, weight: on ? .semibold : .regular))
                             .foregroundStyle(on ? Color.black : Color.white.opacity(0.78))
-                            .padding(.horizontal, 15).frame(height: 30)
+                            .padding(.horizontal, 13).frame(height: 26)
                             .background {
-                                if on { Capsule().fill(Color.white.opacity(0.92)) }
-                                else { MusicHomeGlass(shape: Capsule()) }
+                                if on { MusicHomeGlass(shape: Capsule(), tint: Color.white.opacity(0.85), clear: false, interactive: true) }
+                                else { MusicHomeGlass(shape: Capsule(), clear: false, interactive: true) }
                             }
                             .frame(height: 40).contentShape(Rectangle())
                     }
@@ -1347,10 +1470,10 @@ struct MusicHomeChart: View {
                             .frame(width: 0.5, height: 13)
                     }
                     Button { period = p; expanded = false } label: {
-                        Text(p.rawValue).font(.system(size: 13.5, weight: on ? .semibold : .regular))
+                        Text(p.rawValue).font(.system(size: 13, weight: on ? .semibold : .regular))
                             .foregroundStyle(on ? Color.black : Color.white.opacity(0.72))
-                            .padding(.horizontal, 13).frame(height: 27)
-                            .background { if on { Capsule().fill(Color.white.opacity(0.92)) } }
+                            .padding(.horizontal, 11).frame(height: 24)
+                            .background { if on { MusicHomeGlass(shape: Capsule(), tint: Color.white.opacity(0.85), clear: false, interactive: true) } }
                             .frame(height: 40).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1358,8 +1481,8 @@ struct MusicHomeChart: View {
                 }
             }
             .padding(.horizontal, 3)
-            .frame(height: 33)
-            .background { MusicHomeGlass(shape: Capsule()) }
+            .frame(height: 29)
+            .background { MusicHomeGlass(shape: Capsule(), clear: false, interactive: true) }
             .frame(height: 40)
             .fixedSize()
         }
@@ -1384,12 +1507,12 @@ struct MusicHomeChart: View {
             .padding(.horizontal, 2)
             // 台面：薄薄一层通透玻璃，封面下沿压住台面顶部椭圆面
             podiumStage
-                .padding(.top, -10)
+                .padding(.top, -16)
             // 歌名 / 歌手：台面下方，不与台面重叠
             HStack(alignment: .top, spacing: 6) {
                 ForEach(order, id: \.self) { i in
                     VStack(spacing: 1) {
-                        Text(top[i].title).font(.system(size: 13, weight: .semibold))
+                        Text(top[i].title).font(.system(size: 12.5, weight: .semibold))
                             .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.8)
                         if !top[i].sub.isEmpty {
                             Text(top[i].sub).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
@@ -1400,7 +1523,7 @@ struct MusicHomeChart: View {
                 }
             }
             .padding(.horizontal, 2)
-            .padding(.top, 8)
+            .padding(.top, 6)
             // 名次章：歌名下方正中
             HStack(spacing: 6) {
                 ForEach(order, id: \.self) { i in
@@ -1415,13 +1538,13 @@ struct MusicHomeChart: View {
 
     private func podiumCover(_ e: ChartEntry, rank: Int) -> some View {
         let first: Bool = rank == 1
-        let side: CGFloat = first ? 96 : 80
+        let side: CGFloat = first ? 90 : 76
         let round: Bool = kind == .artists
         let corner: CGFloat = round ? side / 2 : 12
         return VStack(spacing: 0) {
             if first {
                 ZStack {
-                    Image(systemName: "crown.fill").font(.system(size: 28)).foregroundStyle(
+                    Image(systemName: "crown.fill").font(.system(size: 25)).foregroundStyle(
                         LinearGradient(colors: [Color(red: 1, green: 0.85, blue: 0.35),
                                                 Color(red: 0.95, green: 0.62, blue: 0.1)],
                                        startPoint: .top, endPoint: .bottom))
@@ -1429,8 +1552,8 @@ struct MusicHomeChart: View {
                     Text("1").font(.system(size: 11, weight: .heavy))
                         .foregroundStyle(Color.black.opacity(0.75)).offset(y: 3)
                 }
-                .frame(height: 22)
-                .offset(y: 6)
+                .frame(height: 20)
+                .offset(y: 5)
                 .zIndex(1)
             }
             tap(e) {
@@ -1452,8 +1575,8 @@ struct MusicHomeChart: View {
         return Text("\(rank)").font(.system(size: 12, weight: .heavy)).foregroundStyle(Color.white)
             .frame(width: 22, height: 19)
             .background {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color(red: 0.14, green: 0.15, blue: 0.28).opacity(0.9))
+                MusicHomeGlass(shape: RoundedRectangle(cornerRadius: 5, style: .continuous),
+                               tint: c.opacity(0.30), clear: false)
                     .overlay { RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(c.opacity(0.65), lineWidth: 0.8) }
             }
             .rotationEffect(.degrees(rank == 2 ? -8 : 8))
@@ -1465,28 +1588,25 @@ struct MusicHomeChart: View {
             : (rank == 2 ? Color(white: 0.88) : Color(red: 0.92, green: 0.62, blue: 0.45))
         return ZStack {
             if rank == 1 {
-                HStack(spacing: 19) {
+                HStack(spacing: 17) {
                     Image(systemName: "laurel.leading")
                     Image(systemName: "laurel.trailing")
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(c)
                 .shadow(color: c.opacity(0.5), radius: 4)
             }
-            Text("\(rank)").font(.system(size: 14, weight: .bold)).foregroundStyle(c)
-                .frame(width: 28, height: 28)
-                .background {
-                    Circle().fill(LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.03)],
-                                                 startPoint: .top, endPoint: .bottom))
-                }
+            Text("\(rank)").font(.system(size: 13, weight: .bold)).foregroundStyle(c)
+                .frame(width: 26, height: 26)
+                .background { MusicHomeGlass(shape: Circle(), tint: c.opacity(0.22), clear: false) }
                 .overlay { Circle().stroke(c.opacity(rank == 1 ? 0.95 : 0.65), lineWidth: rank == 1 ? 1.4 : 1) }
                 .shadow(color: c.opacity(rank == 1 ? 0.45 : 0.2), radius: 5)
         }
-        .frame(height: 28)
+        .frame(height: 26)
     }
 
-    /// 通透玻璃台面 + 霓虹光环（1.23.295 按参考图：粉紫左、金色中、蓝右的椭圆光环台，
-    /// 封面站在台上、皇冠在封面顶）。极淡填充，绝不是深色实心板——背景要能透出来。
+    /// 霓虹光环椭圆台（1.23.296 真机只剩细线框：台身半透明填充+双环加粗+辉光加强，
+    /// 粉紫左/金中/蓝右，封面下沿压住台面、歌名在台面前沿下、名次章台下正中）。
     private var podiumStage: some View {
         // 霓虹横向渐变：左粉紫 → 中金 → 右蓝
         let neon = LinearGradient(stops: [.init(color: Color(red: 1, green: 0.40, blue: 0.85).opacity(0.85), location: 0),
@@ -1496,53 +1616,55 @@ struct MusicHomeChart: View {
         return GeometryReader { g in
             ZStack(alignment: .top) {
                 // 台身：薄胶囊，极淡蓝紫填充 + 霓虹描边辉光
-                Capsule()
-                    .fill(Color(red: 0.30, green: 0.25, blue: 0.75).opacity(0.10))
-                    .overlay { Capsule().stroke(neon, lineWidth: 1.4) }
-                    .shadow(color: Color(red: 0.85, green: 0.40, blue: 0.95).opacity(0.45), radius: 10)
-                    .frame(height: 30)
-                    .padding(.top, 8)
+                MusicHomeGlass(shape: Capsule(), tint: Color(red: 0.45, green: 0.30, blue: 0.95).opacity(0.30))
+                    .overlay { Capsule().stroke(neon, lineWidth: 2) }
+                    .shadow(color: Color(red: 0.85, green: 0.40, blue: 0.95).opacity(0.65), radius: 14)
+                    .shadow(color: Color(red: 0.35, green: 0.60, blue: 1).opacity(0.45), radius: 18)
+                    .frame(height: 36)
+                    .padding(.top, 11)
                 // 中间加高块：同样通透，只有描边和高光
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white.opacity(0.04))
+                MusicHomeGlass(shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                               tint: Color(red: 1, green: 0.80, blue: 0.35).opacity(0.16))
                     .overlay {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(LinearGradient(colors: [Color.white.opacity(0.50), Color.white.opacity(0.12)],
-                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                            .stroke(LinearGradient(colors: [Color.white.opacity(0.65), Color.white.opacity(0.18)],
+                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1.4)
                     }
-                    .frame(width: g.size.width * 0.34, height: 38)
+                    .shadow(color: Color(red: 1, green: 0.80, blue: 0.35).opacity(0.35), radius: 10)
+                    .frame(width: g.size.width * 0.34, height: 48)
                 // 顶部椭圆光环面：封面站的那个面，霓虹环最亮 + 内圈弱环（双环台面感）
-                Ellipse()
-                    .fill(LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.02)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .overlay { Ellipse().stroke(neon, lineWidth: 1.6) }
-                    .overlay { Ellipse().stroke(neon, lineWidth: 1).opacity(0.45).padding(.horizontal, 10).padding(.vertical, 3) }
-                    .shadow(color: Color(red: 0.70, green: 0.45, blue: 1).opacity(0.50), radius: 8)
-                    .frame(height: 20)
+                MusicHomeGlass(shape: Ellipse(), tint: Color(red: 0.55, green: 0.40, blue: 1).opacity(0.20))
+                    .overlay { Ellipse().stroke(neon, lineWidth: 2.4) }
+                    .overlay { Ellipse().stroke(neon, lineWidth: 1.4).opacity(0.65).padding(.horizontal, 10).padding(.vertical, 4) }
+                    .shadow(color: Color(red: 0.85, green: 0.45, blue: 1).opacity(0.75), radius: 12)
+                    .shadow(color: Color(red: 1, green: 0.80, blue: 0.35).opacity(0.40), radius: 16)
+                    .frame(height: 24)
                     .padding(.horizontal, 3)
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .top)
         }
-        .frame(height: 38)
+        .frame(height: 48)
         .allowsHitTesting(false)
     }
 
-    // MARK: 4 名以后行卡（高 56）
+    // MARK: 4 名以后行卡（1.23.296 高 52，播放圆钮 28 不变）
 
     @ViewBuilder private func rows(_ list: [ChartEntry]) -> some View {
         if list.count > 3 {
             let rest = Array(list.dropFirst(3).prefix(expanded ? 17 : 3))
-            VStack(spacing: 8) {
-                ForEach(Array(rest.enumerated()), id: \.element.id) { i, e in
-                    row(e, rank: i + 4)
+            GlassGroup(spacing: 7) {
+                VStack(spacing: 7) {
+                    ForEach(Array(rest.enumerated()), id: \.element.id) { i, e in
+                        row(e, rank: i + 4)
+                    }
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, 10)
             if list.count > 6 {
                 Button { withAnimation { expanded.toggle() } } label: {
                     Text(expanded ? "收起" : "展开前 \(min(20, list.count)) 名")
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.white)
-                        .padding(.horizontal, 20).frame(height: 34).musicHomeGlassCapsule()
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.white)
+                        .padding(.horizontal, 16).frame(height: 30).musicHomeGlassCapsule()
                         .frame(height: 42).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1557,28 +1679,28 @@ struct MusicHomeChart: View {
         return HStack(spacing: 8) {
             tap(e) {
                 HStack(spacing: 10) {
-                    Text("\(rank)").font(.system(size: 16, weight: .medium)).monospacedDigit()
+                    Text("\(rank)").font(.system(size: 15, weight: .medium)).monospacedDigit()
                         .foregroundStyle(.white.opacity(0.85)).frame(width: 22)
-                    MusicCover(cover: e.cover, size: 40, corner: round ? 20 : 8, gen: (e.title, e.sub))
-                        .musicCoverRim(round ? 20 : 8)
+                    MusicCover(cover: e.cover, size: 36, corner: round ? 18 : 8, gen: (e.title, e.sub))
+                        .musicCoverRim(round ? 18 : 8)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(e.title).font(.system(size: 15, weight: .medium))
+                            Text(e.title).font(.system(size: 14, weight: .medium))
                                 .lineLimit(1).truncationMode(.tail)
                             if e.isNew {
                                 Text("新上榜").font(.system(size: 10.5, weight: .medium))
                                     .foregroundStyle(Color.white.opacity(0.85))
                                     .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background { Capsule().fill(Color.white.opacity(0.16)) }
+                                    .background { MusicHomeGlass(shape: Capsule(), clear: false) }
                             }
                         }
                         if !e.sub.isEmpty {
-                            Text(e.sub).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.55))
+                            Text(e.sub).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                                 .lineLimit(1).truncationMode(.tail)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(e.count) 次").font(.system(size: 13)).monospacedDigit()
+                    Text("\(e.count) 次").font(.system(size: 12.5)).monospacedDigit()
                         .foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
                 .contentShape(Rectangle())
@@ -1589,8 +1711,8 @@ struct MusicHomeChart: View {
                     .accessibilityLabel("播放")
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 56)
+        .padding(.horizontal, 11)
+        .frame(height: 50)
         .musicHomeGlass(16)
     }
 

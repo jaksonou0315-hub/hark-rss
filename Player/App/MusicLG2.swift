@@ -78,15 +78,17 @@ struct MusicLGPlayPair: View {
     var playTitle = "播放"
     var shuffleTitle = "随机"
     var height: CGFloat = 50
+    var fontSize: CGFloat = 17
     var disabled = false
     var onPlay: () -> Void
     var onShuffle: () -> Void
 
     var body: some View {
+        GlassGroup(spacing: 14) {
         HStack(spacing: 14) {
             Button(action: onPlay) {
                 Label(playTitle, systemImage: "play.fill")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: fontSize, weight: .bold))
                     .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity).frame(height: height)
                     .contentShape(Capsule())
@@ -94,7 +96,7 @@ struct MusicLGPlayPair: View {
             }
             Button(action: onShuffle) {
                 Label(shuffleTitle, systemImage: "shuffle")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: fontSize, weight: .bold))
                     .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity).frame(height: height)
                     .contentShape(Capsule())
@@ -104,6 +106,7 @@ struct MusicLGPlayPair: View {
         .buttonStyle(.plain)
         .disabled(disabled)
         .opacity(disabled ? 0.5 : 1)
+        }
     }
 }
 
@@ -186,11 +189,11 @@ extension MusicLGSection where Trailing == EmptyView {
 struct MusicLGSeeAll: View {
     var title = "查看全部"
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             Text(title)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
         }
-        .font(.subheadline)
+        .font(.system(size: 12))
         .foregroundStyle(.white.opacity(0.6))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
@@ -477,23 +480,23 @@ struct ArtistSongMini: View {
         Button { if sel { select?.toggle() } else { action() } } label: {
             HStack(spacing: 8) {
                 if sel { MusicCheck(on: select?.picked == true) }
-                MusicCover(cover: track.cover, size: 44, corner: 8).musicCoverRim(8)
+                MusicCover(cover: track.cover, size: 40, corner: 8).musicCoverRim(8)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
-                    Text(track.artist).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                     if plays > 0 {
                         MusicHairline(frac: Double(plays) / max(top, 1))
                             .padding(.top, 2)
-                        Text("\(plays) 次").font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.5))
+                        Text("\(plays) 次").font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.5))
                             .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
                 Spacer(minLength: 0)
                 if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: 28) }
             }
-            .padding(.horizontal, 8)
-            .frame(minHeight: 66)
+            .padding(.horizontal, 7)
+            .frame(minHeight: 54)
             .contentShape(Rectangle())
             .musicLGRowCard(now, r: 16)
         }

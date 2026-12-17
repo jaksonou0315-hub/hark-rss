@@ -374,7 +374,7 @@ struct AlbumPairView: View {
             }
         }
         .disabled(busy != nil)
-        .overlay { if let busy { ProgressView(busy).padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
+        .overlay { if let busy { ProgressView(busy).padding(20).background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous), clear: true) } } }
         .alert(note ?? "", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil; done() } })) { Button("好", role: .cancel) {} }
         .task {
             guard pairs.isEmpty else { return }
