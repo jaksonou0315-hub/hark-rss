@@ -15,6 +15,8 @@ import SwiftUI
 // 颜色随当前播放专辑：取色走已有 AlbumPaletteStore 缓存 + 后台 AlbumLook.dominant（同有声书首页），
 // 切换时 1.5s 交叉渐变（手动按时间插值 RGB，Canvas 里颜色动画不走 SwiftUI 动画系统）；
 // 没在播放 / 取不到色时用参考图的粉紫 + 蓝 + 青默认极光。减弱动态效果时静止、颜色直接到位。
+// 1.23.293 补 v11/v12 随机辅助封面：极光层下叠一张随机专辑封面做低透明度柔焦纹理，
+// 每 9 秒交叉渐变轮换（避开当前播放专辑）；曲库空 / 无封面不显示，减弱动态效果 / 不可见时暂停轮换。
 
 struct AuroraRGB: Equatable {
     var r: Double, g: Double, b: Double
@@ -152,6 +154,8 @@ struct MusicHomeBackdrop: View {
             let w = g.size.width, h = g.size.height
             ZStack {
                 Self.base
+                // 随机专辑封面柔焦纹理（在极光光晕之下，不改变极光颜色逻辑）
+                MusicHomeRandomBackdrop(width: w, height: h)
                 TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion)) { tl in
                     canvas(w, h, tl.date)
                 }
@@ -220,6 +224,103 @@ struct MusicHomeBackdrop: View {
                              .init(color: c.opacity(alpha * 0.42), location: 0.55),
                              .init(color: .clear, location: 1)]),
             center: center, startRadius: 0, endRadius: rad))
+    }
+}
+
+/// 1.23.293 随机辅助封面柔焦纹理（借鉴 v11 DynamicAlbumBackground.randomBackdrop /
+/// v12 AlbumPaletteBackground 的 secondaryArtwork）：从曲库专辑随机选一张（避开当前播放专辑
+/// 和上一张），大面积 scaledToFill + 强 blur + 低透明度，每 9 秒交叉渐变轮换。
+/// 加载走 ArtworkManager thumb（512px，后台解码，body 不解图）；小尺寸绘制 + blur 再放大
+/// （同极光 Canvas 的省成本做法，等效 blur 约 70pt），平时只有一张、轮换时两张短暂共存。
+/// 曲库为空 / 无封面 / 图都加载失败时不显示；减弱动态效果、页面不可见、App 非活跃时暂停轮换。
+struct MusicHomeRandomBackdrop: View {
+    var width: CGFloat
+    var height: CGFloat
+    @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var player = MusicPlayer.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var layers: [Layer] = []
+    @State private var visible = false
+
+    private struct Layer: Identifiable {
+        var id = UUID()
+        var cover: String
+        var image: UIImage
+    }
+
+    var body: some View {
+        ZStack {
+            ForEach(layers) { layer in
+                // 0.34 倍小尺寸 + blur 24 再放大，等效 blur 约 70pt，成本低得多
+                Image(uiImage: layer.image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: width * 0.34, height: height * 0.34)
+                    .clipped()
+                    .blur(radius: 24)
+                    .scaleEffect(1 / 0.34)
+                    .frame(width: width, height: height)
+                    .clipped()
+                    .opacity(0.13)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: width, height: height)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        // 曲库变了 / 切歌（避开当前播放专辑）/ 可见性或动态效果设置变了，都重新评估轮换
+        .task(id: "\(visible)|\(reduceMotion)|\(scenePhase == .active)|\(store.tracks.count)|\(player.current?.cover ?? "")") {
+            await rotateLoop()
+        }
+    }
+
+    private func rotateLoop() async {
+        guard visible else { return }
+        // 还没有纹理、或当前纹理正是正在播放的专辑：先换一张
+        if layers.isEmpty || layers.last?.cover == player.current?.cover {
+            guard await rotate() else { return }
+        }
+        // 减弱动态效果 / App 非活跃：保留当前一张静止，不轮换
+        guard !reduceMotion, scenePhase == .active else { return }
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(9)) } catch { return }
+            guard visible, scenePhase == .active else { return }
+            if !(await rotate()) { return }
+        }
+    }
+
+    /// 随机换一张：候选 = 曲库专辑封面（去重），避开当前播放专辑与上一张；
+    /// 逐个试加载（最多 6 张），都失败 / 没候选就返回 false（不显示、不空转）
+    private func rotate() async -> Bool {
+        var pool: [String] = []
+        var seen = Set<String>()
+        for a in store.albums {
+            guard let c = a.cover, !c.isEmpty, c != player.current?.cover,
+                  c != layers.last?.cover, seen.insert(c).inserted else { continue }
+            pool.append(c)
+        }
+        guard !pool.isEmpty else {
+            if !layers.isEmpty { layers = [] }
+            return false
+        }
+        for cover in pool.shuffled().prefix(6) {
+            if Task.isCancelled { return false }
+            guard let img = await ArtworkManager.shared.image(cover, .thumb) else { continue }
+            if Task.isCancelled { return false }
+            let layer = Layer(cover: cover, image: img)
+            if reduceMotion {
+                layers = [layer]
+            } else {
+                // 新图淡入、旧图淡出同时进行（交叉渐变约 1.5s），旧层由 transition 移除
+                withAnimation(.easeInOut(duration: 1.5)) { layers = [layer] }
+            }
+            return true
+        }
+        return false
     }
 }
 
