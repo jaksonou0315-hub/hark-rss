@@ -382,7 +382,7 @@ struct MusicRegionView: View {
     @ObservedObject private var player = MusicPlayer.shared
     /// 1.23.279 参考图 13：多一个「全部」（歌手 / 专辑 / 歌曲 三块叠在一页），默认打开它；0 歌手 1 专辑 2 歌曲 照旧
     @State private var tab = 3
-    /// 华语：nil = 全部
+    /// 华语子分类：nil = 全部（默认国语/粤语都不选，再点已选胶囊取消回 nil）
     @State private var sub: MusicCSub?
     /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
     @Environment(\.musicWidth) private var mWidth
@@ -413,8 +413,8 @@ struct MusicRegionView: View {
                 regionTabs
                     .frame(maxWidth: 300)
                 if region == .cpop {
+                    // 1.23.314 参考图：分类分段已有「全部」，下面只留国语/粤语两颗胶囊，不再多一颗「全部」
                     HStack(spacing: 8) {
-                        subChip("全部", nil)
                         ForEach(MusicCSub.allCases, id: \.self) { subChip($0.title, $0) }
                     }
                 }
@@ -608,9 +608,10 @@ struct MusicRegionView: View {
         return (artists, albumsSorted, tracks)
     }
 
-    private func subChip(_ title: String, _ s: MusicCSub?) -> some View {
+    private func subChip(_ title: String, _ s: MusicCSub) -> some View {
         let on: Bool = sub == s
-        return Button { sub = s } label: {
+        // 1.23.314 点国语/粤语筛选，再点同一颗取消（sub=nil 回到全部），切换另一颗直接换
+        return Button { sub = on ? nil : s } label: {
             Text(title).font(.system(size: 12, weight: on ? .semibold : .regular))
                 .padding(.horizontal, 12).frame(height: 26)
                 .foregroundStyle(on ? Color.white : Color.white.opacity(0.75))
