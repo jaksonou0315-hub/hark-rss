@@ -34,7 +34,7 @@ final class FavoriteManager: ObservableObject {
         // 歌曲收藏镜像：MusicUserData 是真相（含同步导入 / remap / forget），这里只跟随
         favoriteTrackIDs = Set(MusicUserData.shared.favorites)
         cancellable = MusicUserData.shared.$favorites
-            .sink { [weak self] ids in self?.favoriteTrackIDs = Set(ids) }
+            .sink { [weak self] ids in MainActor.assumeIsolated { self?.favoriteTrackIDs = Set(ids) } }
     }
 
     private static func dedup(_ ids: [String]) -> [String] {

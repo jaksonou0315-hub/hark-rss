@@ -26,9 +26,10 @@ struct AuroraRGB: Equatable {
     }
 }
 
+// 注意：不能叫 MusicHomeAurora——MusicCoverFlowV10.swift 已有同名 View（旧主页在用），重名导致 1.23.293 编译失败
 @MainActor
-final class MusicHomeAurora: ObservableObject {
-    static let shared = MusicHomeAurora()
+final class MusicHomeAuroraEngine: ObservableObject {
+    static let shared = MusicHomeAuroraEngine()
     /// 参考图默认极光：粉紫 / 蓝 / 青 / 深紫
     static let fallback: [AuroraRGB] = [
         AuroraRGB(r: 0.85, g: 0.35, b: 0.95),
@@ -37,8 +38,8 @@ final class MusicHomeAurora: ObservableObject {
         AuroraRGB(r: 0.45, g: 0.25, b: 0.90),
     ]
     @Published private(set) var key: String?
-    private var from = MusicHomeAurora.fallback
-    private var to = MusicHomeAurora.fallback
+    private var from = MusicHomeAuroraEngine.fallback
+    private var to = MusicHomeAuroraEngine.fallback
     private var start = Date.distantPast
     private var memo: [String: [AuroraRGB]] = [:]
 
@@ -132,7 +133,7 @@ final class MusicHomeAurora: ObservableObject {
 
 struct MusicHomeBackdrop: View {
     @ObservedObject private var player = MusicPlayer.shared
-    @ObservedObject private var aurora = MusicHomeAurora.shared
+    @ObservedObject private var aurora = MusicHomeAuroraEngine.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 1.23.292 音频能量包络：播放时渐入、暂停时渐出（手动按时间插值，
     /// Canvas 里的值不走 SwiftUI 动画系统，同极光颜色交叉渐变的做法）
