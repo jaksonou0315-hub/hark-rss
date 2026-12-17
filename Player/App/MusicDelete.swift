@@ -136,7 +136,7 @@ struct MusicCheck: View {
     var body: some View {
         Image(systemName: on ? "checkmark.circle.fill" : "circle")
             .font(.title3)
-            .foregroundStyle(on ? Color.pink : Color.secondary)
+            .foregroundStyle(on ? MusicGlassTone.pink : Color.secondary)
     }
 }
 

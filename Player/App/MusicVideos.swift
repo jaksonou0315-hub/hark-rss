@@ -92,20 +92,20 @@ struct MusicMVTile: View {
                     .overlay { MVThumbView(mv: mv) }
                     .overlay(alignment: .bottomTrailing) {
                         if let d = mv.duration, d > 0 {
-                            // 1.23.279 参考图 10：时长 + ▶ 的玻璃小胶囊
+                            // 1.23.279 参考图 10：时长 + ▶ 的小胶囊（网格长列表：静态深紫面+黑染色，不逐格真玻璃）
                             HStack(spacing: 5) {
-                                Text(MusicTime.text(d)).font(.caption.weight(.semibold).monospacedDigit())
-                                Image(systemName: "play.circle.fill").font(.caption)
+                                Text(MusicTime.text(d)).font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                Image(systemName: "play.circle.fill").font(.system(size: 12))
                             }
                             .foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.25)) }
+                            .background { MusicRowStaticSurface(shape: Capsule(), tint: Color.black.opacity(0.25)) }
                             .padding(8)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .musicCoverRim(14)
-                    .musicLGFrame(14, inset: 5)        // 1.23.279 玻璃相框（画面仍是 16:9）
+                    .musicRowStaticFrame(14, inset: 5)   // 1.23.279 相框（静态面，画面仍是 16:9）
                     .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                     .padding(.bottom, 2)
                 Text(mv.title).font(.system(size: 15, weight: .medium)).foregroundStyle(.white).lineLimit(1)
@@ -131,7 +131,7 @@ struct MusicMVGrid: View {
     var body: some View {
         if list.isEmpty {
             Text("还没有 MV。把放 MV 的文件夹按「音乐」加进音乐库，或重新扫描已经加过的音乐文件夹，里面的视频文件就会出现在这里。")
-                .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 20)
+                .font(.system(size: 12)).foregroundStyle(.secondary).padding(.vertical, 20)
         } else {
             LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading, spacing: 14) {   // 1.23.305 MV 2 列 16:9 卡间距 14；iPad 自适应列
                 ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist) }
@@ -144,9 +144,14 @@ struct MusicMVGrid: View {
 struct MusicArtistMVsView: View {
     var name: String
     @ObservedObject private var store = MusicStore.shared
+    @State private var mvCache = MusicDerivedCache<[MusicTrack]>()
     var body: some View {
+        // mvs(artist:) 全量过滤+排序原来每次 body 都跑；按 MV 指纹+歌手名缓存
+        let list = mvCache.get(MusicLibKey.mix([MusicLibKey.tracks(store.mvs), name.hashValue])) {
+            store.mvs(artist: name)
+        }
         ScrollView {
-            MusicMVGrid(list: store.mvs(artist: name), showArtist: false).padding(16).padding(.bottom, 120)
+            MusicMVGrid(list: list, showArtist: false).padding(16).padding(.bottom, 120)
         }
         .navigationTitle("\(ArtistAlias.display(name)) 的 MV")
         .background(MusicBackdrop())   // 1.23.310 统一深蓝紫背景，不再暖灰纯色

@@ -1,5 +1,127 @@
 import SwiftUI
 
+// MARK: - 长列表静态面 + 派生结果缓存（修复批 B）
+// 长列表（整表大背景 / 行卡 / 行内圆钮 / 相框）不再逐行真 glassEffect：
+// 静态深紫填充 + 高光描边，观感贴近原来的深紫染色玻璃，但滚动时不做实时折射。
+// 真玻璃只留页眉胶囊 / 主按钮 / 少量卡片（musicGlassCapsule、MusicGlassSurface 原样）。
+struct MusicRowStaticSurface<S: Shape>: View {
+    var shape: S
+    var on: Bool = false
+    /// 额外染色（如文件夹首卡的粉、MV 时长牌的黑），nil = 纯深紫
+    var tint: Color? = nil
+    var glow: Bool = false
+
+    var body: some View {
+        ZStack {
+            shape.fill(LinearGradient(
+                colors: [MusicGlassTone.deepPurple.opacity(on ? 0.74 : 0.58),
+                         MusicGlassTone.twilight.opacity(on ? 0.52 : 0.40)],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
+            if on { shape.fill(MusicGlassTone.pink.opacity(0.34)) }
+            if let tint { shape.fill(tint) }
+        }
+        .overlay { shape.stroke(on || tint != nil ? MusicGlassTone.rimOn : MusicGlassTone.rim, lineWidth: 0.8) }
+        .shadow(color: glow ? MusicGlassTone.pink.opacity(0.38) : Color.clear, radius: glow ? 12 : 0)
+    }
+}
+
+extension View {
+    /// 长列表行卡 / 整表大背景：静态深紫面（替代 musicLGRowCard / MusicGlassLite 在长列表里的用法）
+    func musicRowStatic(_ r: CGFloat = 18, on: Bool = false, tint: Color? = nil, glow: Bool = false) -> some View {
+        background { MusicRowStaticSurface(shape: RoundedRectangle(cornerRadius: r, style: .continuous), on: on, tint: tint, glow: glow) }
+    }
+    /// 长列表封面相框：同 musicLGFrame 的尺寸（padding inset + 背景圆角 r+inset），底换静态面
+    func musicRowStaticFrame(_ r: CGFloat, inset: CGFloat = 6, on: Bool = false) -> some View {
+        padding(inset)
+            .background { MusicRowStaticSurface(shape: RoundedRectangle(cornerRadius: r + inset, style: .continuous), on: on) }
+    }
+    /// 行内小圆钮 / 小图标底：静态圆面
+    func musicRowStaticCircle(on: Bool = false, tint: Color? = nil) -> some View {
+        background { MusicRowStaticSurface(shape: Circle(), on: on, tint: tint) }
+    }
+}
+
+/// 行内播放圆钮（静态版 MusicLGCircle，长列表每行一颗时用）
+struct MusicRowStaticCircle: View {
+    var icon: String
+    var size: CGFloat = 28
+    var on: Bool = false
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: size * 0.38, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .frame(width: size, height: size)
+            .contentShape(Circle())
+            .musicRowStaticCircle(on: on)
+    }
+}
+
+/// body 里全曲库派生结果（filter+sort / 分组 / resolve 字典）的单槽缓存：
+/// key 是曲库指纹 + 参数，曲库或参数一变 key 就变、自动重算；没变直接拿上次结果，
+/// 不再每次 body 都全量过滤排序。引用类型放 @State，body 里写入不触发刷新。
+final class MusicDerivedCache<Value> {
+    private var key: Int?
+    private var value: Value?
+    func get(_ k: Int, _ build: () -> Value) -> Value {
+        if key == k, let value { return value }
+        let v = build()
+        key = k
+        value = v
+        return v
+    }
+}
+
+/// 曲库指纹：只哈希身份与显示/排序相关字段（比 filter+localized 排序便宜得多），
+/// 增删歌、改标签、换专辑归属都会变。Hasher 同一进程内结果稳定，够做缓存 key。
+enum MusicLibKey {
+    static func mix(_ parts: [Int]) -> Int {
+        var h = Hasher()
+        for p in parts { h.combine(p) }
+        return h.finalize()
+    }
+    static func tracks(_ ts: [MusicTrack]) -> Int {
+        var h = Hasher()
+        h.combine(ts.count)
+        for t in ts {
+            h.combine(t.id); h.combine(t.title); h.combine(t.artist); h.combine(t.album)
+            h.combine(t.albumKey); h.combine(t.albumArtistName); h.combine(t.cover)
+            h.combine(t.year); h.combine(t.added?.timeIntervalSince1970); h.combine(t.genre)
+            h.combine(t.folderId)
+        }
+        return h.finalize()
+    }
+    static func albums(_ list: [MusicAlbum]) -> Int {
+        var h = Hasher()
+        h.combine(list.count)
+        for a in list {
+            h.combine(a.id); h.combine(a.title); h.combine(a.artist); h.combine(a.cover); h.combine(a.year)
+            h.combine(a.tracks.count)
+            h.combine(a.tracks.compactMap(\.added).max()?.timeIntervalSince1970)
+            h.combine(a.tracks.first?.id); h.combine(a.tracks.last?.id)
+        }
+        return h.finalize()
+    }
+    static func ids(_ ids: [String]) -> Int {
+        var h = Hasher()
+        h.combine(ids.count)
+        for id in ids { h.combine(id) }
+        return h.finalize()
+    }
+    /// 按 id 顺序 resolve + 重复 id 去重（同步导入 / remap 可能让同一首出现两次，ForEach id 不能重复）
+    static func resolve(_ ids: [String]) -> [MusicTrack] {
+        let lib = Dictionary(MusicStore.allTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var seen = Set<String>()
+        return ids.compactMap { id in
+            guard seen.insert(id).inserted else { return nil }
+            return lib[id]
+        }
+    }
+    static func dedup(_ ts: [MusicTrack]) -> [MusicTrack] {
+        var seen = Set<String>()
+        return ts.filter { seen.insert($0.id).inserted }
+    }
+}
+
 // MARK: - 音乐页（媒体库右上角 ♪ 进入）
 
 /// 1.23.252 补 ArtworkManager：格子 / 列表封面
@@ -118,6 +240,15 @@ struct MusicHomeView: View {
     /// 1.23.279 歌单页右上 ＋（参考图 11）：新建歌单的输入框在 MusicPlaylistsSection 里
     @State private var newPlaylist = false
     @ObservedObject private var user = MusicUserData.shared
+    // 派生结果缓存（歌曲页 filter+sort+字母索引 / 专辑页 / 歌手列表 / MV / 文件夹计数 / 标题计数）
+    @State private var songCache = MusicDerivedCache<(list: [MusicTrack], first: [String: String])>()
+    @State private var albumCache = MusicDerivedCache<(list: [MusicAlbum], items: [MusicGridItem])>()
+    @State private var artistCache = MusicDerivedCache<[MusicArtist]>()
+    @State private var mvCache = MusicDerivedCache<[MusicTrack]>()
+    @State private var folderCache = MusicDerivedCache<[UUID: Int]>()
+    @State private var countCache = MusicDerivedCache<String?>()
+    /// 字母索引当前字母（VoiceOver 调节用）
+    @State private var indexLetter = "A"
 
     var body: some View {
         Group {
@@ -356,7 +487,8 @@ struct MusicHomeView: View {
         .modifier(RadioTopFade(on: k == "radio"))     // 1.23.279 电台页滚到胶囊下面顶部柔和淡出
         // 1.23.305 歌曲页右侧字母索引 A–Z（参考图）：点字母滚到该字母第一首
         .overlay(alignment: .trailing) {
-            if k == MusicKind.music.rawValue && tab == 2 && q.isEmpty {
+            // 非名称排序（歌手/年份/最近添加）顺序和字母无关，索引隐藏
+            if k == MusicKind.music.rawValue && tab == 2 && q.isEmpty && songSort == .name {
                 songLetterIndex(proxy)
             }
         }
@@ -454,16 +586,20 @@ struct MusicHomeView: View {
         }
     }
 
-    /// 标题下的数量（真实数）
+    /// 标题下的数量（真实数）；artists/albums 每次访问都要分组排序，缓存到曲库变化为止
     private var tabCount: String? {
-        switch tab {
-        case 0: return "\(MusicLG.count(store.albums.count)) 张"
-        case 1: return "\(MusicLG.count(store.artists.count)) 位"
-        case 2: return "\(MusicLG.count(store.musicTracks.count)) 首"
-        case 4: return "\(user.playlists.count) 个"
-        case 6: return "\(MusicLG.count(store.allMVs.count)) 个"
-        case 3: return "\(MusicStore.allFolders.count) 个"
-        default: return nil
+        let key = MusicLibKey.mix([tab, MusicLibKey.tracks(store.tracks), bookStore.tracks.count,
+                                   store.mvs.count, user.playlists.count, MusicStore.allFolders.count])
+        return countCache.get(key) {
+            switch tab {
+            case 0: return "\(MusicLG.count(store.albums.count)) 张"
+            case 1: return "\(MusicLG.count(store.artists.count)) 位"
+            case 2: return "\(MusicLG.count(store.musicTracks.count)) 首"
+            case 4: return "\(user.playlists.count) 个"
+            case 6: return "\(MusicLG.count(store.mvs.count)) 个"
+            case 3: return "\(MusicStore.allFolders.count) 个"
+            default: return nil
+            }
         }
     }
 
@@ -472,18 +608,18 @@ struct MusicHomeView: View {
     @ViewBuilder private var artistPickButtons: some View {
         if let sel = artistPick {
             Button("合并（\(sel.count)）") { askMerge = true }
-                .font(.subheadline.weight(.semibold)).disabled(sel.count < 2)
-            Button("取消") { artistPick = nil }.font(.subheadline)
+                .font(.system(size: 15, weight: .semibold)).disabled(sel.count < 2)
+            Button("取消") { artistPick = nil }.font(.system(size: 15))
         } else {
-            Button("选择") { artistPick = [] }.font(.subheadline.weight(.semibold))
+            Button("选择") { artistPick = [] }.font(.system(size: 15, weight: .semibold))
         }
     }
 
     @ViewBuilder private var musicScanNote: some View {
         if let s = store.scanning, store.showsNote(.music) {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.system(size: 12)).lineLimit(1) }
         } else if let r = store.lastResult, store.showsNote(.music) {
-            Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
+            Text(r).font(.system(size: 12)).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
         }
     }
 
@@ -503,9 +639,9 @@ struct MusicHomeView: View {
     @ViewBuilder private func bookPageContent(_ k: MusicKind) -> some View {
         let ks: MusicStore = MusicStore.store(forKind: k)
         if let s = ks.scanning, ks.showsNote(k) {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.system(size: 12)).lineLimit(1) }
         } else if let r = ks.lastResult, ks.showsNote(k) {
-            Text(r).font(.footnote).foregroundStyle(.secondary).onTapGesture { ks.lastResult = nil }
+            Text(r).font(.system(size: 12)).foregroundStyle(.secondary).onTapGesture { ks.lastResult = nil }
         }
         if k == .audiobook && q.isEmpty {
             AudiobookHome(books: store.books(.audiobook))
@@ -568,8 +704,20 @@ struct MusicHomeView: View {
 
     @ViewBuilder private var albumPage: some View {
         albumSortChips
-        let list: [MusicAlbum] = filtered(store.albums)
-        albumGrid(albumSort?.apply(list) ?? list)
+        albumGrid(cachedAlbums.items)
+    }
+
+    /// 专辑页派生：filter + 排序 + 系列合并，曲库/搜索词/排序/系列开关/多选任一变化才重算
+    private var cachedAlbums: (list: [MusicAlbum], items: [MusicGridItem]) {
+        let key = MusicLibKey.mix([MusicLibKey.albums(store.albums), q.hashValue, albumSortRaw.hashValue,
+                                   seriesOn ? 1 : 0, selecting ? 1 : 0])
+        return albumCache.get(key) {
+            let list: [MusicAlbum] = filtered(store.albums)
+            let sorted: [MusicAlbum] = albumSort?.apply(list) ?? list
+            // 1.23.53：Pt./Vol./第N期 这种分期专辑合成「系列」卡；搜索和多选时不合并
+            let items: [MusicGridItem] = (selecting || !q.isEmpty || !seriesOn) ? sorted.map { .album($0) } : MusicSeriesIndex.items(sorted)
+            return (sorted, items)
+        }
     }
 
     /// 名称 / 歌手 / 年份 / 最近添加；再点一次选中的回到原来的顺序
@@ -604,9 +752,7 @@ struct MusicHomeView: View {
         return [GridItem(.flexible(), spacing: 16, alignment: .top), GridItem(.flexible(), spacing: 16, alignment: .top)]
     }
 
-    @ViewBuilder private func albumGrid(_ albums: [MusicAlbum]) -> some View {
-        // 1.23.53：Pt./Vol./第N期 这种分期专辑合成「系列」卡；搜索和多选时不合并
-        let items: [MusicGridItem] = (selecting || !q.isEmpty || !seriesOn) ? albums.map { .album($0) } : MusicSeriesIndex.items(albums)
+    @ViewBuilder private func albumGrid(_ items: [MusicGridItem]) -> some View {
         LazyVGrid(columns: albumCols, spacing: 20) {
             ForEach(items) { item in
                 switch item {
@@ -628,12 +774,12 @@ struct MusicHomeView: View {
                 .overlay(alignment: .topTrailing) {
                     if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
                 }
-                .musicLGFrame(14, inset: 8)
+                .musicRowStaticFrame(14, inset: 8)
                 .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                 .padding(.bottom, 6)
             Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-            Text(ArtistAlias.display(a.artist)).font(.system(size: 15)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-            if let y = a.year { Text(String(y)).font(.system(size: 13)).foregroundStyle(.white.opacity(0.42)) }
+            Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            if let y = a.year { Text(String(y)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.42)) }
         }
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
@@ -653,8 +799,10 @@ struct MusicHomeView: View {
     private var artistList: some View {
         let g = MusicLayout.artistGrid(contentW, hSize, phoneInset: 40 + 28)
         let side: CGFloat = g.side
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), q.hashValue])
+        let list: [MusicArtist] = artistCache.get(key) { store.artists.filter { match($0.name) } }
         return LazyVGrid(columns: g.cols, spacing: 16) {
-            ForEach(store.artists.filter { match($0.name) }) { a in
+            ForEach(list) { a in
                 let tile = VStack(spacing: 4) {
                     MusicHomeArtistAvatar(name: a.name,
                                           candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
@@ -683,7 +831,7 @@ struct MusicHomeView: View {
     /// 有声书 / 播客 / 环境音：每个子文件夹一本
     @ViewBuilder private func bookGrid(_ books: [MusicAlbum], kind k: MusicKind) -> some View {
         if books.isEmpty {
-            Text(store.scanning == nil ? "这个类型的文件夹里还没扫到音频。" : "扫描中…").font(.footnote).foregroundStyle(.secondary).padding(.top, 20)
+            Text(store.scanning == nil ? "这个类型的文件夹里还没扫到音频。" : "扫描中…").font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 20)
         }
         LazyVGrid(columns: cols, spacing: 20) {
             ForEach(books) { a in
@@ -692,8 +840,8 @@ struct MusicHomeView: View {
                         MusicCover(cover: a.cover, gen: (a.title, a.artist))
                             .bookZoomSource(BookZoom.src(a.id, "bgrid"), corner: 8)      // 1.23.268 封面 → 详情页 zoom
                             .shadow(color: .black.opacity(0.35), radius: 6, y: 3).padding(.bottom, 2)
-                        Text(a.title.isEmpty ? "未命名" : a.title).font(.footnote.weight(.semibold)).lineLimit(1)
-                        Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Text(a.title.isEmpty ? "未命名" : a.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 .buttonStyle(.plain)
@@ -701,12 +849,46 @@ struct MusicHomeView: View {
         }
     }
 
-    // MARK: 1.23.279 歌曲页（参考图 08）：播放 / 随机大胶囊 → 排序胶囊 → 一整张玻璃大卡（每行封面 / 歌名 / 歌手 · 专辑 / 格式 / ⋯，细分隔线）
+    // MARK: 1.23.279 歌曲页（参考图 08）：播放 / 随机大胶囊 → 排序胶囊 → 一整张大卡（每行封面 / 歌名 / 歌手 · 专辑 / 格式 / ⋯，细分隔线）
+    // 整表大背景是静态深紫面（长列表真玻璃收敛）；播放/随机与排序胶囊仍是真玻璃
 
     private var songSort: MusicLGSongSort { MusicLGSongSort(rawValue: songSortRaw) ?? .name }
 
+    /// 歌曲页派生：filter + sort + 字母索引首现位置，一起缓存。
+    /// 有搜索词时不缓存：拼音键是后台异步算的，算好后没有发布信号，缓存会把旧结果钉死。
+    private var cachedSongs: (list: [MusicTrack], first: [String: String]) {
+        if !q.isEmpty {
+            let list = songSort.apply(store.musicTracks.filter { match($0.title) || match($0.artist) || match($0.album) })
+            return (list, [:])
+        }
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), songSortRaw.hashValue])
+        return songCache.get(key) {
+            let list = songSort.apply(store.musicTracks)
+            var first: [String: String] = [:]
+            if songSort == .name {
+                for t in list.prefix(3000) {
+                    let k = Self.indexLetter(for: t.title)
+                    if first[k] == nil { first[k] = t.id }
+                }
+            }
+            return (list, first)
+        }
+    }
+
+    /// 字母索引键：拉丁首字母大写；汉字取拼音首字母（复用 PinyinKey）；数字/符号/其他文字归 #
+    private static func indexLetter(for title: String) -> String {
+        let t = title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "《〈「『【（(［[〈\"'“‘·-—_")))
+        guard let c = t.first else { return "#" }
+        if c.isASCII, let v = c.asciiValue, (65...90).contains(Int(v)) || (97...122).contains(Int(v)) {
+            return String(c).uppercased()
+        }
+        let key = PinyinKey.key(t)
+        if let f = key.first, f.isASCII, f.isLetter { return String(f).uppercased() }
+        return "#"
+    }
+
     private var songPage: some View {
-        let list: [MusicTrack] = songSort.apply(store.musicTracks.filter { match($0.title) || match($0.artist) || match($0.album) })
+        let list: [MusicTrack] = cachedSongs.list
         return VStack(alignment: .leading, spacing: 14) {
             MusicLGPlayPair(disabled: list.isEmpty, onPlay: { player.play(list) }, onShuffle: { player.play(list, shuffled: true) })
             MusicLGChipRow(items: MusicLGSongSort.allCases.map(\.rawValue), selected: songSort.rawValue, stretch: contentW < 700) { songSortRaw = $0 }
@@ -728,28 +910,28 @@ struct MusicHomeView: View {
             }
         }
         .padding(.vertical, 8).padding(.horizontal, 4)
-        .background { MusicGlassLite(shape: RoundedRectangle(cornerRadius: 26, style: .continuous)) }
+        .musicRowStatic(26)   // 整表大背景静态深紫面，不逐帧折射整张长表
     }
 
-    /// 1.23.305 歌曲页字母索引：按当前排序（名称/歌手）取每个字母的第一首，点按滚动定位
+    /// 1.23.305 歌曲页字母索引：只在名称排序时显示（调用处已挡非名称排序），
+    /// 汉字按拼音首字母归组；点按滚动定位，VoiceOver 用调节手势逐字母移动
     private func songLetterIndex(_ proxy: ScrollViewProxy) -> some View {
-        let list: [MusicTrack] = songSort.apply(store.musicTracks)
-        var first: [String: String] = [:]
-        for t in list.prefix(3000) {
-            let base: String = songSort == .artist ? t.artist : t.title
-            let ch: String = base.uppercased().first.map(String.init) ?? "#"
-            let key: String = (ch >= "A" && ch <= "Z") ? ch : "#"
-            if first[key] == nil { first[key] = t.id }
-        }
+        let first: [String: String] = cachedSongs.first
         let letters: [String] = (65...90).map { String(UnicodeScalar(UInt8($0))) } + ["#"]
-        return VStack(spacing: 1) {
+        let available: [String] = letters.filter { first[$0] != nil }
+        func jump(_ l: String) {
+            guard let id = first[l] else { return }
+            indexLetter = l
+            withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: .top) }
+        }
+        return VStack(spacing: 0) {
             ForEach(letters, id: \.self) { l in
-                Button {
-                    if let id = first[l] { withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: .top) } }
-                } label: {
+                Button { jump(l) } label: {
                     Text(l).font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(first[l] == nil ? Color.white.opacity(0.25) : Color.white.opacity(0.75))
-                        .frame(width: 18, height: 15).contentShape(Rectangle())
+                        .foregroundStyle(first[l] == nil ? Color.white.opacity(0.25)
+                                         : l == indexLetter ? MusicGlassTone.pink : Color.white.opacity(0.75))
+                        // 点击区放大到 30×16（总高和原来 27×(15+1) 一样，不撑高索引条）
+                        .frame(width: 30, height: 16).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(first[l] == nil)
@@ -758,19 +940,35 @@ struct MusicHomeView: View {
         .padding(.vertical, 6)
         .background { MusicGlassSurface(shape: Capsule(), clear: true) }
         .padding(.trailing, 2)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("字母索引")
+        .accessibilityValue(indexLetter)
+        .accessibilityHint("上下调节跳到该字母的第一首歌")
+        .accessibilityAdjustableAction { direction in
+            guard !available.isEmpty else { return }
+            let cur: Int = available.firstIndex(of: indexLetter) ?? 0
+            switch direction {
+            case .increment: jump(available[min(cur + 1, available.count - 1)])
+            case .decrement: jump(available[max(cur - 1, 0)])
+            @unknown default: break
+            }
+        }
     }
 
-    // MARK: 1.23.279 MV 页（参考图 10）：排序胶囊 + 两列玻璃相框 16:9
+    // MARK: 1.23.279 MV 页（参考图 10）：排序胶囊 + 两列相框 16:9（静态面）
 
     private var mvPage: some View {
-        let all: [MusicTrack] = store.allMVs
-        let list: [MusicTrack]
-        switch mvSort {
-        case "按歌手": list = all.sorted { $0.artist.localizedStandardCompare($1.artist) == .orderedAscending }
-        case "最近添加": list = all.sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
-        default: list = all
+        // allMVs 每次访问都全量排序；按 MV 指纹 + 排序方式缓存
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.mvs), mvSort.hashValue])
+        let list: [MusicTrack] = mvCache.get(key) {
+            let all: [MusicTrack] = store.allMVs
+            switch mvSort {
+            case "按歌手": return all.sorted { $0.artist.localizedStandardCompare($1.artist) == .orderedAscending }
+            case "最近添加": return all.sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
+            default: return all
+            }
         }
+        let all: [MusicTrack] = store.mvs
         return VStack(alignment: .leading, spacing: 14) {
             if !all.isEmpty {
                 MusicLGChipRow(items: ["全部", "按歌手", "最近添加", "其他"], selected: mvSort) { mvSort = $0 }   // 1.23.305 参考图四颗胶囊
@@ -779,17 +977,24 @@ struct MusicHomeView: View {
         }
     }
 
-    // MARK: 1.23.279 文件夹页（参考图 12）：玻璃大卡（第一张粉色）→ 粉色光带 → 本机缓存玻璃卡 + 说明
+    // MARK: 1.23.279 文件夹页（参考图 12）：文件夹卡（第一张粉色，静态面）→ 粉色光带 → 本机缓存玻璃卡 + 说明
 
     private var folderList: some View {
         let folders: [MusicFolder] = MusicStore.allFolders
+        // 每张卡原来都全曲库 filter 数一遍（卡数 × 曲数）；计数表只算一次并按曲库指纹缓存
+        let countsKey = MusicLibKey.mix([MusicLibKey.tracks(store.tracks), MusicLibKey.tracks(bookStore.tracks)])
+        let counts: [UUID: Int] = folderCache.get(countsKey) {
+            var c: [UUID: Int] = [:]
+            for t in MusicStore.allTracks { c[t.folderId, default: 0] += 1 }
+            return c
+        }
         let cols: [GridItem] = hSize == .regular && contentW >= 560
             ? [GridItem(.adaptive(minimum: 220), spacing: 14, alignment: .top)]
             : [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)]
         return VStack(alignment: .leading, spacing: 16) {
             LazyVGrid(columns: cols, spacing: 12) {
                 ForEach(Array(folders.enumerated()), id: \.element.id) { i, f in
-                    folderCard(f, first: i == 0)
+                    folderCard(f, first: i == 0, count: counts[f.id] ?? 0)
                 }
             }
             LinearGradient(colors: [MusicGlassTone.pink.opacity(0), MusicGlassTone.pink.opacity(0.8), MusicGlassTone.pink.opacity(0)],
@@ -800,12 +1005,11 @@ struct MusicHomeView: View {
                 .accessibilityHidden(true)
             OfflineCacheRow()
             Text("在「文件源」里长按文件夹 ›「添加到音乐库」可以继续添加。重新扫描 115 时每个文件夹间隔约 1 秒。")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.system(size: 12)).foregroundStyle(.secondary)
         }
     }
 
-    private func folderCard(_ f: MusicFolder, first: Bool) -> some View {
-        let n: Int = MusicStore.store(for: f).tracks.filter { $0.folderId == f.id }.count
+    private func folderCard(_ f: MusicFolder, first: Bool, count n: Int) -> some View {
         let src: String = SourceStore.shared.source(f.sourceId)?.name ?? ""
         let when: String = f.scannedAt.map { "扫描于 " + $0.formatted(date: .abbreviated, time: .shortened) } ?? ""
         return VStack(alignment: .leading, spacing: 8) {
@@ -814,7 +1018,7 @@ struct MusicHomeView: View {
                     .font(.system(size: 30, weight: .semibold))
                     .foregroundStyle(LinearGradient(colors: [Color.white, Color.white.opacity(0.6)], startPoint: .top, endPoint: .bottom))
                     .frame(width: 58, height: 50)
-                    .background { MusicGlassLite(shape: RoundedRectangle(cornerRadius: 14, style: .continuous), on: first) }
+                    .musicRowStatic(14, on: first)
                 Spacer(minLength: 4)
                 if selecting {
                     MusicCheck(on: picked.contains(f.id.uuidString)).frame(width: 44, height: 44)
@@ -824,21 +1028,19 @@ struct MusicHomeView: View {
                         MusicKindPicker(folder: f)
                         Button(role: .destructive) { store.removeFolder(f) } label: { Label("从音乐库移除", systemImage: "trash") }
                     } label: {
-                        Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.white)
+                        Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(Color.white)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                 }
             }
-            Text(f.title).font(.system(size: 17, weight: .semibold)).lineLimit(2)
+            Text(f.title).font(.system(size: 15, weight: .semibold)).lineLimit(2)
             Text([src, when].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(.white.opacity(0.5)).lineLimit(2)
             Text("\(MusicLG.count(n)) 首").font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.8))
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
-        .background {
-            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
-                              tint: first ? MusicGlassTone.pink.opacity(0.28) : nil, clear: true, glow: first)
-        }
+        // 文件夹网格可长：静态深紫面（首卡粉染色 + 辉光保留）
+        .musicRowStatic(22, tint: first ? MusicGlassTone.pink.opacity(0.28) : nil, glow: first)
         .contentShape(Rectangle())
         .onTapGesture { if selecting { toggle(f.id.uuidString) } }
     }
@@ -941,23 +1143,23 @@ struct TrackRow: View {
                 if showCover {
                     MusicCover(cover: track.cover, size: 48, corner: 6)
                 } else {
-                    Text(number.map(String.init) ?? "").font(.subheadline).monospacedDigit().foregroundStyle(.secondary).frame(width: 28)
+                    Text(number.map(String.init) ?? "").font(.system(size: 13)).monospacedDigit().foregroundStyle(.secondary).frame(width: 28)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title).lineLimit(1)
-                        .foregroundStyle(player.current?.id == track.id ? Color.pink : .primary)
-                    Text(showCover ? "\(track.artist) · \(track.album)" : track.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                        .foregroundStyle(player.current?.id == track.id ? MusicGlassTone.pink : Color.primary)
+                    Text(showCover ? "\(track.artist) · \(track.album)" : track.artist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
                 if offline.downloading.contains(track.id) {
                     ProgressView().controlSize(.mini)
                 } else if offline.cachedIds.contains(track.id) {
-                    Image(systemName: "arrow.down.circle.fill").font(.caption2).foregroundStyle(.secondary)
+                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 if player.current?.id == track.id {
-                    Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").font(.caption).foregroundStyle(.pink)
+                    Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").font(.system(size: 12)).foregroundStyle(MusicGlassTone.pink)
                 } else if let d = track.duration {
-                    Text(MusicTime.text(d)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
             .padding(.vertical, 6)
@@ -1110,11 +1312,11 @@ struct OfflineCacheRow: View {
         HStack {
             Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green)
             VStack(alignment: .leading) {
-                Text("本机缓存")
+                Text("本机缓存").font(.system(size: 15, weight: .medium))
                 Text("\(offline.musicCachedIds.count) 首 · " + ByteCountFormatter.string(fromByteCount: offline.totalBytes, countStyle: .file)
                      + (offline.downloading.isEmpty ? "" : " · 正在缓存 \(offline.downloading.count) 首"))
-                    .font(.caption).foregroundStyle(.secondary)
-                if let e = offline.lastError { Text(e).font(.caption).foregroundStyle(.red).lineLimit(2) }
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                if let e = offline.lastError { Text(e).font(.system(size: 12)).foregroundStyle(.red).lineLimit(2) }
             }
             Spacer()
             Button("清空") { confirm = true }.disabled(offline.musicCachedIds.isEmpty)
@@ -1127,7 +1329,7 @@ struct OfflineCacheRow: View {
     }
 }
 
-/// 1.23.279 歌单页（参考图 11）：我的收藏 / 最近播放 / 已缓存 三张玻璃行卡 → 歌单行卡；
+/// 1.23.279 歌单页（参考图 11）：我的收藏 / 最近播放 / 已缓存 三张行卡 → 歌单行卡（行卡静态深紫面，歌单可长）；
 /// 没有歌单 = 粉色玻璃大方块空状态「还没有歌单 / 点右上角 + 新建一个」；底部粉色「新建歌单」胶囊
 struct MusicPlaylistsSection: View {
     /// 右上 ＋ 和底部「新建歌单」共用这一个输入框
@@ -1163,7 +1365,7 @@ struct MusicPlaylistsSection: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 18)
             Text("收藏、最近播放和歌单跟着「多设备同步」存到主盘；Emby / Jellyfin 的歌只存在本机。")
-                .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+                .font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 8)
         }
         .onChange(of: naming) { _, v in if v { name = "" } }
         .alert("新建歌单", isPresented: $naming) {
@@ -1185,7 +1387,7 @@ struct MusicPlaylistsSection: View {
                 }
                 .padding(.bottom, 6)
             Text("还没有歌单").font(.system(size: 18.5, weight: .bold))
-            Text("点右上角 + 新建一个，或长按歌曲 / 专辑 ›「加入歌单」").font(.subheadline).foregroundStyle(.white.opacity(0.55))
+            Text("点右上角 + 新建一个，或长按歌曲 / 专辑 ›「加入歌单」").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -1196,15 +1398,15 @@ struct MusicPlaylistsSection: View {
         NavigationLink(value: r) {
             HStack(spacing: 12) {
                 Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(color).frame(width: 44, height: 44)
-                    .musicGlassLite(12)
-                Text(title).font(.system(size: 17, weight: .medium)).lineLimit(1)
+                    .musicRowStatic(12)
+                Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                 Spacer()
-                Text("\(n)").foregroundStyle(.white.opacity(0.55)).monospacedDigit()
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.4))
+                Text("\(n)").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).monospacedDigit()
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .contentShape(Rectangle())
-            .musicLGRowCard()
+            .musicRowStatic()
         }
         .buttonStyle(.plain)
     }
@@ -1216,7 +1418,9 @@ struct MusicListView: View {
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var offline = MusicOffline.shared
     @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var bookStore = MusicStore.books
     @ObservedObject private var player = MusicPlayer.shared
+    @State private var listCache = MusicDerivedCache<[MusicTrack]>()
     @State private var favSortRecent = true   // 1.23.305 我喜欢的排序胶囊：最近添加 / 名称
     @State private var renaming = false
     @State private var name = ""
@@ -1236,25 +1440,36 @@ struct MusicListView: View {
         default: return playlist?.name ?? "歌单"
         }
     }
+    /// resolve 原来每次 body 都全曲库建字典；按 id 列表 + 两库指纹缓存，重复 id 去重
     private var tracks: [MusicTrack] {
+        let ids: [String]
         switch route {
-        case .favorites, .favoriteTracks: return user.resolve(user.favorites)
-        case .recent: return user.resolve(user.recent)
-        case .offline: return store.tracks.filter { offline.cachedIds.contains($0.id) }
-        default: return user.resolve(playlist?.tracks ?? [])
+        case .favorites, .favoriteTracks: ids = user.favorites
+        case .recent: ids = user.recent
+        case .offline: ids = []
+        default: ids = playlist?.tracks ?? []
+        }
+        let key = MusicLibKey.mix([MusicLibKey.ids(ids), MusicLibKey.tracks(store.tracks),
+                                   MusicLibKey.tracks(bookStore.tracks),
+                                   route == .offline ? MusicLibKey.ids(Array(offline.cachedIds).sorted()) : 0,
+                                   favSortRecent ? 1 : 0])
+        return listCache.get(key) {
+            let raw: [MusicTrack] = route == .offline
+                ? MusicLibKey.dedup(store.tracks.filter { offline.cachedIds.contains($0.id) })
+                : MusicLibKey.resolve(ids)
+            return (route == .favorites || route == .favoriteTracks) && !favSortRecent
+                ? raw.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } : raw
         }
     }
 
     var body: some View {
-        let raw = tracks
-        let list: [MusicTrack] = (route == .favorites || route == .favoriteTracks) && !favSortRecent
-            ? raw.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } : raw
+        let list: [MusicTrack] = tracks
         let del: ((IndexSet) -> Void)? = deletable ? { delete($0, list) } : nil
         let pid = playlist?.id
         let mov: ((IndexSet, Int) -> Void)? = (pid != nil && list.count == (playlist?.tracks.count ?? -1)) ? { from, to in
             if let pid { user.move(from: from, to: to, in: pid) }
         } : nil
-        // 1.23.279 参考图 06：大玻璃图块 + 标题 + 「N 首 · 时长」→ 播放 / 随机 → 每首一张玻璃行卡（收藏页右边粉色心）；
+        // 1.23.279 参考图 06：大玻璃图块 + 标题 + 「N 首 · 时长」→ 播放 / 随机 → 每首一张行卡（收藏页右边粉色心）；
         // 仍是 List：左滑删除、编辑排序照旧
         List { Group {
             Section {
@@ -1376,7 +1591,7 @@ struct MusicListView: View {
     private func delete(_ offsets: IndexSet, _ list: [MusicTrack]) {
         let picked = offsets.map { list[$0] }
         switch route {
-        case .favorites, .favoriteTracks: picked.forEach { FavoriteManager.shared.toggleTrack($0.id) }
+        case .favorites, .favoriteTracks: FavoriteManager.shared.removeTracks(picked.map(\.id))
         case .offline: picked.forEach { offline.remove($0) }
         case .playlist(let id):
             guard let p = user.playlists.first(where: { $0.id == id }) else { return }
@@ -1442,7 +1657,7 @@ struct MiniPlayerBar: View {
             .overlay(alignment: .bottom) {
                 MusicClockView { e in
                     GeometryReader { g in
-                        Capsule().fill(Color.pink.opacity(0.8))
+                        Capsule().fill(MusicGlassTone.pink.opacity(0.55))
                             .frame(width: g.size.width * min(1, e / max(player.duration, 1)), height: 1.5)
                     }
                 }
@@ -1509,7 +1724,7 @@ struct LyricsPane: View {
                     if player.lyricsLoading { ProgressView() }
                     Text(player.lyricsLoading ? "正在找歌词" : (player.lyricsNote ?? "没有歌词")).foregroundStyle(.secondary)
                     if !player.lyricsLoading {
-                        Text("默认只用和歌曲同名的 .lrc 或文件内嵌歌词。").font(.caption).foregroundStyle(.tertiary)
+                        Text("默认只用和歌曲同名的 .lrc 或文件内嵌歌词。").font(.system(size: 12)).foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center).padding(.horizontal, 40)
                         Button { player.searchLyricsOnline() } label: { Label("在线搜索歌词", systemImage: "magnifyingglass") }
                             .glassButton().padding(.top, 4)

@@ -36,8 +36,11 @@ final class MusicPlayer: ObservableObject {
 
     @Published private(set) var queue: [MusicTrack] = [] { didSet { MusicPresence.shared.sync(current != nil) } }
     @Published private(set) var index = 0 { didSet { MusicPresence.shared.sync(current != nil) } }
-    /// 实际音质，例如「FLAC · 24bit · 96kHz」；读不到就空
+    /// 实际音质，例如「FLAC · 24-bit · 96 kHz」；只来自真实编码（文件头 / 引擎），读不到就空，
+    /// 界面据 qualityPending 显示「读取中 / 格式未知」占位，绝不拿扩展名充当格式
     @Published private(set) var quality = ""
+    /// 音质还在读（true 显示「读取中」；读完仍为空 = 格式未知）
+    @Published private(set) var qualityPending = true
     @Published private(set) var playing = false
     @Published private(set) var loading = false
     /// 1.23.28 锁定：播放进度每 0.1–0.5 秒变一次，不能放在 MusicPlayer 的 @Published 里——
@@ -48,7 +51,7 @@ final class MusicPlayer: ObservableObject {
         set { if MusicClock.shared.elapsed != newValue { MusicClock.shared.elapsed = newValue } }
     }
     @Published private(set) var duration: Double = 0
-    @Published private(set) var engine = ""          // 系统解码 / VLC 解码
+    @Published private(set) var engine = ""          // 系统解码 / MPV 解码 / VLC 解码；换曲先清空，不陈旧
     @Published var error: String?
     @Published var mode: Mode = Mode(rawValue: UserDefaults.standard.integer(forKey: "music.mode")) ?? .order {
         didSet { if musicMode == nil { UserDefaults.standard.set(mode.rawValue, forKey: "music.mode") } }
@@ -56,7 +59,10 @@ final class MusicPlayer: ObservableObject {
 
     var current: MusicTrack? { queue.indices.contains(index) ? queue[index] : nil }
 
-    @Published private(set) var lyrics: [LyricLine] = []
+    @Published private(set) var lyrics: [LyricLine] = [] {
+        // 登记行时间给 MusicClock：歌词页只在换行时重算，不跟 0.25s 进度整页重绘
+        didSet { MusicClock.shared.setLyricTimes(lyrics.compactMap(\.time), hasLyrics: !lyrics.isEmpty) }
+    }
     /// 有声书 / 播客的语速（音乐始终 1 倍）
     @Published private(set) var bookRate: Float = {
         let v = UserDefaults.standard.float(forKey: "music.bookRate"); return v > 0 ? v : 1
@@ -86,6 +92,8 @@ final class MusicPlayer: ObservableObject {
     private var qMedia: [String: PlayableMedia] = [:]
     private var qTask: Task<Void, Never>?
     private var mpvGraceUntil = Date.distantPast
+    /// MPV / VLC 起播瞬间音质常还没就绪：tick 里有限次重试，超了就诚实显示格式未知
+    private var qualityTries = 0
     private var statusObs: NSKeyValueObservation?
     private var endObs: NSObjectProtocol?
     private var timer: Timer?
@@ -247,6 +255,7 @@ final class MusicPlayer: ObservableObject {
         if kept.isEmpty {
             index = 0
             duration = 0
+            quality = ""; qualityPending = false; engine = ""
             updateNowPlaying()
             return
         }
@@ -441,11 +450,40 @@ final class MusicPlayer: ObservableObject {
         }
     }
 
+    /// seek 宽限期：松手后引擎有一小段时间还报旧位置，这段时间的 tick 不许把进度拉回去（防回跳）
+    private var seekTarget: Double?
+    private var seekGraceUntil = Date.distantPast
+    private var seekTrackId: String?
+
+    private func clearSeekGrace() { seekTarget = nil; seekTrackId = nil; seekGraceUntil = .distantPast }
+
+    /// 引擎 tick 报位置统一走这里：宽限期内离目标还远的旧位置直接丢弃，
+    /// 报到目标附近（或宽限过期）才接受并结束宽限
+    private func reportElapsed(_ v: Double) {
+        if let target = seekTarget, seekTrackId == current?.id, Date() < seekGraceUntil {
+            guard abs(v - target) <= 1.25 else { return }
+            clearSeekGrace()
+        }
+        elapsed = v
+    }
+
     func seek(_ sec: Double) {
         guard !isLive else { return }                    // A11 直播不能拖动
-        let s = max(0, sec)
+        // clamp：最多拖到结尾前 1.5 秒，拖到最右不触发播完切歌（时长未知时只夹下限）
+        let s = duration > 0 ? min(max(0, sec), max(0, duration - 1.5)) : max(0, sec)
         let pos = s + cueOffset          // CUE 分轨：换算成整轨文件里的位置
-        if let av { av.seek(to: CMTime(seconds: pos, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+        seekTarget = s
+        seekTrackId = current?.id
+        seekGraceUntil = Date().addingTimeInterval(1.5)
+        if let av {
+            av.seek(to: CMTime(seconds: pos, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in
+                guard done else { return }
+                Task { @MainActor in
+                    // 系统 seek 完成即结束宽限（后面的 tick 报的就是新位置）
+                    if let self, self.seekTarget == s { self.clearSeekGrace() }
+                }
+            }
+        }
         if let vlc { vlc.time = VLCTime(int: Int32(pos * 1000)) }
         if mpvActive { mpv?.command(["seek", String(format: "%.2f", pos), "absolute+exact"]) }
         elapsed = s
@@ -509,8 +547,11 @@ final class MusicPlayer: ObservableObject {
         let t = UUID()
         token = t
         error = nil
+        clearSeekGrace()
         elapsed = 0
         quality = ""
+        qualityPending = true
+        engine = ""          // 新引擎起播时再写，加载期间不显示上一首的解码方式
         duration = current?.duration ?? 0
         pendingSeek = nil
         cueOffset = current?.cueStart ?? 0
@@ -671,8 +712,10 @@ final class MusicPlayer: ObservableObject {
             history.append(index)
             index = pl.index
             cueOffset = 0; cueEndAt = nil
+            clearSeekGrace()
             elapsed = 0
             quality = ""
+            qualityPending = true
             duration = queue[index].duration ?? 0
             notePlayed(queue[index])
             lyrics = []; lyricsFor = nil
@@ -696,7 +739,11 @@ final class MusicPlayer: ObservableObject {
         cueEndAt = nx.cueEnd
         item.forwardPlaybackEndTime = nx.cueEnd.map { CMTime(seconds: $0, preferredTimescale: 600) } ?? .invalid
         if let a = item.asset as? AVURLAsset { applyMix(item, asset: a, track: nx, fadeIn: false) }
+        clearSeekGrace()
         elapsed = 0
+        quality = ""
+        qualityPending = true
+        if let a = item.asset as? AVURLAsset { readQuality(a, ext: nx.file.ext) }
         duration = nx.duration ?? max(0, item.duration.seconds.isFinite ? item.duration.seconds - ns : 0)
         notePlayed(nx)
         lyrics = []; lyricsFor = nil
@@ -759,7 +806,11 @@ final class MusicPlayer: ObservableObject {
             guard let tr = try? await asset.loadTracks(withMediaType: .audio).first,
                   let fd = (try? await tr.load(.formatDescriptions))?.first,
                   let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fd)?.pointee,
-                  self.avItem === id else { return }
+                  self.avItem === id else {
+                // 读不到格式描述：结束「读取中」，界面落诚实占位（换曲后的旧任务不碰新曲状态）
+                if self.avItem === id, self.quality.isEmpty { self.qualityPending = false }
+                return
+            }
             // A17 输出采样率跟着源走（44.1k 的歌不被重采样到 48k；设备不支持时系统自己取最近的）
             if asbd.mSampleRate >= 8000, abs(AVAudioSession.sharedInstance().sampleRate - asbd.mSampleRate) > 1 {
                 try? AVAudioSession.sharedInstance().setPreferredSampleRate(asbd.mSampleRate)
@@ -770,22 +821,40 @@ final class MusicPlayer: ObservableObject {
         }
     }
 
-    /// 1.23.139 音质一行：格式名一律来自真实编码（文件头 / 引擎），绝不拿扩展名充当；读不到就不显示徽章。
+    /// 1.23.139 音质一行：格式名一律来自真实编码（文件头 / 引擎），绝不拿扩展名充当；读不到就显示诚实占位（读取中 / 格式未知）。
     /// 文件头能读的格式（FLAC/M4A/WAV/AIFF/APE/DSD/MP3/AAC）以 AudioProbe 为准，按歌缓存；其它（OGG/Opus/WV/TAK/WMA…）用引擎报告。
     /// 码率 = 文件大小×8÷时长（CUE 分轨除外）。
-    private func setQuality(codec: String, bits: Int, sr: Double, ch: Int, kbps: Int) {
+    /// isFinal = 引擎已经正式报告（MPV/VLC 起播时先调一次空 codec 只为触发文件头探测，那次不算数，
+    /// 读不到也先保持「读取中」，等引擎报告或重试用完再落「格式未知」）
+    private func setQuality(codec: String, bits: Int, sr: Double, ch: Int, kbps: Int, isFinal: Bool = true) {
         guard let tr = current else { return }
         let id = tr.id
         let probed = AudioProbe.handles(tr.file.ext)
-        if probed, let f = AudioProbe.cache[id] { quality = Self.probeLine(f, tr: tr, ch: ch, dur: duration, kbps: kbps); return }
-        quality = codec.isEmpty ? "" : Self.qualityLine(codec: codec, bits: bits, sr: sr, ch: ch, kbps: Self.sizeKbps(tr, dur: duration) ?? kbps)
+        if probed, let f = AudioProbe.cache[id] {
+            quality = Self.probeLine(f, tr: tr, ch: ch, dur: duration, kbps: kbps)
+            qualityPending = false
+            return
+        }
+        if !codec.isEmpty {
+            quality = Self.qualityLine(codec: codec, bits: bits, sr: sr, ch: ch, kbps: Self.sizeKbps(tr, dur: duration) ?? kbps)
+            qualityPending = false
+        } else if isFinal {
+            qualityPending = false
+        }
         guard probed, let m = qMedia[id] else { return }
+        if codec.isEmpty { qualityPending = true }   // 文件头探测还在路上，先显示读取中
         qTask?.cancel()
         qTask = Task { @MainActor in
-            guard let f = await AudioProbe.probe(m, ext: tr.file.ext), !Task.isCancelled else { return }
-            AudioProbe.store(id, f)
+            let f = await AudioProbe.probe(m, ext: tr.file.ext)
+            guard !Task.isCancelled else { return }
+            if let f { AudioProbe.store(id, f) }
             guard self.current?.id == id else { return }
-            self.quality = Self.probeLine(f, tr: tr, ch: ch, dur: self.duration, kbps: kbps)
+            if let f {
+                self.quality = Self.probeLine(f, tr: tr, ch: ch, dur: self.duration, kbps: kbps)
+                self.qualityPending = false
+            } else if self.quality.isEmpty, isFinal {
+                self.qualityPending = false   // 探测也读不到：诚实占位，不再一直「读取中」
+            }
         }
     }
 
@@ -915,11 +984,14 @@ final class MusicPlayer: ObservableObject {
         lyrics = Lyrics.parse(text)
     }
 
-    /// 当前该亮的那一行
+    /// 当前该亮的那一行（二分；歌词页只在换行时重算，见 MusicClock 隔离）
     func lyricIndex(at t: Double) -> Int? {
         guard lyrics.first?.time != nil else { return nil }
-        var best: Int?
-        for l in lyrics { if let lt = l.time, lt <= t + 0.2 { best = l.id } else { break } }
+        var lo = 0, hi = lyrics.count - 1, best: Int?
+        while lo <= hi {
+            let m = (lo + hi) / 2
+            if let lt = lyrics[m].time, lt <= t + 0.2 { best = lyrics[m].id; lo = m + 1 } else { hi = m - 1 }
+        }
         return best
     }
 
@@ -985,8 +1057,10 @@ final class MusicPlayer: ObservableObject {
         guard let c = mpv else { startVLC(m); return }   // MPV 起不来才用 VLC
         engine = "MPV 解码"
         quality = ""
+        qualityPending = true
+        qualityTries = 0
         if let tr = current { qMedia = [tr.id: m]
-            setQuality(codec: "", bits: 0, sr: 0, ch: 0, kbps: 0) }   // 1.23.136 不等 MPV 起播就先读文件头
+            setQuality(codec: "", bits: 0, sr: 0, ch: 0, kbps: 0, isFinal: false) }   // 1.23.136 不等 MPV 起播就先读文件头
         mpvActive = true
         mpvStarted = false
         mpvNext = nil
@@ -1043,7 +1117,7 @@ final class MusicPlayer: ObservableObject {
         if lossless, let f = c.string("audio-params/format"), f.hasPrefix("s16") { bits = 16 }
         if codec.uppercased() == "FLAC" { bits = 0 }   // FLAC 以文件头为准
         let br = Int(c.int("audio-bitrate") ?? 0) / 1000
-        setQuality(codec: codec, bits: bits, sr: sr, ch: ch, kbps: br)
+        setQuality(codec: codec, bits: bits, sr: sr, ch: ch, kbps: br, isFinal: !codec.isEmpty)
     }
 
     /// 1.23.139 OGG/Opus/WV/TAK/WMA 等走 VLC 时用 VLC 报告的编码、采样率、位深
@@ -1067,7 +1141,11 @@ final class MusicPlayer: ObservableObject {
             index = nx
             cueOffset = 0; cueEndAt = nil
             softVolume = -1
+            clearSeekGrace()
             elapsed = 0
+            quality = ""
+            qualityPending = true
+            qualityTries = 0
             duration = queue[index].duration ?? 0
             notePlayed(queue[index])
             lyrics = []; lyricsFor = nil
@@ -1081,8 +1159,12 @@ final class MusicPlayer: ObservableObject {
             loading = false
             readMPVQuality(c)
             updateNowPlaying()
+        } else if mpvStarted, quality.isEmpty, qualityPending {
+            // 起播瞬间 audio-codec-name 可能还没就绪：有限次重试，超了落格式未知
+            qualityTries += 1
+            if qualityTries > 20 { qualityPending = false } else { readMPVQuality(c) }
         }
-        if let e = c.double("time-pos"), e.isFinite, e >= 0 { elapsed = max(0, e - cueOffset) }
+        if let e = c.double("time-pos"), e.isFinite, e >= 0 { reportElapsed(max(0, e - cueOffset)) }
         if let d0 = c.double("duration"), d0.isFinite, d0 > 0 {
             let d = (cueEndAt ?? d0) - cueOffset
             if abs(d - duration) > 0.5 { duration = d; updateNowPlaying() }
@@ -1111,8 +1193,10 @@ final class MusicPlayer: ObservableObject {
 
     private func startVLC(_ m: PlayableMedia) {
         engine = "VLC 解码"
+        qualityPending = true
+        qualityTries = 0
         if let tr = current { quality = ""; qMedia = [tr.id: m]
-            setQuality(codec: "", bits: 0, sr: 0, ch: 0, kbps: 0) }   // 1.23.136 VLC 也读 STREAMINFO
+            setQuality(codec: "", bits: 0, sr: 0, ch: 0, kbps: 0, isFinal: false) }   // 1.23.136 VLC 也读 STREAMINFO
         let v = VLCMediaPlayer()
         let media = VLCMedia(url: m.url)
         for o in m.vlcOptions { media.addOption(o) }
@@ -1181,7 +1265,7 @@ final class MusicPlayer: ObservableObject {
         defer { resumeTick(); sleepTick(); outroTick() }
         if let av, let item = av.currentItem {
             let e = item.currentTime().seconds
-            if e.isFinite { elapsed = max(0, e - cueOffset) }
+            if e.isFinite { reportElapsed(max(0, e - cueOffset)) }
             let d0 = item.duration.seconds
             if d0.isFinite, d0 > 0 {
                 let d = (cueEndAt ?? d0) - cueOffset
@@ -1192,8 +1276,16 @@ final class MusicPlayer: ObservableObject {
         } else if let v = vlc {
             let ms = Double(v.time.intValue)
             let len = Double(v.media?.length.intValue ?? 0)
-            if v.isPlaying { if !vlcStarted { readVLCQuality(v) }; vlcStarted = true; if loading { loading = false; updateNowPlaying() } }
-            if ms > 0 { elapsed = max(0, ms / 1000 - cueOffset) }
+            if v.isPlaying {
+                if !vlcStarted { readVLCQuality(v) }
+                else if quality.isEmpty, qualityPending {
+                    qualityTries += 1
+                    if qualityTries > 20 { qualityPending = false } else { readVLCQuality(v) }
+                }
+                vlcStarted = true
+                if loading { loading = false; updateNowPlaying() }
+            }
+            if ms > 0 { reportElapsed(max(0, ms / 1000 - cueOffset)) }
             if len > 0 {
                 let d = (cueEndAt ?? len / 1000) - cueOffset
                 if abs(d - duration) > 0.5 { duration = d; updateNowPlaying() }

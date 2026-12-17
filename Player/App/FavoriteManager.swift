@@ -7,7 +7,10 @@ import UIKit
 // 歌曲收藏的单一数据源仍是 MusicUserData.favorites（music-user.json + 多设备同步，
 // 已有收藏不丢、顺序 newest first 不变）；FavoriteManager 订阅它镜像成 Set，
 // toggleTrack 转发过去。专辑 / 歌手收藏是新数据，用 Set 保存 ID 防重复，
-// 另存一份有序数组（最新在前）到 favorites.json，toggle 即原子落盘，重启不消失。
+// 另存一份有序数组（最新在前）到 favorites.json，toggle 合并写盘（150ms 内多次只写一次），重启不消失。
+// 曲库变化后做一次 reconcile：专辑/歌手改名、合并造成的旧 ID 先 remap 到新 ID，
+// 仍找不到的孤儿（曲库已加载且非空、没在扫描时）prune 掉；计数用 resolve 后的数量，
+// 孤儿不虚报。歌曲收藏是同步数据（别的设备可能有这台没加的盘），不 prune，只按 resolve 计数。
 
 @MainActor
 final class FavoriteManager: ObservableObject {
@@ -20,7 +23,18 @@ final class FavoriteManager: ObservableObject {
     @Published private(set) var favoriteAlbumOrder: [String] = []
     @Published private(set) var favoriteArtistOrder: [String] = []
 
+    /// resolve 后的计数（孤儿不算）；曲库还没加载完时先按原始数显示，不闪 0
+    @Published private(set) var resolvedTrackCount: Int = 0
+    @Published private(set) var resolvedAlbumCount: Int = 0
+    @Published private(set) var resolvedArtistCount: Int = 0
+    private var libraryReady = false
+    private var knownTrackIDs: Set<String> = []
+
     private var cancellable: AnyCancellable?
+    private var storeCancellable: AnyCancellable?
+    private var saveTask: Task<Void, Never>?
+    private var reconcileTask: Task<Void, Never>?
+    private var reconcileRetries = 0
     private static var file: URL { MusicStore.dir.appendingPathComponent("favorites.json") }
     private struct Saved: Codable { var albumIDs: [String]; var artistIDs: [String] }
 
@@ -31,10 +45,115 @@ final class FavoriteManager: ObservableObject {
             favoriteAlbumIDs = Set(favoriteAlbumOrder)
             favoriteArtistIDs = Set(favoriteArtistOrder)
         }
+        resolvedAlbumCount = favoriteAlbumOrder.count
+        resolvedArtistCount = favoriteArtistOrder.count
         // 歌曲收藏镜像：MusicUserData 是真相（含同步导入 / remap / forget），这里只跟随
         favoriteTrackIDs = Set(MusicUserData.shared.favorites)
+        resolvedTrackCount = favoriteTrackIDs.count
         cancellable = MusicUserData.shared.$favorites
-            .sink { [weak self] ids in MainActor.assumeIsolated { self?.favoriteTrackIDs = Set(ids) } }
+            .sink { [weak self] ids in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.favoriteTrackIDs = Set(ids)   // 重复 ID 在镜像层去重
+                    self.refreshTrackCount()
+                }
+            }
+        // 曲库变化（扫描/改标签/合并歌手）后防抖 reconcile 孤儿；启动时也跑一次
+        storeCancellable = MusicStore.shared.$tracks
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.scheduleReconcile() } }
+        scheduleReconcile()
+    }
+
+    private func refreshTrackCount() {
+        resolvedTrackCount = libraryReady
+            ? favoriteTrackIDs.intersection(knownTrackIDs).count
+            : favoriteTrackIDs.count
+    }
+
+    private func scheduleReconcile() {
+        guard !favoriteAlbumOrder.isEmpty || !favoriteArtistOrder.isEmpty || !favoriteTrackIDs.isEmpty else { return }
+        reconcileTask?.cancel()
+        reconcileTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.reconcile()
+        }
+    }
+
+    /// 专辑/歌手收藏孤儿 remap + prune，并刷新 resolve 计数。
+    /// 只在曲库加载完、非空、没在扫描时 prune，避免把暂时没挂上的盘的收藏误删。
+    private func reconcile() {
+        let store = MusicStore.shared
+        guard store.loaded, !store.musicTracks.isEmpty, store.scanning == nil else {
+            // 还没加载完 / 扫描中：稍后再试（有上限，空库不无限轮询；曲库再变化会重新触发）
+            if reconcileRetries < 15 { reconcileRetries += 1; scheduleReconcile() }
+            return
+        }
+        reconcileRetries = 0
+        knownTrackIDs = Set(MusicStore.allTracks.map(\.id))
+        libraryReady = true
+        refreshTrackCount()
+
+        // 专辑 remap：旧 key（legacy 歌手+专辑名 / 归并前 groupAuto / 曲目 albumKey）→ 现专辑 id，
+        // 多张专辑都认领同一个旧 key 时不映射（宁可留孤儿也不指错专辑）
+        let albums = store.albums
+        var claim: [String: String] = [:]
+        var ambiguous = Set<String>()
+        func claimKey(_ k: String, _ id: String) {
+            guard !k.isEmpty, k != id else { return }
+            if let old = claim[k], old != id { ambiguous.insert(k) } else { claim[k] = id }
+        }
+        for a in albums {
+            claimKey((a.artist + "\u{1}" + a.title).lowercased(), a.id)
+            claimKey((ArtistAlias.canon(a.artist) + "\u{1}" + a.title).lowercased(), a.id)
+            for t in a.tracks {
+                claimKey(t.legacyAlbumKey, a.id)
+                claimKey(t.albumKey, a.id)
+                if let g = t.groupAuto { claimKey(g, a.id) }
+            }
+        }
+        for k in ambiguous { claim[k] = nil }
+        // 有效专辑不只音乐类：环境音/播客等其他类型的专辑页也能收藏，别误 prune
+        var albumIDs = Set(albums.map(\.id))
+        for k in MusicKind.allCases where k != .music {
+            albumIDs.formUnion(store.books(k).map(\.id))
+        }
+        let newAlbumOrder = Self.dedup(favoriteAlbumOrder.compactMap { id in
+            albumIDs.contains(id) ? id : claim[id]
+        })
+
+        // 歌手 remap：同名不同人加了「（说明）」后缀、或显示名变化时，旧 ID 指到现歌手
+        var artistClaim: [String: String] = [:]
+        var artistIDs = Set<String>()
+        for a in store.artists {
+            let cur = MusicEntity.artistID(a.name)
+            artistIDs.insert(cur)
+            var names = [a.name, ArtistAlias.display(a.name)]
+            if let r = a.name.range(of: "（", options: .backwards), a.name.hasSuffix("）") {
+                names.append(String(a.name[..<r.lowerBound]))
+            }
+            names += Array(ArtistAlias.shared.names(of: a.name))
+            for n in names {
+                let old = MusicEntity.artistID(n)
+                if old != cur, artistClaim[old] == nil { artistClaim[old] = cur }
+            }
+        }
+        // 合唱名/未知歌手不在歌手列表里，但歌手页能收藏，也算有效
+        for a in albums { artistIDs.insert(MusicEntity.artistID(a.artist)) }
+        for t in store.musicTracks { artistIDs.insert(MusicEntity.artistID(t.albumArtistName)) }
+        let newArtistOrder = Self.dedup(favoriteArtistOrder.compactMap { id in
+            artistIDs.contains(id) ? id : artistClaim[id]
+        })
+
+        if newAlbumOrder != favoriteAlbumOrder || newArtistOrder != favoriteArtistOrder {
+            favoriteAlbumOrder = newAlbumOrder
+            favoriteArtistOrder = newArtistOrder
+            favoriteAlbumIDs = Set(newAlbumOrder)
+            favoriteArtistIDs = Set(newArtistOrder)
+            save()
+        }
+        resolvedAlbumCount = favoriteAlbumOrder.count
+        resolvedArtistCount = favoriteArtistOrder.count
     }
 
     private static func dedup(_ ids: [String]) -> [String] {
@@ -42,24 +161,49 @@ final class FavoriteManager: ObservableObject {
         return ids.filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
+    /// 合并写盘：150ms 内的多次 toggle 只写一次（批量 toggle 也只写一次）
     private func save() {
-        let s = Saved(albumIDs: favoriteAlbumOrder, artistIDs: favoriteArtistOrder)
-        if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
+        saveTask?.cancel()
+        saveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled, let self else { return }
+            let s = Saved(albumIDs: self.favoriteAlbumOrder, artistIDs: self.favoriteArtistOrder)
+            if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
+        }
     }
 
     // MARK: 歌曲（转发 MusicUserData，持久化 + 同步照旧）
 
     func toggleTrack(_ id: String) { MusicUserData.shared.toggleFavorite(id) }
+    /// 批量取消歌曲收藏（列表左滑多选删除用）：只对真收藏的逐个 toggle，避免把没收藏的反手加上
+    func removeTracks(_ ids: [String]) {
+        for id in Self.dedup(ids) where favoriteTrackIDs.contains(id) {
+            MusicUserData.shared.toggleFavorite(id)
+        }
+    }
     func isTrackFavorite(_ id: String) -> Bool { favoriteTrackIDs.contains(id) }
 
     // MARK: 专辑 / 歌手（Set + 本地 JSON）
 
     func toggleAlbum(_ id: String) {
         toggle(id, in: &favoriteAlbumIDs, order: &favoriteAlbumOrder)
+        resolvedAlbumCount = favoriteAlbumOrder.count
         save()
     }
     func toggleArtist(_ id: String) {
         toggle(id, in: &favoriteArtistIDs, order: &favoriteArtistOrder)
+        resolvedArtistCount = favoriteArtistOrder.count
+        save()
+    }
+    /// 批量 toggle：全部改完只合并写一次盘
+    func toggleAlbums(_ ids: [String]) {
+        for id in Self.dedup(ids) { toggle(id, in: &favoriteAlbumIDs, order: &favoriteAlbumOrder) }
+        resolvedAlbumCount = favoriteAlbumOrder.count
+        save()
+    }
+    func toggleArtists(_ ids: [String]) {
+        for id in Self.dedup(ids) { toggle(id, in: &favoriteArtistIDs, order: &favoriteArtistOrder) }
+        resolvedArtistCount = favoriteArtistOrder.count
         save()
     }
     func isAlbumFavorite(_ id: String) -> Bool { favoriteAlbumIDs.contains(id) }
@@ -75,7 +219,8 @@ final class FavoriteManager: ObservableObject {
         }
     }
 
-    var totalCount: Int { favoriteTrackIDs.count + favoriteAlbumIDs.count + favoriteArtistIDs.count }
+    /// 总数用 resolve 后的数量，孤儿收藏不虚报
+    var totalCount: Int { resolvedTrackCount + resolvedAlbumCount + resolvedArtistCount }
 }
 
 // MARK: - 收藏按钮（spring 弹跳 + 轻触觉 + 按下放大）
@@ -85,6 +230,8 @@ struct FavoriteButton: View {
     var size: CGFloat = 22
     /// 播放页 / 专辑页 / 歌手页那种玻璃圆钮底
     var glass = false
+    /// 长列表格子里的圆钮底改静态深紫面（收藏专辑网格），不逐个真玻璃
+    var staticGlass = false
     var frameSize: CGFloat = 44
     let action: () -> Void
 
@@ -103,12 +250,16 @@ struct FavoriteButton: View {
         } label: {
             Image(systemName: isFavorite ? "heart.fill" : "heart")
                 .font(.system(size: size))
-                .foregroundStyle(isFavorite ? Color.pink : Color.white)
+                .foregroundStyle(isFavorite ? MusicGlassTone.pink : Color.white)
                 .scaleEffect(pressed ? 1.35 : 1)
                 .frame(width: frameSize, height: frameSize)
                 .contentShape(Circle())
                 .background {
-                    if glass {
+                    if staticGlass {
+                        MusicRowStaticSurface(shape: Circle(),
+                                              tint: isFavorite ? MusicGlassTone.pink.opacity(0.45) : nil,
+                                              glow: isFavorite)
+                    } else if glass {
                         MusicGlassSurface(shape: Circle(),
                                           tint: isFavorite ? MusicGlassTone.pink.opacity(0.45) : nil,
                                           glow: isFavorite, interactive: true)
@@ -126,6 +277,16 @@ struct MyFavoritesView: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var bookStore = MusicStore.books
+    @State private var resolveCache = MusicDerivedCache<[MusicTrack]>()
+
+    /// 收藏歌曲 resolve 一次并缓存（原来 body 里 resolve 两遍、每次全曲库建字典）
+    private var resolvedTracks: [MusicTrack] {
+        let key = MusicLibKey.mix([MusicLibKey.ids(user.favorites),
+                                   MusicLibKey.tracks(store.tracks), MusicLibKey.tracks(bookStore.tracks)])
+        return resolveCache.get(key) { MusicLibKey.resolve(user.favorites) }
+    }
 
     var body: some View {
         ScrollView {
@@ -137,13 +298,14 @@ struct MyFavoritesView: View {
                 }
                 HStack(spacing: 12) {
                     card(route: .favoriteTracks, icon: "music.note", title: "歌曲", en: "Songs",
-                         count: "\(fav.favoriteTrackIDs.count) 首")
+                         count: "\(fav.resolvedTrackCount) 首")
                     card(route: .favoriteAlbums, icon: "opticaldisc", title: "专辑", en: "Albums",
-                         count: "\(fav.favoriteAlbumIDs.count) 张")
+                         count: "\(fav.resolvedAlbumCount) 张")
                     card(route: .favoriteArtists, icon: "mic.fill", title: "歌手", en: "Artists",
-                         count: "\(fav.favoriteArtistIDs.count) 位")
+                         count: "\(fav.resolvedArtistCount) 位")
                 }
-                let recent = Array(user.resolve(user.favorites).prefix(8))
+                let all = resolvedTracks
+                let recent = Array(all.prefix(8))
                 if !recent.isEmpty {
                     HStack(alignment: .firstTextBaseline) {
                         Text("最近收藏的歌曲").font(.system(size: 18.5, weight: .bold))
@@ -155,7 +317,7 @@ struct MyFavoritesView: View {
                     VStack(spacing: 8) {
                         ForEach(Array(recent.enumerated()), id: \.element.id) { i, t in
                             MusicLGTrackCard(track: t, heart: true) {
-                                player.play(user.resolve(user.favorites), start: i)
+                                player.play(all, start: i)
                             }
                         }
                     }
@@ -163,9 +325,9 @@ struct MyFavoritesView: View {
                     VStack(spacing: 10) {
                         Image(systemName: "heart").font(.system(size: 40))
                             .foregroundStyle(.white.opacity(0.35))
-                        Text("还没有收藏").font(.system(size: 17, weight: .semibold))
+                        Text("还没有收藏").font(.system(size: 15, weight: .semibold))
                         Text("在播放页、专辑页、歌手页点爱心，歌曲、专辑、歌手都会收进这里。")
-                            .font(.system(size: 15)).foregroundStyle(.white.opacity(0.55))
+                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
@@ -206,8 +368,20 @@ struct MyFavoritesView: View {
 struct FavoriteAlbumsView: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var store = MusicStore.shared
+    @State private var albumCache = MusicDerivedCache<[MusicAlbum]>()
 
-    private var albums: [MusicAlbum] { fav.favoriteAlbumOrder.compactMap { store.album($0) } }
+    /// 原来每张都 store.album 线性扫全专辑；建一次字典并按收藏顺序+专辑指纹缓存
+    private var albums: [MusicAlbum] {
+        let key = MusicLibKey.mix([MusicLibKey.ids(fav.favoriteAlbumOrder), MusicLibKey.albums(store.albums)])
+        return albumCache.get(key) {
+            let byID = Dictionary(store.albums.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            var seen = Set<String>()
+            return fav.favoriteAlbumOrder.compactMap { id in
+                guard seen.insert(id).inserted else { return nil }
+                return byID[id]
+            }
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -246,7 +420,7 @@ struct FavoriteAlbumsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            FavoriteButton(isFavorite: true, size: 15, glass: true, frameSize: 32) {
+            FavoriteButton(isFavorite: true, size: 15, staticGlass: true, frameSize: 32) {
                 fav.toggleAlbum(a.id)
             }
             .padding(5)
@@ -265,11 +439,20 @@ struct FavoriteAlbumsView: View {
 struct FavoriteArtistsView: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var store = MusicStore.shared
+    @State private var artistCache = MusicDerivedCache<[MusicArtist]>()
 
+    /// store.artists 每次访问都分组排序；按收藏顺序+曲库指纹缓存
     private var artists: [MusicArtist] {
-        let byID = Dictionary(store.artists.map { (MusicEntity.artistID($0.name), $0) },
-                              uniquingKeysWith: { a, _ in a })
-        return fav.favoriteArtistOrder.compactMap { byID[$0] }
+        let key = MusicLibKey.mix([MusicLibKey.ids(fav.favoriteArtistOrder), MusicLibKey.tracks(store.musicTracks)])
+        return artistCache.get(key) {
+            let byID = Dictionary(store.artists.map { (MusicEntity.artistID($0.name), $0) },
+                                  uniquingKeysWith: { a, _ in a })
+            var seen = Set<String>()
+            return fav.favoriteArtistOrder.compactMap { id in
+                guard seen.insert(id).inserted else { return nil }
+                return byID[id]
+            }
+        }
     }
 
     var body: some View {
@@ -279,7 +462,7 @@ struct FavoriteArtistsView: View {
                 if artists.isEmpty {
                     empty("还没有收藏歌手", "在歌手页点爱心，喜欢的歌手会收进这里。")
                 } else {
-                    VStack(spacing: 8) {
+                    LazyVStack(spacing: 8) {
                         ForEach(artists) { a in row(a) }
                     }
                 }
@@ -300,9 +483,9 @@ struct FavoriteArtistsView: View {
                     MusicHomeArtistAvatar(name: a.name, candidates: covers, side: 54)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(ArtistAlias.display(a.name))
-                            .font(.system(size: 17, weight: .medium)).lineLimit(1)
+                            .font(.system(size: 15, weight: .medium)).lineLimit(1)
                         Text("\(a.albums.count) 张专辑 · \(tracks.count) 首")
-                            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -312,7 +495,7 @@ struct FavoriteArtistsView: View {
             FavoriteButton(isFavorite: true, size: 18) { fav.toggleArtist(MusicEntity.artistID(a.name)) }
         }
         .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
-        .musicLGRowCard(false)
+        .musicRowStatic()
     }
 }
 
@@ -330,8 +513,8 @@ private func header(_ title: String, _ sub: String) -> some View {
 private func empty(_ title: String, _ hint: String) -> some View {
     VStack(spacing: 10) {
         Image(systemName: "heart").font(.system(size: 40)).foregroundStyle(.white.opacity(0.35))
-        Text(title).font(.system(size: 17, weight: .semibold))
-        Text(hint).font(.system(size: 15)).foregroundStyle(.white.opacity(0.55))
+        Text(title).font(.system(size: 15, weight: .semibold))
+        Text(hint).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
             .multilineTextAlignment(.center)
     }
     .frame(maxWidth: .infinity)

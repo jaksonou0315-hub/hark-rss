@@ -120,7 +120,7 @@ struct MusicKindChips: View {
     /// 没选中：无色真玻璃胶囊（旧版粉实心/灰实心模拟）
     @ViewBuilder private func chipBackground(_ on: Bool) -> some View {
         if on {
-            MusicGlassSurface(shape: Capsule(), tint: Color.pink.opacity(0.72), glow: true, interactive: true)
+            MusicGlassSurface(shape: Capsule(), tint: MusicGlassTone.pink.opacity(0.55), glow: true, interactive: true)
                 .matchedGeometryEffect(id: "musicChannelSlider", in: sliderNS)
                 .scaleEffect(x: sliderScale, y: 1)
                 .offset(x: drift.frac * 16)
@@ -160,24 +160,6 @@ private struct ChipDrop: DropDelegate {
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
     func performDrop(info: DropInfo) -> Bool { dragging = nil; return true }
 }
-
-private struct HomeHeader<Dest: Hashable>: View {
-    var title: String
-    var route: Dest?
-    var body: some View {
-        // 1.23.303 分区标题 18.5（屏宽 4.7%）+ 右边灰色「查看全部 ›」
-        HStack(alignment: .center) {
-            Text(title).font(.system(size: 18.5, weight: .bold)).lineLimit(1)
-            Spacer()
-            if let route {
-                NavigationLink(value: route) { MusicLGSeeAll() }
-                    .buttonStyle(.plain)
-            }
-        }
-        .padding(.top, 18).padding(.bottom, 8)
-    }
-}
-
 
 enum RecentAlbumSort: String, CaseIterable, Identifiable {
     case added = "最近添加", name = "名称", artist = "歌手", year = "年份"
@@ -258,7 +240,7 @@ struct ChartEntry: Identifiable {
 }
 
 /// 1.23.279 听歌排行：主页一节（参考图 01 / 02）和「查看全部」整页（参考图 04）共用。
-/// 歌曲 / 艺术家 / 专辑 胶囊 + 本周 / 本月 / 今年 / 全部 玻璃分段 → 玻璃领奖台（前三）→ 每行一张玻璃卡
+/// 歌曲 / 艺术家 / 专辑 胶囊 + 本周 / 本月 / 今年 / 全部 玻璃分段 → 玻璃领奖台（前三）→ 每行一张静态行卡
 struct MusicChartSection: View {
     /// 整页（听歌排行页）：大标题、前 20 名全部列出、没有展开键
     var full = false
@@ -268,6 +250,7 @@ struct MusicChartSection: View {
     @State private var period: ChartPeriod = .week
     @State private var kind: ChartKind = .songs
     @State private var expanded = false
+    @State private var entriesCache = MusicDerivedCache<[ChartEntry]>()
     @Environment(\.musicWidth) private var mWidth
 
     private var w: CGFloat { mWidth > 0 ? mWidth : max(0, Device.windowSize.width - 32) }
@@ -280,8 +263,8 @@ struct MusicChartSection: View {
             if list.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.bar.xaxis").font(.system(size: 30)).foregroundStyle(.tertiary)
-                    Text("\(period.rawValue)还没有播放记录").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    Text("听过的歌会按次数排在这里").font(.caption).foregroundStyle(.tertiary)
+                    Text("\(period.rawValue)还没有播放记录").font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary)
+                    Text("听过的歌会按次数排在这里").font(.system(size: 12)).foregroundStyle(.tertiary)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 28)
                 .musicGlass(22).padding(.top, 14)
@@ -289,7 +272,7 @@ struct MusicChartSection: View {
                 podium(Array(list.prefix(3)))
                     .padding(.top, 20)
                 rows(list)
-                Text("根据本机的播放记录统计。").font(.caption).foregroundStyle(.white.opacity(0.45))
+                Text("根据本机的播放记录统计。").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
                     .frame(maxWidth: .infinity).padding(.top, 10)
             }
         }
@@ -404,7 +387,7 @@ struct MusicChartSection: View {
         // 1.23.287 参考图 01：「新上榜」是灰色小胶囊 + 白字（原来粉色）
         Text("新上榜").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.85))
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background { MusicGlassSurface(shape: Capsule()) }
+            .background { MusicRowStaticSurface(shape: Capsule()) }
     }
 
     private func row(_ e: ChartEntry, rank: Int) -> some View {
@@ -430,13 +413,13 @@ struct MusicChartSection: View {
                 .contentShape(Rectangle())
             }
             if kind == .songs && !full {
-                Button { player.play(e.tracks) } label: { MusicLGCircle(icon: "play.fill", size: 30).frame(width: 40, height: 44) }
+                Button { player.play(e.tracks) } label: { MusicRowStaticCircle(icon: "play.fill", size: 30).frame(width: 40, height: 44) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("播放")
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .musicLGRowCard(false, r: 16)
+        .musicRowStatic(16)
     }
 
     /// 歌曲：点了就放；艺术家 / 专辑：进对应页面
@@ -571,6 +554,17 @@ struct MusicChartSection: View {
     }
 
     private func entries() -> [ChartEntry] {
+        // 全曲库建字典 + 扫播放日志原来每次 body 都跑；按曲库+时段/类型+播放记录指纹缓存
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), period.rawValue.hashValue,
+                                   kind.rawValue.hashValue, user.playLog.count,
+                                   user.playLog.last?.id.hashValue ?? 0,
+                                   Int(user.playLog.last?.at.timeIntervalSince1970 ?? 0),
+                                   user.plays.count, user.plays.values.reduce(0, +),
+                                   Int(period.window?.0.timeIntervalSince1970 ?? 0)])
+        return entriesCache.get(key) { computeEntries() }
+    }
+
+    private func computeEntries() -> [ChartEntry] {
         let lib = Dictionary(store.musicTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var cur: [String: Int] = [:], prev: [String: Int] = [:]
         if let (start, prevStart) = period.window {
@@ -637,6 +631,7 @@ struct MusicChartView: View {
 /// 最近添加专辑 › 查看全部
 struct MusicRecentAlbumsView: View {
     @ObservedObject private var store = MusicStore.shared
+    @State private var recentCache = MusicDerivedCache<[MusicAlbum]>()
     @AppStorage(RecentAlbumSort.key) private var sort: RecentAlbumSort = .added
     /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
     @Environment(\.musicWidth) private var mWidth
@@ -646,14 +641,16 @@ struct MusicRecentAlbumsView: View {
     var body: some View {
         ScrollView {
             LazyVGrid(columns: cols, spacing: 14) {
-                ForEach(sort.apply(store.recentAlbums())) { a in
+                ForEach(recentCache.get(MusicLibKey.mix([MusicLibKey.albums(store.albums), sort.rawValue.hashValue])) {
+                    sort.apply(store.recentAlbums())
+                }) { a in
                     NavigationLink(value: MusicZoom.route(a.id, "recentAll")) {
                         VStack(alignment: .leading, spacing: 4) {
                             MusicCover(cover: a.cover, gen: (a.title, a.artist))
                                 .musicZoomSource(a.id, row: "recentAll", corner: 8)
                                 .musicCoverRim(8)
                             Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                            Text(a.artist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                         }
                     }
                     .buttonStyle(.plain)

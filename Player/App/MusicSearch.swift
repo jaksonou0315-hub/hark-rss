@@ -13,6 +13,7 @@ struct MusicSearchView: View {
     @State private var books: [(kind: MusicKind, album: MusicAlbum)] = []
     @State private var mvs: [MusicTrack] = []
     @State private var task: Task<Void, Never>?
+    @State private var idleCache = MusicDerivedCache<(hot: [MusicArtist], recent: [MusicAlbum], mvs: [MusicTrack])>()
     @Namespace private var zoomNS      // 1.23.252 专辑封面 ↔ 专辑页 zoom 转场
     @State private var navPath = NavigationPath()      // 1.23.252 补 播放页「前往」可以推入
 
@@ -27,13 +28,19 @@ struct MusicSearchView: View {
             // 1.23.132 精确搜索（用户）：先认歌手（主名 / 别名 / 中文名都算），完全同名的排最前；
             // 结果依次为 歌手 → 热门歌曲（这位歌手的歌按播放次数）→ 专辑 → MV，其他人的同名歌放在后面
             let key = ArtistAlias.norm(t)
-            @MainActor func names(_ a: MusicArtist) -> [String] { [a.name, ArtistAlias.display(a.name)] + Array(ArtistAlias.shared.names(of: a.name)) }
-            let ar = store.artists.filter { a in names(a).contains { m($0) } }
+            // 歌手别名表只算一遍（原来排序比较器里反复算 names/display）
+            let allArtists = store.artists
+            let nameMap: [String: [String]] = Dictionary(uniqueKeysWithValues: allArtists.map {
+                ($0.name, [$0.name, ArtistAlias.display($0.name)] + Array(ArtistAlias.shared.names(of: $0.name)))
+            })
+            func names(_ a: MusicArtist) -> [String] { nameMap[a.name] ?? [a.name] }
+            func isExact(_ a: MusicArtist) -> Bool { names(a).contains { ArtistAlias.norm($0) == key } }
+            let ar = allArtists.filter { a in names(a).contains { m($0) } }
                 .sorted { x, y in
-                    let ex = names(x).contains { ArtistAlias.norm($0) == key }, ey = names(y).contains { ArtistAlias.norm($0) == key }
+                    let ex = isExact(x), ey = isExact(y)
                     return ex != ey ? ex : x.albums.count > y.albums.count
                 }
-            let exact = ar.filter { a in names(a).contains { ArtistAlias.norm($0) == key } }
+            let exact = ar.filter(isExact)
             let main = exact.isEmpty ? Array(ar.prefix(1)) : exact
             let mainAlbums = main.flatMap(\.albums)
             let mainIds = Set(mainAlbums.flatMap { $0.tracks.map(\.id) })
@@ -85,9 +92,15 @@ struct MusicSearchView: View {
     }
 
     @ViewBuilder private var idle: some View {
-        let hot = hotArtists()
-        let recent = recentAlbums()
-        let mvList = Array(store.mvs.prefix(20))
+        // 空搜索页三块原来每次 body 全曲库扫；按曲库+播放次数指纹缓存
+        let idleData = idleCache.get(MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks),
+                                                      MusicLibKey.tracks(store.mvs),
+                                                      user.plays.count, user.plays.values.reduce(0, +)])) {
+            (hot: hotArtists(), recent: recentAlbums(), mvs: Array(store.mvs.prefix(20)))
+        }
+        let hot = idleData.hot
+        let recent = idleData.recent
+        let mvList = idleData.mvs
         let k = idleScale
         let av = 66 * k, al = 92 * k, mw = 146 * k
         VStack(alignment: .leading, spacing: 12 * k) {
@@ -120,7 +133,7 @@ struct MusicSearchView: View {
                                             .musicZoomSource(a.id, row: "searchRecent", corner: 10)
                                             .musicCoverRim(10)
                                         Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                        Text(ArtistAlias.display(a.artist)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        Text(ArtistAlias.display(a.artist)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                                     }.frame(width: al, alignment: .leading)
                                 }.buttonStyle(.plain)
                             }
@@ -130,7 +143,7 @@ struct MusicSearchView: View {
             }
             if !mvList.isEmpty {
                 VStack(alignment: .leading, spacing: 6 * k) {
-                    Text("MV").font(.headline).padding(.horizontal, 20)
+                    Text("MV").font(.system(size: 18.5, weight: .bold)).padding(.horizontal, 20)
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 12 * k) {
                             ForEach(mvList) { MusicMVTile(mv: $0).frame(width: mw) }
@@ -142,7 +155,7 @@ struct MusicSearchView: View {
         .padding(.top, 2).padding(.bottom, 6)
     }
 
-    // MARK: 1.23.279 参考图 05：粉色玻璃搜索框 + 取消、全部 / 歌曲 / 专辑 / 歌手 / 歌单 胶囊、每条结果一张玻璃卡
+    // MARK: 1.23.279 参考图 05：粉色玻璃搜索框 + 取消、全部 / 歌曲 / 专辑 / 歌手 / 歌单 胶囊、每条结果一张行卡（静态面）
 
     @State private var filter = "全部"
     @FocusState private var focused: Bool
@@ -189,7 +202,7 @@ struct MusicSearchView: View {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).foregroundStyle(.white.opacity(0.85))
                 TextField("歌名、歌手、专辑", text: $q)
-                    .font(.system(size: 16))
+                    .font(.system(size: 15))
                     .focused($focused)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
@@ -226,7 +239,7 @@ struct MusicSearchView: View {
     @ViewBuilder private var results: some View {
         let none: Bool = songs.isEmpty && albums.isEmpty && artists.isEmpty && books.isEmpty && mvs.isEmpty && playlistHits.isEmpty
         if none {
-            Text("音乐库里没有找到「\(q)」").font(.footnote).foregroundStyle(.secondary).padding(.top, 24)
+            Text("音乐库里没有找到「\(q)」").font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 24)
         }
         if shows("歌手") && !artists.isEmpty {
             resultHeader("歌手")
@@ -285,11 +298,11 @@ struct MusicSearchView: View {
                                 Text(b.kind.title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.4))
+                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
                         }
                         .padding(8).frame(minHeight: 52)
                         .contentShape(Rectangle())
-                        .musicLGRowCard()
+                        .musicRowStatic()
                     }
                     .buttonStyle(.plain)
                 }
@@ -314,9 +327,7 @@ struct MusicSearchView: View {
             }
             .padding(8).frame(minHeight: 64)
             .contentShape(Rectangle())
-            .background {
-                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), clear: true)
-            }
+            .musicRowStatic(18)   // 搜索结果可长：静态深紫面，搜索框/胶囊仍真玻璃
         }
         .buttonStyle(.plain)
     }
@@ -324,17 +335,17 @@ struct MusicSearchView: View {
     private func rowCard(icon: String, title: String, sub: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(MusicGlassTone.pink)
-                .frame(width: 40, height: 40).musicGlassLite(10)
+                .frame(width: 40, height: 40).musicRowStatic(10)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                 Text(sub).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.4))
+            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
         }
         .padding(8).frame(minHeight: 52)
         .contentShape(Rectangle())
-        .musicLGRowCard()
+        .musicRowStatic()
     }
 
     private func albumTile(_ a: MusicAlbum) -> some View {

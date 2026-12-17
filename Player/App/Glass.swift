@@ -9,9 +9,10 @@ extension View {
         if #available(iOS 26.0, *) {
             self.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
         } else {
+            // 旧系统回退：无 tint 时用深紫+电光蓝 tint 压住 material，不发白（与音乐玻璃同档）
             self.background(.ultraThinMaterial, in: shape)
                 .overlay(shape.stroke(Color.white.opacity(0.18), lineWidth: 0.7))
-                .background(shape.fill((tint ?? .clear).opacity(0.6)))
+                .background(shape.fill((tint ?? MusicGlassTone.glassTint).opacity(0.55)))
         }
     }
 
@@ -46,30 +47,8 @@ struct GlassGroup<Content: View>: View {
 }
 
 struct AuroraBackground: View {
-    private func glow(_ c: Color, _ a: Double, _ d: CGFloat) -> some View {
-        RadialGradient(colors: [c.opacity(a), c.opacity(a * 0.45), c.opacity(0)], center: .center, startRadius: 0, endRadius: d * 0.95)
-            .frame(width: d * 2, height: d * 2)
-    }
-    // 1.23.131 统一成媒体库的放大海报毛玻璃（VideoBackdrop），旧极光渐变不用了
+    // 统一成媒体库的动态 Mesh 背景（VideoBackdrop）；旧极光渐变已删
     var body: some View { VideoBackdrop() }
-    var oldBody: some View {
-        // the glows sit in an overlay so their 500–700 pt frames never widen the page (a ZStack sized itself to them
-        // and pushed 文件源's list off the left edge, 1.22.83)
-        LinearGradient(colors: [Color(red: 0.05, green: 0.05, blue: 0.12), Color(red: 0.10, green: 0.04, blue: 0.16), Color(red: 0.02, green: 0.09, blue: 0.14)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-            .overlay {
-                ZStack {
-                    // soft glows as radial gradients instead of three 100-pt live blurs (heat / lag, 2026-11-30)
-                    glow(.pink, 0.28, 340).offset(x: -130, y: -300)
-                    glow(.cyan, 0.22, 320).offset(x: 150, y: 280)
-                    glow(.indigo, 0.30, 260).offset(x: 120, y: -60)
-                }
-            }
-            .clipped()
-            .drawingGroup(opaque: true)
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-    }
 }
 
 /// Poster sizes (same defaults as OmniPlay: TMDB w500 file kept as downloaded, decoded to 640 px for display).
@@ -521,8 +500,9 @@ struct GlassPane<S: Shape>: View {
         .shadow(color: stroke ? AmbientLight.glow.opacity(0.16) : .clear, radius: 14)
     }
     @ViewBuilder private var flat: some View {
+        // 旧系统/行玻璃回退：深紫+电光蓝 tint 压住 material，不发白
         shape.fill(.ultraThinMaterial).opacity(0.55)
-        shape.fill(Color.white.opacity(0.04))
+        shape.fill(MusicGlassTone.glassTint.opacity(0.38))
     }
 }
 

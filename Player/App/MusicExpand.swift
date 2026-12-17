@@ -16,7 +16,7 @@ enum LyricsMiniArt {
     static let size: CGFloat = 74
     /// 左边距 = 歌词行左边距（LyricsPane .padding(.horizontal, 28)）
     static let leading: CGFloat = 28
-    /// 把手（top 8 + 高 5）下方到封面顶（原 14）
+    /// 顶栏（NowPlayingChrome.top）下方到小封面顶
     static let top: CGFloat = 24
     /// 封面底到歌词列表顶
     static let below: CGFloat = 24
@@ -311,6 +311,7 @@ private struct MusicExpandStage: View {
                     flyingCover(cp: cp, origin: origin, bar: bar, size: size)
                 }
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)   // 飞行封面 + 幽灵迷你条是过渡装饰，VoiceOver 不重复读
             }
             // 展开 / 收起途中按住容器可以打断接着拖；停稳后交给播放页自己的手势
             .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
@@ -423,8 +424,8 @@ private struct BoxShape: Shape {
 
 // MARK: - 播放页背景（静态独立图层）
 
-/// 1.23.252 补：改用和专辑页 / 歌手页同一个 BackgroundCrossfade（MusicTransitionKit.swift）：
-/// 黑底 → 封面小模糊图 → 主色 / 黑渐变；换歌两层叠放 0.5 秒交叉淡入，新图生成好之前留着上一张（连切不闪黑 / 白），
+/// 改用和专辑页 / 歌手页同一个 BackgroundCrossfade（MusicTransitionKit.swift）：
+/// 深海军蓝底 → 当前 cover 模糊（navy 模式顶部透氛围、往下融进深蓝紫）→ 粉紫蓝光晕；换歌两层叠放 0.5 秒交叉淡入，新图生成好之前留着上一张（连切不闪黑 / 白），
 /// 版本号只认最后一首的结果；模糊图 / 主色按封面缓存（内存 + 磁盘），后台生成。电台仍是主色渐变
 /// 1.23.267 有声书 / 播客也用它：cover 传书 / 节目封面（章节没封面时），book = true 时不叠电影级图层、换书 / 换节目 0.42 秒交叉淡入；
 /// 换章 / 换集封面没变时键不变，不重新淡入
@@ -455,15 +456,16 @@ struct NowPlayingBackdrop: View {
                 BackgroundCrossfade(key: cover ?? track?.cover ?? "", cinematic: !book,
                                     fade: book ? 0.42 : MusicMotion.crossfade, navy: !book)
                 if book {
-                    LinearGradient(stops: [.init(color: Color(red: 0.03, green: 0.03, blue: 0.10).opacity(0.18), location: 0),
-                                           .init(color: Color(red: 0.03, green: 0.03, blue: 0.12).opacity(0.45), location: 0.45),
-                                           .init(color: Color(red: 0.02, green: 0.02, blue: 0.09).opacity(0.82), location: 0.75),
-                                           .init(color: Color(red: 0.02, green: 0.02, blue: 0.08).opacity(0.96), location: 1)],
+                    // BackgroundCrossfade 自带一层遮罩，这里只再轻压底部托文字；
+                    // 旧值底 0.96 双重叠加近乎全黑、封面层次埋没，现底 0.78
+                    LinearGradient(stops: [.init(color: Color(red: 0.03, green: 0.03, blue: 0.10).opacity(0.10), location: 0),
+                                           .init(color: Color(red: 0.03, green: 0.03, blue: 0.12).opacity(0.30), location: 0.45),
+                                           .init(color: Color(red: 0.02, green: 0.02, blue: 0.09).opacity(0.62), location: 0.75),
+                                           .init(color: Color(red: 0.02, green: 0.02, blue: 0.08).opacity(0.78), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                 } else {
-                    // 封面后方粉色光晕 + 底部轻压，托住控制区
-                    RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.30), .clear],
-                                   center: UnitPoint(x: 0.5, y: 0.38), startRadius: 10, endRadius: 320)
+                    // 1.23.315 封面后方环境光呼吸（随播放）+ 底部轻压，托住控制区
+                    MusicEnergyGlow()
                     LinearGradient(stops: [.init(color: .clear, location: 0.55),
                                            .init(color: MusicHomePalette.baseDeep.opacity(0.35), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
@@ -472,6 +474,7 @@ struct NowPlayingBackdrop: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
         .onAppear { MusicArtworkQueueWatch.shared.start() }     // 1.23.252 补 预取当前 / 下一首封面
         .task(id: isRadio ? (track?.id ?? "") + "|" + (track?.cover ?? "") : "") { await loadRadio() }
     }

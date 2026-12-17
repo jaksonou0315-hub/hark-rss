@@ -48,52 +48,16 @@ enum CoverTint {
         return (h, s, b)
     }
 
-    /// 深色背景（专辑页、歌手页）
-    static func dark(_ c: UIColor?) -> Color {
-        guard c != nil else { return Color(white: 0.1) }
-        let v = hsb(c)
-        return Color(hue: v.h, saturation: min(v.s, 0.55), brightness: 0.26)
-    }
-
-    /// 歌手页 / 歌词页：比 dark 更鲜艳的主色，白字仍看得清（1.23.25）
+    /// 歌手页 / 电台光晕：封面主色提鲜，白字仍看得清
     static func vivid(_ c: UIColor?) -> Color {
         guard c != nil else { return Color(white: 0.14) }
         let v = hsb(c)
         return Color(hue: v.h, saturation: min(v.s * 1.15, 0.62), brightness: 0.42)
     }
-    /// 1.23.83 波浪进度条：封面主色提亮，深色背景上看得清
-    static func accent(_ c: UIColor?) -> Color {
-        guard c != nil else { return .white }
-        let v = hsb(c)
-        return v.s < 0.07 ? .white : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.75), brightness: 0.95)
-    }
-    /// 1.23.97 M3 按钮：深色 = 主色，浅色 = 主色浅调（灰封面用中性灰）
+    /// 1.23.97 M3 按钮 / 电台音质胶囊：主色压深（灰封面用中性灰）
     static func m3Strong(_ c: UIColor?) -> Color {
         let v = hsb(c)
         return c == nil || v.s < 0.07 ? Color(white: 0.28) : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.7), brightness: 0.45)
-    }
-    static func m3Soft(_ c: UIColor?) -> Color {
-        let v = hsb(c)
-        return c == nil || v.s < 0.07 ? Color(white: 0.86) : Color(hue: v.h, saturation: 0.22, brightness: 0.9)
-    }
-    static func vividDeep(_ c: UIColor?) -> Color {
-        guard c != nil else { return Color(white: 0.06) }
-        let v = hsb(c)
-        return Color(hue: v.h, saturation: min(v.s * 1.15, 0.62), brightness: 0.18)
-    }
-
-    /// 播放页：亮封面用浅色背景、深色字
-    static func isLight(_ c: UIColor?) -> Bool { c != nil && hsb(c).b > 0.58 }
-
-    static func player(_ c: UIColor?) -> [Color] {
-        guard c != nil else { return [Color(white: 0.16), Color(white: 0.07)] }
-        let v = hsb(c)
-        if isLight(c) {
-            return [Color(hue: v.h, saturation: min(v.s, 0.3) * 0.7, brightness: 0.93),
-                    Color(hue: v.h, saturation: min(v.s, 0.3), brightness: 0.84)]
-        }
-        return [Color(hue: v.h, saturation: min(v.s, 0.6), brightness: 0.34),
-                Color(hue: v.h, saturation: min(v.s, 0.6), brightness: 0.14)]
     }
 }
 
@@ -269,9 +233,9 @@ struct MusicCardRow: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             if let number { Text("\(number)").monospacedDigit().foregroundStyle(.secondary) }
-                            Text(track.title).lineLimit(1).foregroundStyle(now ? Color.pink : .primary)
+                            Text(track.title).lineLimit(1).foregroundStyle(now ? MusicGlassTone.pink : .primary)
                             if now {
-                                Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").font(.caption2).foregroundStyle(.pink)
+                                Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").font(.caption2).foregroundStyle(MusicGlassTone.pink)
                             }
                         }
                         .font(.body)
@@ -383,16 +347,17 @@ struct MusicAlbumView: View {
             // 封面棕灰只留在顶部氛围区、往下融进深海军蓝（真机整页棕灰浑浊 + 横带硬边）；
             // 多段平滑渐变无斜率突变，同歌手页 1.23.297/299 修法，顶栏毛玻璃已无硬边
             ZStack {
-                // 1.23.310 背景层已是深蓝紫统一遮罩（顶 0.45/中 0.65/底 0.85），这里只轻压底部托卡片
-                LinearGradient(stops: [.init(color: MusicHomePalette.base.opacity(0.05), location: 0),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.20), location: 0.45),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.45), location: 1)],
+                // 背景层已是深蓝紫统一遮罩（顶 0.45/中 0.65/底 0.85），这里只再轻压一点托卡片；
+                // 叠加后底部约 0.90（旧 0.45 叠完 0.92+，封面层次被埋没）
+                LinearGradient(stops: [.init(color: MusicHomePalette.base.opacity(0.03), location: 0),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.12), location: 0.45),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.30), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.22), .clear],   // #D94FD8 顶部粉光晕
+                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.18), .clear],   // #613A6A 顶部粉光晕
                                center: UnitPoint(x: 0.5, y: -0.05), startRadius: 0, endRadius: 340)
-                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.14), .clear],       // #FF4FC3 左粉
+                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.08), .clear],       // #E15BB6 左粉
                                center: UnitPoint(x: 0.02, y: 0.45), startRadius: 0, endRadius: 300)
-                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.16), .clear],             // #2456E6 右蓝
+                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.10), .clear],             // #3E5EAD 右蓝
                                center: UnitPoint(x: 0.98, y: 0.65), startRadius: 0, endRadius: 320)
             }
             .ignoresSafeArea()
@@ -573,7 +538,7 @@ struct MusicAlbumView: View {
         let others: [MusicAlbum] = MusicArtistData.albums(a.artist).filter { $0.id != a.id }
         if !others.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("\(ArtistAlias.display(a.artist))的专辑").font(.system(size: 18.5, weight: .bold))
+                Text("\(ArtistAlias.display(a.artist))的专辑").font(.system(size: 18, weight: .bold))
                     .padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
@@ -781,16 +746,19 @@ struct MusicArtistView: View {
             // 1.23.297 整页底深蓝紫 + 粉/蓝光晕：头图区透出歌手照，往下强渐隐到深蓝紫，
             // 封面棕色只留在头图区（真机整页棕黄浑浊）
             ZStack {
-                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.30), location: 0),   // 1.23.309 头图顶部加深，亮图上状态栏/圆钮可读
-                                       .init(color: MusicHomePalette.base.opacity(0.30), location: 0.22),
-                                       .init(color: MusicHomePalette.base.opacity(0.45), location: 0.38),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.72), location: 0.50),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.88), location: 0.60),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.97), location: 1)],   // 1.23.299 多段平滑，无横带
+                // 背景层 navy 遮罩已是顶 0.45/中 0.65/底 0.85，这里只补一层轻压：
+                // 旧值底部 0.97 叠完 0.995，歌手照层次全埋；现底部 0.45 叠完约 0.92，
+                // 头图顶部仍压得住状态栏 / 圆钮，多段平滑无横带
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.25), location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.16), location: 0.22),
+                                       .init(color: MusicHomePalette.base.opacity(0.24), location: 0.38),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.34), location: 0.50),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.40), location: 0.60),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.45), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.20), .clear],   // #D94FD8
+                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.20), .clear],   // #613A6A
                                center: UnitPoint(x: 0.02, y: 0.42), startRadius: 0, endRadius: 300)
-                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.16), .clear],   // #2456E6
+                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.10), .clear],   // #3E5EAD
                                center: UnitPoint(x: 0.98, y: 0.62), startRadius: 0, endRadius: 320)
             }
             .ignoresSafeArea()
@@ -891,7 +859,7 @@ struct MusicArtistView: View {
     }
 
     private func sectionTitle(_ t: String) -> some View {
-        Text(t).font(.system(size: 18.5, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
+        Text(t).font(.system(size: 18, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 7)
     }
 
@@ -968,7 +936,7 @@ struct MusicArtistView: View {
         HStack(alignment: .top, spacing: 10) {
             if let a = latest {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("最新发行").font(.system(size: 18.5, weight: .bold)).lineLimit(1).frame(minHeight: 28)
+                    Text("最新发行").font(.system(size: 18, weight: .bold)).lineLimit(1).frame(minHeight: 28)
                     latestCard(a, width: leftW)
                 }
                 .frame(width: leftW, alignment: .leading)
@@ -976,7 +944,7 @@ struct MusicArtistView: View {
             if !songs.list.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text(songs.played ? "常听歌曲" : "热门歌曲").font(.system(size: 18.5, weight: .bold)).lineLimit(1)
+                        Text(songs.played ? "常听歌曲" : "热门歌曲").font(.system(size: 18, weight: .bold)).lineLimit(1)
                         Spacer(minLength: 4)
                         NavigationLink(value: MusicRoute.artistSongs(MusicEntity.artistID(name))) { MusicLGSeeAll() }
                             .buttonStyle(.plain)
@@ -1049,7 +1017,7 @@ struct MusicArtistView: View {
 
     private func header(_ title: String, _ route: MusicRoute) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(size: 18.5, weight: .bold))
+            Text(title).font(.system(size: 18, weight: .bold))
             Spacer()
             NavigationLink(value: route) { MusicLGSeeAll() }
                 .buttonStyle(.plain)
@@ -1274,7 +1242,7 @@ struct RoutePickerButton: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
         v.tintColor = tint
-        v.activeTintColor = .systemPink
+        v.activeTintColor = UIColor(red: 0.882, green: 0.357, blue: 0.714, alpha: 1)   // #E15BB6，和色板粉一致
         v.prioritizesVideoDevices = false
         return v
     }
@@ -1287,8 +1255,8 @@ enum NowPlayingChrome {
     static let top: CGFloat = 56
     /// 大封面圆角（原 12）
     static let corner: CGFloat = 16
-    /// 1.23.301 手机大封面边长：参考图约 240（393 宽 × 0.61），上限 250
-    static func cover(_ width: CGFloat) -> CGFloat { min(max(width * 0.56, 170), 232) }   // 1.23.305 播放封面约屏宽 56%（393 宽约 220）
+    /// 手机大封面边长：屏宽 56%（393 宽约 220），夹在 170…232
+    static func cover(_ width: CGFloat) -> CGFloat { min(max(width * 0.56, 170), 232) }
 }
 
 struct NowPlayingView: View {
@@ -1307,11 +1275,8 @@ struct NowPlayingView: View {
     @State private var tint: UIColor? = CoverTint.cached(MusicPlayer.shared.current?.cover)
     @State private var goto: MusicGoto?
     @State private var scrape: MusicTrack?
-    /// 歌词全屏时控制区是否显示（停 4 秒自动收起，点一下再出来）
-    @State private var chrome = true
     @State private var cardFrame: CGRect = .zero   // 1.23.151 封面卡在全局坐标的位置
     @State private var rootOrigin: CGPoint = .zero
-    @State private var chromeTick = 0
     @State private var lyricsFrame: CGRect = .zero   // 1.23.252 歌词态左上小封面的位置
     /// 1.23.252 封面换歌横滑：封面上显示的这首（先定方向再换，旧的往一边滑走、新的从另一边进来）
     @State private var shown: MusicTrack?
@@ -1325,11 +1290,8 @@ struct NowPlayingView: View {
     @Environment(\.horizontalSizeClass) private var hSize
 
     var body: some View {
-        // 歌词全屏固定深色：上面是封面大图，往下融进主色
-        // 1.23.32：背景改成放大封面的毛玻璃，统一用浅色字
-        let light = false
-        let fg: Color = light ? .black : .white
-        let fgUI: UIColor = light ? .black : .white
+        // 播放页固定深色：当前 cover 模糊 + 深蓝紫遮罩（NowPlayingBackdrop），统一白字
+        let fg: Color = .white
         VStack(spacing: 0) {
             // 1.23.279 参考图 16：左上 ⌄ 玻璃圆钮 +「收起播放页」，右上 ⋯（原来在歌名旁的菜单移到这里，内容不变）
             nowPlayingHeader(fg: fg)
@@ -1396,13 +1358,11 @@ struct NowPlayingView: View {
         .contentShape(Rectangle())
         // 1.23.252 覆盖层里：封面卡态整页往下拖收起（按钮、进度条、音量条自己的手势优先）；歌词态只在顶部那一行拖
         .gesture(collapseDrag, including: inOverlay && !showLyrics ? .all : .subviews)
-        .environment(\.colorScheme, light ? .light : .dark)
+        .environment(\.colorScheme, .dark)
         // 1.23.252 背景不再是 sheet 的 presentationBackground：由覆盖层画（NowPlayingBackdrop，模糊封面 + 主色遮罩，换歌交叉淡入）
-        .animation(.easeInOut(duration: 0.3), value: chrome)
         .animation(flipSpring, value: showLyrics)
         // 1.23.32：点歌词按钮 / 封面 → 直接整页歌词（不带播放器）；歌词页里点上面封面区域才把播放控制叫出来
         .onChange(of: ex.lyrics) { _, v in
-            chrome = !v
             ex.reportCover(v && !splitWide ? lyricsFrame : cardFrame)
         }
         .onAppear { shown = player.current; lastIndex = player.index }
@@ -1427,8 +1387,11 @@ struct NowPlayingView: View {
         .sheet(isPresented: $showQueue) {
             NavigationStack {
                 List { Group {
-                    ForEach(Array(player.queue.enumerated()), id: \.offset) { i, t in
-                        TrackRow(track: t, showCover: true) { player.jump(to: i) }
+                    // id 用歌曲 id + 同 id 第几次出现：队列重排 / 插歌时行身份跟着歌走，
+                    // 不用 offset（重排后行状态会错位到别的歌上）；同一首出现两次也分得开
+                    ForEach(queueRows, id: \.key) { row in
+                        TrackRow(track: row.track, showCover: true) { player.jump(to: row.index) }
+                            .accessibilityLabel(queueRowLabel(row))
                     }
                 }.glassRows() }.glassPage(music: true)
                 .navigationTitle("播放队列")
@@ -1439,6 +1402,21 @@ struct NowPlayingView: View {
             .modifier(MusicEditHost())
             .presentationDetents([.medium, .large])
         }
+    }
+
+    /// 播放队列行：稳定 id（歌曲 id + 同 id 出现序）+ 当前下标（点按跳转用）
+    private var queueRows: [(key: String, index: Int, track: MusicTrack)] {
+        var seen: [String: Int] = [:]
+        return player.queue.enumerated().map { i, t in
+            let n = seen[t.id, default: 0]
+            seen[t.id] = n + 1
+            return (key: t.id + "#" + String(n), index: i, track: t)
+        }
+    }
+
+    private func queueRowLabel(_ row: (key: String, index: Int, track: MusicTrack)) -> String {
+        let head = row.index == player.index ? "正在播放，" : "第 \(row.index + 1) 首，"
+        return head + row.track.title + (row.track.artist.isEmpty ? "" : "，" + row.track.artist)
     }
 
     /// 1.23.279 播放页顶栏：⌄ 收起（覆盖层里收回迷你条；sheet 里关闭）+「收起播放页」，右边 ⋯ 菜单
@@ -1472,14 +1450,11 @@ struct NowPlayingView: View {
         .frame(height: NowPlayingChrome.top, alignment: .bottom)
     }
 
-    private func poke() { chrome = true; chromeTick += 1 }
-
-    /// 1.23.311 音质胶囊占位（真实数据）：容器格式（文件扩展名）+ 当前解码引擎，
-    /// player.quality 读到真实规格（codec/位深/采样率/码率/声道）后自动替换
-    private static func qualityFallback(_ t: MusicTrack, engine: String) -> String {
-        let ext = t.file.ext.uppercased()
-        let codec = ext.isEmpty ? "Audio" : ext
-        return engine.isEmpty ? codec : codec + " · " + engine
+    /// 音质胶囊文案：只显示真实编码规格（player.quality，来自文件头 / 引擎报告）；
+    /// 还没读到显示「读取中」，读完仍没有显示「格式未知」——不拿扩展名或解码引擎名充当格式
+    private var qualityText: String {
+        if !player.quality.isEmpty { return player.quality }
+        return player.qualityPending ? "音频 · 读取中" : "音频 · 格式未知"
     }
 
     /// 封面卡占位（真正的封面画在 overlay 的 morphCover 里，按这里量到的位置摆放）
@@ -1488,6 +1463,11 @@ struct NowPlayingView: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0; if !showLyrics || splitWide { ex.reportCover($0) } }
             .contentShape(Rectangle())
             .onTapGesture { flip(splitWide ? !showLyrics : true) }     // 手机：点封面进歌词（原样）；iPad 宽屏：B ⇄ A
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("专辑封面")
+            .accessibilityHint(showLyrics ? "点按回到封面" : "点按显示歌词")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { flip(splitWide ? !showLyrics : true) }
             .gesture(cardDrag)   // 1.23.252 左右滑 = 下一首 / 上一首；覆盖层里往下拖收起
     }
 
@@ -1576,7 +1556,7 @@ struct NowPlayingView: View {
             HStack(spacing: 8) {
                 Circle().fill(Color.red).frame(width: 8, height: 8)
                 Text("直播").font(.subheadline.weight(.semibold))
-                if !player.quality.isEmpty { QualityPill(text: player.quality, accent: CoverTint.m3Strong(tint)) }
+                QualityPill(text: qualityText, accent: CoverTint.m3Strong(tint))   // 电台也常驻，读不到诚实占位
                 Spacer()
             }
             .foregroundStyle(.white.opacity(0.85))
@@ -1592,10 +1572,9 @@ struct NowPlayingView: View {
                 Text("-" + MusicTime.text(max(0, player.duration - (scrub ?? e))))
             }
             .font(.system(size: 12)).monospacedDigit().foregroundStyle(.white.opacity(0.75))
-            // 1.23.311 音质胶囊常驻恢复：数据读到前先显示真实容器格式 + 解码引擎占位，
-            // 不再因 player.quality 暂时为空整行消失（真机看着像被取消）；读到后换真实规格
-            QualityPill(text: player.quality.isEmpty ? Self.qualityFallback(t, engine: player.engine) : player.quality,
-                        accent: MusicGlassTone.pink)
+            // 音质胶囊常驻：真实规格读到前显示「读取中 / 格式未知」占位，不整行消失，
+            // 也不拿扩展名充当格式（见 qualityText）
+            QualityPill(text: qualityText, accent: MusicGlassTone.pink)
                 .frame(maxWidth: .infinity)
         }
         }
@@ -1644,7 +1623,7 @@ struct NowPlayingView: View {
         }
         .frame(width: min(W * 0.63, 264), height: 72)
         .padding(.top, 16)
-        // 1.23.301 音量：细轨 + 圆 thumb（同进度条）
+        // 音量：M3 粗胶囊 + 竖杠 thumb（同进度条配色）
         HStack(spacing: 12) {
             Image(systemName: "speaker.fill").font(.subheadline)
             M3VolumeBar()
@@ -1660,16 +1639,18 @@ struct NowPlayingView: View {
                 Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble").font(.body)
                     .frame(width: 44, height: 44).contentShape(Circle()).musicGlassCircle(showLyrics)
             }
-            .accessibilityLabel("歌词")
+            .accessibilityLabel(showLyrics ? "关闭歌词" : "歌词")
             Spacer(minLength: 8)
             RoutePickerButton(tint: .white).frame(width: 30, height: 30)
                 .frame(width: 44, height: 44).musicGlassCircle()
+                .accessibilityLabel("输出设备")
             Spacer(minLength: 8)
             Button { player.cycleMode() } label: {
                 Image(systemName: player.mode.icon).font(.body)
                     .frame(width: 44, height: 44).contentShape(Circle()).musicGlassCircle(player.mode != .order)
             }
-            .accessibilityLabel(player.mode.title)
+            .accessibilityLabel("播放模式")
+            .accessibilityValue(player.mode.title)
             Spacer(minLength: 8)
             Button { showQueue = true } label: {
                 Label("播放队列", systemImage: "list.bullet").font(.system(size: 15, weight: .semibold))
@@ -1751,7 +1732,7 @@ struct NowPlayingView: View {
         withAnimation(flipSpring) { ex.lyrics = lyrics }
     }
 
-    /// 唯一一张封面：封面卡态在卡片位置、圆角 12；1.23.252 第四阶段：歌词态缩到左上角小封面（歌名旁边），
+    /// 唯一一张封面：封面卡态在卡片位置、圆角 NowPlayingChrome.corner（16）；1.23.252 第四阶段：歌词态缩到左上角小封面（歌名旁边），
     /// 原 1.23.151/244 歌词态是铺满顶部 + 下半段渐隐。换歌时整张卡横滑（歌词态小封面改为淡入淡出），可以左右拖着切歌
     @ViewBuilder private var morphCover: some View {
         if let t = player.current, !RadioStore.isRadio(t) {
@@ -1800,7 +1781,6 @@ struct NowPlayingView: View {
         }
     }
 
-    /// 粗进度条：按住拖动，松手跳转
     private func radioStation(_ t: MusicTrack) -> RadioStation? {
         guard RadioStore.isRadio(t) else { return nil }
         return RadioStore.shared.stations.first { "radio:" + $0.id.uuidString == t.id }
@@ -1810,18 +1790,21 @@ struct NowPlayingView: View {
     /// 空隙 + 竖杠 thumb，未播 = 淡色直线 + 末端圆点；播放时波浪流动、暂停变直。
     /// 保留 301 修好的功能：elapsed 0.25s 更新 + linear 0.3s 插值连续推进不跳秒、
     /// 拖动预览松手 seek、highPriorityGesture 不被整页下拖收起吞掉。
+    /// 时长未知时禁用拖动；拖动 clamp 到结尾前 1.5 秒；松手后 seek 宽限期防 tick 回跳。
     /// 颜色改白→亮粉渐变已播 / 半透明白未播，不再跟封面同色分不清（301 根因）。
     private var scrubber: some View {
         MusicClockView { e in
             GeometryReader { g in
+                // 时长未知（还没读到 / 直播类）时整条禁用拖动，不拿 1 秒假时长算位置
+                let known = player.duration > 0
                 let dur = max(player.duration, 1)
-                let frac = min(1, max(0, (scrub ?? e) / dur))
+                let frac = known ? min(1, max(0, (scrub ?? e) / dur)) : 0
                 let W = max(g.size.width, 1), x = W * CGFloat(frac)
                 let moving = player.playing && scrub == nil
                 let gap: CGFloat = 7
                 let waveW = max(0, x - gap - 2.5), restX = min(W, x + gap + 2)
                 let played = LinearGradient(
-                    colors: [Color.white, Color(red: 1, green: 0.31, blue: 0.76)],
+                    colors: [Color.white, MusicGlassTone.pink],
                     startPoint: .leading, endPoint: .trailing)
                 ZStack(alignment: .topLeading) {
                     TimelineView(.animation(minimumInterval: 1 / 60, paused: !moving)) { tl in
@@ -1840,26 +1823,39 @@ struct NowPlayingView: View {
                     Circle().fill(Color.white.opacity(0.55))
                         .frame(width: 5, height: 5)
                         .position(x: W - 2.5, y: 16)
-                    Capsule().fill(Color(red: 1, green: 0.31, blue: 0.76))
+                    Capsule().fill(MusicGlassTone.pink)
                         .frame(width: 5, height: scrub == nil ? 24 : 32)
-                        .shadow(color: Color(red: 1, green: 0.31, blue: 0.76).opacity(0.55), radius: 5)
+                        .shadow(color: MusicGlassTone.pink.opacity(0.55), radius: 5)
                         .position(x: min(max(2.5, x), W - 2.5), y: 16)
                 }
                 .frame(width: W, height: 32, alignment: .topLeading)
                 .clipped()
                 .scaleEffect(y: scrub == nil ? 1 : 1.2)
                 .frame(height: 32)
+                .opacity(known ? 1 : 0.45)
                 .contentShape(Rectangle())
                 .highPriorityGesture(DragGesture(minimumDistance: 0)
                     .onChanged { v in
-                        scrub = Double(min(1, max(0, v.location.x / W))) * dur
+                        guard known else { return }
+                        // clamp 到结尾前 1.5 秒：拖到最右也不误触播完切歌（player.seek 还会再夹一次）
+                        scrub = min(Double(min(1, max(0, v.location.x / W))) * dur, max(0, dur - 1.5))
                     }
                     .onEnded { _ in
-                        if let s = scrub { player.seek(s) }
+                        if known, let s = scrub { player.seek(s) }
                         scrub = nil
                     })
                 .animation(scrub == nil ? .linear(duration: 0.3) : nil, value: frac)
                 .animation(.easeOut(duration: 0.15), value: scrub == nil)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("播放进度")
+                .accessibilityValue(known
+                    ? "已播 \(MusicTime.text(scrub ?? e))，共 \(MusicTime.text(player.duration))"
+                    : "时长未知")
+                .accessibilityAdjustableAction { dir in
+                    guard known else { return }
+                    let step: Double = dir == .increment ? 10 : -10
+                    player.seek((scrub ?? e) + step)
+                }
             }
             .frame(height: 34)
         }
@@ -1880,6 +1876,11 @@ struct M3VolumeBar: View {
     @State private var vol = Double(AVAudioSession.sharedInstance().outputVolume)
     @State private var drag = false
     @State private var dragEndedAt = Date.distantPast
+    /// MPVolumeView 里的 UISlider 一直找不到（宿主没进层级 / 系统没生成）：整条失效提示，
+    /// 不再假装能拖；轮询里持续重试，找到自动恢复并补上待生效的音量
+    @State private var unavailable = false
+    @State private var missCount = 0
+    @State private var pendingVol: Double?
     private static let host = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 160, height: 40))
     private static var slider: UISlider? {
         host.showsRouteButton = false
@@ -1895,7 +1896,7 @@ struct M3VolumeBar: View {
         GeometryReader { g in
             let W = max(g.size.width, 1), x = W * CGFloat(min(1, max(0, vol)))
             let played = LinearGradient(
-                colors: [Color.white, Color(red: 1, green: 0.31, blue: 0.76)],
+                colors: [Color.white, MusicGlassTone.pink],
                 startPoint: .leading, endPoint: .trailing)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.25))
@@ -1906,19 +1907,30 @@ struct M3VolumeBar: View {
                     .offset(x: W - 6)
                 Capsule().fill(played)
                     .frame(width: max(0, x - 8), height: 6)
-                Capsule().fill(Color(red: 1, green: 0.31, blue: 0.76))
+                Capsule().fill(MusicGlassTone.pink)
                     .frame(width: 5, height: drag ? 30 : 24)
-                    .shadow(color: Color(red: 1, green: 0.31, blue: 0.76).opacity(0.55), radius: 5)
+                    .shadow(color: MusicGlassTone.pink.opacity(0.55), radius: 5)
                     .offset(x: max(0, x - 2.5))
             }
             .frame(width: W, height: 34, alignment: .leading)
+            .opacity(unavailable ? 0.4 : 1)
+            .overlay(alignment: .top) {
+                if unavailable {
+                    Text("音量暂不可用，点按重试")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 8).frame(height: 18)
+                        .background { MusicGlassSurface(shape: Capsule()) }
+                        .offset(y: -14)
+                        .allowsHitTesting(false)
+                }
+            }
             .contentShape(Rectangle())
             .highPriorityGesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in
                     drag = true
                     vol = Double(min(1, max(0, v.location.x / W)))
-                    Self.slider?.setValue(Float(vol), animated: false)
-                    Self.slider?.sendActions(for: .valueChanged)
+                    apply(vol)
                 }
                 .onEnded { _ in
                     drag = false
@@ -1926,6 +1938,14 @@ struct M3VolumeBar: View {
                 })
             .animation(drag ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: vol)
             .animation(.easeOut(duration: 0.15), value: drag)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("系统音量")
+            .accessibilityValue(unavailable ? "暂不可用" : "\(Int((vol * 100).rounded()))%")
+            .accessibilityAdjustableAction { dir in
+                vol = min(1, max(0, vol + (dir == .increment ? 0.05 : -0.05)))
+                apply(vol)
+                dragEndedAt = Date()
+            }
         }
         .frame(height: 34)
         .background(VolumeHostView().frame(width: 1, height: 1).opacity(0.01))
@@ -1934,13 +1954,40 @@ struct M3VolumeBar: View {
             syncFromSystem()
         }
         .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
+            probeSlider()
             syncFromSystem()
         }
-        .onAppear { vol = Double(AVAudioSession.sharedInstance().outputVolume) }
+        .onAppear {
+            vol = Double(AVAudioSession.sharedInstance().outputVolume)
+            missCount = 0
+            probeSlider()
+        }
     }
-    /// 系统音量键 / 控制中心改音量时 thumb 跟随；拖动中和刚松手 1s 内不拉回（setValue 生效有延迟）
+    /// 把音量写进系统 slider；找不到就记待生效值，等重试找到后补上（不静默丢弃）
+    private func apply(_ v: Double) {
+        guard let sl = Self.slider else { pendingVol = v; return }
+        pendingVol = nil
+        if unavailable { unavailable = false }
+        missCount = 0
+        sl.setValue(Float(v), animated: false)
+        sl.sendActions(for: .valueChanged)
+    }
+    /// 每 0.25s 探一次 slider：连续约 1 秒找不到才亮失效提示（刚进页宿主还没 layout 不误报）；
+    /// 找到后自动恢复，并把拖动时待生效的音量补写进去
+    private func probeSlider() {
+        if Self.slider != nil {
+            missCount = 0
+            if unavailable { unavailable = false }
+            if let p = pendingVol { apply(p) }
+        } else {
+            missCount += 1
+            if missCount >= 4, !unavailable { unavailable = true }
+        }
+    }
+    /// 系统音量键 / 控制中心改音量时 thumb 跟随；拖动中和刚松手 1s 内不拉回（setValue 生效有延迟）；
+    /// 失效 / 待生效期间也不拉回，免得 thumb 跳回旧值看着像拖了没用
     private func syncFromSystem() {
-        guard !drag, Date().timeIntervalSince(dragEndedAt) > 1 else { return }
+        guard !drag, !unavailable, pendingVol == nil, Date().timeIntervalSince(dragEndedAt) > 1 else { return }
         let v = Double(AVAudioSession.sharedInstance().outputVolume)
         if abs(v - vol) > 0.001 { vol = v }
     }
@@ -1979,107 +2026,7 @@ struct M3Wave: Shape {
     }
 }
 
-extension View {
-    /// 1.23.97 底部功能键：浅色圆角方形底板
-    /// 1.23.275 改为液态玻璃方块（开着 = 粉色染色玻璃），尺寸不变
-    func m3Square(on: Bool) -> some View {
-        frame(width: 54, height: 44)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .background {
-                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                                  tint: on ? MusicGlassTone.pink.opacity(0.55) : nil, glow: on)
-            }
-    }
-}
-
-/// 1.23.98 波形柱高度：按 id 做种子，同一首歌每次一样
-enum WaveformBars {
-    static func heights(_ id: String, count: Int) -> [CGFloat] {
-        var h: UInt64 = 1469598103934665603
-        for b in id.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
-        var out: [CGFloat] = []
-        for i in 0..<count {
-            h = h &* 6364136223846793005 &+ 1442695040888963407
-            let r = CGFloat((h >> 33) % 1000) / 1000
-            let env = 0.55 + 0.45 * sin(CGFloat(i) / CGFloat(count) * .pi)
-            out.append(max(0.15, min(1, (0.3 + 0.7 * r) * env)))
-        }
-        return out
-    }
-}
-
-struct SmoothWave: Shape {
-    var phase: Double
-    var wavelength: CGFloat
-    var amp: CGFloat
-    var animatableData: CGFloat { get { amp } set { amp = newValue } }
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let mid = r.midY, k = 2 * Double.pi / Double(wavelength)
-        var x: CGFloat = 0
-        while x <= r.width {
-            let t = Double(x)
-            let edge = min(1, min(x, r.width - x) / 18)
-            let breathe = 0.8 + 0.2 * sin(phase * 0.35 + t * 0.012)
-            let y = sin(t * k - phase) * 0.85 + sin(t * k * 0.5 - phase * 0.6) * 0.15
-            let pt = CGPoint(x: x, y: mid + CGFloat(y * breathe) * amp * r.height * edge)
-            if x == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-            x += 2
-        }
-        return p
-    }
-}
-
-/// 1.23.104 Line Waveform：用柱高做振幅的平滑曲线（Catmull-Rom），phase 让线轻微流动
-struct LineWaveShape: Shape {
-    var levels: [CGFloat]
-    var phase: Double
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let n = levels.count
-        guard n > 1 else { return p }
-        let mid = r.midY, step = r.width / CGFloat(n - 1)
-        let pts: [CGPoint] = (0..<n).map { i in
-            let sign: CGFloat = i % 2 == 0 ? -1 : 1
-            let wob = CGFloat(0.85 + 0.15 * sin(phase + Double(i) * 0.7))
-            return CGPoint(x: CGFloat(i) * step, y: mid + sign * levels[i] * r.height * 0.46 * wob)
-        }
-        p.move(to: pts[0])
-        for i in 0..<(n - 1) {
-            let p0 = pts[max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[min(n - 1, i + 2)]
-            let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
-            let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
-            p.addCurve(to: p2, control1: c1, control2: c2)
-        }
-        return p
-    }
-}
-
-/// 1.23.104 Media Control Buttons · Shape Morphing：按下时胶囊变圆角方形并略微变宽
-struct MorphPress: ButtonStyle {
-    var fill: Color
-    var width: CGFloat
-    var height: CGFloat
-    /// 1.23.252 补 播放 / 暂停键：图标再多一点按下缩放，松手弹簧回弹（外形、位置、尺寸不变）
-    var bounce = false
-    func makeBody(configuration: Configuration) -> some View {
-        let on = configuration.isPressed
-        return configuration.label
-            .scaleEffect(bounce && on ? 0.86 : 1)
-            .animation(MusicMotion.press, value: on)
-            .frame(width: on ? width * 1.08 : width, height: height)
-            // 1.23.275 液态玻璃：按封面色染色的玻璃（按下变圆角方形照旧）
-            .background {
-                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: on ? height * 0.28 : height / 2, style: .continuous),
-                                  tint: fill.opacity(bounce ? 0.78 : 0.5), glow: bounce)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: height / 2, style: .continuous))
-            .scaleEffect(on ? 0.96 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: on)
-    }
-}
-
-/// 1.23.104 Audio Quality Pill Badge：格式实心小胶囊 + 规格文字（「FLAC · 24bit · 96kHz」→ [FLAC] 24bit · 96kHz）
+/// 1.23.104 Audio Quality Pill Badge：格式实心小胶囊 + 规格文字（「FLAC · 24-bit · 96 kHz」→ [FLAC] 24-bit · 96 kHz）
 struct QualityPill: View {
     let text: String
     let accent: Color
@@ -2103,6 +2050,8 @@ struct QualityPill: View {
         }
         .padding(.leading, 3).padding(.trailing, rest.isEmpty ? 3 : 10).frame(height: 26)
         .background { MusicGlassSurface(shape: Capsule()) }      // 1.23.275 液态玻璃
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("音质：\(text)")
     }
 }
 
@@ -2114,55 +2063,6 @@ struct PressScale: ButtonStyle {
             .animation(.spring(response: 0.25, dampingFraction: 0.55), value: configuration.isPressed)
     }
 }
-
-/// 1.23.82 播放页：波浪进度线
-struct WaveLine: Shape {
-    var amp: CGFloat
-    var phase: Double
-    var animatableData: CGFloat { get { amp } set { amp = newValue } }
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let mid = r.midY, len: CGFloat = 26
-        p.move(to: CGPoint(x: r.minX, y: mid))
-        var x = r.minX
-        while x <= r.maxX {
-            p.addLine(to: CGPoint(x: x, y: mid + amp * CGFloat(sin(Double(x / len) * .pi * 2 - phase))))
-            x += 1.5
-        }
-        return p
-    }
-}
-
-/// 细颗粒哑光：一次生成的噪点图平铺
-struct GrainOverlay: View {
-    private static let img: UIImage = {
-        let n = 128
-        let f = UIGraphicsImageRenderer(size: CGSize(width: n, height: n))
-        return f.image { c in
-            for y in 0..<n { for x in 0..<n {
-                let v = CGFloat.random(in: 0...1)
-                UIColor(white: v, alpha: 0.09).setFill()
-                c.fill(CGRect(x: x, y: y, width: 1, height: 1))
-            } }
-        }
-    }()
-    var body: some View {
-        Image(uiImage: Self.img).resizable(resizingMode: .tile).blendMode(.overlay).allowsHitTesting(false)
-    }
-}
-
-extension View {
-    /// 播放页按钮底板：半透明磨砂 + 封面色
-    func npGlass(_ tint: UIColor?, deep: Bool, r: CGFloat = 26) -> some View {
-        // 1.23.297 播放页按钮底板走真 Liquid Glass（regular + interactive，封面色 tint）
-        background {
-            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: r, style: .continuous),
-                              tint: (deep ? CoverTint.vividDeep(tint) : CoverTint.vivid(tint)).opacity(deep ? 0.60 : 0.28),
-                              interactive: true)
-        }
-    }
-}
-
 
 /// 1.23.110：下拉时顶部海报往上拉伸放大（只在顶端回弹时生效）
 struct StretchyHero: ViewModifier {

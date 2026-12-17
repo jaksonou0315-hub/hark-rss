@@ -1,8 +1,10 @@
 import SwiftUI
 
 // MARK: - 1.23.279 音乐通道按参考图（music_lg2）逐页重做：公用件（只给音乐通道用）
-// - 圆形玻璃钮 / 大标题 + 数量 / 播放·随机成对胶囊 / 排序胶囊 / 分区标题 / 玻璃相框封面 / 正在播放小柱 / 格式小牌
-// - 尺寸按实际宽度：MusicLG.k(width) 以 390pt 宽为 1，小屏缩小、iPad 不再放大（≤ 1.15）
+// - 圆形玻璃钮 / 大标题 + 数量 / 播放·随机成对胶囊 / 排序胶囊 / 玻璃相框封面 / 正在播放小柱 / 格式小牌 / 歌曲行·行卡
+// - 长列表行卡 / 行内播放圆钮 / 格式小牌 / 正在播放行底走静态深紫面（MusicRowStaticSurface，见 MusicView.swift），不逐行真玻璃；
+//   页眉圆钮 / 胶囊 / 少量小卡仍真玻璃，玻璃一律做 background 不盖字
+// - 尺寸按实际宽度：MusicLG.k(width) 以 390pt 宽为 1，小屏缩小至 0.82、大屏封顶放大至 1.15
 
 enum MusicLG {
     // 1.23.305 统一字阶（全音乐 UI 一套，不许各页自创；393pt 基准照参考图实测）：
@@ -33,9 +35,6 @@ enum MusicLG {
         return min(max(width / 390, 0.82), 1.15)
     }
 
-    /// 当前窗口宽（主线程）
-    @MainActor static var windowWidth: CGFloat { Device.windowSize.width }
-
     /// 窗口顶部安全区（刘海 / 灵动岛），拿不到按 47
     @MainActor static var safeTop: CGFloat {
         (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 47
@@ -60,7 +59,7 @@ enum MusicLG {
     }
 }
 
-/// 圆形玻璃按钮的外观（44pt，参考图左上返回 / 右上 ⋯ / 排序）
+/// 圆形玻璃按钮的外观（默认 44pt，参考图左上返回 / 右上 ⋯ / 排序；长列表行内播放钮改用 MusicRowStaticCircle）
 struct MusicLGCircle: View {
     var icon: String
     var on = false
@@ -89,7 +88,7 @@ struct MusicLGPageTitle: View {
                 .font(.system(size: titlePt ?? MusicLG.titleSize(width), weight: .heavy))
                 .lineLimit(1).minimumScaleFactor(0.6)
             if let count {
-                Text(count).font(.system(size: countPt ?? 19 * MusicLG.k(width), weight: .regular))
+                Text(count).font(.system(size: countPt ?? MusicLG.sectionTitle * MusicLG.k(width), weight: .regular))
                     .foregroundStyle(.white.opacity(0.5))
                     .monospacedDigit()
             }
@@ -98,7 +97,7 @@ struct MusicLGPageTitle: View {
     }
 }
 
-/// 播放（粉色玻璃）+ 随机（无色玻璃）两颗等宽大胶囊
+/// 播放（粉色染色玻璃）+ 随机（深紫蓝染色玻璃）两颗等宽大胶囊
 struct MusicLGPlayPair: View {
     var playTitle = "播放"
     var shuffleTitle = "随机"
@@ -144,7 +143,7 @@ struct MusicLGChip: View {
     var body: some View {
         HStack(spacing: 5) {
             Text(title).lineLimit(1)
-            if let icon { Image(systemName: icon).font(.caption2.weight(.bold)) }
+            if let icon { Image(systemName: icon).font(.system(size: 11, weight: .bold)) }
         }
         .font(.system(size: 13, weight: on ? .semibold : .regular))
         .foregroundStyle(on ? Color.white : Color.white.opacity(0.8))
@@ -186,37 +185,13 @@ struct MusicLGChipRow: View {
     }
 }
 
-/// 分区标题：左大字，右「查看全部 ›」（可选）
-struct MusicLGSection<Trailing: View>: View {
-    var title: String
-    var top: CGFloat = 18
-    @ViewBuilder var trailing: () -> Trailing
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(title).font(.system(size: MusicLG.sectionTitle, weight: .bold)).lineLimit(1)
-            Spacer(minLength: 8)
-            trailing()
-        }
-        .padding(.top, top).padding(.bottom, 8)
-    }
-}
-
-extension MusicLGSection where Trailing == EmptyView {
-    init(title: String, top: CGFloat = 18) {
-        self.title = title
-        self.top = top
-        self.trailing = { EmptyView() }
-    }
-}
-
 /// 「查看全部 ›」
 struct MusicLGSeeAll: View {
     var title = "查看全部"
     var body: some View {
         HStack(spacing: 3) {
             Text(title)
-            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
         }
         .font(.system(size: 12))
         .foregroundStyle(.white.opacity(0.6))
@@ -226,7 +201,7 @@ struct MusicLGSeeAll: View {
 }
 
 extension View {
-    /// 玻璃相框：封面外面一圈玻璃（参考图 最近添加专辑 / 专辑列表 / 歌手页专辑）。live = 真玻璃（少量卡片用），否则轻玻璃（长列表）
+    /// 玻璃相框：封面外面一圈真玻璃（参考图 最近添加专辑 / 专辑列表 / 歌手页专辑）。live = clear 通透（少量大卡），否则 regular 深紫蓝染色
     func musicLGFrame(_ r: CGFloat, inset: CGFloat = 6, live: Bool = false, on: Bool = false) -> some View {
         padding(inset)
             .background {
@@ -239,7 +214,7 @@ extension View {
             }
     }
 
-    /// 玻璃行卡（每行一张，参考图 排行 / 收藏 / 搜索）
+    /// 玻璃行卡（只剩歌手页常听小卡那种同屏少量卡片用；长列表行卡改 musicRowStatic 静态深紫面）
     func musicLGRowCard(_ on: Bool = false, r: CGFloat = 18) -> some View {
         background { MusicGlassLite(shape: RoundedRectangle(cornerRadius: r, style: .continuous), on: on) }
     }
@@ -261,7 +236,7 @@ struct MusicLGBars: View {
     }
 }
 
-/// 文件格式小牌（FLAC / MP3 …，参考图 08）；不认识的扩展名不显示
+/// 文件格式小牌（FLAC / MP3 …，参考图 08）；不认识的扩展名不显示。长列表每行一枚：静态深紫面 + 高光描边，不真玻璃
 struct MusicLGFormatBadge: View {
     var track: MusicTrack
     private static let known: Set<String> = ["flac", "alac", "m4a", "mp3", "aac", "wav", "aiff", "aif", "ape", "wv", "dsf", "dff", "ogg", "opus"]
@@ -272,7 +247,7 @@ struct MusicLGFormatBadge: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))
                 .padding(.horizontal, 6).frame(height: 20)
-                .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 5, style: .continuous)) }
+                .background { MusicRowStaticSurface(shape: RoundedRectangle(cornerRadius: 5, style: .continuous)) }
         }
     }
 }
@@ -323,7 +298,7 @@ enum MusicLGSongSort: String, CaseIterable, Identifiable {
     }
 }
 
-/// 歌曲页的一行（参考图 08）：封面（正在放 = 粉色小柱）/ 歌名 / 歌手 · 专辑 / 格式小牌 / ⋯；轻玻璃大卡里一行一行，细分隔线
+/// 歌曲页的一行（参考图 08）：封面（正在放 = 粉色小柱）/ 歌名 / 歌手 · 专辑 / 格式小牌 / ⋯；整表静态深紫大卡里一行一行，细分隔线，正在播放行底静态粉紫面
 struct MusicLGSongRow: View {
     var track: MusicTrack
     var select: MusicSelect? = nil
@@ -342,7 +317,7 @@ struct MusicLGSongRow: View {
             MusicLGFormatBadge(track: track)
             if !sel {
                 LockedMenu { TrackMenu(tracks: [track], onSelect: select?.begin) } label: {
-                    Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(.white.opacity(0.85))
+                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).foregroundStyle(.white.opacity(0.85))
                         .frame(width: 36, height: 44).contentShape(Rectangle())
                 }
             }
@@ -350,8 +325,7 @@ struct MusicLGSongRow: View {
         .padding(.horizontal, 12).padding(.vertical, 6)
         .background {
             if now {
-                MusicGlassLite(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), on: true)
-                    .shadow(color: MusicGlassTone.pink.opacity(0.35), radius: 8)
+                MusicRowStaticSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), on: true, glow: true)
             }
         }
         .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
@@ -382,7 +356,7 @@ struct MusicLGSongRow: View {
     }
 }
 
-/// 玻璃行卡里的一首（参考图 05 搜索 / 06 收藏）：封面 / 歌名 / 歌手 / 右边 时长 + 播放圆钮，或粉色心
+/// 静态深紫行卡里的一首（参考图 05 搜索 / 06 收藏，长列表不逐行真玻璃）：封面 / 歌名 / 歌手 / 右边 时长 + 静态播放圆钮，或收藏心
 struct MusicLGTrackCard: View {
     var track: MusicTrack
     /// 右边显示粉色心（收藏页）
@@ -420,13 +394,13 @@ struct MusicLGTrackCard: View {
                     fav.toggleTrack(track.id)
                 }
             } else if !sel {
-                Button(action: action) { MusicLGCircle(icon: "play.fill", size: 28).frame(width: 40, height: 40) }
+                Button(action: action) { MusicRowStaticCircle(icon: "play.fill", size: 28).frame(width: 40, height: 40) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("播放")
             }
         }
         .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 5)
-        .musicLGRowCard(now)
+        .musicRowStatic(18, on: now, glow: now)
         .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 }
@@ -479,7 +453,7 @@ struct AlbumTrackRow: View {
             }
             Spacer(minLength: 4)
             if offline.cachedIds.contains(track.id) {
-                Image(systemName: "arrow.down.circle.fill").font(.caption2).foregroundStyle(.white.opacity(0.5))
+                Image(systemName: "arrow.down.circle.fill").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
             }
             if let d = track.duration {
                 Text(MusicTime.text(d)).font(.system(size: 13)).monospacedDigit().foregroundStyle(.white.opacity(0.6))

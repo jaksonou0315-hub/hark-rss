@@ -10,7 +10,7 @@ import Observation
 //   3. CinematicFilm：Metal .colorEffect（MusicCinematic.metal）胶片颗粒 + 暗角 + 偶尔一道光扫，单独一层叠在最上面
 //   4. 视差：模糊封面 / 光斑跟陀螺仪轻微偏移（CinematicGyro，CoreMotion，按引用计数开停），光斑额外跟滚动（歌手页 / 专辑页）
 // 自动降级（直接回到静态模糊背景、所有动画停）：低电量模式、减弱动态效果、thermalState ≥ serious、App 后台 / 非活跃（scenePhase）；
-// 页面被盖住（onDisappear）时 TimelineView 暂停、陀螺仪释放。不限帧：TimelineView(.animation) 由系统按 60/90/120Hz 调度。
+// 页面被盖住（onDisappear）时 TimelineView 暂停、陀螺仪释放。降帧：流动/光斑 15fps、胶片 20fps（长周期慢动，足够顺滑省电）。
 // 设置：音乐 ⋯ 菜单「电影级背景」总开关（默认开）+「背景效果设置…」页（总开关、当前状态、底部折叠的「开发者选项」：
 //   FPS / 内存浮层、各层开关、压力测试）。
 
@@ -128,7 +128,7 @@ final class CinematicGyro {
     private func start() {
         guard mm.isDeviceMotionAvailable, !mm.isDeviceMotionActive else { return }
         hasBase = false
-        mm.deviceMotionUpdateInterval = 1.0 / 60
+        mm.deviceMotionUpdateInterval = 1.0 / 30   // 视差慢动，30Hz 足够
         mm.startDeviceMotionUpdates(to: .main) { m, _ in
             guard let g = m?.gravity else { return }
             let gx = g.x, gy = g.y
@@ -262,7 +262,7 @@ struct CinematicAmbient: View {
     var phase: Double = 0
 
     var body: some View {
-        TimelineView(.animation(paused: !animated)) { tl in
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !animated)) { tl in
             mesh(tl.date.timeIntervalSinceReferenceDate + phase)
         }
         .allowsHitTesting(false)
@@ -294,7 +294,7 @@ struct CinematicBlobs: View {
 
     var body: some View {
         GeometryReader { g in
-            TimelineView(.animation(paused: !animated)) { tl in
+            TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !animated)) { tl in
                 let t = tl.date.timeIntervalSinceReferenceDate
                 ZStack {
                     ForEach(0..<max(count, 1), id: \.self) { i in
@@ -334,7 +334,7 @@ struct CinematicFilm: View {
 
     var body: some View {
         GeometryReader { g in
-            TimelineView(.animation(paused: !animated)) { tl in
+            TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !animated)) { tl in
                 let t = Float(tl.date.timeIntervalSince(CinematicFilm.epoch))
                 Rectangle()
                     .fill(Color.black)

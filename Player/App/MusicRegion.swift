@@ -307,6 +307,8 @@ enum RegionCompute {
 struct MusicRegionRow: View {
     @ObservedObject private var regions = MusicRegions.shared
     @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var user = MusicUserData.shared
+    @State private var statsCache = MusicDerivedCache<([MusicRegion: Int], [MusicRegion: [String]])>()
 
     var body: some View {
         let (cnt, covers) = regionStats()
@@ -330,6 +332,16 @@ struct MusicRegionRow: View {
 
     /// 每个地区：歌数 + 最常听 / 歌最多的 3 张专辑封面（1.23.69 卡片上叠几张海报）
     private func regionStats() -> ([MusicRegion: Int], [MusicRegion: [String]]) {
+        // 全曲库分组统计原来每次 body 都跑；按曲库+地区表+播放次数指纹缓存
+        var ph = Hasher(); ph.combine(user.plays.count)
+        for (k, v) in user.plays { ph.combine(k); ph.combine(v) }
+        var rh = Hasher(); rh.combine(regions.byTrack.count)
+        for (k, v) in regions.byTrack { rh.combine(k); rh.combine(v) }
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), ph.finalize(), rh.finalize()])
+        return statsCache.get(key) { computeRegionStats() }
+    }
+
+    private func computeRegionStats() -> ([MusicRegion: Int], [MusicRegion: [String]]) {
         var c: [MusicRegion: Int] = [:]
         var regOf: [String: MusicRegion] = [:]
         for t in store.musicTracks { if let r = regions.byTrack[t.id].flatMap(RegionTag.init(code:)) { c[r.region, default: 0] += 1; regOf[t.id] = r.region } }
@@ -348,9 +360,9 @@ struct MusicRegionRow: View {
     }
 
     /// 1.23.94 用户：越来越丑，要小——小胶囊卡：左边一张小封面，右边名字 + 首数，玻璃底
-    /// 1.23.275 液态玻璃小胶囊：圆形小封面 + 名字 / 首数，仍是一排横滑
+    /// 1.23.275 液态玻璃小胶囊：方形小封面 + 名字 / 首数，仍是一排横滑
     private func card(_ r: MusicRegion, count: Int, covers: [String]) -> some View {
-        // 1.23.288 参考图：固定 118 × 50 蓝紫玻璃胶囊卡，左边方形小封面 36，右边 地区名 15 / 「3,210 首」11.5
+        // 1.23.288 参考图：固定 112 × 48 蓝紫玻璃胶囊卡，左边方形小封面 36，右边 地区名 13 / 「3,210 首」11
         HStack(spacing: 8) {
             if let c = covers.first {
                 MusicCover(cover: c, size: 36, corner: 9).musicCoverRim(9)
@@ -387,6 +399,7 @@ struct MusicRegionView: View {
     /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
+    @State private var organizedCache = MusicDerivedCache<([MusicArtist], [MusicAlbum], [MusicTrack])>()
     private var cols: [GridItem] { MusicLayout.gridColumns(mWidth, hSize) }
     private var w: CGFloat { mWidth > 0 ? MusicLayout.readable(mWidth, hSize) : Device.windowSize.width }
 
@@ -407,7 +420,7 @@ struct MusicRegionView: View {
                     Text("\(MusicLG.count(tracks.count)) 首 · \(MusicLG.count(artists.count)) 位歌手")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).monospacedDigit()
                 }
-                MusicLGPlayPair(playTitle: "全部播放", shuffleTitle: "随机播放", height: 38, fontSize: 14, disabled: tracks.isEmpty,
+                MusicLGPlayPair(playTitle: "全部播放", shuffleTitle: "随机播放", height: 38, fontSize: 15, disabled: tracks.isEmpty,
                                 onPlay: { player.play(tracks) }, onShuffle: { player.play(tracks, shuffled: true) })
                     .frame(maxWidth: 268)   // 每颗约 128
                 regionTabs
@@ -503,7 +516,7 @@ struct MusicRegionView: View {
                 MusicCover(cover: a.cover, size: side, corner: 10, gen: (a.title, a.artist))
                     .musicZoomSource(a.id, row: "region", corner: 10)
                     .musicCoverRim(10)
-                    .musicLGFrame(10, inset: 5)
+                    .musicRowStaticFrame(10, inset: 5)
                     .padding(.bottom, 3)
                 Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 Text(ArtistAlias.display(a.artist)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
@@ -543,7 +556,7 @@ struct MusicRegionView: View {
         }
     }
 
-    /// 歌曲：一张玻璃大卡，每行 封面 / 歌名 / 歌手 / ▶，细分隔线（长按菜单照旧）
+    /// 歌曲：一张大卡（静态深紫面，长列表不真玻璃），每行 封面 / 歌名 / 歌手 / ▶，细分隔线（长按菜单照旧）
     private func songCard(_ tracks: [MusicTrack], limit: Int?) -> some View {
         let shown: [MusicTrack] = limit.map { Array(tracks.prefix($0)) } ?? tracks
         return LazyVStack(spacing: 0) {
@@ -555,7 +568,7 @@ struct MusicRegionView: View {
             }
         }
         .padding(.vertical, 4).padding(.horizontal, 10)
-        .background { MusicGlassLite(shape: RoundedRectangle(cornerRadius: 18, style: .continuous)) }
+        .musicRowStatic(18)
     }
 
     private func regionSong(_ t: MusicTrack, index i: Int, all: [MusicTrack]) -> some View {
@@ -569,7 +582,7 @@ struct MusicRegionView: View {
                     Text(t.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: 26) }
+                if now { MusicLGBars(playing: player.playing) } else { MusicRowStaticCircle(icon: "play.fill", size: 26) }
             }
             .frame(minHeight: 41)   // +卡片纵 padding 行高约 44
             .contentShape(Rectangle())
@@ -579,6 +592,15 @@ struct MusicRegionView: View {
     }
 
     private func organized() -> ([MusicArtist], [MusicAlbum], [MusicTrack]) {
+        // 地区分组原来每次 body 全曲库 filter+多轮排序；按曲库+地区表+地区/子分类缓存
+        var rh = Hasher(); rh.combine(regions.byTrack.count)
+        for (k, v) in regions.byTrack { rh.combine(k); rh.combine(v) }
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), rh.finalize(),
+                                   region.rawValue.hashValue, sub?.rawValue.hashValue ?? 0])
+        return organizedCache.get(key) { computeOrganized() }
+    }
+
+    private func computeOrganized() -> ([MusicArtist], [MusicAlbum], [MusicTrack]) {
         let tracks0 = store.musicTracks.filter(match)
         let ids = Set(tracks0.map(\.id))
         // 1.23.69 整理（用户：点进去乱七八糟）：
@@ -612,7 +634,7 @@ struct MusicRegionView: View {
         let on: Bool = sub == s
         // 1.23.314 点国语/粤语筛选，再点同一颗取消（sub=nil 回到全部），切换另一颗直接换
         return Button { sub = on ? nil : s } label: {
-            Text(title).font(.system(size: 12, weight: on ? .semibold : .regular))
+            Text(title).font(.system(size: 13, weight: on ? .semibold : .regular))
                 .padding(.horizontal, 12).frame(height: 26)
                 .foregroundStyle(on ? Color.white : Color.white.opacity(0.75))
                 .contentShape(Capsule())
@@ -740,9 +762,9 @@ private struct MusicRegionBackdrop: View {
                                        .init(color: MusicHomePalette.base.opacity(0.65), location: 0.45),
                                        .init(color: MusicHomePalette.baseDeep.opacity(0.85), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                glow(MusicHomePalette.neonPinkPurple.color, 0.34, x: 0.88, y: 0.02, r: w * 0.85)
-                glow(MusicHomePalette.accentPink.color, 0.22, x: -0.08, y: 0.38, r: w * 0.75)
-                glow(MusicHomePalette.blue.color, 0.30, x: 1.08, y: 0.42, r: w * 0.80)
+                glow(MusicHomePalette.neonPinkPurple.color, 0.24, x: 0.88, y: 0.02, r: w * 0.85)
+                glow(MusicHomePalette.accentPink.color, 0.12, x: -0.08, y: 0.38, r: w * 0.75)
+                glow(MusicHomePalette.blue.color, 0.16, x: 1.08, y: 0.42, r: w * 0.80)
                 glow(MusicHomePalette.cyan.color, 0.15, x: 0.05, y: 0.92, r: w * 0.70)
                 glow(MusicHomePalette.violet.color, 0.20, x: 0.55, y: 0.72, r: w * 0.90)
             }
