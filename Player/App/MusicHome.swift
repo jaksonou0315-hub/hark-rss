@@ -639,11 +639,12 @@ struct MusicRecentAlbumsView: View {
     private var cols: [GridItem] { MusicLayout.gridColumns(mWidth, hSize) }
 
     var body: some View {
-        ScrollView {
+        let list: [MusicAlbum] = recentCache.get(MusicLibKey.mix([MusicLibKey.albums(store.albums), sort.rawValue.hashValue])) {
+            sort.apply(store.recentAlbums())
+        }
+        return ScrollView {
             LazyVGrid(columns: cols, spacing: 14) {
-                ForEach(recentCache.get(MusicLibKey.mix([MusicLibKey.albums(store.albums), sort.rawValue.hashValue])) {
-                    sort.apply(store.recentAlbums())
-                }) { a in
+                ForEach(list) { a in
                     NavigationLink(value: MusicZoom.route(a.id, "recentAll")) {
                         VStack(alignment: .leading, spacing: 4) {
                             MusicCover(cover: a.cover, gen: (a.title, a.artist))

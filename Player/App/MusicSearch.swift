@@ -30,9 +30,9 @@ struct MusicSearchView: View {
             let key = ArtistAlias.norm(t)
             // 歌手别名表只算一遍（原来排序比较器里反复算 names/display）
             let allArtists = store.artists
-            let nameMap: [String: [String]] = Dictionary(uniqueKeysWithValues: allArtists.map {
+            let nameMap: [String: [String]] = Dictionary(allArtists.map {
                 ($0.name, [$0.name, ArtistAlias.display($0.name)] + Array(ArtistAlias.shared.names(of: $0.name)))
-            })
+            }, uniquingKeysWith: { a, _ in a })
             func names(_ a: MusicArtist) -> [String] { nameMap[a.name] ?? [a.name] }
             func isExact(_ a: MusicArtist) -> Bool { names(a).contains { ArtistAlias.norm($0) == key } }
             let ar = allArtists.filter { a in names(a).contains { m($0) } }

@@ -14,15 +14,16 @@ import Combine
 // 没有歌词时（有声书文字稿 / 播客章节同样直接观察本体的高亮）退回旧行为：每次变化都发布，
 // 保证那些页面照常跟随；无时间轴歌词则永不发布（当前行恒为 nil，本来就不用重算）。
 
+/// 高频进度（0.25s 一跳）：只有 MusicClockView 观察。
+/// 顶层类型（不嵌套在 @MainActor 的 MusicClock 里，避免隔离继承推断问题，318 保守改法）
+final class MusicClockProgress: ObservableObject {
+    @Published var elapsed: Double = 0
+}
+
 @MainActor
 final class MusicClock: ObservableObject {
     static let shared = MusicClock()
-
-    /// 高频进度（0.25s 一跳）：只有 MusicClockView 观察
-    final class Progress: ObservableObject {
-        @Published var elapsed: Double = 0
-    }
-    let progress = Progress()
+    let progress = MusicClockProgress()
 
     var elapsed: Double {
         get { progress.elapsed }

@@ -476,11 +476,12 @@ final class MusicPlayer: ObservableObject {
         seekTrackId = current?.id
         seekGraceUntil = Date().addingTimeInterval(1.5)
         if let av {
-            av.seek(to: CMTime(seconds: pos, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in
+            av.seek(to: CMTime(seconds: pos, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { done in
                 guard done else { return }
                 Task { @MainActor in
-                    // 系统 seek 完成即结束宽限（后面的 tick 报的就是新位置）
-                    if let self, self.seekTarget == s { self.clearSeekGrace() }
+                    // 系统 seek 完成即结束宽限（后面的 tick 报的就是新位置）；不捕获 self，照 attach 先例走 shared
+                    let me = MusicPlayer.shared
+                    if me.seekTarget == s { me.clearSeekGrace() }
                 }
             }
         }

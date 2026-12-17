@@ -1848,9 +1848,9 @@ struct NowPlayingView: View {
                 .animation(.easeOut(duration: 0.15), value: scrub == nil)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("播放进度")
-                .accessibilityValue(known
+                .accessibilityValue(Text(known
                     ? "已播 \(MusicTime.text(scrub ?? e))，共 \(MusicTime.text(player.duration))"
-                    : "时长未知")
+                    : "时长未知"))
                 .accessibilityAdjustableAction { dir in
                     guard known else { return }
                     let step: Double = dir == .increment ? 10 : -10
@@ -1940,7 +1940,7 @@ struct M3VolumeBar: View {
             .animation(.easeOut(duration: 0.15), value: drag)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("系统音量")
-            .accessibilityValue(unavailable ? "暂不可用" : "\(Int((vol * 100).rounded()))%")
+            .accessibilityValue(Text(unavailable ? "暂不可用" : "\(Int((vol * 100).rounded()))%"))
             .accessibilityAdjustableAction { dir in
                 vol = min(1, max(0, vol + (dir == .increment ? 0.05 : -0.05)))
                 apply(vol)

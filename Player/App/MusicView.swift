@@ -108,7 +108,7 @@ enum MusicLibKey {
         return h.finalize()
     }
     /// 按 id 顺序 resolve + 重复 id 去重（同步导入 / remap 可能让同一首出现两次，ForEach id 不能重复）
-    static func resolve(_ ids: [String]) -> [MusicTrack] {
+    @MainActor static func resolve(_ ids: [String]) -> [MusicTrack] {
         let lib = Dictionary(MusicStore.allTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var seen = Set<String>()
         return ids.compactMap { id in
@@ -590,16 +590,18 @@ struct MusicHomeView: View {
     private var tabCount: String? {
         let key = MusicLibKey.mix([tab, MusicLibKey.tracks(store.tracks), bookStore.tracks.count,
                                    store.mvs.count, user.playlists.count, MusicStore.allFolders.count])
-        return countCache.get(key) {
-            switch tab {
-            case 0: return "\(MusicLG.count(store.albums.count)) 张"
-            case 1: return "\(MusicLG.count(store.artists.count)) 位"
-            case 2: return "\(MusicLG.count(store.musicTracks.count)) 首"
-            case 4: return "\(user.playlists.count) 个"
-            case 6: return "\(MusicLG.count(store.mvs.count)) 个"
-            case 3: return "\(MusicStore.allFolders.count) 个"
-            default: return nil
-            }
+        return countCache.get(key) { computeTabCount() }
+    }
+
+    private func computeTabCount() -> String? {
+        switch tab {
+        case 0: return "\(MusicLG.count(store.albums.count)) 张"
+        case 1: return "\(MusicLG.count(store.artists.count)) 位"
+        case 2: return "\(MusicLG.count(store.musicTracks.count)) 首"
+        case 4: return "\(user.playlists.count) 个"
+        case 6: return "\(MusicLG.count(store.mvs.count)) 个"
+        case 3: return "\(MusicStore.allFolders.count) 个"
+        default: return nil
         }
     }
 
@@ -867,7 +869,7 @@ struct MusicHomeView: View {
             var first: [String: String] = [:]
             if songSort == .name {
                 for t in list.prefix(3000) {
-                    let k = Self.indexLetter(for: t.title)
+                    let k = Self.letterKey(for: t.title)
                     if first[k] == nil { first[k] = t.id }
                 }
             }
@@ -876,7 +878,7 @@ struct MusicHomeView: View {
     }
 
     /// 字母索引键：拉丁首字母大写；汉字取拼音首字母（复用 PinyinKey）；数字/符号/其他文字归 #
-    private static func indexLetter(for title: String) -> String {
+    private static func letterKey(for title: String) -> String {
         let t = title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "《〈「『【（(［[〈\"'“‘·-—_")))
         guard let c = t.first else { return "#" }
         if c.isASCII, let v = c.asciiValue, (65...90).contains(Int(v)) || (97...122).contains(Int(v)) {
@@ -957,17 +959,19 @@ struct MusicHomeView: View {
 
     // MARK: 1.23.279 MV 页（参考图 10）：排序胶囊 + 两列相框 16:9（静态面）
 
+    private func computeMVList() -> [MusicTrack] {
+        let all: [MusicTrack] = store.allMVs
+        switch mvSort {
+        case "按歌手": return all.sorted { $0.artist.localizedStandardCompare($1.artist) == .orderedAscending }
+        case "最近添加": return all.sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
+        default: return all
+        }
+    }
+
     private var mvPage: some View {
         // allMVs 每次访问都全量排序；按 MV 指纹 + 排序方式缓存
         let key = MusicLibKey.mix([MusicLibKey.tracks(store.mvs), mvSort.hashValue])
-        let list: [MusicTrack] = mvCache.get(key) {
-            let all: [MusicTrack] = store.allMVs
-            switch mvSort {
-            case "按歌手": return all.sorted { $0.artist.localizedStandardCompare($1.artist) == .orderedAscending }
-            case "最近添加": return all.sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
-            default: return all
-            }
-        }
+        let list: [MusicTrack] = mvCache.get(key) { computeMVList() }
         let all: [MusicTrack] = store.mvs
         return VStack(alignment: .leading, spacing: 14) {
             if !all.isEmpty {

@@ -275,7 +275,7 @@ struct MusicHomeBackdrop: View {
         awake = true
         wakeSeq += 1
         let my = wakeSeq
-        Task {
+        Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.6))
             if my == wakeSeq, !player.playing { awake = false }
         }
