@@ -515,9 +515,8 @@ struct MusicAlbumView: View {
 
     private func albumTitle(_ a: MusicAlbum) -> some View {
         // 1.23.300 流派只取第一段（真机「K-Pop / 音乐 / 国际流行 / 摇滚」整串太长），元信息一行截断
-        let genre: String? = a.tracks.compactMap(\.genre).first { !$0.isEmpty }?
-            .components(separatedBy: CharacterSet(charactersIn: "/／、,，")).first?
-            .trimmingCharacters(in: .whitespaces)
+        let rawGenre: String? = a.tracks.compactMap(\.genre).first { !$0.isEmpty }
+        let genre: String? = rawGenre?.components(separatedBy: CharacterSet(charactersIn: "/／、,，")).first?.trimmingCharacters(in: .whitespaces)
         let meta: String = ([genre, a.year.map { String($0) }] + ["\(a.tracks.count) 首", MusicMeta.minutes(a.duration)]).compactMap { $0 }.joined(separator: " · ")
         return VStack(spacing: 4) {
             Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 24, weight: .heavy)).multilineTextAlignment(.center)
@@ -1893,7 +1892,7 @@ struct NPThinSlider: View {
         GeometryReader { g in
             let W = max(g.size.width, 1)
             let f = min(1, max(0, value))
-            let x = W * f
+            let x = W * CGFloat(f)
             let trackH: CGFloat = pressed ? 6 : 3.5
             let thumb: CGFloat = pressed ? 18 : 11
             ZStack(alignment: .leading) {
@@ -1916,11 +1915,11 @@ struct NPThinSlider: View {
                     if !pressed {
                         withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) { pressed = true }
                     }
-                    onChanged(min(1, max(0, v.location.x / W)))
+                    onChanged(Double(min(1, max(0, v.location.x / W))))
                 }
                 .onEnded { v in
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) { pressed = false }
-                    onEnded(min(1, max(0, v.location.x / W)))
+                    onEnded(Double(min(1, max(0, v.location.x / W))))
                 })
         }
         .frame(height: 32)

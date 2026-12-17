@@ -1083,7 +1083,7 @@ struct MusicHomeArtistAvatar: View {
     /// 1.23.302 歌手列表 / 地区页共用候选链（与主页常听艺术家同一套）：
     /// 已缓存歌手照 → 专辑封面 → 曲目封面，去重封顶 6 张；都失败组件内再联网核对歌手照，
     /// 最后渐变 + 首字母垫底，不会出现空圆。只扫到凑满为止，649 位长列表不全量遍历曲目
-    static func candidates(for a: MusicArtist) -> [String] {
+    @MainActor static func candidateCovers(for a: MusicArtist) -> [String] {
         var out: [String] = []
         func add(_ c: String?) {
             if let c, !c.isEmpty, !out.contains(c), out.count < 6 { out.append(c) }

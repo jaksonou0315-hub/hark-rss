@@ -657,7 +657,7 @@ struct MusicHomeView: View {
             ForEach(store.artists.filter { match($0.name) }) { a in
                 let tile = VStack(spacing: 4) {
                     MusicHomeArtistAvatar(name: a.name,
-                                          candidates: MusicHomeArtistAvatar.candidates(for: a),
+                                          candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
                                           side: side)
                         .overlay(alignment: .topTrailing) {
                             if let sel = artistPick { MusicCheck(on: sel.contains(a.name)).background(Circle().fill(.black.opacity(0.35))) }

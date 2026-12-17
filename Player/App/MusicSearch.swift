@@ -99,7 +99,7 @@ struct MusicSearchView: View {
                             ForEach(hot) { a in
                                 NavigationLink(value: MusicZoom.artistRoute(a.name, "searchHot")) {
                                     VStack(spacing: 4) {
-                                        MusicHomeArtistAvatar(name: a.name, candidates: MusicHomeArtistAvatar.candidates(for: a), side: av - 8)   // 1.23.306 多级兜底，不登记 zoom 防空圆
+                                        MusicHomeArtistAvatar(name: a.name, candidates: MusicHomeArtistAvatar.candidateCovers(for: a), side: av - 8)   // 1.23.306 多级兜底，不登记 zoom 防空圆
                                         Text(ArtistAlias.display(a.name)).font(.system(size: 12, weight: .medium)).lineLimit(1).frame(width: av + 8)
                                     }
                                 }.buttonStyle(.plain)
@@ -305,7 +305,7 @@ struct MusicSearchView: View {
         let n: Int = a.albums.reduce(0) { $0 + $1.tracks.count }
         return NavigationLink(value: MusicZoom.artistRoute(a.name, "search")) {
             HStack(spacing: 12) {
-                MusicHomeArtistAvatar(name: a.name, candidates: MusicHomeArtistAvatar.candidates(for: a), side: 44)   // 1.23.306 多级兜底不空圆，总直径约 52（屏宽 13%）
+                MusicHomeArtistAvatar(name: a.name, candidates: MusicHomeArtistAvatar.candidateCovers(for: a), side: 44)   // 1.23.306 多级兜底不空圆，总直径约 52（屏宽 13%）
                 VStack(alignment: .leading, spacing: 3) {
                     Text(ArtistAlias.display(a.name)).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     Text("\(MusicLG.count(n)) 首").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))

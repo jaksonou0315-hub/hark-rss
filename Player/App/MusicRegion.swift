@@ -489,7 +489,7 @@ struct MusicRegionView: View {
         NavigationLink(value: MusicZoom.artistRoute(a.name, "region")) {
             VStack(spacing: 4) {
                 MusicHomeArtistAvatar(name: a.name,
-                                      candidates: MusicHomeArtistAvatar.candidates(for: a),
+                                      candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
                                       side: side)
                 Text(ArtistAlias.display(a.name)).font(.system(size: 12, weight: .medium)).lineLimit(1)
             }
@@ -524,7 +524,7 @@ struct MusicRegionView: View {
                     // 1.23.302 与歌手列表同款头像组件（多级兜底 + 玻璃环），不再登记 zoom（真机空圆）
                     VStack(spacing: 4) {
                         MusicHomeArtistAvatar(name: a.name,
-                                              candidates: MusicHomeArtistAvatar.candidates(for: a),
+                                              candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
                                               side: side)
                         Text(ArtistAlias.display(a.name)).font(.system(size: 13, weight: .medium))
                             .lineLimit(1).truncationMode(.tail)
@@ -759,7 +759,9 @@ private struct MusicRegionBackdrop: View {
         if let m = ArtworkManager.cached(cover, .hero) ?? ArtworkManager.cached(cover, .thumb) {
             image = m; return
         }
-        let img = await ArtworkManager.shared.image(cover, .hero) ?? ArtworkManager.shared.image(cover, .thumb)
+        // 1.23.308 ?? 右侧是同步 autoclosure，不能放 async 调用（307 编译失败根因），拆两步
+        var img = await ArtworkManager.shared.image(cover, .hero)
+        if img == nil { img = await ArtworkManager.shared.image(cover, .thumb) }
         if Task.isCancelled { return }
         withAnimation(.easeInOut(duration: 0.8)) { image = img }
     }
