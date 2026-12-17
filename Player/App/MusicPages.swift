@@ -59,6 +59,16 @@ enum CoverTint {
         let v = hsb(c)
         return c == nil || v.s < 0.07 ? Color(white: 0.28) : Color(hue: v.h, saturation: min(max(v.s, 0.45), 0.7), brightness: 0.45)
     }
+    /// 1.23.359 进度 / 音量拖动竖杠：封面主色提亮（照以前），灰封面用白色
+    static func thumb(_ c: UIColor?) -> Color {
+        let v = hsb(c)
+        return c == nil || v.s < 0.07 ? Color.white : Color(hue: v.h, saturation: min(max(v.s, 0.55), 0.85), brightness: 0.92)
+    }
+    /// 1.23.359 播放/暂停键底：封面主色鲜明版（白图标对比保）
+    static func button(_ c: UIColor?) -> Color {
+        let v = hsb(c)
+        return c == nil || v.s < 0.07 ? Color(white: 0.32) : Color(hue: v.h, saturation: min(max(v.s, 0.55), 0.8), brightness: 0.58)
+    }
     /// 1.23.342 播放页回退以前 M3 样式：浅色胶囊 = 主色浅调（1.23.97 原值）
     static func m3Soft(_ c: UIColor?) -> Color {
         let v = hsb(c)
@@ -296,8 +306,10 @@ struct RoundIcon: View {
 /// 不是 200px 预模糊小图的色块），alpha 顶 0.92 向下渐隐融入深海军蓝极光背景；
 /// 深蓝紫遮罩与极光光晕在上层（album 页 overlay）与主题融合、保文字对比。
 /// 缩略图先上、大图后台解码好再换上；拿不到图就不画（露出下层 navy 极光背景，不出占位图标）
-private struct AlbumPosterBackdrop: View {
+struct AlbumPosterBackdrop: View {
     var cover: String
+    /// 1.23.358 播放页复用：雾化更重一档（16），专辑页保持 10
+    var blur: CGFloat = 10
     @State private var image: UIImage?
     @State private var scale: CGFloat = 1.10
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -316,7 +328,7 @@ private struct AlbumPosterBackdrop: View {
                     .scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
-                    .blur(radius: 10)   // 1.23.354 背景取该专辑海报放大，雾化再轻一档海报看得清
+                    .blur(radius: blur)   // 1.23.354 背景取该专辑海报放大，雾化再轻一档海报看得清
                     .saturation(1.10)
                     .mask(LinearGradient(stops: [.init(color: .white.opacity(0.94), location: 0),
                                                  .init(color: .white.opacity(0.90), location: 0.45),
@@ -1709,7 +1721,7 @@ struct NowPlayingView: View {
         let unit = (min(W, 430) - 40 - 20) / 4 * 0.82
         HStack(spacing: 10) {
             Button { let id = player.current?.id; pendingDir = -1; player.previous(); if player.current?.id == id { pendingDir = 0 } } label: {
-                Image(systemName: "backward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.m3Strong(tint))
+                Image(systemName: "backward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.thumb(tint))
             }
             .buttonStyle(MorphPress(fill: CoverTint.m3Soft(tint), width: unit, height: 62))
             .accessibilityLabel("上一首")
@@ -1722,10 +1734,10 @@ struct NowPlayingView: View {
                     }
                 }
             }
-            .buttonStyle(MorphPress(fill: CoverTint.m3Strong(tint), width: unit * 2, height: 62, bounce: true))
+            .buttonStyle(MorphPress(fill: CoverTint.button(tint), width: unit * 2, height: 62, bounce: true))
             .accessibilityLabel(player.playing ? "暂停" : "播放")
             Button { let id = player.current?.id; pendingDir = 1; player.next(); if player.current?.id == id { pendingDir = 0 } } label: {
-                Image(systemName: "forward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.m3Strong(tint))
+                Image(systemName: "forward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.thumb(tint))
             }
             .buttonStyle(MorphPress(fill: CoverTint.m3Soft(tint), width: unit, height: 62))
             .accessibilityLabel("下一首")
@@ -1734,7 +1746,7 @@ struct NowPlayingView: View {
         .padding(.top, 20)
         HStack(spacing: 12) {
             Image(systemName: "speaker.fill").font(.subheadline)
-            M3VolumeBar()
+            M3VolumeBar(tint: tint)
             Image(systemName: "speaker.wave.3.fill").font(.subheadline)
         }
         .foregroundStyle(.white.opacity(0.85))
@@ -1859,15 +1871,28 @@ struct NowPlayingView: View {
                         .clipShape(RoundedRectangle(cornerRadius: lyr ? 8 : NowPlayingChrome.corner, style: .continuous))
                         .overlay {
                             // 1.23.279 参考图 16：封面玻璃厚边（高光描边 + 内侧一圈淡白）
+                            // 1.23.358 清玻璃边框反光：斜向反光带扫过封面 + 高光渐变边（左上白 → 右下粉），只改封面不动控件
                             if !lyr {
+                                LinearGradient(stops: [.init(color: .white.opacity(0.20), location: 0),
+                                                       .init(color: .white.opacity(0.04), location: 0.38),
+                                                       .init(color: .clear, location: 0.55),
+                                                       .init(color: .white.opacity(0.08), location: 1)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    .clipShape(RoundedRectangle(cornerRadius: NowPlayingChrome.corner, style: .continuous))
+                                    .blendMode(.screen)
                                 RoundedRectangle(cornerRadius: NowPlayingChrome.corner, style: .continuous)
-                                    .stroke(MusicGlassTone.rim, lineWidth: 1.2)
+                                    .stroke(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.18),
+                                                                    MusicHomePalette.accentPink.color.opacity(0.45)],
+                                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                                            lineWidth: 1.4)
                                 RoundedRectangle(cornerRadius: NowPlayingChrome.corner - 3, style: .continuous)
-                                    .stroke(Color.white.opacity(0.10), lineWidth: 0.8)
+                                    .stroke(Color.white.opacity(0.12), lineWidth: 0.8)
                                     .padding(2)
                             }
                         }
                         .shadow(color: .black.opacity(lyr ? 0.2 : 0.25), radius: lyr ? 6 : 18, y: lyr ? 3 : 8)
+                        .shadow(color: lyr ? .clear : MusicHomePalette.accentPink.color.opacity(0.32),
+                                radius: lyr ? 0 : 26, y: lyr ? 0 : 10)
                         .position(x: r.midX, y: r.midY)
                         .id(disp.id)
                         .transition(slide)
@@ -1921,9 +1946,9 @@ struct NowPlayingView: View {
                     Circle().fill(Color.white.opacity(0.55))
                         .frame(width: 5, height: 5)
                         .position(x: W - 2.5, y: 16)
-                    Capsule().fill(MusicGlassTone.pink)
+                    Capsule().fill(CoverTint.thumb(tint))
                         .frame(width: 5, height: scrub == nil ? 24 : 32)
-                        .shadow(color: MusicGlassTone.pink.opacity(0.55), radius: 5)
+                        .shadow(color: CoverTint.thumb(tint).opacity(0.55), radius: 5)
                         .position(x: min(max(2.5, x), W - 2.5), y: 16)
                 }
                 .frame(width: W, height: 32, alignment: .topLeading)
@@ -1997,6 +2022,7 @@ struct MorphPress: ButtonStyle {
 /// 修：正确通知名 + 0.25s 轮询 + 宿主给真实尺寸并强制 layout、递归找 slider、
 /// 拖动后 1s 内不被轮询拉回、highPriorityGesture。
 struct M3VolumeBar: View {
+    var tint: UIColor? = nil
     @State private var vol = Double(AVAudioSession.sharedInstance().outputVolume)
     @State private var drag = false
     @State private var dragEndedAt = Date.distantPast
@@ -2031,9 +2057,9 @@ struct M3VolumeBar: View {
                     .offset(x: W - 6)
                 Capsule().fill(played)
                     .frame(width: max(0, x - 8), height: 6)
-                Capsule().fill(MusicGlassTone.pink)
+                Capsule().fill(CoverTint.thumb(tint))
                     .frame(width: 5, height: drag ? 30 : 24)
-                    .shadow(color: MusicGlassTone.pink.opacity(0.55), radius: 5)
+                    .shadow(color: CoverTint.thumb(tint).opacity(0.55), radius: 5)
                     .offset(x: max(0, x - 2.5))
             }
             .frame(width: W, height: 34, alignment: .leading)

@@ -2,7 +2,8 @@ import SwiftUI
 import CoreMotion
 import Observation
 
-// 1.23.355 专辑页 / 歌手页背景动画加回（源自 1.23.252 第五阶段电影级背景，342 随专属配色一并删除）：
+// 1.23.355 专辑页 / 歌手页背景动画加回（源自 1.23.252 第五阶段电影级背景，342 随专属配色一并删除）；
+// 1.23.358 音乐播放页也加回（NowPlayingBackdrop 叠同一层，电台 / 有声书 / 播客不叠）：
 //   1. CinematicAmbient：封面 / 歌手图 4 个颜色的 MeshGradient，TimelineView 长周期（约 55–90 秒）小幅流动
 //   2. CinematicBlobs：3 个大光斑（主色径向渐变，不用逐帧 .blur），40–60 秒一圈缓慢漂移
 //   3. CinematicFilm：Metal .colorEffect（MusicCinematic.metal）胶片颗粒 + 暗角 + 偶尔一道光扫

@@ -394,6 +394,13 @@ private struct MusicExpandStage: View {
             MusicCoverFill(cover: ex.cover(for: t))
                 .frame(width: r.width, height: r.height)
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                .overlay {
+                    // 1.23.358 展开途中封面也带清玻璃高光边，落定与播放页大封面衔接不跳
+                    if !book {
+                        RoundedRectangle(cornerRadius: corner, style: .continuous)
+                            .stroke(Color.white.opacity(0.55 * Double(cp)), lineWidth: 1.2)
+                    }
+                }
                 .shadow(color: .black.opacity(0.25 * Double(cp)), radius: 18 * cp, y: 8 * cp)
                 .position(x: r.midX, y: r.midY)
                 .opacity(radio ? Double(max(0, 1 - cp * 3)) : 1)
@@ -422,21 +429,30 @@ private struct BoxShape: Shape {
     }
 }
 
-// MARK: - 播放页背景（静态独立图层）
+// MARK: - 播放页背景（独立图层，音乐叠电影级动画）
 
 /// 改用和专辑页 / 歌手页同一个 BackgroundCrossfade（MusicTransitionKit.swift）：
 /// 深海军蓝底 → 当前 cover 模糊（navy 模式顶部透氛围、往下融进深蓝紫）→ 粉紫蓝光晕；换歌两层叠放 0.5 秒交叉淡入，新图生成好之前留着上一张（连切不闪黑 / 白），
 /// 版本号只认最后一首的结果；模糊图 / 主色按封面缓存（内存 + 磁盘），后台生成。电台仍是主色渐变
 /// 1.23.267 有声书 / 播客也用它：cover 传书 / 节目封面（章节没封面时），book = true 时不叠电影级图层、换书 / 换节目 0.42 秒交叉淡入；
 /// 换章 / 换集封面没变时键不变，不重新淡入
+/// 1.23.358 音乐播放页背景动画加回：同专辑 / 歌手页叠 CinematicBackdropOverlay（主色 Mesh 流动 + 漂移光斑 + 胶片层，
+/// 10/12fps 低帧保流畅，低电量 / 减弱动态 / 发热 / 非前台自动降级静态）；电台与有声书 / 播客不叠
 struct NowPlayingBackdrop: View {
     let track: MusicTrack?
     var cover: String? = nil
     var book = false
     @State private var radioTint: UIColor?
+    /// 1.23.358 当前封面主色（BackgroundCrossfade 换图时同步回调，动画层颜色跟着换歌交叉过渡）
+    @State private var palette: AlbumPalette?
+    @State private var lookKey = ""
 
     var body: some View {
         let isRadio = track.map(RadioStore.isRadio) ?? false
+        let coverKey = cover ?? track?.cover ?? ""
+        // 主色：缓存里有就同步用上；无封面时为 nil，动画层整层不画（不残留上一首颜色）
+        let pal: AlbumPalette? = coverKey.isEmpty ? nil
+            : ((lookKey == coverKey ? palette : nil) ?? AlbumPaletteStore.cached(coverKey))
         ZStack {
             MusicHomePalette.baseDeep
             if isRadio {
@@ -453,8 +469,10 @@ struct NowPlayingBackdrop: View {
                 // 1.23.310 播放页背景 = 当前歌曲封面模糊，但深蓝紫遮罩压住只透氛围（navy 模式：
                 // 封面层 0.40 顶部渐隐 + 遮罩顶 0.45/中 0.65/底 0.85 + 固定粉紫蓝青光晕）；
                 // 有声书/播客（book）保持原封面氛围 + 原遮罩
-                BackgroundCrossfade(key: cover ?? track?.cover ?? "",
-                                    fade: book ? 0.42 : MusicMotion.crossfade, navy: !book)
+                BackgroundCrossfade(key: coverKey,
+                                    fade: book ? 0.42 : MusicMotion.crossfade, navy: !book) { l in
+                    withAnimation(.easeInOut(duration: MusicMotion.crossfade)) { palette = l.pal; lookKey = l.key }
+                }
                 if book {
                     // BackgroundCrossfade 自带一层遮罩，这里只再轻压底部托文字；
                     // 旧值底 0.96 双重叠加近乎全黑、封面层次埋没，现底 0.78
@@ -464,6 +482,25 @@ struct NowPlayingBackdrop: View {
                                            .init(color: Color(red: 0.02, green: 0.02, blue: 0.08).opacity(0.78), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                 } else {
+                    // 1.23.358 参考图风格：当前 cover 放大雾化铺满（换歌交叉淡入，与主色同步），
+                    // 深蓝紫深压托白字，封面后粉色光晕；动画层叠在海报之上、深压之下
+                    ZStack {
+                        if !coverKey.isEmpty {
+                            AlbumPosterBackdrop(cover: coverKey, blur: 16)
+                                .id(coverKey)
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(.easeInOut(duration: MusicMotion.crossfade), value: coverKey)
+                    // 1.23.358 背景动画加回：Mesh 流动 + 漂移光斑 + 胶片层，默认开无开关
+                    CinematicBackdropOverlay(palette: pal)
+                    LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.38), location: 0),
+                                           .init(color: MusicHomePalette.base.opacity(0.46), location: 0.45),
+                                           .init(color: MusicHomePalette.baseDeep.opacity(0.72), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                    RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.30), .clear],
+                                   center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 330)
+                        .blendMode(.screen)
                     // 1.23.315 封面后方环境光呼吸（随播放）+ 底部轻压，托住控制区
                     MusicEnergyGlow()
                     LinearGradient(stops: [.init(color: .clear, location: 0.55),
