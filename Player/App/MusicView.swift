@@ -180,7 +180,10 @@ struct MusicHomeView: View {
             // 1.23.282 通道胶囊放到导航栏中间（返回键和右上 ⋯ 之间），按可用宽度整体缩小
             if channelOn {
                 ToolbarItem(placement: .principal) {
-                    MusicChannelBarHeader(kinds: store.kindsPresent, kind: $kind, radio: $radio, podcast: $podcast, barWidth: barW)
+                    // 1.23.295 主页滚动收缩时胶囊连续淡出（结构/功能不动，滚回顶部恢复）
+                    MusicHomeScrollFade(active: kind == .music && tab == 5 && q.isEmpty && !radio && !podcast) {
+                        MusicChannelBarHeader(kinds: store.kindsPresent, kind: $kind, radio: $radio, podcast: $podcast, barWidth: barW)
+                    }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -328,6 +331,7 @@ struct MusicHomeView: View {
         let bottom: CGFloat = player.current == nil ? 30 : 100
         // 1.23.282 电台页顶部 22pt 渐隐现在紧贴导航栏：静止时 NOW PLAYING 留在渐隐下面
         let top: CGFloat = k == "radio" ? RadioTopFade.height : 8
+        let home: Bool = k == MusicKind.music.rawValue && tab == 5 && q.isEmpty
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 pageContent(k)
@@ -337,6 +341,14 @@ struct MusicHomeView: View {
             .padding(.top, top)
             .padding(.bottom, bottom)
         }
+        // 1.23.295 主页滚动收缩进度（连续计算，量化发布）；其他页不喂
+        .onScrollGeometryChange(for: CGFloat.self) { g in
+            (g.contentOffset.y + g.contentInsets.top).rounded()
+        } action: { _, y in
+            if home { MusicHomeScrollState.shared.update(offsetY: y) }
+        }
+        // 1.23.295 主页下拉刷新 = 背景重新随机一张封面（只主页，其他页无下拉刷新不变）
+        .modifier(MusicHomeRefresh(on: home))
         .modifier(BookTagRefresh(on: k == MusicKind.audiobook.rawValue))
         .modifier(RadioTopFade(on: k == "radio"))     // 1.23.279 电台页滚到胶囊下面顶部柔和淡出
     }
@@ -1513,6 +1525,21 @@ struct KaraokeLine: View {
                 acc + Text(w.text).foregroundColor(w.time <= t ? Color.primary : Color.primary.opacity(0.45))
             }
         }
+    }
+}
+
+/// 1.23.295 音乐主页下拉刷新：背景重新随机一张专辑封面（交叉淡入见 MusicHomeRandomBackdrop）。
+/// 只在主页标签挂，其他通道 / 子页面不加下拉刷新，行为不变。
+struct MusicHomeRefresh: ViewModifier {
+    var on: Bool
+    func body(content: Content) -> some View {
+        if on {
+            content.refreshable {
+                await MusicHomeBackdropShuffle.shared.reshuffle()
+                // 给交叉淡入留一点时间，刷新圈别一闪而过
+                try? await Task.sleep(for: .milliseconds(600))
+            }
+        } else { content }
     }
 }
 
