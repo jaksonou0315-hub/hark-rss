@@ -396,8 +396,9 @@ struct MusicHomeV2: View {
                     ForEach(top, id: \.name) { a in
                         NavigationLink(value: MusicZoom.artistRoute(a.name, "home")) {
                             VStack(spacing: 5) {
+                                // 1.23.289 不再把整个头像复合视图登记为 zoom 来源（真机整圆不可见），
+                                // 点进歌手页走普通推入；头像本身改用 MusicCover，保证必然显示
                                 MusicHomeArtistAvatar(name: a.name, candidates: a.covers, side: 100)
-                                    .musicArtistZoomSource(a.name, row: "home")
                                 Text(ArtistAlias.display(a.name)).font(.system(size: 14, weight: .medium))
                                     .lineLimit(1).truncationMode(.tail)
                                 Text("\(a.plays) 次").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
@@ -437,7 +438,7 @@ struct MusicHomeV2: View {
         .prefix(15).map { $0 }
     }
 
-    // MARK: 最近添加专辑（参考图：相框外宽 108，露第 4 张；标题旁排序胶囊）
+    // MARK: 最近添加专辑（参考图：相框外宽 100，露第 4 张；标题旁排序胶囊）
 
     @ViewBuilder private var recentAlbumsSection: some View {
         let list = recentSort.apply(Array(store.recentAlbums().prefix(15)))
@@ -471,7 +472,7 @@ struct MusicHomeV2: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(list) { a in
-                            NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: 108) }
+                            NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: 100) }
                                 .buttonStyle(.plain)
                                 .lockedContextMenu { MusicAlbumMenu(album: a) }
                         }
@@ -502,17 +503,25 @@ struct MusicHomeV2: View {
     }
 }
 
-/// 1.23.288 艺术家头像：渐变 + 首字母垫底，候选图逐个试（歌手照异步补），永远不是空灰圈
+/// 1.23.289 艺术家头像：改用现有 MusicCover（其他页面证明能正常显示）做圆形头像，
+/// 渐变 + 首字母垫底。旧版自定义 ZStack + Image scaledToFill + .task 逐个试候选图，
+/// 再把整个复合视图登记为 zoom 来源，真机上整圆完全不可见（连垫底渐变都看不到）。
+/// 新版结构简单可靠：候选里优先选已缓存的一张，没有就用第一张，MusicCover 自己负责加载；
+/// 加载中 / 失败时显示生成封面，垫底渐变保证永远不是空圈。
 struct MusicHomeArtistAvatar: View {
     var name: String
     var candidates: [String]
     var side: CGFloat
-    @State private var img: UIImage?
-    @State private var loadedFor: String?
 
     private var hue: Double {
         let h = name.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
         return Double(h % 360) / 360
+    }
+
+    /// 优先已在内存缓存里的候选（立刻显示），否则第一张候选交给 MusicCover 加载
+    private var cover: String? {
+        candidates.first { ArtworkManager.cached($0, .thumb) != nil || ArtworkManager.cached($0, .hero) != nil }
+            ?? candidates.first
     }
 
     var body: some View {
@@ -521,12 +530,13 @@ struct MusicHomeArtistAvatar: View {
                                                   Color(hue: (hue + 0.14).truncatingRemainder(dividingBy: 1),
                                                         saturation: 0.65, brightness: 0.32)],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: side, height: side)
             Text(String(ArtistAlias.display(name).prefix(1)))
                 .font(.system(size: side * 0.36, weight: .bold))
                 .foregroundStyle(Color.white.opacity(0.9))
-            if let img {
-                Image(uiImage: img).resizable().scaledToFill()
-                    .transition(.opacity)
+            if let cover {
+                MusicCover(cover: cover, size: side, corner: side / 2,
+                           gen: (ArtistAlias.display(name), ""))
             }
         }
         .frame(width: side, height: side)
@@ -541,33 +551,6 @@ struct MusicHomeArtistAvatar: View {
                 .padding(1)
         }
         .shadow(color: MusicGlassTone.pink.opacity(0.25), radius: 10)
-        .task(id: name + "|" + candidates.joined(separator: ",")) { await load() }
-    }
-
-    private func load() async {
-        let key = name + "|" + candidates.joined(separator: ",")
-        if loadedFor == key, img != nil { return }
-        // 先同步查内存缓存，命中立刻显示
-        for c in candidates {
-            if let m = ArtworkManager.cached(c, .thumb) ?? ArtworkManager.cached(c, .hero) {
-                img = m; loadedFor = key; return
-            }
-        }
-        // 候选逐个试：一张坏了 / 下不到就换下一张
-        for c in candidates {
-            if Task.isCancelled { return }
-            if let got = await ArtworkManager.shared.image(c, .thumb) {
-                withAnimation(.easeOut(duration: 0.18)) { img = got }
-                loadedFor = key
-                return
-            }
-        }
-        // 还没有：联网查核对过的歌手照（与歌手页同一套），查到再换上
-        if let photo = await ArtistPhotoStore.photo(ArtistAlias.canon(name)),
-           let got = await ArtworkManager.shared.image(photo, .thumb) {
-            withAnimation(.easeOut(duration: 0.18)) { img = got }
-            loadedFor = key
-        }
     }
 }
 
@@ -921,24 +904,58 @@ struct MusicHomeChart: View {
 
     // MARK: 领奖台
 
+    /// 1.23.289 领奖台重做：封面 → 台面 → 歌名/歌手 → 名次章，上下分开不重叠。
+    /// 旧版台面是 background 垫在整列后面，歌名压在台面边缘、台面像深色实心板；
+    /// 新版台面是独立的一层薄玻璃（极淡填充 + 明亮高光描边 + 顶部椭圆面），
+    /// 封面后仰站在台面上，歌名在台面下方，名次章在歌名下方正中。
     private func podium(_ top: [ChartEntry]) -> some View {
         let order: [Int] = [1, 0, 2].filter { $0 < top.count }
-        return HStack(alignment: .bottom, spacing: 6) {
-            ForEach(order, id: \.self) { i in
-                podiumColumn(top[i], rank: i + 1)
-                    .frame(maxWidth: .infinity)
+        return VStack(spacing: 0) {
+            // 封面排：1 号最高（皇冠在上），2/3 号低一截，底部对齐站在台面上
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(order, id: \.self) { i in
+                    podiumCover(top[i], rank: i + 1)
+                        .frame(maxWidth: .infinity)
+                }
             }
+            .padding(.horizontal, 2)
+            // 台面：薄薄一层通透玻璃，封面下沿压住台面顶部椭圆面
+            podiumStage
+                .padding(.top, -10)
+            // 歌名 / 歌手：台面下方，不与台面重叠
+            HStack(alignment: .top, spacing: 6) {
+                ForEach(order, id: \.self) { i in
+                    VStack(spacing: 1) {
+                        Text(top[i].title).font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.8)
+                        if !top[i].sub.isEmpty {
+                            Text(top[i].sub).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                                .lineLimit(1).truncationMode(.tail)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 2)
+            .padding(.top, 8)
+            // 名次章：歌名下方正中
+            HStack(spacing: 6) {
+                ForEach(order, id: \.self) { i in
+                    medal(i + 1)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 2)
+            .padding(.top, 6)
         }
-        .padding(.horizontal, 2)
-        .background(alignment: .bottom) { podiumStage }
     }
 
-    private func podiumColumn(_ e: ChartEntry, rank: Int) -> some View {
+    private func podiumCover(_ e: ChartEntry, rank: Int) -> some View {
         let first: Bool = rank == 1
         let side: CGFloat = first ? 96 : 80
         let round: Bool = kind == .artists
         let corner: CGFloat = round ? side / 2 : 12
-        return VStack(spacing: 2) {
+        return VStack(spacing: 0) {
             if first {
                 ZStack {
                     Image(systemName: "crown.fill").font(.system(size: 28)).foregroundStyle(
@@ -958,19 +975,12 @@ struct MusicHomeChart: View {
                     if !first { rankTag(rank) }
                     MusicCover(cover: e.cover, size: side, corner: corner, gen: (e.title, e.sub))
                         .musicCoverRim(corner)
-                        .shadow(color: (first ? MusicGlassTone.pink : Color.black).opacity(0.4),
-                                radius: first ? 14 : 8, y: 4)
+                        .shadow(color: (first ? MusicGlassTone.pink : Color.black).opacity(0.45),
+                                radius: first ? 14 : 8, y: 5)
                 }
-                .rotation3DEffect(.degrees(-6), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.45)
+                // 1.23.289 封面微微后仰站在台面上（参考图）
+                .rotation3DEffect(.degrees(-8), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.45)
             }
-            Text(e.title).font(.system(size: 13, weight: .semibold))
-                .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.8)
-                .padding(.top, 6)
-            if !e.sub.isEmpty {
-                Text(e.sub).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1).truncationMode(.tail)
-            }
-            medal(rank).padding(.top, 5).padding(.bottom, 9)
         }
     }
 
@@ -1012,36 +1022,41 @@ struct MusicHomeChart: View {
         .frame(height: 28)
     }
 
-    /// 通透椭圆玻璃台：只有极淡蓝紫填充 + 高光描边，绝不粉色实心
+    /// 1.23.289 通透玻璃台面：极淡填充（opacity <= 0.08）+ 明亮高光描边 + 顶部椭圆高光面，
+    /// 中间加高块同样通透。绝不是深色实心板——背景极光要能透出来。
     private var podiumStage: some View {
         GeometryReader { g in
-            ZStack(alignment: .bottom) {
+            ZStack(alignment: .top) {
+                // 台身：薄胶囊，极淡蓝紫填充
                 Capsule()
-                    .fill(Color(red: 0.35, green: 0.38, blue: 0.85).opacity(0.10))
+                    .fill(Color(red: 0.45, green: 0.50, blue: 0.95).opacity(0.06))
                     .overlay {
-                        Capsule().stroke(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.06),
-                                                                 Color(red: 0.65, green: 0.55, blue: 1).opacity(0.30)],
-                                                        startPoint: .top, endPoint: .bottom), lineWidth: 0.9)
+                        Capsule().stroke(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.10),
+                                                                 Color(red: 0.70, green: 0.60, blue: 1).opacity(0.45)],
+                                                        startPoint: .top, endPoint: .bottom), lineWidth: 1)
                     }
-                    .frame(height: 78)
-                Ellipse()
-                    .fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.02)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .overlay { Ellipse().stroke(Color.white.opacity(0.30), lineWidth: 0.8) }
                     .frame(height: 30)
-                    .padding(.horizontal, 4)
-                    .padding(.bottom, 63)
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.white.opacity(0.05))
+                    .padding(.top, 8)
+                // 中间加高块：同样通透，只有描边和高光
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.white.opacity(0.04))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color.white.opacity(0.22), lineWidth: 0.8)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(LinearGradient(colors: [Color.white.opacity(0.50), Color.white.opacity(0.12)],
+                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1)
                     }
-                    .frame(width: g.size.width * 0.34, height: 92)
+                    .frame(width: g.size.width * 0.34, height: 38)
+                // 顶部椭圆面：封面站的那个面，高光最亮
+                Ellipse()
+                    .fill(LinearGradient(colors: [Color.white.opacity(0.08), Color.white.opacity(0.01)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .overlay { Ellipse().stroke(Color.white.opacity(0.55), lineWidth: 1) }
+                    .frame(height: 20)
+                    .padding(.horizontal, 3)
             }
-            .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
+            .frame(width: g.size.width, height: g.size.height, alignment: .top)
         }
-        .frame(height: 92)
+        .frame(height: 38)
         .allowsHitTesting(false)
     }
 
