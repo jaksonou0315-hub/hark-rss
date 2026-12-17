@@ -174,11 +174,11 @@ final class ArtistAlias: ObservableObject {
         s.unicodeScalars.contains { CharacterSet.letters.contains($0) } &&
             !s.unicodeScalars.contains { $0.value > 0x24F && CharacterSet.letters.contains($0) }
     }
-    private static func hans(_ s: String) -> String { (s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s).lowercased() }
+    nonisolated private static func hans(_ s: String) -> String { (s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s).lowercased() }
 
     // 1.23.52（用户 2026-12-07：「不同国家的文字以及简体繁体名字都放在一个歌手的页面」）
     /// 比较用：繁→简、小写、去掉空格和标点
-    static func norm(_ s: String) -> String {
+    nonisolated static func norm(_ s: String) -> String {
         hans(s).folding(options: [.widthInsensitive, .diacriticInsensitive], locale: nil).unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
     }
     /// 1.23.252 补 常见中文粉丝昵称（规整后）→ 歌手原名（规整后）。只在两边都出现在库里（或原名在 MusicBrainz 别名里）时合并
