@@ -1040,7 +1040,7 @@ struct MusicHomeV2: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 10) {
                         ForEach(list) { a in
-                            NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: 80)   // 1.23.305 最近添加封面约屏宽 20%（4 张+露下一张） }
+                            NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: 80) }   // 1.23.305 最近添加封面约屏宽 20%（4 张+露下一张）
                                 .buttonStyle(MusicHomeAlbumPressStyle(border: true))
                                 .lockedContextMenu { MusicAlbumMenu(album: a) }
                         }

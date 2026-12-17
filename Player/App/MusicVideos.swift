@@ -133,7 +133,7 @@ struct MusicMVGrid: View {
             Text("还没有 MV。把放 MV 的文件夹按「音乐」加进音乐库，或重新扫描已经加过的音乐文件夹，里面的视频文件就会出现在这里。")
                 .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 20)
         } else {
-            LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading, spacing: 14)   // 1.23.305 MV 2 列 16:9 卡间距 14 {     // 1.23.275 iPad 自适应列
+            LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading, spacing: 14) {   // 1.23.305 MV 2 列 16:9 卡间距 14；iPad 自适应列
                 ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist) }
             }
         }
