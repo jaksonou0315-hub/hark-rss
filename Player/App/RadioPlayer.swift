@@ -80,27 +80,47 @@ struct RadioPlayerView: View {
     // MARK: 一栏
 
     private func stackLayout(_ s: RadioStation, size: CGSize) -> some View {
-        let colW: CGFloat = min(size.width - 40, 520)
-        let cover: CGFloat = min(colW * 0.78, size.height * 0.36, 380)
-        return ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 18) {
-                VStack(spacing: 18) {
-                    topLabel
-                    RadioPlayerCover(station: s, size: cover)
-                        .padding(.top, 4)
-                }
+        // 1.23.284 按参考图 B：左上小封面 + 台名，中部大玻璃控制卡，卡下音量，底部玻璃波浪
+        let colW: CGFloat = min(size.width - 32, 560)
+        let cardW: CGFloat = min(size.width * 0.86, 560)
+        let cardH: CGFloat = min(max(size.height * 0.25, 190), 250)
+        let waveH: CGFloat = size.height * 0.22
+        let live: Bool = radio.station(for: player.current)?.id == s.id
+        let playing: Bool = live && player.playing
+        return ZStack(alignment: .bottom) {
+            RadioGlassWave(on: playing)
+                .frame(height: waveH)
                 .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .gesture(dismissDrag)
-                RadioPlayerTitle(station: s)
-                RadioPlayerControls(station: s, showSleep: $showSleep)
-                RadioQuickSwitch(current: s.id)
+                .ignoresSafeArea(edges: .bottom)
+            VStack(spacing: 0) {
+                RadioPlayerHeader(station: s, width: colW)
+                    .frame(width: colW)
+                    .padding(.top, 58)
+                    .contentShape(Rectangle())
+                    .gesture(dismissDrag)
+                Spacer(minLength: 16)
+                RadioControlCard(station: s, width: cardW, height: cardH, showSleep: $showSleep)
+                volume
+                    .frame(width: cardW)
+                    .padding(.top, 14)
+                Spacer(minLength: 0)
+                    .frame(height: waveH * 0.72)
             }
-            .frame(width: colW)
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// 音量条（样式不改，和原来一样）
+    private var volume: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "speaker.fill").foregroundStyle(.white.opacity(0.8))
+            SystemVolumeSlider(tint: .white)
+                .frame(height: 34)
+            Image(systemName: "speaker.wave.3.fill").foregroundStyle(.white.opacity(0.8))
+        }
+        .padding(.horizontal, 22)
+        .frame(minHeight: 62)
+        .musicGlassCapsule()
     }
 
     // MARK: 左右两栏（iPad 宽）
