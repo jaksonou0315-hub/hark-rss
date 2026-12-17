@@ -166,7 +166,9 @@ struct MusicHomeView: View {
         .onChange(of: tab) { _, _ in if !deleting { picked = [] } }
         .onChange(of: radio) { _, r in if r && !deleting { endSelect() } }
         .onChange(of: podcast) { _, r in if r && !deleting { endSelect() } }
-        .posterTopFade(player.current?.cover ?? RandomBG.albumCover(), blur: tab == 6 && !radio && !podcast && kind == .music, hidden: bookPage || radio)
+        // 1.23.288 音乐主页整页固定深蓝紫极光背景，顶部不再压封面色渐隐
+        .posterTopFade(player.current?.cover ?? RandomBG.albumCover(), blur: tab == 6 && !radio && !podcast && kind == .music,
+                       hidden: bookPage || radio || (!radio && !podcast && kind == .music && tab == 5 && q.isEmpty))
         .background(MusicBackdrop())
         .environment(\.colorScheme, .dark)
         // 1.23.282 通道页：标题不再显示（导航栏中间换成通道胶囊；标题字仍留给推入页的返回键用），一律小标题栏
@@ -268,6 +270,7 @@ struct MusicHomeView: View {
         let cur: String = selectedKey
         let bookIndex: Int? = keys.firstIndex(of: MusicKind.audiobook.rawValue)
         let radioIndex: Int? = keys.firstIndex(of: "radio")
+        let musicIndex: Int? = keys.firstIndex(of: MusicKind.music.rawValue)
         // 1.23.282 原来的胶囊行删掉（胶囊在导航栏中间），分页直接接在导航栏下面
         return VStack(spacing: 0) {
             MusicChannelPager(keys: keys, current: cur, pageID: $pageID) { k in
@@ -281,6 +284,8 @@ struct MusicHomeView: View {
         .background { MusicChannelBookBackdrop(index: bookIndex) }
         // 1.23.279 电台：蓝湖整屏铺在电台这一页后面（含顶部胶囊 / 导航栏），跟着页面滑，和下面内容是同一张图
         .background { RadioChannelBackdrop(index: radioIndex) }
+        // 1.23.288 音乐主页：整页固定深蓝紫极光铺在音乐通道后面（只主页标签，子页面 / 其他通道不变）
+        .background { MusicHomeChannelBackdrop(index: musicIndex, on: tab == 5 && q.isEmpty) }
         .onAppear {
             if pageID == nil {
                 pageGuard.begin(cur)        // 首次布局时 scrollPosition 可能先报第一页，不能把选中改过去
@@ -460,7 +465,7 @@ struct MusicHomeView: View {
 
     @ViewBuilder private var musicTabBody: some View {
         switch tab == 5 && !q.isEmpty ? 2 : tab {
-        case 5: MusicHomeSections(openTab: { t in withAnimation { tab = t } }, moreMenu: AnyView(musicMenuItems))
+        case 5: MusicHomeV2(openTab: { t in withAnimation { tab = t } }, moreMenu: AnyView(musicMenuItems))   // 1.23.288 主页重写
         case 0: albumPage
         case 1: artistList
         case 2: songPage
