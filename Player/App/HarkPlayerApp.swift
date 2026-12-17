@@ -70,6 +70,11 @@ struct RootView: View {
                 Tab(value: 4, role: .search) { LibrarySearchView() }
             }
         }
+        // 1.23.286 音乐主页标题行的搜索钮：切到右下角搜索标签（在音乐页时就是「只搜音乐」那页）
+        .onReceive(NotificationCenter.default.publisher(for: .musicOpenSearch)) { _ in
+            if tab == 0 && !music.pages.isEmpty { searchMusic = true }
+            tab = 4
+        }
         .onReceive(NotificationCenter.default.publisher(for: .readingAddSource)) { _ in
             // 1.23.218 阅读「添加文件夹来源」：去文件源，打开添加来源
             tab = 1; lastTab = 1
@@ -105,6 +110,11 @@ struct RootView: View {
     }
 }
 
+
+extension Notification.Name {
+    /// 1.23.286 音乐主页搜索钮 → 打开右下角搜索标签
+    static let musicOpenSearch = Notification.Name("music.openSearch")
+}
 
 enum Device {
     static let isPad = UIDevice.current.userInterfaceIdiom == .pad

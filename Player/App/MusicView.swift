@@ -195,6 +195,20 @@ struct MusicHomeView: View {
                             .pickerStyle(.menu)
                         Button { showAPI = true } label: { Label("自定义封面接口", systemImage: "link") }
                     } else {
+                        musicMenuItems
+                    }
+                } label: { Image(systemName: radio ? "gearshape" : "ellipsis.circle") }     // 1.23.283 电台通道右上改设置图标（菜单不变）
+                // 1.23.281 电台通道：右上 ⋯ 不用粉色强调，改白色（iOS 26 工具栏玻璃底 = 冰川白玻璃）；其他通道不变
+                .tint(radio ? Color.white : nil)
+            }
+        }
+        .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
+        .sheet(isPresented: $showCinematic) { MusicCinematicSettingsView() }
+        .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+    }
+
+    /// 1.23.286 音乐通道右上 ⋯ 菜单的选项（导航栏和主页标题行的 ⋯ 共用这一份，内容 / 功能不变）
+    @ViewBuilder private var musicMenuItems: some View {
                     // 1.23.65：增量扫描为默认
                     Button { Task { await store.rescanAll(.newOnly) } } label: { Label("扫描新歌", systemImage: "arrow.clockwise") }
                         .disabled(store.scanning != nil || store.folders.isEmpty)
@@ -224,15 +238,6 @@ struct MusicHomeView: View {
                             Label("多选删除源文件…", systemImage: "checkmark.circle")
                         }
                     }
-                    }
-                } label: { Image(systemName: radio ? "gearshape" : "ellipsis.circle") }     // 1.23.283 电台通道右上改设置图标（菜单不变）
-                // 1.23.281 电台通道：右上 ⋯ 不用粉色强调，改白色（iOS 26 工具栏玻璃底 = 冰川白玻璃）；其他通道不变
-                .tint(radio ? Color.white : nil)
-            }
-        }
-        .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
-        .sheet(isPresented: $showCinematic) { MusicCinematicSettingsView() }
-        .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
     }
 
     // MARK: 1.23.273 通道分页（音乐 / 有声书 / 电台 / 播客 …，顺序跟胶囊一样；环境音点了是打开「静」，不是页）
@@ -455,7 +460,7 @@ struct MusicHomeView: View {
 
     @ViewBuilder private var musicTabBody: some View {
         switch tab == 5 && !q.isEmpty ? 2 : tab {
-        case 5: MusicHomeSections(openTab: { t in withAnimation { tab = t } })
+        case 5: MusicHomeSections(openTab: { t in withAnimation { tab = t } }, moreMenu: AnyView(musicMenuItems))
         case 0: albumPage
         case 1: artistList
         case 2: songPage

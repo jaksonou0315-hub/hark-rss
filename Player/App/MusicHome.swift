@@ -227,6 +227,8 @@ struct MusicHomeSections: View {
     @AppStorage(RecentAlbumSort.key) private var recentSort: RecentAlbumSort = .added
     /// 收藏卡片里的 专辑 / 歌手 / 歌单 / 文件夹：切到音乐页对应的标签
     var openTab: ((Int) -> Void)? = nil
+    /// 1.23.286 标题行右边 ⋯：音乐通道导航栏右上那个菜单的同一组选项（MusicHomeView 传进来，不新增功能）
+    var moreMenu: AnyView? = nil
     /// 主页「我的收藏」六格（1.23.65 用户指定顺序），没有内容的也显示，点进去是空状态
     private var entries: [(Int, String, String, String)] {
         [(1, "歌手", "music.mic", "\(MusicLG.count(store.artists.count)) 位"),
@@ -243,10 +245,16 @@ struct MusicHomeSections: View {
         let all = store.musicTracks
         let flow = flowAlbums()
         VStack(alignment: .leading, spacing: 0) {
-            if !flow.isEmpty {
-                flowHero(flow)
+            VStack(alignment: .leading, spacing: 0) {
+                titleRow
+                if !flow.isEmpty {
+                    flowHero(flow)
+                        .padding(.top, 14)
+                }
+                playButtons(all)
+                    .padding(.top, 10)
             }
-            playButtons(all)
+            .background { aurora }
             continueSection
             favoritesSection
             if wide {
@@ -266,7 +274,46 @@ struct MusicHomeSections: View {
         }
     }
 
-    // MARK: Cover Flow 主区（1.23.279 照用户 CinematicMusicApp_v10 的 CinematicHomeHero）
+    // MARK: 1.23.286 标题行（参考图 01：左大标题「音乐」，右 搜索 / ⋯ 两颗圆形玻璃钮）
+
+    private var titleRow: some View {
+        let k: CGFloat = MusicLG.k(contentW)
+        return HStack(alignment: .center, spacing: 10) {
+            Text("音乐").font(.system(size: 32 * k, weight: .heavy)).lineLimit(1)
+            Spacer(minLength: 8)
+            // 搜索：打开右下角那个「只搜音乐」的搜索页（和点标签栏搜索一样）
+            Button { NotificationCenter.default.post(name: .musicOpenSearch, object: nil) } label: {
+                MusicLGCircle(icon: "magnifyingglass", size: 40).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("搜索音乐")
+            if let moreMenu {
+                LockedMenu { moreMenu } label: {
+                    MusicLGCircle(icon: "ellipsis", size: 40).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("更多")
+            }
+        }
+        .foregroundStyle(Color.white)
+        .padding(.top, 2)
+    }
+
+    /// 顶部深紫蓝极光：铺满标题行 + 封面流 + 两颗按钮后面，左右到屏幕边；上下两头渐隐（滚动区顶部不出硬边），融进页面
+    private var aurora: some View {
+        MusicHomeAurora()
+            .padding(.horizontal, -16)
+            .padding(.top, -8)
+            .padding(.bottom, -40)
+            .mask {
+                LinearGradient(stops: [.init(color: .clear, location: 0),
+                                       .init(color: .black, location: 0.12),
+                                       .init(color: .black, location: 0.72),
+                                       .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+    }
+
+    // MARK: Cover Flow 主区（1.23.286 参考图 01：方形卡 + 玻璃边 + 倒影 + 页码点 + 专辑名 / 歌手）
 
     private func flowHero(_ flow: [MusicAlbum]) -> some View {
         MusicFlowHero(albums: flow, current: $flowId, width: heroWidth)
@@ -291,16 +338,17 @@ struct MusicHomeSections: View {
         .buttonStyle(.plain)
         .disabled(all.isEmpty)
         .frame(maxWidth: 560)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, wide ? 20 : max(12, floor(contentW * 0.1)))
         .frame(maxWidth: .infinity)
-        .padding(.top, 4)
     }
 
     private func pill(_ title: String, _ icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.system(size: 16, weight: .semibold))
+        HStack(spacing: 10) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            Text(title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+        }
             .foregroundStyle(Color.white)
-            .frame(maxWidth: .infinity).frame(height: 46)
+            .frame(maxWidth: .infinity).frame(height: 48)
             .contentShape(Capsule())
             .musicGlassCapsule()
     }
@@ -308,28 +356,28 @@ struct MusicHomeSections: View {
     // MARK: 继续听（参考图 01：两列玻璃卡，封面 / 歌名 / 歌手 / 细进度 / 时间 / 播放圆钮）
 
     @ViewBuilder private var continueSection: some View {
-        let list = Array(user.resolve(user.recent).filter { store.kind(of: $0) == .music }.prefix(12))
+        let cols: Int = wide ? 3 : 2
+        let list = Array(user.resolve(user.recent).filter { store.kind(of: $0) == .music }.prefix(cols * 2))
         if !list.isEmpty {
             HomeHeader(title: "继续听", route: MusicRoute.recent)
-            let cols: Int = wide ? 3 : 2
-            let cardW: CGFloat = max(140, floor((contentW - 10 * CGFloat(cols - 1)) / CGFloat(cols)))
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHGrid(rows: [GridItem(.fixed(76), spacing: 10), GridItem(.fixed(76), spacing: 10)], spacing: 10) {
-                    ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
-                        continueCard(t, list: list, index: i, width: cardW)
-                    }
+            // 1.23.286 参考图 01：固定 2 × 2（iPad 宽屏 3 × 2），更多的在「查看全部」
+            let gap: CGFloat = 10
+            let cardW: CGFloat = max(140, floor((contentW - gap * CGFloat(cols - 1)) / CGFloat(cols)))
+            let grid: [GridItem] = Array(repeating: GridItem(.fixed(cardW), spacing: gap), count: cols)
+            LazyVGrid(columns: grid, alignment: .leading, spacing: gap) {
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                    continueCard(t, list: list, index: i, width: cardW)
                 }
-                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, -16)
         }
     }
 
     private func continueCard(_ t: MusicTrack, list: [MusicTrack], index i: Int, width: CGFloat) -> some View {
         let now: Bool = player.current?.id == t.id
+        let k: CGFloat = MusicLG.k(contentW)
         return Button { player.play(list, start: i) } label: {
-            HStack(spacing: 10) {
-                MusicCover(cover: t.cover, size: 46, corner: 9).musicCoverRim(9)
+            HStack(spacing: 9) {
+                MusicCover(cover: t.cover, size: 50 * k, corner: 9).musicCoverRim(9)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(t.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
@@ -337,10 +385,10 @@ struct MusicHomeSections: View {
                     continueProgress(t, now: now)
                 }
                 Spacer(minLength: 0)
-                MusicLGCircle(icon: now && player.playing ? "speaker.wave.2.fill" : "play.fill", size: 32)
+                MusicLGCircle(icon: now && player.playing ? "speaker.wave.2.fill" : "play.fill", size: 30)
             }
-            .padding(.horizontal, 10)
-            .frame(width: width, height: 76)
+            .padding(.leading, 9).padding(.trailing, 8)
+            .frame(width: width, height: 70 * k)
             .contentShape(Rectangle())
             .musicGlass(18)
         }
@@ -360,9 +408,12 @@ struct MusicHomeSections: View {
             }
             .padding(.top, 2)
         } else if let d = t.duration {
-            Text(MusicTime.text(d)).font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.5))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.top, 4)
+            // 1.23.286 参考图 01 每张卡都有细进度线：没在放的只画灰色底线 + 总长（不记每首进度，不画假的粉色进度）
+            VStack(alignment: .trailing, spacing: 3) {
+                Capsule().fill(Color.white.opacity(0.12)).frame(height: 1.5)
+                Text(MusicTime.text(d)).font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.5))
+            }
+            .padding(.top, 2)
         }
     }
 
@@ -379,11 +430,14 @@ struct MusicHomeSections: View {
                     likedTile(height: 100, compact: true)
                 }
             } else {
+                // 1.23.286 参考图 01：左大卡约占三分之一，右边 3 × 2 横向偏宽的玻璃格
                 let gap: CGFloat = 8
-                let tileH: CGFloat = 66 * MusicLG.k(contentW)
+                let likedW: CGFloat = floor(contentW * 0.33)
+                let tileW: CGFloat = (contentW - likedW - 10 - gap * 2) / 3
+                let tileH: CGFloat = max(58, floor(tileW / 1.2))
                 HStack(alignment: .top, spacing: 10) {
                     likedTile(height: tileH * 2 + gap, compact: false)
-                        .frame(width: floor(contentW * 0.34))
+                        .frame(width: likedW)
                     if let openTab {
                         VStack(spacing: gap) {
                             HStack(spacing: gap) { ForEach(entries.prefix(3), id: \.0) { entryTile($0, open: openTab, height: tileH) } }
@@ -444,7 +498,16 @@ struct MusicHomeSections: View {
     @ViewBuilder private var artistsSection: some View {
         let top = topArtists()
         if !top.isEmpty {
-            HomeHeader(title: "常听艺术家", route: Optional<MusicRoute>.none)
+            // 1.23.286 参考图 03：右边「查看全部 ›」= 切到歌手页（和我的收藏 › 歌手 同一个入口）
+            HStack(alignment: .center) {
+                Text("常听艺术家").font(.system(size: 22, weight: .bold)).lineLimit(1)
+                Spacer()
+                if let openTab {
+                    Button { withAnimation { openTab(1) } } label: { MusicLGSeeAll() }
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 22).padding(.bottom, 8)
             let side: CGFloat = min(118, max(88, contentW * 0.27))
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 16) {
@@ -866,16 +929,25 @@ struct MusicChartSection: View {
     }
 
     /// 玻璃台面：一整块通透玻璃（中间第一名那段粉色亮一点），高度只到封面下半截
+    /// 1.23.286 参考图 02：宽玻璃台（大圆角）+ 中间第一名那段加高一块，台面中间一道粉光
     private func podiumStage(_ k: CGFloat) -> some View {
-        ZStack {
-            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 26, style: .continuous),
-                              tint: MusicGlassTone.pink.opacity(0.10), clear: true)
-            LinearGradient(colors: [MusicGlassTone.pink.opacity(0.0), MusicGlassTone.pink.opacity(0.22), MusicGlassTone.pink.opacity(0.0)],
-                           startPoint: .leading, endPoint: .trailing)
-                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .allowsHitTesting(false)
+        GeometryReader { g in
+            ZStack(alignment: .bottom) {
+                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 40 * k, style: .continuous),
+                                  tint: MusicGlassTone.pink.opacity(0.08), clear: true)
+                    .frame(height: 124 * k)
+                LinearGradient(colors: [MusicGlassTone.pink.opacity(0.0), MusicGlassTone.pink.opacity(0.22), MusicGlassTone.pink.opacity(0.0)],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 124 * k)
+                    .clipShape(RoundedRectangle(cornerRadius: 40 * k, style: .continuous))
+                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18 * k, style: .continuous),
+                                  tint: MusicGlassTone.pink.opacity(0.14), clear: true)
+                    .frame(width: g.size.width * 0.36, height: 156 * k)
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
         }
-        .frame(height: 150 * k)
+        .frame(height: 156 * k)
+        .allowsHitTesting(false)
     }
 
     private func entries() -> [ChartEntry] {
