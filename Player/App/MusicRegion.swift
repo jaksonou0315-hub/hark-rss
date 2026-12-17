@@ -724,15 +724,21 @@ private struct MusicRegionBackdrop: View {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: w, height: h).clipped()
-                        .blur(radius: 55).saturation(1.35).brightness(0.05)
+                        .blur(radius: 55).saturation(1.05)
                         .scaleEffect(1.08)
-                        .opacity(0.55)
+                        // 1.23.310 封面层 0.42 只顶部渐隐透出，不整页染色
+                        .opacity(0.42)
+                        .mask(LinearGradient(stops: [.init(color: .white, location: 0),
+                                                     .init(color: .white.opacity(0.85), location: 0.30),
+                                                     .init(color: .white.opacity(0.25), location: 0.55),
+                                                     .init(color: .clear, location: 0.72)],
+                                             startPoint: .top, endPoint: .bottom))
                         .transition(.opacity)
                 }
                 // 深蓝紫遮罩：顶部透出封面氛围，往下渐深托住卡片区（多段平滑无硬边）
-                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.28), location: 0),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.55), location: 0.42),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.88), location: 1)],
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.45), location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.65), location: 0.45),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.85), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                 glow(MusicHomePalette.neonPinkPurple.color, 0.34, x: 0.88, y: 0.02, r: w * 0.85)
                 glow(MusicHomePalette.accentPink.color, 0.22, x: -0.08, y: 0.38, r: w * 0.75)

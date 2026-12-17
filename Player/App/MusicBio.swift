@@ -242,7 +242,7 @@ private struct BioFullSheet: View {
             }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .background(TimeMeshBackground())
+            .background(MusicBackdrop())   // 1.23.310 统一深蓝紫背景，不再暖灰纯色
         }
         .environment(\.colorScheme, .dark)
         .presentationDetents([.medium, .large])

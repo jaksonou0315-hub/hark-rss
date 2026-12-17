@@ -168,7 +168,7 @@ struct MusicHomeView: View {
         .onChange(of: podcast) { _, r in if r && !deleting { endSelect() } }
         // 1.23.288 音乐主页整页固定深蓝紫极光背景，顶部不再压封面色渐隐
         .posterTopFade(player.current?.cover ?? RandomBG.albumCover(), blur: tab == 6 && !radio && !podcast && kind == .music,
-                       hidden: bookPage || radio || (!radio && !podcast && kind == .music && ((tab == 5 && q.isEmpty) || tab == 1)))   // 1.23.302 歌手列表自带深蓝紫背景，不要当前封面棕色压暗
+                       hidden: bookPage || radio || kind == .music)   // 1.23.310 音乐页背景统一深蓝紫，顶部不再叠当前封面色压暗（红/绿封面会染顶栏）
         .background(MusicBackdrop())
         .environment(\.colorScheme, .dark)
         // 1.23.282 通道页：标题不再显示（导航栏中间换成通道胶囊；标题字仍留给推入页的返回键用），一律小标题栏

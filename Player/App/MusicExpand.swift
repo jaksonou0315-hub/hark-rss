@@ -437,21 +437,37 @@ struct NowPlayingBackdrop: View {
     var body: some View {
         let isRadio = track.map(RadioStore.isRadio) ?? false
         ZStack {
-            Color.black
+            MusicHomePalette.baseDeep
             if isRadio {
-                LinearGradient(colors: [CoverTint.vivid(radioTint), CoverTint.vividDeep(radioTint)], startPoint: .top, endPoint: .bottom)
-            } else {
-                BackgroundCrossfade(key: cover ?? track?.cover ?? "", cinematic: !book, fade: book ? 0.42 : MusicMotion.crossfade)
-                // 1.23.301 深蓝紫遮罩 + 粉/蓝光晕（同专辑页）：封面棕灰只留氛围，往下融进深海军蓝
-                LinearGradient(stops: [.init(color: Color(red: 0.03, green: 0.03, blue: 0.10).opacity(0.18), location: 0),
-                                       .init(color: Color(red: 0.03, green: 0.03, blue: 0.12).opacity(0.45), location: 0.45),
-                                       .init(color: Color(red: 0.02, green: 0.02, blue: 0.09).opacity(0.82), location: 0.75),
-                                       .init(color: Color(red: 0.02, green: 0.02, blue: 0.08).opacity(0.96), location: 1)],
+                // 1.23.310 电台也深海军蓝底，台标色只做顶部光晕，不整页染色
+                LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
                                startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [Color(red: 0.85, green: 0.31, blue: 0.85).opacity(0.28), .clear],
-                               center: UnitPoint(x: 0.5, y: 0.52), startRadius: 10, endRadius: 320)
-                RadialGradient(colors: [Color(red: 0.14, green: 0.34, blue: 0.90).opacity(0.20), .clear],
-                               center: UnitPoint(x: 0.05, y: 0.30), startRadius: 10, endRadius: 300)
+                RadialGradient(colors: [CoverTint.vivid(radioTint).opacity(0.35), .clear],
+                               center: UnitPoint(x: 0.5, y: 0.18), startRadius: 10, endRadius: 340)
+                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.18), .clear],
+                               center: UnitPoint(x: -0.05, y: 0.45), startRadius: 0, endRadius: 300)
+                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.22), .clear],
+                               center: UnitPoint(x: 1.05, y: 0.40), startRadius: 0, endRadius: 320)
+            } else {
+                // 1.23.310 播放页背景 = 当前歌曲封面模糊，但深蓝紫遮罩压住只透氛围（navy 模式：
+                // 封面层 0.40 顶部渐隐 + 遮罩顶 0.45/中 0.65/底 0.85 + 固定粉紫蓝青光晕）；
+                // 有声书/播客（book）保持原封面氛围 + 原遮罩
+                BackgroundCrossfade(key: cover ?? track?.cover ?? "", cinematic: !book,
+                                    fade: book ? 0.42 : MusicMotion.crossfade, navy: !book)
+                if book {
+                    LinearGradient(stops: [.init(color: Color(red: 0.03, green: 0.03, blue: 0.10).opacity(0.18), location: 0),
+                                           .init(color: Color(red: 0.03, green: 0.03, blue: 0.12).opacity(0.45), location: 0.45),
+                                           .init(color: Color(red: 0.02, green: 0.02, blue: 0.09).opacity(0.82), location: 0.75),
+                                           .init(color: Color(red: 0.02, green: 0.02, blue: 0.08).opacity(0.96), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                } else {
+                    // 封面后方粉色光晕 + 底部轻压，托住控制区
+                    RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.30), .clear],
+                                   center: UnitPoint(x: 0.5, y: 0.38), startRadius: 10, endRadius: 320)
+                    LinearGradient(stops: [.init(color: .clear, location: 0.55),
+                                           .init(color: MusicHomePalette.baseDeep.opacity(0.35), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
             }
         }
         .ignoresSafeArea()

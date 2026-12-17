@@ -178,43 +178,81 @@ struct DynamicAlbumBackground: View {
     var palette: AlbumPalette? = nil
     /// nil = 静态模糊（总开关关 / 自动降级）
     var cinematic: CinematicMode? = nil
+    /// 1.23.310 音乐页统一深蓝紫背景：深海军蓝底占主导，封面模糊层降透明度且只顶部渐隐透出，
+    /// 深蓝紫遮罩顶 0.45/中 0.65/底 0.85 + 固定粉紫/亮粉/蓝/青光晕，封面颜色不整页染色。
+    /// 有声书/播客不传，保持原封面氛围
+    var navy = false
 
     var body: some View {
         let cine = cinematic
         let gyro = cine?.parallax == true && cine?.animated == true
         ZStack {
-            Color.black
+            if navy {
+                LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
+                               startPoint: .top, endPoint: .bottom)
+            } else {
+                Color.black
+            }
             if let image {
                 Color.clear.overlay {
                     Image(uiImage: image).resizable().scaledToFill()
                         .modifier(CinematicGyroShift(depth: 7, on: gyro, zoom: 1.06))
                 }.clipped()
+                // 1.23.310 navy：当前封面模糊只透氛围（0.40 + 顶部渐隐），中部以下基本消失
+                .opacity(navy ? 0.40 : 1)
+                .mask {
+                    if navy {
+                        LinearGradient(stops: [.init(color: .white, location: 0),
+                                               .init(color: .white.opacity(0.85), location: 0.30),
+                                               .init(color: .white.opacity(0.25), location: 0.55),
+                                               .init(color: .clear, location: 0.72)],
+                                       startPoint: .top, endPoint: .bottom)
+                    } else {
+                        Color.white
+                    }
+                }
             }
             if let cine, cine.mesh, let pal = palette {
                 CinematicAmbient(colors: pal.cinematic, animated: cine.animated)
-                    .opacity(image == nil ? 0.5 : 0.3)
+                    .opacity(navy ? (image == nil ? 0.35 : 0.16) : (image == nil ? 0.5 : 0.3))
                 if cine.stress {
                     CinematicAmbient(colors: Array(pal.cinematic.reversed()), animated: cine.animated, phase: 37)
-                        .opacity(0.18)
+                        .opacity(navy ? 0.10 : 0.18)
                         .blendMode(.plusLighter)
                 }
             } else if let flow {
                 AlbumDynamicGlow(palette: flow, animated: animated)
-                    .opacity(image == nil ? 0.45 : 0.24)
+                    .opacity(navy ? (image == nil ? 0.30 : 0.14) : (image == nil ? 0.45 : 0.24))
             }
             if let cine, cine.blobs, let pal = palette {
                 CinematicBlobs(colors: pal.flow, animated: cine.animated, count: cine.stress ? 12 : 3)
                     .modifier(CinematicGyroShift(depth: 16, on: gyro))
                     .modifier(CinematicScrollDepth())
-                    .opacity(image == nil ? 0.4 : 0.26)
+                    .opacity(navy ? (image == nil ? 0.28 : 0.14) : (image == nil ? 0.4 : 0.26))
                     .blendMode(.plusLighter)
             }
-            LinearGradient(colors: [.black.opacity(0.18), (accentColor ?? .black).opacity(0.18), .black.opacity(0.72), .black],
-                           startPoint: .top, endPoint: .bottom)
-            LinearGradient(stops: [.init(color: .clear, location: 0.5),
-                                   .init(color: .black.opacity(0.3), location: 0.75),
-                                   .init(color: .black.opacity(0.85), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
+            if navy {
+                // 1.23.310 深蓝紫遮罩压住封面色 + 固定光晕布局（粉紫右上/亮粉左/蓝右/青左下）
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.45), location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.65), location: 0.45),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.85), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.26), .clear],
+                               center: UnitPoint(x: 0.88, y: 0.02), startRadius: 0, endRadius: 340)
+                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.18), .clear],
+                               center: UnitPoint(x: -0.05, y: 0.42), startRadius: 0, endRadius: 300)
+                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.24), .clear],
+                               center: UnitPoint(x: 1.05, y: 0.40), startRadius: 0, endRadius: 320)
+                RadialGradient(colors: [MusicHomePalette.cyan.color.opacity(0.12), .clear],
+                               center: UnitPoint(x: 0.05, y: 0.95), startRadius: 0, endRadius: 280)
+            } else {
+                LinearGradient(colors: [.black.opacity(0.18), (accentColor ?? .black).opacity(0.18), .black.opacity(0.72), .black],
+                               startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: [.init(color: .clear, location: 0.5),
+                                       .init(color: .black.opacity(0.3), location: 0.75),
+                                       .init(color: .black.opacity(0.85), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
             if let cine, cine.shader {
                 CinematicFilm(animated: cine.animated)
             }
@@ -266,6 +304,8 @@ struct BackgroundCrossfade: View {
     var cinematic = false
     /// 1.23.267 交叉淡入时长（有声书 / 播客播放页 0.42 秒，其余照旧 0.5 秒）
     var fade: Double = MusicMotion.crossfade
+    /// 1.23.310 音乐页（专辑/歌手/播放）传 true：深蓝紫统一背景，封面只透氛围
+    var navy = false
     var onLook: ((AlbumLook.Look) -> Void)? = nil
 
     @State private var current: AlbumLook.Look?
@@ -284,7 +324,7 @@ struct BackgroundCrossfade: View {
     var body: some View {
         let mode = cineMode
         ZStack {
-            Color.black
+            if navy { MusicHomePalette.baseDeep } else { Color.black }
             if let c = current { layer(c, live: false, mode: mode) }
             if let n = incoming { layer(n, live: true, mode: mode).id(n.key).transition(.opacity) }
         }
@@ -317,7 +357,7 @@ struct BackgroundCrossfade: View {
         let degraded = cinematic && cineOn && mode == nil
         let flowOn = live && visible && !reduceMotion && phase == .active && !degraded
         return DynamicAlbumBackground(image: l.img, accentColor: l.pal?.main, flow: flow ? l.pal : nil,
-                                      animated: flowOn, palette: l.pal, cinematic: mode)
+                                      animated: flowOn, palette: l.pal, cinematic: mode, navy: navy)
     }
 
     private func load() async {

@@ -81,12 +81,10 @@ struct VideoBackdrop: View {
 }
 
 struct MusicBackdrop: View {
-    @AppStorage(MusicBGStyle.key) private var raw = MusicBGStyle.random.rawValue
-    @ObservedObject private var player = MusicPlayer.shared
-    @ObservedObject private var store = MusicStore.shared
     init() { RandomBG.migrate() }
-    // 1.23.131 外观选项取消：音乐固定专辑封面 + 毛玻璃
-    var body: some View { TimeMeshBackground() }   // 1.23.135
+    // 1.23.310 列表/搜索/排行榜等音乐页统一深蓝紫背景（同歌手列表页：深海军蓝底 +
+    // 粉紫/亮粉/蓝/青固定光晕，静态不跑动画）；旧版 TimeMeshBackground 只是暖灰纯色
+    var body: some View { MusicArtistListBackdrop() }
 }
 
 struct MusicBackdropView: View {

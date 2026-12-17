@@ -168,7 +168,7 @@ final class MusicHomeAuroraEngine: ObservableObject {
         let second = rest.first.map(vivid) ?? hueShift(m, 0.09)
         let third = rest.dropFirst().first.map(vivid) ?? hueShift(m, -0.09)
         // 1.23.299 封面色向参考色板靠 45%：保留封面氛围，但不偏灰不偏棕
-        return [m, second, third, hueShift(second, 0.12)].enumerated().map { $0.element.mix(fallback[$0.offset], 0.65) }   // 1.23.309 向色板靠 65%，绿色封面不把整页染绿
+        return [m, second, third, hueShift(second, 0.12)].enumerated().map { $0.element.mix(fallback[$0.offset], 0.80) }   // 1.23.310 向色板靠 80%：主页配色按参考图深蓝紫+粉紫蓝霓虹，封面颜色不主导
     }
 
     private static func hsb(_ c: [Double]) -> (h: Double, s: Double, v: Double) {
@@ -231,12 +231,13 @@ struct MusicHomeBackdrop: View {
                 // 顶部较透、隐约透出封面人像和粉紫蓝光，往下渐深托住卡片区
                 // 1.23.296 真机太黑：遮罩大幅减弱（顶 0.15→中 0.30→底 0.55），
                 // 封面氛围和粉紫蓝霓虹透得出来；卡片自带玻璃底，文字仍清晰
-                // 1.23.309 绿色封面时整页发绿：遮罩加强回深蓝紫基调（顶 0.25/中 0.45/底 0.70）
-                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.25), location: 0),
-                                       .init(color: MusicHomePalette.base.opacity(0.45), location: 0.45),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.70), location: 1)],
+                // 1.23.310 背景按参考图统一：深海军蓝占主导，封面只在顶部隐约透出，
+                // 深蓝紫遮罩顶 0.45/中 0.65/底 0.85，任何封面颜色（红/绿）都不整页染色
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.45), location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.65), location: 0.45),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.85), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                LinearGradient(colors: [Self.base.opacity(0.28), .clear],
+                LinearGradient(colors: [Self.base.opacity(0.15), .clear],
                                startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.16))
             }
             .frame(width: w, height: h)
@@ -473,9 +474,16 @@ private struct MusicHomeBackdropLayer: View {
             .frame(width: width, height: height)
             .clipped()
             .blur(radius: 55)
-            .saturation(1.15)
+            .saturation(1.05)
             .brightness(0.0)
             .contrast(1.02)
+            // 1.23.310 封面层降到 0.42 且只顶部渐隐透出，中部以下基本消失，不整页染色
+            .opacity(0.42)
+            .mask(LinearGradient(stops: [.init(color: .white, location: 0),
+                                         .init(color: .white.opacity(0.85), location: 0.30),
+                                         .init(color: .white.opacity(0.25), location: 0.55),
+                                         .init(color: .clear, location: 0.72)],
+                                 startPoint: .top, endPoint: .bottom))
             .scaleEffect(reduceMotion ? 1.08 : scale)
             .frame(width: width, height: height)
             .clipped()
