@@ -795,7 +795,7 @@ struct MusicHomeView: View {
     }
 
     // 1.23.302 歌手列表改主页「常听艺术家」同款：大圆头像 + 厚玻璃环（粉紫下缘辉光）、
-    // 姓名居中、专辑数灰字居中；手机 4 列、头像内径约 74（总直径约 82）。
+    // 姓名居中、专辑数灰字居中；手机 4 列、头像总直径约 82（1.23.335 厚玻璃环约占 12%、内径约 62）。
     // 旧版只取第一张专辑封面喂 MusicCover 还登记 zoom 来源——真机整圆被藏掉只剩描边空圈
     // （同 1.23.289 主页头像教训），且那张图失败就没兜底。改用 MusicHomeArtistAvatar 多级兜底：
     // 缓存歌手照 → 专辑封面 → 曲目封面 → 联网核对歌手照 → 渐变首字母，不登记 zoom、普通推入
@@ -908,7 +908,7 @@ struct MusicHomeView: View {
                                                    begin: { picked = [t.id]; selecting = true })) { player.play(list, start: i) }
                     .id(t.id)   // 1.23.305 右侧字母索引跳转锚点
                 if i < shown.count - 1 {
-                    Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 84).padding(.trailing, 12)
+                    Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 60).padding(.trailing, 12)
                 }
             }
         }
@@ -1146,7 +1146,7 @@ struct TrackRow: View {
             HStack(spacing: 12) {
                 if let select, select.on { MusicCheck(on: select.picked) }
                 if showCover {
-                    MusicCover(cover: track.cover, size: 48, corner: 6)
+                    MusicCover(cover: track.cover, size: MusicLG.rowCover, corner: 8)
                 } else {
                     Text(number.map(String.init) ?? "").font(.system(size: 13)).monospacedDigit().foregroundStyle(.secondary).frame(width: 28)
                 }
@@ -1167,7 +1167,7 @@ struct TrackRow: View {
                     Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 4).frame(minHeight: MusicLG.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1577,7 +1577,7 @@ struct MusicListView: View {
             .padding(.top, 4)
             Text(title).font(.system(size: 24, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.6).padding(.top, 4)
             Text(meta).font(.system(size: 12)).foregroundStyle(.white.opacity(0.5)).monospacedDigit()
-            MusicLGPlayPair(height: 44, fontSize: 15, disabled: list.isEmpty, onPlay: { player.play(list) }, onShuffle: { player.play(list, shuffled: true) })
+            MusicLGPlayPair(disabled: list.isEmpty, onPlay: { player.play(list) }, onShuffle: { player.play(list, shuffled: true) })
                 .frame(maxWidth: 300)   // 1.23.305 两颗胶囊合计约屏宽 76%
                 .padding(.horizontal, 16)
                 .padding(.top, 8)

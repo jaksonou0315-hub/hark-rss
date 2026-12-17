@@ -363,7 +363,7 @@ struct MusicChartSection: View {
         if list.count > 3 {
             let shown: Int = full || expanded ? 17 : 3
             let rest = Array(list.dropFirst(3).prefix(shown))
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 ForEach(Array(rest.enumerated()), id: \.element.id) { i, e in
                     row(e, rank: i + 4)
                 }
@@ -398,8 +398,8 @@ struct MusicChartSection: View {
                 HStack(spacing: 10) {
                     Text("\(rank)").font(.system(size: 15, weight: .medium)).monospacedDigit()
                         .foregroundStyle(.white.opacity(0.85)).frame(width: 22)
-                    MusicCover(cover: e.cover, size: 44, corner: round ? 22 : 9, gen: (e.title, e.sub))   // 1.23.305 整页行封面约屏宽 11%
-                        .musicCoverRim(round ? 22 : 9)
+                    MusicCover(cover: e.cover, size: MusicLG.rowCover, corner: round ? MusicLG.rowCover / 2 : 9, gen: (e.title, e.sub))
+                        .musicCoverRim(round ? MusicLG.rowCover / 2 : 9)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {
                             Text(e.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
@@ -413,12 +413,13 @@ struct MusicChartSection: View {
                 .contentShape(Rectangle())
             }
             if kind == .songs && !full {
-                Button { player.play(e.tracks) } label: { MusicRowStaticCircle(icon: "play.fill", size: 30).frame(width: 40, height: 44) }
+                Button { player.play(e.tracks) } label: { MusicRowStaticCircle(icon: "play.fill", size: MusicLG.rowPlay).frame(width: 36, height: 40) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("播放")
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .frame(minHeight: MusicLG.rowHeight)
         .musicRowStatic(16)
     }
 
@@ -523,34 +524,50 @@ struct MusicChartSection: View {
         .frame(height: 30 * k)
     }
 
-    /// 玻璃台面（1.23.287 参考图 01）：一整块椭圆台（胶囊形通透玻璃 + 顶部椭圆台面高光），
-    /// 中间第一名那段是加高一截的玻璃块；歌名 / 歌手 / 名次章都压在台面前沿上
+    /// 1.23.332 凸形领奖台（同主页）：1 号台最高凸起、2/3 号低台，
+    /// 台身有厚度侧面 + 顶部椭圆台面 + 霓虹边缘光，歌名/名次章在台前。
     private func podiumStage(_ k: CGFloat) -> some View {
         GeometryReader { g in
-            ZStack(alignment: .bottom) {
-                // 台身：大圆角通透玻璃
-                MusicGlassSurface(shape: Capsule(), tint: Color(red: 0.55, green: 0.45, blue: 0.95).opacity(0.10), clear: true)
-                    .frame(height: 100 * k)
-                // 台面：顶部椭圆高光面（封面像站在台面上）
-                MusicGlassSurface(shape: Ellipse(), tint: Color.white.opacity(0.10), clear: true)
-                    .overlay { Ellipse().stroke(Color.white.opacity(0.28), lineWidth: 0.8) }
-                    .frame(height: 36 * k)
-                    .padding(.horizontal, 4)
-                    .padding(.bottom, 80 * k)   // 椭圆中心压在台身顶边上
-                // 中间粉紫光带
-                LinearGradient(colors: [MusicGlassTone.pink.opacity(0.0), MusicGlassTone.pink.opacity(0.20), MusicGlassTone.pink.opacity(0.0)],
-                               startPoint: .leading, endPoint: .trailing)
-                    .frame(height: 100 * k)
-                    .clipShape(Capsule())
-                // 第一名加高块
-                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16 * k, style: .continuous),
-                                  tint: MusicGlassTone.pink.opacity(0.13), clear: true)
-                    .frame(width: g.size.width * 0.36, height: 116 * k)
+            HStack(alignment: .bottom, spacing: 8 * k) {
+                podiumBlock(rank: 2, height: 88 * k, k: k)
+                podiumBlock(rank: 1, height: 116 * k, k: k)
+                podiumBlock(rank: 3, height: 76 * k, k: k)
             }
+            .padding(.horizontal, 2)
             .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
         }
         .frame(height: 116 * k)
         .allowsHitTesting(false)
+    }
+
+    private func podiumBlock(rank: Int, height: CGFloat, k: CGFloat) -> some View {
+        let c: Color = rank == 1 ? Color(red: 1, green: 0.80, blue: 0.35)
+            : (rank == 2 ? MusicGlassTone.pink : Color(red: 0.24, green: 0.37, blue: 0.68))
+        return ZStack(alignment: .top) {
+            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 12 * k, style: .continuous),
+                              tint: Color(red: 0.20, green: 0.16, blue: 0.31).opacity(0.55), clear: true)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12 * k, style: .continuous)
+                        .fill(LinearGradient(colors: [c.opacity(0.28), Color.black.opacity(0.35)],
+                                             startPoint: .top, endPoint: .bottom))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12 * k, style: .continuous)
+                        .stroke(LinearGradient(colors: [c.opacity(0.9), c.opacity(0.25)],
+                                               startPoint: .top, endPoint: .bottom), lineWidth: 1.2)
+                }
+                .shadow(color: c.opacity(0.45), radius: 9, y: 3)
+            Ellipse()
+                .fill(LinearGradient(colors: [Color.white.opacity(0.55), c.opacity(0.35)],
+                                     startPoint: .top, endPoint: .bottom))
+                .overlay { Ellipse().stroke(c.opacity(0.95), lineWidth: 1.4) }
+                .shadow(color: c.opacity(0.6), radius: 6)
+                .frame(height: 18 * k)
+                .padding(.horizontal, 3)
+                .offset(y: -8 * k)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
     }
 
     private func entries() -> [ChartEntry] {

@@ -420,7 +420,7 @@ struct MusicRegionView: View {
                     Text("\(MusicLG.count(tracks.count)) 首 · \(MusicLG.count(artists.count)) 位歌手")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).monospacedDigit()
                 }
-                MusicLGPlayPair(playTitle: "全部播放", shuffleTitle: "随机播放", height: 38, fontSize: 15, disabled: tracks.isEmpty,
+                MusicLGPlayPair(playTitle: "全部播放", shuffleTitle: "随机播放", disabled: tracks.isEmpty,
                                 onPlay: { player.play(tracks) }, onShuffle: { player.play(tracks, shuffled: true) })
                     .frame(maxWidth: 268)   // 每颗约 128
                 regionTabs
@@ -575,16 +575,16 @@ struct MusicRegionView: View {
         let now: Bool = player.current?.id == t.id
         return Button { player.play(all, start: i) } label: {
             HStack(spacing: 10) {
-                MusicCover(cover: t.cover, size: 36, corner: 8).musicCoverRim(8)
+                MusicCover(cover: t.cover, size: MusicLG.rowCover, corner: 8).musicCoverRim(8)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(t.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
                     Text(t.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                if now { MusicLGBars(playing: player.playing) } else { MusicRowStaticCircle(icon: "play.fill", size: 26) }
+                if now { MusicLGBars(playing: player.playing) } else { MusicRowStaticCircle(icon: "play.fill", size: MusicLG.rowPlay) }
             }
-            .frame(minHeight: 41)   // +卡片纵 padding 行高约 44
+            .frame(minHeight: 44)   // 1.23.333 统一行高（整卡纵 padding 4，视觉行距同 48 档）
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

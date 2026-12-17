@@ -38,7 +38,7 @@ enum MusicLayout {
 }
 
 extension MusicLayout {
-    /// 圆头像歌手格子（1.23.302）：手机一行四个、头像内径约 74（加玻璃环总直径约 82，
+    /// 圆头像歌手格子（1.23.302）：手机一行四个、头像总直径约 82（1.23.335 厚玻璃环约占 12%、内径约 62，
     /// 与主页「常听艺术家」同款、只是按 4 列收小）；iPad regular 宽 ≥ 560 按宽度多列，内径 ≤ 76
     @MainActor static func artistGrid(_ width: CGFloat, _ size: UserInterfaceSizeClass?, phoneInset: CGFloat) -> (cols: [GridItem], side: CGFloat) {
         if size == .regular && width >= 560 {

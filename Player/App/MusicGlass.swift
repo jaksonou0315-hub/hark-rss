@@ -20,6 +20,10 @@ enum MusicGlassTone {
     static let electricBlue: Color = Color(red: 0.243, green: 0.369, blue: 0.678) // #3E5EAD 电光蓝
     /// 默认玻璃 tint：深紫+电光蓝各半混合（与主页 MusicHomePalette.glassTint 同值）
     static let glassTint: Color = Color(red: 0.220, green: 0.265, blue: 0.492)
+    /// 1.23.334 主按钮粉紫渐变（与主页 MusicHomePalette.primaryGradient 同值）：随机播放专用
+    static var primaryGradient: LinearGradient {
+        LinearGradient(colors: [pink, twilight], startPoint: .leading, endPoint: .trailing)
+    }
     static let glowSoftOpacity: Double = 0.22
     static let glowSoftRadius: CGFloat = 8
     static let glowHotOpacity: Double = 0.38
@@ -152,24 +156,5 @@ struct MusicHairline: View {
             }
         }
         .frame(height: 1.5)
-    }
-}
-
-/// 播放 / 随机这类成对胶囊的标签（主 = 粉色染色玻璃，次 = 无色玻璃）
-struct MusicGlassPill: View {
-    var title: String
-    var icon: String
-    var primary: Bool
-    var tint: Color = MusicGlassTone.pink
-    var height: CGFloat = 44
-
-    var body: some View {
-        Label(title, systemImage: icon)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .contentShape(Capsule())
-            .musicGlassCapsule(primary, tint: tint)
     }
 }

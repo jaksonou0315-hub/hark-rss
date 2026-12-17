@@ -292,7 +292,7 @@ struct MusicSearchView: View {
                 ForEach(books, id: \.album.id) { b in
                     NavigationLink(value: MusicRoute.book(b.album.id)) {
                         HStack(spacing: 12) {
-                            MusicCover(cover: b.album.cover, size: 40, corner: 9).musicCoverRim(9)
+                            MusicCover(cover: b.album.cover, size: MusicLG.rowCover, corner: 9).musicCoverRim(9)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(b.album.title.isEmpty ? "未命名" : b.album.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                                 Text(b.kind.title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
@@ -300,9 +300,9 @@ struct MusicSearchView: View {
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
                         }
-                        .padding(8).frame(minHeight: 52)
+                        .padding(.horizontal, 8).padding(.vertical, 4).frame(minHeight: MusicLG.rowHeight)
                         .contentShape(Rectangle())
-                        .musicRowStatic()
+                        .musicRowStatic(16)
                     }
                     .buttonStyle(.plain)
                 }
@@ -325,7 +325,7 @@ struct MusicSearchView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(8).frame(minHeight: 64)
+            .padding(.horizontal, 8).padding(.vertical, 4).frame(minHeight: 56)
             .contentShape(Rectangle())
             .musicRowStatic(18)   // 搜索结果可长：静态深紫面，搜索框/胶囊仍真玻璃
         }
@@ -335,7 +335,7 @@ struct MusicSearchView: View {
     private func rowCard(icon: String, title: String, sub: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(MusicGlassTone.pink)
-                .frame(width: 40, height: 40).musicRowStatic(10)
+                .frame(width: MusicLG.rowCover, height: MusicLG.rowCover).musicRowStatic(10)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                 Text(sub).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
@@ -343,9 +343,9 @@ struct MusicSearchView: View {
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
         }
-        .padding(8).frame(minHeight: 52)
+        .padding(.horizontal, 8).padding(.vertical, 4).frame(minHeight: MusicLG.rowHeight)
         .contentShape(Rectangle())
-        .musicRowStatic()
+        .musicRowStatic(16)
     }
 
     private func albumTile(_ a: MusicAlbum) -> some View {

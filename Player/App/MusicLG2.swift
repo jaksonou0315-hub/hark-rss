@@ -28,6 +28,13 @@ enum MusicLG {
     static let cardGap: CGFloat = 8
     static let cardRadius: CGFloat = 18
     static let tileRadius: CGFloat = 16
+    // 1.23.333 同类行卡统一压扁：行高 48 / 封面 36 / 播放钮 26 / 圆角 16
+    static let rowHeight: CGFloat = 48
+    static let rowCover: CGFloat = 36
+    static let rowPlay: CGFloat = 26
+    // 1.23.334 播放/随机成对胶囊统一压扁：高 38 / 间距 12 / 字 15（主页、专辑、歌手同款同高同宽）
+    static let playPairHeight: CGFloat = 38
+    static let playPairSpacing: CGFloat = 12
 
     /// 以 390pt 宽为基准的缩放（0.82 … 1.15）
     static func k(_ width: CGFloat) -> CGFloat {
@@ -97,39 +104,67 @@ struct MusicLGPageTitle: View {
     }
 }
 
-/// 播放（粉色染色玻璃）+ 随机（深紫蓝染色玻璃）两颗等宽大胶囊
+/// 1.23.334 播放/随机成对胶囊全音乐统一（主页、专辑、歌手、地区、列表同款）：
+/// 随机 = 粉紫 primaryGradient 打底 + 真 Liquid Glass + 粉色辉光（照主页随机播放）；
+/// 播放/全部播放 = 透明深紫玻璃。两颗等宽、高 38 压扁、间距 12、字 15 semibold、图标 16。
+/// shuffleFirst = 主页顺序（随机播放左、全部播放右）；其余页播放左、随机右，样式不随位置变。
 struct MusicLGPlayPair: View {
     var playTitle = "播放"
     var shuffleTitle = "随机"
-    var height: CGFloat = 44   // 1.23.305 主按钮统一高 44（约屏宽 11%）
+    var height: CGFloat = MusicLG.playPairHeight
     var fontSize: CGFloat = 15
     var disabled = false
+    var shuffleFirst = false
     var onPlay: () -> Void
     var onShuffle: () -> Void
 
     var body: some View {
-        GlassGroup(spacing: 12) {
-        HStack(spacing: 12) {
-            Button(action: onPlay) {
-                Label(playTitle, systemImage: "play.fill")
-                    .font(.system(size: fontSize, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity).frame(height: height)
-                    .contentShape(Capsule())
-                    .musicGlassCapsule(true)
+        GlassGroup(spacing: MusicLG.playPairSpacing) {
+            HStack(spacing: MusicLG.playPairSpacing) {
+                if shuffleFirst {
+                    shuffleButton
+                    playButton
+                } else {
+                    playButton
+                    shuffleButton
+                }
             }
-            Button(action: onShuffle) {
-                Label(shuffleTitle, systemImage: "shuffle")
-                    .font(.system(size: fontSize, weight: .bold))
-                    .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity).frame(height: height)
-                    .contentShape(Capsule())
-                    .musicGlassCapsule()
-            }
+            .buttonStyle(MusicHomeCardPressStyle())
+            .disabled(disabled)
+            .opacity(disabled ? 0.5 : 1)
         }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.5 : 1)
+    }
+
+    private var playButton: some View {
+        Button(action: onPlay) { pill(playTitle, "play.fill", hot: false) }
+    }
+
+    private var shuffleButton: some View {
+        Button(action: onShuffle) { pill(shuffleTitle, "shuffle", hot: true) }
+    }
+
+    private func pill(_ title: String, _ icon: String, hot: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+            Text(title).font(.system(size: fontSize, weight: .semibold)).lineLimit(1)
+        }
+        .foregroundStyle(Color.white)
+        .frame(maxWidth: .infinity).frame(height: height)
+        .contentShape(Capsule())
+        .background {
+            if hot {
+                // 粉紫渐变打底 + 真 Liquid Glass 盖在渐变上（都在文字之下）+ 粉色辉光，照主页
+                ZStack {
+                    Capsule().fill(MusicGlassTone.primaryGradient).opacity(0.88)
+                    MusicGlassSurface(shape: Capsule(), tint: MusicGlassTone.pink.opacity(0.28),
+                                      interactive: true)
+                }
+                .shadow(color: MusicGlassTone.pink.opacity(0.35), radius: 12, y: 4)
+            } else {
+                // 透明深紫玻璃（次按钮），极光透过、不雾面
+                MusicGlassSurface(shape: Capsule(), tint: MusicGlassTone.deepPurple.opacity(0.34),
+                                  interactive: true)
+            }
         }
     }
 }
@@ -302,7 +337,7 @@ enum MusicLGSongSort: String, CaseIterable, Identifiable {
 struct MusicLGSongRow: View {
     var track: MusicTrack
     var select: MusicSelect? = nil
-    var cover: CGFloat = 44
+    var cover: CGFloat = MusicLG.rowCover
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var offline = MusicOffline.shared
@@ -322,7 +357,7 @@ struct MusicLGSongRow: View {
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .padding(.horizontal, 12).padding(.vertical, 2)
         .background {
             if now {
                 MusicRowStaticSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), on: true, glow: true)
@@ -374,7 +409,7 @@ struct MusicLGTrackCard: View {
             Button { if sel { select?.toggle() } else { action() } } label: {
                 HStack(spacing: 12) {
                     if sel { MusicCheck(on: select?.picked == true) }
-                    MusicCover(cover: track.cover, size: 40, corner: 9).musicCoverRim(9)
+                    MusicCover(cover: track.cover, size: MusicLG.rowCover, corner: 9).musicCoverRim(9)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                             .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
@@ -395,13 +430,14 @@ struct MusicLGTrackCard: View {
                     fav.toggleTrack(track.id)
                 }
             } else if !sel {
-                Button(action: action) { MusicRowStaticCircle(icon: "play.fill", size: 28).frame(width: 40, height: 40) }
+                Button(action: action) { MusicRowStaticCircle(icon: "play.fill", size: MusicLG.rowPlay).frame(width: 36, height: 40) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("播放")
             }
         }
-        .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 5)
-        .musicRowStatic(18, on: now, glow: now)
+        .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 4)
+        .frame(minHeight: MusicLG.rowHeight)
+        .musicRowStatic(16, on: now, glow: now)
         .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 }
@@ -430,7 +466,7 @@ struct AlbumTrackRow: View {
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 4)   // 1.23.300 行高约 52
+        .padding(.horizontal, 12).padding(.vertical, 2)   // 1.23.333 行高统一 48
         .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 
@@ -483,7 +519,7 @@ struct ArtistSongMini: View {
         Button { if sel { select?.toggle() } else { action() } } label: {
             HStack(spacing: 8) {
                 if sel { MusicCheck(on: select?.picked == true) }
-                MusicCover(cover: track.cover, size: height.map { min(40, max(30, $0 - 12)) } ?? 40, corner: 8).musicCoverRim(8)
+                MusicCover(cover: track.cover, size: height.map { min(MusicLG.rowCover, max(30, $0 - 12)) } ?? MusicLG.rowCover, corner: 8).musicCoverRim(8)
                 VStack(alignment: .leading, spacing: height == nil ? 2 : 1) {
                     Text(track.title).font(.system(size: height == nil ? 15 : 14, weight: .semibold)).lineLimit(1)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
@@ -504,11 +540,11 @@ struct ArtistSongMini: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: height == nil ? 28 : 26) }
+                if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: MusicLG.rowPlay) }
             }
             .padding(.horizontal, 7)
             .frame(height: height)
-            .frame(minHeight: height == nil ? 50 : 0)
+            .frame(minHeight: height == nil ? MusicLG.rowHeight : 0)
             .contentShape(Rectangle())
             .musicLGRowCard(now, r: 16)
         }

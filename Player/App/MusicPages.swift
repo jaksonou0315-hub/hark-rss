@@ -287,6 +287,71 @@ struct RoundIcon: View {
     }
 }
 
+/// 1.23.331 专辑页背景海报：cover 原图放大铺满 + 轻雾化（blur 16，照主页 329 顶部海报，
+/// 不是 200px 预模糊小图的色块），alpha 顶 0.92 向下渐隐融入深海军蓝极光背景；
+/// 深蓝紫遮罩与极光光晕在上层（album 页 overlay）与主题融合、保文字对比。
+/// 缩略图先上、大图后台解码好再换上；拿不到图就不画（露出下层 navy 极光背景，不出占位图标）
+private struct AlbumPosterBackdrop: View {
+    var cover: String
+    @State private var image: UIImage?
+    @State private var scale: CGFloat = 1.10
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(cover: String) {
+        self.cover = cover
+        _image = State(initialValue: ArtworkManager.cached(cover, .hero) ?? ArtworkManager.cached(cover, .thumb))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .blur(radius: 16)
+                    .saturation(1.08)
+                    .contrast(1.02)
+                    .mask(LinearGradient(stops: [.init(color: .white.opacity(0.92), location: 0),
+                                                 .init(color: .white.opacity(0.84), location: 0.45),
+                                                 .init(color: .white.opacity(0.48), location: 0.75),
+                                                 .init(color: .white.opacity(0.24), location: 1)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .scaleEffect(reduceMotion ? 1.06 : scale)
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task(id: cover) { await load() }
+        .onAppear {
+            if reduceMotion { scale = 1.06; return }
+            withAnimation(.easeOut(duration: 1.0)) { scale = 1.06 }
+        }
+    }
+
+    private func load() async {
+        let c = cover
+        if let h = ArtworkManager.cached(c, .hero) {
+            if image == nil { image = h }
+            return
+        }
+        if image == nil {
+            let t = await ArtworkManager.shared.image(c, .thumb)
+            guard !Task.isCancelled else { return }
+            if let t, image == nil {
+                withAnimation(.easeOut(duration: 0.35)) { image = t }
+            }
+        }
+        let h = await ArtworkManager.shared.image(c, .hero)
+        guard !Task.isCancelled else { return }
+        if let h {
+            withAnimation(.easeInOut(duration: 0.5)) { image = h }
+        }
+    }
+}
+
 // MARK: - 专辑页
 
 struct MusicAlbumView: View {
@@ -297,7 +362,6 @@ struct MusicAlbumView: View {
     @ObservedObject private var bookStore = MusicStore.books      // 1.23.188 标记为音乐的书在有声书库
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
-    @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var job = MusicScrapeJob.shared
     @State private var pickCover = false
     // 1.23.252 Cinematic Transition：模糊封面背景 + 封面主色（按封面缓存），标题区 / 歌曲行一次性渐次出现
@@ -339,26 +403,33 @@ struct MusicAlbumView: View {
         ZStack(alignment: .top) {
             // 1.23.252 补 背景：黑底 → 模糊封面 → 慢速主色流动渐变（只有专辑页）→ 渐变遮罩；换封面 0.5 秒交叉淡入；只 0.2x 平移
             ArtistParallaxBackdrop(scroll: scroll) {
-                BackgroundCrossfade(key: coverKey, flow: true, cinematic: true, navy: true) { l in
-                    withAnimation(.easeInOut(duration: MusicMotion.crossfade)) { palette = l.pal; lookKey = l.key }
+                ZStack {
+                    BackgroundCrossfade(key: coverKey, flow: true, cinematic: true, navy: true) { l in
+                        withAnimation(.easeInOut(duration: MusicMotion.crossfade)) { palette = l.pal; lookKey = l.key }
+                    }
+                    // 1.23.331 背景是放大的 cover 图片：原图轻雾化铺满（弃 200px 预模糊小图色块，
+                    // navy mask 顶 0.40 渐隐 + 双层遮罩把封面压没了，真机只剩紫色雾面），
+                    // 向下渐隐融入深海军蓝，上层深蓝紫遮罩 + 极光光晕与主题融合
+                    if !coverKey.isEmpty { AlbumPosterBackdrop(cover: coverKey) }
                 }
             }
-            // 1.23.300 专辑内页按参考图：封面模糊铺底之上叠深蓝紫遮罩 + 粉/蓝光晕，
-            // 封面棕灰只留在顶部氛围区、往下融进深海军蓝（真机整页棕灰浑浊 + 横带硬边）；
-            // 多段平滑渐变无斜率突变，同歌手页 1.23.297/299 修法，顶栏毛玻璃已无硬边
+            // 1.23.331 放大 cover 海报之上的深蓝紫遮罩 + 极光光晕：顶部压一点保状态栏/返回钮对比，
+            // 中部透出 cover，往下压回深海军蓝托标题与曲目卡；多段平滑渐变无斜率突变、无横带硬边
             ZStack {
-                // 背景层已是深蓝紫统一遮罩（顶 0.45/中 0.65/底 0.85），这里只再轻压一点托卡片；
-                // 叠加后底部约 0.90（旧 0.45 叠完 0.92+，封面层次被埋没）
-                LinearGradient(stops: [.init(color: MusicHomePalette.base.opacity(0.03), location: 0),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.12), location: 0.45),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.30), location: 1)],
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.42), location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.20), location: 0.38),
+                                       .init(color: MusicHomePalette.base.opacity(0.48), location: 0.70),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.68), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.18), .clear],   // #613A6A 顶部粉光晕
+                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.24), .clear],   // 顶部粉紫光晕
                                center: UnitPoint(x: 0.5, y: -0.05), startRadius: 0, endRadius: 340)
-                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.08), .clear],       // #E15BB6 左粉
+                    .blendMode(.screen)
+                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.14), .clear],       // #E15BB6 左粉
                                center: UnitPoint(x: 0.02, y: 0.45), startRadius: 0, endRadius: 300)
-                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.10), .clear],             // #3E5EAD 右蓝
+                    .blendMode(.screen)
+                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.16), .clear],             // #3E5EAD 右蓝
                                center: UnitPoint(x: 0.98, y: 0.65), startRadius: 0, endRadius: 320)
+                    .blendMode(.screen)
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -501,16 +572,10 @@ struct MusicAlbumView: View {
         .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
     }
 
-    /// 播放（粉色玻璃）/ 随机（无色玻璃）两颗大胶囊 + 收藏专辑的玻璃圆钮
+    /// 播放/随机两颗等宽胶囊（1.23.334 与主页统一：随机粉紫渐变、播放深紫玻璃、高 38）
     @ViewBuilder private func albumActions(_ a: MusicAlbum, pal: AlbumPalette?) -> some View {
-        HStack(spacing: 12) {
-            MusicLGPlayPair(height: 44, fontSize: 15, onPlay: { player.play(a.tracks) }, onShuffle: { player.play(a.tracks, shuffled: true) })   // 1.23.300 高 44、每颗约 150
-            // 1.23.291 专辑收藏进统一收藏系统（不再把整张专辑的歌逐首塞进歌曲收藏）
-            FavoriteButton(isFavorite: fav.isAlbumFavorite(a.id), size: 18, glass: true, frameSize: 44) {
-                fav.toggleAlbum(a.id)
-            }
-        }
-        .frame(maxWidth: 380)
+        MusicLGPlayPair(onPlay: { player.play(a.tracks) }, onShuffle: { player.play(a.tracks, shuffled: true) })
+            .frame(maxWidth: 380)
     }
 
     @ViewBuilder private func albumTracks(_ a: MusicAlbum) -> some View {
@@ -933,26 +998,29 @@ struct MusicArtistView: View {
         let leftW: CGFloat = min(155, floor(inner * 0.44))   // 1.23.298 最新发行卡宽约 155
         let rightW: CGFloat = latest == nil ? inner : inner - leftW - 10
         // 1.23.320 左右同高：左卡定高，右 4 行均分（行高+3 间距=左卡高），顶标题/底部平齐
+        // 1.23.330 标题行统一 44 高：右侧「查看全部」最小高 44 曾把常听歌曲标题顶低一截，
+        // 左侧同高同中心线，两标题/查看全部平行一条线，卡片顶部随之对齐
         let cardH: CGFloat = leftW + 43
         let rowH: CGFloat = (cardH - 18) / 4
         GlassGroup(spacing: 10) {
         HStack(alignment: .top, spacing: 10) {
             if let a = latest {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("最新发行").font(.system(size: 18, weight: .bold)).lineLimit(1).frame(minHeight: 28)
+                    Text("最新发行").font(.system(size: 18, weight: .bold)).lineLimit(1)
+                        .frame(height: 44, alignment: .leading)
                     latestCard(a, width: leftW, height: cardH)
                 }
                 .frame(width: leftW, alignment: .leading)
             }
             if !songs.list.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
+                    HStack(alignment: .center) {
                         Text(songs.played ? "常听歌曲" : "热门歌曲").font(.system(size: 18, weight: .bold)).lineLimit(1)
                         Spacer(minLength: 4)
                         NavigationLink(value: MusicRoute.artistSongs(MusicEntity.artistID(name))) { MusicLGSeeAll() }
                             .buttonStyle(.plain)
                     }
-                    .frame(minHeight: 28)
+                    .frame(height: 44)
                     songPages(Array(songs.list.prefix(20)), all: songs.list, width: rightW, height: latest == nil ? nil : cardH, rowHeight: latest == nil ? nil : rowH)
                 }
                 .frame(width: rightW, alignment: .leading)
@@ -1045,13 +1113,13 @@ struct MusicArtistView: View {
                 .musicStagger(shown, 0, reduceMotion)
             ArtistBlurb(name: name)
                 .musicStagger(shown, 1, reduceMotion)
-            // 1.23.279 参考图 15：播放（粉色玻璃）/ 随机（无色玻璃）两颗胶囊；右边玻璃圆钮
+            // 1.23.334 播放/随机与主页统一（随机粉紫渐变、播放深紫玻璃、高 38）；右边收藏圆钮同高对齐
             // 1.23.291 改为收藏歌手本身（进统一收藏系统，不再逐首收藏全部歌曲）
             GlassGroup(spacing: 10) {
                 HStack(spacing: 10) {
-                    MusicLGPlayPair(height: 44, fontSize: 15, disabled: all.isEmpty, onPlay: { player.play(all) }, onShuffle: { player.play(all, shuffled: true) })
+                    MusicLGPlayPair(disabled: all.isEmpty, onPlay: { player.play(all) }, onShuffle: { player.play(all, shuffled: true) })
                     FavoriteButton(isFavorite: fav.isArtistFavorite(MusicEntity.artistID(name)),
-                                   size: 18, glass: true, frameSize: 44) {
+                                   size: 18, glass: true, frameSize: 38) {
                         fav.toggleArtist(MusicEntity.artistID(name))
                     }
                 }
@@ -1151,12 +1219,10 @@ struct MusicArtistSongsView: View {
         let songs = MusicArtistData.songs(MusicArtistData.albums(name))
         List { Group {
             Section {
-                // 1.23.275 播放 = 粉色玻璃，随机 = 无色玻璃
-                HStack(spacing: 12) {
-                    Button { player.play(songs.list) } label: { MusicGlassPill(title: "播放", icon: "play.fill", primary: true) }
-                    Button { player.play(songs.list, shuffled: true) } label: { MusicGlassPill(title: "随机", icon: "shuffle", primary: false) }
-                }
-                .buttonStyle(.plain).disabled(songs.list.isEmpty)
+                // 1.23.334 播放/随机与主页统一 MusicLGPlayPair（随机粉紫渐变、播放深紫玻璃、高 38）
+                MusicLGPlayPair(disabled: songs.list.isEmpty,
+                                onPlay: { player.play(songs.list) },
+                                onShuffle: { player.play(songs.list, shuffled: true) })
                 .listRowBackground(Color.clear)
             }
             Section {
