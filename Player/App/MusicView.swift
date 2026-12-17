@@ -797,6 +797,9 @@ struct MusicRouteView: View {
         case .artistAlbums(let aid): MusicArtistAlbumsView(name: MusicEntity.name(aid))
         case .artistMVs(let aid): MusicArtistMVsView(name: MusicEntity.name(aid))
         case .recentAlbums: MusicRecentAlbumsView()
+        case .favorites: MyFavoritesView()       // 1.23.291 我的收藏三分类（歌曲 / 专辑 / 歌手）
+        case .favoriteAlbums: FavoriteAlbumsView()
+        case .favoriteArtists: FavoriteArtistsView()
         case .chart: MusicChartView()       // 1.23.279 听歌排行 › 查看全部
         case .radioManage: RadioManageView()
         case .radio(let p): RadioPageView(page: p)     // 1.23.276 电台通道推入页
@@ -819,7 +822,7 @@ extension MusicRoute {
     /// 1.23.275 iPad 很宽时限宽居中的音乐列表 / 网格页（专辑 / 歌手详情自己分两栏；有声书 / 播客 / 电台页不动）
     var musicReadableList: Bool {
         switch self {
-        case .favorites, .recent, .offline, .playlist, .artistSongs, .artistAlbums, .artistMVs, .recentAlbums, .series, .region, .chart:
+        case .favorites, .favoriteTracks, .favoriteAlbums, .favoriteArtists, .recent, .offline, .playlist, .artistSongs, .artistAlbums, .artistMVs, .recentAlbums, .series, .region, .chart:
             return true
         default:
             return false
@@ -833,6 +836,8 @@ enum MusicRoute: Hashable {
     /// 歌手页（artistID = MusicEntity.artistID(名字), 转场上下文）。1.23.252 补：原 artist / artistZoom 合并，不再传名字
     case artist(String, MusicNavContext? = nil)
     case favorites, recent, offline
+    /// 1.23.291 我的收藏三分类子页（favorites = 三分类入口）
+    case favoriteTracks, favoriteAlbums, favoriteArtists
     case playlist(UUID)
     /// 有声书 / 播客 / 环境音的一本（1.23.268 带转场上下文 = 从那张封面 zoom 进来）
     case book(String, MusicNavContext? = nil)
@@ -935,8 +940,8 @@ struct TrackMenu: View {
         // ② 收藏 · 歌单 · 缓存
         Section {
             if let t = single {
-                Button { user.toggleFavorite(t.id) } label: {
-                    user.isFavorite(t.id) ? Label("取消收藏", systemImage: "heart.slash") : Label("收藏", systemImage: "heart")
+                Button { FavoriteManager.shared.toggleTrack(t.id) } label: {
+                    FavoriteManager.shared.isTrackFavorite(t.id) ? Label("取消收藏", systemImage: "heart.slash") : Label("收藏", systemImage: "heart")
                 }
             }
             LockedMenu {
@@ -1067,6 +1072,7 @@ struct MusicPlaylistsSection: View {
     /// 右上 ＋ 和底部「新建歌单」共用这一个输入框
     @Binding var naming: Bool
     @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var offline = MusicOffline.shared
     @State private var name = ""
 
@@ -1076,7 +1082,7 @@ struct MusicPlaylistsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            row(.favorites, "我的收藏", "heart.fill", MusicGlassTone.pink, user.favorites.count)
+            row(.favorites, "我的收藏", "heart.fill", MusicGlassTone.pink, fav.totalCount)
             row(.recent, "最近播放", "clock.fill", .orange, user.recent.count)
             row(.offline, "已缓存到本机", "arrow.down.circle.fill", .green, offline.musicCachedIds.count)
             Text("歌单").font(.system(size: 22, weight: .bold)).padding(.top, 14)
@@ -1162,6 +1168,7 @@ struct MusicListView: View {
     private var title: String {
         switch route {
         case .favorites: return "我的收藏"
+        case .favoriteTracks: return "收藏歌曲"
         case .recent: return "最近播放"
         case .offline: return "已缓存到本机"
         default: return playlist?.name ?? "歌单"
@@ -1169,7 +1176,7 @@ struct MusicListView: View {
     }
     private var tracks: [MusicTrack] {
         switch route {
-        case .favorites: return user.resolve(user.favorites)
+        case .favorites, .favoriteTracks: return user.resolve(user.favorites)
         case .recent: return user.resolve(user.recent)
         case .offline: return store.tracks.filter { offline.cachedIds.contains($0.id) }
         default: return user.resolve(playlist?.tracks ?? [])
@@ -1194,7 +1201,7 @@ struct MusicListView: View {
             }
             Section {
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
-                    MusicLGTrackCard(track: t, heart: route == .favorites) { player.play(list, start: i) }
+                    MusicLGTrackCard(track: t, heart: route == .favorites || route == .favoriteTracks) { player.play(list, start: i) }
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
@@ -1240,7 +1247,7 @@ struct MusicListView: View {
 
     private var icon: String {
         switch route {
-        case .favorites: return "heart.fill"
+        case .favorites, .favoriteTracks: return "heart.fill"
         case .recent: return "clock.fill"
         case .offline: return "arrow.down.circle.fill"
         default: return "music.note.list"
@@ -1279,7 +1286,7 @@ struct MusicListView: View {
 
     private var deletable: Bool {
         switch route {
-        case .favorites, .offline: return true
+        case .favorites, .favoriteTracks, .offline: return true
         case .playlist: return true
         default: return false
         }
@@ -1288,7 +1295,7 @@ struct MusicListView: View {
     private func delete(_ offsets: IndexSet, _ list: [MusicTrack]) {
         let picked = offsets.map { list[$0] }
         switch route {
-        case .favorites: picked.forEach { user.toggleFavorite($0.id) }
+        case .favorites, .favoriteTracks: picked.forEach { FavoriteManager.shared.toggleTrack($0.id) }
         case .offline: picked.forEach { offline.remove($0) }
         case .playlist(let id):
             guard let p = user.playlists.first(where: { $0.id == id }) else { return }

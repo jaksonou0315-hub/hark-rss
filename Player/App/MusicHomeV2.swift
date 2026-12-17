@@ -8,27 +8,158 @@ import SwiftUI
 // 旧 MusicHome.swift 保留（听歌排行整页 MusicChartView、最近添加整页等还在用），主页入口切到这里。
 // 顶部通道分类 / 导航栏、底部标签栏不动。
 
-// MARK: 背景：整页固定深蓝紫极光（不随时间变）
+// MARK: 背景：极光动态（1.23.290）
+// 基础色 #101114 上叠 4 道流动光晕：Canvas 画 RadialGradient + blur（等效约 94pt），
+// TimelineView 15fps 低帧率驱动缓慢漂移（周期 14–19s），Canvas 先按 0.34 倍小尺寸画再放大，
+// blur 成本降到约 1/9，Pro Max 上滚动不掉帧。背景是固定层（不随滚动），无颜色断层。
+// 颜色随当前播放专辑：取色走已有 AlbumPaletteStore 缓存 + 后台 AlbumLook.dominant（同有声书首页），
+// 切换时 1.5s 交叉渐变（手动按时间插值 RGB，Canvas 里颜色动画不走 SwiftUI 动画系统）；
+// 没在播放 / 取不到色时用参考图的粉紫 + 蓝 + 青默认极光。减弱动态效果时静止、颜色直接到位。
+
+struct AuroraRGB: Equatable {
+    var r: Double, g: Double, b: Double
+    var color: Color { Color(red: r, green: g, blue: b) }
+    func mix(_ o: AuroraRGB, _ t: Double) -> AuroraRGB {
+        AuroraRGB(r: r + (o.r - r) * t, g: g + (o.g - g) * t, b: b + (o.b - b) * t)
+    }
+}
+
+@MainActor
+final class MusicHomeAurora: ObservableObject {
+    static let shared = MusicHomeAurora()
+    /// 参考图默认极光：粉紫 / 蓝 / 青 / 深紫
+    static let fallback: [AuroraRGB] = [
+        AuroraRGB(r: 0.85, g: 0.35, b: 0.95),
+        AuroraRGB(r: 0.15, g: 0.35, b: 0.95),
+        AuroraRGB(r: 0.05, g: 0.75, b: 0.85),
+        AuroraRGB(r: 0.45, g: 0.25, b: 0.90),
+    ]
+    @Published private(set) var key: String?
+    private var from = MusicHomeAurora.fallback
+    private var to = MusicHomeAurora.fallback
+    private var start = Date.distantPast
+    private var memo: [String: [AuroraRGB]] = [:]
+
+    private init() {}
+
+    /// 某一时刻的 4 个光晕色（切换后 1.5s 内交叉渐变，smoothstep 缓入缓出）
+    func colors(at date: Date) -> [Color] {
+        let p = min(max(date.timeIntervalSince(start) / 1.5, 0), 1)
+        let e = p * p * (3 - 2 * p)
+        return zip(from, to).map { $0.mix($1, e).color }
+    }
+
+    private func currentRGB(at date: Date) -> [AuroraRGB] {
+        let p = min(max(date.timeIntervalSince(start) / 1.5, 0), 1)
+        let e = p * p * (3 - 2 * p)
+        return zip(from, to).map { $0.mix($1, e) }
+    }
+
+    /// 在 .task 里调用（不要在 body 里）；cover 为 nil / 空 = 没在播放，回默认极光
+    func update(_ cover: String?) async {
+        let k = cover ?? ""
+        if k == key { return }
+        var target = Self.fallback
+        if !k.isEmpty {
+            if let m = memo[k] {
+                target = m
+            } else if let p = await Self.palette(k) {
+                target = Self.targets(p)
+                memo[k] = target
+            }
+        }
+        if Task.isCancelled { return }
+        let now = Date()
+        from = currentRGB(at: now)     // 从当前显示色接着渐变，中途切歌也不跳
+        to = target
+        start = now
+        key = k
+    }
+
+    private static func palette(_ k: String) async -> AlbumPalette? {
+        if let p = AlbumPaletteStore.cached(k) { return p }
+        await AlbumPaletteStore.ready()
+        if let p = AlbumPaletteStore.cached(k) { return p }
+        guard let img = await ArtworkManager.shared.image(k, .thumb), let cg = img.cgImage else { return nil }
+        let p: AlbumPalette? = await Task.detached(priority: .utility) { () -> AlbumPalette? in
+            AlbumLook.dominant(cg)
+        }.value
+        if let p { AlbumPaletteStore.put(p, k) }
+        return p
+    }
+
+    /// 专辑主色 + 次色 → 4 个光晕色；次色不够时按色相 ±0.09 / +0.18 推
+    private static func targets(_ p: AlbumPalette) -> [AuroraRGB] {
+        var cands: [[Double]] = [[p.r, p.g, p.b]]
+        if let alts = p.alts { cands.append(contentsOf: alts.filter { $0.count >= 3 }) }
+        // 主色发灰时先找有颜色的（同 AudiobookTint.accent 的挑法）
+        var main = cands[0]
+        for c in cands where hsb(c).s >= 0.12 { main = c; break }
+        let rest = cands.filter { $0 != main }
+        let m = vivid(main)
+        let second = rest.first.map(vivid) ?? hueShift(m, 0.09)
+        let third = rest.dropFirst().first.map(vivid) ?? hueShift(m, -0.09)
+        return [m, second, third, hueShift(second, 0.12)]
+    }
+
+    private static func hsb(_ c: [Double]) -> (h: Double, s: Double, v: Double) {
+        var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
+        UIColor(red: c[0], green: c[1], blue: c[2], alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &a)
+        return (Double(h), Double(s), Double(v))
+    }
+
+    /// 提饱和提亮到极光能用的程度；灰封面保持低饱和，不硬上色
+    private static func vivid(_ c: [Double]) -> AuroraRGB {
+        let x = hsb(c)
+        if x.s < 0.08 { return rgb(h: x.h, s: x.s, v: 0.55) }
+        return rgb(h: x.h, s: min(x.s * 1.35 + 0.18, 0.92), v: max(x.v, 0.78))
+    }
+
+    private static func hueShift(_ c: AuroraRGB, _ d: Double) -> AuroraRGB {
+        let x = hsb([c.r, c.g, c.b])
+        return rgb(h: (x.h + d).truncatingRemainder(dividingBy: 1), s: x.s, v: x.v)
+    }
+
+    private static func rgb(h: Double, s: Double, v: Double) -> AuroraRGB {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(hue: h < 0 ? h + 1 : h, saturation: s, brightness: v, alpha: 1)
+            .getRed(&r, green: &g, blue: &b, alpha: &a)
+        return AuroraRGB(r: Double(r), g: Double(g), b: Double(b))
+    }
+}
 
 struct MusicHomeBackdrop: View {
+    @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var aurora = MusicHomeAurora.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 1.23.292 音频能量包络：播放时渐入、暂停时渐出（手动按时间插值，
+    /// Canvas 里的值不走 SwiftUI 动画系统，同极光颜色交叉渐变的做法）
+    @State private var envelopeFrom: Double = 0
+    @State private var envelopeTo: Double = 0
+    @State private var envelopeStart = Date.distantPast
+
+    private func energyEnvelope(at date: Date) -> Double {
+        let p = min(max(date.timeIntervalSince(envelopeStart) / 1.4, 0), 1)
+        let e = p * p * (3 - 2 * p)
+        return envelopeFrom + (envelopeTo - envelopeFrom) * e
+    }
+
+    /// 基础背景 #101114
+    private static let base = Color(red: 16 / 255, green: 17 / 255, blue: 20 / 255)
+
     var body: some View {
         GeometryReader { g in
             let w = g.size.width, h = g.size.height
             ZStack {
-                LinearGradient(colors: [Color(red: 0.055, green: 0.065, blue: 0.16),
-                                        Color(red: 0.04, green: 0.055, blue: 0.12),
-                                        Color(red: 0.03, green: 0.04, blue: 0.09)],
-                               startPoint: .top, endPoint: .bottom)
-                glow(Color(red: 0.85, green: 0.30, blue: 0.75), 0.34, w * 0.95)
-                    .position(x: w * 0.08, y: -h * 0.02)
-                glow(Color(red: 0.15, green: 0.65, blue: 0.80), 0.30, w * 0.9)
-                    .position(x: w * 0.98, y: h * 0.10)
-                glow(Color(red: 0.38, green: 0.28, blue: 0.95), 0.30, w * 1.15)
-                    .position(x: w * 0.55, y: h * 0.30)
-                glow(Color(red: 0.20, green: 0.30, blue: 0.85), 0.20, w * 1.2)
-                    .position(x: w * 0.25, y: h * 0.72)
-                glow(Color(red: 0.55, green: 0.22, blue: 0.70), 0.16, w * 1.0)
-                    .position(x: w * 0.85, y: h * 0.98)
+                Self.base
+                TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion)) { tl in
+                    canvas(w, h, tl.date)
+                }
+                // 顶部 / 底部渐隐遮罩（只压背景，不遮内容）
+                LinearGradient(colors: [Self.base.opacity(0.55), .clear],
+                               startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.18))
+                LinearGradient(colors: [.clear, Self.base.opacity(0.6)],
+                               startPoint: UnitPoint(x: 0.5, y: 0.82), endPoint: .bottom)
             }
             .frame(width: w, height: h)
             .clipped()
@@ -36,12 +167,59 @@ struct MusicHomeBackdrop: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .task(id: player.current?.cover ?? "") { await aurora.update(player.current?.cover) }
+        .onAppear {
+            envelopeFrom = player.playing ? 1 : 0
+            envelopeTo = envelopeFrom
+        }
+        .onChange(of: player.playing) { _, playing in
+            let now = Date()
+            envelopeFrom = energyEnvelope(at: now)
+            envelopeTo = playing ? 1 : 0
+            envelopeStart = now
+        }
     }
 
-    private func glow(_ c: Color, _ a: Double, _ d: CGFloat) -> some View {
-        RadialGradient(colors: [c.opacity(a), c.opacity(a * 0.4), .clear],
-                       center: .center, startRadius: 0, endRadius: d * 0.55)
-            .frame(width: d, height: d)
+    /// Canvas 小尺寸绘制（0.34 倍）+ blur 32 再放大，等效 blur 约 94pt，成本低得多
+    private func canvas(_ w: CGFloat, _ h: CGFloat, _ date: Date) -> some View {
+        let s: CGFloat = 0.34
+        // 减弱动态效果：漂移停在 t=0，颜色直接到位（不交叉渐变）
+        let colors = aurora.colors(at: reduceMotion ? .distantFuture : date)
+        let t = reduceMotion ? 0 : date.timeIntervalSinceReferenceDate
+        // 1.23.292 光晕随音频能量轻微呼吸（借鉴 v11 audioEnergy；能量来源见 MusicAudioEnergy，
+        // 本版是播放状态模拟 + 真实 FFT 接口预留，不挂 tap 以免影响杜比/空间音频）
+        let bands = MusicAudioEnergy.shared.bands(at: date, playing: player.playing,
+                                                  envelope: energyEnvelope(at: date), reduceMotion: reduceMotion)
+        return Canvas { ctx, size in
+            // 主色 0.28 / 0.22（规格 15%–30%），辅助光晕 0.15 / 0.12（规格 8%–15%）
+            blob(&ctx, size, colors[0], 0.28, x: 0.74, y: 0.04, r: 0.68, t: t, period: 16, phase: 0, energy: bands.low)
+            blob(&ctx, size, colors[1], 0.22, x: 0.16, y: 0.50, r: 0.72, t: t, period: 19, phase: 2.1, energy: bands.mid)
+            blob(&ctx, size, colors[2], 0.15, x: 0.36, y: 0.82, r: 0.60, t: t, period: 14, phase: 4.2, energy: bands.high)
+            blob(&ctx, size, colors[3], 0.12, x: 0.92, y: 0.74, r: 0.55, t: t, period: 17.5, phase: 1.3, energy: bands.overall * 0.7)
+        }
+        .frame(width: w * s, height: h * s)
+        .blur(radius: 32)
+        .scaleEffect(1 / s)
+        .frame(width: w, height: h)
+    }
+
+    private func blob(_ ctx: inout GraphicsContext, _ size: CGSize, _ c: Color, _ a: Double,
+                      x: Double, y: Double, r: Double, t: Double, period: Double, phase: Double,
+                      energy: Double = 0) {
+        // 缓慢漂移：横向周期 14–19s、幅度约屏宽 4.5%，纵向更慢更小，不闪烁
+        let dx = sin(t * 2 * Double.pi / period + phase) * 0.045
+        let dy = cos(t * 2 * Double.pi / (period * 1.27) + phase * 1.7) * 0.03
+        let center = CGPoint(x: (x + dx) * size.width, y: (y + dy) * size.height)
+        // 能量调制克制：透明度 0.90–1.20 倍（主光晕峰值约 0.34 以内）、半径 ±3.5%
+        let e = min(max(energy, 0), 1)
+        let alpha = a * (0.90 + 0.30 * e)
+        let rad = r * size.width * (0.97 + 0.07 * e)
+        let rect = CGRect(x: center.x - rad, y: center.y - rad, width: rad * 2, height: rad * 2)
+        ctx.fill(Path(ellipseIn: rect), with: .radialGradient(
+            Gradient(stops: [.init(color: c.opacity(alpha), location: 0),
+                             .init(color: c.opacity(alpha * 0.42), location: 0.55),
+                             .init(color: .clear, location: 1)]),
+            center: center, startRadius: 0, endRadius: rad))
     }
 }
 
@@ -63,7 +241,8 @@ struct MusicHomeChannelBackdrop: View {
     }
 }
 
-// MARK: 蓝紫通透玻璃（确定性半透填充，不用 glassEffect：真机上它在棕灰底上发实心）
+// MARK: 毛玻璃卡（1.23.290：ultraThinMaterial 叠深色半透明 + 白色边框 8%–15% + 顶部高光）
+// Material 让卡片真正透出后面的极光并带层次；深色叠层压住 Material 在深底上发灰的问题。
 
 struct MusicHomeGlass<S: Shape>: View {
     var shape: S
@@ -71,18 +250,18 @@ struct MusicHomeGlass<S: Shape>: View {
 
     var body: some View {
         ZStack {
-            shape.fill(Color(red: 0.10, green: 0.12, blue: 0.26).opacity(0.52))
-            shape.fill(LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.02),
-                                               Color(red: 0.45, green: 0.35, blue: 0.95).opacity(0.08)],
+            shape.fill(.ultraThinMaterial).opacity(0.6)
+            shape.fill(Color(red: 0.05, green: 0.06, blue: 0.10).opacity(0.48))
+            shape.fill(LinearGradient(colors: [Color.white.opacity(0.09), Color.white.opacity(0.02),
+                                               Color(red: 0.45, green: 0.35, blue: 0.95).opacity(0.05)],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))
             if let tint { shape.fill(tint) }
         }
         .overlay {
-            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.38), Color.white.opacity(0.08),
-                                                 Color(red: 0.65, green: 0.55, blue: 1).opacity(0.28)],
+            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.15), Color.white.opacity(0.08)],
                                         startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
         }
-        .shadow(color: Color.black.opacity(0.35), radius: 10, y: 4)
+        .shadow(color: Color.black.opacity(0.32), radius: 12, y: 5)
     }
 }
 
@@ -554,10 +733,18 @@ struct MusicHomeArtistAvatar: View {
     }
 }
 
-// MARK: Cover Flow（1.23.288 重写）
+// MARK: Cover Flow（1.23.288 重写，1.23.292 借鉴 CinematicMusicApp v3/v10 手感）
 // 旧版问题：初始 pos = 0，左边没有专辑，整排看起来偏右；标题宽度不够被硬截断。
-// 新版：中间卡固定约 150pt 居中，从第 3 张起步（左右都有封面），两侧 52° 斜放露出，
+// 新版：中间卡固定约 150pt 居中，从第 3 张起步（左右都有封面），两侧斜放露出，
 // 标题居中 + 省略号 + 可缩字号。拖动 / 点侧卡 / 点中间进专辑 / 长按菜单与旧版一致。
+// 1.23.292 没有换成 v3 的 ScrollView + scrollTransition + viewAligned 吸附，原因：
+// 参考图是「第一张侧卡露出较多、第二张只露边」的非均匀间距（first=0.80 卡宽、之后每张
+// 只再走 0.36 卡宽），ScrollView 只能均匀 spacing，做不出这个压缩排布；且中间卡要登记
+// zoom 来源、侧卡点按居中、横拖要暂停外层通道翻页（MusicPagerGate），换滚动实现风险大。
+// 改为吸收 v3/v10 的几何与吸附参数到现有实现：旋转 52°→46°、透视 0.32→0.45
+// （v3 是 38°/0.62、v10 是 31°，参考图侧卡更斜，取中间）、缩放/透明度曲线放缓，
+// 吸附改为速度投影（predictedEndTranslation 估算落点，可甩 1–3 张、小拖动回弹到原位），
+// 手指位移与第一张侧卡 1:1 跟随，首尾橡皮筋阻尼，居中卡变化时轻触觉反馈。
 
 struct MusicHomeFlowHero: View {
     let albums: [MusicAlbum]
@@ -603,7 +790,10 @@ struct MusicHomeFlowHero: View {
         .onChange(of: albums.map(\.id)) { _, _ in sync(animated: false) }
     }
 
-    private var center: CGFloat { CGFloat(pos) - dragX / max(card * 0.72, 1) }
+    /// 拖动时手指与第一张侧卡 1:1 跟随（除数 = first），不再比手指跑得快
+    private var center: CGFloat { CGFloat(pos) - dragX / max(first, 1) }
+    /// 当前最接近居中的卡（触觉反馈触发用）
+    private var nearest: Int { min(max(0, Int(center.rounded())), max(0, albums.count - 1)) }
 
     private var flow: some View {
         let c = center
@@ -619,6 +809,7 @@ struct MusicHomeFlowHero: View {
         .clipped()
         .contentShape(Rectangle())
         .gesture(dragGesture)
+        .sensoryFeedback(.selection, trigger: nearest)
         .onChange(of: touching) { _, t in if !t { endTouch() } }
         .onDisappear { MusicPagerGate.shared.set(false) }
     }
@@ -633,7 +824,8 @@ struct MusicHomeFlowHero: View {
 
     @ViewBuilder private func flowCard(_ i: Int, d: CGFloat) -> some View {
         let a = albums[i]
-        let scale: CGFloat = abs(d) <= 1 ? 1 - abs(d) * 0.18 : max(0.64, 0.82 - (abs(d) - 1) * 0.05)
+        // v10 几何：scale = max(0.70, 1-|d|*0.115)；参考图侧卡约 0.84 高，取两者之间
+        let scale: CGFloat = abs(d) <= 1 ? 1 - abs(d) * 0.16 : max(0.66, 0.84 - (abs(d) - 1) * 0.06)
         let off: CGFloat = {
             let ad = abs(d)
             let r = ad <= 1 ? ad * first : first + (ad - 1) * step
@@ -654,10 +846,11 @@ struct MusicHomeFlowHero: View {
         }
         .accessibilityLabel("\(a.title)，\(a.artist)")
         .scaleEffect(scale, anchor: .top)
-        .rotation3DEffect(.degrees(Double(min(max(d, -1), 1)) * -52),
-                          axis: (x: 0, y: 1, z: 0), perspective: 0.32)
+        // v3 是 38°/透视 0.62、v10 是 31°；参考图侧卡更斜，取 46°/0.45，斜放但不糊成一条线
+        .rotation3DEffect(.degrees(Double(min(max(d, -1), 1)) * -46),
+                          axis: (x: 0, y: 1, z: 0), perspective: 0.45)
         .offset(x: off, y: card * (1 - scale) * 0.35)
-        .opacity(max(0.6, 1 - Double(abs(d)) * 0.07))
+        .opacity(max(0.55, 1 - Double(abs(d)) * 0.10))
         .zIndex(100 - Double(abs(d)))
     }
 
@@ -681,7 +874,9 @@ struct MusicHomeFlowHero: View {
         .accessibilityHidden(true)
     }
 
-    // 手势：与旧版一致（横拖暂停外层翻页，松手甩 1–2 张，首尾阻尼）
+    // 手势：横拖暂停外层翻页；1.23.292 吸附借鉴 v3 viewAligned 的落点感——
+    // 用 predictedEndTranslation 做速度投影估算松手后会滑到哪，投影落点决定吸附到哪张：
+    // 小拖动回弹原位，正常拖动换 1 张，快速甩动最多 3 张。首尾橡皮筋阻尼。
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 8)
             .updating($touching) { _, state, _ in state = true }
@@ -693,17 +888,22 @@ struct MusicHomeFlowHero: View {
                 }
                 let t = v.translation.width
                 let atEdge = (pos == 0 && t > 0) || (pos == albums.count - 1 && t < 0)
-                dragX = atEdge ? t * 0.35 : t
+                // 橡皮筋：越拉越紧（导数从 0.6 衰减），比固定 0.35 倍更像系统滚动
+                dragX = atEdge ? (t < 0 ? -1 : 1) * 140 * (1 - exp(-abs(t) / 140)) * 0.6 : t
             }
             .onEnded { v in
                 MusicPagerGate.shared.set(false)
                 guard horizontal else { return }
                 horizontal = false
-                let threshold: CGFloat = max(34, card * 0.16)
-                let movement: CGFloat = abs(v.predictedEndTranslation.width) > abs(v.translation.width) * 1.25
-                    ? v.predictedEndTranslation.width : v.translation.width
-                let steps: Int = max(1, min(2, Int(abs(movement) / threshold)))
-                go(to: pos + (movement < 0 ? steps : -steps))
+                // 速度投影：实际位移 + 预测惯性位移的一部分（全用 predicted 会过冲）
+                let inertia = v.predictedEndTranslation.width - v.translation.width
+                let projected = v.translation.width + inertia * 0.55
+                let stepWidth = max(first * 0.9, 1)
+                var steps = Int((abs(projected) / stepWidth).rounded())
+                // 拖够小半张就换一张（不用拖满整张才吸附），但纯轻触/微拖回弹
+                if steps == 0, abs(v.translation.width) > card * 0.22 { steps = 1 }
+                steps = min(steps, 3)
+                go(to: pos + (projected < 0 ? steps : -steps))
             }
     }
 
@@ -711,14 +911,14 @@ struct MusicHomeFlowHero: View {
         MusicPagerGate.shared.set(false)
         if horizontal || dragX != 0 {
             horizontal = false
-            withAnimation(.spring(response: 0.48, dampingFraction: 0.82)) { dragX = 0 }
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { dragX = 0 }
         }
     }
 
     private func go(to i: Int) {
         guard !albums.isEmpty else { return }
         let k = min(max(0, i), albums.count - 1)
-        withAnimation(.spring(response: 0.48, dampingFraction: 0.82)) {
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
             pos = k
             dragX = 0
         }
@@ -737,7 +937,7 @@ struct MusicHomeFlowHero: View {
         let i = albums.firstIndex { $0.id == current } ?? 0
         guard i != pos, dragX == 0 else { return }
         if animated {
-            withAnimation(.spring(response: 0.48, dampingFraction: 0.82)) { pos = i }
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { pos = i }
         } else {
             pos = i
         }

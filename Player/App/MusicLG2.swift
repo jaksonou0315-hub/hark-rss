@@ -362,7 +362,7 @@ struct MusicLGTrackCard: View {
     var select: MusicSelect? = nil
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
-    @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var fav = FavoriteManager.shared
 
     var body: some View {
         let now: Bool = player.current?.id == track.id
@@ -387,13 +387,10 @@ struct MusicLGTrackCard: View {
             }
             .buttonStyle(.plain)
             if heart {
-                Button { user.toggleFavorite(track.id) } label: {
-                    Image(systemName: user.isFavorite(track.id) ? "heart.fill" : "heart")
-                        .font(.system(size: 18)).foregroundStyle(MusicGlassTone.pink)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                // 1.23.291 统一收藏按钮（spring 弹跳 + 触觉）
+                FavoriteButton(isFavorite: fav.isTrackFavorite(track.id), size: 18) {
+                    fav.toggleTrack(track.id)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(user.isFavorite(track.id) ? "取消收藏" : "收藏")
             } else if !sel {
                 Button(action: action) { MusicLGCircle(icon: "play.fill", size: 34).frame(width: 44, height: 44) }
                     .buttonStyle(.plain)

@@ -333,6 +333,7 @@ struct MusicAlbumView: View {
     @ObservedObject private var bookStore = MusicStore.books      // 1.23.188 标记为音乐的书在有声书库
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var job = MusicScrapeJob.shared
     @State private var pickCover = false
     // 1.23.252 Cinematic Transition：模糊封面背景 + 封面主色（按封面缓存），标题区 / 歌曲行一次性渐次出现
@@ -514,17 +515,14 @@ struct MusicAlbumView: View {
         .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
     }
 
-    /// 播放（粉色玻璃）/ 随机（无色玻璃）两颗大胶囊 + 收藏整张专辑的玻璃圆钮
+    /// 播放（粉色玻璃）/ 随机（无色玻璃）两颗大胶囊 + 收藏专辑的玻璃圆钮
     @ViewBuilder private func albumActions(_ a: MusicAlbum, pal: AlbumPalette?) -> some View {
-        let allFav = !a.tracks.isEmpty && a.tracks.allSatisfy { user.isFavorite($0.id) }
         HStack(spacing: 12) {
             MusicLGPlayPair(height: 50, onPlay: { player.play(a.tracks) }, onShuffle: { player.play(a.tracks, shuffled: true) })
-            Button {
-                // 专辑收藏 = 整张专辑的歌都收藏
-                for t in a.tracks where user.isFavorite(t.id) == allFav { user.toggleFavorite(t.id) }
-            } label: { MusicLGCircle(icon: allFav ? "heart.fill" : "heart", on: allFav, size: 50) }
-            .buttonStyle(.plain)
-            .accessibilityLabel(allFav ? "取消收藏整张专辑" : "收藏整张专辑")
+            // 1.23.291 专辑收藏进统一收藏系统（不再把整张专辑的歌逐首塞进歌曲收藏）
+            FavoriteButton(isFavorite: fav.isAlbumFavorite(a.id), size: 20, glass: true, frameSize: 50) {
+                fav.toggleAlbum(a.id)
+            }
         }
         .frame(maxWidth: 560)
     }
@@ -684,6 +682,7 @@ struct MusicArtistView: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var fav = FavoriteManager.shared
     @State private var tint: UIColor?
     /// 多选：歌曲存歌曲 id，专辑存 "album:" + 专辑 id
     @State private var selecting = false
@@ -1020,16 +1019,14 @@ struct MusicArtistView: View {
                 .musicStagger(shown, 0, reduceMotion)
             ArtistBlurb(name: name)
                 .musicStagger(shown, 1, reduceMotion)
-            let allFav = !all.isEmpty && all.allSatisfy { user.isFavorite($0.id) }
-            // 1.23.279 参考图 15：播放（粉色玻璃）/ 随机（无色玻璃）两颗胶囊；收藏全部 = 右边玻璃圆钮（原有功能保留）
+            // 1.23.279 参考图 15：播放（粉色玻璃）/ 随机（无色玻璃）两颗胶囊；右边玻璃圆钮
+            // 1.23.291 改为收藏歌手本身（进统一收藏系统，不再逐首收藏全部歌曲）
             HStack(spacing: 12) {
                 MusicLGPlayPair(height: 48, disabled: all.isEmpty, onPlay: { player.play(all) }, onShuffle: { player.play(all, shuffled: true) })
-                Button {
-                    for t in all where user.isFavorite(t.id) == allFav { user.toggleFavorite(t.id) }
-                } label: { MusicLGCircle(icon: allFav ? "heart.fill" : "heart", on: allFav, size: 48) }
-                .buttonStyle(.plain)
-                .disabled(all.isEmpty)
-                .accessibilityLabel(allFav ? "取消收藏全部" : "收藏全部")
+                FavoriteButton(isFavorite: fav.isArtistFavorite(MusicEntity.artistID(name)),
+                               size: 19, glass: true, frameSize: 48) {
+                    fav.toggleArtist(MusicEntity.artistID(name))
+                }
             }
             .frame(maxWidth: 520)
             .padding(.horizontal, 8)
@@ -1240,6 +1237,7 @@ enum NowPlayingChrome {
 struct NowPlayingView: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var fav = FavoriteManager.shared
     @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double?
     @State private var showQueue = false
@@ -1497,15 +1495,11 @@ struct NowPlayingView: View {
             .frame(maxWidth: .infinity)
             HStack {
                 Spacer()
-                Button { user.toggleFavorite(t.id) } label: {
-                    Image(systemName: user.isFavorite(t.id) ? "heart.fill" : "heart").font(.title3)
-                        .foregroundStyle(user.isFavorite(t.id) ? Color.pink : fg)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .musicGlassCircle()
+                // 1.23.291 统一收藏按钮（spring 弹跳 + 触觉 + 玻璃圆钮）
+                FavoriteButton(isFavorite: fav.isTrackFavorite(t.id),
+                               size: 20, glass: true, frameSize: 44) {
+                    fav.toggleTrack(t.id)
                 }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(user.isFavorite(t.id) ? "取消收藏" : "收藏")
             }
         }
         .padding(.horizontal, 24)
