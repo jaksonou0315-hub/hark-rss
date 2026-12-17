@@ -168,7 +168,7 @@ final class MusicHomeAuroraEngine: ObservableObject {
         let second = rest.first.map(vivid) ?? hueShift(m, 0.09)
         let third = rest.dropFirst().first.map(vivid) ?? hueShift(m, -0.09)
         // 1.23.299 封面色向参考色板靠 45%：保留封面氛围，但不偏灰不偏棕
-        return [m, second, third, hueShift(second, 0.12)].enumerated().map { $0.element.mix(fallback[$0.offset], 0.45) }
+        return [m, second, third, hueShift(second, 0.12)].enumerated().map { $0.element.mix(fallback[$0.offset], 0.65) }   // 1.23.309 向色板靠 65%，绿色封面不把整页染绿
     }
 
     private static func hsb(_ c: [Double]) -> (h: Double, s: Double, v: Double) {
@@ -231,11 +231,12 @@ struct MusicHomeBackdrop: View {
                 // 顶部较透、隐约透出封面人像和粉紫蓝光，往下渐深托住卡片区
                 // 1.23.296 真机太黑：遮罩大幅减弱（顶 0.15→中 0.30→底 0.55），
                 // 封面氛围和粉紫蓝霓虹透得出来；卡片自带玻璃底，文字仍清晰
-                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.08), location: 0),
-                                       .init(color: MusicHomePalette.base.opacity(0.22), location: 0.45),
-                                       .init(color: MusicHomePalette.baseDeep.opacity(0.48), location: 1)],
+                // 1.23.309 绿色封面时整页发绿：遮罩加强回深蓝紫基调（顶 0.25/中 0.45/底 0.70）
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.25), location: 0),
+                                       .init(color: MusicHomePalette.base.opacity(0.45), location: 0.45),
+                                       .init(color: MusicHomePalette.baseDeep.opacity(0.70), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                LinearGradient(colors: [Self.base.opacity(0.10), .clear],
+                LinearGradient(colors: [Self.base.opacity(0.28), .clear],
                                startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.16))
             }
             .frame(width: w, height: h)
@@ -472,9 +473,9 @@ private struct MusicHomeBackdropLayer: View {
             .frame(width: width, height: height)
             .clipped()
             .blur(radius: 55)
-            .saturation(1.45)
-            .brightness(0.06)
-            .contrast(1.08)
+            .saturation(1.15)
+            .brightness(0.0)
+            .contrast(1.02)
             .scaleEffect(reduceMotion ? 1.08 : scale)
             .frame(width: width, height: height)
             .clipped()
@@ -550,7 +551,7 @@ struct MusicHomeGlass<S: Shape>: View {
     var interactive: Bool = false
 
     private var glassTint: Color {
-        tint ?? Color(red: 0.16, green: 0.18, blue: 0.45).opacity(clear ? 0.30 : 0.22)
+        tint ?? Color(red: 0.10, green: 0.12, blue: 0.42).opacity(clear ? 0.42 : 0.34)
     }
 
     var body: some View {
@@ -1665,19 +1666,19 @@ struct MusicHomeChart: View {
     /// 粉紫左/金中/蓝右，封面下沿压住台面、歌名在台面前沿下、名次章台下正中）。
     private var podiumStage: some View {
         // 霓虹横向渐变：左粉紫 → 中金 → 右蓝
-        let neon = LinearGradient(stops: [.init(color: Color(red: 1, green: 0.40, blue: 0.85).opacity(0.85), location: 0),
-                                          .init(color: Color(red: 1, green: 0.80, blue: 0.35).opacity(0.80), location: 0.5),
-                                          .init(color: Color(red: 0.35, green: 0.65, blue: 1).opacity(0.85), location: 1)],
+        let neon = LinearGradient(stops: [.init(color: Color(red: 1, green: 0.40, blue: 0.85).opacity(0.55), location: 0),
+                                          .init(color: Color(red: 1, green: 0.80, blue: 0.35).opacity(0.50), location: 0.5),
+                                          .init(color: Color(red: 0.35, green: 0.65, blue: 1).opacity(0.55), location: 1)],
                                   startPoint: .leading, endPoint: .trailing)
         return GeometryReader { g in
             ZStack(alignment: .top) {
                 // 台身：薄胶囊，极淡蓝紫填充 + 霓虹描边辉光
-                MusicHomeGlass(shape: Capsule(), tint: Color(red: 0.45, green: 0.30, blue: 0.95).opacity(0.30))
-                    .overlay { Capsule().stroke(neon, lineWidth: 2) }
-                    .shadow(color: Color(red: 0.85, green: 0.40, blue: 0.95).opacity(0.65), radius: 14)
-                    .shadow(color: Color(red: 0.35, green: 0.60, blue: 1).opacity(0.45), radius: 18)
-                    .frame(height: 36)
-                    .padding(.top, 11)
+                MusicHomeGlass(shape: Capsule(), tint: Color(red: 0.45, green: 0.30, blue: 0.95).opacity(0.34))
+                    .overlay { Capsule().stroke(neon, lineWidth: 1.2) }
+                    .shadow(color: Color(red: 0.85, green: 0.40, blue: 0.95).opacity(0.35), radius: 8)
+                    .shadow(color: Color(red: 0.35, green: 0.60, blue: 1).opacity(0.25), radius: 10)
+                    .frame(height: 42)
+                    .padding(.top, 8)
                 // 中间加高块：同样通透，只有描边和高光
                 MusicHomeGlass(shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
                                tint: Color(red: 1, green: 0.80, blue: 0.35).opacity(0.16))
@@ -1689,12 +1690,13 @@ struct MusicHomeChart: View {
                     .shadow(color: Color(red: 1, green: 0.80, blue: 0.35).opacity(0.35), radius: 10)
                     .frame(width: g.size.width * 0.34, height: 48)
                 // 顶部椭圆光环面：封面站的那个面，霓虹环最亮 + 内圈弱环（双环台面感）
-                MusicHomeGlass(shape: Ellipse(), tint: Color(red: 0.55, green: 0.40, blue: 1).opacity(0.20))
-                    .overlay { Ellipse().stroke(neon, lineWidth: 2.4) }
-                    .overlay { Ellipse().stroke(neon, lineWidth: 1.4).opacity(0.65).padding(.horizontal, 10).padding(.vertical, 4) }
-                    .shadow(color: Color(red: 0.85, green: 0.45, blue: 1).opacity(0.75), radius: 12)
-                    .shadow(color: Color(red: 1, green: 0.80, blue: 0.35).opacity(0.40), radius: 16)
-                    .frame(height: 24)
+                // 1.23.309 椭圆环收细、辉光减弱（真机过扁过亮像飞碟）
+                MusicHomeGlass(shape: Ellipse(), tint: Color(red: 0.55, green: 0.40, blue: 1).opacity(0.16))
+                    .overlay { Ellipse().stroke(neon, lineWidth: 1.2) }
+                    .overlay { Ellipse().stroke(neon, lineWidth: 0.8).opacity(0.45).padding(.horizontal, 10).padding(.vertical, 4) }
+                    .shadow(color: Color(red: 0.85, green: 0.45, blue: 1).opacity(0.35), radius: 7)
+                    .shadow(color: Color(red: 1, green: 0.80, blue: 0.35).opacity(0.20), radius: 9)
+                    .frame(height: 20)
                     .padding(.horizontal, 3)
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .top)

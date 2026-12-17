@@ -35,16 +35,14 @@ extension View {
     }
 }
 
+/// 1.23.309 不再用 GlassEffectContainer 包内容卡片：真机证明容器会把玻璃合并层
+/// 盖到卡片文字/图标之上折射（收藏六格、排行榜行、歌手常听行整片模糊看不清）。
+/// 容器只适合玻璃本身就是元素（工具栏圆钮组）的场景；内容卡片各自 glassEffect
+/// 做 background、内容在玻璃之上，才是正确层级。此处直通，保留调用点结构。
 struct GlassGroup<Content: View>: View {
     var spacing: CGFloat = 12
     @ViewBuilder var content: Content
-    var body: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
-    }
+    var body: some View { content }
 }
 
 struct AuroraBackground: View {

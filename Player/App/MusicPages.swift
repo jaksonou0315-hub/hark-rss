@@ -782,8 +782,8 @@ struct MusicArtistView: View {
             // 1.23.297 整页底深蓝紫 + 粉/蓝光晕：头图区透出歌手照，往下强渐隐到深蓝紫，
             // 封面棕色只留在头图区（真机整页棕黄浑浊）
             ZStack {
-                LinearGradient(stops: [.init(color: .clear, location: 0),
-                                       .init(color: MusicHomePalette.base.opacity(0.18), location: 0.22),
+                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.30), location: 0),   // 1.23.309 头图顶部加深，亮图上状态栏/圆钮可读
+                                       .init(color: MusicHomePalette.base.opacity(0.30), location: 0.22),
                                        .init(color: MusicHomePalette.base.opacity(0.45), location: 0.38),
                                        .init(color: MusicHomePalette.baseDeep.opacity(0.72), location: 0.50),
                                        .init(color: MusicHomePalette.baseDeep.opacity(0.88), location: 0.60),
@@ -1067,9 +1067,9 @@ struct MusicArtistView: View {
                 .multilineTextAlignment(.center).shadow(color: .black.opacity(0.45), radius: 8, y: 2)
                 .padding(.horizontal, 18).padding(.vertical, 6)
                 .background {
-                    Capsule().fill(LinearGradient(colors: [.clear, Color.black.opacity(0.42), .clear],
+                    Capsule().fill(LinearGradient(colors: [.clear, Color.black.opacity(0.62), .clear],   // 1.23.309 名字暗罩加强（亮头图上白字看不清）
                                                   startPoint: .leading, endPoint: .trailing))
-                        .blur(radius: 14)
+                        .blur(radius: 16)
                 }
                 .modifier(MusicHeaderTitle())
                 .musicStagger(shown, 0, reduceMotion)

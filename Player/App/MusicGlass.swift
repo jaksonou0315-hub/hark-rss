@@ -43,12 +43,18 @@ struct MusicGlassSurface<S: Shape>: View {
         return (tint ?? MusicGlassTone.pink).opacity(0.38)
     }
 
+    /// 1.23.309 无 tint 时默认深蓝紫染色（旧版无色 clear 玻璃在亮背景上发白、
+    /// 文字对比差）；有 tint 用 tint。玻璃只做 background，内容在玻璃之上不被折射。
+    private var glassTint: Color {
+        tint ?? Color(red: 0.10, green: 0.12, blue: 0.42).opacity(clear ? 0.38 : 0.32)
+    }
+
     @ViewBuilder private var base: some View {
         if #available(iOS 26.0, *) {
             if clear {
-                Color.clear.glassEffect(Glass.clear.tint(tint).interactive(interactive), in: shape)
+                Color.clear.glassEffect(Glass.clear.tint(glassTint).interactive(interactive), in: shape)
             } else {
-                Color.clear.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+                Color.clear.glassEffect(Glass.regular.tint(glassTint).interactive(interactive), in: shape)
             }
         } else {
             ZStack {
@@ -70,7 +76,8 @@ struct MusicGlassLite<S: Shape>: View {
     var shape: S
     var on: Bool = false
     var body: some View {
-        MusicGlassSurface(shape: shape, tint: on ? MusicGlassTone.pink.opacity(0.35) : nil, clear: true, glow: on)
+        // 1.23.309 行卡/小格改 regular 深蓝紫 tint（clear 太透、亮背景下文字发虚）
+        MusicGlassSurface(shape: shape, tint: on ? MusicGlassTone.pink.opacity(0.45) : nil, clear: false, glow: on)
     }
 }
 
@@ -83,7 +90,7 @@ extension View {
     /// 玻璃胶囊；on = 粉色染色 + 发光
     func musicGlassCapsule(_ on: Bool = false, tint: Color = MusicGlassTone.pink) -> some View {
         background {
-            MusicGlassSurface(shape: Capsule(), tint: on ? tint.opacity(0.62) : nil, glow: on, interactive: true)
+            MusicGlassSurface(shape: Capsule(), tint: on ? tint.opacity(0.78) : nil, glow: on, interactive: true)
         }
     }
 
