@@ -161,27 +161,6 @@ struct PodPressStyle: ButtonStyle {
     }
 }
 
-/// 玻璃圆钮（≥ 44pt）
-struct PodRoundIcon: View {
-    var icon: String
-    var size: CGFloat = 44
-    var ring = false
-    var body: some View {
-        Image(systemName: icon)
-            .font(.system(size: max(15, size * 0.38), weight: .semibold))
-            .foregroundStyle(PodTheme.ink)
-            .frame(width: max(44, size), height: max(44, size))
-            .background {
-                if ring {
-                    Circle().stroke(PodTheme.ink.opacity(0.42), lineWidth: 1)
-                } else {
-                    PodGlassBG(shape: Circle())
-                }
-            }
-            .contentShape(Circle())
-    }
-}
-
 /// 小状态胶囊：● RSS / 正常 / 更新失败
 struct PodBadge: View {
     var text: String
@@ -204,20 +183,30 @@ struct PodBadge: View {
     }
 }
 
-/// 分类胶囊（选中 = 荧光粉描边）
+/// 分类胶囊（选中 = 荧光粉描边；cream = 奶油页选中黑胶囊白字）
 struct PodChip: View {
     var title: String
     var on = false
     var dashed = false
     var height: CGFloat = 44
+    var cream = false
     var body: some View {
         Text(title)
-            .font(.system(size: max(14, height * 0.34), weight: on ? .semibold : .regular))
-            .foregroundStyle(on ? PodTheme.acc : PodTheme.ink)
-            .padding(.horizontal, max(14, height * 0.4))
-            .frame(minHeight: max(44, height))
+            .font(.system(size: cream ? 12 : max(14, height * 0.34), weight: on ? .semibold : .regular))
+            .foregroundStyle(cream ? (on ? Color.white : PodAddTheme.ink) : (on ? PodTheme.acc : PodTheme.ink))
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.horizontal, cream ? 13 : max(14, height * 0.4))
+            .frame(minHeight: cream ? max(36, height) : max(44, height))
             .background {
-                if dashed {
+                if cream {
+                    if dashed {
+                        Capsule().stroke(PodAddTheme.ink2.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    } else if on {
+                        Capsule().fill(PodAddTheme.ink)
+                    } else {
+                        PodAddGlassBG(shape: Capsule(), lite: true)
+                    }
+                } else if dashed {
                     Capsule().stroke(PodTheme.ink.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 } else if on {
                     Capsule().fill(PodTheme.acc.opacity(0.12)).overlay { Capsule().stroke(PodTheme.acc, lineWidth: 1) }
@@ -256,14 +245,16 @@ struct PodFlow: Layout {
     }
 }
 
-/// 细进度条（荧光粉）
+/// 细进度条（荧光粉；cream = 奶油页橙色）
 struct PodBar: View {
     var frac: Double
+    var cream = false
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(PodTheme.ink.opacity(0.16))
-                Capsule().fill(PodTheme.acc).frame(width: g.size.width * CGFloat(min(1, max(0, frac))))
+                Capsule().fill(cream ? PodAddTheme.ink.opacity(0.14) : PodTheme.ink.opacity(0.16))
+                Capsule().fill(cream ? PodAddTheme.acc : PodTheme.acc)
+                    .frame(width: g.size.width * CGFloat(min(1, max(0, frac))))
             }
         }
         .frame(height: 3)
@@ -430,15 +421,25 @@ enum PodText {
 struct PodShowRow: View {
     var show: PodcastShow
     var m: PodMetrics
+    var cream = false
     var body: some View {
         NavigationLink(value: MusicRoute.podcast(show.id)) {
-            HStack(spacing: m.f(14)) {
-                MusicCover(cover: show.artwork, size: m.f(78), corner: m.f(14))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(show.title).font(.system(size: m.f(17), weight: .medium)).lineLimit(1)
-                    Text(sub).font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2).lineLimit(1)
+            HStack(spacing: m.f(12)) {
+                MusicCover(cover: show.artwork, size: cream ? m.f(56) : m.f(78), corner: m.f(12),
+                           gen: (show.title, show.author))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(show.title)
+                        .font(.system(size: cream ? m.f(14) : m.f(17), weight: .medium))
+                        .foregroundStyle(cream ? PodAddTheme.ink : PodTheme.ink)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Text(sub).font(.system(size: cream ? m.f(11) : m.f(13)))
+                        .foregroundStyle(cream ? PodAddTheme.ink2 : PodTheme.ink2).lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if cream {
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(PodAddTheme.ink3)
+                }
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())

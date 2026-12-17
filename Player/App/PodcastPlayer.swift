@@ -1,10 +1,9 @@
 import SwiftUI
 
-// MARK: - 1.23.277 播客播放页（28）和播放列表（29）
-// 从首页「拾音」大卡 / 最近收听 / 节目页单集进入（fullScreenCover）。音乐迷你条、音乐播放页、进度条 / 音量条都没动：
-// 迷你条点开仍是原来的播放页。这里用 MusicPlayer 现有接口（toggle / seek / setBookRate / setSleep / jump），不加钩子。
-// 进度只在 PodScrubber 里观察 MusicClock，整页不跟着每秒重绘（倍速 / 定时菜单不会跳）。
-// iPad 宽（宽 ≥ 760 且宽 > 高×0.95）：左封面、右信息 + 控制 + 简介。
+// MARK: - 1.23.379 播客播放页照参考图改版：奶油白杂志风（大封面盖清玻璃、衬线单集名 + 收藏圆钮、
+// 细进度条、-15 / 大玻璃播放键 / +15、倍速 · 定时 · 关闭 · 播放列表胶囊、节目简介玻璃卡）。
+// 功能不变：进度拖动、前后 15 秒、倍速、定时关闭、播放列表、分享、收藏节目、iPad 两栏。
+// 进度只在 PodScrubber 里观察 MusicClock，整页不跟着每秒重绘。音乐播放页 / 波浪条 / 音量条没动。
 
 struct PodcastPlayerView: View {
     @ObservedObject private var player = MusicPlayer.shared
@@ -18,7 +17,7 @@ struct PodcastPlayerView: View {
         let m = PodMetrics(width: size.width, regular: hSize == .regular)
         let x: (show: PodcastShow, episode: PodcastEpisode)? = store.episode(for: player.current)
         ZStack {
-            PodPlayerBackground(artwork: x.flatMap { $0.episode.image ?? $0.show.artwork })
+            PodAddBackground()
             VStack(spacing: 0) {
                 topBar(m, x)
                 if let x {
@@ -31,29 +30,40 @@ struct PodcastPlayerView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { s in
             if abs(s.width - size.width) > 0.5 || abs(s.height - size.height) > 0.5 { size = s }
         }
-        .environment(\.colorScheme, .dark)
-        .foregroundStyle(PodTheme.ink)
-        .tint(PodTheme.acc)
+        .environment(\.colorScheme, .light)
+        .foregroundStyle(PodAddTheme.ink)
+        .tint(PodAddTheme.acc)
         .sheet(isPresented: $showQueue) { PodQueueSheet() }
     }
 
     private var wide: Bool { size.width >= 760 && size.width > size.height * 0.95 }
 
     private func topBar(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)?) -> some View {
-        HStack {
-            Button { dismiss() } label: { PodRoundIcon(icon: "chevron.down", size: m.tap(50)) }
-                .buttonStyle(PodPressStyle())
-                .accessibilityLabel("收起")
-            Spacer()
-            Text("正在播放").font(.system(size: m.f(16))).foregroundStyle(PodTheme.ink2)
+        HStack(spacing: 10) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.down").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(PodAddTheme.ink)
+                    .frame(width: 42, height: 42).podAddGlassCircle()
+            }
+            .buttonStyle(PodPressStyle())
+            .accessibilityLabel("收起")
             Spacer()
             if let x, let u = PodcastStore.url(x.episode.url) {
-                ShareLink(item: u, subject: Text(x.episode.title)) { PodRoundIcon(icon: "arrowshape.turn.up.right", size: m.tap(50)) }
-                    .buttonStyle(PodPressStyle())
-                    .accessibilityLabel("分享")
-            } else {
-                Color.clear.frame(width: m.tap(50), height: m.tap(50))
+                ShareLink(item: u, subject: Text(x.episode.title)) {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.system(size: 16, weight: .medium)).foregroundStyle(PodAddTheme.ink)
+                        .frame(width: 42, height: 42).podAddGlassCircle()
+                }
+                .buttonStyle(PodPressStyle())
+                .accessibilityLabel("分享")
             }
+            Button { showQueue = true } label: {
+                Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(PodAddTheme.ink)
+                    .frame(width: 42, height: 42).podAddGlassCircle()
+            }
+            .buttonStyle(PodPressStyle())
+            .accessibilityLabel("播放列表")
         }
         .padding(.horizontal, m.f(20))
         .padding(.top, 8)
@@ -61,53 +71,96 @@ struct PodcastPlayerView: View {
 
     private func narrowBody(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
         ScrollView {
-            VStack(spacing: m.f(22)) {
-                cover(x, side: min(size.width - m.f(56), size.height * 0.42, 560))
-                    .padding(.top, m.f(16))
+            VStack(spacing: m.f(18)) {
+                cover(x, side: min(size.width - m.f(72), size.height * 0.40, 520))
+                    .padding(.top, m.f(14))
                 titles(m, x)
                 controlsBlock(m, x)
-                PodIntroCard(text: x.episode.summary ?? x.show.summary ?? "这一期没有简介。", m: m)
+                PodIntroCard(show: x.show, text: x.episode.summary ?? x.show.summary ?? "这一期没有简介。", m: m)
             }
-            .padding(.horizontal, m.f(28))
+            .padding(.horizontal, m.f(24))
             .padding(.bottom, 40)
         }
         .scrollIndicators(.hidden)
     }
 
     private func wideBody(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
-        HStack(alignment: .center, spacing: m.f(48)) {
-            cover(x, side: min(size.width * 0.42, size.height - 160, 620))
+        HStack(alignment: .center, spacing: m.f(44)) {
+            cover(x, side: min(size.width * 0.40, size.height - 170, 600))
             ScrollView {
-                VStack(spacing: m.f(22)) {
+                VStack(spacing: m.f(18)) {
                     titles(m, x)
                     controlsBlock(m, x)
-                    PodIntroCard(text: x.episode.summary ?? x.show.summary ?? "这一期没有简介。", m: m)
+                    PodIntroCard(show: x.show, text: x.episode.summary ?? x.show.summary ?? "这一期没有简介。", m: m)
                 }
-                .padding(.vertical, m.f(30))
+                .padding(.vertical, m.f(26))
             }
             .scrollIndicators(.hidden)
-            .frame(maxWidth: 560)
+            .frame(maxWidth: 540)
         }
         .padding(.horizontal, m.f(40))
         .frame(maxHeight: .infinity)
     }
 
     private func cover(_ x: (show: PodcastShow, episode: PodcastEpisode), side: CGFloat) -> some View {
-        MusicCover(cover: x.episode.image ?? x.show.artwork, size: max(160, side), corner: max(20, side * 0.08), gen: (x.show.title, x.show.author))
-            .shadow(color: Color.black.opacity(0.5), radius: 28, y: 16)
+        let s: CGFloat = max(170, side)
+        return MusicCover(cover: x.episode.image ?? x.show.artwork, size: s, corner: max(18, s * 0.07),
+                          gen: (x.show.title, x.show.author))
+            .padding(mPad(s))
+            .background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: max(24, s * 0.09), style: .continuous)) }
+            .overlay {
+                RoundedRectangle(cornerRadius: max(24, s * 0.09), style: .continuous)
+                    .stroke(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.3),
+                                                    PodAddTheme.acc.opacity(0.20)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                LinearGradient(colors: [Color.white.opacity(0.30), Color.white.opacity(0.04), Color.clear],
+                               startPoint: .topLeading, endPoint: UnitPoint(x: 0.75, y: 0.8))
+                    .clipShape(RoundedRectangle(cornerRadius: max(24, s * 0.09), style: .continuous))
+                    .allowsHitTesting(false)
+            }
     }
 
+    private func mPad(_ s: CGFloat) -> CGFloat { max(6, s * 0.025) }
+
     private func titles(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
-        VStack(spacing: m.f(8)) {
-            Text(x.episode.title).font(.system(size: m.f(28), weight: .bold)).multilineTextAlignment(.center).lineLimit(3)
-            Text(PodText.showLine(x.show, x.episode)).font(.system(size: m.f(17))).foregroundStyle(PodTheme.ink2).lineLimit(1)
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(x.episode.title)
+                    .font(.system(size: m.f(21), weight: .bold, design: .serif))
+                    .lineLimit(3).minimumScaleFactor(0.85)
+                    .multilineTextAlignment(.leading)
+                Text(subtitle(x)).font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                store.toggleFav(x.show.id)
+                PodToast.shared.show(x.show.isFav ? "已取消收藏" : "已收藏")
+            } label: {
+                Image(systemName: x.show.isFav ? "bookmark.fill" : "bookmark")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(x.show.isFav ? PodAddTheme.acc : PodAddTheme.ink)
+                    .frame(width: 44, height: 44).podAddGlassCircle()
+            }
+            .buttonStyle(PodPressStyle())
+            .accessibilityLabel(x.show.isFav ? "取消收藏" : "收藏")
         }
         .frame(maxWidth: .infinity)
     }
 
+    private func subtitle(_ x: (show: PodcastShow, episode: PodcastEpisode)) -> String {
+        var parts: [String] = [x.show.title]
+        if let n = x.episode.number { parts.append("第 \(n) 期") }
+        if !x.show.author.isEmpty { parts.append(x.show.author) }
+        return parts.joined(separator: " · ")
+    }
+
     private func controlsBlock(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
         let dur: Double = player.duration > 0 ? player.duration : (x.episode.duration ?? 0)
-        return VStack(spacing: m.f(22)) {
+        return VStack(spacing: m.f(16)) {
             PodScrubber(duration: dur, m: m)
             PodTransport(m: m)
             PodPlayerOptions(m: m, onQueue: { showQueue = true })
@@ -117,28 +170,14 @@ struct PodcastPlayerView: View {
     private func empty(_ m: PodMetrics) -> some View {
         VStack(spacing: 14) {
             Spacer()
-            Image(systemName: "waveform").font(.system(size: 44)).foregroundStyle(PodTheme.ink2)
-            Text("现在没有在放播客").font(.system(size: m.f(20), weight: .semibold))
+            Image(systemName: "waveform").font(.system(size: 40)).foregroundStyle(PodAddTheme.ink2)
+            Text("现在没有在放播客").font(.system(size: m.f(16), weight: .semibold))
             Button { dismiss() } label: { Text("返回") }
-                .buttonStyle(PodSecondaryStyle(height: m.f(52)))
-                .frame(maxWidth: 240)
+                .buttonStyle(PodAddSecondaryStyle(height: m.f(48)))
+                .frame(maxWidth: 220)
             Spacer()
         }
         .frame(maxWidth: .infinity)
-    }
-}
-
-struct PodPlayerBackground: View {
-    var artwork: String?
-    var body: some View {
-        ZStack {
-            PodTheme.bg
-            BackgroundCrossfade(key: artwork ?? "").opacity(0.55)
-            LinearGradient(colors: [Color.black.opacity(0.25), PodTheme.bg.opacity(0.7), PodTheme.bg.opacity(0.95)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
     }
 }
 
@@ -151,15 +190,15 @@ struct PodScrubber: View {
     var body: some View {
         MusicClockView { t in
             let shown: Double = dragging ?? t
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 bar(shown)
                 HStack {
                     Text(MusicTime.text(shown))
                     Spacer()
                     Text("-" + MusicTime.text(max(0, duration - shown)))
                 }
-                .font(.system(size: m.f(14), design: .monospaced))
-                .foregroundStyle(PodTheme.ink2)
+                .font(.system(size: m.f(12), design: .monospaced))
+                .foregroundStyle(PodAddTheme.ink2)
             }
         }
     }
@@ -169,10 +208,11 @@ struct PodScrubber: View {
             let w: CGFloat = max(1, g.size.width)
             let frac: CGFloat = duration > 0 ? CGFloat(min(1, max(0, shown / duration))) : 0
             ZStack(alignment: .leading) {
-                Capsule().fill(PodTheme.ink.opacity(0.18)).frame(height: 4)
-                Capsule().fill(PodTheme.acc).frame(width: w * frac, height: 4)
+                Capsule().fill(PodAddTheme.ink.opacity(0.14)).frame(height: 4)
+                Capsule().fill(Color(red: 0.780, green: 0.627, blue: 0.463)).frame(width: w * frac, height: 4)
                 Circle().fill(Color.white).frame(width: dragging == nil ? 16 : 22, height: dragging == nil ? 16 : 22)
-                    .shadow(color: Color.black.opacity(0.3), radius: 4)
+                    .shadow(color: Color.black.opacity(0.22), radius: 4)
+                    .overlay { Circle().stroke(PodAddTheme.line, lineWidth: 0.6) }
                     .offset(x: w * frac - (dragging == nil ? 8 : 11))
             }
             .frame(maxHeight: .infinity)
@@ -202,39 +242,45 @@ struct PodScrubber: View {
     }
 }
 
-/// -15 / 播放 / +15
+/// -15 / 播放 / +15（清玻璃圆钮）
 struct PodTransport: View {
     var m: PodMetrics
     @ObservedObject private var player = MusicPlayer.shared
 
     var body: some View {
-        HStack(spacing: m.f(46)) {
+        HStack(spacing: m.f(34)) {
             Button { skip(-15) } label: {
-                Image(systemName: "gobackward.15").font(.system(size: m.f(30), weight: .regular)).frame(width: m.tap(60), height: m.tap(60))
+                Image(systemName: "gobackward.15")
+                    .font(.system(size: m.f(24), weight: .regular)).foregroundStyle(PodAddTheme.ink)
+                    .frame(width: m.f(62), height: m.f(62)).podAddGlassCircle()
+                    .contentShape(Circle())
             }
             .accessibilityLabel("后退 15 秒")
             Button { player.toggle() } label: {
                 ZStack {
-                    Circle().fill(Color.white).shadow(color: Color.black.opacity(0.35), radius: 16, y: 8)
+                    PodAddGlassBG(shape: Circle())
                     if player.loading {
-                        ProgressView().tint(PodTheme.accInk)
+                        ProgressView().tint(PodAddTheme.ink)
                     } else {
                         Image(systemName: player.playing ? "pause.fill" : "play.fill")
-                            .font(.system(size: m.f(32), weight: .bold))
-                            .foregroundStyle(PodTheme.accInk)
+                            .font(.system(size: m.f(30), weight: .bold))
+                            .foregroundStyle(PodAddTheme.ink)
                             .offset(x: player.playing ? 0 : 3)
                     }
                 }
-                .frame(width: m.f(100), height: m.f(100))
+                .frame(width: m.f(92), height: m.f(92))
+                .contentShape(Circle())
             }
             .accessibilityLabel(player.playing ? "暂停" : "播放")
             Button { skip(15) } label: {
-                Image(systemName: "goforward.15").font(.system(size: m.f(30), weight: .regular)).frame(width: m.tap(60), height: m.tap(60))
+                Image(systemName: "goforward.15")
+                    .font(.system(size: m.f(24), weight: .regular)).foregroundStyle(PodAddTheme.ink)
+                    .frame(width: m.f(62), height: m.f(62)).podAddGlassCircle()
+                    .contentShape(Circle())
             }
             .accessibilityLabel("前进 15 秒")
         }
         .buttonStyle(PodPressStyle())
-        .foregroundStyle(PodTheme.ink)
     }
 
     private func skip(_ d: Double) {
@@ -243,7 +289,7 @@ struct PodTransport: View {
     }
 }
 
-/// 倍速 · 定时关闭 · 列表
+/// 倍速 · 定时 · 关闭 · 播放列表（清玻璃胶囊）
 struct PodPlayerOptions: View {
     var m: PodMetrics
     var onQueue: () -> Void
@@ -252,15 +298,14 @@ struct PodPlayerOptions: View {
     private let sleeps: [Int] = [15, 30, 45, 60, 90]
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 8) {
             LockedMenu {
                 ForEach(rates, id: \.self) { r in
                     Button { player.setBookRate(r) } label: {
                         if abs(player.bookRate - r) < 0.01 { Label(rateText(r), systemImage: "checkmark") } else { Text(rateText(r)) }
                     }
                 }
-            } label: { item(rateText(player.bookRate) + " 倍速", icon: nil) }
-            dot
+            } label: { capsule(rateText(player.bookRate) + " 倍速", icon: nil) }
             LockedMenu {
                 Button { player.setSleep(minutes: nil, chapterEnd: true) } label: { Label("本集结束", systemImage: "stop.circle") }
                 ForEach(sleeps, id: \.self) { s in
@@ -269,24 +314,27 @@ struct PodPlayerOptions: View {
                 if player.sleepAt != nil || player.sleepChapterEnd {
                     Button(role: .destructive) { player.setSleep(minutes: nil) } label: { Label("关闭定时", systemImage: "xmark") }
                 }
-            } label: { item(sleepText, icon: "moon") }
-            dot
-            Button(action: onQueue) { item("列表", icon: "list.bullet") }
-                .buttonStyle(.plain)
+            } label: { capsule(sleepText, icon: "clock") }
+            Button { player.setSleep(minutes: nil) } label: { capsule("关闭", icon: "xmark") }
+                .buttonStyle(PodPressStyle())
+                .disabled(player.sleepAt == nil && !player.sleepChapterEnd)
+                .opacity(player.sleepAt == nil && !player.sleepChapterEnd ? 0.45 : 1)
+                .accessibilityLabel("关闭定时")
+            Button(action: onQueue) { capsule("播放列表", icon: "list.bullet") }
+                .buttonStyle(PodPressStyle())
         }
-        .font(.system(size: m.f(16)))
-        .foregroundStyle(PodTheme.ink2)
     }
 
-    private var dot: some View { Circle().fill(PodTheme.ink3).frame(width: 3, height: 3) }
-
-    private func item(_ t: String, icon: String?) -> some View {
-        HStack(spacing: 6) {
-            if let icon { Image(systemName: icon) }
-            Text(t).lineLimit(1).minimumScaleFactor(0.8)
+    private func capsule(_ t: String, icon: String?) -> some View {
+        HStack(spacing: 5) {
+            if let icon { Image(systemName: icon).font(.system(size: 11)) }
+            Text(t).font(.system(size: m.f(12), weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
         }
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .contentShape(Rectangle())
+        .foregroundStyle(PodAddTheme.ink)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: 40)
+        .podAddGlassCapsule(lite: true)
+        .contentShape(Capsule())
     }
 
     private func rateText(_ r: Float) -> String {
@@ -301,34 +349,60 @@ struct PodPlayerOptions: View {
             f.dateFormat = "HH:mm"
             return f.string(from: d) + " 关闭"
         }
-        return "定时关闭"
+        return "定时"
     }
 }
 
 struct PodIntroCard: View {
+    var show: PodcastShow
     var text: String
     var m: PodMetrics
     @State private var open = false
     var body: some View {
         VStack(alignment: .leading, spacing: m.f(10)) {
-            Text("节目简介").font(.system(size: m.f(18), weight: .bold))
-            Text(text).font(.system(size: m.f(16))).foregroundStyle(PodTheme.ink2).lineSpacing(4)
-                .lineLimit(open ? nil : 5)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("ABOUT").font(.system(size: m.f(10), weight: .semibold)).tracking(2)
+                    .foregroundStyle(PodAddTheme.ink3)
+                Text("节目简介").font(.system(size: m.f(16), weight: .bold, design: .serif))
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PodAddTheme.ink3)
+            }
+            Text(text).font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2).lineSpacing(3)
+                .lineLimit(open ? nil : 4)
                 .textSelection(.enabled)
-            if text.count > 120 {
+            if !tags.isEmpty {
+                PodFlow(spacing: 8) {
+                    ForEach(tags, id: \.self) { t in PodChip(title: t, height: m.f(34), cream: true) }
+                }
+            }
+            if text.count > 110 {
                 Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
-                    Text(open ? "收起" : "展开").font(.system(size: m.f(15), weight: .medium)).foregroundStyle(PodTheme.acc).frame(minHeight: 44)
+                    Text(open ? "收起 ⌃" : "展开更多 ⌄")
+                        .font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
+                        .frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(m.f(22))
+        .padding(m.f(18))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .podGlass(m.f(26))
+        .podAddGlass(m.f(22))
+    }
+
+    private var tags: [String] {
+        var out: [String] = []
+        if show.categoryLabel != "未分类" { out.append(show.categoryLabel) }
+        if let g = show.genre {
+            let z: String = PodcastGenre.zh(g)
+            if !out.contains(z) { out.append(z) }
+        }
+        if !show.author.isEmpty, !out.contains(show.author) { out.append(show.author) }
+        return out
     }
 }
 
-// MARK: - 播放列表（29）
+// MARK: - 播放列表（奶油版 sheet）
 
 struct PodQueueSheet: View {
     @ObservedObject private var player = MusicPlayer.shared
@@ -339,8 +413,9 @@ struct PodQueueSheet: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("播放列表").font(.title.bold()).padding(.top, 28)
-                    Text(subtitle(q)).font(.subheadline).foregroundStyle(PodTheme.ink2).padding(.top, 4).padding(.bottom, 12)
+                    Text("播放列表").font(.system(size: 20, weight: .bold, design: .serif)).padding(.top, 28)
+                    Text(subtitle(q)).font(.system(size: 12)).foregroundStyle(PodAddTheme.ink2)
+                        .padding(.top, 4).padding(.bottom, 12)
                     LazyVStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(q.enumerated()), id: \.element.id) { i, t in
                             row(t, i).id(t.id)
@@ -354,8 +429,12 @@ struct PodQueueSheet: View {
                 if let c = player.current?.id { proxy.scrollTo(c, anchor: .center) }
             }
         }
-        .foregroundStyle(PodTheme.ink)
-        .podSheet([.medium, .large])
+        .foregroundStyle(PodAddTheme.ink)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+        .presentationBackground { PodAddBackground() }
+        .environment(\.colorScheme, .light)
     }
 
     private func subtitle(_ q: [MusicTrack]) -> String {
@@ -368,17 +447,19 @@ struct PodQueueSheet: View {
         let now: Bool = i == player.index
         let e: PodcastEpisode? = store.episode(for: t)?.episode
         return Button { if !now { player.jump(to: i) } } label: {
-            HStack(spacing: 14) {
-                MusicCover(cover: t.cover, size: 56, corner: 12)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text((now ? "▶ " : "") + t.title).font(.system(size: 17, weight: now ? .semibold : .regular))
-                        .foregroundStyle(now ? PodTheme.acc : PodTheme.ink).lineLimit(1)
-                    Text(meta(t, e)).font(.system(size: 14)).foregroundStyle(PodTheme.ink2).lineLimit(1)
+            HStack(spacing: 12) {
+                MusicCover(cover: t.cover, size: 50, corner: 10)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text((now ? "▶ " : "") + t.title)
+                        .font(.system(size: 14, weight: now ? .semibold : .regular))
+                        .foregroundStyle(now ? PodAddTheme.acc : PodAddTheme.ink)
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                    Text(meta(t, e)).font(.system(size: 12)).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 8)
-            .frame(minHeight: 56)
+            .padding(.vertical, 7)
+            .frame(minHeight: 54)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -1,8 +1,9 @@
 import SwiftUI
 
-// MARK: - 1.23.277 节目详情（23–27）：封面 + PODCAST + 节目名、简介、主理人、自动更新 / 分类 / 来源卡、
-// 播放全部 / 收藏 / 继续收听 / ⋯；标签 节目 · 介绍 · 相似推荐。iPad 宽屏左右两栏（左信息、右标签内容）。
-// 名字 PodcastShowView 不变（MusicRouteView 的 .podcast 路由、书架 zoom 转场照旧）。
+// MARK: - 1.23.378 节目页照参考图改版：奶油白杂志风（大封面盖清玻璃 + 集数胶囊、衬线标题、
+// 播放全部黑胶囊 + 继续收听玻璃卡、收藏 / 分享 / 更多圆钮、全部单集列表），字号按手机收小。
+// 功能不变：播放全部、继续收听、收藏、分享、更多（刷新 / 自动更新 / 编辑 / 拷贝 RSS / 取消订阅）、
+// 节目 · 介绍 · 相似推荐标签、单集排序与长按菜单、下拉刷新、iPad 两栏。顶部 / 底部原菜单不动。
 
 enum PodDetailTab: String, CaseIterable {
     case episodes = "节目", intro = "介绍", similar = "相似推荐"
@@ -27,7 +28,6 @@ struct PodcastShowView: View {
     @State private var pendingEdit = false
     @State private var showPlayer = false
 
-    /// 1.23.268 推入时就预取背景素材，背景和 zoom 同步出现
     init(id: UUID) {
         self.id = id
         let art = PodcastStore.shared.show(id)?.artwork
@@ -48,14 +48,15 @@ struct PodcastShowView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
         }
-        .background { PodDetailBackground(artwork: store.show(id)?.artwork, wide: m.wide) }
+        .background { PodAddBackground() }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
         .toolbar { toolbarItems }
-        .environment(\.colorScheme, .dark)
-        .foregroundStyle(PodTheme.ink)
-        .tint(PodTheme.acc)
+        .environment(\.colorScheme, .light)
+        .foregroundStyle(PodAddTheme.ink)
+        .tint(PodAddTheme.acc)
         .podToastHost()
         .sheet(isPresented: $showMore, onDismiss: afterMore) {
             PodDetailMoreSheet(id: id, onEdit: { pendingEdit = true; showMore = false },
@@ -75,22 +76,31 @@ struct PodcastShowView: View {
     }
 
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            if let s = store.show(id) {
-                Button { showMore = true } label: { Image(systemName: "ellipsis") }
-                    .accessibilityLabel("更多")
-                if let u = URL(string: s.website ?? s.feed) {
-                    ShareLink(item: u, subject: Text(s.title)) { Image(systemName: "arrowshape.turn.up.right") }
-                        .accessibilityLabel("分享")
-                }
+        ToolbarItem(placement: .topBarLeading) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(PodAddTheme.ink)
+                    .frame(width: 42, height: 42).podAddGlassCircle()
             }
+            .buttonStyle(PodPressStyle())
+            .accessibilityLabel("返回")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            NavigationLink(value: MusicRoute.podcastPage(.search(""))) {
+                Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(PodAddTheme.ink)
+                    .frame(width: 42, height: 42).podAddGlassCircle()
+            }
+            .buttonStyle(PodPressStyle())
+            .accessibilityLabel("搜索")
         }
     }
 
     private var gone: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 40)).foregroundStyle(PodTheme.ink2)
-            Text("已取消订阅").font(.headline)
+        VStack(spacing: 14) {
+            Image(systemName: "antenna.radiowaves.left.and.right")
+                .font(.system(size: 36)).foregroundStyle(PodAddTheme.ink2)
+            Text("已取消订阅").font(.system(size: 16, weight: .semibold))
         }
     }
 
@@ -102,7 +112,7 @@ struct PodcastShowView: View {
                 }
                 .frame(width: min(460, max(340, width * 0.4)))
                 ScrollView {
-                    VStack(alignment: .leading, spacing: m.f(18)) {
+                    VStack(alignment: .leading, spacing: m.f(16)) {
                         tabs(m)
                         tabContent(s, m)
                     }
@@ -113,7 +123,7 @@ struct PodcastShowView: View {
             .padding(.horizontal, m.f(28))
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: m.f(20)) {
+                VStack(alignment: .leading, spacing: m.f(18)) {
                     header(s, m)
                     tabs(m)
                     tabContent(s, m)
@@ -131,7 +141,7 @@ struct PodcastShowView: View {
     }
 
     private func tabs(_ m: PodMetrics) -> some View {
-        PodTabs(titles: PodDetailTab.allCases.map(\.rawValue), selected: tab.rawValue, m: m) { t in
+        PodTabs(titles: PodDetailTab.allCases.map(\.rawValue), selected: tab.rawValue, m: m, cream: true) { t in
             withAnimation(.easeOut(duration: 0.2)) { tab = PodDetailTab(rawValue: t) ?? .episodes }
         }
     }
@@ -169,26 +179,6 @@ struct PodcastShowView: View {
     }
 }
 
-/// 背景：封面模糊 + 主色（缓存好的素材，不在 body 里解码），下沉到近黑
-struct PodDetailBackground: View {
-    var artwork: String?
-    var wide: Bool
-    var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .top) {
-                PodTheme.bg
-                BackgroundCrossfade(key: artwork ?? "")
-                    .frame(height: wide ? g.size.height : min(g.size.height, max(420, g.size.width * 1.25)))
-                    .opacity(0.6)
-                LinearGradient(colors: [Color.black.opacity(0.25), PodTheme.bg.opacity(0.55), PodTheme.bg],
-                               startPoint: .top, endPoint: UnitPoint(x: 0.5, y: wide ? 1 : 0.55))
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-    }
-}
-
 // MARK: - 头部
 
 struct PodDetailHeader: View {
@@ -198,107 +188,150 @@ struct PodDetailHeader: View {
     var onResume: () -> Void
     var onMore: () -> Void
     var onIntro: () -> Void
+    @ObservedObject private var resume = MusicResume.podcasts
 
     var body: some View {
-        VStack(alignment: .leading, spacing: m.f(16)) {
-            titleRow
-            if let sum = show.summary {
+        VStack(spacing: m.f(12)) {
+            cover
+            Text(show.title)
+                .font(.system(size: m.f(26), weight: .bold, design: .serif))
+                .multilineTextAlignment(.center)
+                .lineLimit(2).minimumScaleFactor(0.75)
+                .padding(.top, m.f(4))
+            Text("播客 · " + show.categoryLabel + (show.author.isEmpty ? "" : " · " + show.author))
+                .font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            HStack(spacing: 6) {
+                Circle().fill(PodAddTheme.good).frame(width: 6, height: 6)
+                Text(PodcastStore.cadence(show) + " · 已更新至 \(show.episodes.count) 集")
+                    .font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
+            }
+            if let sum = show.summary, !sum.isEmpty {
                 Button(action: onIntro) {
-                    Text(sum).font(.system(size: m.f(16))).foregroundStyle(PodTheme.ink2).lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(spacing: 4) {
+                        Text(sum).font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2)
+                            .lineSpacing(3).lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text("更多 ⌄").font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink3)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-            hostLine
-            PodInfoCard(show: show, m: m)
-            actions
+            playRow.padding(.top, m.f(6))
+            actionRow.padding(.top, m.f(2))
         }
-        .padding(.top, m.f(24))
+        .padding(.top, m.f(6))
     }
 
-    private var titleRow: some View {
-        HStack(alignment: .center, spacing: m.f(18)) {
-            MusicCover(cover: show.artwork, size: m.f(150), corner: m.f(22), gen: (show.title, show.author))
-                .shadow(color: Color.black.opacity(0.45), radius: 16, y: 10)
-            VStack(alignment: .leading, spacing: m.f(10)) {
-                HStack(spacing: 5) {
-                    Image(systemName: "mic.fill").font(.system(size: 11))
-                    Text("PODCAST").font(.system(size: m.f(13), weight: .bold)).tracking(1.5)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .podGlassCapsule(lite: true)
-                Text(show.title)
-                    .font(.system(size: m.f(34), weight: .heavy))
-                    .lineLimit(3)
-                    .minimumScaleFactor(0.6)
+    private var cover: some View {
+        let side: CGFloat = min(m.f(252), max(200, m.width * 0.66))
+        return MusicCover(cover: show.artwork, size: side, corner: m.f(20), gen: (show.title, show.author))
+            .padding(m.f(7))
+            .background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: m.f(26), style: .continuous)) }
+            .overlay {
+                RoundedRectangle(cornerRadius: m.f(26), style: .continuous)
+                    .stroke(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.3),
+                                                    PodAddTheme.acc.opacity(0.22)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
-        }
-    }
-
-    private var hostLine: some View {
-        HStack(spacing: 10) {
-            Text(String(show.author.isEmpty ? show.title.prefix(1) : show.author.prefix(1)))
-                .font(.system(size: m.f(14), weight: .bold))
-                .foregroundStyle(PodTheme.accInk)
-                .frame(width: m.f(32), height: m.f(32))
-                .background(Circle().fill(PodTheme.acc))
-            if show.author.isEmpty {
-                Text("\(show.episodes.count) 期节目").font(.system(size: m.f(15))).foregroundStyle(PodTheme.ink2)
-            } else {
-                NavigationLink(value: MusicRoute.bookPerson(show.author)) {
-                    Text("主理人 · \(show.author) · \(show.episodes.count) 期节目")
-                        .font(.system(size: m.f(15))).foregroundStyle(PodTheme.ink2).lineLimit(1)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
+            .overlay(alignment: .topTrailing) {
+                Label("\(show.episodes.count) 集", systemImage: "play.fill")
+                    .font(.system(size: m.f(11), weight: .semibold)).foregroundStyle(PodAddTheme.ink)
+                    .padding(.horizontal, 10).frame(minHeight: 30)
+                    .podAddGlassCapsule()
+                    .padding(m.f(14))
             }
-        }
     }
 
-    private var actions: some View {
+    private var resumeEpisode: PodcastEpisode? {
+        let r = MusicResume.podcasts
+        let ts: [MusicTrack] = PodcastStore.shared.tracks(show)
+        if let i = ts.firstIndex(where: { r.position($0.id) != nil }) { return show.episodes[i] }
+        if let i = ts.firstIndex(where: { !r.finished($0.id) }) { return show.episodes[i] }
+        return show.episodes.first
+    }
+
+    private var playRow: some View {
         HStack(spacing: m.f(12)) {
             Button(action: onPlayAll) { Label("播放全部", systemImage: "play.fill") }
-                .buttonStyle(PodPrimaryStyle(height: m.f(58)))
-                .frame(maxWidth: m.f(240))
-            Button { PodcastStore.shared.toggleFav(show.id); PodToast.shared.show(show.isFav ? "已取消收藏" : "已收藏") } label: {
-                PodRoundIcon(icon: show.isFav ? "bookmark.fill" : "bookmark", size: m.f(58), ring: true)
-            }
-            .buttonStyle(PodPressStyle())
-            .accessibilityLabel(show.isFav ? "取消收藏" : "收藏")
-            Button(action: onResume) { PodRoundIcon(icon: "gobackward", size: m.f(58), ring: true) }
+                .buttonStyle(PodAddPrimaryStyle(height: m.f(52)))
+                .frame(maxWidth: .infinity)
+            Button(action: onResume) { resumeCard }
                 .buttonStyle(PodPressStyle())
+                .frame(maxWidth: .infinity)
                 .accessibilityLabel("继续收听")
-            Button(action: onMore) { PodRoundIcon(icon: "ellipsis", size: m.f(58), ring: true) }
+        }
+    }
+
+    private var resumeCard: some View {
+        let e: PodcastEpisode? = resumeEpisode
+        let tid: String = e.map { PodcastStore.trackId($0, show) } ?? ""
+        let frac: Double = resume.progress(tid) ?? 0
+        return HStack(spacing: m.f(10)) {
+            MusicCover(cover: e?.image ?? show.artwork, size: m.f(38), corner: m.f(10),
+                       gen: (show.title, show.author))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("继续收听 ›").font(.system(size: m.f(13), weight: .semibold))
+                    .foregroundStyle(PodAddTheme.ink).lineLimit(1)
+                Text(e?.title ?? "最新一集").font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink2)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                HStack(spacing: 8) {
+                    PodBar(frac: frac, cream: true)
+                    if let remain = PodText.remain(tid, e?.duration) {
+                        Text(remain).font(.system(size: m.f(10))).foregroundStyle(PodAddTheme.ink3).lineLimit(1)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, m.f(12))
+        .frame(minHeight: m.f(52))
+        .podAddGlass(m.f(26))
+        .contentShape(Rectangle())
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 0) {
+            actionItem(show.isFav ? "heart.fill" : "heart", "收藏") {
+                PodcastStore.shared.toggleFav(show.id)
+                PodToast.shared.show(show.isFav ? "已取消收藏" : "已收藏")
+            }
+            if let u = URL(string: show.website ?? show.feed) {
+                ShareLink(item: u, subject: Text(show.title)) {
+                    actionLabel("square.and.arrow.up", "分享")
+                }
                 .buttonStyle(PodPressStyle())
-                .accessibilityLabel("更多")
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("分享")
+            }
+            actionItem("ellipsis", "更多", action: onMore)
         }
+    }
+
+    private func actionItem(_ icon: String, _ t: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { actionLabel(icon, t) }
+            .buttonStyle(PodPressStyle())
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel(t)
+    }
+
+    private func actionLabel(_ icon: String, _ t: String) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(icon == "heart.fill" ? PodAddTheme.acc : PodAddTheme.ink)
+                .frame(width: 48, height: 48).podAddGlassCircle()
+            Text(t).font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink2)
+        }
+        .contentShape(Rectangle())
     }
 }
 
-struct PodInfoCard: View {
-    var show: PodcastShow
-    var m: PodMetrics
-    var body: some View {
-        VStack(spacing: m.f(8)) {
-            row("自动更新", show.auto ? "已开启" : "已关闭")
-            row("分类", show.categoryLabel)
-            row("来源", show.viaLabel)
-        }
-        .padding(.horizontal, m.f(22)).padding(.vertical, m.f(16))
-        .podGlass(m.f(24))
-    }
-    private func row(_ k: String, _ v: String) -> some View {
-        HStack {
-            Text(k).foregroundStyle(PodTheme.ink2)
-            Spacer()
-            Text(v)
-        }
-        .font(.system(size: m.f(15)))
-    }
-}
-
-// MARK: - 节目（单集列表）
+// MARK: - 全部单集
 
 struct PodEpisodeList: View {
     var show: PodcastShow
@@ -309,31 +342,31 @@ struct PodEpisodeList: View {
 
     var body: some View {
         let list: [PodcastEpisode] = sorted
-        VStack(alignment: .leading, spacing: m.f(8)) {
+        VStack(alignment: .leading, spacing: m.f(6)) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("全部节目").font(.system(size: m.f(19), weight: .bold))
-                Text("(\(show.episodes.count))").font(.system(size: m.f(17))).foregroundStyle(PodTheme.ink2)
+                Text("全部单集").font(.system(size: m.f(17), weight: .bold, design: .serif))
+                Text("\(show.episodes.count)").font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2)
                 Spacer()
                 LockedMenu {
                     Picker("排序", selection: $sort) {
                         ForEach(PodEpisodeSort.allCases, id: \.self) { s in Text(s.rawValue).tag(s) }
                     }
                 } label: {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .font(.system(size: m.f(18), weight: .semibold))
-                        .foregroundStyle(PodTheme.ink)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    Label("排序", systemImage: "arrow.up.arrow.down")
+                        .font(.system(size: m.f(12), weight: .medium)).foregroundStyle(PodAddTheme.ink)
+                        .padding(.horizontal, 12).frame(minHeight: 36)
+                        .podAddGlassCapsule(lite: true)
                 }
                 .accessibilityLabel("排序")
             }
             if list.isEmpty {
-                Text(sort == .unplayed ? "全部听完了" : "还没有单集").font(.system(size: m.f(15))).foregroundStyle(PodTheme.ink2).padding(.vertical, 20)
+                Text(sort == .unplayed ? "全部听完了" : "还没有单集")
+                    .font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2).padding(.vertical, 18)
             }
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(list) { e in
                     PodcastEpisodeRow(show: show, episode: e, m: m, openPlayer: openPlayer)
-                    Rectangle().fill(PodTheme.line).frame(height: 0.6)
+                    Rectangle().fill(PodAddTheme.line).frame(height: 0.6)
                 }
             }
         }
@@ -350,47 +383,63 @@ struct PodEpisodeList: View {
     }
 }
 
-/// 一集（节目详情）
 struct PodcastEpisodeRow: View {
     var show: PodcastShow
     var episode: PodcastEpisode
     var m: PodMetrics
     var openPlayer: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var resume = MusicResume.podcasts
 
     var body: some View {
         let tid: String = PodcastStore.trackId(episode, show)
         let now: Bool = player.current?.id == tid
-        HStack(alignment: .center, spacing: m.f(14)) {
+        HStack(alignment: .center, spacing: m.f(12)) {
             Button { open(now) } label: { info(tid, now: now) }
                 .buttonStyle(PodPressStyle())
-            Button { toggle(now) } label: {
-                Image(systemName: now && player.playing ? "pause.fill" : "play.fill")
-                    .font(.system(size: m.f(14), weight: .bold))
-                    .foregroundStyle(PodTheme.ink)
-                    .frame(width: m.tap(48), height: m.tap(48))
-                    .podGlassCircle()
-                    .contentShape(Circle())
+            VStack(spacing: 5) {
+                Button { toggle(now) } label: {
+                    Image(systemName: now && player.playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 14, weight: .bold)).foregroundStyle(PodAddTheme.ink)
+                        .offset(x: now && player.playing ? 0 : 1.5)
+                        .frame(width: 46, height: 46).podAddGlassCircle()
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PodPressStyle())
+                .accessibilityLabel(now && player.playing ? "暂停" : "播放")
+                if resume.finished(tid) {
+                    Text("已听").font(.system(size: m.f(10), weight: .medium))
+                        .foregroundStyle(PodAddTheme.good)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Capsule().fill(PodAddTheme.good.opacity(0.14)))
+                } else if let remain = PodText.remain(tid, episode.duration) {
+                    Text(remain).font(.system(size: m.f(10))).foregroundStyle(PodAddTheme.acc)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
             }
-            .buttonStyle(PodPressStyle())
-            .accessibilityLabel(now && player.playing ? "暂停" : "播放")
+            .frame(width: m.f(58))
         }
-        .padding(.vertical, m.f(14))
+        .padding(.vertical, m.f(12))
         .lockedContextMenu { menuItems(tid) }
     }
 
     private func info(_ tid: String, now: Bool) -> some View {
-        HStack(alignment: .top, spacing: m.f(14)) {
-            MusicCover(cover: episode.image ?? show.artwork, size: m.f(104), corner: m.f(18))
-            VStack(alignment: .leading, spacing: m.f(5)) {
-                Text(titleText).font(.system(size: m.f(17), weight: .bold))
-                    .foregroundStyle(now ? PodTheme.acc : PodTheme.ink).lineLimit(2)
+        HStack(alignment: .top, spacing: m.f(12)) {
+            MusicCover(cover: episode.image ?? show.artwork, size: m.f(62), corner: m.f(12),
+                       gen: (show.title, show.author))
+                .padding(3)
+                .background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: m.f(14), style: .continuous), lite: true) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(titleText)
+                    .font(.system(size: m.f(14), weight: .semibold))
+                    .foregroundStyle(now ? PodAddTheme.acc : PodAddTheme.ink)
+                    .lineLimit(2).minimumScaleFactor(0.85)
                     .multilineTextAlignment(.leading)
-                Text(meta(tid)).font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2).lineLimit(1)
-                if let sum = episode.summary {
-                    Text(sum).font(.system(size: m.f(14))).foregroundStyle(PodTheme.ink2).lineLimit(2)
-                        .multilineTextAlignment(.leading)
+                if let sum = episode.summary, !sum.isEmpty {
+                    Text(sum).font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
+                        .lineLimit(2).multilineTextAlignment(.leading)
                 }
+                Text(meta).font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink3).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -398,15 +447,14 @@ struct PodcastEpisodeRow: View {
     }
 
     private var titleText: String {
-        if let n = episode.number, !episode.title.contains("\(n)") { return "第\(n)期：" + episode.title }
+        if let n = episode.number, !episode.title.contains("\(n)") { return "E\(n) · " + episode.title }
         return episode.title
     }
 
-    private func meta(_ tid: String) -> String {
+    private var meta: String {
         var parts: [String] = []
+        if episode.date != nil { parts.append(PodText.ago(episode.date)) }
         if let mm = PodText.minutes(episode.duration) { parts.append(mm) }
-        if episode.date != nil { parts.append(PodText.day(episode.date)) }
-        if let r = PodText.remain(tid, episode.duration) { parts.append(r) }
         return parts.joined(separator: " · ")
     }
 
@@ -442,16 +490,16 @@ struct PodAboutBlock: View {
     var show: PodcastShow
     var m: PodMetrics
     var body: some View {
-        VStack(alignment: .leading, spacing: m.f(14)) {
-            Text("关于这个播客").font(.system(size: m.f(19), weight: .bold))
-            if let sum = show.summary {
-                Text(sum).font(.system(size: m.f(16))).foregroundStyle(PodTheme.ink2).lineSpacing(4)
+        VStack(alignment: .leading, spacing: m.f(10)) {
+            Text("关于这个播客").font(.system(size: m.f(16), weight: .bold, design: .serif))
+            if let sum = show.summary, !sum.isEmpty {
+                Text(sum).font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2).lineSpacing(3)
             }
-            PodFlow(spacing: 10) {
-                ForEach(tags, id: \.self) { t in PodChip(title: t, height: m.f(40)) }
+            PodFlow(spacing: 8) {
+                ForEach(tags, id: \.self) { t in PodChip(title: t, height: m.f(36), cream: true) }
             }
         }
-        .padding(.top, m.f(18))
+        .padding(.top, m.f(14))
     }
     private var tags: [String] {
         var out: [String] = [show.categoryLabel]
@@ -474,28 +522,31 @@ struct PodIntroBlock: View {
             row("来源", show.viaLabel)
             row("添加于", PodText.day(show.addedAt).isEmpty ? "—" : PodText.day(show.addedAt))
             if let n = show.note, !n.isEmpty { row("备注", n) }
-            if let sum = show.summary {
-                Text(sum).font(.system(size: m.f(16))).foregroundStyle(PodTheme.ink2).lineSpacing(4)
-                    .padding(.top, m.f(20))
+            if let sum = show.summary, !sum.isEmpty {
+                Text(sum).font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2).lineSpacing(3)
+                    .padding(.top, m.f(16))
                     .textSelection(.enabled)
             }
             if let w = show.website, let u = URL(string: w) {
-                Link(destination: u) { Label("节目官网", systemImage: "safari").font(.system(size: m.f(15))) }
-                    .frame(minHeight: 44)
-                    .padding(.top, 8)
+                Link(destination: u) {
+                    Label("节目官网", systemImage: "safari").font(.system(size: m.f(13), weight: .medium))
+                }
+                .foregroundStyle(PodAddTheme.acc)
+                .frame(minHeight: 44)
+                .padding(.top, 6)
             }
         }
     }
     private func row(_ k: String, _ v: String) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .top) {
-                Text(k).foregroundStyle(PodTheme.ink2)
+                Text(k).foregroundStyle(PodAddTheme.ink2)
                 Spacer(minLength: 16)
-                Text(v).multilineTextAlignment(.trailing)
+                Text(v).foregroundStyle(PodAddTheme.ink).multilineTextAlignment(.trailing)
             }
-            .font(.system(size: m.f(17)))
-            .padding(.vertical, m.f(16))
-            Rectangle().fill(PodTheme.line).frame(height: 0.6)
+            .font(.system(size: m.f(13)))
+            .padding(.vertical, m.f(13))
+            Rectangle().fill(PodAddTheme.line).frame(height: 0.6)
         }
     }
 }
@@ -506,19 +557,19 @@ struct PodSimilarBlock: View {
     @ObservedObject private var store = PodcastStore.shared
     var body: some View {
         let list: [PodcastShow] = similar
-        VStack(alignment: .leading, spacing: m.f(16)) {
-            Text("来自你的书架").font(.system(size: m.f(13))).foregroundStyle(PodTheme.acc)
-                .padding(.horizontal, 12).padding(.vertical, 5)
-                .background(Capsule().stroke(PodTheme.acc.opacity(0.7), lineWidth: 1))
+        VStack(alignment: .leading, spacing: m.f(12)) {
+            Text("来自你的书架").font(.system(size: m.f(11), weight: .medium)).foregroundStyle(PodAddTheme.acc)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Capsule().stroke(PodAddTheme.acc.opacity(0.6), lineWidth: 1))
             if list.isEmpty {
-                Text("书架上还没有别的节目。").font(.system(size: m.f(15))).foregroundStyle(PodTheme.ink2)
+                Text("书架上还没有别的节目。").font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2)
             }
-            ForEach(list) { s in PodShowRow(show: s, m: m) }
+            ForEach(list) { s in PodShowRow(show: s, m: m, cream: true) }
             NavigationLink(value: MusicRoute.podcastPage(.search(query))) {
                 Label("在 Apple 播客目录找相似的", systemImage: "magnifyingglass")
             }
-            .buttonStyle(PodSecondaryStyle(height: m.f(50)))
-            .padding(.top, 8)
+            .buttonStyle(PodAddSecondaryStyle(height: m.f(48)))
+            .padding(.top, 6)
         }
     }
     private var query: String {
@@ -533,7 +584,7 @@ struct PodSimilarBlock: View {
     }
 }
 
-// MARK: - ⋯（27）：刷新 / 自动更新 / 收藏 / 编辑分类、备注与收藏 / 拷贝 RSS / 取消订阅（只做动作，不跳页）
+// MARK: - 更多 / 编辑（奶油版 sheet）
 
 struct PodDetailMoreSheet: View {
     var id: UUID
@@ -544,19 +595,20 @@ struct PodDetailMoreSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(store.show(id)?.title ?? "播客").font(.title2.bold()).lineLimit(1)
-                .padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 10)
+            Text(store.show(id)?.title ?? "播客")
+                .font(.system(size: 20, weight: .bold, design: .serif)).lineLimit(1)
+                .padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 8)
             row("刷新", "arrow.clockwise", trailing: refreshing ? AnyView(ProgressView().controlSize(.small)) : nil) { refresh() }
             divider
-            HStack(spacing: 14) {
-                Image(systemName: "arrow.triangle.2.circlepath").frame(width: 26)
-                Toggle("自动更新", isOn: autoBinding).tint(PodTheme.acc)
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.triangle.2.circlepath").frame(width: 24)
+                Toggle("自动更新", isOn: autoBinding).tint(PodAddTheme.acc)
             }
-            .font(.system(size: 17))
-            .padding(.horizontal, 24).frame(minHeight: 58)
+            .font(.system(size: 14))
+            .padding(.horizontal, 24).frame(minHeight: 54)
             divider
             Group {
-                row(isFav ? "取消收藏" : "收藏", isFav ? "star.fill" : "star", trailing: nil) {
+                row(isFav ? "取消收藏" : "收藏", isFav ? "heart.fill" : "heart", trailing: nil) {
                     store.toggleFav(id)
                 }
                 divider
@@ -571,8 +623,12 @@ struct PodDetailMoreSheet: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(PodTheme.ink)
-        .podSheet([.medium, .large])
+        .foregroundStyle(PodAddTheme.ink)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+        .presentationBackground { PodAddBackground() }
+        .environment(\.colorScheme, .light)
     }
 
     private var isFav: Bool { store.show(id)?.isFav == true }
@@ -580,19 +636,19 @@ struct PodDetailMoreSheet: View {
         Binding(get: { store.show(id)?.auto ?? true }, set: { store.setAuto(id, $0) })
     }
 
-    private var divider: some View { Rectangle().fill(PodTheme.line).frame(height: 0.6).padding(.horizontal, 24) }
+    private var divider: some View { Rectangle().fill(PodAddTheme.line).frame(height: 0.6).padding(.horizontal, 24) }
 
     private func row(_ t: String, _ icon: String, trailing: AnyView?, red: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: icon).frame(width: 26)
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 24)
                 Text(t)
                 Spacer()
                 if let trailing { trailing }
             }
-            .font(.system(size: 17))
-            .foregroundStyle(red ? PodTheme.bad : PodTheme.ink)
-            .padding(.horizontal, 24).frame(minHeight: 58)
+            .font(.system(size: 14))
+            .foregroundStyle(red ? PodAddTheme.bad : PodAddTheme.ink)
+            .padding(.horizontal, 24).frame(minHeight: 54)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -621,11 +677,12 @@ struct PodEditSheet: View {
         NavigationStack {
             PodMeasure { m in
                 ScrollView {
-                    PodOptionsForm(opts: $opts, m: m)
+                    PodOptionsForm(opts: $opts, m: m, cream: true)
                         .padding(.horizontal, m.f(20))
                         .padding(.vertical, 16)
                 }
             }
+            .background { PodAddBackground() }
             .navigationTitle("编辑")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -633,9 +690,13 @@ struct PodEditSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("保存") { save(); dismiss() }.fontWeight(.semibold) }
             }
         }
-        .foregroundStyle(PodTheme.ink)
-        .tint(PodTheme.acc)
-        .podSheet([.large])
+        .foregroundStyle(PodAddTheme.ink)
+        .tint(PodAddTheme.acc)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+        .presentationBackground { PodAddBackground() }
+        .environment(\.colorScheme, .light)
         .onAppear {
             guard !loaded, let s = store.show(id) else { return }
             loaded = true
