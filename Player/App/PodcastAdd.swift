@@ -90,10 +90,7 @@ struct PodcastAddFlow: View {
                 .accessibilityLabel("返回")
             }
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 6) {
-                    Text(title).font(.headline)
-                    if let i = dotIndex { PodStepDots(index: i) }
-                }
+                Text(title).font(.headline)
             }
         }
         .sheet(isPresented: $showHelp) { PodLinkHelpSheet() }
@@ -152,16 +149,16 @@ struct PodcastAddFlow: View {
     // MARK: 1 选择方式
 
     private func chooseView(_ m: PodMetrics) -> some View {
-        VStack(spacing: m.f(14)) {
+        VStack(spacing: m.f(10)) {
             Image(systemName: "waveform")
-                .font(.system(size: m.f(34), weight: .medium))
+                .font(.system(size: m.f(26), weight: .medium))
                 .foregroundStyle(PodTheme.acc)
-                .frame(width: m.f(96), height: m.f(96))
-                .podGlass(m.f(26))
-                .padding(.top, m.f(16))
-            Text("选择添加方式").font(.system(size: m.f(34), weight: .bold)).padding(.top, m.f(14))
-            Text("支持多种链接，轻松导入").font(.system(size: m.f(17))).foregroundStyle(PodTheme.ink2)
-            VStack(spacing: m.f(16)) {
+                .frame(width: m.f(72), height: m.f(72))
+                .podGlass(m.f(20))
+                .padding(.top, m.f(8))
+            Text("选择添加方式").font(.system(size: m.f(26), weight: .bold)).padding(.top, m.f(10))
+            Text("支持多种链接，轻松导入").font(.system(size: m.f(15))).foregroundStyle(PodTheme.ink2)
+            VStack(spacing: m.f(12)) {
                 Button { rssMode = false; go(.input) } label: {
                     PodOptionCard(icon: "link", title: "平台分享链接", desc: "支持 Apple Podcasts 链接 · 智能解析", m: m)
                 }
@@ -175,16 +172,16 @@ struct PodcastAddFlow: View {
                 }
                 .buttonStyle(PodPressStyle())
             }
-            .padding(.top, m.f(24))
+            .padding(.top, m.f(18))
             HStack(spacing: m.f(18)) {
                 NavigationLink(value: MusicRoute.podcastPage(.opml)) { Text("导入 OPML").frame(minHeight: 44) }
                 Rectangle().fill(PodTheme.line).frame(width: 1, height: 18)
                 NavigationLink(value: MusicRoute.podcastPage(.history)) { Text("导入记录").frame(minHeight: 44) }
             }
-            .font(.system(size: m.f(17)))
+            .font(.system(size: m.f(15)))
             .foregroundStyle(PodTheme.acc)
             .buttonStyle(.plain)
-            .padding(.top, m.f(24))
+            .padding(.top, m.f(14))
         }
     }
 
@@ -195,7 +192,7 @@ struct PodcastAddFlow: View {
         let existing: PodcastShow? = store.existing(forLink: link)
         return VStack(spacing: m.f(16)) {
             PodGlowIcon(icon: "link", m: m)
-            Text("粘贴播客链接").font(.system(size: m.f(34), weight: .bold))
+            Text("粘贴播客链接").font(.system(size: m.f(28), weight: .bold))
             Text(rssMode ? "输入节目的 RSS 地址，通常以 .xml 或 /feed 结尾" : "支持 Apple Podcasts 分享链接或 RSS 地址；小宇宙、Spotify 等平台暂不能直接导入")
                 .font(.system(size: m.f(16))).foregroundStyle(PodTheme.ink2).multilineTextAlignment(.center)
             linkField(m).padding(.top, m.f(12))
@@ -279,7 +276,7 @@ struct PodcastAddFlow: View {
             VStack(spacing: m.f(14)) {
                 MusicCover(cover: s.artwork, size: min(m.f(270), 320), corner: m.f(30), gen: (s.title, s.author))
                     .shadow(color: Color.black.opacity(0.5), radius: 20, y: 12)
-                Text(s.title).font(.system(size: m.f(32), weight: .bold)).multilineTextAlignment(.center).padding(.top, m.f(10))
+                Text(s.title).font(.system(size: m.f(28), weight: .bold)).multilineTextAlignment(.center).padding(.top, m.f(10))
                 if !s.author.isEmpty {
                     Text("主理人：" + s.author).font(.system(size: m.f(17))).foregroundStyle(PodTheme.ink2).multilineTextAlignment(.center)
                 }
@@ -337,7 +334,7 @@ struct PodcastAddFlow: View {
                 .frame(width: m.f(150), height: m.f(150))
                 .background(Circle().fill(PodTheme.acc).shadow(color: PodTheme.acc.opacity(0.45), radius: 30))
                 .padding(.top, m.f(70))
-            Text("添加成功！").font(.system(size: m.f(34), weight: .bold)).padding(.top, m.f(14))
+            Text("添加成功！").font(.system(size: m.f(28), weight: .bold)).padding(.top, m.f(14))
             Text(opts.onShelf ? "已将「\(name)」\n加入你的播客书架" : "已添加「\(name)」\n（没有放到首页书架）")
                 .font(.system(size: m.f(17))).foregroundStyle(PodTheme.ink2).multilineTextAlignment(.center).lineSpacing(4)
             VStack(spacing: m.f(14)) {
@@ -377,7 +374,7 @@ struct PodcastAddFlow: View {
                             .offset(x: m.f(14), y: m.f(14))
                     }
                     .padding(.top, m.f(60))
-                Text("你已经添加过这个播客").font(.system(size: m.f(30), weight: .bold)).multilineTextAlignment(.center).padding(.top, m.f(20))
+                Text("你已经添加过这个播客").font(.system(size: m.f(26), weight: .bold)).multilineTextAlignment(.center).padding(.top, m.f(20))
                 Text(dupeText(s)).font(.system(size: m.f(17))).foregroundStyle(PodTheme.ink2).multilineTextAlignment(.center)
                 VStack(spacing: m.f(14)) {
                     NavigationLink(value: MusicRoute.podcast(s.id)) { Text("打开播客") }
@@ -490,18 +487,19 @@ struct PodOptionCard: View {
     var desc: String
     var m: PodMetrics
     var body: some View {
-        HStack(spacing: m.f(16)) {
-            Image(systemName: icon).font(.system(size: m.f(24))).foregroundStyle(PodTheme.acc).frame(width: m.f(36))
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.system(size: m.f(20), weight: .bold))
-                Text(desc).font(.system(size: m.f(15))).foregroundStyle(PodTheme.ink2).multilineTextAlignment(.leading)
+        HStack(spacing: m.f(14)) {
+            Image(systemName: icon).font(.system(size: m.f(20))).foregroundStyle(PodTheme.acc).frame(width: m.f(30))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: m.f(17), weight: .semibold)).lineLimit(1)
+                Text(desc).font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2)
+                    .lineLimit(1).minimumScaleFactor(0.85)
             }
             Spacer(minLength: 6)
-            Image(systemName: "chevron.right").foregroundStyle(PodTheme.ink2)
+            Image(systemName: "chevron.right").font(.system(size: m.f(14), weight: .semibold)).foregroundStyle(PodTheme.ink2)
         }
-        .padding(.horizontal, m.f(20)).padding(.vertical, m.f(20))
+        .padding(.horizontal, m.f(18)).padding(.vertical, m.f(14))
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-        .podGlass(m.f(34))
+        .podGlass(m.f(24))
         .contentShape(Rectangle())
     }
 }
