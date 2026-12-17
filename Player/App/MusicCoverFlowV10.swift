@@ -23,7 +23,8 @@ enum MusicFlowGeometry {
         return d < 0 ? -r : r
     }
     static func zIndex(_ d: CGFloat) -> Double { 100 - Double(abs(d)) }
-    static func opacity(_ d: CGFloat) -> Double { max(0.45, 1 - Double(abs(d)) * 0.12) }
+    // 1.23.287 参考图 03：两侧封面更亮、露出更多，不发灰
+    static func opacity(_ d: CGFloat) -> Double { max(0.55, 1 - Double(abs(d)) * 0.08) }
     /// 玻璃边只在中间那张显示，拖动时随位置淡入淡出
     static func rim(_ d: CGFloat) -> Double { Double(max(0, 1 - abs(d) * 1.4)) }
 
@@ -35,7 +36,8 @@ enum MusicFlowGeometry {
         }
         let ww: CGFloat = w > 0 ? w : 390
         let c: CGFloat = max(112, ww * 0.345)
-        return (c, ww * 0.245, ww * 0.135)
+        // 1.23.287 参考图 03：第一张离中心更远（0.255 宽），两侧封面露出更多；之后每张 0.13 宽
+        return (c, ww * 0.255, ww * 0.13)
     }
 
     /// 透视（参考图两侧封面上下边几乎平行，比 v10 的 0.62 弱）
@@ -103,7 +105,8 @@ struct MusicCoverFlow: View {
                 card(i, cover: m.card, rim: MusicFlowGeometry.rim(d))
                     .scaleEffect(MusicFlowGeometry.scale(d), anchor: .top)
                     .rotation3DEffect(.degrees(MusicFlowGeometry.rotation(d)), axis: (x: 0, y: 1, z: 0), perspective: MusicFlowGeometry.perspective)
-                    .offset(x: MusicFlowGeometry.offset(d, m.first, m.step), y: m.card * (1 - MusicFlowGeometry.scale(d)) * 0.5)
+                    // 1.23.287 参考图 03：两侧封面上沿只比中间低一点（原来低太多）
+                    .offset(x: MusicFlowGeometry.offset(d, m.first, m.step), y: m.card * (1 - MusicFlowGeometry.scale(d)) * 0.32)
                     .opacity(MusicFlowGeometry.opacity(d))
                     .zIndex(MusicFlowGeometry.zIndex(d))
             }
@@ -204,7 +207,7 @@ private struct MusicFlowCard: View {
     /// 玻璃边可见度 0…1（中间 = 1，两侧 = 0）
     var rim: Double = 0
 
-    private var inset: CGFloat { (width * 0.045).rounded() }
+    private var inset: CGFloat { (width * 0.05).rounded() }   // 1.23.287 参考图 03 玻璃边稍厚一点
     private var outerR: CGFloat { width * 0.1 }
     private var innerR: CGFloat { max(6, width * 0.1 - inset) }
 
@@ -243,7 +246,8 @@ private struct MusicFlowCard: View {
         let shape = RoundedRectangle(cornerRadius: outerR, style: .continuous)
         return ZStack {
             shape.fill(.ultraThinMaterial).opacity(0.55)
-            shape.fill(LinearGradient(colors: [Color.white.opacity(0.30), Color.white.opacity(0.08), Color(red: 0.75, green: 0.6, blue: 1).opacity(0.18)],
+            // 1.23.287 参考图 03：玻璃边更亮、更通透
+            shape.fill(LinearGradient(colors: [Color.white.opacity(0.42), Color.white.opacity(0.10), Color(red: 0.75, green: 0.6, blue: 1).opacity(0.22)],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))
             shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.18), Color(red: 1, green: 0.6, blue: 0.85).opacity(0.55)],
                                               startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.4)
@@ -257,16 +261,16 @@ private struct MusicFlowCard: View {
             .frame(width: width - inset * 2, height: width * MusicFlowGeometry.reflection, alignment: .top)
             .clipped()
             .mask { MusicFlowCard.fade }
-            .blur(radius: 1.5)
-            .opacity(0.6)
+            .blur(radius: 0.8)   // 1.23.287 参考图 03 倒影更清晰、更亮
+            .opacity(0.85)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 
     private static var fade: LinearGradient {
         LinearGradient(
-        stops: [.init(color: .white.opacity(0.45), location: 0),
-                .init(color: .white.opacity(0.14), location: 0.45),
+        stops: [.init(color: .white.opacity(0.65), location: 0),
+                .init(color: .white.opacity(0.28), location: 0.45),
                 .init(color: .clear, location: 1)],
         startPoint: .top, endPoint: .bottom)
     }
@@ -350,11 +354,11 @@ struct MusicFlowHero: View {
         ZStack(alignment: .top) {
             MusicCoverFlow(albums: albums, current: $current, width: w)
             VStack(spacing: 0) {
-                Color.clear.frame(height: card + 9)
+                Color.clear.frame(height: card + 7)   // 1.23.287 参考图 03 页码点贴在中间卡下面
                 MusicFlowDots(count: albums.count, index: idx)
                 if albums.indices.contains(idx) {
                     caption(albums[idx])
-                        .padding(.top, 12)
+                        .padding(.top, 10)
                         .animation(.easeInOut(duration: 0.25), value: idx)
                 }
             }
@@ -365,14 +369,14 @@ struct MusicFlowHero: View {
 
     private func caption(_ a: MusicAlbum) -> some View {
         let k: CGFloat = MusicLG.k(w)
-        return VStack(spacing: 4) {
+        return VStack(spacing: 3) {
             Text(a.title.isEmpty ? "未知专辑" : a.title)
-                .font(.system(size: 21 * k, weight: .semibold))
+                .font(.system(size: 20 * k, weight: .semibold))   // 1.23.287 参考图 03 专辑名 / 歌手
                 .lineLimit(1)
                 .contentTransition(.opacity)
                 .shadow(color: .black.opacity(0.5), radius: 6)
             Text(ArtistAlias.display(a.artist))
-                .font(.system(size: 14 * k, weight: .regular))
+                .font(.system(size: 13 * k, weight: .regular))
                 .foregroundStyle(Color.white.opacity(0.6))
                 .lineLimit(1)
         }

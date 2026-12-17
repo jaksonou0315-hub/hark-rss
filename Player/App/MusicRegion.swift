@@ -313,7 +313,7 @@ struct MusicRegionRow: View {
         let list = MusicRegion.allCases.filter { (cnt[$0] ?? 0) > 0 }
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Text("地区").font(.system(size: 22, weight: .bold)).padding(.top, 22).padding(.bottom, 8)
+                Text("地区").font(.system(size: 22, weight: .bold)).padding(.top, 24).padding(.bottom, 10)   // 1.23.287 参考图 02
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 10) {
                         ForEach(list, id: \.self) { r in
@@ -350,25 +350,25 @@ struct MusicRegionRow: View {
     /// 1.23.94 用户：越来越丑，要小——小胶囊卡：左边一张小封面，右边名字 + 首数，玻璃底
     /// 1.23.275 液态玻璃小胶囊：圆形小封面 + 名字 / 首数，仍是一排横滑
     private func card(_ r: MusicRegion, count: Int, covers: [String]) -> some View {
-        // 1.23.279 参考图 03：玻璃圆角卡，左边方形小封面，右边 地区名 / 「3,210 首」
-        HStack(spacing: 12) {
+        // 1.23.287 参考图 02：小玻璃胶囊卡（约 118 × 50），左边方形小封面 38，右边 地区名 16 / 「3,210 首」12
+        HStack(spacing: 10) {
             if let c = covers.first {
-                MusicCover(cover: c, size: 46, corner: 10).musicCoverRim(10)
+                MusicCover(cover: c, size: 38, corner: 9).musicCoverRim(9)
             } else {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 46, height: 46)
+                    .frame(width: 38, height: 38)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(r.title).font(.system(size: 18, weight: .bold)).lineLimit(1)
-                Text("\(MusicLG.count(count)) 首").font(.system(size: 14)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(r.title).font(.system(size: 16, weight: .bold)).lineLimit(1)
+                Text("\(MusicLG.count(count)) 首").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 8)
-        .frame(minWidth: 150)
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 22, style: .continuous), clear: true) }
+        .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 6)
+        .frame(minWidth: 118)
+        .contentShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
+        .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 25, style: .continuous), clear: true) }
     }
 }
 
