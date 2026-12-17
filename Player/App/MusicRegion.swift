@@ -643,9 +643,9 @@ struct MusicRegionRow: View {
         let list = MusicRegion.allCases.filter { (cnt[$0] ?? 0) > 0 }
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Text("地区").font(.system(size: 18.5, weight: .bold)).padding(.top, 18).padding(.bottom, 7)   // 1.23.288 参考图分区标题 20pt
+                Text("地区").font(.system(size: 18.5, weight: .bold)).padding(.top, 12).padding(.bottom, 5)   // 1.23.351 主页间距收紧
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 10) {
+                    LazyHStack(spacing: 8) {
                         ForEach(list, id: \.self) { r in
                             NavigationLink(value: MusicRoute.region(r.rawValue)) { card(r, count: cnt[r] ?? 0, covers: covers[r] ?? []) }
                                 .buttonStyle(.plain)
@@ -741,7 +741,7 @@ struct MusicRegionView: View {
         ScrollView {
             // 1.23.313 地区页紧凑化（参考图一屏看到 Cover/地区名/按钮/分段/歌手/专辑/歌曲开头）：
             // Cover 卡 34%≈134、地区名 22、播放钮高 38、头像总直径 58、专辑外宽 76、歌曲行 44
-            VStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .center, spacing: 8) {   // 1.23.353 地区页间距收紧照主页
                 RegionFan(covers: Array(albumsSorted.compactMap(\.cover).prefix(5)), colors: region.colors, width: w)
                 VStack(spacing: 2) {
                     Text(region.title).font(.system(size: 22, weight: .heavy))
@@ -769,10 +769,10 @@ struct MusicRegionView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if tracks.isEmpty {
-                    Text("这里还没有歌").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+                    Text("这里还没有歌").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 24)
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 6)
+            .padding(.horizontal, 16).padding(.top, 4)
             .padding(.bottom, 110)
         }
         .background { MusicUnifiedBackdrop() }   // 1.23.348 与主页统一（原地区专属模糊封面背景取消）
@@ -784,7 +784,9 @@ struct MusicRegionView: View {
 
     // MARK: 全部：歌手一排 → 专辑一排 → 歌曲（前 30 首，查看全部切到歌曲）
 
-    @ViewBuilder private func overview(_ artists: [MusicArtist], _ albums: [MusicAlbum], _ tracks: [MusicTrack]) -> some View {
+    private func overview(_ artists: [MusicArtist], _ albums: [MusicAlbum], _ tracks: [MusicTrack]) -> some View {
+        // 1.23.353 分区标题到内容 5、分区间距 12，照主页紧凑密度
+        VStack(alignment: .leading, spacing: 5) {
         if !artists.isEmpty {
             sectionHeader("歌手") { tab = 0 }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -798,7 +800,7 @@ struct MusicRegionView: View {
         if !albums.isEmpty {
             sectionHeader("专辑") { tab = 1 }
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 10) {
+                LazyHStack(alignment: .top, spacing: 8) {
                     ForEach(albums.prefix(30)) { a in albumTile(a, side: 66) }   // 外宽约 76
                 }
                 .padding(.horizontal, 16).padding(.vertical, 2)
@@ -809,6 +811,8 @@ struct MusicRegionView: View {
             sectionHeader("歌曲") { tab = 2 }
             songCard(tracks, limit: 30)
         }
+        }
+        .padding(.top, -3)   // 首个分区标题上距与主栈间距相抵，分段到首分区仍 12
     }
 
     private func sectionHeader(_ title: String, more: @escaping () -> Void) -> some View {
@@ -817,7 +821,7 @@ struct MusicRegionView: View {
             Spacer()
             Button(action: more) { MusicLGSeeAll() }.buttonStyle(.plain)
         }
-        .padding(.top, 2)   // +VStack 间距 10 = 分区间距 12
+        .padding(.top, 7)   // +VStack 间距 5 = 分区间距 12（1.23.353）
     }
 
     private func artistTile(_ a: MusicArtist, side: CGFloat) -> some View {
@@ -854,7 +858,7 @@ struct MusicRegionView: View {
     private func artistGrid(_ artists: [MusicArtist]) -> some View {
         let g = MusicLayout.artistGrid(MusicLayout.readable(mWidth, hSize) - 32, hSize, phoneInset: 32 + 28 + 24)    // 1.23.275 iPad 多列
         let side: CGFloat = g.side
-        return LazyVGrid(columns: g.cols, spacing: 16) {
+        return LazyVGrid(columns: g.cols, spacing: 12) {   // 1.23.353 行距收紧
             ForEach(artists) { a in
                 NavigationLink(value: MusicZoom.artistRoute(a.name, "region")) {
                     // 1.23.302 与歌手列表同款头像组件（多级兜底 + 玻璃环），不再登记 zoom（真机空圆）
@@ -875,7 +879,7 @@ struct MusicRegionView: View {
     }
 
     private func albumGrid(_ albums: [MusicAlbum]) -> some View {
-        LazyVGrid(columns: cols, spacing: 18) {
+        LazyVGrid(columns: cols, spacing: 12) {   // 1.23.353 行距收紧
             ForEach(albums) { a in albumTile(a, side: nil) }
         }
     }
@@ -891,7 +895,7 @@ struct MusicRegionView: View {
                 }
             }
         }
-        .padding(.vertical, 4).padding(.horizontal, 10)
+        .padding(.vertical, 2).padding(.horizontal, 10)
         .musicRowStatic(18)
     }
 

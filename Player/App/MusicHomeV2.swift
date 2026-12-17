@@ -910,7 +910,7 @@ private struct MusicHomeHeader<Dest: Hashable>: View {
                     .buttonStyle(.plain)
             }
         }
-        .padding(.top, 18).padding(.bottom, 7)
+        .padding(.top, 12).padding(.bottom, 5)   // 1.23.351 分区间距/标题到内容收紧照参考图紧凑密度
     }
 }
 
@@ -959,12 +959,12 @@ struct MusicHomeV2: View {
             }
             MusicHomeShrink(hero: false) {
                 playButtons(all)
-                    .padding(.top, flow.isEmpty ? 0 : 10)
+                    .padding(.top, flow.isEmpty ? 0 : 8)
             }
             continueSection
             favoritesSection
             if wide {
-                HStack(alignment: .top, spacing: 24) {
+                HStack(alignment: .top, spacing: 16) {
                     MusicHomeChart().frame(maxWidth: .infinity, alignment: .topLeading)
                     VStack(alignment: .leading, spacing: 0) { recentAlbumsSection }
                         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -1005,14 +1005,14 @@ struct MusicHomeV2: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: 继续听（1.23.347 小字体照参考图：歌名 13/歌手 11/时长 10 自动缩字完整显示，播放钮 22；高 54，封面 36）
+    // MARK: 继续听（1.23.350 歌名 14/歌手 10/时长 10，卡面压暗保对比；347 自动缩字、播放钮 22；高 54，封面 36）
 
     @ViewBuilder private var continueSection: some View {
         let cols: Int = wide ? 3 : 2
         let list = Array(user.resolve(user.recent).filter { store.kind(of: $0) == .music }.prefix(cols * 2))
         if !list.isEmpty {
             MusicHomeHeader(title: "继续听", route: MusicRoute.recent)
-            let gap: CGFloat = 8
+            let gap: CGFloat = 7
             let cardW: CGFloat = floor((contentW - gap * CGFloat(cols - 1)) / CGFloat(cols))
             let grid: [GridItem] = Array(repeating: GridItem(.fixed(cardW), spacing: gap), count: cols)
             GlassGroup(spacing: gap) {
@@ -1031,11 +1031,12 @@ struct MusicHomeV2: View {
             HStack(spacing: 7) {
                 MusicCover(cover: t.cover, size: MusicLG.rowCover, corner: 9, gen: (t.title, t.artist)).musicCoverRim(9)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title).font(.system(size: 13, weight: .semibold))
+                    Text(t.title).font(.system(size: 14, weight: .semibold))
                         .lineLimit(1).minimumScaleFactor(0.6).allowsTightening(true)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
-                    Text(t.artist).font(.system(size: 11))
-                        .foregroundStyle(MusicHomePalette.textSecondary)
+                    // 1.23.350 歌手名缩小一档并提亮：雾紫白在亮粉紫卡面上看不清
+                    Text(t.artist).font(.system(size: 10))
+                        .foregroundStyle(Color.white.opacity(0.85))
                         .lineLimit(1).minimumScaleFactor(0.7).allowsTightening(true)
                     continueProgress(t, now: now)
                 }
@@ -1045,7 +1046,14 @@ struct MusicHomeV2: View {
             .padding(.leading, 8).padding(.trailing, 4)
             .frame(width: width, height: 54)
             .contentShape(Rectangle())
-            .musicHomeGlass(16)
+            // 1.23.350 卡面压暗：清玻璃 tint 0.14 挡不住亮粉紫镜面背景透入，
+            // 深紫 tint 抬到 0.30、玻璃后垫午夜海军蓝 0.32，歌手名/时长才看得清；
+            // 只压继续听卡，全局玻璃与背景不动，极光仍透过
+            .musicHomeGlass(16, tint: MusicHomePalette.deepPurple.opacity(0.30))
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(MusicHomePalette.midnightNavy.opacity(0.32))
+            }
         }
         .buttonStyle(MusicHomeCardPressStyle())
         .lockedContextMenu { TrackMenu(tracks: [t]) }
@@ -1058,14 +1066,14 @@ struct MusicHomeV2: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     MusicHairline(frac: e / max(player.duration, 1))
                     Text("\(MusicTime.text(e)) / \(MusicTime.text(player.duration))")
-                        .font(.system(size: 10)).monospacedDigit().foregroundStyle(MusicHomePalette.textSecondary)
+                        .font(.system(size: 10)).monospacedDigit().foregroundStyle(Color.white.opacity(0.75))
                 }
             }
             .padding(.top, 1)
         } else if let d = t.duration {
             VStack(alignment: .trailing, spacing: 2) {
                 MusicHairline(frac: 0)
-                Text(MusicTime.text(d)).font(.system(size: 10)).monospacedDigit().foregroundStyle(MusicHomePalette.textSecondary)
+                Text(MusicTime.text(d)).font(.system(size: 10)).monospacedDigit().foregroundStyle(Color.white.opacity(0.75))
             }
             .padding(.top, 1)
         }
@@ -1077,18 +1085,18 @@ struct MusicHomeV2: View {
         VStack(alignment: .leading, spacing: 0) {
             MusicHomeHeader(title: "我的收藏", route: MusicRoute.favorites)
             if wide {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     if let openTab {
                         ForEach(entries, id: \.0) { e in entryTile(e, open: openTab, height: 78) }
                     }
                     likedTile(height: 78, compact: true).frame(width: 142)
                 }
             } else {
-                let gap: CGFloat = 8
+                let gap: CGFloat = 7
                 let likedW: CGFloat = min(140, floor(contentW * 0.355))   // 1.23.305 我喜欢的大卡约屏宽 35%
                 let tileH: CGFloat = 52
-                GlassGroup(spacing: 10) {
-                HStack(alignment: .top, spacing: 10) {
+                GlassGroup(spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
                     likedTile(height: tileH * 2 + gap, compact: false)
                         .frame(width: likedW)
                     if let openTab {
@@ -1162,26 +1170,27 @@ struct MusicHomeV2: View {
                         .buttonStyle(.plain)
                 }
             }
-            .padding(.top, 18).padding(.bottom, 7)
+            .padding(.top, 12).padding(.bottom, 5)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 10) {
+                LazyHStack(alignment: .top, spacing: 8) {
                     ForEach(top, id: \.name) { a in
                         NavigationLink(value: MusicZoom.artistRoute(a.name, "home")) {
                             VStack(spacing: 4) {
                                 // 1.23.289 不再把整个头像复合视图登记为 zoom 来源（真机整圆不可见），
                                 // 点进歌手页走普通推入；头像本身改用 MusicCover，保证必然显示
-                                MusicHomeArtistAvatar(name: a.name, candidates: a.covers, side: 74)   // 1.23.305 头像总直径约 82（屏宽 21%，4 个+露下一个）
+                                MusicHomeArtistAvatar(name: a.name, candidates: a.covers, side: 84)   // 1.23.352 头像增大：总直径约 92（屏宽 23%），厚玻璃环按总直径 12% 同步
                                 Text(ArtistAlias.display(a.name)).font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(Color.white)
                                     .lineLimit(1).truncationMode(.tail)
-                                Text("\(a.plays) 次").font(.system(size: 11)).foregroundStyle(MusicHomePalette.textSecondary)
+                                Text("\(a.plays) 次").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.78))
                             }
-                            .frame(width: 82)
+                            .frame(width: 92)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 4)
+                .padding(.vertical, 2)
             }
             .padding(.horizontal, -16)
         }
@@ -1242,10 +1251,10 @@ struct MusicHomeV2: View {
                 NavigationLink(value: MusicRoute.recentAlbums) { MusicLGSeeAll() }
                     .buttonStyle(.plain)
             }
-            .padding(.top, 18).padding(.bottom, 7)
+            .padding(.top, 12).padding(.bottom, 5)
             if wide {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12, alignment: .top)],
-                          alignment: .leading, spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10, alignment: .top)],
+                          alignment: .leading, spacing: 10) {
                     ForEach(list) { a in
                         NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: nil) }
                             .buttonStyle(MusicHomeAlbumPressStyle(border: true))
@@ -1254,7 +1263,7 @@ struct MusicHomeV2: View {
                 }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 10) {
+                    LazyHStack(alignment: .top, spacing: 8) {
                         ForEach(list) { a in
                             NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: 80) }   // 1.23.305 最近添加封面约屏宽 20%（4 张+露下一张）
                                 .buttonStyle(MusicHomeAlbumPressStyle(border: true))
@@ -1262,7 +1271,7 @@ struct MusicHomeV2: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 2)
                 }
                 .padding(.horizontal, -16)
             }
@@ -1729,8 +1738,8 @@ struct MusicHomeChart: View {
                 Spacer(minLength: 8)
                 NavigationLink(value: MusicRoute.chart) { MusicLGSeeAll() }.buttonStyle(.plain)
             }
-            .padding(.top, 18)
-            filters.padding(.top, 8)
+            .padding(.top, 12)
+            filters.padding(.top, 6)
             if list.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.bar.xaxis").font(.system(size: 28)).foregroundStyle(MusicHomePalette.textSecondary)
@@ -1739,12 +1748,12 @@ struct MusicHomeChart: View {
                     Text("听过的歌会按次数排在这里").font(.system(size: 12)).foregroundStyle(MusicHomePalette.textSecondary)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 26)
-                .musicHomeGlass(20).padding(.top, 12)
+                .musicHomeGlass(20).padding(.top, 8)
             } else {
-                podium(Array(list.prefix(3))).padding(.top, 12)
+                podium(Array(list.prefix(3))).padding(.top, 8)
                 rows(list)
                 Text("根据本机的播放记录统计。").font(.system(size: 11)).foregroundStyle(MusicHomePalette.textSecondary)
-                    .frame(maxWidth: .infinity).padding(.top, 8)
+                    .frame(maxWidth: .infinity).padding(.top, 6)
             }
         }
     }
@@ -1994,7 +2003,7 @@ struct MusicHomeChart: View {
                     }
                 }
             }
-            .padding(.top, 10)
+            .padding(.top, 8)
             if list.count > 6 {
                 Button { withAnimation { expanded.toggle() } } label: {
                     Text(expanded ? "收起" : "展开前 \(min(20, list.count)) 名")
@@ -2004,7 +2013,7 @@ struct MusicHomeChart: View {
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 8)
+                .padding(.top, 6)
             }
         }
     }
