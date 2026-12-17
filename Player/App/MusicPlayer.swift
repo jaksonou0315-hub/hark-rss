@@ -1161,7 +1161,8 @@ final class MusicPlayer: ObservableObject {
     private func startTimer() {
         guard timer == nil else { return }
         // 开了淡入淡出时 MPV / VLC 靠定时调音量，刷新快一点
-        timer = Timer.scheduledTimer(withTimeInterval: MusicAudioPrefs.fade > 0 ? 0.1 : 0.5, repeats: true) { _ in
+        // 1.23.301 0.5→0.25：进度 thumb/时间更新更密，配合滑杆 linear 插值连续推进
+        timer = Timer.scheduledTimer(withTimeInterval: MusicAudioPrefs.fade > 0 ? 0.1 : 0.25, repeats: true) { _ in
             MainActor.assumeIsolated { MusicPlayer.shared.tick() }
         }
     }

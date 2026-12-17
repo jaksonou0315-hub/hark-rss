@@ -609,7 +609,7 @@ struct RadioBadge: View {
             .foregroundStyle(ink)
             .padding(.horizontal, max(size * 0.05, 5))
             .padding(.vertical, max(size * 0.025, 3))
-            .background(fill, in: Capsule())
+            .background { MusicGlassSurface(shape: Capsule(), tint: fill) }
             .overlay { Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.6) }
     }
 }

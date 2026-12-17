@@ -122,7 +122,7 @@ struct ArtistTitleChip: View {
             Button(action: play) {
                 Image(systemName: "play.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(tint)
                     .frame(width: 30, height: 30)
-                    .background(Color.white, in: Circle())
+                    .background { MusicGlassSurface(shape: Circle(), tint: Color.white.opacity(0.85), interactive: true) }
             }
             .buttonStyle(.plain)
             .opacity(showPlay ? 1 : 0)

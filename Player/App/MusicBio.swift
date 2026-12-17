@@ -280,7 +280,7 @@ struct ArtistAboutCard: View {
                         }
                     }
                     .padding(16)
-                    .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), clear: true) }
                     .padding(.horizontal, 16)
                     Text("来源：" + ([r?.source].compactMap { $0 } + (f.born != nil || f.genres != nil ? ["MusicBrainz"] : [])).joined(separator: " · "))
                         .font(.caption2).foregroundStyle(.white.opacity(0.45)).padding(.horizontal, 20).padding(.top, 8)

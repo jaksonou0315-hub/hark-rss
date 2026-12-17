@@ -124,7 +124,7 @@ struct MusicSelectBar: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 16))
+        .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), clear: true) }
         .padding(.horizontal, 12).padding(.bottom, 6)
         .disabled(busy)
     }
@@ -204,7 +204,7 @@ struct MusicDeleteHost: ViewModifier {
                 if c.busy {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在删除源文件…").font(.footnote) }
                         .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(Color.black.opacity(0.8), in: Capsule()).padding(.top, 6)
+                        .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.35)) }.padding(.top, 6)
                 }
             }
     }

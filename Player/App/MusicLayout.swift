@@ -38,15 +38,17 @@ enum MusicLayout {
 }
 
 extension MusicLayout {
-    /// 圆头像歌手格子：手机一行三个、边长按窗口宽（原样）；iPad regular 宽 ≥ 560 按宽度多列，头像 ≤ 170
+    /// 圆头像歌手格子（1.23.302）：手机一行四个、头像内径约 74（加玻璃环总直径约 82，
+    /// 与主页「常听艺术家」同款、只是按 4 列收小）；iPad regular 宽 ≥ 560 按宽度多列，内径 ≤ 76
     @MainActor static func artistGrid(_ width: CGFloat, _ size: UserInterfaceSizeClass?, phoneInset: CGFloat) -> (cols: [GridItem], side: CGFloat) {
         if size == .regular && width >= 560 {
-            let n: Int = max(3, Int((width + 14) / 164))
-            let side: CGFloat = min(170, floor((width - 14 * CGFloat(n - 1)) / CGFloat(n)) - 8)
-            return (Array(repeating: GridItem(.flexible(), spacing: 14), count: n), side)
+            let n: Int = max(4, Int((width + 12) / 100))
+            let side: CGFloat = min(76, floor((width - 12 * CGFloat(n - 1)) / CGFloat(n)) - 8)
+            return (Array(repeating: GridItem(.flexible(), spacing: 12), count: n), max(56, side))
         }
-        let side: CGFloat = floor((Device.windowSize.width - phoneInset) / 3)
-        return (Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), side)
+        let w: CGFloat = width > 0 ? width : Device.windowSize.width - phoneInset
+        let side: CGFloat = min(76, floor((w - 30) / 4) - 8)
+        return (Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), max(56, side))
     }
 
     /// 列表页在 iPad 很宽时被 MusicReadableMargins 限到 1000：按限宽后的宽度排

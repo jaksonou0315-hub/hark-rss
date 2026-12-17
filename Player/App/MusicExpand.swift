@@ -442,6 +442,16 @@ struct NowPlayingBackdrop: View {
                 LinearGradient(colors: [CoverTint.vivid(radioTint), CoverTint.vividDeep(radioTint)], startPoint: .top, endPoint: .bottom)
             } else {
                 BackgroundCrossfade(key: cover ?? track?.cover ?? "", cinematic: !book, fade: book ? 0.42 : MusicMotion.crossfade)
+                // 1.23.301 深蓝紫遮罩 + 粉/蓝光晕（同专辑页）：封面棕灰只留氛围，往下融进深海军蓝
+                LinearGradient(stops: [.init(color: Color(red: 0.03, green: 0.03, blue: 0.10).opacity(0.18), location: 0),
+                                       .init(color: Color(red: 0.03, green: 0.03, blue: 0.12).opacity(0.45), location: 0.45),
+                                       .init(color: Color(red: 0.02, green: 0.02, blue: 0.09).opacity(0.82), location: 0.75),
+                                       .init(color: Color(red: 0.02, green: 0.02, blue: 0.08).opacity(0.96), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [Color(red: 0.85, green: 0.31, blue: 0.85).opacity(0.28), .clear],
+                               center: UnitPoint(x: 0.5, y: 0.52), startRadius: 10, endRadius: 320)
+                RadialGradient(colors: [Color(red: 0.14, green: 0.34, blue: 0.90).opacity(0.20), .clear],
+                               center: UnitPoint(x: 0.05, y: 0.30), startRadius: 10, endRadius: 300)
             }
         }
         .ignoresSafeArea()

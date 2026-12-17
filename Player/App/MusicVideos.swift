@@ -99,8 +99,7 @@ struct MusicMVTile: View {
                             }
                             .foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background { Capsule().fill(Color.black.opacity(0.35)) }
-                            .background { MusicGlassSurface(shape: Capsule()) }
+                            .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.25)) }
                             .padding(8)
                         }
                     }
@@ -109,10 +108,10 @@ struct MusicMVTile: View {
                     .musicLGFrame(14, inset: 5)        // 1.23.279 玻璃相框（画面仍是 16:9）
                     .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                     .padding(.bottom, 2)
-                Text(mv.title).font(.system(size: 16, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                Text(mv.title).font(.system(size: 15, weight: .medium)).foregroundStyle(.white).lineLimit(1)
                     .padding(.horizontal, 6)
                 if showArtist {
-                    Text(mv.artist).font(.system(size: 14)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(mv.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                         .padding(.horizontal, 6)
                 }
             }
@@ -134,7 +133,7 @@ struct MusicMVGrid: View {
             Text("还没有 MV。把放 MV 的文件夹按「音乐」加进音乐库，或重新扫描已经加过的音乐文件夹，里面的视频文件就会出现在这里。")
                 .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 20)
         } else {
-            LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading, spacing: 18) {     // 1.23.275 iPad 自适应列
+            LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading, spacing: 14)   // 1.23.305 MV 2 列 16:9 卡间距 14 {     // 1.23.275 iPad 自适应列
                 ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist) }
             }
         }

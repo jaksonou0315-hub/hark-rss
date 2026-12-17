@@ -121,12 +121,12 @@ struct MusicBookView: View {
                             Button { player.play(a.tracks, start: i) } label: {
                                 Label("继续听第 \(i + 1) 集", systemImage: "play.fill").frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .glassButton(prominent: true)
                         }
                         Button { player.play(a.tracks) } label: {
                             Label(k.spoken ? "从第 1 集" : "播放", systemImage: k.spoken ? "backward.end.fill" : "play.fill").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
+                        .glassButton()
                     }
                     .controlSize(.large)
                     .musicStagger(shown, 3, reduceMotion)

@@ -247,11 +247,11 @@ struct CoverPickerView: View {
                     HStack(spacing: 10) {
                         PhotosPicker(selection: $photo, matching: .images) {
                             Label("从相册选", systemImage: "photo.on.rectangle").frame(maxWidth: .infinity).frame(height: 40)
-                                .background(Color.primary.opacity(0.08), in: Capsule())
+                                .background { MusicGlassSurface(shape: Capsule(), interactive: true) }
                         }
                         Button { Task { await loadFolder() } } label: {
                             Label("同文件夹图片", systemImage: "folder").frame(maxWidth: .infinity).frame(height: 40)
-                                .background(Color.primary.opacity(0.08), in: Capsule())
+                                .background { MusicGlassSurface(shape: Capsule(), interactive: true) }
                         }
                         .disabled(loadingFolder)
                     }
@@ -300,11 +300,11 @@ struct CoverPickerView: View {
             HStack {
                 Image(systemName: "square.stack").foregroundStyle(.secondary).frame(width: 20)
                 TextField("专辑（可留空，只按歌手找）", text: $qAlbum).textInputAutocapitalization(.never)
-                Button("重搜") { Task { await search() } }.buttonStyle(.borderedProminent).tint(.pink).controlSize(.small)
+                Button("重搜") { Task { await search() } }.glassButton(prominent: true).tint(.pink).controlSize(.small)
             }
         }
         .padding(12)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous), clear: true) }
     }
 
     private func search() async {

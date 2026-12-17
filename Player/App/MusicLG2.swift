@@ -5,6 +5,28 @@ import SwiftUI
 // - 尺寸按实际宽度：MusicLG.k(width) 以 390pt 宽为 1，小屏缩小、iPad 不再放大（≤ 1.15）
 
 enum MusicLG {
+    // 1.23.305 统一字阶（全音乐 UI 一套，不许各页自创；393pt 基准照参考图实测）：
+    // 页大标题 34 heavy / 主页标题 26 heavy / 居中页标题 30 heavy / 详情标题 24 heavy /
+    // 分区标题 18.5 bold / 卡片标题 15 medium / 小卡标题 13 medium / 次要 12 / 计数·元信息 11 /
+    // 胶囊 13 / 主按钮 15 semibold / 查看全部 12。间距：页边距 16、分区上距 18、卡间距 8、行间距 8。
+    // 形状照图：胶囊=Capsule、圆钮=Circle、卡片圆角 18、小卡圆角 16、封面圆角 9–14。
+    static let pageTitle: CGFloat = 34
+    static let homeTitle: CGFloat = 26
+    static let centerTitle: CGFloat = 30
+    static let detailTitle: CGFloat = 24
+    static let sectionTitle: CGFloat = 18.5
+    static let cardTitle: CGFloat = 15
+    static let tileTitle: CGFloat = 13
+    static let secondary: CGFloat = 12
+    static let caption: CGFloat = 11
+    static let chipFont: CGFloat = 13
+    static let buttonFont: CGFloat = 15
+    static let pagePad: CGFloat = 16
+    static let sectionTop: CGFloat = 18
+    static let cardGap: CGFloat = 8
+    static let cardRadius: CGFloat = 18
+    static let tileRadius: CGFloat = 16
+
     /// 以 390pt 宽为基准的缩放（0.82 … 1.15）
     static func k(_ width: CGFloat) -> CGFloat {
         guard width > 0 else { return 1 }
@@ -20,7 +42,7 @@ enum MusicLG {
     }
 
     /// 页面大标题字号（参考图 歌曲 / 专辑 / 文件夹）
-    static func titleSize(_ width: CGFloat) -> CGFloat { 34 * k(width) }
+    static func titleSize(_ width: CGFloat) -> CGFloat { pageTitle * k(width) }
 
     /// 「1,750」这种千分位
     static func count(_ n: Int) -> String {
@@ -58,13 +80,16 @@ struct MusicLGPageTitle: View {
     var title: String
     var count: String?
     var width: CGFloat
+    /// 1.23.302 歌手列表页标题收小（26 / 13）；nil = 原来的大标题，其余子页面不变
+    var titlePt: CGFloat? = nil
+    var countPt: CGFloat? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: MusicLG.titleSize(width), weight: .heavy))
+                .font(.system(size: titlePt ?? MusicLG.titleSize(width), weight: .heavy))
                 .lineLimit(1).minimumScaleFactor(0.6)
             if let count {
-                Text(count).font(.system(size: 19 * MusicLG.k(width), weight: .regular))
+                Text(count).font(.system(size: countPt ?? 19 * MusicLG.k(width), weight: .regular))
                     .foregroundStyle(.white.opacity(0.5))
                     .monospacedDigit()
             }
@@ -77,18 +102,18 @@ struct MusicLGPageTitle: View {
 struct MusicLGPlayPair: View {
     var playTitle = "播放"
     var shuffleTitle = "随机"
-    var height: CGFloat = 50
-    var fontSize: CGFloat = 17
+    var height: CGFloat = 44   // 1.23.305 主按钮统一高 44（约屏宽 11%）
+    var fontSize: CGFloat = 15
     var disabled = false
     var onPlay: () -> Void
     var onShuffle: () -> Void
 
     var body: some View {
-        GlassGroup(spacing: 14) {
-        HStack(spacing: 14) {
+        GlassGroup(spacing: 12) {
+        HStack(spacing: 12) {
             Button(action: onPlay) {
                 Label(playTitle, systemImage: "play.fill")
-                    .font(.system(size: fontSize, weight: .bold))
+                    .font(.system(size: fontSize, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity).frame(height: height)
                     .contentShape(Capsule())
@@ -115,17 +140,17 @@ struct MusicLGChip: View {
     var title: String
     var on: Bool
     var icon: String? = nil
-    var height: CGFloat = 40
+    var height: CGFloat = 32   // 1.23.305 胶囊统一高 32（约屏宽 8%）
     var body: some View {
         HStack(spacing: 5) {
             Text(title).lineLimit(1)
             if let icon { Image(systemName: icon).font(.caption2.weight(.bold)) }
         }
-        .font(.system(size: 16, weight: on ? .semibold : .regular))
+        .font(.system(size: 13, weight: on ? .semibold : .regular))
         .foregroundStyle(on ? Color.white : Color.white.opacity(0.8))
-        .padding(.horizontal, 16)
-        .frame(minWidth: 64)
-        .frame(height: max(height, 36))
+        .padding(.horizontal, 12)
+        .frame(minWidth: 52)
+        .frame(height: max(height, 28))
         .contentShape(Capsule())
         .musicGlassCapsule(on)
     }
@@ -164,21 +189,21 @@ struct MusicLGChipRow: View {
 /// 分区标题：左大字，右「查看全部 ›」（可选）
 struct MusicLGSection<Trailing: View>: View {
     var title: String
-    var top: CGFloat = 26
+    var top: CGFloat = 18
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(title).font(.system(size: 22, weight: .bold)).lineLimit(1)
+            Text(title).font(.system(size: MusicLG.sectionTitle, weight: .bold)).lineLimit(1)
             Spacer(minLength: 8)
             trailing()
         }
-        .padding(.top, top).padding(.bottom, 12)
+        .padding(.top, top).padding(.bottom, 8)
     }
 }
 
 extension MusicLGSection where Trailing == EmptyView {
-    init(title: String, top: CGFloat = 26) {
+    init(title: String, top: CGFloat = 18) {
         self.title = title
         self.top = top
         self.trailing = { EmptyView() }
@@ -247,7 +272,7 @@ struct MusicLGFormatBadge: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))
                 .padding(.horizontal, 6).frame(height: 20)
-                .background { RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.12)) }
+                .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 5, style: .continuous)) }
         }
     }
 }
@@ -310,7 +335,7 @@ struct MusicLGSongRow: View {
     var body: some View {
         let now: Bool = player.current?.id == track.id
         let sel: Bool = select?.on == true
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button { if sel { select?.toggle() } else { action() } } label: { main(now: now, sel: sel) }
                 .buttonStyle(.plain)
             if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
@@ -344,15 +369,15 @@ struct MusicLGSongRow: View {
                 }
             }
             .musicCoverRim(9)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(track.title).font(.system(size: 17, weight: .medium)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                     .foregroundStyle(Color.white)
                 Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 14)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .frame(minHeight: 52)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 }
@@ -374,16 +399,16 @@ struct MusicLGTrackCard: View {
             Button { if sel { select?.toggle() } else { action() } } label: {
                 HStack(spacing: 12) {
                     if sel { MusicCheck(on: select?.picked == true) }
-                    MusicCover(cover: track.cover, size: 48, corner: 10).musicCoverRim(10)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(track.title).font(.system(size: 17, weight: .medium)).lineLimit(1)
+                    MusicCover(cover: track.cover, size: 40, corner: 9).musicCoverRim(9)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                             .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
-                        Text(track.artist).font(.system(size: 14)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                        Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     if now { MusicLGBars(playing: player.playing) }
                     if !heart, let d = track.duration {
-                        Text(MusicTime.text(d)).font(.system(size: 14)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
+                        Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
                     }
                 }
                 .contentShape(Rectangle())
@@ -395,12 +420,12 @@ struct MusicLGTrackCard: View {
                     fav.toggleTrack(track.id)
                 }
             } else if !sel {
-                Button(action: action) { MusicLGCircle(icon: "play.fill", size: 34).frame(width: 44, height: 44) }
+                Button(action: action) { MusicLGCircle(icon: "play.fill", size: 28).frame(width: 40, height: 40) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("播放")
             }
         }
-        .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
+        .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 5)
         .musicLGRowCard(now)
         .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
@@ -424,12 +449,12 @@ struct AlbumTrackRow: View {
             if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
             if !sel {
                 LockedMenu { TrackMenu(tracks: [track], onSelect: select?.begin) } label: {
-                    Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(.white.opacity(0.8))
-                        .frame(width: 36, height: 44).contentShape(Rectangle())
+                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).foregroundStyle(.white.opacity(0.8))
+                        .frame(width: 32, height: 40).contentShape(Rectangle())
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 5)
+        .padding(.horizontal, 12).padding(.vertical, 4)   // 1.23.300 行高约 52
         .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 
@@ -440,13 +465,13 @@ struct AlbumTrackRow: View {
                 if now {
                     MusicLGBars(playing: player.playing)
                 } else {
-                    Text(number.map(String.init) ?? "").font(.system(size: 17)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
+                    Text(number.map(String.init) ?? "").font(.system(size: 13)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
                 }
             }
-            .frame(width: 30)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(track.title).font(.system(size: 17, weight: .medium)).lineLimit(1)
-                Text(track.artist).font(.system(size: 14)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 if now {
                     MusicClockView { e in MusicHairline(frac: e / max(player.duration, 1)) }
                         .padding(.top, 2)
@@ -457,10 +482,11 @@ struct AlbumTrackRow: View {
                 Image(systemName: "arrow.down.circle.fill").font(.caption2).foregroundStyle(.white.opacity(0.5))
             }
             if let d = track.duration {
-                Text(MusicTime.text(d)).font(.system(size: 15)).monospacedDigit().foregroundStyle(.white.opacity(0.6))
+                Text(MusicTime.text(d)).font(.system(size: 13)).monospacedDigit().foregroundStyle(.white.opacity(0.6))
             }
+            if now { MusicLGBars(playing: player.playing) }   // 1.23.300 参考图正在播放行右侧均衡器
         }
-        .frame(minHeight: 50)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 }
@@ -482,7 +508,7 @@ struct ArtistSongMini: View {
                 if sel { MusicCheck(on: select?.picked == true) }
                 MusicCover(cover: track.cover, size: 40, corner: 8).musicCoverRim(8)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    Text(track.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
                     Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                     if plays > 0 {
@@ -496,7 +522,7 @@ struct ArtistSongMini: View {
                 if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: 28) }
             }
             .padding(.horizontal, 7)
-            .frame(minHeight: 54)
+            .frame(minHeight: 50)
             .contentShape(Rectangle())
             .musicLGRowCard(now, r: 16)
         }
