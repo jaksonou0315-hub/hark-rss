@@ -398,21 +398,20 @@ struct MusicRegionView: View {
     var body: some View {
         let (artists, albumsSorted, tracks) = organized()
         ScrollView {
-            // 1.23.303 按参考图实测比例（393 宽）：Cover 卡 38%≈149、地区名 6%≈24、
-            // 播放钮高 11%≈42、头像 16%≈63、专辑 21%≈83、歌曲行 12%≈47、分区标题 4.7%≈18.5
-            VStack(alignment: .center, spacing: 12) {
+            // 1.23.313 地区页紧凑化（参考图一屏看到 Cover/地区名/按钮/分段/歌手/专辑/歌曲开头）：
+            // Cover 卡 34%≈134、地区名 22、播放钮高 38、头像总直径 58、专辑外宽 76、歌曲行 44
+            VStack(alignment: .center, spacing: 10) {
                 RegionFan(covers: Array(albumsSorted.compactMap(\.cover).prefix(5)), colors: region.colors, width: w)
-                    .padding(.top, 4)
                 VStack(spacing: 2) {
-                    Text(region.title).font(.system(size: 24, weight: .heavy))
+                    Text(region.title).font(.system(size: 22, weight: .heavy))
                     Text("\(MusicLG.count(tracks.count)) 首 · \(MusicLG.count(artists.count)) 位歌手")
-                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).monospacedDigit()
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).monospacedDigit()
                 }
-                MusicLGPlayPair(playTitle: "全部播放", shuffleTitle: "随机播放", height: 42, fontSize: 14, disabled: tracks.isEmpty,
+                MusicLGPlayPair(playTitle: "全部播放", shuffleTitle: "随机播放", height: 38, fontSize: 14, disabled: tracks.isEmpty,
                                 onPlay: { player.play(tracks) }, onShuffle: { player.play(tracks, shuffled: true) })
-                    .frame(maxWidth: 294)   // 每颗约 140
+                    .frame(maxWidth: 268)   // 每颗约 128
                 regionTabs
-                    .frame(maxWidth: 322)
+                    .frame(maxWidth: 300)
                 if region == .cpop {
                     HStack(spacing: 8) {
                         subChip("全部", nil)
@@ -432,7 +431,7 @@ struct MusicRegionView: View {
                     Text("这里还没有歌").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16).padding(.top, 6)
             .padding(.bottom, 110)
         }
         // 1.23.303 背景必然可见：旧版 .background(MusicBackdrop()) → TimeMeshBackground
@@ -453,19 +452,19 @@ struct MusicRegionView: View {
             sectionHeader("歌手") { tab = 0 }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 8) {
-                    ForEach(artists.prefix(30)) { a in artistTile(a, side: 56) }   // +玻璃环总直径约 64，5 个横排露下一个
+                    ForEach(artists.prefix(30)) { a in artistTile(a, side: 50) }   // +玻璃环总直径约 58，5 个横排露下一个
                 }
-                .padding(.horizontal, 16).padding(.vertical, 4)
+                .padding(.horizontal, 16).padding(.vertical, 2)
             }
             .padding(.horizontal, -16)
         }
         if !albums.isEmpty {
             sectionHeader("专辑") { tab = 1 }
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 12) {
-                    ForEach(albums.prefix(30)) { a in albumTile(a, side: 74) }   // 外宽约 84
+                LazyHStack(alignment: .top, spacing: 10) {
+                    ForEach(albums.prefix(30)) { a in albumTile(a, side: 66) }   // 外宽约 76
                 }
-                .padding(.horizontal, 16).padding(.vertical, 4)
+                .padding(.horizontal, 16).padding(.vertical, 2)
             }
             .padding(.horizontal, -16)
         }
@@ -481,7 +480,7 @@ struct MusicRegionView: View {
             Spacer()
             Button(action: more) { MusicLGSeeAll() }.buttonStyle(.plain)
         }
-        .padding(.top, 6)
+        .padding(.top, 2)   // +VStack 间距 10 = 分区间距 12
     }
 
     private func artistTile(_ a: MusicArtist, side: CGFloat) -> some View {
@@ -491,7 +490,7 @@ struct MusicRegionView: View {
                 MusicHomeArtistAvatar(name: a.name,
                                       candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
                                       side: side)
-                Text(ArtistAlias.display(a.name)).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text(ArtistAlias.display(a.name)).font(.system(size: 11, weight: .medium)).lineLimit(1)
             }
             .frame(width: side + 8)
         }
@@ -572,7 +571,7 @@ struct MusicRegionView: View {
                 Spacer(minLength: 4)
                 if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: 26) }
             }
-            .frame(minHeight: 44)   // +卡片纵 padding 行高约 47（屏宽 12%）
+            .frame(minHeight: 41)   // +卡片纵 padding 行高约 44
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -613,11 +612,11 @@ struct MusicRegionView: View {
         let on: Bool = sub == s
         return Button { sub = s } label: {
             Text(title).font(.system(size: 12, weight: on ? .semibold : .regular))
-                .padding(.horizontal, 12).frame(height: 28)
+                .padding(.horizontal, 12).frame(height: 26)
                 .foregroundStyle(on ? Color.white : Color.white.opacity(0.75))
                 .contentShape(Capsule())
                 .musicGlassCapsule(on)
-                .frame(height: 36)
+                .frame(height: 32)
         }
         .buttonStyle(.plain)
     }
@@ -641,7 +640,7 @@ struct MusicRegionView: View {
         return Button { tab = v } label: {
             Text(title).font(.system(size: 13, weight: on ? .semibold : .regular))
                 .foregroundStyle(on ? Color.white : Color.white.opacity(0.7))
-                .frame(maxWidth: .infinity).frame(height: 28)   // +padding 3 分段总高 34
+                .frame(maxWidth: .infinity).frame(height: 24)   // +padding 3 分段总高 30
                 .contentShape(Capsule())
                 .background { if on { MusicGlassSurface(shape: Capsule(), tint: Color.white.opacity(0.35), interactive: true) } }
         }
@@ -657,7 +656,7 @@ private struct RegionFan: View {
     var width: CGFloat
 
     var body: some View {
-        let big: CGFloat = min(150, max(110, width * 0.38))   // 中间卡约占屏宽 38%
+        let big: CGFloat = min(134, max(100, width * 0.34))   // 中间卡约占屏宽 34%（1.23.313 紧凑化）
         let order: [Int] = fanOrder(covers.count)
         VStack(spacing: 2) {
         ZStack {
@@ -678,12 +677,12 @@ private struct RegionFan: View {
                     .zIndex(10 - Double(abs(d)))
             }
         }
-        .frame(height: big + 8)
+        .frame(height: big + 4)
         // 中间卡倒影（参考图）：翻转封面 + 渐隐 mask，只露上沿一截
         if let c = covers.first {
             MusicCover(cover: c, size: big, corner: 16)
                 .scaleEffect(x: 1, y: -1)
-                .frame(width: big, height: 34, alignment: .top)
+                .frame(width: big, height: 26, alignment: .top)
                 .clipped()
                 .mask { LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom) }
                 .opacity(0.5)
