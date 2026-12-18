@@ -467,6 +467,17 @@ final class MusicPresence: ObservableObject {
     @Published private(set) var pages: Set<UUID> = []
     func enter(_ id: UUID) { pages.insert(id) }
     func leave(_ id: UUID) { pages.remove(id) }
+    /// 1.23.399 当前停在电台通道：右下角搜索只搜电台，不显示音乐 / 其他内容
+    @Published private(set) var radioOn = false
+    func setRadio(_ v: Bool) { if radioOn != v { radioOn = v } }
+    /// 1.23.407 当前停在播客通道：下方搜索只搜播客（收藏 / 全部订阅 / 单集），不显示音乐 / 其他内容
+    @Published private(set) var podcastOn = false
+    func setPodcast(_ v: Bool) { if podcastOn != v { podcastOn = v } }
+    /// 1.23.409 当前停在有声书通道：下方搜索只搜有声书（书 / 章节），不显示音乐 / 其他内容
+    @Published private(set) var audiobookOn = false
+    func setAudiobook(_ v: Bool) { if audiobookOn != v { audiobookOn = v } }
+    /// 1.23.408 电台主页 ⋯ 菜单开关：按钮在导航栏右上（MusicView 工具栏），面板画在电台主页里
+    @Published var radioMenuOpen = false
 }
 
 /// 给音乐页面打标记，让标签栏的搜索知道现在在音乐里

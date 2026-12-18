@@ -53,6 +53,12 @@ struct RootView: View {
     @ObservedObject private var music = MusicPresence.shared
     /// 在媒体库里停在音乐页面时，右下角搜索换成只搜音乐
     @State private var searchMusic = false
+    /// 1.23.399 停在电台通道时，右下角搜索只搜电台（收藏 + 全部电台，不显示其他）
+    @State private var searchRadio = false
+    /// 1.23.407 停在播客通道时，下方搜索只搜播客（收藏 + 全部订阅 + 单集，不显示其他）
+    @State private var searchPodcast = false
+    /// 1.23.409 停在有声书通道时，下方搜索只搜有声书（书 / 章节，不显示其他）
+    @State private var searchAudiobook = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -64,6 +70,12 @@ struct RootView: View {
                 Tab(value: 4, role: .search) { FavoriteFilesSearchView() }
             } else if lastTab == 1 {
                 Tab("添加", systemImage: "plus", value: 4, role: .search) { Color.clear }
+            } else if searchRadio {
+                Tab(value: 4, role: .search) { RadioSearchView() }
+            } else if searchPodcast {
+                Tab(value: 4, role: .search) { PodcastSearchView() }
+            } else if searchAudiobook {
+                Tab(value: 4, role: .search) { AudiobookSearchView() }
             } else if searchMusic {
                 Tab(value: 4, role: .search) { MusicSearchView() }
             } else {
@@ -82,10 +94,37 @@ struct RootView: View {
                 NotificationCenter.default.post(name: .openSourceManager, object: nil)
                 return
             }
-            if new != 4 { lastTab = new; searchMusic = new == 0 && !music.pages.isEmpty }
+            if new != 4 {
+                lastTab = new
+                searchRadio = new == 0 && music.radioOn
+                searchPodcast = new == 0 && music.podcastOn
+                searchAudiobook = new == 0 && music.audiobookOn
+                searchMusic = new == 0 && !music.radioOn && !music.podcastOn && !music.audiobookOn && !music.pages.isEmpty
+            }
         }
         // 切到搜索时音乐页会消失，所以只在不在搜索标签时更新
-        .onChange(of: music.pages) { _, p in if tab != 4 { searchMusic = tab == 0 && !p.isEmpty } }
+        .onChange(of: music.pages) { _, p in if tab != 4 { searchMusic = tab == 0 && !music.radioOn && !music.podcastOn && !music.audiobookOn && !p.isEmpty } }
+        // 1.23.399 切到 / 离开电台通道时换搜索页；正在搜索标签里不换（免得搜一半被换掉）
+        .onChange(of: music.radioOn) { _, r in
+            if tab != 4 {
+                searchRadio = tab == 0 && r
+                searchMusic = tab == 0 && !r && !music.podcastOn && !music.audiobookOn && !music.pages.isEmpty
+            }
+        }
+        // 1.23.407 切到 / 离开播客通道时换搜索页；正在搜索标签里不换，离开播客恢复原搜索
+        .onChange(of: music.podcastOn) { _, r in
+            if tab != 4 {
+                searchPodcast = tab == 0 && r
+                searchMusic = tab == 0 && !r && !music.radioOn && !music.audiobookOn && !music.pages.isEmpty
+            }
+        }
+        // 1.23.409 切到 / 离开有声书通道时换搜索页；正在搜索标签里不换，离开有声书恢复原搜索
+        .onChange(of: music.audiobookOn) { _, r in
+            if tab != 4 {
+                searchAudiobook = tab == 0 && r
+                searchMusic = tab == 0 && !r && !music.radioOn && !music.podcastOn && !music.pages.isEmpty
+            }
+        }
         .onChange(of: favNav.inFolder) { _, v in if tab == 1 { favSearch = v } }
         .onChange(of: router.request?.id) { _, v in if v != nil { PlaybackFocus.shared.claim(.video) } else { PlaybackFocus.shared.release(.video) } }   // 1.23.199 看视频时音乐 / 朗读让出，关掉后交还
         .minimizingTabBar()

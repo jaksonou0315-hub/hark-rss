@@ -1,9 +1,8 @@
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 // MARK: - 1.23.272 有声书通道首页（按用户 2026-12-15 的 Ting 录屏 + 参考代码改版）
-// 这里放首页用到的小零件：封面取色（AudiobookTint）、页面背景、今日收听统计（AudiobookListenLog）、导入有声书面板。
+// 这里放首页用到的小零件：封面取色（AudiobookTint）、页面背景、今日收听统计（AudiobookListenLog）、有声书文件夹自动扫描。
 // 规则：
 //   - 取色不在 body 里做：后台用 ArtworkManager 的 thumb + AlbumLook.dominant 算，结果进 AlbumPaletteStore（已有的 Caches/album-palette.json）
 //     和本类的内存表；换书时 0.45 秒交叉淡入。用户批准：只有有声书首页背景随「继续收听」那本书的封面主色变（静态径向渐变，不持续动画）。
@@ -346,42 +345,18 @@ enum AudiobookText {
     }
 }
 
-// MARK: - 导入有声书：复制到「文件」App › Hark 影音 › 有声书（本机文件源），并加进有声书库
+// MARK: - 有声书文件夹：「文件」App › Hark 影音 › 有声书（本机文件源），自动加进有声书库（1.23.412 加号导入面板取消）
 
 enum AudiobookImport {
     static let folderName = "有声书"
     nonisolated static var folderURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(folderName, isDirectory: true)
     }
-    static let types: [UTType] = {
-        var t: [UTType] = [.audio, .mp3, .mpeg4Audio, .folder]
-        for e in ["m4b", "aac", "flac", "wav", "ogg", "opus", "ape"] {
-            if let u = UTType(filenameExtension: e) { t.append(u) }
-        }
-        return t
-    }()
-
     @MainActor private static func localSource() -> MediaSource? {
         SourceStore.shared.sources.first { $0.kind == .local }
     }
     private static var dirFile: RemoteFile {
         RemoteFile(id: "/" + folderName, name: folderName, path: "/" + folderName, isDir: true)
-    }
-
-    /// 把「有声书」文件夹加进有声书库（已加过就重新扫描）
-    @MainActor @discardableResult
-    static func register() -> String {
-        guard let s = localSource() else { return "找不到本机文件源" }
-        let dir = dirFile
-        if let f = MusicStore.folder(s.id, dir), f.k == .audiobook {
-            Task { await MusicStore.books.scan(f) }
-            return "正在扫描有声书"
-        }
-        if let parent = MusicStore.books.folders.first(where: { $0.sourceId == s.id && $0.dir == nil }) {
-            Task { await MusicStore.books.scan(parent) }
-            return "正在扫描有声书"
-        }
-        return MusicStore.books.addFolder(source: s, dir: dir, kind: .audiobook)
     }
 
     /// 首页出现时：建好文件夹；里面有东西但还没加进库就加，文件夹变过就扫一次
@@ -403,195 +378,5 @@ enum AudiobookImport {
         }
         if MusicStore.allFolders.contains(where: { $0.sourceId == s.id && $0.dir == nil }) { return }
         _ = MusicStore.books.addFolder(source: s, dir: dirFile, kind: .audiobook)
-    }
-
-    /// 选好的文件 / 文件夹复制进来，返回复制成功的个数
-    @MainActor static func importItems(_ urls: [URL]) async -> String {
-        let root = folderURL
-        let n: Int = await Task.detached(priority: .userInitiated) { () -> Int in
-            AudiobookImport.copy(urls, into: root)
-        }.value
-        if n == 0 { return "没有导入任何文件" }
-        return "已导入 \(n) 项，" + register()
-    }
-
-    /// 从链接下载一个音频文件
-    @MainActor static func download(_ link: String) async -> String {
-        guard let u = URL(string: link.trimmed), let sch = u.scheme?.lowercased(), sch == "http" || sch == "https" else { return "链接无效" }
-        let root = folderURL
-        let err: String? = await Task.detached(priority: .userInitiated) { () -> String? in
-            do {
-                let (tmp, resp) = try await URLSession.shared.download(from: u)
-                if let h = resp as? HTTPURLResponse, h.statusCode >= 400 { return "服务器返回 \(h.statusCode)" }
-                let raw: String = resp.suggestedFilename ?? u.lastPathComponent
-                let name: String = AudiobookImport.safe(raw.isEmpty ? "下载.mp3" : raw)
-                let base: String = (name as NSString).deletingPathExtension
-                let fm = FileManager.default
-                let book = root.appendingPathComponent(base.isEmpty ? "下载" : base, isDirectory: true)
-                try fm.createDirectory(at: book, withIntermediateDirectories: true)
-                try fm.moveItem(at: tmp, to: AudiobookImport.unique(book.appendingPathComponent(name)))
-                return nil
-            } catch {
-                return error.localizedDescription
-            }
-        }.value
-        if let err { return "下载失败：" + err }
-        return "已下载，" + register()
-    }
-
-    nonisolated static func safe(_ s: String) -> String {
-        let bad = CharacterSet(charactersIn: "/:\\")
-        return s.components(separatedBy: bad).joined(separator: "_")
-    }
-
-    nonisolated static func unique(_ u: URL) -> URL {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: u.path) else { return u }
-        let dir = u.deletingLastPathComponent()
-        let ext = u.pathExtension
-        let base = u.deletingPathExtension().lastPathComponent
-        var i = 2
-        while i < 1000 {
-            let name: String = ext.isEmpty ? "\(base) \(i)" : "\(base) \(i).\(ext)"
-            let c = dir.appendingPathComponent(name)
-            if !fm.fileExists(atPath: c.path) { return c }
-            i += 1
-        }
-        return u
-    }
-
-    /// 文件夹整个复制（一个文件夹 = 一本书）；散的文件放进一个文件夹（一个文件用文件名，多个用它们所在文件夹的名字）
-    nonisolated static func copy(_ urls: [URL], into root: URL) -> Int {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
-        var loose: [URL] = []
-        var count = 0
-        for u in urls {
-            let ok = u.startAccessingSecurityScopedResource()
-            let isDir: Bool = (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-            if isDir {
-                if copyOne(u, to: unique(root.appendingPathComponent(safe(u.lastPathComponent), isDirectory: true))) { count += 1 }
-            } else {
-                loose.append(u)
-            }
-            if ok { u.stopAccessingSecurityScopedResource() }
-        }
-        guard let first = loose.first else { return count }
-        let name: String = loose.count == 1 ? first.deletingPathExtension().lastPathComponent : first.deletingLastPathComponent().lastPathComponent
-        let book = root.appendingPathComponent(safe(name.isEmpty ? "导入" : name), isDirectory: true)
-        try? fm.createDirectory(at: book, withIntermediateDirectories: true)
-        for f in loose {
-            let ok = f.startAccessingSecurityScopedResource()
-            if copyOne(f, to: unique(book.appendingPathComponent(safe(f.lastPathComponent)))) { count += 1 }
-            if ok { f.stopAccessingSecurityScopedResource() }
-        }
-        return count
-    }
-
-    nonisolated private static func copyOne(_ src: URL, to dst: URL) -> Bool {
-        var coordErr: NSError?
-        var copyErr: Error?
-        NSFileCoordinator().coordinate(readingItemAt: src, options: .withoutChanges, error: &coordErr) { u in
-            do { try FileManager.default.copyItem(at: u, to: dst) } catch { copyErr = error }
-        }
-        return coordErr == nil && copyErr == nil
-    }
-}
-
-/// ＋ 打开的「导入有声书」面板
-struct AudiobookImportSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var picking = false
-    @State private var foldersOnly = false
-    @State private var showLink = false
-    @State private var link = ""
-    @State private var status: String?
-    @State private var busy = false
-
-    var body: some View {
-        NavigationStack {
-            List { Group {
-                Section {
-                    filesRow
-                    cloudRow
-                    linkRow
-                } footer: {
-                    Text("支持 MP3 / M4A / M4B / AAC / FLAC，可多选文件或整个文件夹（一个文件夹 = 一本书）。导入的书复制到「文件」App › Hark 影音 › 有声书。")
-                }
-                if busy || status != nil { statusSection }
-            }.glassRows() }.glassPage(music: true)
-            .navigationTitle("导入有声书")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-        }
-        .fileImporter(isPresented: $picking, allowedContentTypes: foldersOnly ? [UTType.folder] : AudiobookImport.types,
-                      allowsMultipleSelection: true) { r in handle(r) }
-        .alert("从链接下载", isPresented: $showLink) {
-            TextField("https://…/book.m4b", text: $link)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("下载") { startDownload() }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("粘贴音频文件的直链")
-        }
-        .presentationDetents([.medium, .large])
-        .environment(\.colorScheme, .dark)
-    }
-
-    private var filesRow: some View {
-        row("folder.fill", .blue, "从“文件”导入", "选择音频文件或文件夹，可多选") { foldersOnly = false; picking = true }
-    }
-    private var cloudRow: some View {
-        row("icloud.fill", .cyan, "iCloud 云盘", "选整个文件夹，一个文件夹 = 一本书") { foldersOnly = true; picking = true }
-    }
-    private var linkRow: some View {
-        row("link", .orange, "从链接下载", "粘贴音频直链") { link = ""; showLink = true }
-    }
-
-    @ViewBuilder private var statusSection: some View {
-        Section {
-            HStack(spacing: 10) {
-                if busy { ProgressView() }
-                Text(status ?? "").font(.subheadline)
-            }
-        }
-    }
-
-    private func row(_ icon: String, _ color: Color, _ title: String, _ sub: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(.primary)
-                    Text(sub).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .disabled(busy)
-    }
-
-    private func handle(_ r: Result<[URL], Error>) {
-        guard case .success(let urls) = r, !urls.isEmpty else { return }
-        busy = true
-        status = "正在复制…"
-        Task {
-            let msg = await AudiobookImport.importItems(urls)
-            busy = false
-            status = msg
-        }
-    }
-
-    private func startDownload() {
-        let l = link
-        busy = true
-        status = "下载中…"
-        Task {
-            let msg = await AudiobookImport.download(l)
-            busy = false
-            status = msg
-        }
     }
 }

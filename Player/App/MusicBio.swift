@@ -265,7 +265,7 @@ struct ArtistAboutCard: View {
                             Text(t).font(.subheadline).lineSpacing(4).lineLimit(4).multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .overlay(alignment: .bottomTrailing) {
-                                    Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(.pink)
+                                    Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(Color.white)
                                         .padding(.leading, 18)
                                         .background(LinearGradient(colors: [.clear, Color(white: 0.12)], startPoint: .leading, endPoint: UnitPoint(x: 0.3, y: 0.5)))
                                 }
@@ -312,7 +312,7 @@ struct AlbumBlurb: View {
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
                         Text(t).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(2).lineSpacing(3)
                             .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                        Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(.pink)
+                        Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(Color.white)
                     }
                 }
                 .buttonStyle(.plain)

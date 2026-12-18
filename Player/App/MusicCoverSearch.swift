@@ -331,7 +331,7 @@ struct CoverPickerView: View {
             HStack {
                 Image(systemName: "square.stack").foregroundStyle(.secondary).frame(width: 20)
                 TextField("专辑（可留空，只按歌手找）", text: $qAlbum).textInputAutocapitalization(.never)
-                Button("重搜") { Task { await search() } }.glassButton(prominent: true).tint(.pink).controlSize(.small)
+                Button("重搜") { Task { await search() } }.glassButton(prominent: true).tint(.white).controlSize(.small)
             }
         }
         .padding(12)

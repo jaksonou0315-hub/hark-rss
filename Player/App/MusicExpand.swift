@@ -386,11 +386,20 @@ private struct MusicExpandStage: View {
             MusicCoverFill(cover: ex.cover(for: t))
                 .frame(width: r.width, height: r.height)
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                .background {
+                    // 1.23.382 飞行途中也带略大一圈的清玻璃框，落定与播放页大封面玻璃框衔接不跳
+                    if !book {
+                        RoundedRectangle(cornerRadius: corner + 8, style: .continuous)
+                            .fill(Color.white.opacity(0.07 * Double(cp)))
+                            .frame(width: r.width + 16 * cp, height: r.height + 16 * cp)
+                    }
+                }
                 .overlay {
                     // 1.23.358 展开途中封面也带清玻璃高光边，落定与播放页大封面衔接不跳
                     if !book {
-                        RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        RoundedRectangle(cornerRadius: corner + 8, style: .continuous)
                             .stroke(Color.white.opacity(0.55 * Double(cp)), lineWidth: 1.2)
+                            .frame(width: r.width + 16 * cp, height: r.height + 16 * cp)
                     }
                 }
                 .shadow(color: .black.opacity(0.25 * Double(cp)), radius: 18 * cp, y: 8 * cp)
@@ -484,10 +493,8 @@ struct NowPlayingBackdrop: View {
             bookColorLayers(pal: pal)
             bookVeil
         } else {
-            BackgroundCrossfade(key: coverKey, navy: true) { l in
-                withAnimation(.easeInOut(duration: MusicMotion.crossfade)) { palette = l.pal; lookKey = l.key }
-            }
-            musicLayers(coverKey: coverKey, pal: pal)
+            // 1.23.382 背景照定版图：放大海报铺满 + 中度模糊 + 晕开，不再叠预模糊毛玻璃色块
+            musicLayers(coverKey: coverKey)
         }
     }
 
@@ -538,52 +545,59 @@ struct NowPlayingBackdrop: View {
         return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
 
-    /// 1.23.358 参考图风格：当前 cover 放大雾化铺满（换歌交叉淡入，与主色同步），
-    /// 深蓝紫深压托白字，封面后粉色光晕；动画层叠在海报之上、深压之下
+    /// 1.23.382 定版图：放大海报铺满全屏，中度模糊（还能看出海报轮廓，不要重度毛玻璃色块），
+    /// 底层再放大一档强模糊做晕开、边缘渐隐进深底；上轻下重的深压托白字。换歌交叉淡入。
+    /// 原电影级动画层 / 白雾面纱 / 粉光晕 / 呼吸光撤掉，背景只剩海报本身（层数从 6 层收到 3 层）
     @ViewBuilder
-    private func musicLayers(coverKey: String, pal: AlbumPalette?) -> some View {
+    private func musicLayers(coverKey: String) -> some View {
         posterLayer(coverKey: coverKey)
-        // 1.23.358 背景动画加回：Mesh 流动 + 漂移光斑 + 胶片层，默认开无开关
-        CinematicBackdropOverlay(palette: pal)
-        // 1.23.361 毛玻璃质感：白雾面纱 + 深压减轻，当前封面毛玻璃色块做主角、底部仍托白字
-        MusicFrostedVeil()
+        posterVignette
         musicShade
-        pinkGlow
-        // 1.23.315 封面后方环境光呼吸（随播放）+ 底部轻压，托住控制区
-        MusicEnergyGlow()
-        bottomShade
     }
 
     private func posterLayer(coverKey: String) -> some View {
         ZStack {
             if !coverKey.isEmpty {
-                AlbumPosterBackdrop(cover: coverKey)
-                    .id(coverKey)
-                    .transition(.opacity)
+                ZStack {
+                    // 晕开层：放大更多、模糊更强，颜色向四周晕染
+                    bleedPoster(coverKey: coverKey, scale: 1.5, blur: 36, opacity: 0.95)
+                    // 主层：中度模糊，海报轮廓还在
+                    bleedPoster(coverKey: coverKey, scale: 1.18, blur: 15, opacity: 0.94)
+                }
+                .id(coverKey)
+                .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: MusicMotion.crossfade), value: coverKey)
     }
 
+    /// 放大海报一层：scale 先放大再模糊，模糊的透明边缘被裁在屏外，不露边
+    private func bleedPoster(coverKey: String, scale: CGFloat, blur: CGFloat, opacity: Double) -> some View {
+        GeometryReader { geo in
+            MusicCoverFill(cover: coverKey)
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+                .scaleEffect(scale)
+                .blur(radius: blur)
+                .saturation(1.08)
+                .opacity(opacity)
+        }
+        .clipped()
+    }
+
+    /// 边缘渐隐：中心透出海报，四周晕进深底（晕开感的收边）
+    private var posterVignette: some View {
+        RadialGradient(colors: [Color.clear, MusicHomePalette.baseDeep.opacity(0.42)],
+                       center: UnitPoint(x: 0.5, y: 0.40), startRadius: 120, endRadius: 560)
+    }
+
+    /// 深压：顶部轻压保状态栏/把手，控制区一带加重托白字，底部最深
     private var musicShade: some View {
         let stops: [Gradient.Stop] = [
-            Gradient.Stop(color: MusicHomePalette.baseDeep.opacity(0.26), location: 0),
-            Gradient.Stop(color: MusicHomePalette.base.opacity(0.30), location: 0.45),
-            Gradient.Stop(color: MusicHomePalette.baseDeep.opacity(0.55), location: 1),
-        ]
-        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
-    }
-
-    private var pinkGlow: some View {
-        RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.22), Color.clear],
-                       center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 330)
-            .blendMode(.screen)
-    }
-
-    private var bottomShade: some View {
-        let stops: [Gradient.Stop] = [
-            Gradient.Stop(color: Color.clear, location: 0.55),
-            Gradient.Stop(color: MusicHomePalette.baseDeep.opacity(0.35), location: 1),
+            Gradient.Stop(color: Color.black.opacity(0.22), location: 0),
+            Gradient.Stop(color: Color.black.opacity(0.10), location: 0.35),
+            Gradient.Stop(color: Color.black.opacity(0.34), location: 0.62),
+            Gradient.Stop(color: MusicHomePalette.baseDeep.opacity(0.62), location: 1),
         ]
         return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }

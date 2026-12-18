@@ -391,7 +391,10 @@ struct FavoriteAlbumsView: View {
                 if albums.isEmpty {
                     empty("还没有收藏专辑", "在专辑页点爱心，整张专辑会收进这里。")
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 12, alignment: .top)],
+                    // 1.23.387 一行两个：两列 flexible 按屏宽均分（边距 16×2 + 列距 12，
+                    // 393 屏宽列宽约 174.5），玻璃叠层只占列宽不超出屏幕
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top),
+                                        GridItem(.flexible(), spacing: 12, alignment: .top)],
                               alignment: .leading, spacing: 14) {
                         ForEach(albums) { a in tile(a) }
                     }
@@ -399,7 +402,10 @@ struct FavoriteAlbumsView: View {
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
         }
-        .glassPage(unified: true)   // 1.23.348 与主页统一
+        // 1.23.390 背景按播放页那一套（放大封面中度模糊 blur15 + 晕开 blur36 + 深压），
+        // 背景图片用收藏专辑的封面（首张）；无收藏 / 无封面时中性深底
+        .background { MusicCoverBackdrop(cover: albums.first(where: { $0.cover?.isEmpty == false })?.cover,
+                                         playerStyle: true) }
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
     }
@@ -407,17 +413,30 @@ struct FavoriteAlbumsView: View {
     private func tile(_ a: MusicAlbum) -> some View {
         ZStack(alignment: .topTrailing) {
             NavigationLink(value: MusicRoute.album(a.id)) {
-                VStack(alignment: .leading, spacing: 3) {
-                    MusicCover(cover: a.cover, corner: 12, gen: (a.title, a.artist))
-                        .musicCoverRim(12)
-                        .padding(.bottom, 3)
+                VStack(spacing: 3) {
+                    // 1.23.389 照参考图比例：长方形玻璃 1.37:1、封面 1:1 宽 = 玻璃 66%、
+                    // 盖的玻璃两边长出一点：宽 = 玻璃 74%（388 为 70%）、宽高比 1.042，
+                    // 高 = 玻璃宽 71%；左右每边比封面多 4% 玻璃宽、上下多 2.5%，
+                    // 封面完全在盖玻璃内，盖玻璃距底玻璃上下边各约 1% 玻璃宽不超出；
+                    // 字体统一 13，次要文字数字浅灰
+                    MusicAlbumGlassStack(baseRatio: 1.37, coverRatio: 0.66,
+                                         topWidthRatio: 0.74, topAspect: 1.042, offsetRatio: 0) {
+                        MusicCover(cover: a.cover, corner: 10, gen: (a.title, a.artist))
+                            .musicCoverRim(10)
+                    }
+                    .shadow(color: .black.opacity(0.35), radius: 9, y: 5)
+                    .padding(.bottom, 3)
                     Text(a.title.isEmpty ? "未知专辑" : a.title)
-                        .font(.system(size: 15, weight: .medium)).lineLimit(1)
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.white)
+                        .lineLimit(1).minimumScaleFactor(0.8)
                     Text(ArtistAlias.display(a.artist))
-                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
-                    Text("\(a.tracks.count) 首").font(.system(size: 12)).foregroundStyle(.white.opacity(0.4))
+                        .font(.system(size: 13)).foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Text("\(a.tracks.count) 首").font(.system(size: 13))
+                        .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70)).monospacedDigit()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -440,7 +459,10 @@ struct FavoriteAlbumsView: View {
 struct FavoriteArtistsView: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var store = MusicStore.shared
+    /// 1.23.390 按国家/地区分组：分类后台算完刷新
+    @ObservedObject private var regions = MusicRegions.shared
     @State private var artistCache = MusicDerivedCache<[MusicArtist]>()
+    @State private var groupCache = MusicDerivedCache<[(region: MusicRegion, artists: [MusicArtist])]>()
 
     /// store.artists 每次访问都分组排序；按收藏顺序+曲库指纹缓存
     private var artists: [MusicArtist] {
@@ -456,6 +478,20 @@ struct FavoriteArtistsView: View {
         }
     }
 
+    /// 1.23.390 收藏歌手按国家/地区分类分组（既有严格判定，空组不显示，组内收藏顺序）
+    private var groups: [(region: MusicRegion, artists: [MusicArtist])] {
+        let key = MusicLibKey.mix([MusicLibKey.ids(fav.favoriteArtistOrder),
+                                   MusicLibKey.tracks(store.musicTracks), regions.regionRevision])
+        return groupCache.get(key) {
+            let list = artists
+            let regOf = regions.regions(for: list)
+            return MusicRegion.allCases.compactMap { r in
+                let inRegion = list.filter { (regOf[$0.name] ?? .other) == r }
+                return inRegion.isEmpty ? nil : (region: r, artists: inRegion)
+            }
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -463,14 +499,31 @@ struct FavoriteArtistsView: View {
                 if artists.isEmpty {
                     empty("还没有收藏歌手", "在歌手页点爱心，喜欢的歌手会收进这里。")
                 } else {
-                    LazyVStack(spacing: 8) {
-                        ForEach(artists) { a in row(a) }
+                    ForEach(groups, id: \.region) { group in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(group.region.title).font(.system(size: 18.5, weight: .bold)).lineLimit(1)
+                                Text("\(group.artists.count) 位").font(.system(size: 12))
+                                    .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
+                                    .monospacedDigit().lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            LazyVStack(spacing: 8) {
+                                ForEach(group.artists) { a in row(a) }
+                            }
+                        }
                     }
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
         }
-        .glassPage(unified: true)   // 1.23.348 与主页统一
+        // 1.23.390 背景用播放页那一套（放大图轻中度模糊 + 晕开 + 深压），
+        // 图换成收藏歌手的（首位收藏歌手人物照优先、封面兜底）；无收藏时中性深底
+        .background {
+            MusicCoverBackdrop(cover: artists.first.flatMap {
+                MusicHomeArtistAvatar.candidateCovers(for: $0).first
+            }, playerStyle: true)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
     }
@@ -485,8 +538,11 @@ struct FavoriteArtistsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(ArtistAlias.display(a.name))
                             .font(.system(size: 15, weight: .medium)).lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Text("\(a.albums.count) 张专辑 · \(tracks.count) 首")
-                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                     }
                     Spacer(minLength: 0)
                 }
@@ -506,7 +562,8 @@ struct FavoriteArtistsView: View {
 private func header(_ title: String, _ sub: String) -> some View {
     VStack(alignment: .leading, spacing: 2) {
         Text(title).font(.system(size: 24, weight: .heavy))
-        Text(sub).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).monospacedDigit()
+        Text(sub).font(.system(size: 12))
+            .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70)).monospacedDigit()
     }
 }
 
