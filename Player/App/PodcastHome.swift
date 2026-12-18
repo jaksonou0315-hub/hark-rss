@@ -302,7 +302,7 @@ struct PodContinueCard: View {
                 Label("添加播客", systemImage: "plus")
                     .font(.system(size: m.f(13), weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 16).frame(minHeight: 40)
-                    .background(Capsule().fill(PodAddTheme.ink))
+                    .background(Capsule().fill(PodAddTheme.acc))
             }
             .buttonStyle(PodPressStyle())
         }
@@ -687,7 +687,7 @@ struct PodShelf: View {
             .padding(.horizontal, 13).frame(minHeight: 36)
             .background {
                 if on {
-                    Capsule().fill(PodAddTheme.ink)
+                    Capsule().fill(PodAddTheme.acc)
                 } else {
                     PodAddGlassBG(shape: Capsule(), lite: true)
                 }

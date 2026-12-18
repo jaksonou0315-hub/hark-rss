@@ -210,7 +210,7 @@ struct PodChip: View {
                     if dashed {
                         Capsule().stroke(PodAddTheme.ink2.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     } else if on {
-                        Capsule().fill(PodAddTheme.ink)
+                        Capsule().fill(PodAddTheme.acc)
                     } else {
                         PodAddGlassBG(shape: Capsule(), lite: true)
                     }

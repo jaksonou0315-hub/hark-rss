@@ -49,17 +49,17 @@ struct PodOptions: Equatable {
 
 enum PodAddTheme {
     /// 奶油底
-    static let bg: Color = Color(red: 0.969, green: 0.941, blue: 0.894)
-    static let bg2: Color = Color(red: 0.945, green: 0.886, blue: 0.796)
+    static let bg: Color = Color(red: 0.145, green: 0.153, blue: 0.173)   // 1.23.452 石墨
+    static let bg2: Color = Color(red: 0.075, green: 0.080, blue: 0.094)
     /// 深棕黑字
-    static let ink: Color = Color(red: 0.145, green: 0.114, blue: 0.086)
-    static let ink2: Color = Color(red: 0.439, green: 0.380, blue: 0.322)
-    static let ink3: Color = Color(red: 0.439, green: 0.380, blue: 0.322).opacity(0.65)
-    static let line: Color = Color(red: 0.439, green: 0.380, blue: 0.322).opacity(0.16)
+    static let ink: Color = Color.white
+    static let ink2: Color = Color.white.opacity(0.72)
+    static let ink3: Color = Color.white.opacity(0.50)
+    static let line: Color = Color.white.opacity(0.16)
     /// RSS 橙（参考图点缀色，只做图标 / 小点 / 选中）
     static let acc: Color = Color(red: 0.910, green: 0.463, blue: 0.176)
     /// 清玻璃染色：奶油白极淡，背景透过卡片
-    static let glass: Color = Color.white.opacity(0.38)
+    static let glass: Color = Color(red: 0.145, green: 0.153, blue: 0.173).opacity(0.55)
     static let good: Color = Color(red: 0.290, green: 0.620, blue: 0.350)
     static let bad: Color = Color(red: 0.820, green: 0.320, blue: 0.240)
 }
@@ -146,53 +146,18 @@ struct PodAddSecondaryStyle: ButtonStyle {
 
 /// 奶油底 + 右上蜜桃光晕 + 同心弧 + 声波刻度残影（静态，不逐帧动画）
 struct PodAddBackground: View {
+    @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var store = PodcastStore.shared
     var body: some View {
-        GeometryReader { g in
-            let w: CGFloat = g.size.width
-            let h: CGFloat = g.size.height
-            ZStack {
-                LinearGradient(colors: [PodAddTheme.bg, Color(red: 0.961, green: 0.914, blue: 0.843), PodAddTheme.bg2],
-                               startPoint: .top, endPoint: .bottom)
-                Ellipse()
-                    .fill(RadialGradient(colors: [Color(red: 0.949, green: 0.812, blue: 0.635).opacity(0.55), Color.clear],
-                                         center: .center, startRadius: 0, endRadius: w * 0.55))
-                    .frame(width: w * 1.15, height: w * 1.15)
-                    .position(x: w * 0.92, y: h * 0.05)
-                Ellipse()
-                    .fill(RadialGradient(colors: [Color.white.opacity(0.5), Color.clear],
-                                         center: .center, startRadius: 0, endRadius: w * 0.5))
-                    .frame(width: w, height: w)
-                    .position(x: w * 0.05, y: h * 0.72)
-                ForEach(0..<5, id: \.self) { i in
-                    let r: CGFloat = w * 0.62 * CGFloat(i + 1) / 5
-                    Circle()
-                        .stroke(PodAddTheme.ink2.opacity(0.10 - Double(i) * 0.014), lineWidth: 1)
-                        .frame(width: r * 2, height: r * 2)
-                        .position(x: w * 1.02, y: h * 0.02)
-                }
-                waveMarks(w: w, h: h)
-            }
-            .frame(width: w, height: h)
-            .clipped()
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// 右上声波刻度（参考图标题旁的波形残影，静态竖线）
-    private func waveMarks(w: CGFloat, h: CGFloat) -> some View {
-        let heights: [CGFloat] = [10, 22, 34, 18, 42, 26, 14, 30, 46, 20, 36, 12, 24, 40, 16, 28, 10]
-        return HStack(alignment: .center, spacing: 4) {
-            ForEach(heights.indices, id: \.self) { i in
-                Capsule().fill(PodAddTheme.ink2.opacity(0.28)).frame(width: 1.6, height: heights[i])
-            }
-        }
-        .position(x: w * 0.82, y: h * 0.16)
+        // 1.23.452 播客同海报背景：正在播放/最近收听节目封面模糊40+黑遮罩55-75+取色光影+颗粒石墨，切换0.65
+        let key: String = store.episode(for: player.current) != nil
+            ? (player.current?.cover ?? "")
+            : (store.recentListening(1).first?.show.artwork ?? store.latest(1).first?.show.artwork ?? "")
+        return BackgroundCrossfade(key: key)
+            .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
-// MARK: - 热门推荐：Apple 官方播客榜单（真实数据；订阅走原链接识别流程）
 
 struct PodTrendItem: Identifiable, Hashable {
     var id: String
@@ -825,7 +790,7 @@ struct PodcastAddFlow: View {
                 .font(.system(size: m.f(34), weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: m.f(118), height: m.f(118))
-                .background(Circle().fill(PodAddTheme.ink).shadow(color: Color.black.opacity(0.25), radius: 24, y: 10))
+                .background(Circle().fill(PodAddTheme.acc).shadow(color: Color.black.opacity(0.25), radius: 24, y: 10))
                 .overlay { Circle().stroke(Color.white.opacity(0.6), lineWidth: 1) }
                 .padding(.top, m.f(56))
             Text("添加成功！").font(.system(size: m.f(24), weight: .bold, design: .serif)).padding(.top, m.f(10))

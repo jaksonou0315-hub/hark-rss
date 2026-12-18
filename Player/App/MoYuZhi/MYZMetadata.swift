@@ -296,7 +296,7 @@ private struct MangaSheetTopBar: View {
                 Button(action: onSave) {
                     Text(saveTitle).font(Ink.headline).foregroundStyle(.white)
                         .padding(.horizontal, 16).frame(height: 40)
-                        .background(Ink.ink, in: Capsule())
+                        .background(Ink.seal, in: Capsule())
                 }
                 .buttonStyle(.plain)
             } else {
@@ -394,7 +394,7 @@ struct MatchView: View {
             Button { Task { await search() } } label: {
                 Text("开始匹配").font(Ink.headline).foregroundStyle(.white)
                     .padding(.horizontal, 16).frame(height: 46)
-                    .background(Ink.ink, in: Capsule())
+                    .background(Ink.seal, in: Capsule())
             }
             .buttonStyle(.plain)
             .disabled(loading)
@@ -527,7 +527,7 @@ struct MYZEditInfoView: View {
             } label: {
                 Text("保存").font(Ink.headline).foregroundStyle(.white)
                     .padding(.horizontal, 18).frame(height: 40)
-                    .background(Ink.ink, in: Capsule())
+                    .background(Ink.seal, in: Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -954,7 +954,7 @@ struct PagePickerView: View {
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 52)
-                    .background(Ink.ink, in: Capsule())
+                    .background(Ink.seal, in: Capsule())
                     .overlay(Capsule().strokeBorder(
                         LinearGradient(colors: [Color(red: 0.35, green: 0.75, blue: 0.95),
                                                 Color(red: 0.85, green: 0.45, blue: 0.95),

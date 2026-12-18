@@ -99,17 +99,17 @@ struct RadioLakeBackground: View {
 
 enum RadioVintage {
     /// 奶油页深棕字
-    static let ink: Color = Color(red: 0.23, green: 0.13, blue: 0.07)
-    static let inkSub: Color = Color(red: 0.23, green: 0.13, blue: 0.07).opacity(0.74)
+    static let ink: Color = Color.white   // 1.23.452 海报背景深底，字改白
+    static let inkSub: Color = Color.white.opacity(0.74)
     /// 暖棕页奶油字 / 选中胶囊底
     static let cream: Color = Color(red: 0.99, green: 0.95, blue: 0.87)
     static let amber: Color = Color(red: 0.96, green: 0.62, blue: 0.22)
     static let amberLight: Color = Color(red: 1.0, green: 0.79, blue: 0.43)
     static let brown: Color = Color(red: 0.36, green: 0.20, blue: 0.10)
     /// 暖棕页玻璃染色
-    static let glassTint: Color = Color(red: 0.62, green: 0.36, blue: 0.16).opacity(0.30)
+    static let glassTint: Color = Color(red: 0.145, green: 0.153, blue: 0.173).opacity(0.55)   // 石墨玻璃
     /// 奶油页玻璃染色
-    static let creamGlassTint: Color = Color.white.opacity(0.38)
+    static let creamGlassTint: Color = Color(red: 0.145, green: 0.153, blue: 0.173).opacity(0.45)
 
     static var amberGradient: LinearGradient {
         LinearGradient(colors: [amberLight, amber], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -195,89 +195,20 @@ enum RadioDaypart {
 /// 主页 / 添加电台页 / 电台收藏页 / 查看全部页：暖棕 + 琥珀辉光静态背景（扬声器同心弧，不动画），
 /// 1.23.393 按早 / 中 / 晚换色调（RadioDaypart）
 struct RadioVintageBackground: View {
+    @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var radio = RadioStore.shared
     var body: some View {
-        let part: RadioDaypart = RadioDaypart.current
-        return GeometryReader { g in
-            let w: CGFloat = g.size.width
-            let h: CGFloat = g.size.height
-            ZStack {
-                LinearGradient(colors: part.stops, startPoint: .top, endPoint: .bottom)
-                Ellipse()
-                    .fill(RadialGradient(colors: [RadioVintage.amber.opacity(part.glow), Color.clear],
-                                         center: .center, startRadius: 0, endRadius: w * 0.62))
-                    .frame(width: w * 1.25, height: w * 1.25)
-                    .position(x: w * 0.88, y: h * 0.06)
-                    .blendMode(.screen)
-                Ellipse()
-                    .fill(RadialGradient(colors: [part.softGlow, Color.clear],
-                                         center: .center, startRadius: 0, endRadius: w * 0.5))
-                    .frame(width: w, height: w)
-                    .position(x: w * 0.05, y: h * 0.92)
-                    .blendMode(.screen)
-                speakerArcs(cx: w * 1.02, cy: h * 0.02, maxR: w * 0.78)
-                speakerArcs(cx: -w * 0.10, cy: h * 1.02, maxR: w * 0.62)
-            }
-            .frame(width: w, height: h)
-            .clipped()
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// 扬声器同心弧：静态描边圆，越外越淡
-    private func speakerArcs(cx: CGFloat, cy: CGFloat, maxR: CGFloat) -> some View {
-        ZStack {
-            ForEach(0..<7, id: \.self) { i in
-                let r: CGFloat = maxR * CGFloat(i + 1) / 7
-                Circle()
-                    .stroke(RadioVintage.amberLight.opacity(0.16 - Double(i) * 0.018), lineWidth: 1.2)
-                    .frame(width: r * 2, height: r * 2)
-                    .position(x: cx, y: cy)
-            }
-        }
-        .allowsHitTesting(false)
+        // 1.23.452 电台同海报背景：正在播放/首页台台标模糊40+黑遮罩55-75+取色光影+颗粒石墨，切换0.65
+        let key: String = radio.station(for: player.current) != nil
+            ? (player.current?.cover ?? "")
+            : ((radio.homeId.flatMap { id in radio.stations.first { $0.id == id } } ?? radio.stations.first)?.logo ?? "")
+        return BackgroundCrossfade(key: key)
+            .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
-/// 播放页：奶油暖光静态底（深棕字），1.23.394 分早 / 中 / 晚（RadioDaypart，与主页一致）；
-/// 下半渐入暖棕收音机氛围（照定版图），不加问候语
 struct RadioCreamBackground: View {
-    var body: some View {
-        let part: RadioDaypart = RadioDaypart.current
-        return GeometryReader { g in
-            let w: CGFloat = g.size.width
-            let h: CGFloat = g.size.height
-            ZStack {
-                LinearGradient(colors: part.playerStops, startPoint: .top, endPoint: .bottom)
-                LinearGradient(colors: [Color.clear, RadioVintage.brown.opacity(part.playerWarmth * 0.55),
-                                        RadioVintage.brown.opacity(part.playerWarmth)],
-                               startPoint: UnitPoint(x: 0.5, y: 0.52), endPoint: .bottom)
-                Ellipse()
-                    .fill(RadialGradient(colors: [RadioVintage.amberLight.opacity(part.glow), Color.clear],
-                                         center: .center, startRadius: 0, endRadius: w * 0.6))
-                    .frame(width: w * 1.2, height: w * 1.2)
-                    .position(x: w * 0.85, y: h * 0.04)
-                Ellipse()
-                    .fill(RadialGradient(colors: [part.softGlow, Color.clear],
-                                         center: .center, startRadius: 0, endRadius: w * 0.5))
-                    .frame(width: w, height: w)
-                    .position(x: w * 0.02, y: h * 0.96)
-                ForEach(0..<6, id: \.self) { i in
-                    let r: CGFloat = w * 0.72 * CGFloat(i + 1) / 6
-                    Circle()
-                        .stroke(RadioVintage.brown.opacity(0.07), lineWidth: 1.1)
-                        .frame(width: r * 2, height: r * 2)
-                        .position(x: w * 1.04, y: -h * 0.02)
-                }
-            }
-            .frame(width: w, height: h)
-            .clipped()
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
+    var body: some View { RadioVintageBackground() }
 }
 
 /// 频率：从台名读 FM 数（读不出 nil，刻度针停 98 不冒充）
