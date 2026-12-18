@@ -24,7 +24,7 @@ struct JingScene: View {
         return TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || layers.isEmpty)) { tl in
             let t = clock.time(at: tl.date, playing: mixer.isPlaying)
             Canvas { ctx, size in
-                // 底色：按已选声音的主色调出一层很淡的渐变
+                // 底色：1.23.447 统一中性深海军蓝渐变，不再按声音主色染色
                 drawTint(&ctx, size)
                 for (id, vol) in layers {
                     let k = (0.35 + 0.65 * vol) * strength
@@ -39,12 +39,13 @@ struct JingScene: View {
         .animation(.easeInOut(duration: 1.2), value: layers.map { $0.0 })
     }
 
+    /// 1.23.447 助眠场景底：中性深海军蓝（#171937 → 更深）满铺，
+    /// 不再跟随声音 tint；strength 只影响粒子层，不影响底色（切声音不跳色）。
     private func drawTint(_ ctx: inout GraphicsContext, _ size: CGSize) {
-        guard let first = mixer.active.first else { return }
         let rect = CGRect(origin: .zero, size: size)
         ctx.fill(Path(rect), with: .linearGradient(
-            Gradient(colors: [first.tint.opacity(0.16 * strength), .clear]),
-            startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height * 0.8)))
+            Gradient(colors: [NeutralNavy447.top, NeutralNavy447.mid, NeutralNavy447.bottom]),
+            startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
     }
 }
 
@@ -73,12 +74,12 @@ enum JingSceneLayer {
         case "wind":        leaves(&c, size, t, k)
         case "crickets":    fireflies(&c, size, t, k)
         case "birds":       birds(&c, size, t, k)
-        case "cafe":        bokeh(&c, size, t, k, color: Color(jhex: 0xE8B67A))
+        case "cafe":        bokeh(&c, size, t, k, color: Color(jhex: 0xD8DEEA))
                             steam(&c, size, t, k)
         case "train":       trainLights(&c, size, t, k)
         case "white-noise": grain(&c, size, t, k, color: .white)
-        case "pink-noise":  grain(&c, size, t, k, color: Color(jhex: 0xE3A6B8))
-        case "brown-noise": grain(&c, size, t, k, color: Color(jhex: 0xA67C5B))
+        case "pink-noise":  grain(&c, size, t, k, color: Color(jhex: 0xE8EAF2))
+        case "brown-noise": grain(&c, size, t, k, color: Color(jhex: 0x8A93AD))
         case "fan":         fan(&c, size, t, k)
         case "tent":        tent(&c, size, t, k)
         case "seagulls":    seagulls(&c, size, t, k)
@@ -113,8 +114,8 @@ enum JingSceneLayer {
                 splash.addEllipse(in: CGRect(x: x - 6 * a, y: s.height - 18 - 1.5 * a, width: 12 * a, height: 3 * a))
             }
         }
-        c.stroke(p, with: .color(Color(jhex: 0xAFC8E0).opacity(alpha)), lineWidth: 1)
-        c.stroke(splash, with: .color(Color(jhex: 0xAFC8E0).opacity(alpha * 0.6)), lineWidth: 0.8)
+        c.stroke(p, with: .color(Color(jhex: 0xC9D2E6).opacity(alpha)), lineWidth: 1)
+        c.stroke(splash, with: .color(Color(jhex: 0xC9D2E6).opacity(alpha * 0.6)), lineWidth: 0.8)
     }
 
     // 雷：每 6~11 秒闪一次，整屏发白 + 一道折线闪电
@@ -134,12 +135,12 @@ enum JingSceneLayer {
             bolt.addLine(to: CGPoint(x: x, y: y))
         }
         c.stroke(bolt, with: .color(.white.opacity(0.85 * flicker)), lineWidth: 2)
-        c.stroke(bolt, with: .color(Color(jhex: 0xB8C4FF).opacity(0.35 * flicker)), lineWidth: 8)
+        c.stroke(bolt, with: .color(Color(jhex: 0xDDE3F2).opacity(0.35 * flicker)), lineWidth: 8)
     }
 
     // 海浪：底部三层起伏的正弦波，前浅后深，带一点浪尖白边
     static func waves(_ c: inout GraphicsContext, _ s: CGSize, _ t: Double, _ k: Double) {
-        let colors: [UInt32] = [0x2E6F7A, 0x3E8C8F, 0x5FB3B3]
+        let colors: [UInt32] = [0x2A3464, 0x39477E, 0x55639C] // 1.23.447 海浪三层改海军蓝明暗
         for layer in 0..<3 {
             let base = s.height * (0.70 + 0.07 * Double(layer))
             let amp = (10 + 8 * Double(layer)) * (0.6 + 0.6 * k)
@@ -159,7 +160,7 @@ enum JingSceneLayer {
     static func stream(_ c: inout GraphicsContext, _ s: CGSize, _ t: Double, _ k: Double) {
         let top = s.height * 0.78
         c.fill(Path(CGRect(x: 0, y: top, width: s.width, height: s.height - top)),
-               with: .linearGradient(Gradient(colors: [Color(jhex: 0x6FC2D0).opacity(0.05), Color(jhex: 0x6FC2D0).opacity(0.22)]),
+               with: .linearGradient(Gradient(colors: [Color(jhex: 0xAEB9D6).opacity(0.05), Color(jhex: 0xAEB9D6).opacity(0.22)]),
                                      startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: s.height)))
         var p = Path()
         for i in 0..<Int(40 * k) {
@@ -173,12 +174,12 @@ enum JingSceneLayer {
         c.stroke(p, with: .color(.white.opacity(0.28)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
     }
 
-    // 篝火：底部暖光 + 跳动的火舌 + 往上飘的火星
+    // 篝火：底部中性光晕 + 跳动的火舌 + 往上飘的火星（1.23.447 白/海军蓝灰阶）
     static func fire(_ c: inout GraphicsContext, _ s: CGSize, _ t: Double, _ k: Double) {
         let cx = s.width / 2, base = s.height - 30
         let glowR = s.width * (0.55 + 0.08 * sin(t * 7) * sin(t * 3.1)) * (0.7 + 0.4 * k)
         c.fill(Path(ellipseIn: CGRect(x: cx - glowR, y: base - glowR * 0.8, width: glowR * 2, height: glowR * 1.6)),
-               with: .radialGradient(Gradient(colors: [Color(jhex: 0xE8875B).opacity(0.35), .clear]),
+               with: .radialGradient(Gradient(colors: [Color(jhex: 0xC7CEE2).opacity(0.35), .clear]),
                                      center: CGPoint(x: cx, y: base), startRadius: 0, endRadius: glowR))
         // 火舌
         var flames = c
@@ -192,7 +193,7 @@ enum JingSceneLayer {
             p.move(to: CGPoint(x: cx + off - w / 2, y: base))
             p.addQuadCurve(to: CGPoint(x: cx + off + sway, y: base - h), control: CGPoint(x: cx + off - w * 0.6, y: base - h * 0.5))
             p.addQuadCurve(to: CGPoint(x: cx + off + w / 2, y: base), control: CGPoint(x: cx + off + w * 0.6 + sway, y: base - h * 0.45))
-            flames.fill(p, with: .linearGradient(Gradient(colors: [Color(jhex: 0xFFD27A).opacity(0.55), Color(jhex: 0xE8603C).opacity(0.0)]),
+            flames.fill(p, with: .linearGradient(Gradient(colors: [Color(jhex: 0xFFFFFF).opacity(0.55), Color(jhex: 0x9AA6C4).opacity(0.0)]),
                                                  startPoint: CGPoint(x: 0, y: base), endPoint: CGPoint(x: 0, y: base - h)))
         }
         // 火星
@@ -203,7 +204,7 @@ enum JingSceneLayer {
             let y = base - 20 - a * s.height * 0.55
             let d = 2.5 * (1 - a) + 0.8
             flames.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)),
-                        with: .color(Color(jhex: 0xFFB866).opacity(0.9 * (1 - a))))
+                        with: .color(Color(jhex: 0xE8ECF6).opacity(0.9 * (1 - a))))
         }
     }
 
@@ -222,7 +223,7 @@ enum JingSceneLayer {
             p.move(to: CGPoint(x: -7, y: 0))
             p.addQuadCurve(to: CGPoint(x: 7, y: 0), control: CGPoint(x: 0, y: -6))
             p.addQuadCurve(to: CGPoint(x: -7, y: 0), control: CGPoint(x: 0, y: 6))
-            leaf.fill(p, with: .color(Color(jhex: 0x8DB580).opacity(0.45)))
+            leaf.fill(p, with: .color(Color(jhex: 0xB9C2D9).opacity(0.45)))
         }
         // 风痕
         var gust = Path()
@@ -245,15 +246,15 @@ enum JingSceneLayer {
             let blink = max(0, sin(t * (0.8 + r(i, 3)) + Double(i) * 2))
             let rr = 10.0
             g.fill(Path(ellipseIn: CGRect(x: x - rr, y: y - rr, width: rr * 2, height: rr * 2)),
-                   with: .radialGradient(Gradient(colors: [Color(jhex: 0xE9F59B).opacity(0.7 * blink), .clear]),
+                   with: .radialGradient(Gradient(colors: [Color(jhex: 0xF2F4FA).opacity(0.7 * blink), .clear]),
                                          center: CGPoint(x: x, y: y), startRadius: 0, endRadius: rr))
         }
     }
 
-    // 晨间鸟鸣：远处几只小鸟扇着翅膀飞过，上方一抹晨光
+    // 晨间鸟鸣：远处几只小鸟扇着翅膀飞过，上方一抹中性光
     static func birds(_ c: inout GraphicsContext, _ s: CGSize, _ t: Double, _ k: Double) {
         c.fill(Path(ellipseIn: CGRect(x: s.width * 0.55, y: -s.width * 0.3, width: s.width * 0.9, height: s.width * 0.8)),
-               with: .radialGradient(Gradient(colors: [Color(jhex: 0xE5C25A).opacity(0.18), .clear]),
+               with: .radialGradient(Gradient(colors: [Color(jhex: 0xD8DEEA).opacity(0.18), .clear]),
                                      center: CGPoint(x: s.width, y: s.width * 0.05), startRadius: 0, endRadius: s.width * 0.5))
         var p = Path()
         for i in 0..<Int(6 * k + 1) {
@@ -269,7 +270,7 @@ enum JingSceneLayer {
         c.stroke(p, with: .color(Color(jhex: 0xEDEDED).opacity(0.5)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
     }
 
-    // 咖啡馆：暖色虚焦光斑
+    // 咖啡馆：中性虚焦光斑
     static func bokeh(_ c: inout GraphicsContext, _ s: CGSize, _ t: Double, _ k: Double, color: Color) {
         for i in 0..<Int(14 * k) {
             let x = (r(i, 1) + 0.03 * sin(t * 0.2 + Double(i))) * s.width
@@ -308,7 +309,7 @@ enum JingSceneLayer {
             let l = 60 + 100 * r(i, 4)
             var p = Path()
             p.move(to: CGPoint(x: x, y: y)); p.addLine(to: CGPoint(x: x + l, y: y))
-            c.stroke(p, with: .linearGradient(Gradient(colors: [Color(jhex: 0xF2D59B).opacity(0.5), .clear]),
+            c.stroke(p, with: .linearGradient(Gradient(colors: [Color(jhex: 0xE2E7F2).opacity(0.5), .clear]),
                                               startPoint: CGPoint(x: x, y: y), endPoint: CGPoint(x: x + l, y: y)),
                      style: StrokeStyle(lineWidth: 2, lineCap: .round))
         }
@@ -319,7 +320,7 @@ enum JingSceneLayer {
         c.stroke(frame, with: .color(.white.opacity(0.06)), lineWidth: 2)
     }
 
-    // 噪音：细颗粒闪烁（白 / 粉 / 棕各一色）
+    // 噪音：细颗粒闪烁（白 / 浅灰 / 海军蓝灰）
     static func grain(_ c: inout GraphicsContext, _ s: CGSize, _ t: Double, _ k: Double, color: Color) {
         let frame = Int(t * 12)
         var p = Path()
@@ -343,33 +344,33 @@ enum JingSceneLayer {
             p.move(to: .zero)
             p.addQuadCurve(to: CGPoint(x: 70, y: 10), control: CGPoint(x: 40, y: -30))
             p.addQuadCurve(to: .zero, control: CGPoint(x: 40, y: 22))
-            blade.fill(p, with: .color(Color(jhex: 0xA9B4C2).opacity(0.12)))
+            blade.fill(p, with: .color(Color(jhex: 0xA9B0C4).opacity(0.12)))
         }
         for i in 0..<3 {
             let a = (t * 0.4 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
             let rr = 80 + a * 160
             c.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)),
-                     with: .color(Color(jhex: 0xA9B4C2).opacity(0.10 * (1 - a) * k)), lineWidth: 1)
+                     with: .color(Color(jhex: 0xA9B0C4).opacity(0.10 * (1 - a) * k)), lineWidth: 1)
         }
     }
 
     // MARK: v4 新增
 
-    // 雨打帐篷：底部一顶帐篷剪影，雨丝落在篷布上溅起小水花，篷里一盏暖灯
+    // 雨打帐篷：底部一顶帐篷剪影，雨丝落在篷布上溅起小水花，篷里一盏灯
     static func tent(_ c: inout GraphicsContext, _ s: CGSize, _ t: Double, _ k: Double) {
         let base = s.height - 24, cx = s.width / 2, w = s.width * 0.62, h = s.height * 0.22
         let apex = CGPoint(x: cx, y: base - h)
         var body = Path()
         body.move(to: CGPoint(x: cx - w / 2, y: base)); body.addLine(to: apex)
         body.addLine(to: CGPoint(x: cx + w / 2, y: base)); body.closeSubpath()
-        c.fill(body, with: .color(Color(jhex: 0x2A3328).opacity(0.85)))
-        c.stroke(body, with: .color(Color(jhex: 0x8FA88A).opacity(0.35)), lineWidth: 1.2)
-        // 门里的暖灯，轻轻呼吸
+        c.fill(body, with: .color(Color(jhex: 0x11142B).opacity(0.85)))
+        c.stroke(body, with: .color(Color(jhex: 0x9AA6C4).opacity(0.35)), lineWidth: 1.2)
+        // 门里的灯，轻轻呼吸
         let glow = 0.25 + 0.06 * sin(t * 1.3)
         var door = Path()
         door.move(to: CGPoint(x: cx - w * 0.12, y: base)); door.addLine(to: CGPoint(x: cx, y: base - h * 0.55))
         door.addLine(to: CGPoint(x: cx + w * 0.12, y: base)); door.closeSubpath()
-        c.fill(door, with: .color(Color(jhex: 0xF2C27A).opacity(glow)))
+        c.fill(door, with: .color(Color(jhex: 0xE8ECF6).opacity(glow)))
         // 雨
         rain(&c, s, t, count: Int(60 * k), speed: 850, len: 16, alpha: 0.3)
         // 篷布上的水花：落点在两条斜边上
@@ -383,14 +384,14 @@ enum JingSceneLayer {
             let rr = 1 + 4 * a
             dots.addEllipse(in: CGRect(x: x - rr, y: y - rr * 0.4 - 2, width: rr * 2, height: rr * 0.8))
         }
-        c.stroke(dots, with: .color(Color(jhex: 0xAFC8E0).opacity(0.35)), lineWidth: 0.8)
+        c.stroke(dots, with: .color(Color(jhex: 0xC9D2E6).opacity(0.35)), lineWidth: 0.8)
     }
 
     // 海鸥：一条海平线 + 几只较大的海鸥慢慢滑翔
     static func seagulls(_ c: inout GraphicsContext, _ s: CGSize, _ t: Double, _ k: Double) {
         let horizon = s.height * 0.62
         var line = Path(); line.move(to: CGPoint(x: 0, y: horizon)); line.addLine(to: CGPoint(x: s.width, y: horizon))
-        c.stroke(line, with: .color(Color(jhex: 0x9FC6D8).opacity(0.15)), lineWidth: 1)
+        c.stroke(line, with: .color(Color(jhex: 0xB9C2D9).opacity(0.15)), lineWidth: 1)
         var p = Path()
         for i in 0..<Int(4 * k + 1) {
             let v = 18 + 14 * r(i, 1)
@@ -405,35 +406,35 @@ enum JingSceneLayer {
         c.stroke(p, with: .color(.white.opacity(0.55)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
     }
 
-    // 猫咪呼噜：底部一团暖光跟着呼吸节奏（约 4 秒一呼一吸）起伏，偶尔飘出小小的 z
+    // 猫咪呼噜：底部一团中性光晕跟着呼吸节奏（约 4 秒一呼一吸）起伏，偶尔飘出小小的 z
     static func cat(_ c: inout GraphicsContext, _ s: CGSize, _ t: Double, _ k: Double) {
         let breath = 0.5 + 0.5 * sin(t * 2 * .pi / 4)
         let cx = s.width / 2, cy = s.height * 0.8
         let rr = s.width * (0.32 + 0.05 * breath)
         c.fill(Path(ellipseIn: CGRect(x: cx - rr, y: cy - rr * 0.6, width: rr * 2, height: rr * 1.2)),
-               with: .radialGradient(Gradient(colors: [Color(jhex: 0xE0A878).opacity(0.18 + 0.1 * breath), .clear]),
+               with: .radialGradient(Gradient(colors: [Color(jhex: 0xD8DEEA).opacity(0.18 + 0.1 * breath), .clear]),
                                      center: CGPoint(x: cx, y: cy), startRadius: 0, endRadius: rr))
         // 蜷着的猫背：一道弧线随呼吸鼓起
         var back = Path()
         let bw = s.width * 0.28
         back.move(to: CGPoint(x: cx - bw, y: cy + 10))
         back.addQuadCurve(to: CGPoint(x: cx + bw, y: cy + 10), control: CGPoint(x: cx, y: cy - 46 - 6 * breath))
-        c.stroke(back, with: .color(Color(jhex: 0xE0A878).opacity(0.35)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        c.stroke(back, with: .color(Color(jhex: 0xD8DEEA).opacity(0.35)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
         // 两只耳朵
         var ears = Path()
         let ex = cx + bw * 0.62, ey = cy - 6
         ears.move(to: CGPoint(x: ex - 10, y: ey)); ears.addLine(to: CGPoint(x: ex - 4, y: ey - 14)); ears.addLine(to: CGPoint(x: ex + 2, y: ey - 2))
         ears.move(to: CGPoint(x: ex + 4, y: ey + 2)); ears.addLine(to: CGPoint(x: ex + 12, y: ey - 10)); ears.addLine(to: CGPoint(x: ex + 16, y: ey + 4))
-        c.stroke(ears, with: .color(Color(jhex: 0xE0A878).opacity(0.35)), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+        c.stroke(ears, with: .color(Color(jhex: 0xD8DEEA).opacity(0.35)), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
         // z z z
         for i in 0..<3 {
             let a = (t / 6 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
             let p = CGPoint(x: ex + 20 + a * 30, y: ey - 20 - a * 70)
-            c.draw(Text("z").font(.system(size: 10 + 8 * a, weight: .light)).foregroundStyle(Color(jhex: 0xE0A878).opacity(0.5 * (1 - a) * k)), at: p)
+            c.draw(Text("z").font(.system(size: 10 + 8 * a, weight: .light)).foregroundStyle(Color(jhex: 0xD8DEEA).opacity(0.5 * (1 - a) * k)), at: p)
         }
     }
 
-    // 颂钵：中心一个金色的钵，约 7 秒敲一次，金色声波圈一圈圈扩散
+    // 颂钵：中心一个钵，约 7 秒敲一次，声波圈一圈圈扩散（白/海军蓝灰阶）
     static func bowl(_ c: inout GraphicsContext, _ s: CGSize, _ t: Double, _ k: Double) {
         let center = CGPoint(x: s.width / 2, y: s.height * 0.42)
         var g = c
@@ -442,20 +443,20 @@ enum JingSceneLayer {
             let a = (t / 7 + Double(i) / 5).truncatingRemainder(dividingBy: 1)
             let rr = 30 + a * s.width * 0.7
             g.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)),
-                     with: .color(Color(jhex: 0xD9B46A).opacity(0.22 * (1 - a) * k)), lineWidth: 1.5 * (1 - a) + 0.5)
+                     with: .color(Color(jhex: 0xD8DEEA).opacity(0.22 * (1 - a) * k)), lineWidth: 1.5 * (1 - a) + 0.5)
         }
         var cup = Path()
         cup.move(to: CGPoint(x: center.x - 34, y: center.y - 6))
         cup.addQuadCurve(to: CGPoint(x: center.x + 34, y: center.y - 6), control: CGPoint(x: center.x, y: center.y + 46))
         cup.closeSubpath()
-        g.fill(cup, with: .color(Color(jhex: 0xD9B46A).opacity(0.18)))
-        g.stroke(cup, with: .color(Color(jhex: 0xD9B46A).opacity(0.45)), lineWidth: 1.2)
+        g.fill(cup, with: .color(Color(jhex: 0xD8DEEA).opacity(0.18)))
+        g.stroke(cup, with: .color(Color(jhex: 0xD8DEEA).opacity(0.45)), lineWidth: 1.2)
     }
 }
 
 #Preview {
     let m = JingMixer()
     return JingScene().environmentObject(m)
-        .background(Color(jhex: 0x0E0F12))
+        .background(Color(jhex: 0x171937))
         .onAppear { m.toggle(JingSound.all[0]); m.toggle(JingSound.all[4]) }
 }

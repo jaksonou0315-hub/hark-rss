@@ -1,53 +1,19 @@
 import SwiftUI
 
-// MARK: - 1.23.288 音乐主页重写（参考图 01 / 02 / 03）
-// 旧 MusicHomeSections 在真机（440pt）上与参考图（393pt）差距过大：整页棕灰底（HomeStyle.bg）、
-// 尺寸按屏宽放大、Cover Flow 从第 0 张起步导致左侧没封面、领奖台粉色实心、常听艺术家空灰圈。
-// 本文件是干净重写：固定深蓝紫极光背景 + 蓝紫通透玻璃卡 + 参考图绝对尺寸（440 宽不放大），
-// 数据 / 点击 / 路由全部复用 MusicStore / MusicPlayer / MusicUserData 与现有路由。
-// MusicHome.swift 只留共用件（听歌排行整页 MusicChartView、最近添加整页等），旧主页本体已于 1.23.299 删除。
-// 顶部通道分类 / 导航栏、底部标签栏不动。
+// MARK: - 1.23.447 音乐主页（背景中性深海军蓝，封面本体原色）
+// 背景统一 MusicNavyBackdrop（#171937 → 更深海军蓝 + 极淡白晕）：不再放大封面铺背景、
+// 不再封面取色延续、无极光色光晕。粉只留随机/收藏/正在播放等重点；玻璃 tint 白/中性、
+// 真 Liquid Glass 只做 background 在内容之下；尺寸照参考图绝对值，布局比例不变。
 
-// MARK: - Cinematic Neon Glassmorphism 设计系统（1.23.315 定版，用户定义）
-// 不是简单渐变背景，而是六层组合，缺一不可：
-// 1 动态专辑封面：主页随机封面交叉淡入 1000ms 预载下一张；播放页当前 cover；
-//   专辑/歌手封面氛围。封面只在顶部隐约透出人物氛围，深海军蓝占主导，不整页染色。
-// 2 环境光：封面主色提取后向色板靠（主页 80%），Canvas 极光 14-19s 缓慢漂移，
-//   音频能量模拟呼吸（不挂 FFT tap，保杜比/空间音频），播放渐入暂停渐出。
-// 3 霓虹辉光：紫/粉/电光蓝边缘光与卡片高光边、领奖台椭圆光环、主按钮辉光，
-//   夜间音乐厅感但克制，辉光分软/热两档（见 MusicGlassTone），不刺眼不盖字。
-// 4 3D 空间：Cover Flow 中间正面、两侧 32 度透视旋转缩放纵深，侧卡光学衰减
-//   （变暗降饱和代替变透）；领奖台后仰站台；卡片按压下沉景深；滚动差速收缩。
-// 5 玻璃材质：真 Liquid Glass 2.0 只做 background，内容在玻璃之上清晰；
-//   禁 GlassEffectContainer 包内容卡（309 真机盖字教训）；深蓝紫 tint 防发白。
-// 6 景深：海军蓝底 -> 封面模糊层（顶 mask）-> 深蓝紫遮罩 -> 中层极光光晕 ->
-//   前景玻璃卡；镜面倒影在专辑下方渐隐模糊加接触影，高级音响展厅地面感。
-// 背景有层次不空洞；比例/字体/结构照参考图，不随本系统改动。
-
-// MARK: 背景：随机专辑封面主角 + 弱极光环境光（1.23.295 精细化打磨）
-// 1.23.290–293 是蓝紫极光为主、随机封面只做 0.13 透明度纹理；1.23.295 按用户新规格翻过来：
-// 随机一张专辑封面全屏放大铺满（Gaussian Blur 等效约 56pt，只提供色彩氛围）做背景主角，
-// 上面叠弱极光光晕（Canvas RadialGradient，透明度减半）做环境光，再叠深色渐变遮罩保文字清晰。
-// 背景与 Cover Flow 两套独立：切 Cover Flow 背景不跟随，播放切歌也不跟随；
-// 首次打开随机一张，每次重新进入主页 / 下拉刷新重新随机（MusicHomeBackdropShuffle 代次），
-// 两层交叉切换 1000ms（下一张提前加载好再淡入，背景缩放 1.04→1.0），
-// 环境光主色从背景封面提取、1200ms 过渡；音乐库为空 / 无封面用默认极光渐变。
-// 背景是固定层（不随滚动），无颜色断层；小尺寸绘制再放大，blur 成本约 1/9，滚动不掉帧。
-
-/// 1.23.316 色板定版（用户从目标图提取，核心不是彩虹色，而是深海军蓝+午夜紫+玫瑰粉+电光蓝）。
-/// 比例：55% 深蓝 / 20% 深紫 / 12% 紫 / 8% 粉 / 5% 蓝。
-/// 分配：背景深蓝深紫压画面；背景光紫粉造氛围；主按钮粉紫渐变吸睛；
-/// 次按钮透明深紫玻璃；文字白+淡紫白；专辑保留原色成视觉中心。
-/// 粉不能铺满界面（会廉价），只出现在光晕、按钮、重点交互。
 enum MusicHomePalette {
     // 主色调
     static let midnightNavy = Color(red: 0.090, green: 0.098, blue: 0.216)  // #171937 午夜海军蓝 55%
-    static let deepPurple = Color(red: 0.106, green: 0.118, blue: 0.200)    // 1.23.383 取消极光：中性深海军蓝（原深紫 #32294E）
+    static let deepPurple = Color(red: 0.039, green: 0.047, blue: 0.125)    // 1.23.447 更深海军蓝 #0A0C20（旧名兼容，背景渐变下端）
     static let twilightPurple = AuroraRGB(r: 0.290, g: 0.220, b: 0.380)     // 1.23.383 降饱和暗梅，只做随机播放渐变尾色
-    static let bluePurple = AuroraRGB(r: 0.137, g: 0.165, b: 0.302)         // 1.23.383 中性海军蓝
+    static let bluePurple = AuroraRGB(r: 0.090, g: 0.098, b: 0.216)         // 1.23.447 海军蓝 #171937（旧名兼容）
     // 霓虹强调（克制使用，粉 8% / 蓝 5%）
     static let fluorescentPink = AuroraRGB(r: 0.882, g: 0.357, b: 0.714)    // #E15BB6 荧光粉
-    static let electricBlue = AuroraRGB(r: 0.290, g: 0.353, b: 0.541)       // 1.23.383 降饱和钢蓝（原电光蓝）
+    static let electricBlue = AuroraRGB(r: 0.137, g: 0.165, b: 0.302)       // 1.23.447 中性海军蓝（旧名兼容，不再电光蓝）
     // 辅助/文字
     static let mistGrayWhite = Color(red: 0.70, green: 0.70, blue: 0.70)     // 1.23.385 主页文字/数字浅紫改浅灰（真中性灰，原雾紫白 #A19AC1）
     static let textPrimary = Color.white                                     // #FFFFFF
@@ -59,7 +25,7 @@ enum MusicHomePalette {
     }
     /// 次按钮/卡片透明深紫玻璃 tint
     /// 主页/音乐玻璃统一 tint：深紫 #32294E 与电光蓝 #3E5EAD 各半混合（不发白、不偏饱和蓝）
-    static let glassTint = Color(red: 0.176, green: 0.208, blue: 0.353) // 1.23.383 中性海军蓝玻璃 tint
+    static let glassTint = Color.white // 1.23.447 玻璃 tint 改白（调用处带低透明度），不再封面/紫蓝色染
     // 旧名兼容别名（全工程调用点不动，值已切新色板）：
     // base = 午夜海军蓝（55% 主底），baseDeep = 深紫（20%，与 base 组成蓝→紫纵深）；
     // 霓虹别名 = 荧光粉 #E15BB6 系亮粉紫（光晕在低透明度下仍可见，粉只做光晕/按钮/重点交互）；
@@ -152,6 +118,31 @@ struct MusicHomeShrink<Content: View>: View {
     }
 }
 
+/// 1.23.447 音乐统一背景：中性深海军蓝（#171937 → 更深海军蓝 #0A0C20）+ 极淡白晕。
+/// 不再放大封面铺背景、不再封面取色延续、无极光色光晕；封面/歌手照片本体在内容层原样保留。
+/// 只填满调用方给的框（不自己 ignoresSafeArea），整屏用时调用方加 ignoresSafeArea；玻璃仍在内容之下
+struct MusicNavyBackdrop: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = max(g.size.width, 1), h = max(g.size.height, 1)
+            ZStack {
+                LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
+                               startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [Color.white.opacity(0.07), .clear],
+                               center: UnitPoint(x: 0.85, y: 0.04), startRadius: 0, endRadius: w * 0.85)
+                RadialGradient(colors: [Color.white.opacity(0.04), .clear],
+                               center: UnitPoint(x: 0.04, y: 0.55), startRadius: 0, endRadius: w * 0.80)
+                RadialGradient(colors: [Color.white.opacity(0.03), .clear],
+                               center: UnitPoint(x: 0.60, y: 0.96), startRadius: 0, endRadius: w * 0.90)
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// 1.23.361 毛玻璃雾面层，1.23.386 减轻：白雾收一档让封面轮廓透出来，
 /// 中段补一层淡淡深压保白字 / 浅灰次要字对比，顶部 / 底部压深保状态栏与底部文字。
 /// 静态渐变不跑 Material 逐帧采样，滚动不掉帧。音乐页统一背景 / 专辑 / 歌手共用同一层
@@ -173,311 +164,41 @@ struct MusicFrostedVeil: View {
     }
 }
 
-/// 1.23.361 音乐页统一背景改毛玻璃 + 放大专辑，1.23.386 减轻模糊：随机专辑封面放大铺满整屏，
-/// 主层轻模糊能看到大概封面轮廓（不再是重模糊色块），底层放大强模糊做晕开 + 白雾面纱；
-/// 无极光光带 / 光幕 / 动态 Canvas / 镜面光泽，主页与全部子页面同一套静态实现。
-/// 曲库空 / 无封面时露出深海军蓝底 + 中性白晕垫底，同样压一层雾面
+/// 1.23.447 音乐主页背景：中性深海军蓝统一背景（原随机封面放大毛玻璃已撤）
 struct MusicHomeBackdrop: View {
-    var body: some View {
-        GeometryReader { g in
-            let w = g.size.width, h = g.size.height
-            ZStack {
-                LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
-                               startPoint: .top, endPoint: .bottom)
-                // 无封面垫底色晕（有封面时被毛玻璃封面盖住）
-                RadialGradient(colors: [Color.white.opacity(0.10), .clear],
-                               center: UnitPoint(x: 0.85, y: 0.05), startRadius: 0, endRadius: w * 0.85)
-                RadialGradient(colors: [Color.white.opacity(0.07), .clear],
-                               center: UnitPoint(x: 0.02, y: 0.55), startRadius: 0, endRadius: w * 0.80)
-                RadialGradient(colors: [Color.white.opacity(0.05), .clear],
-                               center: UnitPoint(x: 0.60, y: 0.95), startRadius: 0, endRadius: w * 0.90)
-                MusicHomeRandomBackdrop(width: w, height: h)
-                MusicFrostedVeil()
-            }
-            .frame(width: w, height: h)
-            .clipped()
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
+    var body: some View { MusicNavyBackdrop().ignoresSafeArea() }
 }
 
-/// 1.23.295 背景主角：随机专辑封面全屏放大铺满 + Gaussian Blur + 主色环境光。
-/// 与 Cover Flow / 当前播放两套独立：切 Cover Flow、切歌都不跟随；首次打开随机一张，
-/// 每次重新进入主页 / 下拉刷新重新随机（MusicHomeBackdropShuffle.generation）。
-/// 1.23.298 真机反馈「背景完全没变」后重写保证必然可见，排查结论：
-/// ① 封面加载路径与 MusicCover 完全相同（ArtworkManager.image(.thumb)，本地文件名/网络地址都认），
-///    Cover Flow 封面能显示说明 cover 格式没问题；
-/// ② 真正可疑的是旧 rotate() 的 rotating 布尔守卫 + .task(id:) 取消互相吞：
-///    代次变化时新 task 进 rotate 被守卫挡回、旧 task 被取消后 loadRandom 返回 nil，
-///    两边都没人再重试，layers 永远为空，只剩底色+极光（整页深灰紫）；
-/// ③ 候选逐个串行 await，网络封面（Emby 等）一张慢/失败要等满 20s 超时才试下一张；
-/// ④ 0.34 小尺寸 + scaleEffect 放大图层结构脆弱。
-/// 修法：序号（seq）代替布尔守卫、后到者胜不互相吞；候选优先已在内存缓存的封面（立刻显示），
-/// 未缓存的并发竞速取第一个成功的（6s 超时兜底）；候选池专辑封面 + 曲目封面；
-/// 图层 cover 放大铺满整屏 + 镜面贴图光泽（1.23.338，轻雾化 blur 3 仍看得清图）；
-/// 两层显式共存交叉淡入、旧层延时移除；遮罩再减、封面提亮提饱和。
-/// 曲库空 / 无封面 / 都加载失败时不显示、回默认极光渐变。减弱动态效果直接换图。
+/// 1.23.447 兼容保留：原随机封面放大背景已撤，不再加载/随机任何封面，只占位不画
 struct MusicHomeRandomBackdrop: View {
     var width: CGFloat
     var height: CGFloat
-    @ObservedObject private var store = MusicStore.shared
-    @ObservedObject private var shuffle = MusicHomeBackdropShuffle.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var layers: [Layer] = []
-    /// 提前加载好的下一张（换背景时直接淡入，不等解码、不闪烁）
-    @State private var preloaded: Layer?
-    /// 换背景序号：每次 rotate +1，await 回来序号变了就丢弃结果（后到者胜，不用布尔守卫）
-    @State private var seq = 0
-    @State private var preloading = false
-
-    private struct Layer: Identifiable {
-        var id = UUID()
-        var cover: String
-        var image: UIImage
-    }
-
     var body: some View {
-        ZStack {
-            ForEach(layers) { layer in
-                MusicHomeBackdropLayer(image: layer.image, width: width, height: height)
-                    .transition(.opacity)
-            }
-        }
-        .frame(width: width, height: height)
-        .clipped()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        // 首次 / 重新进入 / 下拉刷新（代次变化）换一张；曲库从空加载完（isEmpty 翻转）补一张。
-        // 只跟 isEmpty 不跟 albums.count，避免扫描中数量变化反复重随机
-        .task(id: "\(shuffle.generation)-\(store.albums.isEmpty)") { await rotate() }
-    }
-
-    /// 随机换一张：优先用预载好的；没有就现加载（缓存优先 + 并发竞速）。
-    /// 没候选 / 都失败：已有背景就保留（别清掉），没有才回默认极光。
-    private func rotate() async {
-        seq += 1
-        let my = seq
-        // 1.23.348 新页面首次出现：先用当前共用镜面 cover（多半已在缓存），与主页同一张图
-        if layers.isEmpty, let cur = shuffle.currentCover {
-            if let img = ArtworkManager.cached(cur, .thumb) ?? ArtworkManager.cached(cur, .hero) {
-                let layer = await frostedLayer(cover: cur, image: img)
-                guard my == seq else { return }
-                show(layer)
-                Task { await preload() }
-                return
-            }
-            if let img = await ArtworkManager.shared.image(cur, .thumb) {
-                let layer = await frostedLayer(cover: cur, image: img)
-                guard my == seq else { return }
-                show(layer)
-                Task { await preload() }
-                return
-            }
-        }
-        if let next = preloaded, next.cover != layers.last?.cover {
-            preloaded = nil
-            show(next)
-            Task { await preload() }
-            return
-        }
-        preloaded = nil
-        guard let layer = await loadRandom(excluding: layers.last?.cover) else { return }
-        guard my == seq else { return }
-        show(layer)
-        Task { await preload() }
-    }
-
-    private func show(_ layer: Layer) {
-        if shuffle.currentCover != layer.cover { shuffle.currentCover = layer.cover }
-        if reduceMotion || layers.isEmpty {
-            if reduceMotion { layers = [layer] }
-            else { withAnimation(.easeInOut(duration: 1.0)) { layers = [layer] } }
-        } else {
-            // 新旧两层显式共存交叉淡入 1000ms，旧层延时移除（不靠 transition 替换猜动画）
-            let old = layers
-            withAnimation(.easeInOut(duration: 1.0)) { layers = old + [layer] }
-            Task {
-                try? await Task.sleep(for: .seconds(1.1))
-                if layers.count > 1, layers.last?.id == layer.id { layers = [layer] }
-            }
-        }
-    }
-
-    /// 显示后提前加载下一张随机封面，下次换背景零等待（独立 Task，不占 rotate）
-    private func preload() async {
-        guard preloaded == nil, !preloading else { return }
-        preloading = true
-        let layer = await loadRandom(excluding: layers.last?.cover)
-        preloading = false
-        // 在途期间已换过背景：这张若与当前同封面就丢弃，不占预载位
-        if preloaded == nil, layer?.cover != layers.last?.cover { preloaded = layer }
-    }
-
-    /// 候选池：专辑封面 + 曲目封面去重。先扫内存缓存（thumb/hero 任一命中立刻用，
-    /// Cover Flow 显示过的封面都在缓存里，必然有图）；都没有才并发竞速加载最多 8 张，
-    /// 第一个成功就用，6 秒还没成功就放弃这一轮（图进缓存后下一轮命中）。
-    private func loadRandom(excluding: String?) async -> Layer? {
-        var pool: [String] = []
-        var seen = Set<String>()
-        for c in store.albums.compactMap(\.cover) + store.musicTracks.compactMap(\.cover) {
-            guard !c.isEmpty, c != excluding, seen.insert(c).inserted else { continue }
-            pool.append(c)
-        }
-        guard !pool.isEmpty else { return nil }
-        let shuffled = pool.shuffled()
-        for cover in shuffled {
-            if let img = ArtworkManager.cached(cover, .thumb) ?? ArtworkManager.cached(cover, .hero) {
-                return await frostedLayer(cover: cover, image: img)
-            }
-        }
-        let tries = Array(shuffled.prefix(8))
-        enum LoadResult { case layer(Layer), failed, timeout }
-        let raced: Layer? = await withTaskGroup(of: LoadResult.self) { group in
-            for cover in tries {
-                group.addTask {
-                    if let img = await ArtworkManager.shared.image(cover, .thumb) {
-                        return .layer(Layer(cover: cover, image: img))
-                    }
-                    if let img = await ArtworkManager.shared.image(cover, .hero) {
-                        return .layer(Layer(cover: cover, image: img))
-                    }
-                    return .failed
-                }
-            }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(6))
-                return .timeout
-            }
-            var failed = 0
-            for await r in group {
-                switch r {
-                case .layer(let layer):
-                    group.cancelAll()
-                    return layer
-                case .timeout:
-                    group.cancelAll()
-                    return nil
-                case .failed:
-                    failed += 1
-                    if failed >= tries.count { group.cancelAll(); return nil }
-                }
-            }
-            return nil
-        }
-        guard let raced else { return nil }
-        return await frostedLayer(cover: raced.cover, image: raced.image)
-    }
-
-    /// 1.23.386 背景图改用原封面（thumb）：不再换 AlbumLook 200px 预模糊小图拉伸成重模糊色块，
-    /// 模糊程度交给图层两档 .blur 控制（主层轻、晕开层强），能看到大概封面轮廓
-    private func frostedLayer(cover: String, image: UIImage) async -> Layer {
-        Layer(cover: cover, image: image)
+        Color.clear.frame(width: width, height: height)
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
-/// 1.23.386 主页背景封面层（同播放页 382 两档做法）：底层放大更多、强模糊做晕开，
-/// 颜色向四周晕染；主层轻模糊（blur 12）放大铺满，能看到大概封面轮廓，不重度糊成色块；
-/// 边缘径向渐隐进深底收边。先放大再模糊，模糊的透明边缘裁在屏外不露边。
-/// 白雾面纱在 MusicHomeBackdrop 上层统一压；静态不动画（换图靠外层交叉淡入）
+/// 1.23.447 兼容保留：原放大封面模糊层已撤，传入的图不再显示，只画中性海军蓝
 struct MusicHomeBackdropLayer: View {
     var image: UIImage
     var width: CGFloat
     var height: CGFloat
-    /// 1.23.390 播放页标准档位可调（默认主页 386 档：主层 1.12/blur12、晕开 1.45/blur32；
-    /// 播放页 382 档：主层 1.18/blur15、晕开 1.5/blur36）
     var mainScale: CGFloat = 1.12
     var mainBlur: CGFloat = 12
     var bleedScale: CGFloat = 1.45
     var bleedBlur: CGFloat = 32
-
     var body: some View {
-        ZStack {
-            poster(scale: bleedScale, blur: bleedBlur, opacity: 0.90)
-            poster(scale: mainScale, blur: mainBlur, opacity: 0.96)
-            // 边缘渐隐：中心透出封面，四周晕进深底（晕开感的收边）
-            RadialGradient(colors: [Color.clear, MusicHomePalette.baseDeep.opacity(0.38)],
-                           center: UnitPoint(x: 0.5, y: 0.38), startRadius: width * 0.30, endRadius: width * 1.35)
-        }
-        .frame(width: width, height: height)
-        .clipped()
-    }
-
-    private func poster(scale: CGFloat, blur: CGFloat, opacity: Double) -> some View {
-        Image(uiImage: image)
-            .resizable()
-            .scaledToFill()
-            .frame(width: width, height: height)
-            .clipped()
-            .scaleEffect(scale)
-            .blur(radius: blur)
-            .saturation(1.08)
-            .opacity(opacity)
-            .frame(width: width, height: height)
-            .clipped()
+        MusicNavyBackdrop().frame(width: width, height: height).clipped()
     }
 }
 
-/// 1.23.387 指定封面版主页背景（收藏专辑页用）：同一套放大封面轻模糊 + 晕开 + 白雾面纱，
-/// 但封面由调用方指定（收藏专辑里面的封面），不随机曲库；无封面时中性深海军蓝底 + 白晕
+/// 1.23.447 指定封面版背景已撤：cover/playerStyle 只为 API 兼容保留，不加载封面，
+/// 收藏专辑/歌手等调用页统一中性深海军蓝（封面本体在内容层原样显示）
 struct MusicCoverBackdrop: View {
     var cover: String?
-    /// 1.23.390 true = 播放页 382 标准（中度模糊 + 晕开 + 上轻下重深压，无白雾面纱）；
-    /// false = 主页 386 标准（轻模糊 + 晕开 + 白雾面纱，收藏专辑页用）
     var playerStyle = false
-    @State private var image: UIImage?
-    @State private var loadedCover: String?
-
-    var body: some View {
-        GeometryReader { g in
-            let w = g.size.width, h = g.size.height
-            ZStack {
-                LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
-                               startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [Color.white.opacity(0.10), .clear],
-                               center: UnitPoint(x: 0.85, y: 0.05), startRadius: 0, endRadius: w * 0.85)
-                RadialGradient(colors: [Color.white.opacity(0.07), .clear],
-                               center: UnitPoint(x: 0.02, y: 0.55), startRadius: 0, endRadius: w * 0.80)
-                if let image, loadedCover == cover {
-                    if playerStyle {
-                        MusicHomeBackdropLayer(image: image, width: w, height: h,
-                                               mainScale: 1.18, mainBlur: 15,
-                                               bleedScale: 1.5, bleedBlur: 36)
-                    } else {
-                        MusicHomeBackdropLayer(image: image, width: w, height: h)
-                    }
-                }
-                if playerStyle {
-                    // 播放页同款深压：顶部轻、底部重，托白字与浅灰次要字
-                    LinearGradient(stops: [
-                        Gradient.Stop(color: Color.black.opacity(0.22), location: 0),
-                        Gradient.Stop(color: Color.black.opacity(0.10), location: 0.35),
-                        Gradient.Stop(color: Color.black.opacity(0.34), location: 0.62),
-                        Gradient.Stop(color: MusicHomePalette.baseDeep.opacity(0.62), location: 1),
-                    ], startPoint: .top, endPoint: .bottom)
-                } else {
-                    MusicFrostedVeil()
-                }
-            }
-            .frame(width: w, height: h)
-            .clipped()
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .task(id: cover) { await load() }
-    }
-
-    private func load() async {
-        guard let cover, !cover.isEmpty else { image = nil; loadedCover = nil; return }
-        if let img = ArtworkManager.cached(cover, .thumb) ?? ArtworkManager.cached(cover, .hero) {
-            image = img; loadedCover = cover; return
-        }
-        let img = await ArtworkManager.shared.image(cover, .thumb)
-        guard !Task.isCancelled else { return }
-        if let img { image = img; loadedCover = cover }
-    }
+    var body: some View { MusicNavyBackdrop().ignoresSafeArea() }
 }
 
 /// 1.23.361 音乐页统一背景：与主页同一张放大专辑封面（386 轻模糊 + 晕开，主页子页一致）。
@@ -500,48 +221,17 @@ struct MusicHomeChannelBackdrop: View {
         if on, let index, drift.width > 0 {
             let d: CGFloat = CGFloat(index) - drift.position
             if abs(d) < 1 {
-                Group {
-                    if let artistCover, !artistCover.isEmpty {
-                        MusicCoverBackdrop(cover: artistCover, playerStyle: true)
-                    } else {
-                        MusicHomeBackdrop()
-                    }
-                }
+                // 1.23.447 artistCover 只为 API 兼容保留：歌手页背景也不再用歌手图放大，统一海军蓝
+                MusicHomeBackdrop()
                 .offset(x: d * drift.width)
             }
         }
     }
 }
 
-/// 静态色板背景：与主页同一色板（海军蓝→深紫底 + 亮粉紫/荧光粉/电光蓝/蓝紫光晕），
-/// 静态 RadialGradient 不跑动画。1.23.348 起歌手列表已改统一镜面背景，
-/// 本体只供 MusicBackdrop 垫底/sheet 用
+/// 1.23.447 静态垫底/sheet 背景：同主页中性深海军蓝
 struct MusicArtistListBackdrop: View {
-    var body: some View {
-        GeometryReader { g in
-            let w = g.size.width, h = g.size.height
-            ZStack {
-                LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
-                               startPoint: .top, endPoint: .bottom)
-                glow(Color.white, 0.08, x: 0.88, y: 0.02, r: w * 0.85)
-                glow(Color.white, 0.05, x: -0.08, y: 0.38, r: w * 0.75)
-                glow(Color.white, 0.06, x: 1.08, y: 0.42, r: w * 0.80)
-                glow(Color.white, 0.04, x: 0.05, y: 0.92, r: w * 0.70)
-                glow(Color.white, 0.05, x: 0.55, y: 0.72, r: w * 0.90)
-                MusicFrostedVeil()   // 1.23.361 垫底 / sheet 同步毛玻璃雾面
-            }
-            .frame(width: w, height: h)
-            .clipped()
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func glow(_ c: Color, _ a: Double, x: CGFloat, y: CGFloat, r: CGFloat) -> some View {
-        RadialGradient(colors: [c.opacity(a), c.opacity(a * 0.35), .clear],
-                       center: UnitPoint(x: x, y: y), startRadius: 0, endRadius: r)
-    }
+    var body: some View { MusicNavyBackdrop().ignoresSafeArea() }
 }
 
 // MARK: Liquid Glass 2.0 主页玻璃（1.23.297 全部真 glassEffect，不再 ultraThinMaterial 模拟）
@@ -811,7 +501,7 @@ struct MusicHomeV2: View {
             // 1.23.350 卡面压暗：清玻璃 tint 0.14 挡不住亮粉紫镜面背景透入，
             // 深紫 tint 抬到 0.30、玻璃后垫午夜海军蓝 0.32，歌手名/时长才看得清；
             // 只压继续听卡，全局玻璃与背景不动，极光仍透过
-            .musicHomeGlass(16, tint: MusicHomePalette.deepPurple.opacity(0.30))
+            .musicHomeGlass(16, tint: Color.black.opacity(0.18))
             .background {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(MusicHomePalette.midnightNavy.opacity(0.32))
@@ -913,6 +603,7 @@ struct MusicHomeV2: View {
                 Button { player.play(favs) } label: { MusicHomePlayCircle() }
                     .buttonStyle(.plain)
                     .disabled(favs.isEmpty)
+                    .hit44(4)
                     .padding(3)
                     .accessibilityLabel("播放我喜欢的")
             }
@@ -1126,7 +817,7 @@ struct MusicHomeArtistAvatar: View {
         .clipShape(Circle())
         .padding(ring)
         // 深紫透明清玻璃厚环（真 Glass.clear，极光透过环身；玻璃只做 background 不盖头像）
-        .background { MusicHomeGlass(shape: Circle(), tint: MusicHomePalette.deepPurple.opacity(0.52)) }
+        .background { MusicHomeGlass(shape: Circle(), tint: Color.white.opacity(0.10)) }
         .overlay {
             ZStack {
                 // 外缘高光描边：左上白高光 → 右下粉紫/电光蓝，照参考图下缘粉色反光
@@ -1703,7 +1394,7 @@ struct MusicHomeChart: View {
             if kind == .songs {
                 Button { player.play(e.tracks) } label: { MusicHomePlayCircle() }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("播放")
+                    .accessibilityLabel("播放").hit44(4)
             }
         }
         .padding(.horizontal, 11)

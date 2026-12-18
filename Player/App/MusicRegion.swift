@@ -26,18 +26,8 @@ enum MusicRegion: String, CaseIterable, Codable, Hashable {
         }
     }
     var colors: [Color] {
-        switch self {
-        case .cpop: [Color(red: 0.32, green: 0.20, blue: 0.24), Color(red: 0.48, green: 0.32, blue: 0.28)] // 1.23.383 取消极光：地区色降饱和
-        case .kpop: [Color(red: 0.38, green: 0.26, blue: 0.38), Color(red: 0.30, green: 0.28, blue: 0.48)]
-        case .jpop: [Color(red: 0.46, green: 0.32, blue: 0.36), Color(red: 0.58, green: 0.46, blue: 0.48)]
-        case .tpop: [Color(red: 0.22, green: 0.30, blue: 0.46), Color(red: 0.42, green: 0.26, blue: 0.30)]
-        case .vpop: [Color(red: 0.42, green: 0.26, blue: 0.22), Color(red: 0.52, green: 0.44, blue: 0.28)]
-        case .west: [Color(red: 0.20, green: 0.28, blue: 0.46), Color(red: 0.28, green: 0.42, blue: 0.52)]
-        case .latin: [Color(red: 0.48, green: 0.34, blue: 0.24), Color(red: 0.28, green: 0.42, blue: 0.34)]
-        case .sea: [Color(red: 0.50, green: 0.38, blue: 0.26), Color(red: 0.26, green: 0.42, blue: 0.34)]
-        case .anime: [Color(red: 0.30, green: 0.28, blue: 0.50), Color(red: 0.30, green: 0.46, blue: 0.48)]
-        case .other: [Color(white: 0.45), Color(white: 0.65)]
-        }
+        // 1.23.447 取消极光/封面色：地区卡只用中性深海军蓝明暗，不再各地区一种颜色
+        [Color(red: 0.090, green: 0.098, blue: 0.224), Color(red: 0.137, green: 0.165, blue: 0.302)]
     }
 }
 

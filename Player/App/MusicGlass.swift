@@ -10,7 +10,7 @@ import SwiftUI
 enum MusicGlassTone {
     /// 1.23.316 色板 token（与 MusicHomePalette 同值）：荧光粉 #E15BB6 只用于光晕/按钮/重点交互（8%），
     /// 次按钮透明深紫玻璃 #32294E，文字白+雾紫白 #A19AC1。辉光软/热两档。
-    static let pink: Color = Color(red: 0.882, green: 0.357, blue: 0.714)   // #E15BB6
+    static let pink: Color = Color(red: 0.882, green: 0.357, blue: 0.714)   // #E15BB6 粉只重点，不进背景
     static let deepPurple: Color = Color(red: 0.106, green: 0.118, blue: 0.200) // 1.23.383 中性深海军蓝
     static let twilight: Color = Color(red: 0.290, green: 0.220, blue: 0.380)   // 1.23.383 降饱和暗梅，随机渐变尾色
     static let navy: Color = Color(red: 0.090, green: 0.098, blue: 0.216)       // #171937 午夜海军蓝

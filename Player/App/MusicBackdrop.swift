@@ -7,10 +7,8 @@ enum MusicBGStyle: String {
     static let key = "music.bgStyle"
 }
 
-/// 影视背景 = 动态 Mesh（VideoBackdrop），音乐列表页 = 深蓝紫静态背景（MusicBackdrop）；
-/// 随机封面键供顶部渐隐取色（MusicView posterTopFade 用 albumCover）
+/// 1.23.447 影视/音乐背景统一中性深海军蓝；随机封面取色已撤，albumCover 恒 nil（API 兼容）
 @MainActor enum RandomBG {
-    private static var cover: String?
     static func migrate() {
         let d = UserDefaults.standard
         guard !d.bool(forKey: "bg.random.mig") else { return }
@@ -18,21 +16,16 @@ enum MusicBGStyle: String {
         d.set(MusicBGStyle.random.rawValue, forKey: "video.bgStyle")
         d.set(MusicBGStyle.random.rawValue, forKey: MusicBGStyle.key)
     }
-    static func albumCover() -> String? {
-        if cover == nil { cover = MusicStore.shared.albums.compactMap(\.cover).randomElement() }
-        return cover
-    }
+    static func albumCover() -> String? { nil }
 }
 
-/// 影视页面背景：全 App 统一动态 Mesh（不再观察播放器/片库，Mesh 自己管状态）
+/// 影视页面背景：中性深海军蓝（TimeMeshBackground）
 struct VideoBackdrop: View {
     init() { RandomBG.migrate() }
     var body: some View { TimeMeshBackground() }
 }
 
-/// 静态深蓝紫背景（海军蓝→深紫底 + 粉紫/荧光粉/电光蓝固定光晕，不跑动画）：
-/// 1.23.348 起只做根垫底 / 有声书 / 刮削编辑等 sheet / 播放队列；音乐浏览页
-/// 统一走 MusicUnifiedBackdrop（主页镜面 cover + 极光静态版）
+/// 1.23.447 静态中性深海军蓝背景：根垫底 / sheet / 播放队列与音乐浏览页统一
 struct MusicBackdrop: View {
     init() { RandomBG.migrate() }
     var body: some View { MusicArtistListBackdrop() }

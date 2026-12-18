@@ -81,7 +81,7 @@ struct LibraryView: View {
                     LockedMenu {
                         Button { Task { await library.scan(manual: true) } } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
                         Button { showFolders = true } label: { Label("管理媒体库文件夹", systemImage: "folder.badge.gearshape") }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
                 }
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView() }

@@ -213,7 +213,7 @@ struct MusicSearchView: View {
                             .frame(width: 36, height: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("清除")
+                    .accessibilityLabel("清除").hit44(4)
                 }
             }
             .padding(.horizontal, 12)

@@ -299,7 +299,7 @@ struct MusicSeriesView: View {
                     Button { MusicSeriesIndex.turnOff(seriesId); store.objectWillChange.send(); dismiss() } label: {
                         Label("不合并这个系列", systemImage: "square.stack.3d.down.right")
                     }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
             }
         }
     }

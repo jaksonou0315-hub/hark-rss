@@ -370,6 +370,7 @@ struct MusicLGSongRow: View {
                     Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).foregroundStyle(.white.opacity(0.85))
                         .frame(width: 36, height: 44).contentShape(Rectangle())
                 }
+                .accessibilityLabel("更多").hit44(2)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 2)
@@ -447,7 +448,7 @@ struct MusicLGTrackCard: View {
             } else if !sel {
                 Button(action: action) { MusicRowStaticCircle(icon: "play.fill", size: MusicLG.rowPlay).frame(width: 36, height: 40) }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("播放")
+                    .accessibilityLabel("播放").hit44(4)
             }
         }
         .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 4)
@@ -479,6 +480,7 @@ struct AlbumTrackRow: View {
                     Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).foregroundStyle(.white.opacity(0.8))
                         .frame(width: 32, height: 40).contentShape(Rectangle())
                 }
+                .accessibilityLabel("更多").hit44(4)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 2)   // 1.23.333 行高统一 48

@@ -165,6 +165,7 @@ struct SageSoundLibrary: View {
                     Button(action: onBack) {
                         Image(systemName: "chevron.left").frame(width: 44, height: 44)
                     }
+                    .accessibilityLabel("返回")
                     Spacer()
                 }
                 .padding(.horizontal, JingSage.pad - 12)
@@ -183,6 +184,8 @@ struct SageSoundLibrary: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(JingSage.sub) }
+                            .hit44(6)
+                            .accessibilityLabel("清除搜索")
                     }
                 }
                 .font(.system(size: 15))
@@ -320,6 +323,7 @@ struct JingNowBar: View {
                     .background(JingSage.accent, in: Circle())
                     .foregroundStyle(JingSage.bg)
             }
+            .accessibilityLabel(mixer.isPlaying ? "暂停" : "播放")
         }
         .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
         .background(JingSage.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -346,6 +350,7 @@ struct SagePlayer: View {
         VStack(spacing: 0) {
             HStack {
                 Button { dismiss() } label: { Image(systemName: "chevron.down").frame(width: 44, height: 44) }
+                    .accessibilityLabel("收起")
                 Spacer()
                 Button { sleepMode = true } label: {
                     Label("入睡", systemImage: "moon.zzz").font(.system(size: 15))
@@ -403,6 +408,7 @@ struct SagePlayer: View {
                         .foregroundStyle(mixer.timerMinutes == nil ? JingSage.sub : JingSage.accent)
                         .frame(width: 56, height: 56)
                 }
+                .accessibilityLabel("定时关闭")
                 Spacer()
                 Button { mixer.togglePlay() } label: {
                     Image(systemName: mixer.isPlaying ? "pause.fill" : "play.fill")
@@ -412,6 +418,7 @@ struct SagePlayer: View {
                         .foregroundStyle(JingSage.bg)
                 }
                 .disabled(mixer.active.isEmpty)
+                .accessibilityLabel(mixer.isPlaying ? "暂停" : "播放")
                 Spacer()
                 Button {
                     guard !saved, !mixer.active.isEmpty else { return }
@@ -425,6 +432,7 @@ struct SagePlayer: View {
                         .frame(width: 56, height: 56)
                 }
                 .sensoryFeedback(.success, trigger: saved)
+                .accessibilityLabel(saved ? "已存为混音" : "把当前声音存为混音")
             }
             .padding(.horizontal, 40).padding(.vertical, 16)
         }
@@ -493,6 +501,8 @@ struct SagePlayer: View {
                     .frame(width: 32, height: 44)
             }
             .buttonStyle(.plain)
+            .hit44(6)
+            .accessibilityLabel("移除\(s.name)")
         }
         .padding(.horizontal, 16).frame(height: 56)
         .background(JingSage.card.opacity(0.82), in: RoundedRectangle(cornerRadius: JingSage.radius))
@@ -648,6 +658,7 @@ struct SageMixes: View {
                     .foregroundStyle(playing ? JingSage.bg : JingSage.text)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel((playing ? "暂停 " : "播放 ") + m.name)
         }
         .padding(16)
         .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))

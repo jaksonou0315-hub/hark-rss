@@ -4,7 +4,8 @@ import SwiftUI
 // - 转场 id「c|排|书 id」：书架 mshelf / 列表 mlist / 继续阅读 mcont / 作者页 mperson#页实例；Namespace 在 MYZRootView 书架栈根
 // - 作者页仿歌手页（MusicArtistView / BookPersonView），配色字号沿用墨与纸（米白纸 + 墨黑 + 朱红，Ink 字号表）：
 //   顶部大图（该作者第一本书的封面，后台缩图解码、淡入）0.5x 视差缩小淡出、名字随滚动缩小淡出、顶栏小标题淡入 + 毛玻璃；
-//   背景沿用 AmbientBackground（静态封面晕染，不加动态背景）；下面同一作者的漫画，点封面 zoom 进详情。
+//   背景 AmbientBackground 1.23.447 改中性深海军蓝（封面晕染全清，封面本体保留，前景改白字）；
+//   下面同一作者的漫画，点封面 zoom 进详情。
 // - 署名拆分 MYZPeople：按 / 、 , ; & | × 和前后带空格的 x 拆，去「作画 / 原作 / 著」等角色前后缀；
 //   比较键 ReadingPeople.keys（YUEZhFold 简繁折叠 + 括号别名）。只读墨与纸自己的书库
 
@@ -65,7 +66,7 @@ struct MYZPersonView: View {
             AmbientBackground(book: hero)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ReadingHeroImage(url: hero.map { Store.cover($0.id) }, placeholder: Ink.line, version: hero?.coverVersion ?? 0)
+                    ReadingHeroImage(url: hero.map { Store.cover($0.id) }, placeholder: NeutralNavy447.mid, version: hero?.coverVersion ?? 0)
                         .containerRelativeFrame(.horizontal)
                         .frame(height: heroH)
                         .clipped()
@@ -73,18 +74,18 @@ struct MYZPersonView: View {
                                              startPoint: .top, endPoint: .bottom))
                         .modifier(ArtistParallaxHero(height: heroH))
                     VStack(spacing: 8) {
-                        Text(title).font(Ink.large).foregroundStyle(Ink.ink).lineLimit(2).minimumScaleFactor(0.6)
+                        Text(title).font(Ink.large).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.6)
                             .multilineTextAlignment(.center)
                             .modifier(MusicHeaderTitle())
                             .musicStagger(shown, 0, reduceMotion)
-                        Text("\(w.items.count) 本").font(Ink.body).foregroundStyle(Ink.muted)
+                        Text("\(w.items.count) 本").font(Ink.body).foregroundStyle(.white.opacity(0.62))
                             .musicStagger(shown, 1, reduceMotion)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 20).padding(.top, -72)
 
                     if w.items.isEmpty {
-                        Text("没有找到这位作者的其它漫画").font(Ink.caption).foregroundStyle(Ink.muted)
+                        Text("没有找到这位作者的其它漫画").font(Ink.caption).foregroundStyle(.white.opacity(0.62))
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     } else {
                         VStack(alignment: .leading, spacing: 14) {
@@ -97,9 +98,9 @@ struct MYZPersonView: View {
                     if w.names.count > 1 {
                         VStack(alignment: .leading, spacing: 8) {
                             SectionTitle(text: "名字写法")
-                            Text(w.names.joined(separator: "  ·  ")).font(Ink.sub).foregroundStyle(Ink.ink)
+                            Text(w.names.joined(separator: "  ·  ")).font(Ink.sub).foregroundStyle(.white)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text("书架署名里这些写法都归到这一页。").font(Ink.caption).foregroundStyle(Ink.muted)
+                            Text("书架署名里这些写法都归到这一页。").font(Ink.caption).foregroundStyle(.white.opacity(0.55))
                         }
                         .padding(.horizontal, 20).padding(.top, 28)
                         .musicStagger(shown, 3, reduceMotion)
@@ -121,13 +122,15 @@ struct MYZPersonView: View {
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .top) {
             ZStack {
-                ReadingPersonTitle(scroll: scroll, name: title, color: Ink.ink)
+                ReadingPersonTitle(scroll: scroll, name: title, color: .white)
                 HStack {
                     Button { dismiss() } label: {
-                        Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(Ink.ink)
-                            .glassCircle()
+                        Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background { Color.clear.glass(in: Circle()) } // 1.23.447 海军蓝底透明清玻璃圆钮
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("返回")
                     Spacer()
                 }
             }
@@ -147,11 +150,11 @@ struct MYZPersonView: View {
                         Cover(book: b, radius: 4, progress: library.fraction(b), badge: true)
                             .bookZoomSource(MYZZoom.src(b.id, row), corner: 4)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(b.title).font(Ink.caption.bold()).foregroundStyle(Ink.ink).lineLimit(1)
+                            Text(b.title).font(Ink.caption.bold()).foregroundStyle(.white).lineLimit(1)
                             if let p = library.progressText(b) {
-                                Text(p).font(Ink.tiny).foregroundStyle(Ink.seal).lineLimit(1)
+                                Text(p).font(Ink.tiny).foregroundStyle(Ink.seal.mix(with: .white, by: 0.30)).lineLimit(1) // 语义红保留，深底提亮
                             } else {
-                                Text("\(b.format.rawValue) · \(b.pageCount)页").font(Ink.tiny).foregroundStyle(Ink.muted)
+                                Text("\(b.format.rawValue) · \(b.pageCount)页").font(Ink.tiny).foregroundStyle(.white.opacity(0.55))
                             }
                         }
                     }

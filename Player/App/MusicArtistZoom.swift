@@ -124,6 +124,7 @@ struct ArtistTitleChip: View {
                     .background { MusicGlassSurface(shape: Circle(), tint: Color.white.opacity(0.85), interactive: true) }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("播放").hit44(7)
             .opacity(showPlay ? 1 : 0)
             .scaleEffect(showPlay ? 1 : 0.7)
             .allowsHitTesting(showPlay)

@@ -234,7 +234,7 @@ struct GenCoverArt: View {
         GeometryReader { g in
             let w = g.size.width
             ZStack(alignment: .bottomLeading) {
-                LinearGradient(colors: [Color(hue: hue, saturation: 0.55, brightness: 0.55), Color(hue: (hue + 0.12).truncatingRemainder(dividingBy: 1), saturation: 0.65, brightness: 0.3)],
+                LinearGradient(colors: [Color(hue: hue, saturation: 0.55, brightness: 0.55), Color(hue: (hue + 0.12).truncatingRemainder(dividingBy: 1), saturation: 0.65, brightness: 0.3)], // 生成封面本身颜色保留，只清背景
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                 VStack(alignment: .leading, spacing: w * 0.02) {
                     Text(title.isEmpty ? "未知专辑" : title).font(.system(size: max(9, w * 0.1), weight: .heavy)).lineLimit(3).minimumScaleFactor(0.5)

@@ -72,6 +72,7 @@ struct MusicBookView: View {
     // 1.23.268 同专辑页：模糊封面 + 主色遮罩静态背景（BackgroundCrossfade，不叠电影级图层），标题区逐项淡入上移，章节行逐行出现
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var hSize442
     private var bid: String { store.renamedBooks[albumId] ?? albumId }
 
     /// 1.23.268 推入时（点封面那一刻）就预取模糊背景 + 主色和大图，背景和 zoom 同步出现
@@ -84,18 +85,22 @@ struct MusicBookView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            BackgroundCrossfade(key: store.album(bid)?.cover ?? "")
+            BackgroundCrossfade(key: store.album(bid)?.cover ?? "", navy: true) // 1.23.447 背景海军蓝，封面本体保留
                 .ignoresSafeArea()
         ScrollView {
             if let a = store.album(bid) {
                 let k = a.tracks.first.map { store.kind(of: $0) } ?? .audiobook
                 // 1.23.112：和专辑页一样的大海报，铺满屏宽、顶到最上方、底部渐隐，下拉放大
                 let w = Device.windowSize.width
-                let heroH = min(w * 1.25, 680) // 1.23.118 大海报加高（用户选图 2）
+                // 1.23.442 iPad 适配：大海报原来铺满屏宽高到 680，iPad 上巨幅；regular 宽屏限宽 720 / 限高 520 居中
+                let wide442 = hSize442 == .regular && w > 560
+                let heroW = wide442 ? min(w, 720) : w
+                let heroH = wide442 ? min(heroW * 0.78, 520) : min(w * 1.25, 680) // 1.23.118 大海报加高（用户选图 2）
                 // 1.23.268 底部渐隐到模糊封面背景（原来渐变到一块主色）
                 MusicCoverFill(cover: a.cover)
-                    .frame(width: w, height: heroH)
+                    .frame(width: heroW, height: heroH)
                     .clipped()
+                    .frame(maxWidth: .infinity)
                     .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .white.opacity(0.45), location: 0.82),
                                                  .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                     .modifier(StretchyHero(height: heroH))
@@ -141,6 +146,8 @@ struct MusicBookView: View {
                     }
                 }
                 .padding(16)
+                .frame(maxWidth: wide442 ? 760 : .infinity)
+                .frame(maxWidth: .infinity)
                 .padding(.top, -88)
                 .padding(.bottom, 90)
             } else {
@@ -155,7 +162,7 @@ struct MusicBookView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     LockedMenu {
                         BookMenu(book: a, onEdit: { edit = a }, onCover: { pickPhoto = true }, onOnlineCover: { onlineCover = true })
-                    } label: { Image(systemName: "ellipsis") }
+                    } label: { Image(systemName: "ellipsis") }.accessibilityLabel("更多")
                 }
             }
         }

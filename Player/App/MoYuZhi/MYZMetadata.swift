@@ -385,6 +385,8 @@ struct MatchView: View {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.muted)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("清除搜索")
+                    .hit44(10)
                 }
             }
             .padding(.horizontal, 14).frame(height: 46)
@@ -634,6 +636,7 @@ struct MYZEditInfoView: View {
                         .background { Color.clear.glass(in: Circle(), interactive: true) }
                 }
                 .buttonStyle(.plain)
+                .hit44(6)
                 .accessibilityLabel("添加标签")
             }
             EditTagFlow(spacing: 8) {
@@ -645,6 +648,7 @@ struct MYZEditInfoView: View {
                                 .foregroundStyle(Ink.muted)
                         }
                         .buttonStyle(.plain)
+                        .hit44(4)
                         .accessibilityLabel("移除标签\(tag)")
                     }
                     .padding(.horizontal, 12).frame(height: 34)
@@ -728,6 +732,7 @@ private struct EditTagFlow: Layout {
 struct PagePickerView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var hSize442
     let book: Book
     @State private var selected = 0
     @State private var saving = false
@@ -775,7 +780,9 @@ struct PagePickerView: View {
                         .mangaCard(22)
                         .padding(.horizontal, 18).padding(.top, 8)
                     } else {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3),
+                        LazyVGrid(columns: hSize442 == .regular
+                                    ? [GridItem(.adaptive(minimum: 150), spacing: 12)]
+                                    : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3),
                                   spacing: 14) {
                             ForEach(entries) { entry in
                                 pageCell(entry).id(entry.index)
@@ -802,6 +809,7 @@ struct PagePickerView: View {
                         .background { Color.clear.glass(in: Circle(), interactive: true) }
                 }
                 .buttonStyle(.plain)
+                .hit44(1)
                 .accessibilityLabel("返回")
                 Spacer(minLength: 0)
                 Button { dismiss() } label: {

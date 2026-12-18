@@ -416,7 +416,7 @@ struct MusicChartSection: View {
             if kind == .songs && !full {
                 Button { player.play(e.tracks) } label: { MusicRowStaticCircle(icon: "play.fill", size: MusicLG.rowPlay).frame(width: 36, height: 40) }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("播放")
+                    .accessibilityLabel("播放").hit44(4)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 4)
@@ -644,7 +644,7 @@ struct MusicRecentAlbumsView: View {
                             Label(s.rawValue, systemImage: sort == s ? "checkmark" : "arrow.up.arrow.down")
                         }
                     }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("排序")
             }
         }
     }

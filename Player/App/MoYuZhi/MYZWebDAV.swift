@@ -218,6 +218,7 @@ struct WebDAVServersView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button { editing = DAVServer(name: "", url: "https://", user: "") } label: { Image(systemName: "plus") }
+                .accessibilityLabel("添加服务器")
         }
         .sheet(item: $editing) { DAVServerEditor(server: $0) }
     }

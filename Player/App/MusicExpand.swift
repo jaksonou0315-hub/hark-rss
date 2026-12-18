@@ -7,8 +7,10 @@ import QuartzCore
 // 迷你条封面是共享元素，飞到大封面位置；容器从迷你条的胶囊框和圆角插值到全屏。
 // 进度 progress（0 = 迷你条，1 = 全屏）只放在这个小 @Observable 里，只有覆盖层的外壳读它，
 // 播放页本身（NowPlayingView）不读，所以拖动时不会整页重排；播放状态只在 MusicPlayer，展开收起不碰它。
-// 1.23.267 有声书 / 播客也走这个覆盖层（原来是 MusicPresence.showBookPlayer 的 sheet）：外壳、手势、共享封面同一套，
+// 1.23.267 有声书也走这个覆盖层（原来是 MusicPresence.showBookPlayer 的 sheet）：外壳、手势、共享封面同一套，
 // 里面换成有声书播放页（AudiobookNowPlayingView，按钮和布局照旧）；中途换成音乐 / 换回有声书只换里面的页面，不收起。
+// 播客统一走奶油播客播放页（PodcastPlayerView）：迷你条点开 / 上拖和播客主页、详情单集进的是同一页
+// （同电台的全屏入口，不进这个覆盖层），免得同一集从迷你条展开是深色有声书页、从播客页进是奶油页两个样子。
 
 /// 1.23.266 歌词态左上小封面的尺寸与位置（播放页占位、测量、共享封面飞行终点共用一份）
 enum LyricsMiniArt {
@@ -69,6 +71,20 @@ final class MusicExpand {
         if !radioOpen { radioOpen = true }
     }
 
+    /// 播客在放时，迷你条点开 / 上拖打开的是奶油播客播放页（PodcastPlayerView，根视图上的全屏页），不是这个覆盖层
+    var podcastOpen = false
+    @ObservationIgnored private var podcastDrag = false
+
+    /// 当前轨是能对上订阅单集的播客（对不上——节目已删 / 单集已下架——仍走覆盖层的有声书页，播放功能不丢）
+    private var currentIsPodcast: Bool {
+        PodcastStore.shared.episode(for: MusicPlayer.shared.current) != nil
+    }
+
+    func openPodcast() {
+        if presented { dismissNow() }
+        if !podcastOpen { podcastOpen = true }
+    }
+
     static func isBook(_ t: MusicTrack) -> Bool {
         let k = MusicStore.shared.kind(of: t)
         return k == .audiobook || k == .podcast
@@ -91,6 +107,7 @@ final class MusicExpand {
 
     func expand() {
         if currentIsRadio { openRadio(); return }
+        if currentIsPodcast { openPodcast(); return }
         presented = true
         animate(to: 1, velocity: 0)
     }
@@ -124,6 +141,12 @@ final class MusicExpand {
             radioDrag = true
             return
         }
+        // 播客同电台：不拖覆盖层，松手时往上拖够了就打开奶油播客播放页
+        if podcastDrag { return }
+        if !dragging && !presented && currentIsPodcast {
+            podcastDrag = true
+            return
+        }
         if !dragging {
             dragging = true
             stopLink()
@@ -141,6 +164,11 @@ final class MusicExpand {
         if radioDrag {
             radioDrag = false
             if v.translation.height < -60 || v.predictedEndTranslation.height < -180 { openRadio() }
+            return
+        }
+        if podcastDrag {
+            podcastDrag = false
+            if v.translation.height < -60 || v.predictedEndTranslation.height < -180 { openPodcast() }
             return
         }
         guard dragging else { return }
@@ -244,6 +272,32 @@ struct RadioPlayerPresenter: View {
     }
 }
 
+/// 播客播放页的全屏入口（迷你条点开 / 上拖播客时）：和播客主页、详情单集打开的是同一个
+/// PodcastPlayerView，关闭（chevron / 下滑）、队列、倍速、定时、收藏、分享都照旧；
+/// 挂在根视图背景里的透明层上，同 RadioPlayerPresenter
+struct PodcastPlayerPresenter: View {
+    private let ex = MusicExpand.shared
+    @ObservedObject private var player = MusicPlayer.shared
+
+    var body: some View {
+        let open: Bool = ex.podcastOpen
+        let binding: Binding<Bool> = Binding<Bool>(
+            get: { open },
+            set: { (v: Bool) in if MusicExpand.shared.podcastOpen != v { MusicExpand.shared.podcastOpen = v } })
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .fullScreenCover(isPresented: binding) { PodcastPlayerView() }
+            // 开着时队列换成了音乐 / 有声书 / 电台（混合队列自动下一首等）：收掉本页，
+            // 回迷你条点开就是对应播放页，不停在「现在没有在放播客」空页
+            .onChange(of: player.current?.id) { _, _ in
+                if ex.podcastOpen, let t = player.current, !PodcastStore.isPodcast(t) {
+                    ex.podcastOpen = false
+                }
+            }
+    }
+}
+
 /// 放在 RootView 的 TabView 上面（.overlay），收起时什么都不画，不挡任何点击
 struct MusicExpandHost: View {
     private let ex = MusicExpand.shared
@@ -295,7 +349,8 @@ private struct MusicExpandStage: View {
                     // 1.23.363 与迷你条同段交叉淡入淡出（迷你条 progress<0.12 淡出），收起落点不跳变/不双影
                     .opacity(Self.smooth(cp / 0.12))
                     .allowsHitTesting(false)
-                // 1.23.267 有声书 / 播客：同一个外壳里放有声书播放页（原来是 sheet）
+                // 1.23.267 有声书：同一个外壳里放有声书播放页（原来是 sheet）；播客已改走奶油页全屏入口，
+                // 这里 book 仍含对不上单集的播客轨，兜底用有声书页（功能不丢）
                 Group {
                     if book { AudiobookNowPlayingView() } else { NowPlayingView() }
                 }
@@ -328,11 +383,14 @@ private struct MusicExpandStage: View {
         }
         .onChange(of: presence.active) { _, v in if !v { ex.collapse() } }
         // 1.23.279 覆盖层不给电台用：展开着时换成了电台，就收掉换电台播放页
+        // 播客同理：展开着时换成了播客，就收掉换奶油播客播放页
         .onChange(of: player.current?.id) { _, _ in
             if let t = player.current, RadioStore.isRadio(t) { ex.openRadio() }
+            else if PodcastStore.shared.episode(for: player.current) != nil { ex.openPodcast() }
         }
         .onAppear {
             if let t = player.current, RadioStore.isRadio(t) { ex.openRadio() }
+            else if PodcastStore.shared.episode(for: player.current) != nil { ex.openPodcast() }
         }
     }
 
@@ -432,73 +490,40 @@ private struct BoxShape: Shape {
 
 // MARK: - 播放页背景（独立图层，音乐叠电影级动画）
 
-/// 改用和专辑页 / 歌手页同一个 BackgroundCrossfade（MusicTransitionKit.swift）：
-/// 深海军蓝底 → 当前 cover 模糊（navy 模式顶部透氛围、往下融进深蓝紫）→ 粉紫蓝光晕；换歌两层叠放 0.5 秒交叉淡入，新图生成好之前留着上一张（连切不闪黑 / 白），
-/// 版本号只认最后一首的结果；模糊图 / 主色按封面缓存（内存 + 磁盘），后台生成。电台仍是主色渐变
-/// 1.23.267 有声书 / 播客也用它：cover 传书 / 节目封面（章节没封面时），book = true 时不叠电影级图层、换书 / 换节目 0.42 秒交叉淡入；
-/// 换章 / 换集封面没变时键不变，不重新淡入
-/// 1.23.358 音乐播放页背景动画加回：同专辑 / 歌手页叠 CinematicBackdropOverlay（主色 Mesh 流动 + 漂移光斑 + 胶片层，
-/// 10/12fps 低帧保流畅，低电量 / 减弱动态 / 发热 / 非前台自动降级静态）；电台与有声书 / 播客不叠
+/// 1.23.447 音乐/电台播放页背景 = 中性深海军蓝（MusicNavyBackdrop），封面/台标本体保留；
+/// 有声书/播客兜底（book）保留原封面色渐变设计，不在本次范围
 struct NowPlayingBackdrop: View {
     let track: MusicTrack?
     var cover: String? = nil
     var book = false
-    @State private var radioTint: UIColor?
-    /// 1.23.358 当前封面主色（BackgroundCrossfade 换图时同步回调，动画层颜色跟着换歌交叉过渡）
+    /// 1.23.369 书模式封面主色（仅有声书/播客兜底页用，音乐/电台不再取色）
     @State private var palette: AlbumPalette?
     @State private var lookKey = ""
 
     var body: some View {
         let isRadio = track.map(RadioStore.isRadio) ?? false
         let coverKey: String = cover ?? track?.cover ?? ""
-        // 主色：缓存里有就同步用上；无封面时为 nil，动画层整层不画（不残留上一首颜色）
         let pal: AlbumPalette? = coverKey.isEmpty ? nil
             : ((lookKey == coverKey ? palette : nil) ?? AlbumPaletteStore.cached(coverKey))
-        // 1.23.365 拆分图层：原 body 单表达式过大，359 CI type-check 超时（MusicExpand:489）
         return ZStack {
-            MusicHomePalette.baseDeep
-            if isRadio {
-                radioLayers
+            if book && !isRadio {
+                // 有声书/播客兜底页保留原封面色渐变设计（非音乐页，不在 447 范围）
+                MusicHomePalette.baseDeep
+                bookColorLayers(pal: pal)
+                bookVeil
             } else {
-                coverLayers(coverKey: coverKey, pal: pal)
+                // 1.23.447 音乐/电台播放页：中性深海军蓝，不再放大封面/台标色光晕/极光
+                MusicNavyBackdrop()
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear { MusicArtworkQueueWatch.shared.start() }     // 1.23.252 补 预取当前 / 下一首封面
-        .task(id: isRadio ? (track?.id ?? "") + "|" + (track?.cover ?? "") : "") { await loadRadio() }
+        .onAppear { MusicArtworkQueueWatch.shared.start() }
         .task(id: book && !isRadio ? coverKey : "") { await loadBookPalette(coverKey) }
     }
 
-    /// 1.23.310 电台也深海军蓝底，台标色只做顶部光晕，不整页染色
-    @ViewBuilder
-    private var radioLayers: some View {
-        LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
-                       startPoint: .top, endPoint: .bottom)
-        RadialGradient(colors: [CoverTint.vivid(radioTint).opacity(0.35), Color.clear],
-                       center: UnitPoint(x: 0.5, y: 0.18), startRadius: 10, endRadius: 340)
-        RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.18), Color.clear],
-                       center: UnitPoint(x: -0.05, y: 0.45), startRadius: 0, endRadius: 300)
-        RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.22), Color.clear],
-                       center: UnitPoint(x: 1.05, y: 0.40), startRadius: 0, endRadius: 320)
-    }
-
-    /// 1.23.310 播放页背景 = 当前歌曲封面模糊，但深蓝紫遮罩压住只透氛围（navy 模式）；
-    /// 有声书/播客（book）保持原封面氛围 + 原遮罩
-    @ViewBuilder
-    private func coverLayers(coverKey: String, pal: AlbumPalette?) -> some View {
-        if book {
-            // 1.23.369 有声书/播客播放页背景只用封面提取的颜色渐变，不是海报图本身（同 367 首页）
-            bookColorLayers(pal: pal)
-            bookVeil
-        } else {
-            // 1.23.382 背景照定版图：放大海报铺满 + 中度模糊 + 晕开，不再叠预模糊毛玻璃色块
-            musicLayers(coverKey: coverKey)
-        }
-    }
-
-    /// 1.23.369 封面色渐变：主色压灰压暗上亮下深 + 同色光晕，白字对比保；换书颜色交叉过渡
+    /// 1.23.369 封面色渐变：主色压灰压暗上亮下深 + 同色光晕（仅书模式）
     @ViewBuilder
     private func bookColorLayers(pal: AlbumPalette?) -> some View {
         let c: Color = pal.map { AudiobookTint.accent($0) } ?? AudiobookTheme.fallbackAccent
@@ -545,66 +570,4 @@ struct NowPlayingBackdrop: View {
         return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
 
-    /// 1.23.382 定版图：放大海报铺满全屏，中度模糊（还能看出海报轮廓，不要重度毛玻璃色块），
-    /// 底层再放大一档强模糊做晕开、边缘渐隐进深底；上轻下重的深压托白字。换歌交叉淡入。
-    /// 原电影级动画层 / 白雾面纱 / 粉光晕 / 呼吸光撤掉，背景只剩海报本身（层数从 6 层收到 3 层）
-    @ViewBuilder
-    private func musicLayers(coverKey: String) -> some View {
-        posterLayer(coverKey: coverKey)
-        posterVignette
-        musicShade
-    }
-
-    private func posterLayer(coverKey: String) -> some View {
-        ZStack {
-            if !coverKey.isEmpty {
-                ZStack {
-                    // 晕开层：放大更多、模糊更强，颜色向四周晕染
-                    bleedPoster(coverKey: coverKey, scale: 1.5, blur: 36, opacity: 0.95)
-                    // 主层：中度模糊，海报轮廓还在
-                    bleedPoster(coverKey: coverKey, scale: 1.18, blur: 15, opacity: 0.94)
-                }
-                .id(coverKey)
-                .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: MusicMotion.crossfade), value: coverKey)
-    }
-
-    /// 放大海报一层：scale 先放大再模糊，模糊的透明边缘被裁在屏外，不露边
-    private func bleedPoster(coverKey: String, scale: CGFloat, blur: CGFloat, opacity: Double) -> some View {
-        GeometryReader { geo in
-            MusicCoverFill(cover: coverKey)
-                .frame(width: geo.size.width, height: geo.size.height)
-                .clipped()
-                .scaleEffect(scale)
-                .blur(radius: blur)
-                .saturation(1.08)
-                .opacity(opacity)
-        }
-        .clipped()
-    }
-
-    /// 边缘渐隐：中心透出海报，四周晕进深底（晕开感的收边）
-    private var posterVignette: some View {
-        RadialGradient(colors: [Color.clear, MusicHomePalette.baseDeep.opacity(0.42)],
-                       center: UnitPoint(x: 0.5, y: 0.40), startRadius: 120, endRadius: 560)
-    }
-
-    /// 深压：顶部轻压保状态栏/把手，控制区一带加重托白字，底部最深
-    private var musicShade: some View {
-        let stops: [Gradient.Stop] = [
-            Gradient.Stop(color: Color.black.opacity(0.22), location: 0),
-            Gradient.Stop(color: Color.black.opacity(0.10), location: 0.35),
-            Gradient.Stop(color: Color.black.opacity(0.34), location: 0.62),
-            Gradient.Stop(color: MusicHomePalette.baseDeep.opacity(0.62), location: 1),
-        ]
-        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
-    }
-
-    private func loadRadio() async {
-        guard let t = track, RadioStore.isRadio(t) else { return }
-        if t.cover == nil { radioTint = UIColor(hue: RadioLogo.hue(t.title), saturation: 0.6, brightness: 0.55, alpha: 1) }
-        else { radioTint = await CoverTint.color(t.cover) }
-    }
 }
