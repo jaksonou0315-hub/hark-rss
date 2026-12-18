@@ -59,9 +59,11 @@ struct YUEBookSearchSheet: View {
                 Section {
                     Toggle("繁简不敏感", isOn: $ignoreVariant)
                         .onChange(of: ignoreVariant) { _, _ in run() }
+                        .listRowBackground(Color.clear)
                 }
                 if searching {
                     HStack { ProgressView(); Text("搜索中…").foregroundStyle(.secondary) }
+                        .listRowBackground(Color.clear)
                 } else if searched {
                     Section(hits.count >= YUEBookSearch.limit ? "结果过多，仅显示前 \(YUEBookSearch.limit) 条" : "共 \(hits.count) 条") {
                         ForEach(hits) { hit in
@@ -74,10 +76,14 @@ struct YUEBookSearchSheet: View {
                                     Text(hit.snippet).font(.callout).foregroundStyle(.primary).lineLimit(3)
                                 }
                             }
+                            .listRowBackground(Color.clear)
                         }
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { BackgroundCrossfade(key: book.coverURL?.path ?? "").ignoresSafeArea() }   // 1.23.450 电子书搜索海报背景
+            .environment(\.colorScheme, .dark)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索全文")
             .onSubmit(of: .search) { run() }
             .navigationTitle("搜索")

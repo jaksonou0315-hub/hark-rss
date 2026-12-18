@@ -507,10 +507,8 @@ struct NowPlayingBackdrop: View {
             : ((lookKey == coverKey ? palette : nil) ?? AlbumPaletteStore.cached(coverKey))
         return ZStack {
             if book && !isRadio {
-                // 有声书/播客兜底页保留原封面色渐变设计（非音乐页，不在 447 范围）
-                MusicHomePalette.baseDeep
-                bookColorLayers(pal: pal)
-                bookVeil
+                // 1.23.450 有声书播放器也按海报背景（模糊40+黑遮罩55-75+取色光影+颗粒石墨）
+                BackgroundCrossfade(key: coverKey)
             } else {
                 // 1.23.449 音乐/电台播放器背景：海报模糊+黑遮罩+取色光影（有声书播放器走上面 book 分支除外）
                 BackgroundCrossfade(key: coverKey)
