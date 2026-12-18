@@ -541,7 +541,7 @@ struct MusicScrapeResults: View {
                 Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 8) {
                     Text(source).foregroundStyle(.green)
-                    if done { Label("已写入", systemImage: "checkmark.circle.fill").foregroundStyle(.pink) }
+                    if done { Label("已写入", systemImage: "checkmark.circle.fill").foregroundStyle(Color.white) }
                 }
                 .font(.subheadline)
             }

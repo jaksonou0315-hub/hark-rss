@@ -207,13 +207,13 @@ struct DynamicAlbumBackground: View {
                                        .init(color: MusicHomePalette.base.opacity(0.24), location: 0.45),
                                        .init(color: MusicHomePalette.base.opacity(0.42), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.07), .clear],
+                RadialGradient(colors: [Color.white.opacity(0.05), .clear],
                                center: UnitPoint(x: 0.88, y: 0.02), startRadius: 0, endRadius: 340)
-                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.06), .clear],
+                RadialGradient(colors: [Color.white.opacity(0.04), .clear],
                                center: UnitPoint(x: -0.05, y: 0.42), startRadius: 0, endRadius: 300)
-                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.08), .clear],
+                RadialGradient(colors: [Color.white.opacity(0.05), .clear],
                                center: UnitPoint(x: 1.05, y: 0.40), startRadius: 0, endRadius: 320)
-                RadialGradient(colors: [MusicHomePalette.cyan.color.opacity(0.07), .clear],
+                RadialGradient(colors: [Color.white.opacity(0.04), .clear],
                                center: UnitPoint(x: 0.05, y: 0.95), startRadius: 0, endRadius: 280)
             } else {
                 // 原两道黑渐变叠加合并为一道（等效压暗不变，少一层全屏渐变）
@@ -457,62 +457,5 @@ struct MusicNavMark: ViewModifier {
         content
             .onAppear { MusicNav.enter(id, stack) }
             .onDisappear { MusicNav.leave(id) }
-    }
-}
-
-/// 播放页环境光呼吸：复用主页能量包络，封面后方亮粉紫光晕加右侧电光蓝光
-/// 随播放状态缓慢呼吸（模拟能量，不挂 FFT tap 保杜比/空间音频）。
-/// 播放 15fps；暂停包络淡出完停表，非前台/被盖/减弱动态停；只做背景层，不盖内容。
-struct MusicEnergyGlow: View {
-    @ObservedObject private var player = MusicPlayer.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var phase
-    @State private var from: Double = 0
-    @State private var to: Double = 0
-    @State private var start = Date.distantPast
-    @State private var visible = true
-    @State private var awake = true
-    @State private var wakeSeq = 0
-
-    private func envelope(at d: Date) -> Double {
-        let p = min(max(d.timeIntervalSince(start) / 1.4, 0), 1)
-        let e = p * p * (3 - 2 * p)
-        return from + (to - from) * e
-    }
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: reduceMotion || phase != .active || !visible || !awake)) { tl in
-            let b = MusicAudioEnergy.shared.bands(at: tl.date, playing: player.playing,
-                                                  envelope: envelope(at: tl.date),
-                                                  reduceMotion: reduceMotion)
-            ZStack {
-                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.10 + 0.07 * b.low), .clear],
-                               center: UnitPoint(x: 0.5, y: 0.38), startRadius: 10, endRadius: 320)
-                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.08 + 0.08 * b.mid), .clear],
-                               center: UnitPoint(x: 1.05, y: 0.40), startRadius: 0, endRadius: 320)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .onAppear { visible = true; from = player.playing ? 1 : 0; to = from; wake() }
-        .onDisappear { visible = false }
-        .onChange(of: player.playing) { _, p in
-            let now = Date()
-            from = envelope(at: now)
-            to = p ? 1 : 0
-            start = now
-            wake()
-        }
-    }
-
-    /// 唤醒呼吸；暂停时 1.6 秒后（包络淡出走完）停表，播放时常开
-    private func wake() {
-        awake = true
-        wakeSeq += 1
-        let my = wakeSeq
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.6))
-            if my == wakeSeq, !player.playing { awake = false }
-        }
     }
 }

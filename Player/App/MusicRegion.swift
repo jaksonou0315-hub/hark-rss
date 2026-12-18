@@ -27,15 +27,15 @@ enum MusicRegion: String, CaseIterable, Codable, Hashable {
     }
     var colors: [Color] {
         switch self {
-        case .cpop: [Color(red: 0.86, green: 0.18, blue: 0.22), Color(red: 0.98, green: 0.55, blue: 0.20)]
-        case .kpop: [Color(red: 0.93, green: 0.30, blue: 0.62), Color(red: 0.55, green: 0.33, blue: 0.95)]
-        case .jpop: [Color(red: 0.98, green: 0.45, blue: 0.55), Color(red: 0.99, green: 0.75, blue: 0.80)]
-        case .tpop: [Color(red: 0.15, green: 0.42, blue: 0.85), Color(red: 0.85, green: 0.22, blue: 0.30)]
-        case .vpop: [Color(red: 0.90, green: 0.20, blue: 0.15), Color(red: 0.98, green: 0.80, blue: 0.15)]
-        case .west: [Color(red: 0.20, green: 0.35, blue: 0.80), Color(red: 0.25, green: 0.70, blue: 0.90)]
-        case .latin: [Color(red: 0.95, green: 0.50, blue: 0.10), Color(red: 0.20, green: 0.70, blue: 0.40)]
-        case .sea: [Color(red: 0.98, green: 0.55, blue: 0.15), Color(red: 0.10, green: 0.55, blue: 0.30)]
-        case .anime: [Color(red: 0.40, green: 0.30, blue: 0.95), Color(red: 0.25, green: 0.80, blue: 0.85)]
+        case .cpop: [Color(red: 0.32, green: 0.20, blue: 0.24), Color(red: 0.48, green: 0.32, blue: 0.28)] // 1.23.383 取消极光：地区色降饱和
+        case .kpop: [Color(red: 0.38, green: 0.26, blue: 0.38), Color(red: 0.30, green: 0.28, blue: 0.48)]
+        case .jpop: [Color(red: 0.46, green: 0.32, blue: 0.36), Color(red: 0.58, green: 0.46, blue: 0.48)]
+        case .tpop: [Color(red: 0.22, green: 0.30, blue: 0.46), Color(red: 0.42, green: 0.26, blue: 0.30)]
+        case .vpop: [Color(red: 0.42, green: 0.26, blue: 0.22), Color(red: 0.52, green: 0.44, blue: 0.28)]
+        case .west: [Color(red: 0.20, green: 0.28, blue: 0.46), Color(red: 0.28, green: 0.42, blue: 0.52)]
+        case .latin: [Color(red: 0.48, green: 0.34, blue: 0.24), Color(red: 0.28, green: 0.42, blue: 0.34)]
+        case .sea: [Color(red: 0.50, green: 0.38, blue: 0.26), Color(red: 0.26, green: 0.42, blue: 0.34)]
+        case .anime: [Color(red: 0.30, green: 0.28, blue: 0.50), Color(red: 0.30, green: 0.46, blue: 0.48)]
         case .other: [Color(white: 0.45), Color(white: 0.65)]
         }
     }
@@ -356,6 +356,8 @@ final class MusicRegions: ObservableObject {
 
     /// 歌名 id → 分类代码
     @Published private(set) var byTrack: [String: String] = [:]
+    /// 1.23.390 分类结果版本号：歌手页分组缓存靠它失效（byTrack 条数不变、内容变了也要重算）
+    @Published private(set) var regionRevision = 0
     private let artistKey = "music.region.artist"   // 歌手主名小写 → 代码
     private let albumKey = "music.region.album"     // 专辑 key → 代码
     private(set) var manualArtist: [String: String]
@@ -388,6 +390,31 @@ final class MusicRegions: ObservableObject {
         return c.max { $0.value < $1.value }.flatMap { RegionTag(code: $0.key) }
     }
     func manualTag(artist name: String) -> RegionTag? { manualArtist[name.lowercased()].flatMap(RegionTag.init(code:)) }
+
+    /// 1.23.390 一批歌手的地区（歌手页按国家/地区分组用）：手动改过的优先，
+    /// 其余按该歌手全部曲目的分类多数票（既有严格判定结果），判定不了归「其他」；
+    /// 一次遍历算完，不逐个歌手全库扫描
+    func regions(for artists: [MusicArtist]) -> [String: MusicRegion] {
+        var out: [String: MusicRegion] = [:]
+        for a in artists {
+            if let m = manualTag(artist: a.name) { out[a.name] = m.region; continue }
+            var counts: [MusicRegion: Int] = [:]
+            for album in a.albums {
+                for t in album.tracks {
+                    if let g = tag(t) { counts[g.region, default: 0] += 1 }
+                }
+            }
+            // 平票按地区固定顺序取靠前的，结果稳定不跳
+            var best: MusicRegion = .other
+            var bestCount = 0
+            for r in MusicRegion.allCases where (counts[r] ?? 0) > bestCount {
+                best = r
+                bestCount = counts[r] ?? 0
+            }
+            out[a.name] = best
+        }
+        return out
+    }
     func manualTag(album key: String) -> RegionTag? { manualAlbum[key].flatMap(RegionTag.init(code:)) }
 
     /// nil = 改回自动
@@ -440,6 +467,7 @@ final class MusicRegions: ObservableObject {
             if result != byTrack {
                 await MenuGate.waitClosed()
                 byTrack = result
+                regionRevision += 1
                 let f = Self.file
                 Task.detached(priority: .background) { if let d = try? JSONEncoder().encode(result) { try? d.write(to: f, options: .atomic) } }
             }
@@ -964,7 +992,7 @@ struct MusicRegionView: View {
         return Button { sub = on ? nil : s } label: {
             Text(title).font(.system(size: 13, weight: on ? .semibold : .regular))
                 .padding(.horizontal, 12).frame(height: 26)
-                .foregroundStyle(on ? Color.white : Color.white.opacity(0.75))
+                .foregroundStyle(on ? Color.black : Color.white.opacity(0.75))
                 .contentShape(Capsule())
                 .musicGlassCapsule(on)
                 .frame(height: 32)

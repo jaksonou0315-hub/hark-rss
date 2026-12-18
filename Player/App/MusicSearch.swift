@@ -220,7 +220,7 @@ struct MusicSearchView: View {
             .frame(height: 44)   // 1.23.303 搜索框高约屏宽 11%
             .background {
                 MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
-                                  tint: MusicGlassTone.pink.opacity(focused ? 0.32 : 0.18), glow: focused)
+                                  tint: Color.white.opacity(focused ? 0.30 : 0.16), glow: focused)
             }
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
@@ -334,7 +334,7 @@ struct MusicSearchView: View {
 
     private func rowCard(icon: String, title: String, sub: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(MusicGlassTone.pink)
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white)
                 .frame(width: MusicLG.rowCover, height: MusicLG.rowCover).musicRowStatic(10)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)

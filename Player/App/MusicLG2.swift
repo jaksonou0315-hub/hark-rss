@@ -196,7 +196,7 @@ struct MusicLGChip: View {
             if let icon { Image(systemName: icon).font(.system(size: 11, weight: .bold)) }
         }
         .font(.system(size: 13, weight: on ? .semibold : .regular))
-        .foregroundStyle(on ? Color.white : Color.white.opacity(0.8))
+        .foregroundStyle(on ? Color.black : Color.white.opacity(0.8))
         .padding(.horizontal, 12)
         .frame(minWidth: 52)
         .frame(height: max(height, 28))
@@ -257,7 +257,7 @@ extension View {
             .background {
                 if live {
                     MusicGlassSurface(shape: RoundedRectangle(cornerRadius: r + inset, style: .continuous),
-                                      tint: on ? MusicGlassTone.pink.opacity(0.35) : nil, clear: true, glow: on)
+                                      tint: on ? Color.white.opacity(0.30) : nil, clear: true, glow: on)
                 } else {
                     MusicGlassLite(shape: RoundedRectangle(cornerRadius: r + inset, style: .continuous), on: on)
                 }

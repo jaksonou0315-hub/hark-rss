@@ -92,6 +92,11 @@ final class RadioStore: ObservableObject {
         }
     }
 
+    /// 1.23.395 台标自动获取：查无结果的缓存（带时间戳，14 天后重查），存 Radio/logo-cache.json
+    private var logoCache: [String: RadioLogoCacheEntry]?
+    private var logoFetching = false
+    private static var logoCacheFile: URL { ChannelDirs.radio.appendingPathComponent("logo-cache.json") }
+
     private func save() {
         let s = Saved(stations: stations, subs: subs, homeId: homeId, favs: favs, prefs: prefs)
         if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
@@ -161,6 +166,7 @@ final class RadioStore: ObservableObject {
             var s = s
             if let o = old[s.url] {
                 s.id = o.id; s.color = o.color; s.seq = o.seq
+                if s.logo == nil { s.logo = o.logo }   // 1.23.395 订阅没带台标时保留已有的（含自动获取的）
             } else {
                 s.seq = seq; seq += 1
             }
@@ -176,6 +182,7 @@ final class RadioStore: ObservableObject {
         favs.removeAll { !alive.contains($0) }
         if let i = subs.firstIndex(where: { $0.id == id }) { subs[i].updated = Date() }
         save()
+        fetchMissingLogos()   // 1.23.395 导入 / 订阅刷新后自动补台标
         return keep.count
     }
 
@@ -221,6 +228,7 @@ final class RadioStore: ObservableObject {
         s.seq = nextSeq
         stations.append(s)
         save()
+        fetchMissingLogos()   // 1.23.395 添加后自动补台标（已有 tvg-logo 的不动）
         return true
     }
 
@@ -254,6 +262,12 @@ final class RadioStore: ObservableObject {
         guard let i = stations.firstIndex(where: { $0.id == id }), !name.trimmed.isEmpty else { return }
         stations[i].name = name.trimmed
         save()
+        if stations[i].logo == nil {   // 1.23.395 改了名按新名重查台标
+            loadLogoCache()
+            logoCache?[Self.normalizedURL(stations[i].url)] = nil
+            saveLogoCache()
+            fetchMissingLogos()
+        }
     }
 
     func remove(_ ids: Set<UUID>) {
@@ -273,7 +287,7 @@ final class RadioStore: ObservableObject {
             s.seq = seq; seq += 1
             stations.append(s); added += 1
         }
-        if added > 0 { save() }
+        if added > 0 { save(); fetchMissingLogos() }   // 1.23.395 导入后自动补台标
         return added
     }
 
@@ -312,6 +326,66 @@ final class RadioStore: ObservableObject {
             }
         }
         return out
+    }
+
+
+    // MARK: 1.23.395 台标自动获取（没台标的台后台补，已有 tvg-logo 的不动）
+
+    private func loadLogoCache() {
+        guard logoCache == nil else { return }
+        if let d = try? Data(contentsOf: Self.logoCacheFile),
+           let m = try? JSONDecoder().decode([String: RadioLogoCacheEntry].self, from: d) {
+            logoCache = m
+        } else {
+            logoCache = [:]
+        }
+    }
+
+    private func saveLogoCache() {
+        guard let logoCache, let d = try? JSONEncoder().encode(logoCache) else { return }
+        try? d.write(to: Self.logoCacheFile, options: .atomic)
+    }
+
+    /// 后台逐个给没台标的台找台标：电台目录（radio-browser，含中国大陆电台）严格匹配，官网图标兜底。
+    /// 查不到保留生成渐变台标，查无结果记 14 天不反复查；网络失败不记，下次进电台页再试。不卡 UI。
+    func fetchMissingLogos() {
+        guard !logoFetching else { return }
+        loadLogoCache()
+        let now = Date()
+        var targets: [RadioStation] = []
+        for st in stations where (st.logo ?? "").isEmpty {
+            if let e = logoCache?[Self.normalizedURL(st.url)] {
+                if let logo = e.logo, !logo.isEmpty {
+                    if let i = stations.firstIndex(where: { $0.id == st.id }) { stations[i].logo = logo }
+                    continue
+                }
+                if now.timeIntervalSince(e.at) < 14 * 24 * 3600 { continue }
+            }
+            targets.append(st)
+        }
+        if targets.isEmpty { save(); return }
+        logoFetching = true
+        let batch: [RadioStation] = Array(targets.prefix(80))
+        Task { @MainActor in
+            defer { self.logoFetching = false }
+            for st in batch {
+                let result = await RadioLogoFetcher.fetch(name: st.name, url: st.url)
+                let key = Self.normalizedURL(st.url)
+                switch result {
+                case .found(let logo):
+                    self.logoCache?[key] = RadioLogoCacheEntry(logo: logo, at: Date())
+                    if let i = self.stations.firstIndex(where: { $0.id == st.id }), (self.stations[i].logo ?? "").isEmpty {
+                        self.stations[i].logo = logo
+                        self.save()
+                    }
+                case .notFound:
+                    self.logoCache?[key] = RadioLogoCacheEntry(logo: nil, at: Date())
+                case .failed:
+                    break   // 网络问题不记查无，下次再试
+                }
+                self.saveLogoCache()
+            }
+        }
     }
 
     func track(_ s: RadioStation) -> MusicTrack {
@@ -441,6 +515,215 @@ final class RadioListenClock {
         let sec: Int = s % 60
         if h > 0 { return String(format: "%d:%02d:%02d", h, m, sec) }
         return String(format: "%02d:%02d", m, sec)
+    }
+}
+
+
+// MARK: - 1.23.395 台标自动获取
+// 没台标的台：先按流地址、再按台名匹配 radio-browser 公开电台目录（含中国大陆电台，favicon 字段），
+// 匹配严格防错台（台名核心一致 / 包含、频率不冲突、中文台名只认华语地区、最佳候选要唯一）；
+// 目录图标没有或打不开时，用匹配到的官网图标（apple-touch-icon / favicon）兜底。
+// 目录没收录又没官网图标的台查不到，保留生成渐变台标。已有 tvg-logo 的台不走这里。
+
+struct RadioLogoCacheEntry: Codable {
+    var logo: String?
+    var at: Date
+}
+
+enum RadioLogoFetchResult {
+    case found(String)
+    case notFound
+    case failed
+}
+
+enum RadioLogoFetcher {
+    private struct Candidate: Decodable {
+        var name: String?
+        var url: String?
+        var urlResolved: String?
+        var homepage: String?
+        var favicon: String?
+        var countrycode: String?
+        enum CodingKeys: String, CodingKey {
+            case name, url, homepage, favicon, countrycode
+            case urlResolved = "url_resolved"
+        }
+    }
+
+    private static let servers: [String] = ["de1.api.radio-browser.info", "de2.api.radio-browser.info"]
+
+    nonisolated static func fetch(name: String, url: String) async -> RadioLogoFetchResult {
+        var reached = false
+        // 1) 流地址精确匹配（带令牌的地址不外发）
+        let lower = url.lowercased()
+        if !lower.contains("token=") && !lower.contains("password") && !lower.contains("auth=") {
+            if let list = await query(path: "json/stations/byurl", items: [URLQueryItem(name: "url", value: url)]) {
+                reached = true
+                for c in list {
+                    if let logo = await validLogo(c.favicon) { return .found(logo) }
+                    if let logo = await homepageLogo(c.homepage) { return .found(logo) }
+                }
+            }
+        }
+        // 2) 台名匹配
+        let term = searchTerm(name)
+        if !term.isEmpty {
+            var allowed = CharacterSet.urlPathAllowed
+            allowed.remove(charactersIn: "/")
+            let enc = term.addingPercentEncoding(withAllowedCharacters: allowed) ?? term
+            if let list = await query(path: "json/stations/byname/" + enc,
+                                      items: [URLQueryItem(name: "hidebroken", value: "true"),
+                                              URLQueryItem(name: "order", value: "votes"),
+                                              URLQueryItem(name: "reverse", value: "true"),
+                                              URLQueryItem(name: "limit", value: "30")]) {
+                reached = true
+                if let best = bestMatch(name: name, in: list) {
+                    if let logo = await validLogo(best.favicon) { return .found(logo) }
+                    if let logo = await homepageLogo(best.homepage) { return .found(logo) }
+                }
+            }
+        }
+        return reached ? .notFound : .failed
+    }
+
+    /// 目录查询：两台服务器轮着试，都连不上返回 nil（算网络失败，不记查无）
+    nonisolated private static func query(path: String, items: [URLQueryItem]) async -> [Candidate]? {
+        for host in servers {
+            var comps = URLComponents()
+            comps.scheme = "https"
+            comps.host = host
+            comps.percentEncodedPath = "/" + path   // path 里的台名已百分号编码
+            comps.queryItems = items
+            guard let u = comps.url else { continue }
+            var req = URLRequest(url: u, timeoutInterval: 10)
+            req.setValue("HarkPlayer/1.23.395", forHTTPHeaderField: "User-Agent")
+            guard let (d, r) = try? await URLSession.shared.data(for: req),
+                  (r as? HTTPURLResponse)?.statusCode == 200,
+                  let list = try? JSONDecoder().decode([Candidate].self, from: d) else { continue }
+            return list
+        }
+        return nil
+    }
+
+    /// 严格挑最佳候选：台名核心一致或包含、频率不冲突、中文台名只认华语地区、第一名要甩开第二名
+    nonisolated private static func bestMatch(name: String, in list: [Candidate]) -> Candidate? {
+        let core = coreName(name)
+        guard core.count >= 2 else { return nil }
+        let freqs = frequencies(name)
+        let chinese = name.unicodeScalars.contains { $0.value >= 0x4E00 && $0.value <= 0x9FFF }
+        var scored: [(Int, Candidate)] = []
+        for c in list {
+            guard let cn = c.name else { continue }
+            let cc = coreName(cn)
+            guard cc.count >= 2 else { continue }
+            var score = 0
+            if cc == core {
+                score = 100
+            } else if cc.contains(core) || core.contains(cc) {
+                let shorter = min(cc.count, core.count)
+                let longer = max(cc.count, core.count)
+                guard shorter >= 4, Double(shorter) / Double(longer) >= 0.6 else { continue }
+                score = 80
+            } else {
+                continue
+            }
+            let cf = frequencies(cn)
+            if !freqs.isEmpty && !cf.isEmpty && freqs.isDisjoint(with: cf) { continue }
+            if chinese {
+                let code = (c.countrycode ?? "").uppercased()
+                if ["CN", "TW", "HK", "MO", "SG", "MY"].contains(code) {
+                    score += 10
+                } else if !code.isEmpty {
+                    continue
+                }
+            }
+            scored.append((score, c))
+        }
+        scored.sort { $0.0 > $1.0 }
+        guard let top = scored.first else { return nil }
+        if scored.count > 1, top.0 - scored[1].0 < 10,
+           (top.1.favicon ?? "") != (scored[1].1.favicon ?? "") {
+            return nil   // 两家分不清，宁可不给也不错台
+        }
+        return top.1
+    }
+
+    /// 台名核心：去括号段、频率、标点空格和「电台 / 广播 / radio / fm」等通用词
+    nonisolated static func coreName(_ name: String) -> String {
+        var t = name.lowercased()
+        for pair in [("【", "】"), ("[", "]"), ("(", ")"), ("（", "）")] {
+            while let a = t.range(of: pair.0), let b = t.range(of: pair.1, range: a.upperBound..<t.endIndex) {
+                t.removeSubrange(a.lowerBound..<b.upperBound)
+            }
+        }
+        t = " " + t + " "
+        t = t.replacingOccurrences(of: " fm ", with: " ").replacingOccurrences(of: " am ", with: " ")
+        var out = ""
+        for ch in t where ch.isLetter || ch.isNumber { out.append(ch) }
+        // 去掉纯数字（频率 / 频道号）和通用词，剩下的才是台名核心
+        out = out.filter { !$0.isNumber }
+        for w in ["广播电台", "电台", "广播", "radio", "直播", "在线", "频道"] {
+            out = out.replacingOccurrences(of: w, with: "")
+        }
+        return out
+    }
+
+    /// 台名里的 FM 频率整数部（87–108），判冲突用
+    nonisolated static func frequencies(_ name: String) -> Set<Int> {
+        var set = Set<Int>()
+        var num = ""
+        func flush() {
+            if let v = Double(num), v >= 87, v <= 108 { set.insert(Int(v)) }
+            num = ""
+        }
+        for ch in name {
+            if ch.isNumber || ch == "." { num.append(ch) } else { flush() }
+        }
+        flush()
+        return set
+    }
+
+    /// 搜索词：原台名去括号段和频率，保留中文核心
+    nonisolated private static func searchTerm(_ name: String) -> String {
+        var t = name
+        for pair in [("【", "】"), ("[", "]"), ("(", ")"), ("（", "）")] {
+            while let a = t.range(of: pair.0), let b = t.range(of: pair.1, range: a.upperBound..<t.endIndex) {
+                t.removeSubrange(a.lowerBound..<b.upperBound)
+            }
+        }
+        let words = t.replacingOccurrences(of: "/", with: " ").split(separator: " ").map(String.init).filter { w in
+            let lw = w.lowercased()
+            if lw == "fm" || lw == "am" || Double(w) != nil { return false }
+            if (lw.hasPrefix("fm") || lw.hasPrefix("am")), Double(String(lw.dropFirst(2))) != nil { return false }
+            return true
+        }
+        return words.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    /// 图标地址验活：能下载、是图片、尺寸够（SVG 解不了，跳过）
+    nonisolated private static func validLogo(_ raw: String?) async -> String? {
+        guard let raw, let u = URL(string: raw), u.scheme == "http" || u.scheme == "https" else { return nil }
+        if u.pathExtension.lowercased() == "svg" { return nil }
+        var req = URLRequest(url: u, timeoutInterval: 8)
+        req.setValue("HarkPlayer/1.23.395", forHTTPHeaderField: "User-Agent")
+        guard let (d, r) = try? await URLSession.shared.data(for: req),
+              (r as? HTTPURLResponse)?.statusCode == 200,
+              d.count <= 3_000_000,
+              let img = UIImage(data: d), img.size.width >= 16, img.size.height >= 16 else { return nil }
+        return raw
+    }
+
+    /// 官网图标兜底：apple-touch-icon 优先，其次 favicon
+    nonisolated private static func homepageLogo(_ homepage: String?) async -> String? {
+        guard let homepage, let u = URL(string: homepage), let host = u.host else { return nil }
+        for path in ["/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/favicon.png", "/favicon.ico"] {
+            var comps = URLComponents()
+            comps.scheme = u.scheme == "http" ? "http" : "https"
+            comps.host = host
+            comps.path = path
+            if let logo = await validLogo(comps.url?.absoluteString) { return logo }
+        }
+        return nil
     }
 }
 

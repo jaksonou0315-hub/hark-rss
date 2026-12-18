@@ -69,11 +69,6 @@ enum CoverTint {
         let v = hsb(c)
         return c == nil || v.s < 0.07 ? Color(white: 0.32) : Color(hue: v.h, saturation: min(max(v.s, 0.55), 0.8), brightness: 0.58)
     }
-    /// 1.23.342 播放页回退以前 M3 样式：浅色胶囊 = 主色浅调（1.23.97 原值）
-    static func m3Soft(_ c: UIColor?) -> Color {
-        let v = hsb(c)
-        return c == nil || v.s < 0.07 ? Color(white: 0.86) : Color(hue: v.h, saturation: 0.22, brightness: 0.9)
-    }
 }
 
 /// 铺满的封面（专辑页、歌手页顶部大图，播放页大封面）
@@ -298,7 +293,7 @@ struct RoundIcon: View {
             .foregroundStyle(Color.white)
             .frame(width: 58, height: 58)
             .contentShape(Circle())
-            .musicGlassCircle(on)
+            .musicGlassCircle(on, tint: MusicGlassTone.pink)
     }
 }
 
@@ -376,6 +371,7 @@ struct MusicAlbumView: View {
     @State private var scroll = ArtistHeaderScroll()      // 1.23.252 补 和歌手页同一套滚动 / 收起组件
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selecting = false
+    @State private var showMore = false   // 1.23.397 专辑页更多改播客396同款弹窗（原系统菜单）
     @State private var picked: Set<String> = []
     @ObservedObject private var del = MusicDeleteCenter.shared
     @ObservedObject private var regions = MusicRegions.shared   // 1.23.354 你可能也喜欢按地区推荐，分类算好后刷新
@@ -406,7 +402,7 @@ struct MusicAlbumView: View {
         // 1.23.354 海报增大照参考图：居中大海报约屏宽 64%（393 宽约 252，旧 42% 上限 170 太小）
         let side: CGFloat = min(max(w * 0.64, 200), 264)
         let top: CGFloat = MusicLG.safeTop + 52
-        let heroH: CGFloat = top + side + side * 0.16
+        let heroH: CGFloat = top + side + side * 0.08 + 3   // 1.23.383 专辑名与海报距离减半（倒影区 0.16→0.08）
         ZStack(alignment: .top) {
             // 1.23.355 背景：黑底 → 模糊封面 → 放大海报 → 电影级动画层 → 渐变遮罩；换封面交叉淡入；只 0.2x 平移
             ArtistParallaxBackdrop(scroll: scroll) {
@@ -418,8 +414,6 @@ struct MusicAlbumView: View {
                     // navy mask 顶 0.40 渐隐 + 双层遮罩把封面压没了，真机只剩紫色雾面），
                     // 向下渐隐融入深海军蓝，上层深蓝紫遮罩 + 极光光晕与主题融合
                     if !coverKey.isEmpty { AlbumPosterBackdrop(cover: coverKey) }
-                    // 1.23.355 背景动画加回：Mesh 流动 + 漂移光斑 + 胶片层叠在海报之上、遮罩之下，默认开无开关
-                    CinematicBackdropOverlay(palette: pal)
                 }
             }
             // 1.23.331 放大 cover 海报之上的深蓝紫遮罩 + 极光光晕：顶部压一点保状态栏/返回钮对比，
@@ -433,13 +427,13 @@ struct MusicAlbumView: View {
                                        .init(color: MusicHomePalette.base.opacity(0.28), location: 0.70),
                                        .init(color: MusicHomePalette.baseDeep.opacity(0.52), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [MusicHomePalette.neonPinkPurple.color.opacity(0.12), .clear],
+                RadialGradient(colors: [Color.white.opacity(0.08), .clear],
                                center: UnitPoint(x: 0.5, y: -0.05), startRadius: 0, endRadius: 340)
                     .blendMode(.screen)
-                RadialGradient(colors: [MusicHomePalette.accentPink.color.opacity(0.08), .clear],
+                RadialGradient(colors: [Color.white.opacity(0.05), .clear],
                                center: UnitPoint(x: 0.02, y: 0.45), startRadius: 0, endRadius: 300)
                     .blendMode(.screen)
-                RadialGradient(colors: [MusicHomePalette.blue.color.opacity(0.10), .clear],
+                RadialGradient(colors: [Color.white.opacity(0.06), .clear],
                                center: UnitPoint(x: 0.98, y: 0.65), startRadius: 0, endRadius: 320)
                     .blendMode(.screen)
             }
@@ -455,7 +449,7 @@ struct MusicAlbumView: View {
                         .modifier(ArtistParallaxHero(height: heroH))
                     albumTitle(a)
                     .padding(.horizontal, 24)
-                    .padding(.top, 4)
+                    .padding(.top, 2)
                     albumActions(a, pal: pal)
                     .padding(.horizontal, 16).padding(.top, 14)
                     .musicStagger(shown, 3, reduceMotion)
@@ -488,9 +482,7 @@ struct MusicAlbumView: View {
         .toolbar {
             if let a = store.album(aid) {
                 ToolbarItem(placement: .topBarTrailing) {
-                    LockedMenu {
-                        MusicAlbumMenu(album: a, onSelect: { picked = []; selecting = true })
-                    } label: { Image(systemName: "ellipsis") }
+                    Button { showMore = true } label: { Image(systemName: "ellipsis") }
                 }
             }
         }
@@ -524,6 +516,11 @@ struct MusicAlbumView: View {
         .sheet(isPresented: $pickCover) {
             if let a = store.album(aid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
         }
+        .sheet(isPresented: $showMore) {
+            if let a = store.album(aid) {
+                MusicAlbumMoreSheet(album: a, onSelect: { picked = []; selecting = true })
+            }
+        }
         .onAppear { if !shown { shown = true } }
         // 1.23.252 补 进页 0.6 秒后（zoom 放大完）预取这一排里的相邻专辑（大图 + 背景素材）；页面离开时任务自动取消
         .task(id: aid) {
@@ -546,15 +543,15 @@ struct MusicAlbumView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .musicCoverRim(18)
                 .musicLGFrame(18, inset: 3, live: true)   // 1.23.300 细玻璃边（旧 inset 6 厚粉框）
-                .shadow(color: MusicGlassTone.pink.opacity(0.28), radius: 16, y: 8)
+                .shadow(color: Color.black.opacity(0.45), radius: 16, y: 8)
             MusicCoverFill(cover: a.cover)
                 .frame(width: side, height: side)
                 .scaleEffect(x: 1, y: -1, anchor: .center)
-                .frame(width: side, height: side * 0.16, alignment: .top)
+                .frame(width: side, height: side * 0.08, alignment: .top)
                 .clipped()
                 .mask { LinearGradient(colors: [Color.white.opacity(0.22), Color.clear], startPoint: .top, endPoint: .bottom) }
                 .blur(radius: 1.5)
-                .padding(.top, 6)
+                .padding(.top, 3)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -572,7 +569,7 @@ struct MusicAlbumView: View {
                 .modifier(MusicHeaderTitle())
                 .musicStagger(shown, 0, reduceMotion)
             NavigationLink(value: MusicRoute.artist(MusicEntity.artistID(a.artist))) {
-                Text(ArtistAlias.display(a.artist)).font(.system(size: 17, weight: .bold)).foregroundStyle(MusicGlassTone.pink)
+                Text(ArtistAlias.display(a.artist)).font(.system(size: 17, weight: .bold)).foregroundStyle(Color.white)
                     .lineLimit(1).frame(minHeight: 28)
             }
             .buttonStyle(.plain)
@@ -715,7 +712,7 @@ struct MusicAlbumView: View {
                         .musicCoverRim(18)
                         .shadow(color: .black.opacity(0.4), radius: 18, y: 10)
                         .padding(.top, 16)
-                    albumTitle(a).padding(.top, 18)
+                    albumTitle(a).padding(.top, 9)   // 1.23.383 宽屏同样减半
                     albumActions(a, pal: pal).padding(.top, 20)
                         .musicStagger(shown, 3, reduceMotion)
                     AlbumBlurb(title: a.title, artist: a.artist)
@@ -739,6 +736,226 @@ struct MusicAlbumView: View {
         }
         .frame(maxWidth: 1200)
         .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - 1.23.397 专辑页更多弹窗（播客 396 标准：封面色背景 + 液态玻璃2.0清玻璃 + 白字浅灰）
+// 原工具栏系统菜单改 sheet，功能与 MusicAlbumMenu/TrackMenu 专辑分支一致，长按菜单不变。
+
+struct MusicAlbumMoreSheet: View {
+    var album: MusicAlbum
+    var onSelect: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var user = MusicUserData.shared
+    @ObservedObject private var offline = MusicOffline.shared
+    @ObservedObject private var job = MusicScrapeJob.shared
+    @State private var open: String? = nil
+
+    private var tracks: [MusicTrack] { album.tracks }
+    private var isRadio: Bool { tracks.contains(where: RadioStore.isRadio) }
+    private var allCached: Bool { !tracks.isEmpty && tracks.allSatisfy { offline.isCached($0) } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(album.title.isEmpty ? "未知专辑" : album.title)
+                    .font(.system(size: 20, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 24).padding(.top, 28)
+                Text("\(ArtistAlias.display(album.artist)) · \(tracks.count) 首")
+                    .font(.system(size: 12)).foregroundStyle(PodDetailTheme.ink2)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 8)
+                row("播放", "play.fill") { run { MusicPlayer.shared.play(tracks) } }
+                divider
+                row("随机播放", "shuffle") { run { MusicPlayer.shared.play(tracks, shuffled: true) } }
+                divider
+                expandRow("加入歌单", "text.badge.plus", key: "playlist")
+                if open == "playlist" {
+                    subRow("新建歌单并加入", "plus") {
+                        run { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: tracks.map(\.id)) }
+                    }
+                    ForEach(user.playlists) { p in
+                        subRow(p.name, "music.note.list") { run { user.add(tracks.map(\.id), to: p.id) } }
+                    }
+                }
+                if !tracks.isEmpty, !allCached {
+                    divider
+                    row("全部缓存到本机", "arrow.down.circle") { run { offline.download(tracks) } }
+                }
+                if !isRadio {
+                    divider
+                    row("编辑专辑标签", "pencil") { run { MusicEditCenter.shared.show(.album(album)) } }
+                    if let f = tracks.first, MusicStore.shared.kind(of: f) == .music {
+                        divider
+                        expandRow(regionTitle, "globe.asia.australia", key: "region")
+                        if open == "region" {
+                            subRow("自动", currentRegion == nil ? "checkmark" : "wand.and.stars") {
+                                run { MusicRegions.shared.setAlbum(album.id, nil) }
+                            }
+                            ForEach(regionOptions, id: \.code) { t in
+                                subRow(t.title, currentRegion == t ? "checkmark" : "globe") {
+                                    run { MusicRegions.shared.setAlbum(album.id, t) }
+                                }
+                            }
+                        }
+                    }
+                    divider
+                    if job.albumId == album.id {
+                        row("停止刮削", "stop.circle", red: true) { run { job.cancel() } }
+                    } else {
+                        row("刮削元数据（整张专辑）", "wand.and.stars") {
+                            run { MusicEditCenter.shared.show(.scrapeAlbum(album)) }
+                        }
+                        .disabled(job.albumId != nil)
+                        .opacity(job.albumId != nil ? 0.4 : 1)
+                    }
+                    if tracks.count == 1, let t = tracks.first {
+                        divider
+                        row("刮削元数据（手动选）", "magnifyingglass") {
+                            run { MusicEditCenter.shared.show(.scrape(t)) }
+                        }
+                    } else if !tracks.isEmpty {
+                        divider
+                        expandRow("刮削单曲元数据（手动选）", "magnifyingglass", key: "scrape")
+                        if open == "scrape" {
+                            ForEach(tracks, id: \.id) { t in
+                                subRow(t.title.isEmpty ? "未知歌曲" : t.title, "music.note") {
+                                    run { MusicEditCenter.shared.show(.scrape(t)) }
+                                }
+                            }
+                        }
+                    }
+                    divider
+                    row("更换封面（相册）", "photo") { run { MusicEditCenter.shared.pickCover(album.id) } }
+                    divider
+                    row("在线找封面", "photo.on.rectangle") {
+                        run { MusicEditCenter.shared.show(.onlineCover(album)) }
+                    }
+                    if !tracks.isEmpty {
+                        divider
+                        row("重新读取标签", "tag") {
+                            let list = tracks
+                            let title = "「\(album.title)」"
+                            run { Task { await MusicStore.shared.readTags(tracks: list, title: title) } }
+                        }
+                    }
+                }
+                divider
+                row("多选删除源文件…", "checkmark.circle") { run(onSelect) }
+                if let t = tracks.first, !isRadio {
+                    divider
+                    row(kindTitle(t), kindIcon(t)) { run { markKind(t) } }
+                }
+                if allCached {
+                    divider
+                    row("删除本机缓存", "arrow.down.circle.dotted", red: true) {
+                        run { tracks.forEach { offline.remove($0) } }
+                    }
+                }
+                if !tracks.isEmpty, !isRadio {
+                    divider
+                    row("删除这 \(tracks.count) 首歌曲（源文件）…", "trash", red: true) {
+                        let list = tracks
+                        run { MusicDeleteCenter.shared.request(list) }
+                    }
+                }
+                Spacer(minLength: 24)
+            }
+        }
+        .foregroundStyle(PodDetailTheme.ink)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+        .presentationBackground {
+            ZStack {
+                PodDetailBackdrop(cover: album.cover)
+                PodDetailGlassBG(shape: RoundedRectangle(cornerRadius: 32, style: .continuous))
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var currentRegion: RegionTag? { MusicRegions.shared.manualTag(album: album.id) }
+    private var regionTitle: String { "修改分类" + (currentRegion.map { "（\($0.title)）" } ?? "") }
+    private var regionOptions: [RegionTag] {
+        var o = [RegionTag(.cpop), RegionTag(.cpop, .mandarin), RegionTag(.cpop, .cantonese)]
+        o += MusicRegion.allCases.filter { $0 != .cpop }.map { RegionTag($0) }
+        return o
+    }
+
+    private func kindTitle(_ t: MusicTrack) -> String {
+        MusicStore.shared.kind(of: t) == .music ? "标记为有声书（移到有声书）" : "标记为音乐（移到音乐）"
+    }
+    private func kindIcon(_ t: MusicTrack) -> String {
+        MusicStore.shared.kind(of: t) == .music ? "book" : "music.note"
+    }
+    private func markKind(_ t: MusicTrack) {
+        let folderMusic = MusicStore.shared.folderKind(of: t) == .music
+        if MusicStore.shared.kind(of: t) == .music {
+            BookPrefs.shared.update(t.albumKey) { $0.asMusic = false; $0.asBook = folderMusic }
+        } else {
+            BookPrefs.shared.update(t.albumKey) { $0.asBook = false; $0.asMusic = !folderMusic }
+        }
+    }
+
+    private func run(_ action: @escaping () -> Void) {
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { action() }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(PodDetailTheme.line).frame(height: 0.6).padding(.horizontal, 24)
+    }
+
+    private func row(_ t: String, _ icon: String, red: Bool = false,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 24)
+                Text(t).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer()
+            }
+            .font(.system(size: 14))
+            .foregroundStyle(red ? PodDetailTheme.bad : PodDetailTheme.ink)
+            .padding(.horizontal, 24).frame(minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func expandRow(_ t: String, _ icon: String, key: String) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { open = open == key ? nil : key }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 24)
+                Text(t).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer()
+                Image(systemName: open == key ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(PodDetailTheme.ink2)
+            }
+            .font(.system(size: 14))
+            .foregroundStyle(PodDetailTheme.ink)
+            .padding(.horizontal, 24).frame(minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func subRow(_ t: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 24)
+                Text(t).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer()
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(PodDetailTheme.ink2)
+            .padding(.leading, 36).padding(.trailing, 24).frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -886,7 +1103,7 @@ struct MusicArtistView: View {
                                        .init(color: (palette?.pageBottom ?? MusicHomePalette.baseDeep).opacity(0.94), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                 MusicFrostedVeil()
-                RadialGradient(colors: [(palette?.flow.dropFirst().first ?? MusicHomePalette.neonPinkPurple.color).opacity(0.22), .clear],
+                RadialGradient(colors: [(palette?.flow.dropFirst().first ?? Color.white).opacity(0.16), .clear],
                                center: UnitPoint(x: 0.85, y: 0.30), startRadius: 0, endRadius: 340)
                 // 顶部轻压一层暗，状态栏/返回与 ⋯ 圆钮在亮图色上仍看得清
                 LinearGradient(stops: [.init(color: .black.opacity(0.22), location: 0),
@@ -896,9 +1113,6 @@ struct MusicArtistView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .animation(.easeInOut(duration: MusicMotion.crossfade), value: palette)
-            // 1.23.355 背景动画加回：主色 Mesh 流动 + 漂移光斑 + 胶片层，默认开无开关；大图与内容仍在上层
-            CinematicBackdropOverlay(palette: palette)
-                .environment(\.musicBackdropScroll, scroll)
         if wideArtist {
             HStack(alignment: .top, spacing: 8) {
                 ScrollView {
@@ -1143,12 +1357,12 @@ struct MusicArtistView: View {
             .background {
                 // 1.23.297 玻璃相框：半透明深色真玻璃 + 粉色高光边辉光（旧版粉 tint 太重像实心粉）
                 MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
-                                  tint: MusicGlassTone.pink.opacity(0.16), clear: true, glow: true)
+                                  tint: Color.white.opacity(0.14), clear: true, glow: true)
                     .overlay {
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .stroke(LinearGradient(colors: [Color(red: 1, green: 0.45, blue: 0.85).opacity(0.55),
+                            .stroke(LinearGradient(colors: [Color.white.opacity(0.55),
                                                             Color.white.opacity(0.15),
-                                                            Color(red: 0.40, green: 0.65, blue: 1).opacity(0.35)],
+                                                            Color.white.opacity(0.30)],
                                                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
                     }
             }
@@ -1406,7 +1620,7 @@ struct RoutePickerButton: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
         v.tintColor = tint
-        v.activeTintColor = UIColor(red: 0.882, green: 0.357, blue: 0.714, alpha: 1)   // #E15BB6，和色板粉一致
+        v.activeTintColor = .white   // 1.23.383 取消极光：AirPlay 激活色改白
         v.prioritizesVideoDevices = false
         return v
     }
@@ -1486,7 +1700,7 @@ struct NowPlayingView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { flip(false) }
                         Spacer(minLength: 0)
-                        FavoriteButton(isFavorite: fav.isTrackFavorite(t.id), size: 22, frameSize: 40) {
+                        FavoriteButton(isFavorite: fav.isTrackFavorite(t.id), size: 22, glass: true, frameSize: 40) {
                             fav.toggleTrack(t.id)
                         }
                         LockedMenu {
@@ -1494,7 +1708,9 @@ struct NowPlayingView: View {
                                 if !MusicNav.open(r) { goto = MusicGoto(route: r) }
                             }, onLyrics: { player.searchLyricsOnline() })
                         } label: {
-                            Image(systemName: "ellipsis").font(.title3.weight(.semibold)).foregroundStyle(fg).frame(width: 36, height: 40)
+                            Image(systemName: "ellipsis").font(.title3.weight(.semibold)).foregroundStyle(fg)
+                                .frame(width: 40, height: 40)
+                                .background { MusicGlassSurface(shape: Circle(), interactive: true) }
                         }
                     }
                     // 1.23.266 左边距与歌词行一致（28）；1.23.366 顶部上提照图2；歌词从小封面下 24 开始
@@ -1600,7 +1816,9 @@ struct NowPlayingView: View {
 
     /// 1.23.342 播放页回退以前的样子：顶部小把手（点按/下拖收起），⋯ 菜单回歌名旁
     private func nowPlayingHeader(fg: Color) -> some View {
-        Capsule().fill(Color.white.opacity(0.25)).frame(width: 40, height: 5)
+        // 1.23.382 把手清玻璃小胶囊（照定版图）
+        Capsule().fill(Color.white.opacity(0.16)).frame(width: 40, height: 5)
+            .overlay { Capsule().stroke(Color.white.opacity(0.40), lineWidth: 0.7) }
             .frame(maxWidth: .infinity)
             .frame(height: NowPlayingChrome.top, alignment: .center)
             .contentShape(Rectangle())
@@ -1694,7 +1912,8 @@ struct NowPlayingView: View {
         HStack(alignment: .center, spacing: 14) {
             Text(t.title).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 8)
-            FavoriteButton(isFavorite: fav.isTrackFavorite(t.id), size: 20, frameSize: 36) {
+            // 1.23.382 心号 / 三点清玻璃圆钮（照定版图）
+            FavoriteButton(isFavorite: fav.isTrackFavorite(t.id), size: 20, glass: true, frameSize: 42) {
                 fav.toggleTrack(t.id)
             }
             LockedMenu {
@@ -1702,12 +1921,15 @@ struct NowPlayingView: View {
                     if !MusicNav.open(r) { goto = MusicGoto(route: r) }
                 }, onLyrics: { player.searchLyricsOnline() })
             } label: {
-                Image(systemName: "ellipsis").font(.title2.weight(.semibold)).foregroundStyle(fg).frame(width: 36, height: 36)
+                Image(systemName: "ellipsis").font(.title3.weight(.semibold)).foregroundStyle(fg)
+                    .frame(width: 42, height: 42)
+                    .background { MusicGlassSurface(shape: Circle(), interactive: true) }
             }
         }
         .padding(.horizontal, 28)
         Text(RadioStore.isRadio(t) ? (t.artist == "电台" ? "网络电台" : t.artist) : [t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · "))
-            .font(.title3).foregroundStyle(.secondary).lineLimit(1)
+            // 1.23.382 背景是放大海报（可能偏亮），歌手字提亮保对比（原 secondary 在亮海报上发灰）
+            .font(.title3).foregroundStyle(Color.white.opacity(0.78)).lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 28).padding(.top, 6)
         if let e = player.error {
@@ -1736,13 +1958,13 @@ struct NowPlayingView: View {
         }
         .padding(.horizontal, 28).padding(.top, 10)
         }
-        // M3 三胶囊：上一首浅色 / 播放暂停加宽深色 / 下一首浅色（封面主色）
+        // 1.23.382 三键清玻璃，玻璃颜色跟着海报封面变（tint + 辉光），图标全白（照定版图）
         let unit = (min(W, 430) - 40 - 20) / 4 * 0.82
         HStack(spacing: 10) {
             Button { let id = player.current?.id; pendingDir = -1; player.previous(); if player.current?.id == id { pendingDir = 0 } } label: {
-                Image(systemName: "backward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.thumb(tint))
+                Image(systemName: "backward.end.fill").font(.system(size: 20)).foregroundStyle(.white)
             }
-            .buttonStyle(MorphPress(fill: CoverTint.m3Soft(tint), width: unit, height: 62))
+            .buttonStyle(MorphPress(fill: CoverTint.button(tint), width: unit, height: 62, glassOpacity: 0.36))
             .accessibilityLabel("上一首")
             Button { player.toggle() } label: {
                 ZStack {
@@ -1753,12 +1975,12 @@ struct NowPlayingView: View {
                     }
                 }
             }
-            .buttonStyle(MorphPress(fill: CoverTint.button(tint), width: unit * 2, height: 62, bounce: true))
+            .buttonStyle(MorphPress(fill: CoverTint.button(tint), width: unit * 2, height: 62, bounce: true, glassOpacity: 0.52))
             .accessibilityLabel(player.playing ? "暂停" : "播放")
             Button { let id = player.current?.id; pendingDir = 1; player.next(); if player.current?.id == id { pendingDir = 0 } } label: {
-                Image(systemName: "forward.end.fill").font(.system(size: 20)).foregroundStyle(CoverTint.thumb(tint))
+                Image(systemName: "forward.end.fill").font(.system(size: 20)).foregroundStyle(.white)
             }
-            .buttonStyle(MorphPress(fill: CoverTint.m3Soft(tint), width: unit, height: 62))
+            .buttonStyle(MorphPress(fill: CoverTint.button(tint), width: unit, height: 62, glassOpacity: 0.36))
             .accessibilityLabel("下一首")
         }
         .animation(.easeInOut(duration: 0.8), value: tint)
@@ -1773,18 +1995,18 @@ struct NowPlayingView: View {
         // 歌词 / 播放模式 / 输出设备 / 队列：浅色圆角方块等距
         HStack {
             Button { flip(!showLyrics) } label: {
-                Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble").font(.body).m3Square(on: showLyrics)
+                Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble").font(.body).m3Square(on: showLyrics, tint: CoverTint.button(tint))
             }
             .accessibilityLabel(showLyrics ? "关闭歌词" : "歌词")
             Spacer()
-            Button { player.cycleMode() } label: { Image(systemName: player.mode.icon).font(.body).m3Square(on: player.mode != .order) }
+            Button { player.cycleMode() } label: { Image(systemName: player.mode.icon).font(.body).m3Square(on: player.mode != .order, tint: CoverTint.button(tint)) }
                 .accessibilityLabel("播放模式")
                 .accessibilityValue(player.mode.title)
             Spacer()
-            RoutePickerButton(tint: .white).frame(width: 30, height: 30).m3Square(on: false)
+            RoutePickerButton(tint: .white).frame(width: 30, height: 30).m3Square(on: false, tint: CoverTint.button(tint))
                 .accessibilityLabel("输出设备")
             Spacer()
-            Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.body).m3Square(on: false) }
+            Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.body).m3Square(on: false, tint: CoverTint.button(tint)) }
                 .accessibilityLabel("播放队列")
         }
         .foregroundStyle(.white)
@@ -1884,6 +2106,21 @@ struct NowPlayingView: View {
                     ? .opacity
                     : .asymmetric(insertion: .offset(x: slideDir * (W + 40)), removal: .offset(x: -slideDir * (W + 40)))
                 ZStack {
+                    // 1.23.382 封面盖略大一圈的透明清玻璃框（照定版图）：真 Glass.clear 做 background
+                    // 在封面之下，不用 glassEffect 盖封面防折射糊图；常驻只淡透明度（364 框框教训），
+                    // 尺寸跟封面同一个动画长缩，歌词态小封面不露框
+                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: NowPlayingChrome.corner + 8, style: .continuous),
+                                      tint: MusicGlassTone.deepPurple.opacity(0.16), clear: true)
+                        .frame(width: r.width + 16, height: r.height + 16)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: NowPlayingChrome.corner + 8, style: .continuous)
+                                .stroke(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0.22), .white.opacity(0.45)],
+                                                       startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
+                        }
+                        .opacity(lyr ? 0 : 1)
+                        .position(x: r.midX, y: r.midY)
+                        .id(disp.id + "#glass")
+                        .transition(slide)
                     MusicCoverFill(cover: disp.cover)
                         .overlay { TrackMotionOverlay(track: disp) }   // 1.23.152 有动态封面就播动态封面
                         .frame(width: r.width, height: r.height)
@@ -1904,7 +2141,7 @@ struct NowPlayingView: View {
                                     .blendMode(.screen)
                                 RoundedRectangle(cornerRadius: lyr ? 8 : NowPlayingChrome.corner, style: .continuous)
                                     .stroke(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.18),
-                                                                    MusicHomePalette.accentPink.color.opacity(0.45)],
+                                                                    .white.opacity(0.40)],
                                                            startPoint: .topLeading, endPoint: .bottomTrailing),
                                             lineWidth: 1.4)
                                 RoundedRectangle(cornerRadius: (lyr ? 8 : NowPlayingChrome.corner) - 3, style: .continuous)
@@ -1914,7 +2151,8 @@ struct NowPlayingView: View {
                             .opacity(lyr ? 0 : 1)
                         }
                         .shadow(color: .black.opacity(lyr ? 0.2 : 0.25), radius: lyr ? 6 : 18, y: lyr ? 3 : 8)
-                        .shadow(color: lyr ? .clear : MusicHomePalette.accentPink.color.opacity(0.32),
+                        // 1.23.382 封面辉光跟海报色走（原固定粉，灰海报上发粉不对版）
+                        .shadow(color: lyr ? .clear : CoverTint.button(tint).opacity(0.38),
                                 radius: lyr ? 0 : 26, y: lyr ? 0 : 10)
                         .position(x: r.midX, y: r.midY)
                         .id(disp.id)
@@ -1950,7 +2188,7 @@ struct NowPlayingView: View {
                 let gap: CGFloat = 7
                 let waveW = max(0, x - gap - 2.5), restX = min(W, x + gap + 2)
                 let played = LinearGradient(
-                    colors: [Color.white, MusicGlassTone.pink],
+                    colors: [Color.white, CoverTint.thumb(tint)],
                     startPoint: .leading, endPoint: .trailing)
                 ZStack(alignment: .topLeading) {
                     TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { tl in   // 1.23.344 波浪 60→30fps
@@ -2011,26 +2249,35 @@ struct NowPlayingView: View {
 
 
 extension View {
-    /// 1.23.342 播放页旧版底部功能键：浅色圆角方形底板（1.23.97 原值）
-    func m3Square(on: Bool) -> some View {
+    /// 1.23.382 播放页底部四键清玻璃圆角方块（照定版图）；开着的键染封面色 + 辉光
+    func m3Square(on: Bool, tint: Color = Color.white) -> some View {
         frame(width: 54, height: 44)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(on ? 0.34 : 0.2)).blendMode(.plusLighter))
+            .background {
+                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                                  tint: on ? tint.opacity(0.50) : nil, glow: on, interactive: true)
+            }
     }
 }
 
-/// 1.23.342 播放页旧版 M3 胶囊按下形变（1.23.104 原值）
+/// 1.23.382 播放三键清玻璃 + 按下形变（形变照 1.23.104 原值）：
+/// 玻璃 tint = 封面主色，颜色跟着海报变；辉光同色。玻璃在图标之下不盖图标
 struct MorphPress: ButtonStyle {
     var fill: Color
     var width: CGFloat
     var height: CGFloat
     var bounce = false
+    var glassOpacity: Double = 0.45
     func makeBody(configuration: Configuration) -> some View {
         let on = configuration.isPressed
         return configuration.label
             .scaleEffect(bounce && on ? 0.86 : 1)
             .animation(MusicMotion.press, value: on)
             .frame(width: on ? width * 1.08 : width, height: height)
-            .background(RoundedRectangle(cornerRadius: on ? height * 0.28 : height / 2, style: .continuous).fill(fill))
+            .background {
+                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: on ? height * 0.28 : height / 2, style: .continuous),
+                                  tint: fill.opacity(glassOpacity), glow: true, interactive: true)
+            }
+            .shadow(color: fill.opacity(0.35), radius: 14, y: 5)
             .scaleEffect(on ? 0.96 : 1)
             .animation(.spring(response: 0.3, dampingFraction: 0.6), value: on)
     }
@@ -2069,7 +2316,7 @@ struct M3VolumeBar: View {
         GeometryReader { g in
             let W = max(g.size.width, 1), x = W * CGFloat(min(1, max(0, vol)))
             let played = LinearGradient(
-                colors: [Color.white, MusicGlassTone.pink],
+                colors: [Color.white, CoverTint.thumb(tint)],
                 startPoint: .leading, endPoint: .trailing)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.25))
@@ -2222,7 +2469,8 @@ struct QualityPill: View {
             }
         }
         .padding(.leading, 3).padding(.trailing, rest.isEmpty ? 3 : 10).frame(height: 26)
-        .background { MusicGlassSurface(shape: Capsule()) }      // 1.23.275 液态玻璃
+        // 1.23.382 音质胶囊清玻璃带一点封面色（照定版图），常驻不变
+        .background { MusicGlassSurface(shape: Capsule(), tint: accent.opacity(0.20), interactive: true) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("音质：\(text)")
     }

@@ -260,7 +260,7 @@ struct MusicSeriesView: View {
                             Label("播放整个系列", systemImage: "play.fill").font(.title3.bold()).foregroundStyle(Color.white)
                                 .frame(maxWidth: .infinity).frame(height: 58)
                                 .contentShape(Capsule())
-                                .musicGlassCapsule(true)      // 1.23.275 粉色玻璃主操作
+                                .musicGlassCapsule(true, tint: MusicGlassTone.pink)      // 播放主操作保留粉
                         }
                     }
                     .buttonStyle(.plain)

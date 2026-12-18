@@ -64,13 +64,21 @@ enum PodAddTheme {
     static let bad: Color = Color(red: 0.820, green: 0.320, blue: 0.240)
 }
 
-/// 透明清玻璃底（background 用，内容在玻璃之上）：iOS 26 真 Glass.clear，旧系统静态奶油面
+/// 透明清玻璃底（background 用，内容在玻璃之上）：iOS 26 真 Glass.clear，旧系统静态奶油面。
+/// frost（1.23.402 三点菜单专用）：奶油色液态玻璃增加模糊，后面内容糊掉、深色字看得清。
 struct PodAddGlassBG<S: Shape>: View {
     var shape: S
     var lite = false
+    var frost = false
     var body: some View {
         ZStack {
-            if lite {
+            if frost {
+                shape.fill(.regularMaterial)
+                shape.fill(PodAddTheme.bg.opacity(0.72))
+                if #available(iOS 26.0, *) {
+                    Color.clear.glassEffect(Glass.clear.tint(PodAddTheme.bg.opacity(0.45)), in: shape)
+                }
+            } else if lite {
                 shape.fill(PodAddTheme.glass.opacity(0.55))
             } else if #available(iOS 26.0, *) {
                 Color.clear.glassEffect(Glass.clear.tint(PodAddTheme.glass), in: shape)
@@ -90,8 +98,8 @@ struct PodAddGlassBG<S: Shape>: View {
 }
 
 extension View {
-    func podAddGlass(_ r: CGFloat, lite: Bool = false) -> some View {
-        background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: r, style: .continuous), lite: lite) }
+    func podAddGlass(_ r: CGFloat, lite: Bool = false, frost: Bool = false) -> some View {
+        background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: r, style: .continuous), lite: lite, frost: frost) }
     }
     func podAddGlassCapsule(lite: Bool = false) -> some View {
         background { PodAddGlassBG(shape: Capsule(), lite: lite) }
@@ -360,18 +368,15 @@ struct PodcastAddFlow: View {
                     .foregroundStyle(PodAddTheme.ink2)
                 Rectangle().fill(PodAddTheme.line).frame(width: m.f(44), height: 1)
             }
-            HStack(alignment: .top, spacing: 12) {
-                Text("添加播客")
-                    .font(.system(size: m.f(42), weight: .bold, design: .serif))
+            Text("添加播客")
+                .font(.system(size: m.f(42), weight: .bold, design: .serif))
+                .lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 6) {
+                Text("✦").font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.acc)
+                Text("Subscribe to more voices.")
+                    .font(.system(size: m.f(12), design: .serif).italic())
+                    .foregroundStyle(PodAddTheme.ink2)
                     .lineLimit(1).minimumScaleFactor(0.7)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("✦").font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.acc)
-                    Text("Subscribe\nto more\nvoices.")
-                        .font(.system(size: m.f(12), design: .serif).italic())
-                        .foregroundStyle(PodAddTheme.ink2)
-                }
-                .padding(.top, m.f(10))
-                Spacer(minLength: 0)
             }
             Text("粘贴 RSS 或 Apple Podcasts 链接，\n或搜索你喜欢的节目，让声音，自然抵达。")
                 .font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2).lineSpacing(3)

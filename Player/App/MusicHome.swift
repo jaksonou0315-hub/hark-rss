@@ -112,7 +112,7 @@ struct MusicKindChips: View {
             if on { Text(title).font(.subheadline.weight(.semibold)).lineLimit(1) }
         }
         .padding(.horizontal, on ? 16 : 14).frame(height: 44)
-        .foregroundStyle(on ? Color.white : Color.primary)
+        .foregroundStyle(on ? Color.black : Color.primary)
         .background { chipBackground(on) }
     }
 
@@ -120,7 +120,7 @@ struct MusicKindChips: View {
     /// 没选中：无色真玻璃胶囊（旧版粉实心/灰实心模拟）
     @ViewBuilder private func chipBackground(_ on: Bool) -> some View {
         if on {
-            MusicGlassSurface(shape: Capsule(), tint: MusicGlassTone.pink.opacity(0.55), glow: true, interactive: true)
+            MusicGlassSurface(shape: Capsule(), tint: Color.white.opacity(0.85), glow: true, interactive: true)
                 .matchedGeometryEffect(id: "musicChannelSlider", in: sliderNS)
                 .scaleEffect(x: sliderScale, y: 1)
                 .offset(x: drift.frac * 16)
@@ -339,12 +339,12 @@ struct MusicChartSection: View {
                     // 1.23.346 照参考图：选中的时段是粉紫渐变辉光胶囊 + 白字
                     Text(p.rawValue).font(.system(size: 12, weight: on ? .semibold : .regular))
                         .lineLimit(1).minimumScaleFactor(0.8)
-                        .foregroundStyle(on ? Color.white : Color.white.opacity(0.7))
+                        .foregroundStyle(on ? Color.black : Color.white.opacity(0.7))
                         .padding(.horizontal, 8).frame(height: 26)
                         .background {
                             if on {
-                                Capsule().fill(MusicGlassTone.primaryGradient).opacity(0.9)
-                                    .shadow(color: MusicGlassTone.pink.opacity(0.55), radius: 7)
+                                Capsule().fill(Color.white.opacity(0.92))
+                                    .shadow(color: Color.white.opacity(0.25), radius: 7)
                             }
                         }
                         .frame(height: 44).contentShape(Rectangle())
@@ -435,20 +435,17 @@ struct MusicChartSection: View {
 
     // MARK: 圆柱领奖台（2 1 3；1.23.357，同主页）
 
-    /// 封面摆在白色透明圆柱中间，绕底边微微内倒，像立在椭圆台面中央；
-    /// 歌名 / 歌手 / 次数落进柱身下部，大数字沉底，1 号最高，底部一条基线。
+    /// 1.23.391 领奖台（同主页）：柱子缩短三分之一，液态玻璃 2.0 透明光滑、
+    /// 无任何线段，封面大小不变移到柱子中央，1/2/3 名顶部皇冠+数字，
+    /// 歌名白、歌手/次数/数字浅灰落柱下。
     private func podium(_ top: [ChartEntry]) -> some View {
         let order: [Int] = [1, 0, 2].filter { $0 < top.count }
         let k: CGFloat = MusicLG.k(min(w, 520))
-        return VStack(spacing: 0) {
-            HStack(alignment: .bottom, spacing: 8 * k) {
-                ForEach(order, id: \.self) { i in
-                    podiumColumn(top[i], rank: i + 1, k: k)
-                        .frame(maxWidth: .infinity)
-                }
+        return HStack(alignment: .bottom, spacing: 8 * k) {
+            ForEach(order, id: \.self) { i in
+                podiumColumn(top[i], rank: i + 1, k: k)
+                    .frame(maxWidth: .infinity)
             }
-            Capsule().fill(Color.white.opacity(0.35))
-                .frame(height: 3 * k)
         }
         .padding(.horizontal, 2)
         .frame(maxWidth: 620)
@@ -460,98 +457,50 @@ struct MusicChartSection: View {
         let side: CGFloat = (first ? 108 : 90) * k
         let round: Bool = kind == .artists
         let corner: CGFloat = round ? side / 2 : 14 * k
-        // 圆柱高含文字与大数字；封面下半压进柱身，底边落在台面中央
-        let cylH: CGFloat = (rank == 1 ? 188 : (rank == 2 ? 168 : 156)) * k
-        let overlap: CGFloat = (first ? 50 : 44) * k
-        let navy = Color(red: 0.09, green: 0.10, blue: 0.22)
-        return ZStack(alignment: .bottom) {
-            podiumBlock(rank: rank, height: cylH, k: k,
-                        contactY: side - overlap, contactW: side * 0.72)
-            // 歌名 / 歌手 / 次数：深海军蓝落进白色柱身下部，大数字上方
+        // 柱高缩短三分之一：188/168/156 → 125/112/104
+        let cylH: CGFloat = (rank == 1 ? 125 : (rank == 2 ? 112 : 104)) * k
+        let shape = RoundedRectangle(cornerRadius: 18 * k, style: .continuous)
+        let gray = Color(red: 0.70, green: 0.70, blue: 0.70)
+        return VStack(spacing: 6 * k) {
+            HStack(spacing: 4 * k) {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: (first ? 19 : 16) * k))
+                    .foregroundStyle(.yellow)
+                    .shadow(color: .yellow.opacity(0.45), radius: 5)
+                Text("\(rank)").font(.system(size: (first ? 19 : 16) * k, weight: .heavy))
+                    .monospacedDigit()
+                    .foregroundStyle(gray)
+            }
+            .frame(height: 24 * k)
+            ZStack {
+                MusicGlassSurface(shape: shape, tint: Color.white.opacity(first ? 0.12 : 0.09), clear: true, rim: false)
+                    .overlay {
+                        shape.fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.02)],
+                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+                    }
+                tap(e) {
+                    MusicCover(cover: e.cover, size: side, corner: corner, gen: (e.title, e.sub))
+                        .shadow(color: Color.black.opacity(0.30), radius: first ? 12 : 8, y: 4)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: cylH)
             VStack(spacing: 1) {
                 Text(e.title).font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(navy.opacity(0.92))
+                    .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2).minimumScaleFactor(0.75).allowsTightening(true)
                     .frame(height: 35 * k, alignment: .top)
                 Text(e.sub.isEmpty ? " " : e.sub).font(.system(size: 12))
-                    .foregroundStyle(navy.opacity(0.62))
+                    .foregroundStyle(gray)
                     .lineLimit(1).minimumScaleFactor(0.75).allowsTightening(true)
                     .frame(height: 15 * k)
                 Text("\(e.count) 次").font(.system(size: 12)).monospacedDigit()
-                    .foregroundStyle(navy.opacity(0.62))
+                    .foregroundStyle(gray)
                     .frame(height: 15 * k)
             }
-            .padding(.horizontal, 6 * k)
-            .padding(.bottom, (rank == 1 ? 54 : (rank == 2 ? 46 : 40)) * k)
-            // 封面居中立在圆柱中间，绕底边内倒（顶向内倾）带透视
-            VStack(spacing: 0) {
-                tap(e) {
-                    MusicCover(cover: e.cover, size: side, corner: corner, gen: (e.title, e.sub))
-                        .musicCoverRim(corner)
-                        .shadow(color: Color.black.opacity(0.35), radius: first ? 12 : 8, y: 4)
-                        .rotation3DEffect(.degrees(13), axis: (x: 1, y: 0, z: 0),
-                                          anchor: .bottom, perspective: 0.55)
-                }
-                Spacer(minLength: 0)
-            }
+            .padding(.horizontal, 4 * k)
         }
-        .frame(height: side + cylH - overlap)
-    }
-
-    /// 白色透明圆柱（同主页）：椭圆台面 + 透明柱身。柱身白玻璃渐变（上浓下透）
-    /// 叠横向曲面反光，极光透过柱身；封面底边接触影落在台面中央，大数字沉底。
-    private func podiumBlock(rank: Int, height: CGFloat, k: CGFloat,
-                             contactY: CGFloat, contactW: CGFloat) -> some View {
-        let capH: CGFloat = 26 * k
-        // 1.23.365 参数顺序修正：topLeading/bottomLeading/bottomTrailing/topTrailing
-        let body = UnevenRoundedRectangle(topLeadingRadius: 2 * k, bottomLeadingRadius: 16 * k,
-                                          bottomTrailingRadius: 16 * k, topTrailingRadius: 2 * k,
-                                          style: .continuous)
-        return ZStack(alignment: .top) {
-            MusicGlassSurface(shape: body, tint: Color.white.opacity(rank == 1 ? 0.30 : 0.22), clear: true)
-                .overlay {
-                    body.fill(LinearGradient(colors: [Color.white.opacity(0.52), Color.white.opacity(0.20)],
-                                             startPoint: .top, endPoint: .bottom))
-                }
-                .overlay {
-                    // 圆柱曲面：左亮、中透、右缘压暗
-                    body.fill(LinearGradient(colors: [Color.white.opacity(0.34), Color.white.opacity(0.02),
-                                                      Color.white.opacity(0.16), Color.black.opacity(0.10)],
-                                             startPoint: .leading, endPoint: .trailing))
-                }
-                .overlay {
-                    body.stroke(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.30),
-                                                        Color.white.opacity(0.55)],
-                                               startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                }
-                .shadow(color: Color.black.opacity(0.25), radius: 8, y: 3)
-                .frame(height: height - capH / 2)
-                .offset(y: capH / 2)
-            // 椭圆台面：封面就立在这块台面中央
-            Ellipse()
-                .fill(LinearGradient(colors: [Color.white.opacity(0.68), Color.white.opacity(0.30)],
-                                     startPoint: .top, endPoint: .bottom))
-                .overlay { Ellipse().stroke(Color.white.opacity(0.95), lineWidth: 1) }
-                .overlay {
-                    Ellipse().stroke(Color.white.opacity(0.45), lineWidth: 1)
-                        .padding(.horizontal, 10 * k).padding(.vertical, 4 * k)
-                }
-                .frame(height: capH)
-            // 封面底边接触影
-            Ellipse().fill(Color.black.opacity(0.22))
-                .frame(width: contactW, height: 16 * k)
-                .blur(radius: 5)
-                .offset(y: contactY - 7 * k)
-            Text("\(rank)").font(.system(size: (rank == 1 ? 44 : (rank == 2 ? 36 : 30)) * k, weight: .heavy))
-                .monospacedDigit()
-                .foregroundStyle(Color(red: 0.09, green: 0.10, blue: 0.22).opacity(0.88))
-                .padding(.bottom, 7 * k)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: height)
-        .allowsHitTesting(false)
     }
 
     private func entries() -> [ChartEntry] {
@@ -644,15 +593,35 @@ struct MusicRecentAlbumsView: View {
             sort.apply(store.recentAlbums())
         }
         return ScrollView {
+            // 1.23.392 一行三个（手机；宽屏沿用 MusicLayout 列数），列宽按屏宽均分不超屏
             LazyVGrid(columns: cols, spacing: 14) {
                 ForEach(list) { a in
                     NavigationLink(value: MusicZoom.route(a.id, "recentAll")) {
                         VStack(alignment: .leading, spacing: 4) {
-                            MusicCover(cover: a.cover, gen: (a.title, a.artist))
-                                .musicZoomSource(a.id, row: "recentAll", corner: 8)
-                                .musicCoverRim(8)
-                            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                            Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                            // 1.23.392 这页和收藏页不一样，不用长方形玻璃底：
+                            // 正方形封面，上面盖略大一点透明玻璃框（两边长出一点，
+                            // 玻璃在封面之下不折射糊图，液态玻璃 2.0 透明光滑）
+                            GeometryReader { geo in
+                                let w = geo.size.width
+                                let inset = w * 0.06
+                                ZStack {
+                                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: w * 0.14, style: .continuous),
+                                                      tint: Color.white.opacity(0.10), clear: true)
+                                        .frame(width: w, height: w)
+                                    MusicCover(cover: a.cover, corner: w * 0.09, gen: (a.title, a.artist))
+                                        .frame(width: w - inset * 2, height: w - inset * 2)
+                                        .musicZoomSource(a.id, row: "recentAll", corner: w * 0.09)
+                                }
+                            }
+                            .aspectRatio(1, contentMode: .fit)
+                            .shadow(color: .black.opacity(0.35), radius: 9, y: 5)
+                            // 1.23.392 专辑名白、完整自动缩字不截断；歌手浅灰
+                            Text(a.title.isEmpty ? "未知专辑" : a.title)
+                                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.white)
+                                .lineLimit(1).minimumScaleFactor(0.6).allowsTightening(true)
+                            Text(ArtistAlias.display(a.artist))
+                                .font(.system(size: 12)).foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
+                                .lineLimit(1).minimumScaleFactor(0.6).allowsTightening(true)
                         }
                     }
                     .buttonStyle(.plain)
@@ -661,7 +630,22 @@ struct MusicRecentAlbumsView: View {
             .padding(16)
             .padding(.bottom, 90)
         }
-        .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一（原无自有背景）
+        // 1.23.392 背景用播放页那一套（放大封面中度模糊 blur15 + 晕开 blur36 + 深压），
+        // 背景图片用最近添加专辑的封面（首张）；无封面时中性深底，极光不加回
+        .background { MusicCoverBackdrop(cover: list.first(where: { $0.cover?.isEmpty == false })?.cover,
+                                         playerStyle: true) }
         .navigationTitle("最近添加专辑")
+        // 1.23.392 右上三点菜单恢复（排序，沿用既有 RecentAlbumSort）
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                LockedMenu {
+                    ForEach(RecentAlbumSort.allCases) { s in
+                        Button { sort = s } label: {
+                            Label(s.rawValue, systemImage: sort == s ? "checkmark" : "arrow.up.arrow.down")
+                        }
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }
+            }
+        }
     }
 }
