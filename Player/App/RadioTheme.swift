@@ -98,18 +98,18 @@ struct RadioLakeBackground: View {
 // MARK: - 1.23.374 收音机暖棕 / 奶油（恢复 372 设计）
 
 enum RadioVintage {
-    /// 奶油页深棕字
-    static let ink: Color = Color.white   // 1.23.452 海报背景深底，字改白
-    static let inkSub: Color = Color.white.opacity(0.74)
+    /// 奶油页深棕字（1.23.454 电台改回复古：撤销 452 海报深底白字）
+    static let ink: Color = Color(red: 0.23, green: 0.14, blue: 0.08)
+    static let inkSub: Color = Color(red: 0.36, green: 0.22, blue: 0.13).opacity(0.72)
     /// 暖棕页奶油字 / 选中胶囊底
     static let cream: Color = Color(red: 0.99, green: 0.95, blue: 0.87)
     static let amber: Color = Color(red: 0.96, green: 0.62, blue: 0.22)
     static let amberLight: Color = Color(red: 1.0, green: 0.79, blue: 0.43)
     static let brown: Color = Color(red: 0.36, green: 0.20, blue: 0.10)
-    /// 暖棕页玻璃染色
-    static let glassTint: Color = Color(red: 0.145, green: 0.153, blue: 0.173).opacity(0.55)   // 石墨玻璃
-    /// 奶油页玻璃染色
-    static let creamGlassTint: Color = Color(red: 0.145, green: 0.153, blue: 0.173).opacity(0.45)
+    /// 暖棕页玻璃染色（1.23.454 撤销 452 石墨染色，恢复暖琥珀清玻璃）
+    static let glassTint: Color = Color(red: 0.98, green: 0.72, blue: 0.38).opacity(0.16)
+    /// 奶油页玻璃染色（奶油白清玻璃，深棕字压得住）
+    static let creamGlassTint: Color = Color(red: 0.99, green: 0.95, blue: 0.87).opacity(0.38)
 
     static var amberGradient: LinearGradient {
         LinearGradient(colors: [amberLight, amber], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -195,20 +195,55 @@ enum RadioDaypart {
 /// 主页 / 添加电台页 / 电台收藏页 / 查看全部页：暖棕 + 琥珀辉光静态背景（扬声器同心弧，不动画），
 /// 1.23.393 按早 / 中 / 晚换色调（RadioDaypart）
 struct RadioVintageBackground: View {
-    @ObservedObject private var player = MusicPlayer.shared
-    @ObservedObject private var radio = RadioStore.shared
     var body: some View {
-        // 1.23.452 电台同海报背景：正在播放/首页台台标模糊40+黑遮罩55-75+取色光影+颗粒石墨，切换0.65
-        let key: String = radio.station(for: player.current) != nil
-            ? (player.current?.cover ?? "")
-            : ((radio.homeId.flatMap { id in radio.stations.first { $0.id == id } } ?? radio.stations.first)?.logo ?? "")
-        return BackgroundCrossfade(key: key)
-            .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+        // 1.23.454 电台改回复古早中晚（撤销 452 台标海报背景）：暖棕三段渐变 + 右上琥珀辉光
+        // + 左下柔光（早上玫瑰晨光 / 中午金 / 晚上琥珀）+ 扬声器同心弧，静态不动画
+        let part: RadioDaypart = RadioDaypart.current
+        return ZStack {
+            LinearGradient(colors: part.stops, startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [RadioVintage.amberLight.opacity(part.glow), Color.clear],
+                           center: UnitPoint(x: 0.92, y: 0.02), startRadius: 0, endRadius: 420)
+            RadialGradient(colors: [part.softGlow, Color.clear],
+                           center: UnitPoint(x: 0.05, y: 0.95), startRadius: 0, endRadius: 460)
+            speakerArcs
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// 右上扬声器同心弧（奶油细线极淡，只做氛围不抢内容）
+    private var speakerArcs: some View {
+        GeometryReader { g in
+            ForEach(1...5, id: \.self) { i in
+                let d: CGFloat = CGFloat(i) * 130
+                Circle()
+                    .stroke(RadioVintage.cream.opacity(0.055), lineWidth: 1.2)
+                    .frame(width: d, height: d)
+                    .position(x: g.size.width * 1.04, y: g.size.height * 0.04)
+            }
+        }
     }
 }
 
+/// 1.23.394 播放页奶油底分早 / 中 / 晚（无问候语）：晨光奶油偏玫瑰 / 明亮金奶油 / 蜜桃奶油渐深，
+/// 下半渐入暖棕收音机氛围（playerWarmth），深棕字（RadioVintage.ink）。1.23.454 撤销 452 海报背景恢复。
 struct RadioCreamBackground: View {
-    var body: some View { RadioVintageBackground() }
+    var body: some View {
+        let part: RadioDaypart = RadioDaypart.current
+        return ZStack {
+            LinearGradient(colors: part.playerStops, startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [RadioVintage.amberLight.opacity(part.glow * 0.55), Color.clear],
+                           center: UnitPoint(x: 0.92, y: 0.02), startRadius: 0, endRadius: 420)
+            RadialGradient(colors: [part.softGlow, Color.clear],
+                           center: UnitPoint(x: 0.05, y: 0.95), startRadius: 0, endRadius: 460)
+            LinearGradient(colors: [Color.clear, RadioVintage.brown.opacity(part.playerWarmth)],
+                           startPoint: UnitPoint(x: 0.5, y: 0.55), endPoint: .bottom)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 /// 频率：从台名读 FM 数（读不出 nil，刻度针停 98 不冒充）

@@ -11,11 +11,12 @@ import UniformTypeIdentifiers
 // MARK: - 主题
 
 enum Ink {
-    static let paper   = Color(red: 0.075, green: 0.080, blue: 0.094)   // 1.23.452 石墨   // #F5F0E8
-    static let surface = Color(red: 0.145, green: 0.153, blue: 0.173)   // #FFFDF9
-    static let ink     = Color.white   // #1B1A17
-    static let muted   = Color.white.opacity(0.68)   // #6B645B
-    static let line    = Color.white.opacity(0.18)   // #E4DCCF
+    // 1.23.454 漫画恢复分镜纸底：色板回 452 前（白纸 + 深色墨字），452 石墨/白字撤销
+    static let paper   = Color(red: 0.961, green: 0.941, blue: 0.910)   // #F5F0E8
+    static let surface = Color(red: 1.000, green: 0.992, blue: 0.976)   // #FFFDF9
+    static let ink     = Color(red: 0.106, green: 0.102, blue: 0.090)   // #1B1A17
+    static let muted   = Color(red: 0.420, green: 0.392, blue: 0.357)   // #6B645B
+    static let line    = Color(red: 0.894, green: 0.863, blue: 0.812)   // #E4DCCF
     static let seal    = Color(red: 0.761, green: 0.212, blue: 0.122)   // #C2361F 朱红
     // MARK: 字号表（全 App 统一，只用这 6 档）
     // 大标题 28 · 标题 20 · 小标题 15 粗 · 正文 15 · 辅助 13 · 说明/角标 12
@@ -230,18 +231,58 @@ enum ImportPicker { case files, folder }
 
 
 /// 1.23.426 漫画分镜纸底：白纸 + 网点（右上/右下）+ 速度线（右上）+ 分镜框线，纯 Canvas 静态绘制
-/// 1.23.452 漫画海报键：主页大卡（最近读/第一本）封面喂入，背景同海报调整
-final class ComicPoster452: ObservableObject {
-    static let shared = ComicPoster452()
-    @Published var key: String = ""
-}
-
+/// 1.23.454 恢复分镜纸底：452 海报背景撤销，ComicPoster452 海报喂入整删；
+/// 透明清玻璃在内容之下照旧（各卡 Color.clear.glass），深色墨字走 Ink 色板。
 struct MangaPaperBackground: View {
-    @ObservedObject private var poster = ComicPoster452.shared
     var body: some View {
-        // 海报模糊40+黑遮罩55-75+取色光影+颗粒石墨玻璃，切换0.65
-        BackgroundCrossfade(key: poster.key)
-            .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+        Canvas { ctx, size in
+            // 白纸底
+            ctx.fill(Path(CGRect(origin: .zero, size: size)),
+                     with: .color(Color(red: 0.985, green: 0.980, blue: 0.965)))
+            let ink = Color(red: 0.106, green: 0.102, blue: 0.090)
+            // 网点：右上 / 右下两团，越靠角点越大越密（漫画 screentone）
+            for corner in [CGPoint(x: size.width, y: 0), CGPoint(x: size.width, y: size.height)] {
+                let step: CGFloat = 11
+                var y: CGFloat = step / 2
+                while y < size.height {
+                    var x: CGFloat = step / 2
+                    while x < size.width {
+                        let d = hypot(x - corner.x, y - corner.y)
+                        let reach = min(size.width, size.height) * 0.85
+                        if d < reach {
+                            let t = 1 - d / reach
+                            let r = 0.6 + 1.7 * t * t
+                            ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                                     with: .color(ink.opacity(0.05 + 0.10 * t)))
+                        }
+                        x += step
+                    }
+                    y += step
+                }
+            }
+            // 速度线：右上角放射，长短交错
+            let hub = CGPoint(x: size.width + 30, y: -30)
+            for i in 0..<26 {
+                let a = Double.pi * (0.52 + 0.46 * Double(i) / 25)
+                let len = (i % 2 == 0 ? 0.42 : 0.26) * Double(max(size.width, size.height))
+                var line = Path()
+                line.move(to: CGPoint(x: hub.x + cos(a) * 40, y: hub.y + sin(a) * 40))
+                line.addLine(to: CGPoint(x: hub.x + cos(a) * (40 + len), y: hub.y + sin(a) * (40 + len)))
+                ctx.stroke(line, with: .color(ink.opacity(0.10)), lineWidth: 1)
+            }
+            // 分镜框线：内缩大框 + 一道竖分格 + 一道斜分格，极淡墨线
+            let inset: CGFloat = 10
+            ctx.stroke(Path(CGRect(x: inset, y: inset,
+                                   width: size.width - inset * 2, height: size.height - inset * 2)),
+                       with: .color(ink.opacity(0.10)), lineWidth: 1)
+            var split = Path()
+            split.move(to: CGPoint(x: size.width * 0.68, y: inset))
+            split.addLine(to: CGPoint(x: size.width * 0.68, y: size.height * 0.34))
+            split.move(to: CGPoint(x: inset, y: size.height * 0.72))
+            split.addLine(to: CGPoint(x: size.width * 0.42, y: size.height * 0.64))
+            ctx.stroke(split, with: .color(ink.opacity(0.07)), lineWidth: 1)
+        }
+        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -313,8 +354,6 @@ struct ShelfView: View {
             }
         }
         .background(MangaPaperBackground())
-        .onAppear { ComicPoster452.shared.key = featured.map { Store.cover($0.id).path } ?? "" }
-        .onChange(of: featured?.id) { _, _ in ComicPoster452.shared.key = featured.map { Store.cover($0.id).path } ?? "" }
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 20).stroke(Ink.seal, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
@@ -419,7 +458,7 @@ struct ShelfView: View {
                             .background { Color.clear.glass(in: Capsule(), interactive: true) }
                         Image(systemName: "play.fill").font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white).frame(width: 46, height: 46)
-                            .background(Ink.seal, in: Circle())
+                            .background(Ink.ink, in: Circle())
                     }
                     HStack(spacing: 8) {
                         Text(b.isSingleChapter ? "\(b.pageCount) 页" : "\(b.chapters.count) 话 · \(b.pageCount) 页")
@@ -529,7 +568,7 @@ struct ShelfView: View {
                 }
                 .padding(14)
                 .background {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.25))
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.55))
                     Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
@@ -644,7 +683,7 @@ struct ShelfView: View {
             Image(systemName: icon).font(.system(size: 14, weight: .bold))
                 .foregroundStyle(active ? .white : Ink.ink)
                 .frame(width: 34, height: 28)
-                .background { if active { Capsule().fill(Ink.seal) } }
+                .background { if active { Capsule().fill(Ink.ink) } }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -679,7 +718,7 @@ struct ShelfView: View {
                     Text(b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话")
                         .font(Ink.tiny).foregroundStyle(Ink.muted)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .background(Ink.ink.opacity(0.06), in: Capsule())
                     Spacer(minLength: 0)
                     if b.favorite {
                         Image(systemName: "heart.fill").font(Ink.tiny).foregroundStyle(Ink.seal)
@@ -768,7 +807,7 @@ struct ShelfView: View {
                                 Text(b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话 · \(b.pageCount)页")
                                     .font(Ink.tiny).foregroundStyle(Ink.muted)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(Color.white.opacity(0.10), in: Capsule())
+                                    .background(Ink.ink.opacity(0.06), in: Capsule())
                                 if b.progress != nil {
                                     ProgressView(value: library.fraction(b)).tint(Ink.seal)
                                         .frame(maxWidth: 90)
@@ -789,7 +828,7 @@ struct ShelfView: View {
                     }
                     .padding(10)
                     .background {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.25))
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.55))
                         Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                     .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
@@ -1122,7 +1161,7 @@ struct MangaFavoritesView: View {
             Image(systemName: icon).font(.system(size: 14, weight: .bold))
                 .foregroundStyle(active ? .white : Ink.ink)
                 .frame(width: 34, height: 28)
-                .background { if active { Capsule().fill(Ink.seal) } }
+                .background { if active { Capsule().fill(Ink.ink) } }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -1181,7 +1220,7 @@ struct MangaFavoritesView: View {
                     .foregroundStyle(managing ? .white : Ink.ink)
                     .padding(.horizontal, 12).frame(height: 30)
                     .background {
-                        if managing { Capsule().fill(Ink.seal) }
+                        if managing { Capsule().fill(Ink.ink) }
                         Color.clear.glass(in: Capsule(), interactive: true)
                     }
                 }
@@ -1190,7 +1229,7 @@ struct MangaFavoritesView: View {
         }
         .padding(14)
         .background {
-            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.25))
+            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.55))
             Color.clear.glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
@@ -1214,7 +1253,7 @@ struct MangaFavoritesView: View {
                 .foregroundStyle(active ? .white : Ink.ink)
                 .padding(.horizontal, 14).frame(height: 30)
                 .background {
-                    if active { Capsule().fill(Ink.seal) }
+                    if active { Capsule().fill(Ink.ink) }
                     Color.clear.glass(in: Capsule(), interactive: true)
                 }
         }
@@ -1252,7 +1291,7 @@ struct MangaFavoritesView: View {
         }
         .padding(14)
         .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.25))
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.55))
             Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
@@ -1309,7 +1348,7 @@ struct MangaFavoritesView: View {
                     Text(b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话 · \(b.pageCount)页")
                         .font(Ink.tiny).foregroundStyle(Ink.muted)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .background(Ink.ink.opacity(0.06), in: Capsule())
                 }
             }
             .contentShape(Rectangle())
@@ -1353,7 +1392,7 @@ struct MangaFavoritesView: View {
                                 Text(b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话 · \(b.pageCount)页")
                                     .font(Ink.tiny).foregroundStyle(Ink.muted)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(Color.white.opacity(0.10), in: Capsule())
+                                    .background(Ink.ink.opacity(0.06), in: Capsule())
                                 if b.progress != nil {
                                     ProgressView(value: library.fraction(b)).tint(Ink.seal)
                                         .frame(maxWidth: 90)
@@ -1374,7 +1413,7 @@ struct MangaFavoritesView: View {
                     }
                     .padding(10)
                     .background {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.25))
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.55))
                         Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                     .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
@@ -1469,7 +1508,7 @@ struct BookDetailView: View {
                         HStack(spacing: 12) {
                             Image(systemName: "play.fill").font(.system(size: 17, weight: .bold))
                                 .foregroundStyle(.white).frame(width: 46, height: 46)
-                                .background(Ink.seal, in: Circle())
+                                .background(Ink.ink, in: Circle())
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(progress == nil ? "开始阅读" : "继续阅读")
                                     .font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink)
@@ -1518,7 +1557,7 @@ struct BookDetailView: View {
                         Text(book.isSingleChapter ? "全卷" : "全\(book.chapters.count)话")
                             .font(Ink.tiny.bold()).foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Ink.seal, in: Capsule())
+                            .background(Ink.ink, in: Capsule())
                         Spacer(minLength: 0)
                         if !book.isSingleChapter {
                             // 1.23.429 卷多时方便选卷：进选卷页网格挑，不用在目录里一直滑
