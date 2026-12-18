@@ -48,18 +48,18 @@ struct PodOptions: Equatable {
 // MARK: - 奶油白杂志风主题（只给添加页，后续步骤同步，不动播客其他页的深海军蓝）
 
 enum PodAddTheme {
-    /// 奶油底
-    static let bg: Color = Color(red: 0.145, green: 0.153, blue: 0.173)   // 1.23.452 石墨
-    static let bg2: Color = Color(red: 0.075, green: 0.080, blue: 0.094)
+    /// 奶油底（1.23.454 回退 452 石墨海报背景，恢复奶油白杂志风）
+    static let bg: Color = Color(red: 0.985, green: 0.965, blue: 0.925)
+    static let bg2: Color = Color(red: 0.960, green: 0.920, blue: 0.850)
     /// 深棕黑字
-    static let ink: Color = Color.white
-    static let ink2: Color = Color.white.opacity(0.72)
-    static let ink3: Color = Color.white.opacity(0.50)
-    static let line: Color = Color.white.opacity(0.16)
+    static let ink: Color = Color(red: 0.160, green: 0.120, blue: 0.090)
+    static let ink2: Color = Color(red: 0.420, green: 0.350, blue: 0.280)
+    static let ink3: Color = Color(red: 0.580, green: 0.500, blue: 0.420)
+    static let line: Color = Color(red: 0.160, green: 0.120, blue: 0.090, opacity: 0.14)
     /// RSS 橙（参考图点缀色，只做图标 / 小点 / 选中）
     static let acc: Color = Color(red: 0.910, green: 0.463, blue: 0.176)
     /// 清玻璃染色：奶油白极淡，背景透过卡片
-    static let glass: Color = Color(red: 0.145, green: 0.153, blue: 0.173).opacity(0.55)
+    static let glass: Color = Color(red: 1.0, green: 0.990, blue: 0.960, opacity: 0.45)
     static let good: Color = Color(red: 0.290, green: 0.620, blue: 0.350)
     static let bad: Color = Color(red: 0.820, green: 0.320, blue: 0.240)
 }
@@ -144,17 +144,45 @@ struct PodAddSecondaryStyle: ButtonStyle {
     }
 }
 
-/// 奶油底 + 右上蜜桃光晕 + 同心弧 + 声波刻度残影（静态，不逐帧动画）
+/// 奶油底 + 右上蜜桃光晕 + 同心弧 + 声波刻度残影（静态，不逐帧动画）。
+/// 1.23.454 回退 452 海报背景：主页 / 添加 / 子页 / 播放页恢复奶油白杂志风整屏底（含导航栏后）。
 struct PodAddBackground: View {
-    @ObservedObject private var player = MusicPlayer.shared
-    @ObservedObject private var store = PodcastStore.shared
     var body: some View {
-        // 1.23.452 播客同海报背景：正在播放/最近收听节目封面模糊40+黑遮罩55-75+取色光影+颗粒石墨，切换0.65
-        let key: String = store.episode(for: player.current) != nil
-            ? (player.current?.cover ?? "")
-            : (store.recentListening(1).first?.show.artwork ?? store.latest(1).first?.show.artwork ?? "")
-        return BackgroundCrossfade(key: key)
-            .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+        GeometryReader { g in
+            let w: CGFloat = max(g.size.width, 1)
+            let h: CGFloat = max(g.size.height, 1)
+            ZStack {
+                LinearGradient(colors: [PodAddTheme.bg, PodAddTheme.bg2],
+                               startPoint: .top, endPoint: .bottom)
+                // 右上蜜桃光晕
+                RadialGradient(colors: [Color(red: 1.0, green: 0.85, blue: 0.72, opacity: 0.55),
+                                        Color(red: 1.0, green: 0.85, blue: 0.72, opacity: 0)],
+                               center: .center, startRadius: 0, endRadius: w * 0.75)
+                    .frame(width: w * 1.5, height: w * 1.5)
+                    .position(x: w * 0.92, y: h * 0.02)
+                // 同心弧残影（右上）
+                ForEach(0..<4, id: \.self) { i in
+                    let d: CGFloat = w * (0.55 + CGFloat(i) * 0.28)
+                    Circle()
+                        .stroke(PodAddTheme.acc.opacity(0.10 - Double(i) * 0.018), lineWidth: 1)
+                        .frame(width: d, height: d)
+                        .position(x: w * 0.98, y: h * 0.04)
+                }
+                // 声波刻度残影（左下，静态高度）
+                HStack(alignment: .center, spacing: 5) {
+                    ForEach(Array([10, 22, 34, 18, 42, 26, 14, 30, 20, 38, 16, 24].enumerated()),
+                            id: \.offset) { pair in
+                        Capsule()
+                            .fill(PodAddTheme.ink.opacity(0.07))
+                            .frame(width: 3, height: CGFloat(pair.element))
+                    }
+                }
+                .position(x: w * 0.16, y: h * 0.94)
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
+        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

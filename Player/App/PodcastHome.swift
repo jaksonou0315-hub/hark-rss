@@ -687,7 +687,7 @@ struct PodShelf: View {
             .padding(.horizontal, 13).frame(minHeight: 36)
             .background {
                 if on {
-                    Capsule().fill(PodAddTheme.acc)
+                    Capsule().fill(PodAddTheme.ink)   // 1.23.454 奶油风选中黑胶囊白字（回退 452 橙）
                 } else {
                     PodAddGlassBG(shape: Capsule(), lite: true)
                 }
