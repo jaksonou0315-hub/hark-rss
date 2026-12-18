@@ -470,6 +470,8 @@ struct AudiobookHome: View {
                 }
             }
         }
+        .onAppear { Task { await AudiobookTint.shared.update(hero?.cover) } }
+        .onChange(of: hero?.cover) { _, c in Task { await AudiobookTint.shared.update(c) } }
         .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: coverFor ?? ""))
         .task { await AudiobookImport.autoCheck() }

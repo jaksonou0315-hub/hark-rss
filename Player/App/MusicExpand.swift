@@ -512,8 +512,8 @@ struct NowPlayingBackdrop: View {
                 bookColorLayers(pal: pal)
                 bookVeil
             } else {
-                // 1.23.447 音乐/电台播放页：中性深海军蓝，不再放大封面/台标色光晕/极光
-                MusicNavyBackdrop()
+                // 1.23.449 音乐/电台播放器背景：海报模糊+黑遮罩+取色光影（有声书播放器走上面 book 分支除外）
+                BackgroundCrossfade(key: coverKey)
             }
         }
         .ignoresSafeArea()

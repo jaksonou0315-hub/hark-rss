@@ -297,8 +297,8 @@ struct MusicAlbumView: View {
         let top: CGFloat = MusicLG.safeTop + 52
         let heroH: CGFloat = top + side + side * 0.08 + 3   // 1.23.383 专辑名与海报距离减半（倒影区 0.16→0.08）
         ZStack(alignment: .top) {
-            // 1.23.447 专辑页背景：中性深海军蓝（封面海报本体保留，下方不再封面色延续）
-            MusicNavyBackdrop().ignoresSafeArea()
+            // 1.23.449 专辑详情背景：海报模糊+黑遮罩+取色光影
+            BackgroundCrossfade(key: store.album(aid)?.cover ?? "").ignoresSafeArea()
         if wideAlbum, let a = store.album(aid) {
             albumWide(a)
         } else {
@@ -721,7 +721,7 @@ struct MusicAlbumMoreSheet: View {
         .presentationCornerRadius(32)
         .presentationBackground {
             ZStack {
-                MusicNavyBackdrop()
+                BackgroundCrossfade(key: heroCover ?? "")
                 PodDetailGlassBG(shape: RoundedRectangle(cornerRadius: 32, style: .continuous))
             }
         }

@@ -18,7 +18,7 @@ enum AudiobookTheme {
     /// 前景中性强调（进度 / 标签 / 图标）：浅蓝灰，白字体系内可读，不随封面变
     static let accent = Color(red: 0.604, green: 0.659, blue: 0.847)
     /// 玻璃 tint / 辉光 / 选中态：中蓝灰（海军蓝同族提亮），白图标 / 白字可读
-    static let glassTint = Color(red: 0.290, green: 0.353, blue: 0.620)
+    static let glassTint = Color(red: 0.145, green: 0.153, blue: 0.173) // 1.23.449 石墨玻璃
     /// 粉 #E15BB6：只留收藏 / 正在播放等重点
     static let pink = Color(red: 0.882, green: 0.357, blue: 0.714)
     /// 兼容旧调用（播放页展开层拿它当背景基色）：固定海军蓝，不再是封面色
@@ -67,9 +67,14 @@ struct AudiobookNavyBackdrop: View {
     }
 }
 
-/// 有声书首页 / 书架 / 搜索背景（447 中性海军蓝，见 AudiobookNavyBackdrop）
+/// 1.23.449 有声书主页背景：继续收听海报模糊+黑遮罩+取色光影+颗粒（AudiobookTint.key 由主页喂）
 struct AudiobookHomeBackdrop: View {
-    var body: some View { AudiobookNavyBackdrop() }
+    @ObservedObject private var tint = AudiobookTint.shared
+    var body: some View {
+        // 只读继续收听海报（主页 heroBook 喂 tint.key），不拿音乐播放封面兜底
+        BackgroundCrossfade(key: tint.key ?? "")
+            .ignoresSafeArea()
+    }
 }
 
 /// 1.23.367 书籍封面盖一层比封面大一点的透明玻璃（照预览图/362 玻璃叠层）：

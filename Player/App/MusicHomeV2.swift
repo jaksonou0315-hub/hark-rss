@@ -25,7 +25,7 @@ enum MusicHomePalette {
     }
     /// 次按钮/卡片透明深紫玻璃 tint
     /// 主页/音乐玻璃统一 tint：深紫 #32294E 与电光蓝 #3E5EAD 各半混合（不发白、不偏饱和蓝）
-    static let glassTint = Color.white // 1.23.447 玻璃 tint 改白（调用处带低透明度），不再封面/紫蓝色染
+    static let glassTint = Color(red: 0.145, green: 0.153, blue: 0.173) // 1.23.449 石墨玻璃 tint
     // 旧名兼容别名（全工程调用点不动，值已切新色板）：
     // base = 午夜海军蓝（55% 主底），baseDeep = 深紫（20%，与 base 组成蓝→紫纵深）；
     // 霓虹别名 = 荧光粉 #E15BB6 系亮粉紫（光晕在低透明度下仍可见，粉只做光晕/按钮/重点交互）；
@@ -164,9 +164,14 @@ struct MusicFrostedVeil: View {
     }
 }
 
-/// 1.23.447 音乐主页背景：中性深海军蓝统一背景（原随机封面放大毛玻璃已撤）
+/// 1.23.449 音乐主页背景：当前播放封面海报模糊+黑遮罩+取色光影（没在放用主页随机封面，再没有石墨底）
 struct MusicHomeBackdrop: View {
-    var body: some View { MusicNavyBackdrop().ignoresSafeArea() }
+    @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var shuffle = MusicHomeBackdropShuffle.shared
+    var body: some View {
+        BackgroundCrossfade(key: player.current?.cover ?? shuffle.currentCover ?? "")
+            .ignoresSafeArea()
+    }
 }
 
 /// 1.23.447 兼容保留：原随机封面放大背景已撤，不再加载/随机任何封面，只占位不画
@@ -198,7 +203,7 @@ struct MusicHomeBackdropLayer: View {
 struct MusicCoverBackdrop: View {
     var cover: String?
     var playerStyle = false
-    var body: some View { MusicNavyBackdrop().ignoresSafeArea() }
+    var body: some View { BackgroundCrossfade(key: cover ?? "").ignoresSafeArea() }
 }
 
 /// 1.23.361 音乐页统一背景：与主页同一张放大专辑封面（386 轻模糊 + 晕开，主页子页一致）。

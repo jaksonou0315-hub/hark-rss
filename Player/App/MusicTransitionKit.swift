@@ -163,32 +163,66 @@ extension AlbumLook {
     }
 }
 
-/// 背景本体（一层）：navy（音乐专辑/歌手/播放）= 1.23.447 中性深海军蓝，
-/// 传入的封面图/主色一律不画、不延续；非 navy（有声书等）保持原模糊封面 + 压暗渐变
+/// 1.23.449 海报背景：海报放大模糊 40（35–45 档）+ 黑遮罩 55%→75% + 取色光影 + 颗粒 + 石墨玻璃光泽。
+/// 有声书主页 / 音乐背景 / 详情 / 播放器（有声书播放器除外）共用；封面本体在内容层原样保留。
+struct PosterGrain449: View {
+    var body: some View {
+        Canvas { ctx, size in
+            var seed: UInt64 = 0x9E3779B97F4A7C15
+            func rnd() -> Double {
+                seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+                return Double(seed % 10000) / 10000
+            }
+            for _ in 0..<900 {
+                let x = rnd() * size.width, y = rnd() * size.height
+                let white = rnd() > 0.5
+                ctx.fill(Path(CGRect(x: x, y: y, width: 1, height: 1)),
+                         with: .color(white ? Color.white.opacity(0.045) : Color.black.opacity(0.05)))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct DynamicAlbumBackground: View {
     let image: UIImage?
     let accentColor: Color?
-    var navy = false
+    var navy = false   // 兼容旧调用：449 起 navy 页也走海报背景
 
     var body: some View {
-        if navy {
-            MusicNavyBackdrop()
-        } else {
-            ZStack {
-                Color.black
-                if let image {
-                    Color.clear.overlay {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    }.clipped()
+        ZStack {
+            // 石墨底（无海报时也是石墨玻璃质感，不露纯黑）
+            LinearGradient(colors: [Color(red: 0.145, green: 0.153, blue: 0.173),
+                                    Color(red: 0.075, green: 0.080, blue: 0.094)],
+                           startPoint: .top, endPoint: .bottom)
+            if let image {
+                Color.clear.overlay {
+                    Image(uiImage: image).resizable().scaledToFill()
                 }
-                LinearGradient(stops: [.init(color: .black.opacity(0.18), location: 0),
-                                       .init(color: (accentColor ?? .black).opacity(0.18), location: 0.33),
-                                       .init(color: .black.opacity(0.72), location: 0.66),
-                                       .init(color: .black.opacity(0.93), location: 0.85),
-                                       .init(color: .black, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
+                .scaleEffect(1.18)
+                .blur(radius: 40)          // 海报模糊 35–45 取 40
+                .saturation(1.05)
+                .clipped()
             }
+            // 取色光影：主色上光 + 下影
+            if let accentColor {
+                RadialGradient(colors: [accentColor.opacity(0.30), Color.clear],
+                               center: UnitPoint(x: 0.5, y: 0.12), startRadius: 0, endRadius: 480)
+                RadialGradient(colors: [accentColor.opacity(0.16), Color.clear],
+                               center: UnitPoint(x: 0.85, y: 0.92), startRadius: 0, endRadius: 420)
+            }
+            // 黑遮罩 55% → 65% → 75%
+            LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
+                                   .init(color: .black.opacity(0.65), location: 0.5),
+                                   .init(color: .black.opacity(0.75), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+            // 石墨玻璃斜光
+            LinearGradient(colors: [Color.white.opacity(0.06), Color.clear, Color.black.opacity(0.18)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            PosterGrain449()
         }
+        .clipped()
     }
 }
 
@@ -204,7 +238,7 @@ struct BackgroundCrossfade: View {
     /// 拿到后另存在这个键下（歌手 ID）
     var alias: String? = nil
     /// 1.23.267 交叉淡入时长（有声书 / 播客播放页 0.42 秒，其余照旧 0.5 秒）
-    var fade: Double = MusicMotion.crossfade
+    var fade: Double = 0.65   // 1.23.449 切换 0.65 秒
     /// 1.23.310 音乐页（专辑/歌手/播放）传 true：深蓝紫统一背景，封面只透氛围
     var navy = false
     var onLook: ((AlbumLook.Look) -> Void)? = nil
@@ -215,21 +249,17 @@ struct BackgroundCrossfade: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // 1.23.447 navy（音乐页）直接中性海军蓝，不加载封面模糊图/主色、不回调 onLook
-        if navy {
-            MusicNavyBackdrop().allowsHitTesting(false)
-        } else {
-            ZStack {
-                Color.black
-                if let c = current { layer(c) }
-                if let n = incoming { layer(n).id(n.key).transition(.opacity) }
-            }
-            .allowsHitTesting(false)
-            .onDisappear {
-                if incoming != nil { current = nil }
-            }
-            .task(id: key + "|" + (fallback ?? "")) { await load() }
+        // 1.23.449 海报背景（navy 旧参数兼容保留，音乐页也走海报模糊+黑遮罩+取色）
+        ZStack {
+            DynamicAlbumBackground(image: nil, accentColor: nil)
+            if let c = current { layer(c) }
+            if let n = incoming { layer(n).id(n.key).transition(.opacity) }
         }
+        .allowsHitTesting(false)
+        .onDisappear {
+            if incoming != nil { current = nil }
+        }
+        .task(id: key + "|" + (fallback ?? "")) { await load() }
     }
 
     private func layer(_ l: AlbumLook.Look) -> some View {

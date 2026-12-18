@@ -15,7 +15,7 @@ enum MusicGlassTone {
     static let twilight: Color = Color(red: 0.290, green: 0.220, blue: 0.380)   // 1.23.383 降饱和暗梅，随机渐变尾色
     static let navy: Color = Color(red: 0.090, green: 0.098, blue: 0.216)       // #171937 午夜海军蓝
     /// 默认玻璃 tint：深紫+电光蓝各半混合（与主页 MusicHomePalette.glassTint 同值）
-    static let glassTint: Color = Color(red: 0.176, green: 0.208, blue: 0.353) // 1.23.383 中性海军蓝
+    static let glassTint: Color = Color(red: 0.145, green: 0.153, blue: 0.173) // 1.23.449 石墨玻璃
     /// 1.23.334 主按钮粉紫渐变（与主页 MusicHomePalette.primaryGradient 同值）：随机播放专用
     static var primaryGradient: LinearGradient {
         LinearGradient(colors: [pink, twilight], startPoint: .leading, endPoint: .trailing)
