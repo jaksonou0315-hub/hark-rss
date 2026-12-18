@@ -9,6 +9,9 @@ import SwiftUI
 // 447 一屏适配：不再滚动，按屏宽/屏高算 fit 同乘封面玻璃泡、台名、FM 刻度卡、控制键、音量、
 // 收藏分享的尺寸/字号/间距（393x852 基准 fit 约 0.82、封面约 60% 屏宽），小屏保 44pt 触控、
 // iPad 放大到 1.15；背景早中晚复古奶油与台标原色不变，玻璃仍在内容之下。
+// 460 全 UI 收一档：算出的 fit 与封面再同乘 0.88（手机）/ 0.90（iPad 两栏），
+// 393 时 fit≈0.72、封面≈208（53% 屏宽），整页只会更宽松、一屏不破；
+// 控制键视觉随 fit 缩，小屏不足 44 时 hit44 动态补触控（见 RadioPlayerCard）。
 
 struct RadioPlayerView: View {
     @ObservedObject private var radio = RadioStore.shared
@@ -78,7 +81,7 @@ struct RadioPlayerView: View {
                 HStack(spacing: 6) {
                     Circle().fill(Color(red: 0.93, green: 0.25, blue: 0.32)).frame(width: 7, height: 7)
                     Text("正在收听")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(RadioVintage.ink)
                 }
                 Text("LIVE · FM 直播")
@@ -86,38 +89,40 @@ struct RadioPlayerView: View {
                     .kerning(1)
                     .foregroundStyle(RadioVintage.inkSub)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(RadioVintage.ink)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 39, height: 39)
                         .radioGlassCircle(tint: RadioVintage.creamGlassTint)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .hit44(3)
                 .accessibilityLabel("返回")
                 Spacer()
                 airplayButton
                 moreMenu(s)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 14)
+        .padding(.top, 5)
+        .padding(.bottom, 3)
     }
 
     private var airplayButton: some View {
         ZStack {
             Image(systemName: "airplayaudio")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(RadioVintage.ink)
-                .frame(width: 44, height: 44)
+                .frame(width: 39, height: 39)
                 .radioGlassCircle(tint: RadioVintage.creamGlassTint)
             RoutePickerButton(tint: .clear)
-                .frame(width: 44, height: 44)
+                .frame(width: 39, height: 39)
                 .opacity(0.02)
         }
+        .hit44(3)
         .accessibilityLabel("AirPlay")
     }
 
@@ -140,12 +145,13 @@ struct RadioPlayerView: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(RadioVintage.ink)
-                .frame(width: 44, height: 44)
+                .frame(width: 39, height: 39)
                 .radioGlassCircle(tint: RadioVintage.creamGlassTint)
                 .contentShape(Circle())
         }
+        .hit44(3)
         .accessibilityLabel("更多操作")
     }
 
@@ -169,6 +175,8 @@ struct RadioPlayerView: View {
             cover = 120
             fit = max((availH - cover) / 572, 0.5)
         }
+        fit *= 0.88   // 460 收一档：一屏预算不变，只缩视觉，余量进上下 Spacer
+        cover *= 0.88
         let gap: CGFloat = 11 * fit
         return VStack(spacing: 0) {
             Spacer(minLength: 0)
@@ -202,10 +210,10 @@ struct RadioPlayerView: View {
         let left: CGFloat = total * 0.46
         let right: CGFloat = total - left - 48
         let availH: CGFloat = max(size.height - 54, 320)
-        let cover: CGFloat = min(left - 20, availH * 0.50, 400)
-        let fit: CGFloat = min(1.15, availH / 543, right / 300, max((availH - cover) / 165, 0.5))
+        let cover: CGFloat = min(left - 20, availH * 0.50, 400) * 0.90   // 460 收一档
+        let fit: CGFloat = min(1.15, availH / 543, right / 300, max((availH - cover) / 165, 0.5)) * 0.90
         let gap: CGFloat = 14 * fit
-        return HStack(alignment: .center, spacing: 48) {
+        return HStack(alignment: .center, spacing: 42) {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 RadioCreamCover(station: s, size: cover, fit: fit)

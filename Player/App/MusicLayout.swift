@@ -27,13 +27,13 @@ enum MusicLayout {
     /// 专辑 / 歌手 / 书格子：手机一行三张（原样）；宽度 ≥ 560 改自适应列（越宽列越多）
     static func gridColumns(_ width: CGFloat, _ size: UserInterfaceSizeClass?) -> [GridItem] {
         if size == .regular && width >= 560 {
-            let minW: CGFloat = width >= 1000 ? 170 : 150
-            return [GridItem(.adaptive(minimum: minW), spacing: 16)]
+            let minW: CGFloat = width >= 1000 ? 150 : 132
+            return [GridItem(.adaptive(minimum: minW), spacing: 12)]
         }
         if width == 0 && size == .regular {
-            return [GridItem(.adaptive(minimum: 150), spacing: 16)]     // 还没量到：沿用原来的 iPad 列
+            return [GridItem(.adaptive(minimum: 132), spacing: 12)]     // 还没量到：沿用原来的 iPad 列
         }
-        return Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+        return Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
     }
 }
 
@@ -43,12 +43,12 @@ extension MusicLayout {
     @MainActor static func artistGrid(_ width: CGFloat, _ size: UserInterfaceSizeClass?, phoneInset: CGFloat) -> (cols: [GridItem], side: CGFloat) {
         if size == .regular && width >= 560 {
             let n: Int = max(4, Int((width + 12) / 100))
-            let side: CGFloat = min(76, floor((width - 12 * CGFloat(n - 1)) / CGFloat(n)) - 8)
+            let side: CGFloat = min(68, floor((width - 12 * CGFloat(n - 1)) / CGFloat(n)) - 8)
             return (Array(repeating: GridItem(.flexible(), spacing: 12), count: n), max(56, side))
         }
         let w: CGFloat = width > 0 ? width : Device.windowSize.width - phoneInset
-        let side: CGFloat = min(76, floor((w - 30) / 4) - 8)
-        return (Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), max(56, side))
+        let side: CGFloat = min(68, floor((w - 24) / 4) - 8)
+        return (Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), max(50, side))
     }
 
     /// 列表页在 iPad 很宽时被 MusicReadableMargins 限到 1000：按限宽后的宽度排
@@ -59,9 +59,9 @@ extension MusicLayout {
     /// MV 格子：手机两列（原样）；iPad 宽 ≥ 560 自适应（每张 ≥ 260 宽，仍 16:9）
     static func mvColumns(_ width: CGFloat, _ size: UserInterfaceSizeClass?) -> [GridItem] {
         if size == .regular && width >= 560 {
-            return [GridItem(.adaptive(minimum: 260), spacing: 14, alignment: .top)]
+            return [GridItem(.adaptive(minimum: 228), spacing: 12, alignment: .top)]
         }
-        return [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
+        return [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
     }
 }
 

@@ -186,7 +186,7 @@ struct YUEEPUBReaderView: View {
 
             Spacer()
 
-            VStack(spacing: 14) {
+            VStack(spacing: 11) {
                 HStack(spacing: 12) {
                     Button("上一章") { if chapter > 0 { go(to: chapter - 1) } }
                         .disabled(chapter == 0)
@@ -223,9 +223,9 @@ struct YUEEPUBReaderView: View {
                         }
                 }
             }
-            .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
-            .background { if !theme.isDark { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color(red: 0.99, green: 0.95, blue: 0.89).opacity(0.55)) } }
-            .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.22))
+            .padding(.horizontal, 15).padding(.top, 11).padding(.bottom, 7)
+            .background { if !theme.isDark { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(red: 0.99, green: 0.95, blue: 0.89).opacity(0.55)) } }
+            .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.22))
             .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
             .padding(.horizontal, 12).padding(.bottom, 8)
         }
@@ -259,10 +259,10 @@ struct YUEEPUBReaderView: View {
     private func bottomButton(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 20))
+                Image(systemName: icon).font(.system(size: 18))
                 Text(title).font(.caption2)
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 46)
         }
         .foregroundStyle(theme.isDark ? accent : Color(red: 0.36, green: 0.24, blue: 0.14))
     }

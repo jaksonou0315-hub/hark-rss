@@ -41,31 +41,31 @@ struct PodcastPlayerView: View {
     private func topBar(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)?) -> some View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
-                Image(systemName: "chevron.down").font(.system(size: 16, weight: .semibold))
+                Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(PodAddTheme.ink)
-                    .frame(width: 42, height: 42).podAddGlassCircle()
+                    .frame(width: 38, height: 38).podAddGlassCircle()
             }
             .buttonStyle(PodPressStyle())
-            .hit44(1)
+            .hit44(3)
             .accessibilityLabel("收起")
             Spacer()
             if let x, let u = PodcastStore.url(x.episode.url) {
                 ShareLink(item: u, subject: Text(x.episode.title)) {
                     Image(systemName: "antenna.radiowaves.left.and.right")
-                        .font(.system(size: 16, weight: .medium)).foregroundStyle(PodAddTheme.ink)
-                        .frame(width: 42, height: 42).podAddGlassCircle()
+                        .font(.system(size: 15, weight: .medium)).foregroundStyle(PodAddTheme.ink)
+                        .frame(width: 38, height: 38).podAddGlassCircle()
                 }
                 .buttonStyle(PodPressStyle())
-                .hit44(1)
+                .hit44(3)
                 .accessibilityLabel("分享")
             }
             Button { showQueue = true } label: {
-                Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold))
+                Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(PodAddTheme.ink)
-                    .frame(width: 42, height: 42).podAddGlassCircle()
+                    .frame(width: 38, height: 38).podAddGlassCircle()
             }
             .buttonStyle(PodPressStyle())
-            .hit44(1)
+            .hit44(3)
             .accessibilityLabel("播放列表")
         }
         .padding(.horizontal, m.f(20))
@@ -75,7 +75,7 @@ struct PodcastPlayerView: View {
     private func narrowBody(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
         ScrollView {
             VStack(spacing: m.f(18)) {
-                cover(x, side: min(size.width * 0.68, size.height * 0.36, 520))
+                cover(x, side: min(size.width * 0.60, size.height * 0.32, 460))   // 460 封面 68%→60% 屏宽
                     .padding(.top, m.f(14))
                 titles(m, x)
                 controlsBlock(m, x)
@@ -89,7 +89,7 @@ struct PodcastPlayerView: View {
 
     private func wideBody(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
         HStack(alignment: .center, spacing: m.f(44)) {
-            cover(x, side: min(size.width * 0.40, size.height - 170, 600))
+            cover(x, side: min(size.width * 0.36, size.height - 170, 540))
             ScrollView {
                 VStack(spacing: m.f(18)) {
                     titles(m, x)
@@ -106,7 +106,7 @@ struct PodcastPlayerView: View {
     }
 
     private func cover(_ x: (show: PodcastShow, episode: PodcastEpisode), side: CGFloat) -> some View {
-        let s: CGFloat = max(170, side)
+        let s: CGFloat = max(150, side)
         return MusicCover(cover: x.episode.image ?? x.show.artwork, size: s, corner: max(18, s * 0.07),
                           gen: (x.show.title, x.show.author))
             .padding(mPad(s))
@@ -144,11 +144,12 @@ struct PodcastPlayerView: View {
                 PodToast.shared.show(x.show.isFav ? "已取消收藏" : "已收藏")
             } label: {
                 Image(systemName: x.show.isFav ? "bookmark.fill" : "bookmark")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(x.show.isFav ? PodAddTheme.acc : PodAddTheme.ink)
-                    .frame(width: 44, height: 44).podAddGlassCircle()
+                    .frame(width: 39, height: 39).podAddGlassCircle()
             }
             .buttonStyle(PodPressStyle())
+            .hit44(3)
             .accessibilityLabel(x.show.isFav ? "取消收藏" : "收藏")
         }
         .frame(maxWidth: .infinity)
@@ -173,7 +174,7 @@ struct PodcastPlayerView: View {
     private func empty(_ m: PodMetrics) -> some View {
         VStack(spacing: 14) {
             Spacer()
-            Image(systemName: "waveform").font(.system(size: 40)).foregroundStyle(PodAddTheme.ink2)
+            Image(systemName: "waveform").font(.system(size: 34)).foregroundStyle(PodAddTheme.ink2)
             Text("现在没有在放播客").font(.system(size: m.f(16), weight: .semibold))
             Button { dismiss() } label: { Text("返回") }
                 .buttonStyle(PodAddSecondaryStyle(height: m.f(48)))
@@ -213,10 +214,10 @@ struct PodScrubber: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(PodAddTheme.ink.opacity(0.14)).frame(height: 4)
                 Capsule().fill(Color(red: 0.780, green: 0.627, blue: 0.463)).frame(width: w * frac, height: 4)
-                Circle().fill(Color.white).frame(width: dragging == nil ? 16 : 22, height: dragging == nil ? 16 : 22)
+                Circle().fill(Color.white).frame(width: dragging == nil ? 14 : 19, height: dragging == nil ? 14 : 19)
                     .shadow(color: Color.black.opacity(0.22), radius: 4)
                     .overlay { Circle().stroke(PodAddTheme.line, lineWidth: 0.6) }
-                    .offset(x: w * frac - (dragging == nil ? 8 : 11))
+                    .offset(x: w * frac - (dragging == nil ? 7 : 9.5))
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
@@ -301,7 +302,7 @@ struct PodPlayerOptions: View {
     private let sleeps: [Int] = [15, 30, 45, 60, 90]
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             LockedMenu {
                 ForEach(rates, id: \.self) { r in
                     Button { player.setBookRate(r) } label: {
@@ -334,10 +335,11 @@ struct PodPlayerOptions: View {
             Text(t).font(.system(size: m.f(12), weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
         }
         .foregroundStyle(PodAddTheme.ink)
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, minHeight: 40)
+        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, minHeight: 36)
         .podAddGlassCapsule(lite: true)
         .contentShape(Capsule())
+        .hit44(4)
     }
 
     private func rateText(_ r: Float) -> String {
@@ -383,9 +385,10 @@ struct PodIntroCard: View {
                 Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
                     Text(open ? "收起 ⌃" : "展开更多 ⌄")
                         .font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.plain)
+                .hit44(5)
             }
         }
         .padding(m.f(18))
@@ -416,7 +419,7 @@ struct PodQueueSheet: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("播放列表").font(.system(size: 20, weight: .bold, design: .serif)).padding(.top, 28)
+                    Text("播放列表").font(.system(size: 18, weight: .bold, design: .serif)).padding(.top, 24)
                     Text(subtitle(q)).font(.system(size: 12)).foregroundStyle(PodAddTheme.ink2)
                         .padding(.top, 4).padding(.bottom, 12)
                     LazyVStack(alignment: .leading, spacing: 4) {
@@ -425,8 +428,8 @@ struct PodQueueSheet: View {
                         }
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 30)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 26)
             }
             .onAppear {
                 if let c = player.current?.id { proxy.scrollTo(c, anchor: .center) }
@@ -450,19 +453,19 @@ struct PodQueueSheet: View {
         let now: Bool = i == player.index
         let e: PodcastEpisode? = store.episode(for: t)?.episode
         return Button { if !now { player.jump(to: i) } } label: {
-            HStack(spacing: 12) {
-                MusicCover(cover: t.cover, size: 50, corner: 10)
+            HStack(spacing: 10) {
+                MusicCover(cover: t.cover, size: 44, corner: 9)
                 VStack(alignment: .leading, spacing: 3) {
                     Text((now ? "▶ " : "") + t.title)
-                        .font(.system(size: 14, weight: now ? .semibold : .regular))
+                        .font(.system(size: 13, weight: now ? .semibold : .regular))
                         .foregroundStyle(now ? PodAddTheme.acc : PodAddTheme.ink)
                         .lineLimit(1).minimumScaleFactor(0.85)
-                    Text(meta(t, e)).font(.system(size: 12)).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
+                    Text(meta(t, e)).font(.system(size: 11)).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 7)
-            .frame(minHeight: 54)
+            .padding(.vertical, 6)
+            .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

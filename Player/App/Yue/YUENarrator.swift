@@ -356,22 +356,22 @@ struct YUEListenView: View {
             GeometryReader { geo in
                 // 内容宽：屏宽留左右各 16，iPad 封顶 560 居中
                 let contentW = min(max(geo.size.width - 32, 240), 560)
-                let coverW = min(contentW * 0.38, 150)          // 封面约内容宽 38%，封顶 150，2:3
+                let coverW = min(contentW * 0.34, 132)   // 1.23.460 收一档          // 封面约内容宽 34%，封顶 132，2:3
                 let coverH = coverW * 1.5
                 let effFont = min(listenFontSize, max(contentW * 0.045, 14))   // 朗读有效字号封顶防撑卡
-                let mainD = min(contentW * 0.20, 76)            // 主播放键约内容宽 20%，封顶 76
-                let sideD = min((contentW - mainD - 40) / 4, 64)   // 四侧键均分剩余（间距 10×4），iPad 封顶 64
+                let mainD = min(contentW * 0.175, 68)            // 主播放键约内容宽 17.5%，封顶 68
+                let sideD = min((contentW - mainD - 40) / 4, 56)   // 四侧键均分剩余（间距 10×4），iPad 封顶 56
                 let ctrlSpacing = (contentW - mainD - sideD * 4) / 4   // 手机 = 10；iPad 多余宽分到间距，总宽仍严格 = 内容宽
                 let pillW = (contentW - 30) / 4                 // 四胶囊均分内容宽，间距 10×3
                 ScrollView {
-                    VStack(spacing: 14) {
+                    VStack(spacing: 12) {
                         Capsule().fill(ink.opacity(0.25)).frame(width: 36, height: 5).padding(.top, 6)
 
                         // 封面 2:3，略大玻璃框在封面之下（真 Glass.clear via .glass，不折射糊图）
                         ZStack {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.35))
-                                .frame(width: coverW + 12, height: coverH + 16)
-                                .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.35))
+                                .frame(width: coverW + 10, height: coverH + 13)
+                                .glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             YUECover(book: book).frame(width: coverW, height: coverH)
                                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                                 .shadow(color: .black.opacity(0.25), radius: 10, x: 3, y: 7)
@@ -381,7 +381,7 @@ struct YUEListenView: View {
 
                         VStack(spacing: 5) {
                             Text(book.title)
-                                .font(.system(size: min(22, contentW * 0.061), weight: .semibold, design: .serif))
+                                .font(.system(size: min(19, contentW * 0.054), weight: .semibold, design: .serif))
                                 .foregroundStyle(ink).multilineTextAlignment(.center)
                                 .lineLimit(2).minimumScaleFactor(0.75)
                             if !book.author.isEmpty {
@@ -392,7 +392,7 @@ struct YUEListenView: View {
                                 Label(chapterTitle, systemImage: "book.fill")
                                     .font(.system(size: 13, weight: .medium)).foregroundStyle(ink)
                                     .lineLimit(1).minimumScaleFactor(0.8)
-                                    .padding(.horizontal, 12).frame(maxWidth: contentW, minHeight: 30)
+                                    .padding(.horizontal, 11).frame(maxWidth: contentW, minHeight: 27)
                                     .glass(in: Capsule())
                             }
                         }
@@ -423,9 +423,9 @@ struct YUEListenView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
+                        .padding(12)
                         .frame(width: contentW)
-                        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .glass(in: RoundedRectangle(cornerRadius: 19, style: .continuous))
                         .animation(.easeOut, value: narrator.index)
 
                         // 进度句数（可拖动跳句），宽严格 = 内容宽
@@ -512,13 +512,13 @@ struct YUEListenView: View {
                                     .keyboardType(.URL)
                             }
                             .font(.system(size: 13)).foregroundStyle(ink)
-                            .padding(.horizontal, 14).frame(width: contentW, height: 44)
+                            .padding(.horizontal, 14).frame(width: contentW, height: 40)
                             .glass(in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                         }
                     }
                     .frame(width: contentW)
                     .frame(maxWidth: .infinity)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 20)
                 }
             }
         }
@@ -545,7 +545,7 @@ struct YUEListenView: View {
             VStack(spacing: 1) {
                 HStack(alignment: .top, spacing: 1) {
                     Text("−").font(.system(size: 10, weight: .bold)).opacity(canDown ? 1 : 0.3).offset(y: -2)
-                    Text("A").font(.system(size: 17, weight: .semibold, design: .serif))
+                    Text("A").font(.system(size: 15, weight: .semibold, design: .serif))
                     Text("+").font(.system(size: 10, weight: .bold)).opacity(canUp ? 1 : 0.3).offset(y: -2)
                 }
                 Text("字号").font(.system(size: 11))
@@ -554,7 +554,7 @@ struct YUEListenView: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
-        .frame(width: width, height: 52)
+        .frame(width: width, height: 46)
         .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: true)
         .accessibilityElement(children: .contain)
         .accessibilityValue("字号 \(Int(listenFontSize))")
@@ -564,7 +564,7 @@ struct YUEListenView: View {
         Button {
             withAnimation(.easeOut(duration: 0.2)) { change() }
         } label: {
-            Color.clear.frame(width: width, height: 52).contentShape(Rectangle())
+            Color.clear.frame(width: width, height: 46).contentShape(Rectangle())
         }
         .disabled(!enabled)
         .accessibilityLabel(label)
@@ -575,11 +575,11 @@ struct YUEListenView: View {
         let v = YUEVoiceCatalog.current(narrator)
         return Button { showVoices = true } label: {
             VStack(spacing: 2) {
-                Image(systemName: "person.wave.2").font(.system(size: 17))
+                Image(systemName: "person.wave.2").font(.system(size: 15))
                 Text("声音").font(.system(size: 11)).lineLimit(1)
             }
             .foregroundStyle(ink)
-            .frame(width: width, height: 52)
+            .frame(width: width, height: 46)
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(YUEPressScaleStyle())
@@ -610,11 +610,11 @@ struct YUEListenView: View {
     private func pill<C: View>(_ title: String, _ icon: String, _ width: CGFloat, @ViewBuilder _ content: () -> C) -> some View {
         Menu { content() } label: {
             VStack(spacing: 2) {
-                Image(systemName: icon).font(.system(size: 17))
+                Image(systemName: icon).font(.system(size: 15))
                 Text(title).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.75)
             }
             .foregroundStyle(ink)
-            .frame(width: width, height: 52)
+            .frame(width: width, height: 46)
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(YUEPressScaleStyle())
@@ -633,10 +633,10 @@ struct YUEMiniPlayer: View {
     var body: some View {
         HStack(spacing: 10) {
             Button { narrator.toggle() } label: {
-                Image(systemName: narrator.isPlaying ? "pause.fill" : "play.fill").frame(width: 40, height: 40)
+                Image(systemName: narrator.isPlaying ? "pause.fill" : "play.fill").frame(width: 36, height: 36)
             }
             .accessibilityLabel(narrator.isPlaying ? "暂停" : "播放")
-            .hit44(2)
+            .hit44(4)
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("听书中 · \(chapterTitle)").font(.caption.weight(.semibold))
@@ -644,15 +644,15 @@ struct YUEMiniPlayer: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button { narrator.stop() } label: { Image(systemName: "xmark").frame(width: 40, height: 40) }
+            Button { narrator.stop() } label: { Image(systemName: "xmark").frame(width: 36, height: 36) }
             .accessibilityLabel("停止听书")
-            .hit44(2)
+            .hit44(4)
         }
         .foregroundStyle(.primary)
         .padding(.horizontal, 8)
-        .background(.regularMaterial, in: Capsule())
+        .glass(in: Capsule())
         .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 20)
     }
 }
 

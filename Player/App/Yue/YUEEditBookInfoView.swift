@@ -59,9 +59,9 @@ struct YUEEditBookInfoView: View {
 
     private enum M {
         static let side: CGFloat = 23            // 左右边距
-        static let barHeight: CGFloat = 60       // 顶栏 / 面板头
-        static let coverW: CGFloat = 136
-        static let coverH: CGFloat = 198
+        static let barHeight: CGFloat = 52   // 1.23.460 收一档       // 顶栏 / 面板头
+        static let coverW: CGFloat = 118
+        static let coverH: CGFloat = 177
         static let coverTop: CGFloat = 14        // 顶栏下 → 封面
         static let buttonsTop: CGFloat = 15      // 封面下 → 胶囊
         static let buttonH: CGFloat = YUECapsuleMetrics.height   // 1.23.258 统一胶囊 44（原 50，宽 113/98 改为随文字 + 左右 22）
@@ -74,8 +74,8 @@ struct YUEEditBookInfoView: View {
         static let fieldRadius: CGFloat = 12
         static let fieldInset: CGFloat = 17      // 输入框文字左右内边距
         static let summaryH: CGFloat = 172
-        static let bottomPad: CGFloat = 28
-        static let panelTop: CGFloat = 347       // 面板顶边距页顶
+        static let bottomPad: CGFloat = 22
+        static let panelTop: CGFloat = 305       // 面板顶边距页顶
         static let panelRadius: CGFloat = 20
         static let wPhoto: CGFloat = 112         // 1.23.264 三颗胶囊固定宽
         static let wLookup: CGFloat = 100
@@ -160,23 +160,23 @@ struct YUEEditBookInfoView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
-                Text("取消").font(.system(size: 16, weight: .semibold)).foregroundStyle(Self.gray)
-                    .padding(.horizontal, 18).frame(height: 42).contentShape(Capsule())
+                Text("取消").font(.system(size: 15, weight: .semibold)).foregroundStyle(Self.gray)
+                    .padding(.horizontal, 15).frame(height: 38).contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .background { Capsule().fill(Color.white.opacity(0.45)) }
             .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
             Spacer(minLength: 0)
             Text("编辑书籍信息")
-                .font(.system(size: 21, weight: .bold, design: .serif))
+                .font(.system(size: 19, weight: .bold, design: .serif))
                 .foregroundStyle(Self.ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if saving {
-                ProgressView().tint(accent).frame(width: 76, height: 42)
+                ProgressView().tint(accent).frame(width: 68, height: 38)
             } else {
                 Button { focus = nil; save() } label: {
-                    Text("完成").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 20).frame(height: 42)
+                    Text("完成").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 17).frame(height: 38)
                         .background { Capsule().fill(LinearGradient(colors: [Self.peach.opacity(0.75), Self.peach],
                                                                     startPoint: .topLeading, endPoint: .bottomTrailing)) }
                         .contentShape(Capsule())
@@ -185,7 +185,7 @@ struct YUEEditBookInfoView: View {
                 .glass(in: Capsule(), tint: Self.peach.opacity(0.35), interactive: true)
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .frame(height: M.barHeight)
         .zIndex(1)
     }
@@ -194,7 +194,7 @@ struct YUEEditBookInfoView: View {
 
     private var form: some View {
         ScrollView(.vertical) {
-            VStack(spacing: 16) {
+            VStack(spacing: 13) {
                 coverRow
                 sourceBar
                 fieldCard(icon: "book.fill", tint: Self.peach, label: "书名",
@@ -209,12 +209,12 @@ struct YUEEditBookInfoView: View {
                     Text("信息将同步至您的书架").font(.caption)
                 }
                 .foregroundStyle(Self.gray)
-                .frame(maxWidth: .infinity).frame(height: 38)
+                .frame(maxWidth: .infinity).frame(height: 34)
                 .background { Capsule().fill(Color.white.opacity(0.35)) }
                 .glass(in: Capsule(), tint: Self.creamTint.opacity(0.18))
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 10)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
             .padding(.bottom, M.bottomPad)
             .frame(maxWidth: .infinity)
         }
@@ -239,12 +239,12 @@ struct YUEEditBookInfoView: View {
 
     // 封面 2:3 盖略大透明玻璃框（玻璃在封面之下不折射糊图）+ 右侧说明照定版图
     private var coverRow: some View {
-        HStack(alignment: .top, spacing: 18) {
+        HStack(alignment: .top, spacing: 15) {
             ZStack {
                 Color.clear
-                    .frame(width: M.coverW + 12, height: M.coverH + 12)
-                    .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.35)) }
-                    .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), tint: Self.creamTint.opacity(0.20))
+                    .frame(width: M.coverW + 10, height: M.coverH + 10)
+                    .background { RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Color.white.opacity(0.35)) }
+                    .glass(in: RoundedRectangle(cornerRadius: 17, style: .continuous), tint: Self.creamTint.opacity(0.20))
                 coverPreview
                     .frame(width: M.coverW, height: M.coverH)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -253,15 +253,15 @@ struct YUEEditBookInfoView: View {
             .contentShape(Rectangle())
             .contextMenu { coverMenu }
             VStack(alignment: .leading, spacing: 10) {
-                Text("书籍封面").font(.system(size: 22, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
+                Text("书籍封面").font(.system(size: 19, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
                 Text("建议使用 2:3 竖版封面，支持 JPG、PNG，上传后将自动裁切为标准比例。")
-                    .font(.subheadline).foregroundStyle(Self.gray).lineSpacing(3)
+                    .font(.footnote).foregroundStyle(Self.gray).lineSpacing(3)
                 HStack(spacing: 5) {
                     Image(systemName: "sparkles").font(.caption.weight(.semibold))
                     Text("1200 × 1800 px 推荐").font(.caption.weight(.semibold))
                 }
                 .foregroundStyle(Self.gray)
-                .padding(.horizontal, 12).frame(height: 34)
+                .padding(.horizontal, 10).frame(height: 30)
                 .background { Capsule().fill(Color.white.opacity(0.40)) }
                 .glass(in: Capsule(), tint: Self.creamTint.opacity(0.20))
             }
@@ -281,7 +281,7 @@ struct YUEEditBookInfoView: View {
                     .background { Capsule().fill(Color.white.opacity(0.30)) }
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 12).frame(height: 42)
+            .padding(.horizontal, 11).frame(height: 38)
             .background { Rectangle().fill(Color.black.opacity(0.38)) }
             .contentShape(Rectangle())
         }
@@ -310,10 +310,10 @@ struct YUEEditBookInfoView: View {
     private func sourceLabel(_ icon: String, _ text: String, active: Bool) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon).font(.subheadline.weight(.semibold))
-            Text(text).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(text).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundStyle(active ? Self.peach : Self.gray)
-        .frame(maxWidth: .infinity).frame(height: 46)
+        .frame(maxWidth: .infinity).frame(height: 41)
         .background { if active { Capsule().fill(Self.peach.opacity(0.22)) } }
         .contentShape(Capsule())
     }
@@ -330,7 +330,7 @@ struct YUEEditBookInfoView: View {
             Rectangle().fill(Self.divider).frame(height: 0.7)
             HStack(spacing: 8) {
                 TextField("", text: text, prompt: Text(prompt).foregroundColor(Self.placeholder))
-                    .font(.system(size: 17))
+                    .font(.system(size: 15))
                     .foregroundStyle(Self.textInk)
                     .focused($focus, equals: field)
                     .submitLabel(.next)
@@ -344,12 +344,12 @@ struct YUEEditBookInfoView: View {
                     .hit44(10)
                 }
             }
-            .padding(.horizontal, 16).frame(height: 52)
+            .padding(.horizontal, 14).frame(height: 47)
         }
-        .background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: Self.creamTint.opacity(0.20))
+        .background { RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Color.white.opacity(0.42)) }
+        .glass(in: RoundedRectangle(cornerRadius: 19, style: .continuous), tint: Self.creamTint.opacity(0.20))
         .overlay(focusRing(focus == field))
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
         .onTapGesture { focus = field }
     }
 
@@ -360,8 +360,8 @@ struct YUEEditBookInfoView: View {
             Rectangle().fill(Self.divider).frame(height: 0.7)
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $summary)
-                    .font(.system(size: 16))
-                    .lineSpacing(5)
+                    .font(.system(size: 15))
+                    .lineSpacing(4)
                     .foregroundStyle(Self.textInk)
                     .scrollContentBackground(.hidden)
                     .focused($focus, equals: .summary)
@@ -369,35 +369,35 @@ struct YUEEditBookInfoView: View {
                     .padding(.vertical, 6)
                 if summary.isEmpty {
                     Text("写几句这本书讲什么…")
-                        .font(.system(size: 16))
+                        .font(.system(size: 15))
                         .foregroundStyle(Self.placeholder)
                         .padding(.leading, 16)
                         .padding(.top, 14)
                         .allowsHitTesting(false)
                 }
             }
-            .frame(height: 150)
+            .frame(height: 132)
         }
-        .background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: Self.creamTint.opacity(0.20))
+        .background { RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Color.white.opacity(0.42)) }
+        .glass(in: RoundedRectangle(cornerRadius: 19, style: .continuous), tint: Self.creamTint.opacity(0.20))
         .overlay(focusRing(focus == .summary))
     }
 
     private func cardHeader(icon: String, tint: Color, label: String, count: Int) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                .frame(width: 34, height: 34)
+                .frame(width: 30, height: 30)
                 .background { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(0.75)) }
-            Text(label).font(.system(size: 17, weight: .semibold)).foregroundStyle(Self.ink)
+            Text(label).font(.system(size: 15, weight: .semibold)).foregroundStyle(Self.ink)
             Spacer(minLength: 0)
             Text("\(count) 字").font(.caption).foregroundStyle(Self.gray)
         }
-        .padding(.horizontal, 16).frame(height: 54)
+        .padding(.horizontal, 14).frame(height: 48)
     }
 
     /// 聚焦描边：始终在，只改透明度（不影响布局）
     private func focusRing(_ on: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 22, style: .continuous)
+        RoundedRectangle(cornerRadius: 19, style: .continuous)
             .strokeBorder(accent, lineWidth: 1.6)
             .opacity(on ? 1 : 0)
             .allowsHitTesting(false)
@@ -494,32 +494,32 @@ struct YUEEditBookInfoView: View {
                 Button { closeOnline() } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left").font(.subheadline.weight(.bold))
-                        Text("返回").font(.system(size: 16, weight: .semibold))
+                        Text("返回").font(.system(size: 15, weight: .semibold))
                     }
                     .foregroundStyle(Self.gray)
-                    .padding(.horizontal, 16).frame(height: 42).contentShape(Capsule())
+                    .padding(.horizontal, 14).frame(height: 38).contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .background { Capsule().fill(Color.white.opacity(0.45)) }
                 .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
                 Spacer(minLength: 0)
                 Text("联网查找")
-                    .font(.system(size: 20, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
+                    .font(.system(size: 18, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
                 Spacer(minLength: 0)
-                Color.clear.frame(width: 86, height: 42)
+                Color.clear.frame(width: 76, height: 38)
             }
-            .padding(.horizontal, 18).padding(.top, 14)
+            .padding(.horizontal, 16).padding(.top, 12)
             VStack(alignment: .leading, spacing: 5) {
                 Text("联网查找书籍")
-                    .font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
+                    .font(.system(size: 24, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
                 Text("点一行，应用它的简介和出版社")
-                    .font(.system(size: 15)).foregroundStyle(Self.gray)
+                    .font(.system(size: 13)).foregroundStyle(Self.gray)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 12)
+            .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
 
             ScrollView(.vertical) {
-                VStack(spacing: 14) {
+                VStack(spacing: 11) {
                     if searching {
                         statusCard("正在查找…", icon: "magnifyingglass")
                     } else if searched && candidates.isEmpty {
@@ -542,24 +542,24 @@ struct YUEEditBookInfoView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 34)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 26)
             }
             .scrollIndicators(.hidden)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background {
             ZStack {
-                UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
+                UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
                     .fill(Color(red: 0.98, green: 0.94, blue: 0.88).opacity(0.96))
                 EbookCreamBackground()
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous))
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous))
             }
-            .overlay(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
+            .overlay(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
                 .stroke(Color.white.opacity(0.65), lineWidth: 0.8))
             .shadow(color: .black.opacity(0.22), radius: 12, y: -3)
         }
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous))
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous))
         .contentShape(Rectangle())
     }
 
@@ -567,27 +567,27 @@ struct YUEEditBookInfoView: View {
         HStack(spacing: 12) {
             if searching { ProgressView().tint(accent) }
             else { Image(systemName: icon).foregroundStyle(Self.gray) }
-            Text(text).font(.system(size: 15)).foregroundStyle(Self.gray)
+            Text(text).font(.system(size: 14)).foregroundStyle(Self.gray)
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
-        .padding(18)
-        .background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: Self.creamTint.opacity(0.20))
+        .padding(15)
+        .background { RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Color.white.opacity(0.42)) }
+        .glass(in: RoundedRectangle(cornerRadius: 19, style: .continuous), tint: Self.creamTint.opacity(0.20))
     }
 
     private func candidateCard(_ c: YUEMetadataCandidate) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 16) {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .top, spacing: 13) {
                 candidateThumb(c)
                 VStack(alignment: .leading, spacing: 7) {
                     Text(c.title)
-                        .font(.system(size: 20, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
+                        .font(.system(size: 17, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
                         .lineLimit(2).multilineTextAlignment(.leading)
                     if !c.author.isEmpty {
                         HStack(spacing: 6) {
                             Image(systemName: "person.circle").font(.subheadline)
-                            Text(c.author).font(.system(size: 15)).lineLimit(1)
+                            Text(c.author).font(.system(size: 13)).lineLimit(1)
                         }
                         .foregroundStyle(Self.gray)
                     }
@@ -602,42 +602,42 @@ struct YUEEditBookInfoView: View {
             }
             if let summary = c.summary, !summary.isEmpty {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("应用简介").font(.system(size: 15, weight: .bold)).foregroundStyle(Self.ink)
-                    Text(summary).font(.system(size: 14)).foregroundStyle(Self.gray)
+                    Text("应用简介").font(.system(size: 14, weight: .bold)).foregroundStyle(Self.ink)
+                    Text(summary).font(.system(size: 13)).foregroundStyle(Self.gray)
                         .lineLimit(3).lineSpacing(4).multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.38)) }
+                .padding(12)
+                .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.38)) }
             }
             if let publisher = c.publisher, !publisher.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "building.columns").font(.subheadline).foregroundStyle(Self.peach)
-                    Text("出版社").font(.system(size: 15, weight: .bold)).foregroundStyle(Self.ink)
-                    Text(publisher).font(.system(size: 15)).foregroundStyle(Self.gray).lineLimit(1)
+                    Text("出版社").font(.system(size: 14, weight: .bold)).foregroundStyle(Self.ink)
+                    Text(publisher).font(.system(size: 14)).foregroundStyle(Self.gray).lineLimit(1)
                     Spacer(minLength: 0)
                 }
             }
             HStack(spacing: 6) {
-                Text("使用此书").font(.system(size: 16, weight: .bold))
+                Text("使用此书").font(.system(size: 15, weight: .bold))
                 Image(systemName: "checkmark").font(.subheadline.weight(.bold))
             }
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity).frame(height: 48)
+            .frame(maxWidth: .infinity).frame(height: 44)
             .background { Capsule().fill(LinearGradient(colors: [Self.peach.opacity(0.78), Self.peach],
                                                         startPoint: .topLeading, endPoint: .bottomTrailing)) }
             .glass(in: Capsule(), tint: Self.peach.opacity(0.30), interactive: true)
         }
-        .padding(18)
-        .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous), tint: Self.creamTint.opacity(0.20))
-        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(15)
+        .background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.42)) }
+        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: Self.creamTint.opacity(0.20))
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    /// 64×96 封面（2:3，玻璃在封面之下不折射糊图），有封面图就盖上
+    /// 56×84 封面（2:3，玻璃在封面之下不折射糊图），有封面图就盖上
     private func candidateThumb(_ c: YUEMetadataCandidate) -> some View {
         ZStack {
-            Color.clear.frame(width: 72, height: 104)
+            Color.clear.frame(width: 64, height: 92)
                 .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.35)) }
                 .glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous), tint: Self.creamTint.opacity(0.20))
             ZStack(alignment: .leading) {
@@ -646,10 +646,10 @@ struct YUEEditBookInfoView: View {
                     if let img = phase.image { img.resizable().scaledToFill() }
                     else { Color.clear }
                 }
-                .frame(width: 64, height: 96).clipped()
+                .frame(width: 56, height: 84).clipped()
                 Color.black.opacity(0.14).frame(width: 3)
             }
-            .frame(width: 64, height: 96)
+            .frame(width: 56, height: 84)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
     }

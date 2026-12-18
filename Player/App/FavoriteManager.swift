@@ -250,18 +250,18 @@ struct FavoriteButton: View {
         } label: {
             Image(systemName: isFavorite ? "heart.fill" : "heart")
                 .font(.system(size: size))
-                .foregroundStyle(isFavorite ? MusicGlassTone.pink : Color.white)
+                .foregroundStyle(isFavorite ? Color.black : Color.white)   // 1.23.464 已收藏白玻璃底配黑心，未收藏白空心
                 .scaleEffect(pressed ? 1.35 : 1)
                 .frame(width: frameSize, height: frameSize)
                 .contentShape(Circle())
                 .background {
                     if staticGlass {
                         MusicRowStaticSurface(shape: Circle(),
-                                              tint: isFavorite ? MusicGlassTone.pink.opacity(0.45) : nil,
+                                              tint: isFavorite ? MusicGlassTone.accent.opacity(0.45) : nil,
                                               glow: isFavorite)
                     } else if glass {
                         MusicGlassSurface(shape: Circle(),
-                                          tint: isFavorite ? MusicGlassTone.pink.opacity(0.45) : nil,
+                                          tint: isFavorite ? MusicGlassTone.accent.opacity(0.45) : nil,
                                           glow: isFavorite, interactive: true)
                     }
                 }
@@ -291,9 +291,9 @@ struct MyFavoritesView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("My Favorites").font(.system(size: 26, weight: .heavy))   // 1.23.303 页标题约屏宽 6.6%
+                    Text("My Favorites").font(.system(size: 23, weight: .heavy))   // 1.23.303 页标题约屏宽 6.6%
                     Text("我的收藏 · 共 \(fav.totalCount) 项")
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                 }
@@ -309,7 +309,7 @@ struct MyFavoritesView: View {
                 let recent = Array(all.prefix(8))
                 if !recent.isEmpty {
                     HStack(alignment: .firstTextBaseline) {
-                        Text("最近收藏的歌曲").font(.system(size: 18.5, weight: .bold))
+                        Text("最近收藏的歌曲").font(.system(size: 16.5, weight: .bold))
                         Spacer()
                         NavigationLink(value: MusicRoute.favoriteTracks) { MusicLGSeeAll() }
                             .buttonStyle(.plain)
@@ -324,7 +324,7 @@ struct MyFavoritesView: View {
                     }
                 } else if fav.totalCount == 0 {
                     VStack(spacing: 10) {
-                        Image(systemName: "heart").font(.system(size: 40))
+                        Image(systemName: "heart").font(.system(size: 34))
                             .foregroundStyle(.white.opacity(0.35))
                         Text("还没有收藏").font(.system(size: 15, weight: .semibold))
                         Text("在播放页、专辑页、歌手页点爱心，歌曲、专辑、歌手都会收进这里。")
@@ -332,7 +332,7 @@ struct MyFavoritesView: View {
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 36)
+                    .padding(.vertical, 28)
                 }
             }
             .padding(.horizontal, 16)
@@ -348,18 +348,18 @@ struct MyFavoritesView: View {
         NavigationLink(value: route) {
             VStack(spacing: 6) {
                 // 1.23.342 收藏标志图标与字体调小：图标 24→19、名 15→13、英文/数量 12→11
-                Image(systemName: icon).font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(MusicGlassTone.pink)
-                    .frame(height: 24)
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.white)
+                Image(systemName: icon).font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(MusicGlassTone.accent)
+                    .frame(height: 21)
+                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.white)
                 Text(en).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
                 Text(count).font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.75)).monospacedDigit()
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 11)
+            .padding(.vertical, 9)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .musicGlass(22, tint: MusicGlassTone.pink.opacity(0.10))
+            .musicGlass(22, tint: MusicGlassTone.accent.opacity(0.10))
         }
         .buttonStyle(.plain)
     }
@@ -387,16 +387,16 @@ struct FavoriteAlbumsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 header("收藏专辑", "\(albums.count) 张")
                 if albums.isEmpty {
                     empty("还没有收藏专辑", "在专辑页点爱心，整张专辑会收进这里。")
                 } else {
                     // 1.23.387 一行两个：两列 flexible 按屏宽均分（边距 16×2 + 列距 12，
                     // 393 屏宽列宽约 174.5），玻璃叠层只占列宽不超出屏幕
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top),
-                                        GridItem(.flexible(), spacing: 12, alignment: .top)],
-                              alignment: .leading, spacing: 14) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10, alignment: .top),
+                                        GridItem(.flexible(), spacing: 10, alignment: .top)],
+                              alignment: .leading, spacing: 12) {
                         ForEach(albums) { a in tile(a) }
                     }
                 }
@@ -428,12 +428,12 @@ struct FavoriteAlbumsView: View {
                     .shadow(color: .black.opacity(0.35), radius: 9, y: 5)
                     .padding(.bottom, 3)
                     Text(a.title.isEmpty ? "未知专辑" : a.title)
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.white)
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.white)
                         .lineLimit(1).minimumScaleFactor(0.8)
                     Text(ArtistAlias.display(a.artist))
-                        .font(.system(size: 13)).foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
+                        .font(.system(size: 12)).foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
                         .lineLimit(1).minimumScaleFactor(0.8)
-                    Text("\(a.tracks.count) 首").font(.system(size: 13))
+                    Text("\(a.tracks.count) 首").font(.system(size: 12))
                         .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70)).monospacedDigit()
                 }
                 .frame(maxWidth: .infinity)
@@ -441,7 +441,7 @@ struct FavoriteAlbumsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            FavoriteButton(isFavorite: true, size: 15, staticGlass: true, frameSize: 32) {
+            FavoriteButton(isFavorite: true, size: 14, staticGlass: true, frameSize: 29) {
                 fav.toggleAlbum(a.id)
             }
             .padding(5)
@@ -495,7 +495,7 @@ struct FavoriteArtistsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 header("收藏歌手", "\(artists.count) 位")
                 if artists.isEmpty {
                     empty("还没有收藏歌手", "在歌手页点爱心，喜欢的歌手会收进这里。")
@@ -503,7 +503,7 @@ struct FavoriteArtistsView: View {
                     ForEach(groups, id: \.region) { group in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(group.region.title).font(.system(size: 18.5, weight: .bold)).lineLimit(1)
+                                Text(group.region.title).font(.system(size: 16.5, weight: .bold)).lineLimit(1)
                                 Text("\(group.artists.count) 位").font(.system(size: 12))
                                     .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
                                     .monospacedDigit().lineLimit(1)
@@ -535,10 +535,10 @@ struct FavoriteArtistsView: View {
         return HStack(spacing: 12) {
             NavigationLink(value: MusicRoute.artist(MusicEntity.artistID(a.name))) {
                 HStack(spacing: 12) {
-                    MusicHomeArtistAvatar(name: a.name, candidates: covers, side: 54)
+                    MusicHomeArtistAvatar(name: a.name, candidates: covers, side: 48)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(ArtistAlias.display(a.name))
-                            .font(.system(size: 15, weight: .medium)).lineLimit(1)
+                            .font(.system(size: 13.5, weight: .medium)).lineLimit(1)
                             .minimumScaleFactor(0.75)
                         Text("\(a.albums.count) 张专辑 · \(tracks.count) 首")
                             .font(.system(size: 12))
@@ -571,7 +571,7 @@ private func header(_ title: String, _ sub: String) -> some View {
 @MainActor
 private func empty(_ title: String, _ hint: String) -> some View {
     VStack(spacing: 10) {
-        Image(systemName: "heart").font(.system(size: 40)).foregroundStyle(.white.opacity(0.35))
+        Image(systemName: "heart").font(.system(size: 34)).foregroundStyle(.white.opacity(0.35))
         Text(title).font(.system(size: 15, weight: .semibold))
         Text(hint).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
             .multilineTextAlignment(.center)

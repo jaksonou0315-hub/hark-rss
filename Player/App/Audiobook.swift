@@ -337,9 +337,9 @@ struct BookInfoSheet: View {
             List { Group {
                 Section {
                     HStack(spacing: 14) {
-                        MusicCover(cover: book.cover, size: 90, corner: 8)
+                        MusicCover(cover: book.cover, size: 78, corner: 8)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(book.title).font(.headline)
+                            Text(book.title).font(.system(size: 15, weight: .semibold))
                             if book.artist != "未知歌手" { Text(book.artist).foregroundStyle(.secondary) }
                         }
                     }
@@ -402,10 +402,10 @@ struct AudiobookHome: View {
         return max(3, Int((shelfWidth442 + 12) / 162))
     }
     private var cols: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: colCount442)
+        Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: colCount442)
     }
     /// 继续收听大封面：手机 200 原样，regular 宽屏 260，分屏窄窗口回 200
-    private var heroSide: CGFloat { hSize442 == .regular && shelfWidth442 >= 560 ? 260 : 200 }
+    private var heroSide: CGFloat { hSize442 == .regular && shelfWidth442 >= 560 ? 228 : 176 }
 
     init(books: [MusicAlbum], fullLibrary: Bool = false, initialFilter: AudiobookFilter = .all, initialArchived: Bool = false) {
         self.books = books
@@ -448,16 +448,16 @@ struct AudiobookHome: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text("我的有声书").font(.system(size: 20, weight: .bold)).foregroundStyle(Color.white)
+                            Text("我的有声书").font(.system(size: 18, weight: .bold)).foregroundStyle(Color.white)
                             Text("共 \(shelfCount) 部 · \(showArchived ? "已归档" : "继续收听")")
-                                .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.62))
+                                .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.62))
                         }
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     }
                 }
             } else {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 13) {
                     header()
                     if let h = hero { continueCard(h, accent: accent) }
                     AudiobookStatChips(accent: accent)
@@ -537,7 +537,7 @@ struct AudiobookHome: View {
     // MARK: 顶部：问候（1.23.409 搜索标识取消走下方搜索；1.23.412 右上角加号取消，已有文件源）
 
     @ViewBuilder private func header() -> some View {
-        Text(AudiobookText.greeting()).font(.system(size: 32, weight: .bold)).lineLimit(1)
+        Text(AudiobookText.greeting()).font(.system(size: 27, weight: .bold)).lineLimit(1)
     }
 
     // MARK: 继续收听
@@ -548,7 +548,7 @@ struct AudiobookHome: View {
         let chapter: Int = chapterNumber(b, isCur: isCur)
         let remain: String = remainText(b, fraction: st.fraction, remaining: st.remaining)
         return VStack(alignment: .leading, spacing: 10) {
-            Text("继续收听").font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
+            Text("继续收听").font(.system(size: 12, weight: .semibold)).foregroundStyle(accent)
             heroCover(b).frame(maxWidth: .infinity)
             heroInfo(b, playing: isCur && player.playing)
             AudiobookBar(value: st.fraction, color: accent, height: 4)
@@ -557,10 +557,10 @@ struct AudiobookHome: View {
                 Spacer()
                 Text(remain)
             }
-            .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.78))
+            .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.78))
         }
-        .padding(16)
-        .musicGlass(24)
+        .padding(14)
+        .musicGlass(20)
         .animation(.easeInOut(duration: 0.45), value: b.id)
         .lockedContextMenu { menu(b) }
     }
@@ -582,8 +582,8 @@ struct AudiobookHome: View {
         HStack(alignment: .center, spacing: 12) {
             NavigationLink(value: BookZoom.route(b.id, "bcont", cover: b.cover)) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(b.title).font(.system(size: 20, weight: .bold)).lineLimit(1).minimumScaleFactor(0.75)
-                    Text(AudiobookText.author(b)).font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(b.title).font(.system(size: 17.5, weight: .bold)).lineLimit(1).minimumScaleFactor(0.75)
+                    Text(AudiobookText.author(b)).font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -591,9 +591,9 @@ struct AudiobookHome: View {
             .buttonStyle(.plain)
             Button { playHero(b) } label: {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .font(.title2).foregroundStyle(Color.white)
+                    .font(.system(size: 20)).foregroundStyle(Color.white)
                     .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 58, height: 58)
+                    .frame(width: 50, height: 50)
                     .background {
                         MusicGlassSurface(shape: Circle(), tint: (playing ? AudiobookTheme.pink : AudiobookTheme.glassTint).opacity(0.50), glow: true, interactive: true)
                     }
@@ -630,9 +630,9 @@ struct AudiobookHome: View {
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("最近导入").font(.system(size: 20, weight: .bold))
+                    Text("最近导入").font(.system(size: 17.5, weight: .bold))
                     Spacer()
-                    Text("\(list.count) 本").font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text("\(list.count) 本").font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 10) {
@@ -655,19 +655,19 @@ struct AudiobookHome: View {
         return NavigationLink(value: BookZoom.route(b.id, "bnew", cover: b.cover)) {
             HStack(spacing: 12) {
                 AudiobookCoverGlass(corner: 10, inset: 4, live: true) {
-                    MusicCover(cover: b.cover, size: 64, corner: 10, gen: (b.title, b.artist))
+                    MusicCover(cover: b.cover, size: 56, corner: 9, gen: (b.title, b.artist))
                         .bookZoomSource(BookZoom.src(b.id, "bnew"), corner: 10)
                 }
                 .overlay(alignment: .topTrailing) { if isNew { newBadge(accent) } }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(b.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                    Text(AudiobookText.author(b)).font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8)
-                    Text(line).font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(b.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(AudiobookText.author(b)).font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(line).font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 0)
             }
             .padding(10)
-            .frame(width: 230, alignment: .leading)
+            .frame(width: 204, alignment: .leading)
             .musicGlass(16)
         }
         .buttonStyle(.plain)
@@ -689,9 +689,9 @@ struct AudiobookHome: View {
         let shown: [MusicAlbum] = full ? shelf : Array(shelf.prefix(colCount442 * 2))
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(showArchived ? "已归档" : "我的书库").font(.system(size: 20, weight: .bold))
+                Text(showArchived ? "已归档" : "我的书库").font(.system(size: 17.5, weight: .bold))
                 if full {
-                    Text("\(shelf.count) 本").font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.78))
+                    Text("\(shelf.count) 本").font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.78))
                 }
                 Spacer()
                 sortMenu
@@ -701,7 +701,7 @@ struct AudiobookHome: View {
                 Text(emptyText).font(.footnote).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 30)
             } else {
-                LazyVGrid(columns: cols, alignment: .leading, spacing: 14) {
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 12) {
                     ForEach(shown) { b in shelfCard(b, accent: accent, row: full ? "blib" : "bshelf") }
                 }
                 if !full && shelf.count > shown.count {
@@ -720,7 +720,7 @@ struct AudiobookHome: View {
                 Text(emptyText).font(.footnote).foregroundStyle(Color.white.opacity(0.62))
                     .frame(maxWidth: .infinity).padding(.vertical, 30)
             } else {
-                LazyVGrid(columns: cols, alignment: .leading, spacing: 18) {
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 14) {
                     ForEach(shelf) { b in shelfCard(b, accent: accent, row: "blib", fullStyle: true) }
                 }
             }
@@ -742,15 +742,15 @@ struct AudiobookHome: View {
             AudiobookHome(books: books, fullLibrary: true, initialFilter: filter, initialArchived: showArchived)
         } label: {
             HStack(spacing: 6) {
-                Text("显示更多").font(.system(size: 14, weight: .semibold))
-                Text("共 \(total) 本").font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.78))
+                Text("显示更多").font(.system(size: 12, weight: .semibold))
+                Text("共 \(total) 本").font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.78))
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.78))
             }
             .foregroundStyle(Color.white)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 48)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
             .contentShape(Capsule())
             .musicGlassCapsule(false, tint: AudiobookTheme.glassTint)
         }
@@ -784,7 +784,7 @@ struct AudiobookHome: View {
                 Button { prefs.restoreHidden() } label: { Label("恢复从 App 移除的书（\(prefs.hiddenKeys.count)）", systemImage: "arrow.uturn.backward") }
             }
         } label: {
-            Text(sortTitle + " ▾").font(.system(size: 13)).foregroundStyle(.secondary)
+            Text(sortTitle + " ▾").font(.system(size: 12)).foregroundStyle(.secondary)
         }
     }
 
@@ -802,9 +802,9 @@ struct AudiobookHome: View {
         return Button {
             withAnimation(.easeInOut(duration: 0.25)) { filter = f }
         } label: {
-            Text(f.title).font(.system(size: 13, weight: .medium))
+            Text(f.title).font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Color.white)
-                .padding(.horizontal, 16).padding(.vertical, 8)
+                .padding(.horizontal, 13).padding(.vertical, 6)
                 .musicGlassCapsule(on, tint: AudiobookTheme.glassTint)
         }
         .buttonStyle(.plain)
@@ -821,14 +821,14 @@ struct AudiobookHome: View {
         return NavigationLink(value: BookZoom.route(b.id, row, cover: b.cover)) {
             VStack(alignment: .leading, spacing: 4) {
                 shelfCover(b, now: now, row: row, fullStyle: fullStyle)
-                Text(b.title).font(.system(size: fullStyle ? 15 : 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(b.title).font(.system(size: fullStyle ? 13.5 : 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(titleColor)
                     .padding(.top, fullStyle ? 6 : 4)
                 Text(fullStyle ? categoryText(b) : AudiobookText.author(b))
-                    .font(.system(size: fullStyle ? 14 : 13)).foregroundStyle(subColor).lineLimit(1).minimumScaleFactor(0.8)
+                    .font(.system(size: fullStyle ? 12.5 : 12)).foregroundStyle(subColor).lineLimit(1).minimumScaleFactor(0.8)
                 AudiobookBar(value: value, color: accent)
                     .padding(.vertical, 3)
-                Text(statusText(s, value)).font(.system(size: fullStyle ? 14 : 13)).foregroundStyle(statusColor).lineLimit(1).minimumScaleFactor(0.8)
+                Text(statusText(s, value)).font(.system(size: fullStyle ? 12.5 : 12)).foregroundStyle(statusColor).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -870,10 +870,10 @@ struct AudiobookHome: View {
     private var hintCard: some View {
         HStack(spacing: 14) {
             Image(systemName: "folder.badge.plus").font(.title3).foregroundStyle(Color.white)
-                .frame(width: 44, height: 44)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(width: 38, height: 38)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             Text("把有声书拖进“文件”App 的「Hark 影音 › 有声书」文件夹，也会自动出现在这里")
-                .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.82))
+                .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.82))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -930,7 +930,7 @@ struct AudiobookNowPlayingView: View {
         let st = book.map { BookStats.listened($0) }
         let win = Device.windowSize
         // 一屏放下：封面边长按屏幕高度算，剩下的控件高度大约 600pt
-        let side: CGFloat = max(130, min(win.width * 0.56, win.height - 610, 360))
+        let side: CGFloat = max(116, min(win.width * 0.50, win.height - 560, 320))
         let dur: Double = max(player.duration, 1)
         let cover: String? = t?.cover ?? book?.cover
         let tid: String = t?.id ?? ""
@@ -1002,7 +1002,7 @@ struct AudiobookNowPlayingView: View {
 
             lowerControls(t, idx: idx, dur: dur)
         }
-        .padding(.horizontal, 26)
+        .padding(.horizontal, 22)
         .foregroundStyle(ink)
         .buttonStyle(.plain)
         .background {
@@ -1018,25 +1018,25 @@ struct AudiobookNowPlayingView: View {
             HStack(spacing: 14) {
                 Button { if inOverlay { ex.collapse() } else { dismiss() } } label: {
                     Image(systemName: "chevron.down").font(.title3.weight(.medium))
-                        .frame(width: 38, height: 38).musicGlassCircle()
+                        .frame(width: 36, height: 36).musicGlassCircle()
                 }
-                .accessibilityLabel("收起播放页").hit44(3)
+                .accessibilityLabel("收起播放页").hit44(4)
                 Spacer()
-                RoutePickerButton(tint: .white).frame(width: 38, height: 38).musicGlassCircle().accessibilityLabel("输出设备").hit44(3)
+                RoutePickerButton(tint: .white).frame(width: 36, height: 36).musicGlassCircle().accessibilityLabel("输出设备").hit44(4)
                 if let book {
                     let fav = book.tracks.allSatisfy { user.isFavorite($0.id) }
                     Button { for x in book.tracks where user.isFavorite(x.id) == fav { user.toggleFavorite(x.id) } } label: {
                         Image(systemName: fav ? "heart.fill" : "heart").font(.title3)
                             .foregroundStyle(fav ? AudiobookTheme.pink : ink)
-                            .frame(width: 38, height: 38).musicGlassCircle()
+                            .frame(width: 36, height: 36).musicGlassCircle()
                     }
-                    .accessibilityLabel(fav ? "取消收藏" : "收藏").hit44(3)
+                    .accessibilityLabel(fav ? "取消收藏" : "收藏").hit44(4)
                 }
                 LockedMenu { moreMenu(book) } label: {
                     Image(systemName: "ellipsis").font(.title3.weight(.semibold))
-                        .frame(width: 38, height: 38).musicGlassCircle()
+                        .frame(width: 36, height: 36).musicGlassCircle()
                 }
-                .accessibilityLabel("更多").hit44(3)
+                .accessibilityLabel("更多").hit44(4)
             }
             .padding(.top, 10)
             .overlay(alignment: .top) {
@@ -1064,14 +1064,14 @@ struct AudiobookNowPlayingView: View {
                 Spacer(minLength: 8)
                 Button { player.previous() } label: {
                     Image(systemName: "backward.end.fill").font(.body)
-                        .frame(width: 40, height: 40).musicGlassCircle()
+                        .frame(width: 36, height: 36).musicGlassCircle()
                 }
-                .accessibilityLabel("上一章").hit44(2)
+                .accessibilityLabel("上一章").hit44(4)
                 Button { player.next() } label: {
                     Image(systemName: "forward.end.fill").font(.body)
-                        .frame(width: 40, height: 40).musicGlassCircle()
+                        .frame(width: 36, height: 36).musicGlassCircle()
                 }
-                .accessibilityLabel("下一章").hit44(2)
+                .accessibilityLabel("下一章").hit44(4)
                 .padding(.leading, 10)
             }
             .padding(.top, 18)
@@ -1098,24 +1098,24 @@ struct AudiobookNowPlayingView: View {
             HStack {
                 Spacer()
                 Button { player.seek(max(0, player.elapsed - 15)) } label: {
-                    Image(systemName: "gobackward.15").font(.system(size: 24))
-                        .frame(width: 54, height: 54).musicGlassCircle()
+                    Image(systemName: "gobackward.15").font(.system(size: 21))
+                        .frame(width: 48, height: 48).musicGlassCircle()
                 }
                 .accessibilityLabel("后退15秒")
                 Spacer()
                 Button { player.toggle() } label: {
                     ZStack {
                         if player.loading { ProgressView().tint(ink) }
-                        else { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 26)).foregroundStyle(ink) }
+                        else { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 23)).foregroundStyle(ink) }
                     }
-                    .frame(width: 68, height: 68)
+                    .frame(width: 60, height: 60)
                     .musicGlassCircle(true, tint: AudiobookTheme.glassTint)
                 }
                 .accessibilityLabel(player.playing ? "暂停" : "播放")
                 Spacer()
                 Button { player.seek(min(player.duration, player.elapsed + 30)) } label: {
-                    Image(systemName: "goforward.30").font(.system(size: 24))
-                        .frame(width: 54, height: 54).musicGlassCircle()
+                    Image(systemName: "goforward.30").font(.system(size: 21))
+                        .frame(width: 48, height: 48).musicGlassCircle()
                 }
                 .accessibilityLabel("前进30秒")
                 Spacer()
@@ -1176,7 +1176,7 @@ struct AudiobookNowPlayingView: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { flip(false) }
-                .padding(.leading, max(0, LyricsMiniArt.leading - 26))
+                .padding(.leading, max(0, LyricsMiniArt.leading - 22))
                 .padding(.top, LyricsMiniArt.top)
                 .padding(.bottom, LyricsMiniArt.below)
                 .transition(.opacity)
@@ -1207,7 +1207,7 @@ struct AudiobookNowPlayingView: View {
                 .onTapGesture { if t != nil { flip(true) } }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("当前章节").font(.footnote).tracking(1).foregroundStyle(.white.opacity(0.7))
-                    Text("\(idx + 1)").font(.system(size: 40, weight: .regular, design: .serif))
+                    Text("\(idx + 1)").font(.system(size: 34, weight: .regular, design: .serif))
                         .minimumScaleFactor(0.4).lineLimit(1)
                     Text("/ \(total)").font(.title3).foregroundStyle(.white.opacity(0.7))
                     bookProgress(book, idx: idx, total: total, st: st, side: side)
@@ -1217,7 +1217,7 @@ struct AudiobookNowPlayingView: View {
 
             Spacer(minLength: 10)
 
-            Text(book?.title ?? t?.album ?? "").font(.system(size: 26, weight: .medium)).tracking(2).lineLimit(1)
+            Text(book?.title ?? t?.album ?? "").font(.system(size: 23, weight: .medium)).tracking(2).lineLimit(1)
                 .minimumScaleFactor(0.7)
             if let book, book.artist != "未知歌手" {
                 Text(book.artist).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 4)
@@ -1296,7 +1296,7 @@ struct AudiobookNowPlayingView: View {
         if mine && job.running && lines.isEmpty {
             VStack(spacing: 10) {
                 Spacer(minLength: 0)
-                Image(systemName: "waveform").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
+                Image(systemName: "waveform").font(.system(size: 26)).foregroundStyle(.white.opacity(0.7))
                 Text("正在生成文字稿").font(.title3)
                 Text(job.progressText).font(.footnote).monospacedDigit().foregroundStyle(.white.opacity(0.75))
                 ProgressView(value: job.progress).tint(.white).frame(maxWidth: 200)
@@ -1320,7 +1320,7 @@ struct AudiobookNowPlayingView: View {
         } else if lines.isEmpty {
             VStack(spacing: 10) {
                 Spacer(minLength: 0)
-                Image(systemName: "text.quote").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
+                Image(systemName: "text.quote").font(.system(size: 26)).foregroundStyle(.white.opacity(0.7))
                 Text("这一章还没有文字稿").font(.title3)
                 if mine, !job.status.isEmpty, !job.running { Text(job.status).font(.caption).foregroundStyle(.orange).multilineTextAlignment(.center) }
                 Button { job.start(t) } label: { Label("生成文字稿", systemImage: "waveform.and.mic").font(.footnote.weight(.medium)) }
@@ -1881,7 +1881,7 @@ struct TranscriptFollowView: View {
         let base: Color = light ? .white : .primary
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if let note { Text(note).font(.caption).foregroundStyle(base.opacity(0.6)) }
                     ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
                         let on = i == cur
@@ -2055,7 +2055,7 @@ struct AudiobookSearchView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 14) {
                     field
                     content
                 }
@@ -2096,18 +2096,18 @@ struct AudiobookSearchView: View {
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-                .font(.system(size: 15))
+                .font(.system(size: 14))
             if !q.isEmpty {
                 Button { q = "" } label: {
-                    Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).frame(width: 44, height: 44)
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 40, height: 40).hit44(2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("清除")
             }
         }
         .padding(.leading, 16)
-        .frame(minHeight: 48)
-        .musicGlass(24, tint: AudiobookTheme.glassTint.opacity(0.40))
+        .frame(minHeight: 44)
+        .musicGlass(20, tint: AudiobookTheme.glassTint.opacity(0.40))
     }
 
     @ViewBuilder private var content: some View {
@@ -2126,11 +2126,11 @@ struct AudiobookSearchView: View {
     private func empty(_ title: String, _ sub: String) -> some View {
         VStack(spacing: 6) {
             Image(systemName: "books.vertical").font(.title2).foregroundStyle(AudiobookTheme.accent)
-            Text(title).font(.system(size: 16, weight: .semibold))
-            Text(sub).font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.78))
+            Text(title).font(.system(size: 14.5, weight: .semibold))
+            Text(sub).font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.78))
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 28)
+        .padding(.vertical, 22)
         .musicGlass(18)
     }
 
@@ -2139,9 +2139,9 @@ struct AudiobookSearchView: View {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(AudiobookTheme.accent)
-            Text(title).font(.system(size: 18, weight: .bold))
+            Text(title).font(.system(size: 16.5, weight: .bold))
             Spacer(minLength: 0)
-            Text(count).font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.78))
+            Text(count).font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.78))
         }
     }
 
@@ -2159,23 +2159,23 @@ struct AudiobookSearchView: View {
         return NavigationLink(value: BookZoom.route(b.id, "bsearch", cover: b.cover)) {
             HStack(spacing: 12) {
                 AudiobookCoverGlass(corner: 10, inset: 4) {
-                    MusicCover(cover: b.cover, size: 52, corner: 10, gen: (b.title, b.artist))
+                    MusicCover(cover: b.cover, size: 46, corner: 9, gen: (b.title, b.artist))
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(b.title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(now ? AudiobookTheme.pink : Color.white)
                         .lineLimit(1).minimumScaleFactor(0.8)
                     Text(bookSub(b))
-                        .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.78))
+                        .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.78))
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.6))
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, 11).padding(.vertical, 7)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2209,15 +2209,15 @@ struct AudiobookSearchView: View {
         } label: {
             HStack(spacing: 12) {
                 AudiobookCoverGlass(corner: 10, inset: 4) {
-                    MusicCover(cover: x.book.cover, size: 52, corner: 10, gen: (x.book.title, x.book.artist))
+                    MusicCover(cover: x.book.cover, size: 46, corner: 9, gen: (x.book.title, x.book.artist))
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(x.track.title)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(now ? AudiobookTheme.pink : Color.white)
                         .lineLimit(2).minimumScaleFactor(0.85)
                     Text("\(x.book.title) · 第 \(x.index + 1) 章")
-                        .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.78))
+                        .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.78))
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 0)
@@ -2227,7 +2227,7 @@ struct AudiobookSearchView: View {
                     .frame(width: 40, height: 40)
                     .musicGlassCircle(now, tint: AudiobookTheme.pink)
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, 11).padding(.vertical, 7)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

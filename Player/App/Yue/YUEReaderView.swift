@@ -333,7 +333,7 @@ struct YUEReaderView: View {
 
             Spacer()
 
-            VStack(spacing: 14) {
+            VStack(spacing: 11) {
                 HStack(spacing: 12) {
                     Button("上一章") { if chapter > 0 { go(to: chapter - 1, page: 0) } }
                         .disabled(chapter == 0)
@@ -371,10 +371,10 @@ struct YUEReaderView: View {
                         }
                 }
             }
-            .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
+            .padding(.horizontal, 15).padding(.top, 11).padding(.bottom, 7)
             // 悬浮圆角面板（毛玻璃 + 投影），不再贴边
-            .background { if !theme.isDark { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color(red: 0.99, green: 0.95, blue: 0.89).opacity(0.55)) } }
-            .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.22))
+            .background { if !theme.isDark { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(red: 0.99, green: 0.95, blue: 0.89).opacity(0.55)) } }
+            .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.22))
             .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
             .padding(.horizontal, 12).padding(.bottom, 8)
         }
@@ -383,10 +383,10 @@ struct YUEReaderView: View {
     private func bottomButton(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 20))
+                Image(systemName: icon).font(.system(size: 18))
                 Text(title).font(.caption2)
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 46)
         }
         .foregroundStyle(theme.isDark ? accent : Color(red: 0.36, green: 0.24, blue: 0.14))
     }
@@ -596,8 +596,8 @@ struct YUEReaderSettings: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("阅读外观").font(.title3.bold()).padding(.top, 6)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("阅读外观").font(.headline).padding(.top, 6)
 
                 block("字号") {
                     HStack(spacing: 12) {
@@ -607,7 +607,7 @@ struct YUEReaderSettings: View {
                         Text("A").font(.title2)
                         Text("\(Int(fontSize))").font(.footnote.monospacedDigit()).frame(width: 24)
                     }
-                    .padding(.horizontal, 14).frame(height: 50)
+                    .padding(.horizontal, 12).frame(height: 44)
                     .background(cardBG, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
 
@@ -617,7 +617,7 @@ struct YUEReaderSettings: View {
                             Button { theme = th } label: {
                                 VStack(spacing: 6) {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous).fill(th.bg)
-                                        .frame(height: 78)
+                                        .frame(height: 68)
                                         .overlay(alignment: .topLeading) {
                                             VStack(alignment: .leading, spacing: 5) {
                                                 Text("山海之间").font(.system(size: 9, weight: .bold)).foregroundStyle(th.fg)
@@ -687,7 +687,7 @@ struct YUEReaderSettings: View {
                     .pickerStyle(.segmented)
                 }
             }
-            .padding(20)
+            .padding(16)
         }
         .scrollContentBackground(.hidden)
         .background(panelBG.ignoresSafeArea())
@@ -727,8 +727,8 @@ struct YUEReaderSettings: View {
 
     private func chip(_ t: String, on: Bool, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Text(t).font(.subheadline.weight(on ? .semibold : .regular))
-                .padding(.horizontal, 16).frame(height: 36)
+            Text(t).font(.footnote.weight(on ? .semibold : .regular))
+                .padding(.horizontal, 13).frame(height: 32)
                 .background { if on { Capsule().fill(Self.selectBlue.opacity(0.18)) } else { Capsule().fill(cardBG) } }
                 .overlay { Capsule().stroke(on ? Self.selectBlue : Color.secondary.opacity(0.25), lineWidth: on ? 1.5 : 0.7) }
                 .contentShape(Capsule())
@@ -754,18 +754,18 @@ struct YUETOCSheet: View {
     var body: some View {
         ZStack {
             EbookCreamBackground()
-            VStack(spacing: 14) {
+            VStack(spacing: 11) {
                 HStack {
-                    Text("目录").font(.system(size: 32, weight: .semibold, design: .serif)).foregroundStyle(ink)
+                    Text("目录").font(.system(size: 27, weight: .semibold, design: .serif)).foregroundStyle(ink)
                     Spacer()
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").font(.headline).foregroundStyle(ink)
-                            .frame(width: 42, height: 42).contentShape(Circle())
+                            .frame(width: 36, height: 36).contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .glass(in: Circle(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.25), interactive: true)
                     .accessibilityLabel("关闭")
-                    .hit44(1)
+                    .hit44(4)
                 }
                 // 目录 / 书签分段玻璃
                 HStack(spacing: 4) {
@@ -776,7 +776,7 @@ struct YUETOCSheet: View {
                 .glass(in: Capsule(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.20))
                 if tab == 0 { chapters } else { marks }
             }
-            .padding(.horizontal, 18).padding(.top, 18)
+            .padding(.horizontal, 16).padding(.top, 14)
         }
         .preferredColorScheme(.light)
     }
@@ -785,7 +785,7 @@ struct YUETOCSheet: View {
         Button { withAnimation(.easeOut(duration: 0.18)) { tab = value } } label: {
             Text(title).font(.subheadline.weight(tab == value ? .semibold : .regular))
                 .foregroundStyle(tab == value ? ink : subInk)
-                .frame(maxWidth: .infinity).frame(height: 38)
+                .frame(maxWidth: .infinity).frame(height: 34)
                 .background { if tab == value { Capsule().fill(Color.white.opacity(0.75)) } }
                 .contentShape(Capsule())
         }
@@ -802,11 +802,11 @@ struct YUETOCSheet: View {
                     }
                 } else { Color(hex: book.coverHex) }
             }
-            .frame(width: 52, height: 74)
+            .frame(width: 46, height: 66)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.18)).frame(width: 4) }
             VStack(alignment: .leading, spacing: 5) {
-                Text(book.title).font(.system(size: 19, weight: .semibold, design: .serif))
+                Text(book.title).font(.system(size: 17, weight: .semibold, design: .serif))
                     .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.75)
                 if !book.author.isEmpty {
                     Text(book.author).font(.subheadline).foregroundStyle(subInk).lineLimit(1)
@@ -816,15 +816,15 @@ struct YUETOCSheet: View {
             Spacer()
             Text("\(Int(library.percent(of: book) * 100))%").font(.headline.monospacedDigit()).foregroundStyle(peach)
         }
-        .padding(14)
-        .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.45)) }
-        .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.20))
+        .padding(12)
+        .background { RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Color.white.opacity(0.45)) }
+        .glass(in: RoundedRectangle(cornerRadius: 17, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.20))
     }
 
     private var chapters: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     bookCard
                     ForEach(book.chapters) { c in
                         Button { go(c.id); dismiss() } label: {
@@ -833,7 +833,7 @@ struct YUETOCSheet: View {
                                     RoundedRectangle(cornerRadius: 2).fill(peach).frame(width: 4, height: 38)
                                 }
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(c.title).font(.body.weight(c.id == current ? .semibold : .regular))
+                                    Text(c.title).font(.subheadline.weight(c.id == current ? .semibold : .regular))
                                         .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
                                     if c.id == current {
                                         Text("正在读 · \(Int(library.percent(of: book) * 100))%")
@@ -852,12 +852,12 @@ struct YUETOCSheet: View {
                                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(subInk)
                                 }
                             }
-                            .padding(.horizontal, 14).padding(.vertical, 12)
+                            .padding(.horizontal, 12).padding(.vertical, 10)
                             .background {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
                                     .fill(c.id == current ? peach.opacity(0.22) : Color.white.opacity(0.38))
                             }
-                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .id(c.id)
@@ -874,17 +874,17 @@ struct YUETOCSheet: View {
         let list = library.bookmarks(of: book)
         if list.isEmpty {
             VStack(spacing: 12) {
-                Image(systemName: "bookmark").font(.system(size: 38)).foregroundStyle(peach)
-                Text("还没有书签").font(.system(size: 20, weight: .semibold, design: .serif)).foregroundStyle(ink)
+                Image(systemName: "bookmark").font(.system(size: 32)).foregroundStyle(peach)
+                Text("还没有书签").font(.system(size: 17, weight: .semibold, design: .serif)).foregroundStyle(ink)
                 Text("阅读时点工具栏的「书签」添加").font(.subheadline).foregroundStyle(subInk)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 44)
-            .background { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white.opacity(0.45)) }
-            .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.20))
+            .frame(maxWidth: .infinity).padding(.vertical, 36)
+            .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.45)) }
+            .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.20))
             Spacer()
         } else {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     ForEach(list) { m in
                         Button { open(m); dismiss() } label: {
                             VStack(alignment: .leading, spacing: 5) {
@@ -897,9 +897,9 @@ struct YUETOCSheet: View {
                                 Text(m.snippet + "…").font(.footnote).foregroundStyle(subInk).lineLimit(2)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                            .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.42)) }
-                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .padding(12)
+                            .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.42)) }
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .contextMenu {

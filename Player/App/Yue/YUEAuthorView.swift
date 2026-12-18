@@ -35,7 +35,7 @@ struct YUEAuthorView: View {
         let title = w.names.first ?? name
         let hero = w.items.first { $0.coverURL != nil } ?? w.items.first
         let isPad = sizeClass == .regular
-        let heroH = min(Device.windowSize.width * 1.1, 600)
+        let heroH = min(Device.windowSize.width * 0.92, 520)   // 1.23.460 收一档
         ZStack(alignment: .top) {
             YUEBackdrop(books: library.books)
             ScrollView {
@@ -48,7 +48,7 @@ struct YUEAuthorView: View {
                                              startPoint: .top, endPoint: .bottom))
                         .modifier(ArtistParallaxHero(height: heroH))
                     VStack(spacing: 8) {
-                        Text(title).font(.system(size: 34, weight: .bold, design: .serif)).lineLimit(2).minimumScaleFactor(0.6)
+                        Text(title).font(.system(size: 29, weight: .bold, design: .serif)).lineLimit(2).minimumScaleFactor(0.6)
                             .multilineTextAlignment(.center)
                             .modifier(MusicHeaderTitle())
                             .musicStagger(shown, 0, reduceMotion)
@@ -56,7 +56,7 @@ struct YUEAuthorView: View {
                             .musicStagger(shown, 1, reduceMotion)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 20).padding(.top, -84)
+                    .padding(.horizontal, 16).padding(.top, -72)
 
                     if w.items.isEmpty {
                         Text("没有找到这位作者的其它书").font(.footnote).foregroundStyle(.secondary)
@@ -65,10 +65,10 @@ struct YUEAuthorView: View {
                         Group {
                             Text("书籍").font(.system(.title3, design: .serif).weight(.bold))
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.top, 30).padding(.bottom, 12)
+                                .padding(.top, 24).padding(.bottom, 10)
                             grid(w.items, isPad: isPad)
                         }
-                        .padding(.horizontal, isPad ? 32 : 20)
+                        .padding(.horizontal, isPad ? 28 : 16)
                         .musicStagger(shown, 2, reduceMotion)
                     }
                     if w.names.count > 1 {
@@ -79,11 +79,11 @@ struct YUEAuthorView: View {
                             Text("书库署名里这些写法都归到这一页。").font(.caption).foregroundStyle(.tertiary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, isPad ? 32 : 20).padding(.top, 30)
+                        .padding(.horizontal, isPad ? 28 : 16).padding(.top, 24)
                         .musicStagger(shown, 3, reduceMotion)
                     }
                 }
-                .padding(.bottom, 60)
+                .padding(.bottom, 48)
             }
             .ignoresSafeArea(edges: .top)
             .onScrollGeometryChange(for: CGFloat.self) { g in
@@ -106,17 +106,17 @@ struct YUEAuthorView: View {
     private func grid(_ books: [YUEBook], isPad: Bool) -> some View {
         // 同书库网格：iPhone 一行 3 本，iPad 自适应列
         let columns = isPad
-            ? [GridItem(.adaptive(minimum: 140), spacing: 28)]
-            : Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
+            ? [GridItem(.adaptive(minimum: 124), spacing: 24)]
+            : Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3)
         let row = "yperson#" + scope
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: isPad ? 30 : 20) {
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: isPad ? 26 : 16) {
             ForEach(Array(books.enumerated()), id: \.element.id) { i, b in
                 NavigationLink(value: YUEZoom.route(b, row)) {
                     VStack(alignment: .leading, spacing: isPad ? 8 : 6) {
                         YUECover(book: b).aspectRatio(0.69, contentMode: .fit)
                             .bookZoomSource(YUEZoom.src(b.id, row), corner: 4)
                         Text(b.title).font(isPad ? .subheadline.weight(.medium) : .footnote.weight(.medium))
-                            .lineLimit(1)
+                            .lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text(percentText(b)).font(isPad ? .caption : .caption2).foregroundStyle(.secondary)
                             .lineLimit(1)

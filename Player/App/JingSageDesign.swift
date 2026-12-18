@@ -10,10 +10,10 @@ enum JingSage {
     static let text = Color(jhex: 0xEDEDED)
     static let sub = Color(jhex: 0x8A8D96)
     static let accent = Color(jhex: 0x9BC4A8)
-    static let pad: CGFloat = 24
-    static let radius: CGFloat = 16
+    static let pad: CGFloat = 20   // 1.23.460 收一档
+    static let radius: CGFloat = 14
     /// iPad 适配：声音格子按宽度自动排列（iPhone 仍是 3 列）
-    static let grid = [GridItem(.adaptive(minimum: 100, maximum: 170), spacing: 12)]
+    static let grid = [GridItem(.adaptive(minimum: 90, maximum: 150), spacing: 10)]
     /// iPad 适配：播放、混音、我的 等内容限宽居中
     static let maxW: CGFloat = 640
 }
@@ -123,10 +123,10 @@ struct SageDesign: View {
     private func tabItem(_ title: String, _ icon: String, _ t: Tab) -> some View {
         Button { tab = t } label: {
             VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 20))
+                Image(systemName: icon).font(.system(size: 18))
                 Text(title).font(.system(size: 11))
             }
-            .frame(maxWidth: .infinity, minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(tab == t ? JingSage.accent : JingSage.sub)
         }
         .buttonStyle(.plain)
@@ -173,7 +173,7 @@ struct SageSoundLibrary: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(greeting).font(.system(size: 13)).foregroundStyle(JingSage.sub)
                     Text(mixer.isPlaying ? "正在为你播放" : "今晚想听什么")
-                        .font(.system(size: 28, weight: .semibold))
+                        .font(.system(size: 24, weight: .semibold))
                 }
                 .padding(.horizontal, JingSage.pad)
 
@@ -189,7 +189,7 @@ struct SageSoundLibrary: View {
                     }
                 }
                 .font(.system(size: 15))
-                .padding(.horizontal, 14).frame(height: 44)
+                .padding(.horizontal, 13).frame(height: 40)
                 .background(JingSage.card, in: RoundedRectangle(cornerRadius: 12))
                 .padding(.horizontal, JingSage.pad)
 
@@ -203,7 +203,7 @@ struct SageSoundLibrary: View {
                     .padding(.horizontal, JingSage.pad)
                 }
 
-                LazyVGrid(columns: JingSage.grid, spacing: 12) {
+                LazyVGrid(columns: JingSage.grid, spacing: 10) {
                     ForEach(sounds) { s in JingTile(sound: s) }
                 }
                 .padding(.horizontal, JingSage.pad)
@@ -220,7 +220,7 @@ struct SageSoundLibrary: View {
     private func chip(_ t: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(t).font(.system(size: 15))
-                .padding(.horizontal, 16).frame(height: 36)
+                .padding(.horizontal, 14).frame(height: 32)
                 .background(on ? JingSage.accent : JingSage.card, in: Capsule())
                 .foregroundStyle(on ? JingSage.bg : JingSage.text)
         }
@@ -237,7 +237,7 @@ struct JingTile: View {
         let on = mixer.isOn(sound)
         VStack(spacing: 10) {
             Image(systemName: sound.symbol)
-                .font(.system(size: 24, weight: .light))
+                .font(.system(size: 21, weight: .light))
                 .foregroundStyle(on ? JingSage.accent : JingSage.text)
             Text(sound.name).font(.system(size: 13))
                 .foregroundStyle(on ? JingSage.text : JingSage.sub)
@@ -248,7 +248,7 @@ struct JingTile: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 108)
+        .frame(height: 94)
         .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: JingSage.radius, style: .continuous)
             .stroke(on ? JingSage.accent : Color.clear, lineWidth: 1.5))
@@ -306,7 +306,7 @@ struct JingNowBar: View {
             HStack(spacing: -6) {
                 ForEach(mixer.active.prefix(3)) { s in
                     Image(systemName: s.symbol).font(.system(size: 13))
-                        .frame(width: 30, height: 30)
+                        .frame(width: 27, height: 27)
                         .background(JingSage.bg, in: Circle())
                         .overlay(Circle().stroke(JingSage.card, lineWidth: 2))
                 }
@@ -326,7 +326,7 @@ struct JingNowBar: View {
             .accessibilityLabel(mixer.isPlaying ? "暂停" : "播放")
         }
         .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
-        .background(JingSage.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(JingSage.card, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
         .shadow(color: .black.opacity(0.4), radius: 16, y: 6)
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
@@ -363,24 +363,24 @@ struct SagePlayer: View {
             .padding(.horizontal, 12)
 
             ZStack {
-                Circle().fill(JingSage.accent.opacity(0.10)).frame(width: 240)
+                Circle().fill(JingSage.accent.opacity(0.10)).frame(width: 208)
                     .scaleEffect(breathe ? 1.08 : 0.92)
-                Circle().fill(JingSage.accent.opacity(0.18)).frame(width: 160)
+                Circle().fill(JingSage.accent.opacity(0.18)).frame(width: 140)
                     .scaleEffect(breathe ? 0.96 : 1.04)
-                Circle().fill(JingSage.accent.opacity(0.35)).frame(width: 80).blur(radius: 10)
+                Circle().fill(JingSage.accent.opacity(0.35)).frame(width: 70).blur(radius: 10)
             }
-            .frame(height: 260)
+            .frame(height: 228)
             .animation(mixer.isPlaying ? .easeInOut(duration: 4).repeatForever(autoreverses: true) : .easeOut(duration: 0.6),
                        value: breathe)
             .onAppear { breathe = mixer.isPlaying }
             .onChange(of: mixer.isPlaying) { _, p in breathe = p }
 
             VStack(spacing: 6) {
-                Text(mixName).font(.system(size: 28, weight: .semibold))
+                Text(mixName).font(.system(size: 24, weight: .semibold))
                 Text(subtitle)
                     .font(.system(size: 13).monospacedDigit()).foregroundStyle(JingSage.sub)
             }
-            .padding(.bottom, 24)
+            .padding(.bottom, 20)
 
             ScrollView {
                 VStack(spacing: 12) {
@@ -393,7 +393,7 @@ struct SagePlayer: View {
                         }
                         .font(.system(size: 15))
                         .foregroundStyle(JingSage.accent)
-                        .padding(.horizontal, 16).frame(height: 56)
+                        .padding(.horizontal, 14).frame(height: 50)
                         .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
                     }
                     .buttonStyle(.plain)
@@ -404,16 +404,16 @@ struct SagePlayer: View {
 
             HStack {
                 Button { showTimer = true } label: {
-                    Image(systemName: "timer").font(.system(size: 22))
+                    Image(systemName: "timer").font(.system(size: 19))
                         .foregroundStyle(mixer.timerMinutes == nil ? JingSage.sub : JingSage.accent)
-                        .frame(width: 56, height: 56)
+                        .frame(width: 50, height: 50)
                 }
                 .accessibilityLabel("定时关闭")
                 Spacer()
                 Button { mixer.togglePlay() } label: {
                     Image(systemName: mixer.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 28))
-                        .frame(width: 76, height: 76)
+                        .font(.system(size: 24))
+                        .frame(width: 66, height: 66)
                         .background(JingSage.accent, in: Circle())
                         .foregroundStyle(JingSage.bg)
                 }
@@ -427,14 +427,14 @@ struct SagePlayer: View {
                     library.mixes.insert(JingMix(name: mixName, levels: levels), at: 0)
                     saved = true
                 } label: {
-                    Image(systemName: saved ? "heart.fill" : "heart").font(.system(size: 22))
+                    Image(systemName: saved ? "heart.fill" : "heart").font(.system(size: 19))
                         .foregroundStyle(saved ? JingSage.accent : JingSage.sub)
-                        .frame(width: 56, height: 56)
+                        .frame(width: 50, height: 50)
                 }
                 .sensoryFeedback(.success, trigger: saved)
                 .accessibilityLabel(saved ? "已存为混音" : "把当前声音存为混音")
             }
-            .padding(.horizontal, 40).padding(.vertical, 16)
+            .padding(.horizontal, 32).padding(.vertical, 12)
         }
         .frame(maxWidth: JingSage.maxW)
         .frame(maxWidth: .infinity)
@@ -452,7 +452,7 @@ struct SagePlayer: View {
         .sheet(isPresented: $showAdd) {
             NavigationStack {
                 ScrollView {
-                    LazyVGrid(columns: JingSage.grid, spacing: 12) {
+                    LazyVGrid(columns: JingSage.grid, spacing: 10) {
                         ForEach(JingSound.all) { s in JingTile(sound: s) }
                     }
                     .padding(JingSage.pad)
@@ -504,7 +504,7 @@ struct SagePlayer: View {
             .hit44(6)
             .accessibilityLabel("移除\(s.name)")
         }
-        .padding(.horizontal, 16).frame(height: 56)
+        .padding(.horizontal, 14).frame(height: 50)
         .background(JingSage.card.opacity(0.82), in: RoundedRectangle(cornerRadius: JingSage.radius))
     }
 }
@@ -575,7 +575,7 @@ struct SageTimerSheet: View {
                 dismiss()
             } label: {
                 Text("开始").font(.system(size: 17, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 47)
                     .background(JingSage.accent, in: RoundedRectangle(cornerRadius: JingSage.radius))
                     .foregroundStyle(JingSage.bg)
             }
@@ -601,11 +601,11 @@ struct SageMixes: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("我的混音").font(.system(size: 28, weight: .semibold))
+                    Text("我的混音").font(.system(size: 24, weight: .semibold))
                     Spacer()
                     Text("\(library.mixes.count) 个组合").font(.system(size: 13)).foregroundStyle(JingSage.sub)
                 }
-                .padding(.top, 56).padding(.bottom, 8)
+                .padding(.top, 44).padding(.bottom, 8)
 
                 ForEach(library.mixes) { m in mixCard(m) }
 
@@ -618,7 +618,7 @@ struct SageMixes: View {
                     HStack { Image(systemName: "plus"); Text(mixer.active.isEmpty ? "先在声音页选几个声音" : "把当前声音存为新混音") }
                         .font(.system(size: 15))
                         .foregroundStyle(mixer.active.isEmpty ? JingSage.sub : JingSage.accent)
-                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .frame(maxWidth: .infinity, minHeight: 56)
                         .overlay(RoundedRectangle(cornerRadius: JingSage.radius)
                             .stroke(style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
                             .foregroundStyle(JingSage.sub.opacity(0.5)))
@@ -641,13 +641,13 @@ struct SageMixes: View {
                 ForEach(m.sounds.prefix(3)) { s in
                     Image(systemName: s.symbol).font(.system(size: 14))
                         .foregroundStyle(JingSage.accent)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 32, height: 32)
                         .background(JingSage.bg, in: Circle())
                         .overlay(Circle().stroke(JingSage.card, lineWidth: 2))
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(m.name).font(.system(size: 17, weight: .semibold))
+                Text(m.name).font(.system(size: 15, weight: .semibold))
                 Text(m.sounds.map(\.name).joined(separator: " · ")).font(.system(size: 13)).foregroundStyle(JingSage.sub)
             }
             Spacer()
@@ -660,7 +660,7 @@ struct SageMixes: View {
             .buttonStyle(.plain)
             .accessibilityLabel((playing ? "暂停 " : "播放 ") + m.name)
         }
-        .padding(16)
+        .padding(13)
         .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
         .contextMenu {
             Button(role: .destructive) { library.mixes.removeAll { $0.id == m.id } } label: { Label("删除", systemImage: "trash") }
@@ -674,7 +674,7 @@ struct SageMe: View {
     @AppStorage("jing.sceneAnim") private var sceneAnim = true
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("我的").font(.system(size: 28, weight: .semibold)).padding(.top, 56)
+            Text("我的").font(.system(size: 24, weight: .semibold)).padding(.top, 44)
             Toggle(isOn: $sceneAnim) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("背景动画").font(.system(size: 15))
@@ -682,11 +682,11 @@ struct SageMe: View {
                 }
             }
             .tint(JingSage.accent)
-            .padding(.horizontal, 16).frame(height: 64)
+            .padding(.horizontal, 14).frame(height: 56)
             .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
             ForEach(["睡眠记录", "后台播放", "关于 静"], id: \.self) { t in
                 HStack { Text(t).font(.system(size: 15)); Spacer(); Image(systemName: "chevron.right").foregroundStyle(JingSage.sub) }
-                    .padding(.horizontal, 16).frame(height: 56)
+                    .padding(.horizontal, 14).frame(height: 50)
                     .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
             }
             Spacer()

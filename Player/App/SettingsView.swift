@@ -21,7 +21,7 @@ struct SettingsView: View {
                 }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 Section {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         SettingsTile(title: "播放", icon: "slider.horizontal.3") { page = .play }
                         SettingsTile(title: "音画", icon: "play.rectangle") { page = .av }
                         SettingsTile(title: "操控", icon: "hand.tap") { page = .control }
@@ -33,7 +33,7 @@ struct SettingsView: View {
 
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
+                        HStack(spacing: 10) {
                             SourceCard(name: "TMDB", detail: "海报 · 评分 · 简介", color: Color(red: 0.01, green: 0.15, blue: 0.25),
                                        accent: Color(red: 0.0, green: 0.82, blue: 0.67), selected: metaSource != "douban") { metaSource = "tmdb" }
                             SourceCard(name: "豆瓣", detail: "TMDB 海报 + 豆瓣评分简介", color: Color(red: 0.0, green: 0.45, blue: 0.12),
@@ -137,15 +137,15 @@ struct SettingsTile: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 10) {
-                Image(systemName: icon).font(.title2).frame(height: 28)
+            VStack(spacing: 8) {
+                Image(systemName: icon).font(.title3).frame(height: 24)
                 Text(title).font(.subheadline).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
-            .frame(height: 92)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
-            .contentShape(RoundedRectangle(cornerRadius: 22))
+            .frame(height: 80)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+            .contentShape(RoundedRectangle(cornerRadius: 18))
         }
         .buttonStyle(.plain)
     }
@@ -429,12 +429,12 @@ struct SourceCard: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(name).font(.title2.weight(.heavy)).foregroundStyle(accent)
+                Text(name).font(.title3.weight(.heavy)).foregroundStyle(accent)
                 Spacer(minLength: 0)
                 Text(detail).font(.caption).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
             }
-            .padding(12)
-            .frame(width: 170, height: 100, alignment: .leading)
+            .padding(10)
+            .frame(width: 150, height: 88, alignment: .leading)
             .background(color, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Color.white : Color.clear, lineWidth: 3))
             .overlay(alignment: .topTrailing) {
@@ -460,7 +460,7 @@ struct StorageCard: View {
             HStack {
                 Text("空间占用").foregroundStyle(.secondary)
                 Spacer()
-                Text(parts.isEmpty ? "计算中…" : fmt(total)).font(.title3.monospacedDigit())
+                Text(parts.isEmpty ? "计算中…" : fmt(total)).font(.headline.monospacedDigit())
             }
             GeometryReader { g in
                 HStack(spacing: 3) {
@@ -474,7 +474,7 @@ struct StorageCard: View {
                 }
                 .clipShape(Capsule())
             }
-            .frame(height: 18)
+            .frame(height: 15)
             HStack(spacing: 0) {
                 ForEach(Array(parts.enumerated()), id: \.element.id) { i, p in
                     if i > 0 { Spacer(minLength: 6) }
@@ -486,9 +486,9 @@ struct StorageCard: View {
             }
             .minimumScaleFactor(0.7)
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(.horizontal, 14).padding(.vertical, 11)
         .contentShape(Rectangle())
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
         .task { await measure() }
     }
 

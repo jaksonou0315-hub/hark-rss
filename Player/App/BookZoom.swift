@@ -129,7 +129,7 @@ struct BookPersonView: View {
     private var cols: [GridItem] {
         let w = Device.windowSize.width - 32
         let n = (hSize442 == .regular && w >= 560) ? max(3, Int((w + 12) / 162)) : 3
-        return Array(repeating: GridItem(.flexible(), spacing: 12), count: n)
+        return Array(repeating: GridItem(.flexible(), spacing: 10), count: n)
     }
 
     var body: some View {
@@ -137,7 +137,7 @@ struct BookPersonView: View {
         let title = w.names.first ?? name
         let heroCover = w.books.first { $0.cover != nil }?.cover ?? w.shows.first { $0.artwork != nil }?.artwork
         let width = Device.windowSize.width
-        let heroH = min(width * 1.1, 600)
+        let heroH = min(width * 0.96, 520)
         ZStack(alignment: .top) {
             ArtistParallaxBackdrop(scroll: scroll) {
                 BackgroundCrossfade(key: heroCover ?? "", navy: true) // 1.23.447 背景海军蓝，封面本体保留
@@ -150,7 +150,7 @@ struct BookPersonView: View {
                         .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                         .modifier(ArtistParallaxHero(height: heroH))
                     VStack(spacing: 8) {
-                        Text(title).font(.system(size: 34, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
+                        Text(title).font(.system(size: 29, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
                             .multilineTextAlignment(.center).shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                             .modifier(MusicHeaderTitle())
                             .musicStagger(shown, 0, reduceMotion)
@@ -160,7 +160,7 @@ struct BookPersonView: View {
                             .musicStagger(shown, 1, reduceMotion)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 20).padding(.top, -84)
+                    .padding(.horizontal, 16).padding(.top, -72)
 
                     if w.books.isEmpty && w.shows.isEmpty {
                         Text("没有找到这个人的其它作品").font(.footnote).foregroundStyle(.secondary)
@@ -169,7 +169,7 @@ struct BookPersonView: View {
                     if !w.books.isEmpty {
                         Group {
                             sectionTitle("有声书")
-                            LazyVGrid(columns: cols, spacing: 18) {
+                            LazyVGrid(columns: cols, spacing: 14) {
                                 ForEach(Array(w.books.enumerated()), id: \.element.id) { i, b in
                                     bookTile(b).musicRowIn(shown, i, reduceMotion)
                                 }
@@ -181,7 +181,7 @@ struct BookPersonView: View {
                     if !w.shows.isEmpty {
                         Group {
                             sectionTitle("播客")
-                            LazyVGrid(columns: cols, spacing: 18) {
+                            LazyVGrid(columns: cols, spacing: 14) {
                                 ForEach(Array(w.shows.enumerated()), id: \.element.id) { i, s in
                                     showTile(s).musicRowIn(shown, i, reduceMotion)
                                 }

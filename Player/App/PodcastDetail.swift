@@ -25,16 +25,17 @@ enum PodDetailTheme {
     static let bad: Color = Color(red: 0.95, green: 0.42, blue: 0.34)
 }
 
-/// 透明清玻璃底（background 用，内容在玻璃之上）：iOS 26 真 Glass.clear，旧系统/长列表静态面
+/// 透明清玻璃底（background 用，内容在玻璃之上）：iOS 26 真 Glass.clear（含 lite 单集行，465），旧系统静态面回退
 struct PodDetailGlassBG<S: Shape>: View {
     var shape: S
     var lite = false
     var body: some View {
         ZStack {
-            if lite {
+            if #available(iOS 26.0, *) {
+                // 465 lite 同走真清玻璃，tint 按原静态面浓度收淡（无阴影差异保留）
+                Color.clear.glassEffect(Glass.clear.tint(lite ? PodDetailTheme.glass.opacity(0.8) : PodDetailTheme.glass), in: shape)
+            } else if lite {
                 shape.fill(PodDetailTheme.glass.opacity(0.8))
-            } else if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(Glass.clear.tint(PodDetailTheme.glass), in: shape)
             } else {
                 shape.fill(.ultraThinMaterial).opacity(0.30)
                 shape.fill(PodDetailTheme.glass)
@@ -61,10 +62,10 @@ extension View {
 
 /// 播放全部：定版图清玻璃胶囊白字（不再黑胶囊）
 struct PodDetailPrimaryStyle: ButtonStyle {
-    var height: CGFloat = 52
+    var height: CGFloat = 47
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: max(14, height * 0.30), weight: .semibold))
+            .font(.system(size: max(13, height * 0.30), weight: .semibold))
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity)
             .frame(height: max(44, height))
@@ -76,10 +77,10 @@ struct PodDetailPrimaryStyle: ButtonStyle {
 }
 
 struct PodDetailSecondaryStyle: ButtonStyle {
-    var height: CGFloat = 48
+    var height: CGFloat = 44
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: max(14, height * 0.30), weight: .medium))
+            .font(.system(size: max(13, height * 0.30), weight: .medium))
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity)
             .frame(height: max(44, height))
@@ -173,22 +174,22 @@ struct PodcastShowView: View {
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button { dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(PodDetailTheme.ink)
-                    .frame(width: 42, height: 42).podDetailGlassCircle()
+                    .frame(width: 38, height: 38).podDetailGlassCircle()
             }
             .buttonStyle(PodPressStyle())
-            .hit44(1)
+            .hit44(3)
             .accessibilityLabel("返回")
         }
         ToolbarItem(placement: .topBarTrailing) {
             NavigationLink(value: MusicRoute.podcastPage(.search(""))) {
-                Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium))
+                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium))
                     .foregroundStyle(PodDetailTheme.ink)
-                    .frame(width: 42, height: 42).podDetailGlassCircle()
+                    .frame(width: 38, height: 38).podDetailGlassCircle()
             }
             .buttonStyle(PodPressStyle())
-            .hit44(1)
+            .hit44(3)
             .accessibilityLabel("搜索")
         }
     }
@@ -196,8 +197,8 @@ struct PodcastShowView: View {
     private var gone: some View {
         VStack(spacing: 14) {
             Image(systemName: "antenna.radiowaves.left.and.right")
-                .font(.system(size: 36)).foregroundStyle(PodDetailTheme.ink2)
-            Text("已取消订阅").font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 32)).foregroundStyle(PodDetailTheme.ink2)
+            Text("已取消订阅").font(.system(size: 15, weight: .semibold))
         }
     }
 
@@ -333,7 +334,7 @@ struct PodDetailHeader: View {
     }
 
     private var cover: some View {
-        let side: CGFloat = min(m.f(252), max(200, m.width * 0.66))
+        let side: CGFloat = min(m.f(252), max(176, m.width * 0.58))   // 460 封面 66%→58% 屏宽上限
         return MusicCover(cover: show.artwork, size: side, corner: m.f(20), gen: (show.title, show.author))
             .padding(m.f(7))
             .background { PodDetailGlassBG(shape: RoundedRectangle(cornerRadius: m.f(26), style: .continuous)) }
@@ -347,7 +348,7 @@ struct PodDetailHeader: View {
             .overlay(alignment: .topTrailing) {
                 Label("\(show.episodes.count) 集", systemImage: "play.fill")
                     .font(.system(size: m.f(11), weight: .semibold)).foregroundStyle(PodDetailTheme.ink)
-                    .padding(.horizontal, 10).frame(minHeight: 30)
+                    .padding(.horizontal, 9).frame(minHeight: 27)
                     .podDetailGlassCapsule()
                     .padding(m.f(14))
             }
@@ -428,9 +429,9 @@ struct PodDetailHeader: View {
     private func actionLabel(_ icon: String, _ t: String) -> some View {
         VStack(spacing: 5) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(icon == "heart.fill" ? PodDetailTheme.pink : PodDetailTheme.ink)
-                .frame(width: 48, height: 48).podDetailGlassCircle()
+                .frame(width: 42, height: 42).podDetailGlassCircle()
             Text(t).font(.system(size: m.f(11))).foregroundStyle(PodDetailTheme.ink2)
         }
         .contentShape(Rectangle())
@@ -460,9 +461,10 @@ struct PodEpisodeList: View {
                 } label: {
                     Label("排序", systemImage: "arrow.up.arrow.down")
                         .font(.system(size: m.f(12), weight: .medium)).foregroundStyle(PodDetailTheme.ink)
-                        .padding(.horizontal, 12).frame(minHeight: 36)
+                        .padding(.horizontal, 10).frame(minHeight: 33)
                         .podDetailGlassCapsule(lite: true)
                 }
+                .hit44(6)
                 .accessibilityLabel("排序")
             }
             if list.isEmpty {
@@ -505,12 +507,13 @@ struct PodcastEpisodeRow: View {
             VStack(spacing: 5) {
                 Button { toggle(now) } label: {
                     Image(systemName: now && player.playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 14, weight: .bold)).foregroundStyle(PodDetailTheme.ink)
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(PodDetailTheme.ink)
                         .offset(x: now && player.playing ? 0 : 1.5)
-                        .frame(width: 46, height: 46).podDetailGlassCircle()
+                        .frame(width: 41, height: 41).podDetailGlassCircle()
                         .contentShape(Circle())
                 }
                 .buttonStyle(PodPressStyle())
+                .hit44(2)
                 .accessibilityLabel(now && player.playing ? "暂停" : "播放")
                 if resume.finished(tid) {
                     Text("已听").font(.system(size: m.f(10), weight: .medium))
@@ -703,16 +706,16 @@ struct PodDetailMoreSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(store.show(id)?.title ?? "播客")
-                .font(.system(size: 20, weight: .bold, design: .serif)).lineLimit(1)
-                .padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 8)
+                .font(.system(size: 18, weight: .bold, design: .serif)).lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 6)
             row("刷新", "arrow.clockwise", trailing: refreshing ? AnyView(ProgressView().controlSize(.small)) : nil) { refresh() }
             divider
             HStack(spacing: 12) {
                 Image(systemName: "arrow.triangle.2.circlepath").frame(width: 24)
                 Toggle("自动更新", isOn: autoBinding).tint(PodDetailTheme.acc)
             }
-            .font(.system(size: 14))
-            .padding(.horizontal, 24).frame(minHeight: 54)
+            .font(.system(size: 13))
+            .padding(.horizontal, 20).frame(minHeight: 47)
             divider
             Group {
                 row(isFav ? "取消收藏" : "收藏", isFav ? "heart.fill" : "heart", trailing: nil) {
@@ -748,7 +751,7 @@ struct PodDetailMoreSheet: View {
         Binding(get: { store.show(id)?.auto ?? true }, set: { store.setAuto(id, $0) })
     }
 
-    private var divider: some View { Rectangle().fill(PodDetailTheme.line).frame(height: 0.6).padding(.horizontal, 24) }
+    private var divider: some View { Rectangle().fill(PodDetailTheme.line).frame(height: 0.6).padding(.horizontal, 20) }
 
     private func row(_ t: String, _ icon: String, trailing: AnyView?, red: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -759,9 +762,9 @@ struct PodDetailMoreSheet: View {
                 Spacer()
                 if let trailing { trailing }
             }
-            .font(.system(size: 14))
+            .font(.system(size: 13))
             .foregroundStyle(red ? PodDetailTheme.bad : PodDetailTheme.ink)
-            .padding(.horizontal, 24).frame(minHeight: 54)
+            .padding(.horizontal, 20).frame(minHeight: 47)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -792,7 +795,7 @@ struct PodEditSheet: View {
                 ScrollView {
                     PodOptionsForm(opts: $opts, m: m, cream: true)
                         .padding(.horizontal, m.f(20))
-                        .padding(.vertical, 16)
+                        .padding(.vertical, 13)
                 }
             }
             .background { PodAddBackground() }

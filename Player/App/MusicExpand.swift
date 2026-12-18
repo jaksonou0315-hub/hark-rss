@@ -15,9 +15,9 @@ import QuartzCore
 /// 1.23.266 歌词态左上小封面的尺寸与位置（播放页占位、测量、共享封面飞行终点共用一份）
 enum LyricsMiniArt {
     /// 边长（原 56）
-    static let size: CGFloat = 74
+    static let size: CGFloat = 66
     /// 左边距 = 歌词行左边距（LyricsPane .padding(.horizontal, 28)）
-    static let leading: CGFloat = 28
+    static let leading: CGFloat = 24
     /// 顶栏（NowPlayingChrome.top）下方到小封面顶（有声书文稿态用）
     static let top: CGFloat = 24
     /// 1.23.366 音乐歌词态小封面往上提，贴近把手（照用户图2位置；原 24）
@@ -431,12 +431,12 @@ private struct MusicExpandStage: View {
             let from = miniCoverRect(origin: origin, bar: bar)
             let to: CGRect = {
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
-                let cs = book ? max(130, min(size.width * 0.56, size.height - 610, 360)) : NowPlayingChrome.cover(size.width)
+                let cs = book ? max(116, min(size.width * 0.50, size.height - 560, 320)) : NowPlayingChrome.cover(size.width)
                 if small {
                     return CGRect(x: LyricsMiniArt.leading, y: insets.top + (book ? 44 + LyricsMiniArt.top : NowPlayingChrome.top + LyricsMiniArt.musicTop),
                                   width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                 }
-                return book ? CGRect(x: 26, y: insets.top + 120, width: cs, height: cs)
+                return book ? CGRect(x: 22, y: insets.top + 120, width: cs, height: cs)
                             : CGRect(x: (size.width - cs) / 2, y: insets.top + 120, width: cs, height: cs)
             }()
             let r = Self.lerp(from, to, radio ? 0 : cp)

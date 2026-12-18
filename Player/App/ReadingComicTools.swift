@@ -249,7 +249,7 @@ struct ReadTranslateSheet: View {
         .background { TimeMeshBackground().opacity(0.6) }
         .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])
-        .presentationBackground(.ultraThinMaterial)
+        .presentationBackground { ReadToolsSheetGlassBackground() }
     }
 
     private func section(_ t: String, more: Binding<Bool>?) -> some View {
@@ -435,5 +435,16 @@ struct InkReaderTools: View {
         }
         .buttonStyle(.plain)
         .shadow(color: .black.opacity(0.3), radius: 6, y: 1)
+    }
+}
+
+/// 工具面板 sheet 背景真清玻璃：iOS 26 Glass.clear 深色染色（玻璃在内容之下），旧系统回退 ultraThinMaterial
+struct ReadToolsSheetGlassBackground: View {
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear.glassEffect(Glass.clear.tint(Color.black.opacity(0.25)), in: Rectangle()).ignoresSafeArea()
+        } else {
+            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+        }
     }
 }
