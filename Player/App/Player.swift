@@ -830,6 +830,7 @@ struct PlayerView: View {
                 if showControls {
                     HStack {
                         Button { locked = false; scheduleHide() } label: { Image(systemName: "lock.fill").font(.title3).frame(width: 52, height: 52) }
+                            .accessibilityLabel("解锁")
                             .glass(in: Circle(), interactive: true).foregroundStyle(.white)
                             .padding(.leading, 20)
                         Spacer()
@@ -987,9 +988,11 @@ struct PlayerView: View {
     // portrait: rotate/fill left, audio/lock/subtitle right on the picture; bottom: 1.0x −10 ⏯ +10 选集
     private var isLand: Bool { screenSize.width >= screenSize.height }
 
-    private func flat(_ icon: String, size: CGFloat = 44, font: Font = .title2, action: @escaping () -> Void) -> some View {
+    private func flat(_ icon: String, size: CGFloat = 44, font: Font = .title2, label: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: icon).font(font).frame(width: size, height: size).contentShape(Rectangle()) }
             .buttonStyle(.plain).shadow(color: .black.opacity(0.5), radius: 3)
+            .accessibilityLabel(label ?? IconA11y443.label(icon))
+            .hit44(max(0, (44 - size) / 2))
     }
     private var fillIcon: String { curFill == 0 ? "arrow.up.left.and.arrow.down.right" : curFill == 1 ? "arrow.down.right.and.arrow.up.left" : "arrow.left.and.right" }
     private func cycleFill() {
@@ -998,16 +1001,16 @@ struct PlayerView: View {
         flash(["适应屏幕", "填充屏幕", "拉伸铺满"][curFill]); scheduleHide()
     }
     private var rotateBtn: some View {
-        flat(landscape ? "iphone.gen3" : "iphone.gen3.landscape") { landscape.toggle(); setOrientation(portrait: !landscape); scheduleHide() }
+        flat(landscape ? "iphone.gen3" : "iphone.gen3.landscape", label: "旋转屏幕") { landscape.toggle(); setOrientation(portrait: !landscape); scheduleHide() }
     }
-    private var fillBtn: some View { flat(fillIcon) { cycleFill() } }
-    private var lockBtn: some View { flat("lock.open") { locked = true; showControls = true; scheduleHide() } }
+    private var fillBtn: some View { flat(fillIcon, label: "画面填充") { cycleFill() } }
+    private var lockBtn: some View { flat("lock.open", label: "锁定屏幕") { locked = true; showControls = true; scheduleHide() } }
     private var subBtn: some View {
         flat("captions.bubble") { trackSheet = .subtitle; hideTask?.cancel() }
             .opacity(trackSheet == .subtitle ? 0 : 1).scaleEffect(trackSheet == .subtitle ? 0.4 : 1)
     }
     private var audioBtn: some View {
-        flat("waveform") { trackSheet = .audio; hideTask?.cancel() }
+        flat("waveform", label: "音轨") { trackSheet = .audio; hideTask?.cancel() }
             .opacity(trackSheet == .audio ? 0 : 1).scaleEffect(trackSheet == .audio ? 0.4 : 1)
     }
     @ViewBuilder private var listBtn: some View {
@@ -1020,11 +1023,11 @@ struct PlayerView: View {
         // 更多设置 toggles: 上一集/下一集 adds ⏮ ⏭ beside play, 快退/快进 adds −N / +N
         HStack(spacing: isLand ? 44 : (nextButton && seekButtons ? 18 : 32)) {
             if nextButton {
-                flat("backward.end.fill", size: 44, font: .system(size: 24)) { c.playPrev(); scheduleHide() }
+                flat("backward.end.fill", size: 44, font: .system(size: 24), label: "上一集") { c.playPrev(); scheduleHide() }
                     .disabled(c.prevRequest == nil).opacity(c.prevRequest == nil ? 0.35 : 1)
             }
             if seekButtons {
-                flat(Self.seekIcon("gobackward", backStep), size: 52, font: .system(size: 30)) { c.skip(Int32(-backStep)); scheduleHide() }
+                flat(Self.seekIcon("gobackward", backStep), size: 52, font: .system(size: 30), label: "后退\(backStep)秒") { c.skip(Int32(-backStep)); scheduleHide() }
             }
             Button { c.toggle(); scheduleHide() } label: {
                 Group {
@@ -1034,11 +1037,12 @@ struct PlayerView: View {
                 .frame(width: 60, height: 56).contentShape(Rectangle())
             }
             .buttonStyle(.plain).shadow(color: .black.opacity(0.5), radius: 3)
+            .accessibilityLabel(c.isPlaying ? "暂停" : "播放")
             if seekButtons {
-                flat(Self.seekIcon("goforward", fwdStep), size: 52, font: .system(size: 30)) { c.skip(Int32(fwdStep)); scheduleHide() }
+                flat(Self.seekIcon("goforward", fwdStep), size: 52, font: .system(size: 30), label: "前进\(fwdStep)秒") { c.skip(Int32(fwdStep)); scheduleHide() }
             }
             if nextButton {
-                flat("forward.end.fill", size: 44, font: .system(size: 24)) { c.playNext(); scheduleHide() }
+                flat("forward.end.fill", size: 44, font: .system(size: 24), label: "下一集") { c.playNext(); scheduleHide() }
                     .disabled(c.nextRequest == nil).opacity(c.nextRequest == nil ? 0.35 : 1)
             }
         }
@@ -1064,16 +1068,16 @@ struct PlayerView: View {
             VStack(spacing: 0) {
                 // top: back + title | picture in picture, settings
                 HStack(spacing: 10) {
-                    flat("xmark", size: 40, font: .title2.weight(.semibold)) { close() }   // 用户要求：X，不要返回箭头
+                    flat("xmark", size: 40, font: .title2.weight(.semibold), label: "关闭播放器") { close() }   // 用户要求：X，不要返回箭头
                     Text(c.title).font(.title3.weight(.semibold)).lineLimit(1)
                         .shadow(color: .black.opacity(0.5), radius: 3)
                     Spacer(minLength: 12)
                     // 1.23.165 去掉顶栏静止的画质徽章，只留开播时的动态徽章
-                    flat(dmOn ? "text.bubble.fill" : "text.bubble") {
+                    flat(dmOn ? "text.bubble.fill" : "text.bubble", label: dmOn ? "关闭弹幕" : "开启弹幕") {
                         dmOn.toggle()
                         flash(dmOn ? (dm.status.isEmpty ? "弹幕已开启" : dm.status) : "弹幕已关闭"); scheduleHide()
                     }
-                    flat("pip.enter") { if SamplePiP.supported { c.pipBox.toggle() } else { flash("这台设备不支持画中画") } }
+                    flat("pip.enter", label: "画中画") { if SamplePiP.supported { c.pipBox.toggle() } else { flash("这台设备不支持画中画") } }
                     flat("gearshape") { trackSheet = .more; hideTask?.cancel() }
                         .opacity(trackSheet == .more ? 0 : 1)
                 }
@@ -1115,10 +1119,10 @@ struct PlayerView: View {
     private var transport: some View {
                     HStack(spacing: 22) {
                         if nextButton, c.prevRequest != nil {
-                            roundButton("backward.end.fill", size: 48) { c.playPrev() }
+                            roundButton("backward.end.fill", size: 48, label: "上一集") { c.playPrev() }
                         }
                         if seekButtons {
-                            roundButton(Self.seekIcon("gobackward", backStep), size: 56, font: .title2) { c.skip(Int32(-backStep)); scheduleHide() }
+                            roundButton(Self.seekIcon("gobackward", backStep), size: 56, font: .title2, label: "后退\(backStep)秒") { c.skip(Int32(-backStep)); scheduleHide() }
                         }
                         Button { c.toggle(); scheduleHide() } label: {
                             Group {
@@ -1128,18 +1132,21 @@ struct PlayerView: View {
                             .frame(width: 96, height: 66)
                         }
                         .glass(in: Capsule(), interactive: true)
+                        .accessibilityLabel(c.isPlaying ? "暂停" : "播放")
                         if seekButtons {
-                            roundButton(Self.seekIcon("goforward", fwdStep), size: 56, font: .title2) { c.skip(Int32(fwdStep)); scheduleHide() }
+                            roundButton(Self.seekIcon("goforward", fwdStep), size: 56, font: .title2, label: "前进\(fwdStep)秒") { c.skip(Int32(fwdStep)); scheduleHide() }
                         }
                         if nextButton, c.nextRequest != nil {
-                            roundButton("forward.end.fill", size: 48) { c.playNext() }
+                            roundButton("forward.end.fill", size: 48, label: "下一集") { c.playNext() }
                         }
                     }
                     }
 
-    private func roundButton(_ icon: String, size: CGFloat = 52, font: Font = .title3, action: @escaping () -> Void) -> some View {
+    private func roundButton(_ icon: String, size: CGFloat = 52, font: Font = .title3, label: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: icon).font(font).frame(width: size, height: size) }
             .glass(in: Circle(), interactive: true)
+            .accessibilityLabel(label ?? IconA11y443.label(icon))
+            .hit44(max(0, (44 - size) / 2))
     }
 
     /// Episode strip (bottom-left list button): thumbnails with 第 N 集 / 第 S 季, 第 N 集.
@@ -1197,8 +1204,8 @@ struct PlayerView: View {
                         Button { ManualSegments.setCreditsFromEnd(c.segKey, max(0, c.lengthMs - c.timeMs)); c.reloadSegments(); flash("已把当前位置设为片尾开始") } label: { Label("当前位置设为片尾开始", systemImage: "backward.frame") }
                         Button(role: .destructive) { ManualSegments.clear(c.segKey); c.reloadSegments(); flash("已清除手动片头片尾") } label: { Label("清除手动片头片尾", systemImage: "xmark.circle") }
                     } label: { moreRow("forward.end", "跳过片头片尾") { Image(systemName: "chevron.down").foregroundStyle(.white.opacity(0.7)) } }
-                    moreRow("backward.end", "上一集 / 下一集按钮") { Toggle("", isOn: $nextButton).labelsHidden() }
-                    moreRow("arrow.clockwise", "快退 / 快进按钮") { Toggle("", isOn: $seekButtons).labelsHidden() }
+                    moreRow("backward.end", "上一集 / 下一集按钮") { Toggle("", isOn: $nextButton).labelsHidden().accessibilityLabel("上一集 / 下一集按钮") }
+                    moreRow("arrow.clockwise", "快退 / 快进按钮") { Toggle("", isOn: $seekButtons).labelsHidden().accessibilityLabel("快退 / 快进按钮") }
                     Button { closePanel(); snapshot() } label: { moreRow("camera", "截图") { EmptyView() } }
                 }
             }
@@ -1259,6 +1266,7 @@ struct PlayerView: View {
             Image(systemName: "captions.bubble").frame(width: 40, height: 40)
         }
         .glass(in: Circle(), interactive: true)
+        .accessibilityLabel("字幕").hit44(2)
     }
 
     private var audioMenu: some View {
@@ -1266,6 +1274,7 @@ struct PlayerView: View {
             Image(systemName: "waveform").frame(width: 40, height: 40)
         }
         .glass(in: Circle(), interactive: true)
+        .accessibilityLabel("音轨").hit44(2)
     }
 
     private var speedMenu: some View {
@@ -1387,6 +1396,7 @@ struct PlayerView: View {
             Image(systemName: "forward.end.alt").frame(width: 40, height: 40)
         }
         .glass(in: Circle(), interactive: true)
+        .accessibilityLabel("跳过片头片尾").hit44(2)
     }
     static func seekIcon(_ base: String, _ s: Int) -> String {
         [5, 10, 15, 30, 45, 60].contains(s) ? "\(base).\(s)" : base
@@ -1738,6 +1748,7 @@ struct TrackSheet: View {
             Button { if !path.isEmpty { path.removeLast() } } label: {
                 Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28).contentShape(Rectangle())
             }.buttonStyle(.plain)
+            .accessibilityLabel("返回").hit44(6)
             Text(t).font(.system(size: 14, weight: .semibold))
             Spacer()
         }

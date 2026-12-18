@@ -163,60 +163,24 @@ extension AlbumLook {
     }
 }
 
-/// 背景本体（一层）：底色 → 模糊封面（铺满裁切）→ 一道竖向压暗渐变
-/// （navy 时换深蓝紫遮罩 + 固定光晕）。1.23.355 专辑页 / 歌手页背景动画由
-/// CinematicBackdropOverlay 另行叠加（默认开、无专属配色开关），本层仍只负责静态封面氛围
+/// 背景本体（一层）：navy（音乐专辑/歌手/播放）= 1.23.447 中性深海军蓝，
+/// 传入的封面图/主色一律不画、不延续；非 navy（有声书等）保持原模糊封面 + 压暗渐变
 struct DynamicAlbumBackground: View {
     let image: UIImage?
     let accentColor: Color?
-    /// 1.23.310 音乐页统一深蓝紫背景：深海军蓝底占主导，封面模糊层降透明度且只顶部渐隐透出，
-    /// 深蓝紫遮罩顶 0.32/中 0.52/底 0.78 + 固定亮粉紫/荧光粉/电光蓝/蓝紫光晕，封面颜色不整页染色。
-    /// 有声书/播客不传，保持原封面氛围
     var navy = false
 
     var body: some View {
-        ZStack {
-            if navy {
-                LinearGradient(colors: [MusicHomePalette.base, MusicHomePalette.baseDeep],
-                               startPoint: .top, endPoint: .bottom)
-            } else {
+        if navy {
+            MusicNavyBackdrop()
+        } else {
+            ZStack {
                 Color.black
-            }
-            if let image {
-                Color.clear.overlay {
-                    Image(uiImage: image).resizable().scaledToFill()
-                }.clipped()
-                // 1.23.361 navy 改毛玻璃：预模糊封面放大铺满整屏重模糊（alpha 顶 0.96 底 0.90，
-                // 不再只顶部透氛围），alpha 并入 mask，不再 opacity+mask 双重压暗
-                .mask {
-                    if navy {
-                        LinearGradient(stops: [.init(color: .white.opacity(0.96), location: 0),
-                                               .init(color: .white.opacity(0.94), location: 0.30),
-                                               .init(color: .white.opacity(0.92), location: 0.55),
-                                               .init(color: .white.opacity(0.90), location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                    } else {
-                        Color.white
-                    }
+                if let image {
+                    Color.clear.overlay {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    }.clipped()
                 }
-            }
-            if navy {
-                // 1.23.361 毛玻璃：深蓝紫遮罩减轻（顶 0.18/中 0.24/底 0.42）让色块透出，
-                // 固定光晕收一档不抢封面色；白雾面纱由调用页叠 MusicFrostedVeil
-                LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.18), location: 0),
-                                       .init(color: MusicHomePalette.base.opacity(0.24), location: 0.45),
-                                       .init(color: MusicHomePalette.base.opacity(0.42), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [Color.white.opacity(0.05), .clear],
-                               center: UnitPoint(x: 0.88, y: 0.02), startRadius: 0, endRadius: 340)
-                RadialGradient(colors: [Color.white.opacity(0.04), .clear],
-                               center: UnitPoint(x: -0.05, y: 0.42), startRadius: 0, endRadius: 300)
-                RadialGradient(colors: [Color.white.opacity(0.05), .clear],
-                               center: UnitPoint(x: 1.05, y: 0.40), startRadius: 0, endRadius: 320)
-                RadialGradient(colors: [Color.white.opacity(0.04), .clear],
-                               center: UnitPoint(x: 0.05, y: 0.95), startRadius: 0, endRadius: 280)
-            } else {
-                // 原两道黑渐变叠加合并为一道（等效压暗不变，少一层全屏渐变）
                 LinearGradient(stops: [.init(color: .black.opacity(0.18), location: 0),
                                        .init(color: (accentColor ?? .black).opacity(0.18), location: 0.33),
                                        .init(color: .black.opacity(0.72), location: 0.66),
@@ -251,17 +215,21 @@ struct BackgroundCrossfade: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            if navy { MusicHomePalette.baseDeep } else { Color.black }
-            if let c = current { layer(c) }
-            if let n = incoming { layer(n).id(n.key).transition(.opacity) }
+        // 1.23.447 navy（音乐页）直接中性海军蓝，不加载封面模糊图/主色、不回调 onLook
+        if navy {
+            MusicNavyBackdrop().allowsHitTesting(false)
+        } else {
+            ZStack {
+                Color.black
+                if let c = current { layer(c) }
+                if let n = incoming { layer(n).id(n.key).transition(.opacity) }
+            }
+            .allowsHitTesting(false)
+            .onDisappear {
+                if incoming != nil { current = nil }
+            }
+            .task(id: key + "|" + (fallback ?? "")) { await load() }
         }
-        .allowsHitTesting(false)
-        .onDisappear {
-            // 被盖住 / 离开：丢掉正在淡出的旧层（只留当前这张，回来不闪）
-            if incoming != nil { current = nil }
-        }
-        .task(id: key + "|" + (fallback ?? "")) { await load() }   // 1.23.315 fallback 变化也重载
     }
 
     private func layer(_ l: AlbumLook.Look) -> some View {
@@ -425,7 +393,6 @@ enum MusicNav {
     static func open(_ route: MusicRoute) -> Bool {
         // 播放页不在覆盖层（有声书 sheet 里中途换成音乐的情况）或当前没有音乐页面：退回原来的 sheet
         guard MusicExpand.shared.isOpen, let stack = visible.values.first else { return false }
-        if case .album(let id, _) = route { AlbumLook.prefetch(MusicStore.shared.album(id)?.cover) }
         MusicExpand.shared.collapse()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 380_000_000)

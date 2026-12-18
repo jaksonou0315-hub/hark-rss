@@ -896,6 +896,8 @@ struct ReadingComicReader: View {
                 .glass(in: Circle(), interactive: true)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(IconA11y443.label(icon))
+        .hit44(2)
     }
 
     private var topBar: some View {
@@ -919,8 +921,10 @@ struct ReadingComicReader: View {
             Spacer(minLength: 4)
             // 收起 / 展开下方工具面板
             circleButton("chevron.down") { withAnimation(.snappy) { showTools.toggle() } }
+                .accessibilityLabel(showTools ? "收起工具面板" : "展开工具面板")
                 .rotationEffect(.degrees(showTools ? 0 : 180))
             circleButton(pageMark != nil ? "heart.fill" : "heart", on: pageMark != nil) { toggleMark() }
+                .accessibilityLabel(pageMark != nil ? "取消标记本页" : "标记本页")
                 .disabled(vm.count == 0)
         }
         .padding(.horizontal, 14)
@@ -1001,6 +1005,8 @@ struct ReadingComicReader: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(showThumbs ? "收起缩略图" : "显示缩略图")
+            .hit44(4)
         }
         .padding(.horizontal, 4)
         .frame(height: 40)
@@ -1017,6 +1023,8 @@ struct ReadingComicReader: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(i == vm.page ? Color.white : .white.opacity(0.12), lineWidth: i == vm.page ? 2.5 : 0.8) }
                             .onTapGesture { jump(i) }
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityLabel("第\(i + 1)页")
                             .id(i)
                     }
                 }

@@ -6,6 +6,9 @@ import SwiftUI
 // 页码点，台名 + FM 描边芯片 / 正在播放·分类 / 当前歌名或已收听，FM 频率刻度卡，上一台 / 播放 / 下一台
 // 大清玻璃圆钮，音量胶囊，收藏 / 分享一整条分栏胶囊；iPad 两栏同步（右栏加快速切台）。
 // 功能不变，不加图中底部菜单；下拉或点返回收起。
+// 447 一屏适配：不再滚动，按屏宽/屏高算 fit 同乘封面玻璃泡、台名、FM 刻度卡、控制键、音量、
+// 收藏分享的尺寸/字号/间距（393x852 基准 fit 约 0.82、封面约 60% 屏宽），小屏保 44pt 触控、
+// iPad 放大到 1.15；背景早中晚复古奶油与台标原色不变，玻璃仍在内容之下。
 
 struct RadioPlayerView: View {
     @ObservedObject private var radio = RadioStore.shared
@@ -154,50 +157,80 @@ struct RadioPlayerView: View {
     // MARK: 一栏（手机 / 窄屏）
 
     private func stackLayout(_ s: RadioStation, size: CGSize) -> some View {
-        let colW: CGFloat = min(size.width * 0.88, 520)
-        let cover: CGFloat = min(size.width * 0.68, size.height * 0.33, 320)
-        return ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 16) {
-                RadioCreamCover(station: s, size: cover)
-                    .padding(.top, 8)
-                RadioPlayerDots()
-                RadioCreamTitle(station: s)
-                RadioDialCard(station: s)
-                RadioCreamTransport(station: s)
-                RadioCreamVolume()
-                RadioCreamFavShare(station: s)
-            }
-            .frame(width: colW)
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 28)
+        // 一屏预算（fit=1）：封面底垫 16 + 页码点 5 + 标题 84（另预留台名第二行 32）+ 刻度卡 121
+        // + 控制键 104 + 音量 62 + 收藏分享 64 + 六段间距 66 + 上下垫 12 = 566，取 572 留余量。
+        // 顶栏固定 54（44 触控 + 上下垫）；size 为安全区尺寸（393x852 时约 393x759）。
+        let colW: CGFloat = min(size.width * 0.88, size.width >= 700 ? 560 : 520)
+        let availH: CGFloat = max(size.height - 54, 320)
+        let coverCap: CGFloat = min(size.width * 0.60, availH * 0.335, 340)
+        var fit: CGFloat = min(max((availH - coverCap) / 572, 0.72), 1.15, colW / 300)
+        var cover: CGFloat = min(coverCap, availH - 572 * fit)
+        if cover < 120 {
+            cover = 120
+            fit = max((availH - cover) / 572, 0.5)
         }
+        let gap: CGFloat = 11 * fit
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            RadioCreamCover(station: s, size: cover, fit: fit)
+                .padding(.bottom, gap)
+            RadioPlayerDots(fit: fit)
+                .padding(.bottom, gap)
+            RadioCreamTitle(station: s, fit: fit)
+                .padding(.bottom, gap)
+            RadioDialCard(station: s, fit: fit)
+                .padding(.bottom, gap)
+            RadioCreamTransport(station: s, fit: fit)
+                .padding(.bottom, gap)
+            RadioCreamVolume(fit: fit)
+                .padding(.bottom, gap)
+            RadioCreamFavShare(station: s, fit: fit)
+            Spacer(minLength: 0)
+        }
+        .frame(width: colW)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.top, 2 * fit)
+        .padding(.bottom, 10 * fit)
     }
 
     // MARK: 两栏（iPad 宽）
 
     private func splitLayout(_ s: RadioStation, size: CGSize) -> some View {
+        // 两栏同样一屏不滚动：右栏预算（fit=1）刻度卡 121 + 控制键 104 + 音量 62 + 收藏分享 64
+        // + 快速切台 112 + 四段间距 56 + 上下垫 24 = 543；左栏封面 + 165（含台名第二行预留）。
         let total: CGFloat = min(size.width - 64, 1080)
         let left: CGFloat = total * 0.46
         let right: CGFloat = total - left - 48
-        let cover: CGFloat = min(left - 20, size.height * 0.52, 440)
+        let availH: CGFloat = max(size.height - 54, 320)
+        let cover: CGFloat = min(left - 20, availH * 0.50, 400)
+        let fit: CGFloat = min(1.15, availH / 543, right / 300, max((availH - cover) / 165, 0.5))
+        let gap: CGFloat = 14 * fit
         return HStack(alignment: .center, spacing: 48) {
-            VStack(spacing: 18) {
-                RadioCreamCover(station: s, size: cover)
-                RadioPlayerDots()
-                RadioCreamTitle(station: s)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                RadioCreamCover(station: s, size: cover, fit: fit)
+                    .padding(.bottom, gap)
+                RadioPlayerDots(fit: fit)
+                    .padding(.bottom, gap)
+                RadioCreamTitle(station: s, fit: fit)
+                Spacer(minLength: 0)
             }
             .frame(width: left)
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 20) {
-                    RadioDialCard(station: s)
-                    RadioCreamTransport(station: s)
-                    RadioCreamVolume()
-                    RadioCreamFavShare(station: s)
-                    RadioQuickSwitch(current: s.id)
-                }
-                .padding(.vertical, 24)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                RadioDialCard(station: s, fit: fit)
+                    .padding(.bottom, gap)
+                RadioCreamTransport(station: s, fit: fit)
+                    .padding(.bottom, gap)
+                RadioCreamVolume(fit: fit)
+                    .padding(.bottom, gap)
+                RadioCreamFavShare(station: s, fit: fit)
+                    .padding(.bottom, gap)
+                RadioQuickSwitch(current: s.id, fit: fit)
+                Spacer(minLength: 0)
             }
             .frame(width: right)
+            .padding(.vertical, 12 * fit)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -206,18 +239,19 @@ struct RadioPlayerView: View {
 /// 快速切台：一排小台标，当前台琥珀框；换台时滚到中间（iPad 两栏）
 struct RadioQuickSwitch: View {
     let current: UUID
+    var fit: CGFloat = 1
     @ObservedObject private var radio = RadioStore.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("快速切台").font(.headline).foregroundStyle(RadioVintage.inkSub)
+        VStack(alignment: .leading, spacing: 12 * fit) {
+            Text("快速切台").font(.system(size: 17 * fit, weight: .semibold)).foregroundStyle(RadioVintage.inkSub)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 14) {
+                    LazyHStack(spacing: 14 * fit) {
                         ForEach(radio.stations) { s in item(s) }
                     }
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, 4)
+                    .padding(.vertical, 6 * fit)
+                    .padding(.horizontal, 4 * fit)
                 }
                 .scrollClipDisabled()
                 .onAppear { proxy.scrollTo(current, anchor: .center) }
@@ -233,11 +267,11 @@ struct RadioQuickSwitch: View {
         return Button {
             RadioToast.shared.showIf(RadioPlay.tap(s))
         } label: {
-            RadioLogo(station: s, size: 60, letter: true)
-                .padding(4)
+            RadioLogo(station: s, size: 60 * fit, letter: true)
+                .padding(4 * fit)
                 .overlay {
                     if on {
-                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        RoundedRectangle(cornerRadius: 17 * fit, style: .continuous)
                             .stroke(RadioVintage.amber, lineWidth: 3)
                     }
                 }

@@ -85,28 +85,15 @@ enum PDOF {
     }
 }
 
-/// 播放页 / 歌词页共用背景
+/// 1.23.447 背景极光/封面色全清：不再拉伸封面做背景（封面本体在页面内容里保留），统一中性深海军蓝。
 struct PDOFBackground: View {
     var cover: String?
     var fallback: Color
-    @State private var img: UIImage?
     var body: some View {
-        GeometryReader { g in
-            ZStack {
-                fallback
-                if let img {
-                    Image(uiImage: img).resizable().scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height).clipped()
-                        .transition(.opacity)
-                }
-            }
-            .animation(.easeInOut(duration: 0.5), value: img)
-            .task(id: "\(cover ?? "")|\(Int(g.size.width))") {
-                let s = g.size.width > 0 ? g.size : Device.windowSize
-                img = await PDOF.image(cover: cover, size: s)
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
+        LinearGradient(colors: [Color(red: 0.090, green: 0.098, blue: 0.224),
+                                Color(red: 0.051, green: 0.055, blue: 0.137)],
+                       startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 }

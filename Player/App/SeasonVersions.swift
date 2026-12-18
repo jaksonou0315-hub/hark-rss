@@ -100,7 +100,7 @@ struct SeasonVersionSheet: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("选择第 \(season ?? 1) 季的版本")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Image(systemName: "xmark") } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭") } }
         }
         .presentationDetents([.medium, .large])
     }

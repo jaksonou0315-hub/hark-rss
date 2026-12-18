@@ -448,6 +448,7 @@ struct PodcastAddFlow: View {
                         .frame(width: 32, height: 44)
                 }
                 .buttonStyle(.plain).foregroundStyle(PodAddTheme.ink2)
+                .hit44(6)
                 .accessibilityLabel("清除")
             }
             if link.isEmpty {
@@ -527,6 +528,7 @@ struct PodcastAddFlow: View {
                             .frame(width: 32, height: 44)
                     }
                     .buttonStyle(.plain).foregroundStyle(PodAddTheme.ink2)
+                    .hit44(6)
                     .accessibilityLabel("清除搜索")
                 }
             }

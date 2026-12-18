@@ -321,13 +321,9 @@ struct MusicHomeView: View {
         Group {
             if !store.loaded || !bookStore.loaded {
                 ProgressView().tint(.white).controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)   // 1.23.93 不再是黑底一条色带
-            } else if MusicStore.allTracks.isEmpty && MusicStore.allFolders.isEmpty && !radio && !podcast {
-                ContentUnavailableView {
-                    Label("音乐库是空的", systemImage: "music.note.list")
-                } description: {
-                    Text("在「文件源」里长按存放音乐的文件夹，选「添加到音乐库」，再选目录里的内容（音乐、有声书、环境音）。所有网盘、WebDAV、SMB、Emby 和 Jellyfin 都可以。")
-                }
             } else {
+                // 空音乐库也进通道分页：顶部胶囊照常显示，可切电台 / 播客 / 有声书；
+                // 空提示只占音乐这一页（pageContent 里），不再整页挡住通道入口
                 // 1.23.273 通道分段控件：顶部胶囊固定，下面每个通道一页，左右滑 / 点胶囊切换（同一个弹簧）
                 channelBody
             }
@@ -384,7 +380,7 @@ struct MusicHomeView: View {
         .background { if kind == .music && !radio && !podcast && !channelOn { MusicUnifiedBackdrop() } else { MusicBackdrop() } }
         .environment(\.colorScheme, .dark)
         // 1.23.282 通道页：标题不再显示（导航栏中间换成通道胶囊；标题字仍留给推入页的返回键用），一律小标题栏
-        .navigationTitle(radio ? "电台" : podcast ? "播客" : (store.kindsPresent.contains(kind) ? kind.title : "音乐"))
+        .navigationTitle(radio ? "电台" : podcast ? "播客" : (channelKinds.contains(kind) ? kind.title : "音乐"))
         .navigationBarTitleDisplayMode(channelOn || bookPage ? .inline : .automatic)     // 1.23.272 有声书首页顶部是「晚上好」大标题，导航栏标题改小
         .toolbar(.visible, for: .navigationBar)
         .modifier(MusicPageMark())
@@ -393,8 +389,8 @@ struct MusicHomeView: View {
             if channelOn {
                 ToolbarItem(placement: .principal) {
                     // 1.23.295 主页滚动收缩时胶囊连续淡出（结构/功能不动，滚回顶部恢复）
-                    MusicHomeScrollFade(active: kind == .music && tab == 5 && q.isEmpty && !radio && !podcast) {
-                        MusicChannelBarHeader(kinds: store.kindsPresent, kind: $kind, radio: $radio, podcast: $podcast, barWidth: barW)
+                    MusicHomeScrollFade(active: kind == .music && tab == 5 && q.isEmpty && !radio && !podcast && !libraryEmpty) {
+                        MusicChannelBarHeader(kinds: channelKinds, kind: $kind, radio: $radio, podcast: $podcast, barWidth: barW)
                     }
                 }
             }
@@ -423,7 +419,7 @@ struct MusicHomeView: View {
                     } else {
                         musicMenuItems
                     }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
                 }
             }
         }
@@ -464,18 +460,29 @@ struct MusicHomeView: View {
 
     // MARK: 1.23.273 通道分页（音乐 / 有声书 / 电台 / 播客 …，顺序跟胶囊一样；环境音点了是打开「静」，不是页）
 
-    /// 1.23.282 是否显示通道分页（加载完、库不空或在电台 / 播客）；显示时导航栏中间放通道胶囊
+    /// 音乐库完全为空（没歌也没文件夹）
+    private var libraryEmpty: Bool {
+        MusicStore.allTracks.isEmpty && MusicStore.allFolders.isEmpty
+    }
+
+    /// 通道胶囊 / 分页用的类型：空库时也带上有声书（没文件夹时 kindsPresent 里没有它），
+    /// 这样空库也能切到有声书页；库不空时原样用 kindsPresent，结构不变
+    private var channelKinds: [MusicKind] {
+        let ks: [MusicKind] = store.kindsPresent
+        if libraryEmpty && !ks.contains(.audiobook) { return ks + [.audiobook] }
+        return ks
+    }
+
+    /// 1.23.282 是否显示通道分页（加载完就显示，空库也显示）；显示时导航栏中间放通道胶囊
     private var channelOn: Bool {
-        if !store.loaded || !bookStore.loaded { return false }
-        let empty: Bool = MusicStore.allTracks.isEmpty && MusicStore.allFolders.isEmpty
-        return !empty || radio || podcast
+        store.loaded && bookStore.loaded
     }
 
     /// 当前选中的通道 key（和胶囊的 key 一样："music" / "audiobook" / "radio" / "podcast"）
     private var selectedKey: String {
         if radio { return "radio" }
         if podcast { return "podcast" }
-        let ks: [MusicKind] = store.kindsPresent
+        let ks: [MusicKind] = channelKinds
         if kind != .ambient && ks.contains(kind) { return kind.rawValue }
         return MusicKind.music.rawValue
     }
@@ -485,7 +492,7 @@ struct MusicHomeView: View {
     }
 
     private var channelBody: some View {
-        let kinds: [MusicKind] = store.kindsPresent
+        let kinds: [MusicKind] = channelKinds
         let keys: [String] = pageKeys(kinds)
         let cur: String = selectedKey
         let bookIndex: Int? = keys.firstIndex(of: MusicKind.audiobook.rawValue)
@@ -591,6 +598,15 @@ struct MusicHomeView: View {
             MusicPodcastSection()
         } else if let mk = MusicKind(rawValue: k), mk != .music {
             bookPageContent(mk)
+        } else if libraryEmpty {
+            // 空音乐库：空提示只占音乐页，顶部胶囊 / 左右滑仍可切电台 / 播客 / 有声书
+            ContentUnavailableView {
+                Label("音乐库是空的", systemImage: "music.note.list")
+            } description: {
+                Text("在「文件源」里长按存放音乐的文件夹，选「添加到音乐库」，再选目录里的内容（音乐、有声书、环境音）。所有网盘、WebDAV、SMB、Emby 和 Jellyfin 都可以。也可以先点顶部胶囊去电台、播客或有声书。")
+            }
+            .frame(maxWidth: .infinity, minHeight: 420)
+            .padding(.top, 32)
         } else {
             // 1.23.275 iPad：音乐页内容量宽度（主页排行 / 最近添加并排、格子列数），全屏很宽时限宽居中
             VStack(alignment: .leading, spacing: 16) { musicPageContent }
@@ -735,7 +751,7 @@ struct MusicHomeView: View {
     }
 
     private func match(_ s: String) -> Bool { store.matches(s, q) }
-    private var bookPage: Bool { !radio && !podcast && kind == .audiobook && store.kindsPresent.contains(.audiobook) }
+    private var bookPage: Bool { !radio && !podcast && kind == .audiobook && channelKinds.contains(.audiobook) }
 
     // MARK: 多选删除源文件
 
@@ -1166,6 +1182,7 @@ struct MusicHomeView: View {
                         Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(Color.white)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
+                    .accessibilityLabel("更多")
                 }
             }
             Text(f.title).font(.system(size: 15, weight: .semibold)).lineLimit(2)
@@ -1668,7 +1685,7 @@ struct MusicListView: View {
                         Button { name = p.name; renaming = true } label: { Label("重命名", systemImage: "pencil") }
                         Button(role: .destructive) { confirmDelete = true } label: { Label("删除歌单", systemImage: "trash") }
                     }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
             }
             if playlist != nil { ToolbarItem(placement: .topBarTrailing) { ZhEditButton() } }
         }
@@ -1793,8 +1810,10 @@ struct MiniPlayerBar: View {
                 Spacer(minLength: 0)
                 if player.loading && !compact { ProgressView().controlSize(.small) }
                 Button { player.toggle() } label: { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(compact ? .body : .title3).frame(width: compact ? 30 : 40, height: compact ? 30 : 40) }
+                    .accessibilityLabel(player.playing ? "暂停" : "播放").hit44(compact ? 7 : 2)
                 if !compact {
                     Button { player.next() } label: { Image(systemName: "forward.fill").font(.title3).frame(width: 40, height: 40) }
+                        .accessibilityLabel("下一首").hit44(2)
                 }
             }
             .foregroundStyle(.white)

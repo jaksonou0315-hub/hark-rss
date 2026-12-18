@@ -167,6 +167,8 @@ struct ReadingHomeView: View {
             }
             .buttonStyle(.plain)
             .glass(in: Circle(), interactive: true)
+            .accessibilityLabel("添加书籍")
+            .hit44(2)
         }
         .padding(.horizontal, 16)
     }
@@ -1110,6 +1112,8 @@ private struct EbookPageHeader<Trailing: View>: View {
                 }
                 .buttonStyle(.plain)
                 .glass(in: Circle(), interactive: true)
+                .accessibilityLabel("返回")
+                .hit44(2)
                 Spacer()
                 trailing()
             }
@@ -1368,6 +1372,8 @@ struct EbookBookDetailView: View {
                             .frame(width: 40, height: 40).contentShape(Circle())
                     }
                     .buttonStyle(.plain).glass(in: Circle(), interactive: true)
+                    .accessibilityLabel("返回")
+                    .hit44(2)
                     Spacer()
                 }
                 .padding(.horizontal, 16).padding(.top, 8)
@@ -1393,6 +1399,8 @@ struct EbookBookDetailView: View {
                     .frame(width: 40, height: 40).contentShape(Circle())
             }
             .buttonStyle(.plain).glass(in: Circle(), interactive: true)
+            .accessibilityLabel("返回")
+            .hit44(2)
             Spacer()
             Text("书籍详情").font(.subheadline.weight(.medium)).foregroundStyle(Color(white: 0.35))
             Spacer()
@@ -1602,6 +1610,8 @@ struct EbookBookDetailView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("打开这一章")
+            .hit44(5)
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
         .background { if isCur { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(ReadingHomeView.amber.opacity(0.16)).padding(.horizontal, 6) } }

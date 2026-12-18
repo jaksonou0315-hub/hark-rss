@@ -1,13 +1,16 @@
 import SwiftUI
 
 // MARK: - 1.23.394 电台播放页复刻定版图部件（玻璃泡大封面 / 页码点 / 标题 / FM 刻度卡 / 大玻璃圆钮 / 音量 / 收藏分享）
-// 比例照图（393 屏宽）：玻璃泡约 68% 屏宽、厚清玻璃环，FM 深色胶囊压泡底；台名 27 粗体 + FM 描边芯片；
+// 比例照图（393 屏宽）：玻璃泡厚清玻璃环，FM 深色胶囊压泡底；台名 27 粗体 + FM 描边芯片；
 // 刻度卡 / 音量 / 收藏分享约 88% 屏宽圆角玻璃；上一台 / 下一台 72、播放 104 清玻璃圆钮。
+// 447 一屏适配：各部件带 fit 缩放（RadioPlayerView 按屏宽/屏高算，393x852 时约 0.82），
+// 尺寸/字号/间距同乘 fit，封面单独按屏宽 60% 与可用高 33.5% 取小，整页不滚动一屏看全。
 
 /// 玻璃泡大封面：厚透明清玻璃环 + 圆形封面 + 高光，底部深色 FM 胶囊（电平 + 频率 MHz，读不出频率显格式）
 struct RadioCreamCover: View {
     let station: RadioStation
     let size: CGFloat
+    var fit: CGFloat = 1
     @ObservedObject private var player = MusicPlayer.shared
 
     private var live: Bool { RadioStore.shared.station(for: player.current)?.id == station.id }
@@ -37,9 +40,9 @@ struct RadioCreamCover: View {
             .frame(width: size, height: size)
             .shadow(color: RadioVintage.brown.opacity(0.30), radius: size * 0.09, y: size * 0.04)
             fmCapsule
-                .offset(y: 16)
+                .offset(y: 16 * fit)
         }
-        .padding(.bottom, 16)
+        .padding(.bottom, 16 * fit)
     }
 
     @ViewBuilder private var coverFace: some View {
@@ -61,16 +64,16 @@ struct RadioCreamCover: View {
     }
 
     private var fmCapsule: some View {
-        HStack(spacing: 8) {
-            RadioLevel(color: .white, on: live && player.playing, bars: 4, height: 11)
+        HStack(spacing: 8 * fit) {
+            RadioLevel(color: .white, on: live && player.playing, bars: 4, height: 11 * fit)
             Text(fmText)
-                .font(.subheadline.weight(.bold))
+                .font(.system(size: 15 * fit, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(Color.white)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 16)
-        .frame(height: 36)
+        .padding(.horizontal, 16 * fit)
+        .frame(height: 36 * fit)
         .background {
             Capsule().fill(RadioVintage.brown.opacity(0.55))
             RadioGlassSurface(shape: Capsule(), tint: RadioVintage.brown.opacity(0.18), interactive: true)
@@ -85,11 +88,12 @@ struct RadioCreamCover: View {
 
 /// 玻璃泡下页码点（照图：一长两圆，静态指示）
 struct RadioPlayerDots: View {
+    var fit: CGFloat = 1
     var body: some View {
-        HStack(spacing: 6) {
-            Capsule().fill(RadioVintage.ink).frame(width: 16, height: 5)
-            Circle().fill(RadioVintage.ink.opacity(0.35)).frame(width: 5, height: 5)
-            Circle().fill(RadioVintage.ink.opacity(0.35)).frame(width: 5, height: 5)
+        HStack(spacing: 6 * fit) {
+            Capsule().fill(RadioVintage.ink).frame(width: 16 * fit, height: 5 * fit)
+            Circle().fill(RadioVintage.ink.opacity(0.35)).frame(width: 5 * fit, height: 5 * fit)
+            Circle().fill(RadioVintage.ink.opacity(0.35)).frame(width: 5 * fit, height: 5 * fit)
         }
         .accessibilityHidden(true)
     }
@@ -98,35 +102,36 @@ struct RadioPlayerDots: View {
 /// 台名 + FM 描边芯片 / 正在播放·分类 / 当前歌名或已收听（真实数据，不写假主持人）
 struct RadioCreamTitle: View {
     let station: RadioStation
+    var fit: CGFloat = 1
     @ObservedObject private var player = MusicPlayer.shared
 
     private var live: Bool { RadioStore.shared.station(for: player.current)?.id == station.id }
 
     var body: some View {
-        VStack(spacing: 7) {
-            HStack(spacing: 9) {
+        VStack(spacing: 7 * fit) {
+            HStack(spacing: 9 * fit) {
                 Text(station.name)
-                    .font(.system(size: 27, weight: .heavy))
+                    .font(.system(size: 27 * fit, weight: .heavy))
                     .foregroundStyle(RadioVintage.ink)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.65)
                 if let f = RadioFreq.label(station) {
-                    HStack(spacing: 4) {
-                        Circle().fill(RadioVintage.ink).frame(width: 5, height: 5)
+                    HStack(spacing: 4 * fit) {
+                        Circle().fill(RadioVintage.ink).frame(width: 5 * fit, height: 5 * fit)
                         Text(f)
-                            .font(.caption.weight(.bold))
+                            .font(.system(size: 12 * fit, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(RadioVintage.ink)
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 9 * fit)
+                    .padding(.vertical, 4 * fit)
                     .background { Capsule().stroke(RadioVintage.ink.opacity(0.35), lineWidth: 1) }
                     .fixedSize()
                 }
             }
             Text(subtitle)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 15 * fit, weight: .medium))
                 .foregroundStyle(RadioVintage.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -138,7 +143,7 @@ struct RadioCreamTitle: View {
     @ViewBuilder private var thirdLine: some View {
         if let now = nowTitle {
             Text(now)
-                .font(.footnote)
+                .font(.system(size: 13 * fit))
                 .foregroundStyle(RadioVintage.inkSub)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -146,7 +151,7 @@ struct RadioCreamTitle: View {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 Text("已收听 " + RadioListenClock.text(RadioListenClock.shared.elapsed(ctx.date))
                      + " · " + RadioStore.formatLabel(station))
-                    .font(.footnote)
+                    .font(.system(size: 13 * fit))
                     .monospacedDigit()
                     .foregroundStyle(RadioVintage.inkSub)
                     .lineLimit(1)
@@ -169,6 +174,7 @@ struct RadioCreamTitle: View {
 /// FM 频率刻度卡：FM 频率 / MHz 头，刻度 + 针上白气泡，底部细轨（照图）
 struct RadioDialCard: View {
     let station: RadioStation
+    var fit: CGFloat = 1
 
     private var frac: CGFloat {
         let v: Double = min(max(RadioFreq.value(station.name) ?? 98, 87.5), 108)
@@ -176,40 +182,41 @@ struct RadioDialCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 7) {
+        VStack(alignment: .leading, spacing: 2 * fit) {
+            HStack(spacing: 7 * fit) {
                 Image(systemName: "dot.radiowaves.left.and.right")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 14 * fit, weight: .semibold))
                     .foregroundStyle(RadioVintage.ink)
                 Text("FM 频率")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15 * fit, weight: .semibold))
                     .foregroundStyle(RadioVintage.ink)
                 Spacer()
                 Text("MHz")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 14 * fit, weight: .medium))
                     .foregroundStyle(RadioVintage.inkSub)
             }
-            RadioDialScale(freq: RadioFreq.value(station.name), onCream: true, showBubble: true)
+            RadioDialScale(freq: RadioFreq.value(station.name), onCream: true, showBubble: true, scale: fit)
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(RadioVintage.ink.opacity(0.14)).frame(height: 3)
+                    Capsule().fill(RadioVintage.ink.opacity(0.14)).frame(height: max(3 * fit, 2))
                     Capsule().fill(RadioVintage.amberGradient)
-                        .frame(width: max(g.size.width * frac, 3), height: 3)
+                        .frame(width: max(g.size.width * frac, 3), height: max(3 * fit, 2))
                 }
             }
-            .frame(height: 3)
-            .padding(.top, 4)
+            .frame(height: max(3 * fit, 2))
+            .padding(.top, 4 * fit)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
+        .padding(.horizontal, 20 * fit)
+        .padding(.vertical, 16 * fit)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .radioGlass(28, tint: RadioVintage.creamGlassTint)
+        .radioGlass(28 * fit, tint: RadioVintage.creamGlassTint)
     }
 }
 
 /// 上一台 / 播放 / 下一台大清玻璃圆钮（照图 72 / 104 / 72）
 struct RadioCreamTransport: View {
     let station: RadioStation
+    var fit: CGFloat = 1
     @ObservedObject private var radio = RadioStore.shared
     @ObservedObject private var player = MusicPlayer.shared
 
@@ -224,15 +231,15 @@ struct RadioCreamTransport: View {
             Spacer()
             step("forward.end.fill", 1, label: "下一台")
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, 22 * fit)
     }
 
     private func step(_ icon: String, _ d: Int, label: String) -> some View {
         Button { RadioToast.shared.showIf(RadioPlay.step(d, from: station)) } label: {
             Image(systemName: icon)
-                .font(.system(size: 24, weight: .semibold))
+                .font(.system(size: 24 * fit, weight: .semibold))
                 .foregroundStyle(RadioVintage.ink)
-                .frame(width: 72, height: 72)
+                .frame(width: 72 * fit, height: 72 * fit)
                 .radioGlassCircle(tint: RadioVintage.creamGlassTint)
                 .contentShape(Circle())
         }
@@ -249,14 +256,14 @@ struct RadioCreamTransport: View {
                     ProgressView().tint(RadioVintage.ink).controlSize(.large)
                 } else {
                     Image(systemName: on ? "pause.fill" : "play.fill")
-                        .font(.system(size: 38, weight: .bold))
+                        .font(.system(size: 38 * fit, weight: .bold))
                         .foregroundStyle(RadioVintage.ink)
-                        .offset(x: on ? 0 : 3)
+                        .offset(x: on ? 0 : 3 * fit)
                 }
             }
-            .frame(width: 104, height: 104)
+            .frame(width: 104 * fit, height: 104 * fit)
             .radioGlassCircle(tint: RadioVintage.creamGlassTint)
-            .shadow(color: RadioVintage.brown.opacity(0.28), radius: 18, y: 6)
+            .shadow(color: RadioVintage.brown.opacity(0.28), radius: 18 * fit, y: 6 * fit)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -266,19 +273,20 @@ struct RadioCreamTransport: View {
 
 /// 音量胶囊（照图：喇叭小 / 大两端，细轨白圆钮为系统滑杆）
 struct RadioCreamVolume: View {
+    var fit: CGFloat = 1
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 14 * fit) {
             Image(systemName: "speaker.fill")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 15 * fit, weight: .semibold))
                 .foregroundStyle(RadioVintage.ink)
             SystemVolumeSlider(tint: UIColor(RadioVintage.brown))
-                .frame(height: 34)
+                .frame(height: 34 * fit)
             Image(systemName: "speaker.wave.3.fill")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 17 * fit, weight: .semibold))
                 .foregroundStyle(RadioVintage.ink)
         }
-        .padding(.horizontal, 24)
-        .frame(minHeight: 62)
+        .padding(.horizontal, 24 * fit)
+        .frame(minHeight: 62 * fit)
         .radioGlassCapsule(tint: RadioVintage.creamGlassTint)
     }
 }
@@ -286,6 +294,7 @@ struct RadioCreamVolume: View {
 /// 收藏 / 分享一整条分栏玻璃胶囊（照图：左收藏右分享，中间细分隔，各带小字）
 struct RadioCreamFavShare: View {
     let station: RadioStation
+    var fit: CGFloat = 1
     @ObservedObject private var radio = RadioStore.shared
 
     var body: some View {
@@ -293,10 +302,10 @@ struct RadioCreamFavShare: View {
             favButton
             Rectangle()
                 .fill(RadioVintage.ink.opacity(0.18))
-                .frame(width: 1, height: 36)
+                .frame(width: 1, height: 36 * fit)
             shareButton
         }
-        .frame(minHeight: 64)
+        .frame(minHeight: 64 * fit)
         .radioGlassCapsule(tint: RadioVintage.creamGlassTint)
     }
 
@@ -306,16 +315,16 @@ struct RadioCreamFavShare: View {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { radio.toggleFav(station.id) }
             RadioToast.shared.show(fav ? "已取消收藏" : "已收藏 \(station.name)")
         } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: 2 * fit) {
                 Label(fav ? "已收藏" : "收藏", systemImage: fav ? "heart.fill" : "heart")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 16 * fit, weight: .semibold))
                     .foregroundStyle(fav ? Color(red: 0.93, green: 0.25, blue: 0.32) : RadioVintage.ink)
                     .symbolEffect(.bounce, value: fav)
                 Text(fav ? "已存入我的电台" : "存入我的电台")
-                    .font(.caption)
+                    .font(.system(size: 12 * fit))
                     .foregroundStyle(RadioVintage.inkSub)
             }
-            .frame(maxWidth: .infinity, minHeight: 64)
+            .frame(maxWidth: .infinity, minHeight: 64 * fit)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -335,15 +344,15 @@ struct RadioCreamFavShare: View {
     }
 
     private var shareLabel: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 2 * fit) {
             Label("分享", systemImage: "square.and.arrow.up")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 16 * fit, weight: .semibold))
                 .foregroundStyle(RadioVintage.ink)
             Text("发送给朋友")
-                .font(.caption)
+                .font(.system(size: 12 * fit))
                 .foregroundStyle(RadioVintage.inkSub)
         }
-        .frame(maxWidth: .infinity, minHeight: 64)
+        .frame(maxWidth: .infinity, minHeight: 64 * fit)
         .contentShape(Rectangle())
     }
 }

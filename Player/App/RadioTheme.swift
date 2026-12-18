@@ -316,6 +316,8 @@ struct RadioDialScale: View {
     let freq: Double?
     var onCream: Bool = false
     var showBubble: Bool = false
+    /// 447 播放页一屏缩放（主页小刻度默认 1 不变）
+    var scale: CGFloat = 1
 
     private var value: Double { min(max(freq ?? 98, 87.5), 108) }
     private var tick: Color { onCream ? RadioVintage.ink.opacity(0.45) : RadioVintage.cream.opacity(0.55) }
@@ -329,7 +331,7 @@ struct RadioDialScale: View {
                 needle(w)
             }
         }
-        .frame(height: showBubble ? 62 : 44)
+        .frame(height: (showBubble ? 62 : 44) * scale)
         .accessibilityHidden(true)
     }
 
@@ -338,49 +340,49 @@ struct RadioDialScale: View {
     }
 
     private func ticks(_ w: CGFloat) -> some View {
-        let top: CGFloat = showBubble ? 26 : 8
+        let top: CGFloat = (showBubble ? 26 : 8) * scale
         return ZStack(alignment: .topLeading) {
             ForEach(88...108, id: \.self) { f in
                 let major: Bool = f % 4 == 0
                 Rectangle()
                     .fill(tick)
-                    .frame(width: major ? 1.6 : 1, height: major ? 13 : 7)
+                    .frame(width: major ? 1.6 : 1, height: (major ? 13 : 7) * scale)
                     .offset(x: x(Double(f), w) - 0.5, y: top)
             }
             // 1.23.394 播放页照定版图刻度字 87.5 / 92.0 / 96.5 / 101.0 / 104.5 / 108.0；主页小刻度不变
             let labels: [Double] = showBubble ? [87.5, 92.0, 96.5, 101.0, 104.5, 108.0] : [88, 92, 96, 100, 104, 108]
             ForEach(labels, id: \.self) { f in
                 Text(showBubble ? String(format: "%.1f", f) : String(Int(f)))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10 * scale, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(labelInk)
-                    .frame(width: 34)
-                    .offset(x: min(max(x(f, w) - 17, -4), w - 30), y: top + 16)
+                    .frame(width: 34 * scale)
+                    .offset(x: min(max(x(f, w) - 17 * scale, -4 * scale), w - 30 * scale), y: top + 16 * scale)
             }
         }
     }
 
     private func needle(_ w: CGFloat) -> some View {
         let nx: CGFloat = x(value, w)
-        let top: CGFloat = showBubble ? 24 : 4
+        let top: CGFloat = (showBubble ? 24 : 4) * scale
         return ZStack(alignment: .topLeading) {
             Rectangle()
                 .fill(showBubble ? RadioVintage.ink : RadioVintage.amber)
-                .frame(width: 2.4, height: showBubble ? 34 : 20)
+                .frame(width: 2.4, height: (showBubble ? 34 : 20) * scale)
                 .shadow(color: RadioVintage.amber.opacity(0.8), radius: 4)
                 .offset(x: nx - 1.2, y: top)
             if showBubble {
                 Text(RadioFreq.text(value))
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 11 * scale, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(RadioVintage.ink)
-                    .padding(.horizontal, 10)
-                    .frame(height: 22)
+                    .padding(.horizontal, 10 * scale)
+                    .frame(height: 22 * scale)
                     .background {
                         Capsule().fill(Color.white.opacity(0.85))
                         RadioGlassSurface(shape: Capsule(), tint: RadioVintage.creamGlassTint, interactive: true)
                     }
-                    .offset(x: min(max(nx - 22, 0), max(w - 48, 0)), y: 0)
+                    .offset(x: min(max(nx - 22 * scale, 0), max(w - 48 * scale, 0)), y: 0)
             }
         }
     }

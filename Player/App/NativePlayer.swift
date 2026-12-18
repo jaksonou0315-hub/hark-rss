@@ -330,7 +330,7 @@ struct NativePlayerView: View {
             // AVPlayerViewController already shows its own close X in a full-screen cover; ours only on error
             if m.errorText != nil {
                 HStack {
-                    Button { close() } label: { Image(systemName: "xmark").frame(width: 40, height: 40) }
+                    Button { close() } label: { Image(systemName: "xmark").frame(width: 40, height: 40) }.accessibilityLabel("关闭").hit44(2)
                         .glass(in: Circle(), interactive: true).foregroundStyle(.white)
                     Spacer()
                 }.padding(.horizontal, 16).padding(.top, 8).transition(.opacity)

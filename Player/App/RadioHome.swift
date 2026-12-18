@@ -183,7 +183,8 @@ struct MusicRadioSection: View {
     }
 
     private var hotGrid: some View {
-        let cols: Int = wide ? 3 : 2
+        // 1.23.442 iPad 横屏热门卡不再三列巨卡：按实测宽多列（卡宽约 250），手机两列 / 竖屏三列原样
+        let cols: Int = wide ? max(3, Int((width + 12) / 262)) : 2
         let items: [RadioStation] = Array(filtered.prefix(cols * 3))
         let pid: UUID? = playingId
         let gap: CGFloat = 12
@@ -412,6 +413,7 @@ struct RadioNowCard: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .hit44(1)
         .accessibilityLabel(fav ? "取消收藏" : "收藏")
     }
 
@@ -426,6 +428,7 @@ struct RadioNowCard: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .hit44(1)
             .accessibilityLabel("分享")
         }
     }
@@ -440,6 +443,7 @@ struct RadioNowCard: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .hit44(1)
         .accessibilityLabel(label)
     }
 }

@@ -1,20 +1,25 @@
 import SwiftUI
 
-// MARK: - 1.23.396 播客专辑页照定版图改版：背景封面颜色渐变（取色压暗，不是海报图），
+// MARK: - 1.23.396 播客专辑页照定版图改版：背景原封面颜色渐变（1.23.447 改中性深海军蓝，见下），
 // 全部液态玻璃 2.0 透明清玻璃（封面盖略大玻璃框、播放全部/继续收听/收藏分享更多/排序/单集行），
 // 文字白 / 浅灰，布局功能不变。简介「更多」原地展开/收起（原切介绍标签在折叠下方看不见，像没反应）。
 // 功能不变：播放全部、继续收听、收藏、分享、更多（刷新 / 自动更新 / 编辑 / 拷贝 RSS / 取消订阅）、
 // 节目 · 介绍 · 相似推荐标签、单集排序与长按菜单、下拉刷新、iPad 两栏。顶部 / 底部原菜单不动。
 
 
-// MARK: - 1.23.396 专辑页深色封面色主题（只给本页，播客其他页奶油风不动）
+// MARK: - 专辑页深色主题（只给本页及更多弹窗，播客其他页奶油风不动）
+// 1.23.447 封面色 / 极光色全清：背景中性深海军蓝，强调改浅蓝灰，粉只留收藏 / 正在播放；
+// good / bad 是语义色（已听 / 取消订阅），不随封面变，保留。
 
 enum PodDetailTheme {
     static let ink: Color = .white
     static let ink2: Color = Color(white: 0.78)
     static let ink3: Color = Color(white: 0.58)
     static let line: Color = Color.white.opacity(0.14)
-    static let acc: Color = Color(red: 0.910, green: 0.463, blue: 0.176)
+    /// 中性强调（链接 / 剩余时长 / 标签 / 开关 tint）：浅蓝灰，同有声书 accent
+    static let acc: Color = AudiobookTheme.accent
+    /// 粉：只留收藏 / 正在播放等重点
+    static let pink: Color = AudiobookTheme.pink
     static let glass: Color = Color.white.opacity(0.10)
     static let good: Color = Color(red: 0.35, green: 0.85, blue: 0.45)
     static let bad: Color = Color(red: 0.95, green: 0.42, blue: 0.34)
@@ -85,49 +90,13 @@ struct PodDetailSecondaryStyle: ButtonStyle {
     }
 }
 
-/// 背景：封面提取颜色整屏渐变（同有声书 367/369 取色，压暗保白字），不是海报图本身
+/// 背景：1.23.447 中性深海军蓝整屏渐变（同有声书 AudiobookNavyBackdrop），
+/// 不再取封面色 / 极光光晕；cover 参数保留兼容旧调用（专辑页 / 更多弹窗 / 专辑更多弹窗共用）
 struct PodDetailBackdrop: View {
     var cover: String?
-    @State private var palette: AlbumPalette?
-    @State private var loadedKey: String?
 
     var body: some View {
-        let c: Color = palette.map { AudiobookTint.accent($0) }
-            ?? Color(red: 0.45, green: 0.36, blue: 0.28)
-        ZStack {
-            LinearGradient(colors: [c.mix(with: Color.black, by: 0.52),
-                                    c.mix(with: Color.black, by: 0.70),
-                                    c.mix(with: Color.black, by: 0.88)],
-                           startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [c.opacity(0.32), Color.clear],
-                           center: UnitPoint(x: 0.5, y: 0.16), startRadius: 0, endRadius: 460)
-            LinearGradient(colors: [Color.white.opacity(0.06), Color.clear, Color.black.opacity(0.30)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .animation(.easeInOut(duration: 0.45), value: loadedKey)
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .task(id: cover) { await load() }
-    }
-
-    private func load() async {
-        guard let cover, !cover.isEmpty else { palette = nil; loadedKey = nil; return }
-        if loadedKey == cover { return }
-        var p: AlbumPalette? = AlbumPaletteStore.cached(cover)
-        if p == nil {
-            await AlbumPaletteStore.ready()
-            p = AlbumPaletteStore.cached(cover)
-        }
-        if p == nil, let img = await ArtworkManager.shared.image(cover, .thumb), let cg = img.cgImage {
-            p = await Task.detached(priority: .utility) { () -> AlbumPalette? in
-                AlbumLook.dominant(cg)
-            }.value
-            if let p { AlbumPaletteStore.put(p, cover) }
-        }
-        if Task.isCancelled { return }
-        palette = p
-        loadedKey = cover
+        AudiobookNavyBackdrop()
     }
 }
 
@@ -209,6 +178,7 @@ struct PodcastShowView: View {
                     .frame(width: 42, height: 42).podDetailGlassCircle()
             }
             .buttonStyle(PodPressStyle())
+            .hit44(1)
             .accessibilityLabel("返回")
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -218,6 +188,7 @@ struct PodcastShowView: View {
                     .frame(width: 42, height: 42).podDetailGlassCircle()
             }
             .buttonStyle(PodPressStyle())
+            .hit44(1)
             .accessibilityLabel("搜索")
         }
     }
@@ -369,7 +340,7 @@ struct PodDetailHeader: View {
             .overlay {
                 RoundedRectangle(cornerRadius: m.f(26), style: .continuous)
                     .stroke(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.3),
-                                                    PodDetailTheme.acc.opacity(0.22)],
+                                                    Color.white.opacity(0.18)],
                                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
                     .allowsHitTesting(false)
             }
@@ -431,7 +402,7 @@ struct PodDetailHeader: View {
 
     private var actionRow: some View {
         HStack(spacing: 0) {
-            actionItem(show.isFav ? "heart.fill" : "heart", "收藏") {
+            actionItem(show.isFav ? "heart.fill" : "heart", "收藏", a11y: show.isFav ? "取消收藏" : "收藏") {
                 PodcastStore.shared.toggleFav(show.id)
                 PodToast.shared.show(show.isFav ? "已取消收藏" : "已收藏")
             }
@@ -447,18 +418,18 @@ struct PodDetailHeader: View {
         }
     }
 
-    private func actionItem(_ icon: String, _ t: String, action: @escaping () -> Void) -> some View {
+    private func actionItem(_ icon: String, _ t: String, a11y: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) { actionLabel(icon, t) }
             .buttonStyle(PodPressStyle())
             .frame(maxWidth: .infinity)
-            .accessibilityLabel(t)
+            .accessibilityLabel(a11y ?? t)
     }
 
     private func actionLabel(_ icon: String, _ t: String) -> some View {
         VStack(spacing: 5) {
             Image(systemName: icon)
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(icon == "heart.fill" ? PodDetailTheme.acc : PodDetailTheme.ink)
+                .foregroundStyle(icon == "heart.fill" ? PodDetailTheme.pink : PodDetailTheme.ink)
                 .frame(width: 48, height: 48).podDetailGlassCircle()
             Text(t).font(.system(size: m.f(11))).foregroundStyle(PodDetailTheme.ink2)
         }
@@ -568,7 +539,7 @@ struct PodcastEpisodeRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(titleText)
                     .font(.system(size: m.f(14), weight: .semibold))
-                    .foregroundStyle(now ? PodDetailTheme.acc : PodDetailTheme.ink)
+                    .foregroundStyle(now ? PodDetailTheme.pink : PodDetailTheme.ink)
                     .lineLimit(2).minimumScaleFactor(0.85)
                     .multilineTextAlignment(.leading)
                 if let sum = episode.summary, !sum.isEmpty {
@@ -783,6 +754,7 @@ struct PodDetailMoreSheet: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon).frame(width: 24)
+                    .foregroundStyle(icon == "heart.fill" ? PodDetailTheme.pink : (red ? PodDetailTheme.bad : PodDetailTheme.ink))
                 Text(t)
                 Spacer()
                 if let trailing { trailing }

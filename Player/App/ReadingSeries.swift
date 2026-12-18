@@ -120,6 +120,7 @@ struct ReadingSeriesView: View {
         HStack {
             Button { dismiss() } label: { Image(systemName: "chevron.left").font(.headline).frame(width: 44, height: 44) }
                 .buttonStyle(.plain).glass(in: Circle(), interactive: true)
+                .accessibilityLabel("返回")
             Spacer()
         }
         .padding(.horizontal, 16)
@@ -129,6 +130,7 @@ struct ReadingSeriesView: View {
         HStack {
             Button { dismiss() } label: { Image(systemName: "chevron.left").font(.headline).frame(width: 44, height: 44) }
                 .buttonStyle(.plain).glass(in: Circle(), interactive: true)
+                .accessibilityLabel("返回")
             Spacer()
             LockedMenu {
                 Section {
@@ -152,6 +154,7 @@ struct ReadingSeriesView: View {
             } label: {
                 Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44).glass(in: Circle(), interactive: true)
             }
+            .accessibilityLabel("更多操作")
         }
         .padding(.horizontal, 16)
     }
@@ -424,6 +427,7 @@ struct ReadingChapterListView: View {
                         HStack(spacing: 12) {
                             Button { dismiss() } label: { Image(systemName: "chevron.left").font(.headline).frame(width: 44, height: 44) }
                                 .buttonStyle(.plain).glass(in: Circle(), interactive: true)
+                                .accessibilityLabel("返回")
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("卷与章节").font(.title2.bold())
                                 Text("\(b.title) · \(b.chapters.count) 项").font(.footnote).foregroundStyle(.white.opacity(0.7)).lineLimit(1)

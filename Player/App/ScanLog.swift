@@ -102,11 +102,11 @@ struct ScanLogView: View {
         .navigationTitle("刮削日志").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: ScanLog.fileURL) { Image(systemName: "square.and.arrow.up") }
+                ShareLink(item: ScanLog.fileURL) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("分享日志")
                     .disabled(lines.isEmpty)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { askClear = true } label: { Image(systemName: "trash") }
+                Button { askClear = true } label: { Image(systemName: "trash") }.accessibilityLabel("清空日志")
             }
         }
         .refreshable { lines = await ScanLog.shared.read() }

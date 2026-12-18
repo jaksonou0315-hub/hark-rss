@@ -101,6 +101,8 @@ struct ReadComicToolsPanel: View {
                         .frame(width: 40, height: 40).contentShape(Circle())
                         .glass(in: Circle(), interactive: true)
                 }
+                .accessibilityLabel("翻页手势")
+                .hit44(2)
                 Spacer(minLength: 0)
             }
             // 底部
@@ -133,6 +135,8 @@ struct ReadFilterBar: View {
                     .contentShape(Circle())
                     .glass(in: Circle(), interactive: true)
             }
+            .accessibilityLabel("无滤镜")
+            .hit44(2)
             Button { vm.updateFX { $0.intensity = ($0.intensity + 1) % 3 } } label: {
                 ReadChip(title: vm.fx.intensityName, icon: "arrow.triangle.2.circlepath")
             }
@@ -157,6 +161,8 @@ struct ReadFilterBar: View {
                     .frame(width: 40, height: 40).contentShape(Circle())
                     .glass(in: Circle(), interactive: true)
             }
+            .accessibilityLabel("关闭滤镜条")
+            .hit44(2)
         }
         .buttonStyle(.plain)
         .padding(8)
@@ -412,6 +418,8 @@ struct InkReaderTools: View {
                         .contentShape(Circle())
                         .glass(in: Circle(), interactive: true)
                 }
+                .accessibilityLabel("更多")
+                .hit44(3)
             }
             HStack(spacing: 6) {
                 Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(.white.opacity(0.7))

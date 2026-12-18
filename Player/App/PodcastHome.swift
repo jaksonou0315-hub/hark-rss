@@ -131,6 +131,7 @@ struct PodHomeTopBar: View {
                     .frame(width: 42, height: 42).podAddGlassCircle()
             }
             .buttonStyle(PodPressStyle())
+            .hit44(1)
             .accessibilityLabel("搜索")
             Button(action: onMore) {
                 Image(systemName: "ellipsis")
@@ -145,6 +146,7 @@ struct PodHomeTopBar: View {
                     }
             }
             .buttonStyle(PodPressStyle())
+            .hit44(1)
             .accessibilityLabel("更多")
         }
     }
@@ -393,7 +395,7 @@ struct PodUpdateCard: View {
                     }
             }
             .buttonStyle(PodPressStyle())
-            .accessibilityLabel("播放 " + item.episode.title)
+            .accessibilityLabel((now && player.playing ? "暂停 " : "播放 ") + item.episode.title)
             NavigationLink(value: MusicRoute.podcast(item.show.id)) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.episode.title)

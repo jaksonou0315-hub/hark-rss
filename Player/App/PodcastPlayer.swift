@@ -46,6 +46,7 @@ struct PodcastPlayerView: View {
                     .frame(width: 42, height: 42).podAddGlassCircle()
             }
             .buttonStyle(PodPressStyle())
+            .hit44(1)
             .accessibilityLabel("收起")
             Spacer()
             if let x, let u = PodcastStore.url(x.episode.url) {
@@ -55,6 +56,7 @@ struct PodcastPlayerView: View {
                         .frame(width: 42, height: 42).podAddGlassCircle()
                 }
                 .buttonStyle(PodPressStyle())
+                .hit44(1)
                 .accessibilityLabel("分享")
             }
             Button { showQueue = true } label: {
@@ -63,6 +65,7 @@ struct PodcastPlayerView: View {
                     .frame(width: 42, height: 42).podAddGlassCircle()
             }
             .buttonStyle(PodPressStyle())
+            .hit44(1)
             .accessibilityLabel("播放列表")
         }
         .padding(.horizontal, m.f(20))
