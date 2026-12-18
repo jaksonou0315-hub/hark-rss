@@ -204,9 +204,8 @@ struct TagChip: View {
     let text: String
     var body: some View {
         Text(text).font(Ink.caption).foregroundStyle(Ink.ink)
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.6), lineWidth: 0.6))
+            .padding(.horizontal, 9).frame(height: 28)
+            .background { Color.clear.glass(in: Capsule()) }   // 1.23.427 真 Glass.clear
     }
 }
 
@@ -247,6 +246,45 @@ struct ImportJobsCard: View {
 
 enum ImportPicker { case files, folder }
 
+
+/// 1.23.426 漫画分镜纸底：白纸 + 网点（右上/右下）+ 速度线（右上）+ 分镜框线，纯 Canvas 静态绘制
+struct MangaPaperBackground: View {
+    var body: some View {
+        ZStack {
+            Color(red: 0.985, green: 0.98, blue: 0.965)
+            Canvas { ctx, size in
+                let ink = Color.black
+                // 网点：右上与右下两团，点径随位置渐小
+                for row in 0..<14 {
+                    for col in 0..<12 {
+                        let x = size.width - 150 + CGFloat(col) * 13
+                        let y = CGFloat(row) * 13 - 10
+                        let r = max(0.6, 2.6 - CGFloat(col + row) * 0.09)
+                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r * 2, height: r * 2)), with: .color(ink.opacity(0.28)))
+                        let bx = size.width - 170 + CGFloat(col) * 14
+                        let by = size.height - 190 + CGFloat(row) * 14
+                        ctx.fill(Path(ellipseIn: CGRect(x: bx, y: by, width: r * 2, height: r * 2)), with: .color(ink.opacity(0.20)))
+                    }
+                }
+                // 速度线：右上向左下放射
+                for i in 0..<16 {
+                    let t = CGFloat(i) / 15
+                    var path = Path()
+                    path.move(to: CGPoint(x: size.width + 10, y: 40 + t * 230))
+                    path.addLine(to: CGPoint(x: size.width - 60 - (1 - t) * 130, y: 90 + t * 210))
+                    ctx.stroke(path, with: .color(ink.opacity(0.35)), lineWidth: i % 3 == 0 ? 1.4 : 0.7)
+                }
+                // 分镜框线：左竖线 + 底部斜线
+                var frame = Path()
+                frame.move(to: CGPoint(x: 14, y: 150)); frame.addLine(to: CGPoint(x: 14, y: size.height - 90))
+                frame.move(to: CGPoint(x: 30, y: size.height - 70)); frame.addLine(to: CGPoint(x: size.width * 0.72, y: size.height - 130))
+                ctx.stroke(frame, with: .color(ink.opacity(0.30)), lineWidth: 1)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
 struct ShelfView: View {
     @Environment(Library.self) private var library
     @State private var tab = 0
@@ -254,10 +292,13 @@ struct ShelfView: View {
     @State private var query = ""
     @State private var picker: ImportPicker?
     @State private var showDAV = false
-    @State private var renaming: Book?
-    @State private var newTitle = ""
-    @State private var deleting: Book?
+    @State private var menuBook: Book?          // 1.23.439 长按自绘菜单
+    @State private var menuDeleteOpen = false   // 长按菜单里「删除」展开两种删法
+    @State private var removeAsk: Book?         // 只在漫画页面移除确认
+    @State private var sourceAsk: Book?         // 本机从源文件删除确认（网盘走 ReadDeleteCenter 自己的确认）
     @State private var dropTargeted = false
+    @State private var showSearch = false   // 1.23.426 主页无搜索框，更多菜单里打开
+    @State private var showAllReading = false
     @AppStorage("shelfList") private var listLayout = false
     @Namespace private var zoom
 
@@ -268,63 +309,37 @@ struct ShelfView: View {
         return library.sorted(q.isEmpty ? base : base.filter { $0.title.localizedCaseInsensitiveContains(q) }, by: sort)
     }
 
+    // 1.23.426 漫画主页照定版图：分镜网点速度线白纸底，漫格大标题中间偏下，
+    // 大封面开始阅读、继续阅读双卡、我的漫画全部书架（434 三列网格/竖排切换）；无搜索/分类/图中底部菜单，
+    // 导入/排序/筛选/搜索收进「更多」菜单，功能不变。玻璃真 Glass.clear 在内容之下。
+    private var featured: Book? { library.lastRead ?? library.sorted(library.books, by: sort).first }
+    private var readingItems: [Book] { library.sorted(library.reading, by: .recent) }
+    private var favoriteItems: [Book] { library.sorted(library.favorited, by: sort) }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("书架").font(Ink.large).foregroundStyle(Ink.ink)
-                    Text("\(library.books.count) 本").font(Ink.body).foregroundStyle(Ink.muted)
-                    Spacer()
-                    sortMenu
-                    importMenu
-                }
-
-                if !library.books.isEmpty {
-                    HStack(spacing: 24) {
-                        ForEach(tabs.indices, id: \.self) { i in
-                            Button { withAnimation(.snappy) { tab = i } } label: {
-                                VStack(spacing: 6) {
-                                    Text(tabs[i]).font(Ink.headline.weight(tab == i ? .bold : .regular))
-                                        .foregroundStyle(tab == i ? Ink.ink : Ink.muted)
-                                    Rectangle().fill(tab == i ? Ink.seal : .clear).frame(width: 20, height: 3)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Ink.muted)
-                        TextField("搜索书名", text: $query).foregroundStyle(Ink.ink)
-                    }
-                    .padding(.horizontal, 14).frame(height: 42)
-                    .glass(21, tint: 0.25)
-                }
-
-                if tab == 0, query.isEmpty, let last = library.lastRead { continueCard(last) }
-
+            VStack(alignment: .leading, spacing: 22) {
+                mangaHeader
+                if showSearch, !library.books.isEmpty { searchBar }
                 if !library.jobs.isEmpty { ImportJobsCard() }
-
                 if library.books.isEmpty && library.jobs.isEmpty {
                     emptyState
-                } else if items.isEmpty {
-                    Text(query.isEmpty ? "这里还没有书" : "没有找到「\(query)」").foregroundStyle(Ink.muted)
-                        .frame(maxWidth: .infinity).padding(.top, 60)
-                } else if listLayout {
-                    list
                 } else {
-                    shelf
+                    if let f = featured { heroCard(f) }
+                    if !readingItems.isEmpty { continueSection }
+                    favoriteSection
+                    myMangaSection
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 18).padding(.bottom, 28)
         }
-        .background(AmbientBackground(book: library.lastRead ?? library.books.first))
+        .background(MangaPaperBackground())
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 20).stroke(Ink.seal, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
                     .padding(8).allowsHitTesting(false)
             }
         }
-        // iPad：从「文件」直接拖进来
         .dropDestination(for: DroppedFile.self) { files, _ in
             library.importItems(files.map(\.url), source: "拖放", deleteSource: true); return true
         } isTargeted: { dropTargeted = $0 }
@@ -332,7 +347,6 @@ struct ShelfView: View {
         .navigationDestination(for: Book.self) {
             BookDetailView(bookID: $0.id).navigationTransition(.zoom(sourceID: $0.id, in: zoom))
         }
-        // 1.23.270 带转场来源的详情页：从点的那一张封面 zoom 进来、返回缩回（滚出可见范围走普通返回，转场途中不接点击）
         .navigationDestination(for: MYZBookRoute.self) { r in
             BookDetailView(bookID: r.id).readingZoomDestination(r.src)
         }
@@ -342,41 +356,381 @@ struct ShelfView: View {
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { library.importItems(urls, source: "文件") }
         }
-        .alert("重命名", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("书名", text: $newTitle)
-            Button("取消", role: .cancel) {}
-            Button("好") { if let b = renaming { library.rename(b, to: newTitle) } }
+        // 1.23.439 长按自绘玻璃面板（定版图）：收藏 / 删除（展开只移除 / 删源文件两种），无箭头、无查看详情
+        .overlay {
+            if let b = menuBook {
+                GeometryReader { geo in
+                    ZStack(alignment: .trailing) {
+                        Color.black.opacity(0.18).ignoresSafeArea()
+                            .onTapGesture { closeLongMenu() }
+                        shelfLongMenu(b)
+                            .frame(width: min(300, max(geo.size.width - 32, 220)))
+                            .padding(.trailing, 16)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .trailing)))
+                    }
+                }
+            }
         }
-        .confirmationDialog("删除「\(deleting?.title ?? "")」？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+        .confirmationDialog("只在漫画页面移除「\(removeAsk?.title ?? "")」？",
+                            isPresented: Binding(get: { removeAsk != nil }, set: { if !$0 { removeAsk = nil } }),
                             titleVisibility: .visible) {
-            Button("删除", role: .destructive) { if let b = deleting { withAnimation { library.delete(b) } } }
-        } message: { Text("会同时删掉导入的文件和阅读进度。") }
+            Button("只在漫画页面移除") { if let b = removeAsk { withAnimation { library.removeOnly(b) } } }
+            Button("取消", role: .cancel) {}
+        } message: { Text("源文件保留，只是漫画页面不再显示这本。") }
+        .confirmationDialog("删除「\(sourceAsk?.title ?? "")」的源文件？",
+                            isPresented: Binding(get: { sourceAsk != nil }, set: { if !$0 { sourceAsk = nil } }),
+                            titleVisibility: .visible) {
+            Button("从源文件删除", role: .destructive) { if let b = sourceAsk { withAnimation { library.deleteSource(b) } } }
+            Button("取消", role: .cancel) {}
+        } message: { Text("会删掉导入的源文件和阅读进度，删了找不回来。") }
+        .readDeleteDialogs()   // 1.23.439 网盘漫画从源文件删除的确认 / 结果（ReadDeleteCenter）
     }
 
-    private var importMenu: some View {
-        Menu {
-            Button { picker = .files } label: { Label("从「文件」导入", systemImage: "doc") }
-            Button { picker = .folder } label: { Label("导入图片文件夹", systemImage: "folder") }
-            Button { showDAV = true } label: { Label("从 WebDAV 导入", systemImage: "externaldrive.connected.to.line.below") }
-        } label: {
-            Image(systemName: "plus").font(Ink.headline).foregroundStyle(.white)
-                .frame(width: 40, height: 40).background(Ink.seal, in: Circle())
+    private var mangaHeader: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("漫格").font(.system(size: 46, weight: .black)).foregroundStyle(Ink.ink)
+                Text("MANGA").font(.system(size: 12, weight: .bold)).tracking(3).foregroundStyle(Ink.ink)
+                    .padding(.leading, 52)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("用漫画，").font(.system(size: 19, weight: .semibold)).foregroundStyle(Ink.ink)
+                Text("装下整个世界").font(.system(size: 19, weight: .semibold)).foregroundStyle(Ink.ink)
+                if !library.books.isEmpty {
+                    Text("共 \(library.books.count) 本").font(Ink.caption).foregroundStyle(Ink.muted)
+                }
+            }
+            Spacer(minLength: 0)
         }
+        .padding(.top, 34)   // 标题大一点、中间偏下（定版图位置）
+    }
+
+    private var searchBar: some View {
+        HStack {
+            Image(systemName: "magnifyingglass").foregroundStyle(Ink.muted)
+            TextField("搜索书名", text: $query).foregroundStyle(Ink.ink)
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.muted) }
+                    .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14).frame(height: 42)
+        .background { Color.clear.glass(in: Capsule()) }
+    }
+
+    private func heroCard(_ b: Book) -> some View {
+        NavigationLink(value: MYZZoom.route(b.id, "mhero")) {
+            ZStack(alignment: .bottom) {
+                Cover(book: b, radius: 18)
+                    .bookZoomSource(MYZZoom.src(b.id, "mhero"), corner: 18)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        if let t = b.tags?.first, !t.isEmpty { mangaChip(t) }
+                        if b.favorite { mangaChip("收藏") }
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 10) {
+                        Text(b.progress == nil ? "开始阅读" : "继续阅读")
+                            .font(Ink.headline).foregroundStyle(Ink.ink)
+                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .background { Color.clear.glass(in: Capsule(), interactive: true) }
+                        Image(systemName: "play.fill").font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white).frame(width: 46, height: 46)
+                            .background(Ink.ink, in: Circle())
+                    }
+                    HStack(spacing: 8) {
+                        Text(b.isSingleChapter ? "\(b.pageCount) 页" : "\(b.chapters.count) 话 · \(b.pageCount) 页")
+                        if let sc = b.score, sc > 0 { Text(String(format: "%.1f 分", sc)) }
+                        Text(b.title).lineLimit(1)
+                    }
+                    .font(Ink.caption.bold()).foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
+                }
+                .padding(14)
+            }
+            .padding(8)
+            .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
+            .frame(maxWidth: 300, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
+    }
+
+    private func mangaChip(_ t: String) -> some View {
+        Text(t).font(Ink.tiny.bold()).foregroundStyle(.white)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Ink.ink.opacity(0.72), in: Capsule())
+    }
+
+    private func sectionHead(_ title: String, _ sub: String, icon: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundStyle(Ink.ink)
+                .frame(width: 34, height: 34)
+                .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous)) }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.system(size: 21, weight: .bold)).foregroundStyle(Ink.ink)
+                Text(sub).font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(Ink.muted)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var continueSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                sectionHead("继续阅读", "MY MANGA · CONTINUE READING", icon: "play.fill")
+                Button { withAnimation(.snappy) { showAllReading.toggle() } } label: {
+                    Text(showAllReading ? "收起" : "全部").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                        .padding(.horizontal, 12).frame(height: 30)
+                        .background { Color.clear.glass(in: Capsule(), interactive: true) }
+                }
+                .buttonStyle(.plain)
+            }
+            let shown = showAllReading ? readingItems : Array(readingItems.prefix(2))
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(shown) { b in continueMiniCard(b) }
+            }
+        }
+    }
+
+    private func continueMiniCard(_ b: Book) -> some View {
+        NavigationLink(value: MYZZoom.route(b.id, "mcont")) {
+            HStack(alignment: .top, spacing: 10) {
+                Cover(book: b, radius: 8).frame(width: 64)
+                    .bookZoomSource(MYZZoom.src(b.id, "mcont"), corner: 8)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(b.title).font(Ink.headline).foregroundStyle(Ink.ink).lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Text(library.progressText(b) ?? "").font(Ink.caption).foregroundStyle(Ink.muted).lineLimit(1)
+                    Text("看到 \(Int(library.fraction(b) * 100))%")
+                        .font(Ink.caption.bold()).foregroundStyle(Ink.seal)
+                    ProgressView(value: library.fraction(b)).tint(Ink.seal)
+                    Text("剩 \(max(b.pageCount - library.readPages(b), 0)) 页")
+                        .font(Ink.tiny).foregroundStyle(Ink.muted)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous)) }
+        }
+        .buttonStyle(.plain)
+        .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
+    }
+
+    // 1.23.435 我的收藏照定版图：继续阅读下面、我的漫画上面；书签心号区头 +
+    // MY COLLECTION，四列一排封面（盖玻璃框、右上心号、左下评分有才显示），
+    // 标签/话数页数真实数据，不写连载/完结假状态。
+    // 1.23.436 右上「更多」进独立收藏页（MangaFavoritesView），不再原地展开。
+    private var favoriteSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                sectionHead("我的收藏", "MY COLLECTION", icon: "bookmark.fill")
+                if !favoriteItems.isEmpty {
+                    NavigationLink { MangaFavoritesView() } label: {
+                        Text("更多").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                            .padding(.horizontal, 12).frame(height: 30)
+                            .background { Color.clear.glass(in: Capsule(), interactive: true) }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if favoriteItems.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "heart").font(.system(size: 16, weight: .semibold)).foregroundStyle(Ink.seal)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("还没有收藏").font(Ink.headline).foregroundStyle(Ink.ink)
+                        Text("长按漫画，或在详情页点心号收藏").font(Ink.caption).foregroundStyle(Ink.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .background {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.55))
+                    Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
+            } else {
+                let shown = Array(favoriteItems.prefix(4))
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
+                    ForEach(shown) { b in favoriteCell(b) }
+                }
+            }
+        }
+    }
+
+    private func favoriteCell(_ b: Book) -> some View {
+        NavigationLink(value: MYZZoom.route(b.id, "mfav")) {
+            VStack(alignment: .leading, spacing: 5) {
+                Cover(book: b, radius: 10, progress: library.fraction(b))
+                    .bookZoomSource(MYZZoom.src(b.id, "mfav"), corner: 10)
+                    .padding(4)
+                    .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 13, style: .continuous)) }
+                    .overlay(alignment: .topTrailing) {
+                        Image(systemName: "heart.fill").font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Ink.seal)
+                            .frame(width: 22, height: 22)
+                            .background { Color.clear.glass(in: Circle()) }
+                            .offset(x: 4, y: -4)
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        if let sc = b.score, sc > 0 {
+                            HStack(spacing: 2) {
+                                Text(String(format: "%.1f", sc))
+                                Image(systemName: "star.fill")
+                            }
+                            .font(Ink.tiny.bold()).foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Ink.ink.opacity(0.62), in: Capsule())
+                            .padding(7)
+                        }
+                    }
+                Text(b.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Ink.ink).lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Text(favoriteSub(b)).font(Ink.tiny).foregroundStyle(Ink.muted).lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+        }
+        .buttonStyle(.plain)
+        .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
+    }
+
+    /// 收藏格副行：第一个标签 + 话数/页数，都是真实数据
+    private func favoriteSub(_ b: Book) -> String {
+        let count = b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话"
+        if let t = b.tags?.first, !t.isEmpty { return "\(t) · \(count)" }
+        return count
+    }
+
+    // 1.23.434 我的漫画全部书架照定版图：背景分镜网点不变，无搜索/底部菜单；
+    // 区头「我的漫画 / 全部漫画书架」+ 共N本，右上网格标识旁加竖排标，点按切换排列
+    // （沿用 shelfList 持久化）；网格三列封面盖玻璃框，竖排液态玻璃行。功能不变。
+    private var myMangaSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "bolt.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.ink)
+                    .frame(width: 40, height: 40)
+                    .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 11, style: .continuous)) }
+                Text("我的漫画").font(.system(size: 28, weight: .bold)).foregroundStyle(Ink.ink)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Text("/ 全部漫画书架").font(.system(size: 16, weight: .semibold)).foregroundStyle(Ink.ink)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("MY MANGA").font(.system(size: 10, weight: .bold)).tracking(1.5).foregroundStyle(Ink.ink)
+                    Text("共 \(items.count) 本 · \(tab == 0 ? "全部收录" : tabs[tab])")
+                        .font(Ink.caption).foregroundStyle(Ink.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                layoutToggle
+                sortMenu
+                moreMenu
+            }
+            if items.isEmpty {
+                Text(query.isEmpty ? "这里还没有书" : "没有找到「\(query)」").foregroundStyle(Ink.muted)
+                    .frame(maxWidth: .infinity).padding(.top, 30)
+            } else if listLayout {
+                list
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 18) {
+                    ForEach(items) { b in mangaGridCell(b) }
+                }
+            }
+            Text("今天也要看漫画！").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                .padding(.horizontal, 12).frame(height: 30)
+                .background { Color.clear.glass(in: Capsule()) }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    /// 右上网格 / 竖排双标识：点哪个切哪个，选中黑胶囊白图标，玻璃胶囊托底
+    private var layoutToggle: some View {
+        HStack(spacing: 2) {
+            layoutButton(icon: "square.grid.2x2.fill", label: "网格排列", active: !listLayout) { listLayout = false }
+            layoutButton(icon: "list.bullet", label: "竖排排列", active: listLayout) { listLayout = true }
+        }
+        .padding(3)
+        .background { Color.clear.glass(in: Capsule(), interactive: true) }
+    }
+
+    private func layoutButton(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.snappy) { action() } } label: {
+            Image(systemName: icon).font(.system(size: 14, weight: .bold))
+                .foregroundStyle(active ? .white : Ink.ink)
+                .frame(width: 34, height: 28)
+                .background { if active { Capsule().fill(Ink.ink) } }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private var sortMenu: some View {
         Menu {
             Picker("排序", selection: $sort) { ForEach(ShelfSort.allCases) { Text($0.rawValue).tag($0) } }
-            Divider()
-            Picker("显示", selection: $listLayout) {
-                Label("书架", systemImage: "square.grid.3x2").tag(false)
-                Label("列表", systemImage: "list.bullet").tag(true)
-            }
         } label: {
-            Image(systemName: listLayout ? "list.bullet" : "square.grid.3x2").font(Ink.body).foregroundStyle(Ink.ink)
-                .glassCircle(40)
+            HStack(spacing: 4) {
+                Text(sort.rawValue).font(Ink.caption.bold()).foregroundStyle(Ink.ink).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Ink.muted)
+            }
+            .padding(.horizontal, 12).frame(height: 34)
+            .background { Color.clear.glass(in: Capsule(), interactive: true) }
         }
-        .opacity(library.books.isEmpty ? 0 : 1)
+        .accessibilityLabel("排序")
+    }
+
+    private func mangaGridCell(_ b: Book) -> some View {
+        NavigationLink(value: MYZZoom.route(b.id, "mshelf")) {
+            VStack(alignment: .leading, spacing: 5) {
+                // 封面盖略大一圈透明玻璃框：真 Glass.clear 在封面之下，不折射糊图
+                Cover(book: b, radius: 10, progress: library.fraction(b))
+                    .bookZoomSource(MYZZoom.src(b.id, "mshelf"), corner: 10)
+                    .padding(5)
+                    .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+                Text(b.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.ink).lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                HStack(spacing: 4) {
+                    Text(b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话")
+                        .font(Ink.tiny).foregroundStyle(Ink.muted)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Ink.ink.opacity(0.06), in: Capsule())
+                    Spacer(minLength: 0)
+                    if b.favorite {
+                        Image(systemName: "heart.fill").font(Ink.tiny).foregroundStyle(Ink.seal)
+                    }
+                    if let sc = b.score, sc > 0 {
+                        HStack(spacing: 2) {
+                            Image(systemName: "star.fill")
+                            Text(String(format: "%.1f", sc))
+                        }
+                        .font(Ink.tiny.bold()).foregroundStyle(Color(red: 0.85, green: 0.55, blue: 0.10))
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button { withAnimation(.snappy) { showSearch.toggle() } } label: {
+                Label(showSearch ? "收起搜索" : "搜索", systemImage: "magnifyingglass")
+            }
+            Picker("筛选", selection: $tab) {
+                ForEach(tabs.indices, id: \.self) { i in Text(tabs[i]).tag(i) }
+            }
+            Divider()
+            Button { picker = .files } label: { Label("从「文件」导入", systemImage: "doc") }
+            Button { picker = .folder } label: { Label("导入图片文件夹", systemImage: "folder") }
+            Button { showDAV = true } label: { Label("从 WebDAV 导入", systemImage: "externaldrive.connected.to.line.below") }
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink)
+                .frame(width: 34, height: 34)
+                .background { Color.clear.glass(in: Circle(), interactive: true) }
+        }
+        .accessibilityLabel("更多")
     }
 
     private var emptyState: some View {
@@ -407,114 +761,604 @@ struct ShelfView: View {
         .buttonStyle(.plain)
     }
 
-    // 继续阅读：最近读的一本
-    // 1.23.270 卡片套用音乐首页「最近添加专辑」样式：封面宽 150 / 圆角 14 → 书名 → 读到哪 → 已读 / 剩余，行距 3；横排左右出血到屏幕边。
-    // 仍只放最近读的那一本，点了照旧进详情（封面 zoom 放大进去）
-    private func continueCard(_ b: Book) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("继续阅读").font(Ink.caption.bold()).foregroundStyle(Ink.seal)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 14) {
-                    NavigationLink(value: MYZZoom.route(b.id, "mcont")) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Cover(book: b, radius: 14)
-                                .bookZoomSource(MYZZoom.src(b.id, "mcont"), corner: 14)
-                                .padding(.bottom, 4)
-                            Text(b.title).font(Ink.body.weight(.medium)).foregroundStyle(Ink.ink).lineLimit(1)
-                            Text(library.progressText(b) ?? "").font(Ink.caption).foregroundStyle(Ink.muted).lineLimit(1)
-                            Text("已读 \(Int(library.fraction(b) * 100))% · 剩 \(b.pageCount - library.readPages(b)) 页")
-                                .font(Ink.caption.monospacedDigit()).foregroundStyle(Ink.muted.opacity(0.75)).lineLimit(1)
-                        }
-                        .frame(width: 150, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 20)
-            }
-            .scrollIndicators(.hidden)
-            .padding(.horizontal, -20)
-        }
-    }
-
-    // 列表视图：小封面 + 进度，适合书多的时候
+    // 竖排视图（434 照定版图）：液态玻璃行卡，白纸底衬 + 真 Glass.clear 在内容之下 + 细墨描边，
+    // 小封面盖玻璃框、话数/页数胶囊、进度、评分（有才显示）
     private var list: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 10) {
             ForEach(items) { b in
                 NavigationLink(value: MYZZoom.route(b.id, "mlist")) {
-                    HStack(spacing: 14) {
-                        Cover(book: b, radius: 4).frame(width: 48)
-                            .bookZoomSource(MYZZoom.src(b.id, "mlist"), corner: 4)      // 1.23.270 封面 → 详情页 zoom
-                        VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 12) {
+                        Cover(book: b, radius: 8).frame(width: 52)
+                            .bookZoomSource(MYZZoom.src(b.id, "mlist"), corner: 8)      // 1.23.270 封面 → 详情页 zoom
+                            .padding(3)
+                            .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 11, style: .continuous)) }
+                        VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
-                                Text(b.title).font(Ink.body.bold()).foregroundStyle(Ink.ink).lineLimit(1)
+                                Text(b.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Ink.ink)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
                                 if b.favorite { Image(systemName: "heart.fill").font(Ink.tiny).foregroundStyle(Ink.seal) }
                             }
-                            Text("\(b.format.rawValue) · \(b.isSingleChapter ? "" : "\(b.chapters.count)话 · ")\(b.pageCount)页 · \(b.bytes.fileSizeText)")
-                                .font(Ink.caption).foregroundStyle(Ink.muted)
-                            if b.progress != nil {
-                                HStack(spacing: 8) {
+                            HStack(spacing: 8) {
+                                Text(b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话 · \(b.pageCount)页")
+                                    .font(Ink.tiny).foregroundStyle(Ink.muted)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Ink.ink.opacity(0.06), in: Capsule())
+                                if b.progress != nil {
                                     ProgressView(value: library.fraction(b)).tint(Ink.seal)
-                                    Text("\(Int(library.fraction(b) * 100))%").font(Ink.tiny.monospacedDigit()).foregroundStyle(Ink.seal)
+                                        .frame(maxWidth: 90)
+                                    Text("\(Int(library.fraction(b) * 100))%")
+                                        .font(Ink.tiny.monospacedDigit()).foregroundStyle(Ink.seal)
                                 }
                             }
                         }
                         Spacer(minLength: 0)
+                        if let sc = b.score, sc > 0 {
+                            HStack(spacing: 2) {
+                                Image(systemName: "star.fill")
+                                Text(String(format: "%.1f", sc))
+                            }
+                            .font(Ink.caption.bold()).foregroundStyle(Color(red: 0.85, green: 0.55, blue: 0.10))
+                        }
+                        Image(systemName: "chevron.right").font(Ink.caption.bold()).foregroundStyle(Ink.muted)
                     }
-                    .padding(.vertical, 10).contentShape(Rectangle())
+                    .padding(10)
+                    .background {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.55))
+                        Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .contextMenu { bookMenu(b) }
-                if b.id != items.last?.id { Divider().overlay(Ink.line).padding(.leading, 62) }
+                .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
             }
         }
     }
 
-    @ViewBuilder private func bookMenu(_ b: Book) -> some View {
-        Button { library.toggleFavorite(b) } label: {
-            Label(b.favorite ? "取消收藏" : "收藏", systemImage: b.favorite ? "heart.slash" : "heart")
-        }
-        Button { newTitle = b.title; renaming = b } label: { Label("重命名", systemImage: "pencil") }
-        Button(role: .destructive) { deleting = b } label: { Label("删除", systemImage: "trash") }
+    // 1.23.439 主页 / 我的漫画书架长按自绘菜单（定版图）：黑圆图标 + 标题/小字，
+    // 无箭头、无查看详情；收藏原地收藏不跳收藏页，已收藏的不出现取消收藏（438）；
+    // 删除展开两种：只在漫画页面移除 / 从源文件删除
+    private func openLongMenu(_ b: Book) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(.snappy(duration: 0.22)) { menuBook = b; menuDeleteOpen = false }
     }
 
-    private var shelf: some View {
-        let rows = stride(from: 0, to: items.count, by: 3).map { Array(items[$0..<min($0 + 3, items.count)]) }
-        return ForEach(rows.indices, id: \.self) { r in
-            VStack(spacing: 0) {
-                HStack(alignment: .bottom, spacing: 16) {
-                    ForEach(rows[r]) { b in
-                        NavigationLink(value: MYZZoom.route(b.id, "mshelf")) {
-                            Cover(book: b, radius: 4, progress: library.fraction(b), badge: true)
-                                .bookZoomSource(MYZZoom.src(b.id, "mshelf"), corner: 4)      // 1.23.270 封面 → 详情页 zoom
-                        }
-                            .buttonStyle(.plain)
-                            .contextMenu { bookMenu(b) }
-                    }
-                    ForEach(0..<(3 - rows[r].count), id: \.self) { _ in Color.clear.aspectRatio(2/3, contentMode: .fit) }
+    private func closeLongMenu() {
+        withAnimation(.snappy(duration: 0.2)) { menuBook = nil; menuDeleteOpen = false }
+    }
+
+    /// 先收面板再弹确认，避免和面板动画抢呈现
+    private func closeLongThen(_ action: @escaping () -> Void) {
+        closeLongMenu()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { action() }
+    }
+
+    private func shelfLongMenu(_ b: Book) -> some View {
+        VStack(spacing: 0) {
+            if !b.favorite {
+                shelfLongRow("bookmark", "收藏", "加入我的收藏") {
+                    library.toggleFavorite(b)
+                    closeLongMenu()
                 }
-                .padding(.horizontal, 6)
-                // 玻璃搁板：一条磨砂亮边，代替原来的木色书架线
-                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.ultraThinMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
-                    .frame(height: 10).padding(.horizontal, -6)
-                    .shadow(color: Color(red: 0.24, green: 0.16, blue: 0.08).opacity(0.14), radius: 10, y: 6)
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(rows[r]) { b in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(b.title).font(Ink.caption.bold()).foregroundStyle(Ink.ink).lineLimit(1)
-                            if let p = library.progressText(b) {
-                                Text(p).font(Ink.tiny).foregroundStyle(Ink.seal).lineLimit(1)
-                            } else {
-                                Text("\(b.format.rawValue) · \(b.pageCount)页").font(Ink.tiny).foregroundStyle(Ink.muted)
+                shelfLongDivider
+            }
+            shelfLongRow("trash", "删除", "只移除，或删源文件", destructive: true) {
+                withAnimation(.snappy(duration: 0.2)) { menuDeleteOpen.toggle() }
+            }
+            if menuDeleteOpen {
+                shelfLongRow("eye.slash", "只在漫画页面移除", "源文件保留，漫画页面不再显示", compact: true) {
+                    closeLongThen { removeAsk = b }
+                }
+                shelfLongRow("trash.slash", "从源文件删除", "源文件一起删掉", destructive: true, compact: true) {
+                    if MYZBridge.isBridged(b.id) {
+                        closeLongMenu()
+                        library.deleteSource(b)   // 网盘：ReadDeleteCenter 延迟弹自己的确认
+                    } else {
+                        closeLongThen { sourceAsk = b }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.55))
+                Color.clear.glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(.white.opacity(0.7), lineWidth: 0.8)
+        }
+        .shadow(color: .black.opacity(0.16), radius: 22, y: 10)
+    }
+
+    private var shelfLongDivider: some View {
+        Rectangle().fill(Ink.line.opacity(0.7)).frame(height: 0.6).padding(.leading, 70)
+    }
+
+    private func shelfLongRow(_ icon: String, _ title: String, _ sub: String,
+                              destructive: Bool = false, compact: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: compact ? 14 : 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: compact ? 34 : 40, height: compact ? 34 : 40)
+                    .background(Circle().fill(destructive ? Ink.seal : Ink.ink))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(destructive ? Ink.seal : Ink.ink).lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(sub).font(Ink.caption)
+                        .foregroundStyle(destructive ? Ink.seal.opacity(0.75) : Ink.muted).lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.leading, compact ? 14 : 0)
+            .frame(height: compact ? 52 : 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+}
+
+
+// MARK: - 我的收藏页
+
+// 1.23.436 我的收藏页面照定版图：分镜网点纸底（同主页），返回玻璃圆钮 +
+// 右上网格/竖排双标识切换（不做三点），「我的收藏 MY COLLECTION」大标题 +
+// 用心收藏慢慢看完，已收藏统计玻璃卡，真实标签筛选胶囊，排序行 + 共N部，
+// 网格三列 / 竖排玻璃行；无搜索、无底部菜单。统计只用真实数据（部数/总页数/
+// 在读/已读完按进度算），不写图中连载/完结/管理假功能；玻璃真 Glass.clear 在内容之下。
+struct MangaFavoritesView: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("shelfSort") private var sort: ShelfSort = .recent
+    @AppStorage("favListLayout") private var listLayout = false
+    @State private var tag: String?
+    @State private var deleting: Book?
+    /// 1.23.437 管理多选：点「管理」出现圆选定，单选/多选后移出收藏
+    @State private var managing = false
+    @State private var selected: Set<UUID> = []
+    @State private var confirmRemove = false
+
+    private var all: [Book] { library.sorted(library.favorited, by: sort) }
+    private var tags: [String] {
+        Array(Set(all.flatMap { $0.tags ?? [] }.filter { !$0.isEmpty })).sorted()
+    }
+    private var shown: [Book] {
+        guard let tag else { return all }
+        return all.filter { ($0.tags ?? []).contains(tag) }
+    }
+    private var totalPages: Int { all.reduce(0) { $0 + $1.pageCount } }
+    private var readingCount: Int { all.filter { $0.progress != nil && library.fraction($0) < 1 }.count }
+    private var doneCount: Int { all.filter { $0.progress != nil && $0.pageCount > 0 && library.fraction($0) >= 1 }.count }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                topBar
+                header
+                statsCard
+                if !tags.isEmpty { filterRow }
+                sortRow
+                if shown.isEmpty {
+                    emptyCard
+                } else if listLayout {
+                    favList
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 18) {
+                        ForEach(shown) { b in favGridCell(b) }
+                    }
+                }
+                Text("今天也要看漫画！").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                    .padding(.horizontal, 12).frame(height: 30)
+                    .background { Color.clear.glass(in: Capsule()) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 18).padding(.bottom, 28)
+        }
+        .background(MangaPaperBackground())
+        .safeAreaInset(edge: .bottom) { if managing { manageBar } }
+        .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: tags) { _, newTags in
+            if let tag, !newTags.contains(tag) { self.tag = nil }
+        }
+        .confirmationDialog("删除「\(deleting?.title ?? "")」？",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("只在漫画页面移除") { if let b = deleting { withAnimation { library.removeOnly(b) } } }
+            Button("从源文件删除", role: .destructive) {
+                if let b = deleting {
+                    if MYZBridge.isBridged(b.id) { dismiss() }   // 网盘删源确认挂在主页，先回主页再弹
+                    withAnimation { library.deleteSource(b) }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { Text("只在漫画页面移除：源文件保留，漫画页面不再显示。从源文件删除：源文件一起删掉。") }
+        .confirmationDialog("移出收藏 \(selected.count) 部？", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("移出收藏", role: .destructive) { removeSelected() }
+        } message: { Text("只是取消收藏，漫画和阅读进度都还在书架里。") }
+    }
+
+    private func toggleSelect(_ b: Book) {
+        withAnimation(.snappy) {
+            if selected.contains(b.id) { selected.remove(b.id) } else { selected.insert(b.id) }
+        }
+    }
+
+    private func removeSelected() {
+        let ids = selected
+        withAnimation {
+            for b in all where ids.contains(b.id) { library.toggleFavorite(b) }
+            selected.removeAll()
+            managing = false
+        }
+    }
+
+    /// 底部已选玻璃条：已选 N 部 · 支持多选/单选 · 全选 · 移出收藏（照定版图）
+    private var manageBar: some View {
+        HStack(spacing: 10) {
+            Text("\(selected.count)").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 26, height: 26).background(Circle().fill(Ink.seal))
+            Text("已选择 \(selected.count) 部").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            Text("支持多选 / 单选").font(Ink.tiny).foregroundStyle(Ink.muted).lineLimit(1)
+            Spacer(minLength: 0)
+            Button {
+                withAnimation(.snappy) {
+                    selected = selected.count == shown.count ? [] : Set(shown.map(\.id))
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(selected.count == shown.count && !shown.isEmpty ? "取消全选" : "全选").font(Ink.caption.bold())
+                    Image(systemName: "checkmark.circle").font(Ink.caption.bold())
+                }
+                .foregroundStyle(Ink.ink)
+            }
+            .buttonStyle(.plain)
+            Button { confirmRemove = true } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "trash").font(.system(size: 13, weight: .bold))
+                    Text("移出收藏").font(.system(size: 14, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16).frame(height: 40)
+                .background(Capsule().fill(Ink.seal))
+                .opacity(selected.isEmpty ? 0.45 : 1)
+            }
+            .buttonStyle(.plain)
+            .disabled(selected.isEmpty)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background {
+            Capsule().fill(Color.white.opacity(0.6))
+            Color.clear.glass(in: Capsule())
+        }
+        .overlay { Capsule().strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
+        .padding(.horizontal, 16).padding(.bottom, 10)
+    }
+
+    /// 圆选定：未选空心玻璃圆，选中红圆白勾（照定版图）
+    private func selectCircle(_ b: Book) -> some View {
+        let on = selected.contains(b.id)
+        return Image(systemName: "checkmark").font(.system(size: 13, weight: .black))
+            .foregroundStyle(on ? .white : .clear)
+            .frame(width: 28, height: 28)
+            .background {
+                if on { Circle().fill(Ink.seal) }
+                Color.clear.glass(in: Circle())
+            }
+            .overlay { Circle().strokeBorder(on ? Ink.seal : Ink.ink.opacity(0.25), lineWidth: 1.2) }
+            .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+    }
+
+    private var topBar: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left").font(.system(size: 15, weight: .bold)).foregroundStyle(Ink.ink)
+                    .frame(width: 38, height: 38)
+                    .background { Color.clear.glass(in: Circle(), interactive: true) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("返回")
+            Spacer(minLength: 0)
+            layoutToggle
+        }
+        .padding(.top, 8)
+    }
+
+    /// 右上网格 / 竖排双标识：点哪个切哪个，选中黑胶囊白图标（同书架 434）
+    private var layoutToggle: some View {
+        HStack(spacing: 2) {
+            layoutButton(icon: "square.grid.2x2.fill", label: "网格排列", active: !listLayout) { listLayout = false }
+            layoutButton(icon: "list.bullet", label: "竖排排列", active: listLayout) { listLayout = true }
+        }
+        .padding(3)
+        .background { Color.clear.glass(in: Capsule(), interactive: true) }
+    }
+
+    private func layoutButton(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.snappy) { action() } } label: {
+            Image(systemName: icon).font(.system(size: 14, weight: .bold))
+                .foregroundStyle(active ? .white : Ink.ink)
+                .frame(width: 34, height: 28)
+                .background { if active { Capsule().fill(Ink.ink) } }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("我的收藏").font(.system(size: 40, weight: .black)).foregroundStyle(Ink.ink)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Text("MY COLLECTION").font(.system(size: 11, weight: .bold)).tracking(2).foregroundStyle(Ink.ink)
+                    .padding(.leading, 44)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("用心收藏，").font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.ink)
+                Text("慢慢看完。").font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.ink)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var statsCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "heart.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(Ink.seal)
+                .frame(width: 44, height: 44)
+                .background { Color.clear.glass(in: Circle()) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("已收藏 \(all.count) 部").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.ink)
+                Text("共 \(totalPages) 页").font(Ink.caption).foregroundStyle(Ink.muted)
+            }
+            Spacer(minLength: 0)
+            Rectangle().fill(Ink.ink.opacity(0.12)).frame(width: 1, height: 36)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Image(systemName: "heart.fill").font(Ink.tiny)
+                    Text("\(readingCount) 部在读").font(Ink.caption.bold())
+                }
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark").font(Ink.tiny.bold())
+                    Text("\(doneCount) 部已读完").font(Ink.caption.bold())
+                }
+            }
+            .foregroundStyle(Ink.ink)
+            if !all.isEmpty {
+                Button {
+                    withAnimation(.snappy) {
+                        managing.toggle()
+                        if !managing { selected.removeAll() }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: managing ? "checkmark" : "square.and.pencil").font(.system(size: 11, weight: .bold))
+                        Text(managing ? "完成" : "管理").font(Ink.caption.bold())
+                    }
+                    .foregroundStyle(managing ? .white : Ink.ink)
+                    .padding(.horizontal, 12).frame(height: 30)
+                    .background {
+                        if managing { Capsule().fill(Ink.ink) }
+                        Color.clear.glass(in: Capsule(), interactive: true)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.55))
+            Color.clear.glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
+    }
+
+    private var filterRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                filterChip("全部", active: tag == nil) { tag = nil }
+                ForEach(tags, id: \.self) { t in
+                    filterChip(t, active: tag == t) { tag = t }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func filterChip(_ t: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.snappy) { action() } } label: {
+            Text(t).font(Ink.caption.bold())
+                .foregroundStyle(active ? .white : Ink.ink)
+                .padding(.horizontal, 14).frame(height: 30)
+                .background {
+                    if active { Capsule().fill(Ink.ink) }
+                    Color.clear.glass(in: Capsule(), interactive: true)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var sortRow: some View {
+        HStack {
+            Menu {
+                Picker("排序", selection: $sort) { ForEach(ShelfSort.allCases) { Text($0.rawValue).tag($0) } }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("按\(sort.rawValue)排序").font(Ink.caption).foregroundStyle(Ink.muted)
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Ink.muted)
+                }
+            }
+            .accessibilityLabel("排序")
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                Text("共 \(shown.count) 部").font(Ink.caption).foregroundStyle(Ink.muted)
+                Image(systemName: "heart").font(Ink.tiny).foregroundStyle(Ink.muted)
+            }
+        }
+    }
+
+    private var emptyCard: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "heart").font(.system(size: 16, weight: .semibold)).foregroundStyle(Ink.seal)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(all.isEmpty ? "还没有收藏" : "这个标签下还没有收藏").font(Ink.headline).foregroundStyle(Ink.ink)
+                Text("长按漫画，或在详情页点心号收藏").font(Ink.caption).foregroundStyle(Ink.muted)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.55))
+            Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
+    }
+
+    private func favGridCell(_ b: Book) -> some View {
+        Group {
+            if managing {
+                Button { toggleSelect(b) } label: { favGridLabel(b) }.buttonStyle(.plain)
+            } else {
+                NavigationLink(value: MYZZoom.route(b.id, "mfavpage")) { favGridLabel(b) }.buttonStyle(.plain)
+            }
+        }
+        .contextMenu { favMenu(b) }
+    }
+
+    private func favGridLabel(_ b: Book) -> some View {
+            VStack(alignment: .leading, spacing: 5) {
+                Cover(book: b, radius: 10, progress: library.fraction(b))
+                    .bookZoomSource(MYZZoom.src(b.id, "mfavpage"), corner: 10)
+                    .padding(5)
+                    .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+                    .overlay(alignment: .topTrailing) {
+                        if !managing {
+                            Image(systemName: "heart.fill").font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Ink.seal)
+                                .frame(width: 24, height: 24)
+                                .background { Color.clear.glass(in: Circle()) }
+                                .offset(x: 4, y: -4)
+                        }
+                    }
+                    .overlay(alignment: .topLeading) {
+                        if managing { selectCircle(b).offset(x: -4, y: -4) }
+                    }
+                    .overlay {
+                        if managing && selected.contains(b.id) {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Ink.seal.opacity(0.8), lineWidth: 1.6)
+                        }
+                    }
+                Text(b.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.ink).lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Text(favSub(b)).font(Ink.tiny).foregroundStyle(Ink.muted).lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                HStack(spacing: 4) {
+                    if let sc = b.score, sc > 0 {
+                        HStack(spacing: 2) {
+                            Text(String(format: "%.1f", sc))
+                            Image(systemName: "star.fill")
+                        }
+                        .font(Ink.tiny.bold()).foregroundStyle(Color(red: 0.85, green: 0.55, blue: 0.10))
+                    }
+                    Spacer(minLength: 0)
+                    Text(b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话 · \(b.pageCount)页")
+                        .font(Ink.tiny).foregroundStyle(Ink.muted)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Ink.ink.opacity(0.06), in: Capsule())
+                }
+            }
+            .contentShape(Rectangle())
+    }
+
+    /// 收藏格副行：第一个标签，没有标签显示作者，都没有留空行保对齐
+    private func favSub(_ b: Book) -> String {
+        if let t = b.tags?.first, !t.isEmpty { return t }
+        return b.author ?? " "
+    }
+
+    private var favList: some View {
+        VStack(spacing: 10) {
+            ForEach(shown) { b in
+                Group {
+                    if managing {
+                        Button { toggleSelect(b) } label: { favListLabel(b) }.buttonStyle(.plain)
+                    } else {
+                        NavigationLink(value: MYZZoom.route(b.id, "mfavlist")) { favListLabel(b) }.buttonStyle(.plain)
+                    }
+                }
+                .contextMenu { favMenu(b) }
+            }
+        }
+    }
+
+    private func favListLabel(_ b: Book) -> some View {
+                    HStack(spacing: 12) {
+                        if managing { selectCircle(b) }
+                        Cover(book: b, radius: 8).frame(width: 52)
+                            .bookZoomSource(MYZZoom.src(b.id, "mfavlist"), corner: 8)
+                            .padding(3)
+                            .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 11, style: .continuous)) }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Text(b.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Ink.ink)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                Image(systemName: "heart.fill").font(Ink.tiny).foregroundStyle(Ink.seal)
+                            }
+                            HStack(spacing: 8) {
+                                Text(b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话 · \(b.pageCount)页")
+                                    .font(Ink.tiny).foregroundStyle(Ink.muted)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Ink.ink.opacity(0.06), in: Capsule())
+                                if b.progress != nil {
+                                    ProgressView(value: library.fraction(b)).tint(Ink.seal)
+                                        .frame(maxWidth: 90)
+                                    Text("\(Int(library.fraction(b) * 100))%")
+                                        .font(Ink.tiny.monospacedDigit()).foregroundStyle(Ink.seal)
+                                }
                             }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Spacer(minLength: 0)
+                        if let sc = b.score, sc > 0 {
+                            HStack(spacing: 2) {
+                                Image(systemName: "star.fill")
+                                Text(String(format: "%.1f", sc))
+                            }
+                            .font(Ink.caption.bold()).foregroundStyle(Color(red: 0.85, green: 0.55, blue: 0.10))
+                        }
+                        Image(systemName: "chevron.right").font(Ink.caption.bold()).foregroundStyle(Ink.muted)
                     }
-                    ForEach(0..<(3 - rows[r].count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }
-                }
-                .padding(.horizontal, 6).padding(.top, 8)
-            }
+                    .padding(10)
+                    .background {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.55))
+                        Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
+                    .contentShape(Rectangle())
+                    .overlay {
+                        if managing && selected.contains(b.id) {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Ink.seal.opacity(0.8), lineWidth: 1.6)
+                        }
+                    }
+    }
+
+    /// 1.23.440 收藏页长按只留移出收藏 / 删除，无查看详情（点封面本身进详情）
+    @ViewBuilder private func favMenu(_ b: Book) -> some View {
+        Button { library.toggleFavorite(b) } label: {
+            Label("移出收藏", systemImage: "heart.slash")
         }
+        Button(role: .destructive) { deleting = b } label: { Label("删除", systemImage: "trash") }
     }
 }
 
@@ -528,12 +1372,14 @@ struct BookDetailView: View {
     let bookID: UUID
     @State private var reading: ReaderTarget?
     @State private var ascending = true
-    @State private var renaming = false
-    @State private var newTitle = ""
     @State private var confirmDelete = false
     @State private var showMatch = false
     @State private var showEdit = false
     @State private var showPagePicker = false
+    @State private var showVolumes = false
+    /// 1.23.430 右上 ⋯ 自绘玻璃菜单（定版图），更换封面在面板里展开子项
+    @State private var showMenu = false
+    @State private var coverExpanded = false
     @State private var showPhotos = false
     @State private var photo: PhotosPickerItem?
     /// 1.23.270 点作者 → 作者页（值 = 点的那一个人名）
@@ -546,163 +1392,221 @@ struct BookDetailView: View {
         if let book = library.book(bookID) { content(book) } else { Color.clear.onAppear { dismiss() } }
     }
 
+    // 1.23.427 漫画详情照定版图：分镜网点纸底（同主页 MangaPaperBackground），
+    // 封面盖略大玻璃框 + 书名作者数据胶囊，继续阅读玻璃大卡 + 心号收藏，
+    // 作品简介 / 目录玻璃卡；无图中底部菜单，功能不变。玻璃真 Glass.clear 在内容之下。
     private func content(_ book: Book) -> some View {
         let progress = book.progress
         let chapters = ascending ? book.chapters : book.chapters.reversed()
         return ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                ZStack(alignment: .bottomLeading) {
-                    // 1.23.254 修：图片放 overlay，模糊头图不再把整页撑得比屏幕宽
-                    Color.clear
-                    .frame(height: 300).frame(maxWidth: .infinity)
-                    .overlay {
-                        if let img = UIImage(contentsOfFile: Store.cover(book.id).path) {
-                            Image(uiImage: img).resizable().scaledToFill()
-                        } else { Ink.ink }
-                    }
-                    .clipped()
-                    .blur(radius: 30).opacity(0.7)
-                    .mask(LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .center, endPoint: .bottom))
-
-                    // 封面 + 信息：信息块底对齐封面，从上到下 书名 / 作者 / 数据 / 标签
-                    HStack(alignment: .bottom, spacing: 16) {
-                        Cover(book: book).frame(width: 120)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(book.title).font(Ink.title).foregroundStyle(Ink.ink).lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if let a = book.author { authorLine(a) }
-                            Text("\(book.isSingleChapter ? "" : "\(book.chapters.count)话 · ")\(book.pageCount)页 · \(book.bytes.fileSizeText)")
-                                .font(Ink.caption.monospacedDigit()).foregroundStyle(Ink.muted)
+            VStack(alignment: .leading, spacing: 20) {
+                // 封面 + 信息
+                HStack(alignment: .top, spacing: 16) {
+                    Cover(book: book, radius: 16).frame(width: 148)
+                        .padding(7)
+                        .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(book.title).font(.system(size: 26, weight: .black)).foregroundStyle(Ink.ink)
+                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        if let a = book.author {
                             HStack(spacing: 6) {
-                                TagChip(text: book.format.rawValue); TagChip(text: "来自\(book.source)")
-                                if let sc = book.score {
-                                    Label("\(sc, specifier: "%.1f")", systemImage: "star.fill")
-                                        .font(Ink.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Ink.seal)
-                                        .labelStyle(.titleAndIcon)
-                                }
+                                Text("作者").font(Ink.tiny.bold()).foregroundStyle(Ink.muted)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background { Color.clear.glass(in: Capsule()) }
+                                authorLine(a)
                             }
-                            .padding(.top, 4)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .staggerIn(shown, 0, reduceMotion)
+                        // 1.23.428 只显示集数和页数：评分/格式/来源/大小/收藏人数都不显示
+                        HStack(spacing: 6) {
+                            if !book.isSingleChapter { detailChip("book", "\(book.chapters.count)话") }
+                            detailChip("doc.text", "\(book.pageCount)页")
+                        }
                     }
-                    .padding(.horizontal, 20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .staggerIn(shown, 0, reduceMotion)
                 }
+                .padding(.top, 56)
 
+                // 继续阅读 + 心号收藏
                 HStack(spacing: 12) {
                     Button {
                         reading = ReaderTarget(chapter: progress?.chapter ?? 0, page: progress?.page ?? 0)
                     } label: {
-                        Text(progress == nil ? "开始阅读" : "继续阅读 \(library.progressText(book) ?? "")")
-                            .font(Ink.headline).foregroundStyle(.white).lineLimit(1)
-                            .frame(maxWidth: .infinity).frame(height: 48)
-                            .background(Ink.seal, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .shadow(color: Ink.seal.opacity(0.35), radius: 14, y: 8)
+                        HStack(spacing: 12) {
+                            Image(systemName: "play.fill").font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.white).frame(width: 46, height: 46)
+                                .background(Ink.ink, in: Circle())
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(progress == nil ? "开始阅读" : "继续阅读")
+                                    .font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink)
+                                Text(continueSubtitle(book, progress) ?? "共\(book.pageCount)页")
+                                    .font(Ink.caption).foregroundStyle(Ink.muted).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(Ink.caption.bold()).foregroundStyle(Ink.muted)
+                        }
+                        .padding(.horizontal, 14).frame(height: 68)
+                        .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: true) }
                     }
                     Button { withAnimation(.bouncy) { library.toggleFavorite(book) } } label: {
-                        Image(systemName: book.favorite ? "heart.fill" : "heart")
-                            .font(Ink.headline).foregroundStyle(book.favorite ? Ink.seal : Ink.ink)
-                            .frame(width: 48, height: 48)
-                            .glass(14)
+                        VStack(spacing: 3) {
+                            Image(systemName: book.favorite ? "heart.fill" : "heart")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundStyle(book.favorite ? Ink.seal : Ink.ink)
+                            Text(book.favorite ? "已收藏" : "收藏").font(Ink.tiny).foregroundStyle(Ink.muted)
+                        }
+                        .frame(width: 68, height: 68)
+                        .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: true) }
                     }
                     .sensoryFeedback(.impact(weight: .light), trigger: book.favorite)
                 }
                 .buttonStyle(.plain)
-                .padding(.horizontal, 20)
 
-                // 阅读进度紧跟在按钮下面，一行：进度条 + 已读/剩余
                 if progress != nil {
                     HStack(spacing: 10) {
                         ProgressView(value: library.fraction(book)).tint(Ink.seal)
-                        Text("已读 \(Int(library.fraction(book) * 100))% · 剩 \(book.pageCount - library.readPages(book)) 页")
+                        Text("看到 \(Int(library.fraction(book) * 100))% · 剩 \(max(book.pageCount - library.readPages(book), 0)) 页")
                             .font(Ink.caption.monospacedDigit()).foregroundStyle(Ink.muted).fixedSize()
                     }
-                    .padding(.horizontal, 20).padding(.top, -10)
+                    .padding(.top, -8)
                 }
 
-                // 简介和目录用同一种分区标题
+                // 作品简介
                 VStack(alignment: .leading, spacing: 12) {
-                    SectionTitle(text: "简介")
+                    detailHead("作品简介", "SYNOPSIS")
                     SummaryBlock(book: book) { showMatch = true }
                 }
-                .padding(.horizontal, 20)
 
+                // 目录
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        SectionTitle(text: book.isSingleChapter ? "目录 · 全卷" : "目录 · 共\(book.chapters.count)话")
+                    HStack(alignment: .center) {
+                        detailHead("目录", "EPISODES")
+                        Text(book.isSingleChapter ? "全卷" : "全\(book.chapters.count)话")
+                            .font(Ink.tiny.bold()).foregroundStyle(.white)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Ink.ink, in: Capsule())
+                        Spacer(minLength: 0)
                         if !book.isSingleChapter {
-                            Button(ascending ? "正序" : "倒序") { withAnimation(.snappy) { ascending.toggle() } }
-                                .font(Ink.sub).foregroundStyle(Ink.muted)
+                            // 1.23.429 卷多时方便选卷：进选卷页网格挑，不用在目录里一直滑
+                            Button { showVolumes = true } label: {
+                                Label("选卷", systemImage: "square.grid.3x3.fill").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                                    .padding(.horizontal, 12).frame(height: 30)
+                                    .background { Color.clear.glass(in: Capsule(), interactive: true) }
+                            }
+                            .buttonStyle(.plain)
+                            Button { withAnimation(.snappy) { ascending.toggle() } } label: {
+                                Text(ascending ? "正序" : "倒序").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                                    .padding(.horizontal, 12).frame(height: 30)
+                                    .background { Color.clear.glass(in: Capsule(), interactive: true) }
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    VStack(spacing: 0) {
+                    VStack(spacing: 10) {
                         ForEach(chapters) { ch in
                             let current = progress?.chapter == ch.index
                             let done = (progress?.chapter ?? -1) > ch.index
                             Button { reading = ReaderTarget(chapter: ch.index, page: current ? (progress?.page ?? 0) : 0) } label: {
                                 HStack(spacing: 12) {
-                                    Text(String(format: "%02d", ch.index + 1)).font(Ink.caption.monospacedDigit())
-                                        .foregroundStyle(current ? Ink.seal : Ink.muted).frame(width: 26, alignment: .leading)
-                                    Text(ch.title).font(Ink.body.weight(current ? .bold : .regular))
-                                        .foregroundStyle(done ? Ink.muted : Ink.ink).lineLimit(1)
-                                    Spacer()
-                                    if current { Text("上次读到").font(Ink.tiny.bold()).foregroundStyle(Ink.seal) }
-                                    if done { Image(systemName: "checkmark").font(Ink.tiny.bold()).foregroundStyle(Ink.muted) }
-                                    Text("\(ch.pages.count)页").font(Ink.caption).foregroundStyle(Ink.muted)
+                                    Cover(book: book, radius: 8).frame(width: 52)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        // 1.23.428 有小标题就显示，没有就不显示（不拿已读/未读占位）
+                                        let parts = Self.chapterParts(ch.title)
+                                        Text(parts.main).font(Ink.body.weight(current ? .bold : .semibold))
+                                            .foregroundStyle(done ? Ink.muted : Ink.ink).lineLimit(1)
+                                        if let sub = parts.sub {
+                                            Text(sub).font(Ink.caption)
+                                                .foregroundStyle(Ink.muted).lineLimit(1)
+                                        }
+                                        if current {
+                                            HStack(spacing: 8) {
+                                                ProgressView(value: library.fraction(book)).tint(Ink.seal)
+                                                Text("看到 \(Int(library.fraction(book) * 100))%")
+                                                    .font(Ink.tiny).foregroundStyle(Ink.muted).fixedSize()
+                                            }
+                                        }
+                                    }
+                                    Spacer(minLength: 0)
+                                    VStack(alignment: .trailing, spacing: 4) {
+                                        if current {
+                                            Text("继续 ›").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                                                .padding(.horizontal, 10).frame(height: 26)
+                                                .background { Color.clear.glass(in: Capsule()) }
+                                        } else if done {
+                                            Image(systemName: "checkmark").font(Ink.tiny.bold()).foregroundStyle(Ink.muted)
+                                        }
+                                        Text("\(ch.pages.count)页").font(Ink.caption).foregroundStyle(Ink.muted)
+                                    }
                                 }
-                                .padding(.horizontal, 14).frame(minHeight: 48)
+                                .padding(10)
+                                .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: true) }
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            if ch.id != chapters.last?.id { Divider().overlay(Ink.line).padding(.leading, 52) }
                         }
                     }
-                    .glass(18)
+                    Text("今天也要看漫画！").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                        .padding(.horizontal, 12).frame(height: 30)
+                        .background { Color.clear.glass(in: Capsule()) }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .padding(.horizontal, 20)
             }
-            .padding(.bottom, 30)
+            .padding(.horizontal, 18).padding(.bottom, 30)
         }
-        .background(AmbientBackground(book: book, strength: 0.7))
-        .ignoresSafeArea(edges: .top)
+        .background(MangaPaperBackground())
         .navigationBarBackButtonHidden()
         // 1.23.262：返回 / ⋯ 不再放系统 toolbar（iOS 26 会给 toolbar 按钮自动套一层玻璃，再加自绘圆底就成了双层圈），
-        // 改成浮在页面顶部的单层 44×44 玻璃圆按钮，安全区内
+        // 改成浮在页面顶部的单层玻璃圆按钮，安全区内；1.23.427 改真 Glass.clear
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .top) {
             HStack {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(Ink.ink)
-                        .glassCircle()
+                        .frame(width: 44, height: 44)
+                        .background { Color.clear.glass(in: Circle(), interactive: true) }
                 }
                 .buttonStyle(.plain)
                 Spacer()
-                Menu {
-                    Button { showMatch = true } label: { Label(book.bangumiID == nil ? "联网匹配信息" : "重新匹配", systemImage: "sparkle.magnifyingglass") }
-                    Button { showEdit = true } label: { Label("编辑信息", systemImage: "square.and.pencil") }
-                    Menu {
-                        Button { showPagePicker = true } label: { Label("从书里选一页", systemImage: "book.pages") }
-                        Button { showPhotos = true } label: { Label("从相册选", systemImage: "photo") }
-                    } label: { Label("更换封面", systemImage: "photo.on.rectangle") }
-                    Divider()
-                    Button { newTitle = book.title; renaming = true } label: { Label("重命名", systemImage: "pencil") }
-                    Button(role: .destructive) { confirmDelete = true } label: { Label("删除", systemImage: "trash") }
+                // 1.23.430 右上 ⋯ 改自绘玻璃面板（定版图，同详情分镜纸风格），不再用系统 Menu
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) { showMenu.toggle(); if !showMenu { coverExpanded = false } }
                 } label: {
                     Image(systemName: "ellipsis").font(Ink.headline).foregroundStyle(Ink.ink)
-                        .glassCircle()
+                        .frame(width: 44, height: 44)
+                        .background { Color.clear.glass(in: Circle(), interactive: true) }
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("更多操作")
             }
             .padding(.horizontal, 16).padding(.top, 4)
         }
-        .alert("重命名", isPresented: $renaming) {
-            TextField("书名", text: $newTitle)
-            Button("取消", role: .cancel) {}
-            Button("好") { library.rename(book, to: newTitle) }
+        // 1.23.430 菜单面板：宽度按屏宽封顶、左右各留 16，贴右上 ⋯ 下方，绝不出边
+        .overlay {
+            if showMenu {
+                GeometryReader { geo in
+                    ZStack(alignment: .topTrailing) {
+                        Color.black.opacity(0.02).ignoresSafeArea()
+                            .onTapGesture { closeMenu() }
+                        detailMenu(book)
+                            .frame(width: min(264, max(geo.size.width - 32, 200)))
+                            .padding(.horizontal, 16).padding(.top, 56)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+                    }
+                }
+            }
         }
         .sheet(isPresented: $showMatch) { MatchView(book: book) }
         .sheet(isPresented: $showEdit) { MYZEditInfoView(book: book) }
         .sheet(isPresented: $showPagePicker) { PagePickerView(book: book) }
+        .sheet(isPresented: $showVolumes) {
+            MangaVolumePickerView(book: book) { ch in
+                showVolumes = false
+                // 先关选卷页再开阅读器，避免 sheet 与 fullScreenCover 抢着弹
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    reading = ReaderTarget(chapter: ch, page: progress?.chapter == ch ? (progress?.page ?? 0) : 0)
+                }
+            }
+        }
         .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in
             guard let item else { return }
@@ -714,13 +1618,153 @@ struct BookDetailView: View {
             }
         }
         .confirmationDialog("删除「\(book.title)」？", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("删除", role: .destructive) { library.delete(book); dismiss() }
-        } message: { Text("会同时删掉导入的文件和阅读进度。") }
+            Button("只在漫画页面移除") { library.removeOnly(book); dismiss() }
+            Button("从源文件删除", role: .destructive) { dismiss(); library.deleteSource(book) }
+            Button("取消", role: .cancel) {}
+        } message: { Text("只在漫画页面移除：源文件保留，漫画页面不再显示。从源文件删除：源文件一起删掉。") }
         .fullScreenCover(item: $reading) { t in
             ReaderView(book: book, chapterIndex: t.chapter, startPage: t.page)
         }
         .navigationDestination(item: $person) { MYZPersonView(name: $0) }
         .onAppear { if !shown { shown = true } }
+    }
+
+    // 1.23.430 右上菜单面板（定版图）：玻璃圆角面板，图标玻璃小方块 + 标题/小字 + 箭头，
+    // 删除红字；更换封面在面板里展开「从书里选一页 / 从相册选」；1.23.433 去重命名，书名在编辑信息里改
+    private func detailMenu(_ book: Book) -> some View {
+        VStack(spacing: 0) {
+            detailMenuRow("sparkle.magnifyingglass", book.bangumiID == nil ? "联网匹配" : "重新匹配",
+                          "智能识别作品信息") { closeThen { showMatch = true } }
+            menuDivider
+            detailMenuRow("square.and.pencil", "编辑", "修改书名、作者、简介与标签") { closeThen { showEdit = true } }
+            menuDivider
+            detailMenuRow("photo.on.rectangle", "更换封面", "从本地或图库选择",
+                          chevron: coverExpanded ? "chevron.down" : "chevron.right") {
+                withAnimation(.snappy(duration: 0.2)) { coverExpanded.toggle() }
+            }
+            if coverExpanded {
+                detailMenuRow("book.pages", "从书里选一页", nil, compact: true, chevron: nil) { closeThen { showPagePicker = true } }
+                detailMenuRow("photo", "从相册选", nil, compact: true, chevron: nil) { closeThen { showPhotos = true } }
+            }
+            menuDivider
+            detailMenuRow("trash", "删除", "只移除，或删源文件", destructive: true) {
+                closeThen { confirmDelete = true }
+            }
+        }
+        .padding(.vertical, 6)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.55))
+                Color.clear.glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(.white.opacity(0.7), lineWidth: 0.8)
+        }
+        .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
+    }
+
+    private var menuDivider: some View {
+        Rectangle().fill(Ink.line.opacity(0.7)).frame(height: 0.6).padding(.leading, 64)
+    }
+
+    private func detailMenuRow(_ icon: String, _ title: String, _ sub: String?,
+                               destructive: Bool = false, compact: Bool = false,
+                               chevron: String? = "chevron.right",
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: compact ? 14 : 16, weight: .medium))
+                    .foregroundStyle(destructive ? Ink.seal : Ink.ink)
+                    .frame(width: compact ? 32 : 38, height: compact ? 32 : 38)
+                    .background {
+                        if destructive {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Ink.seal.opacity(0.12))
+                        } else {
+                            Color.clear.glass(in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        }
+                    }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(Ink.headline)
+                        .foregroundStyle(destructive ? Ink.seal : Ink.ink).lineLimit(1)
+                    if let sub {
+                        Text(sub).font(Ink.caption)
+                            .foregroundStyle(destructive ? Ink.seal.opacity(0.75) : Ink.muted).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let chevron {
+                    Image(systemName: chevron).font(Ink.tiny.bold()).foregroundStyle(Ink.muted)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.leading, compact ? 14 : 0)
+            .frame(height: compact ? 46 : 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func closeMenu() {
+        withAnimation(.snappy(duration: 0.2)) { showMenu = false; coverExpanded = false }
+    }
+
+    /// 先收面板再弹 sheet / 弹窗，避免和面板动画抢呈现
+    private func closeThen(_ action: @escaping () -> Void) {
+        closeMenu()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { action() }
+    }
+
+    private func detailChip(_ icon: String, _ text: String) -> some View {
+        Label(text, systemImage: icon).font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+            .padding(.horizontal, 9).frame(height: 28)
+            .background { Color.clear.glass(in: Capsule()) }
+    }
+
+    private func detailHead(_ title: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 22, weight: .bold)).foregroundStyle(Ink.ink)
+            Text(sub).font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(Ink.muted)
+        }
+    }
+
+    // 1.23.428 章节标题拆主标题/小标题：「第42话 夜樱之下」「第42话·夜樱之下」拆开，
+    // 「全卷」「Cover」这类没有小标题的整段作主标题，小标题为 nil 不显示
+    static func chapterParts(_ title: String) -> (main: String, sub: String?) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return (title, nil) }
+        let seps = CharacterSet(charactersIn: " ·・-–—:：、|/")
+        if t.hasPrefix("第") {
+            let units: Set<Character> = ["话", "集", "章", "回", "卷"]
+            if let i = t.firstIndex(where: { units.contains($0) }),
+               t.distance(from: t.startIndex, to: i) <= 10 {
+                let main = String(t[...i])
+                let rest = String(t[t.index(after: i)...]).trimmingCharacters(in: seps)
+                return (main, rest.isEmpty ? nil : rest)
+            }
+        }
+        // 「42话 夜樱之下」「Vol.2 · 夜樱之下」这类带分隔符的：左段短且含数字才拆
+        if let i = t.firstIndex(where: { "·・:：—–|".contains($0) }) {
+            let left = String(t[..<i]).trimmingCharacters(in: .whitespaces)
+            let right = String(t[t.index(after: i)...]).trimmingCharacters(in: seps)
+            if !left.isEmpty, left.count <= 12, left.contains(where: { $0.isNumber }), !right.isEmpty {
+                return (left, right)
+            }
+        }
+        return (t, nil)
+    }
+
+    // 继续阅读副题：集数 + 小标题（有才拼），单卷照旧显示页码
+    private func continueSubtitle(_ book: Book, _ progress: ReadingProgress?) -> String? {
+        guard let p = progress else { return nil }
+        if book.isSingleChapter { return "第\(p.page + 1)页 / \(book.pageCount)页" }
+        guard let ch = book.chapters.first(where: { $0.index == p.chapter }) else {
+            return "第\(p.chapter + 1)话"
+        }
+        let parts = Self.chapterParts(ch.title)
+        return parts.sub.map { "\(parts.main) · \($0)" } ?? parts.main
     }
 
     // 1.23.270 作者：原位置的作者文字改为可点，后面一个小箭头；拆不出人名时照旧纯文字；多人合著点了弹菜单选人
@@ -748,6 +1792,240 @@ struct BookDetailView: View {
             Image(systemName: "chevron.right").font(Ink.caption.bold()).foregroundStyle(Ink.muted)
         }
         .contentShape(Rectangle())
+    }
+}
+
+// MARK: - 选卷（1.23.429）
+// 卷/话太多时在详情目录里滑不到底：选卷页按定版图网格挑卷，
+// 分镜网点纸底同主页/详情，液态玻璃 2.0 真 Glass.clear 在内容之下，
+// 当前卷蓝紫高亮带「阅读中」，已读打勾，每格只显示卷号/小标题（有才显示）/页数。
+
+struct MangaVolumePickerView: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    let book: Book
+    let onPick: (Int) -> Void
+    @State private var filter = 0          // 0 全部 1 未读 2 已读
+    @State private var ascending = true
+
+    private var progress: ReadingProgress? { book.progress }
+    private var readCount: Int { min(progress?.chapter ?? 0, book.chapters.count) }
+    private var shown: [Chapter] {
+        let base = ascending ? book.chapters : book.chapters.reversed()
+        switch filter {
+        case 1: return base.filter { $0.index > (progress?.chapter ?? -1) }
+        case 2: return base.filter { $0.index < (progress?.chapter ?? -1) }
+        default: return base
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // 顶栏：返回 / 选卷 + 书名
+            ZStack {
+                VStack(spacing: 1) {
+                    Text("选卷").font(.system(size: 20, weight: .black)).foregroundStyle(Ink.ink)
+                    Text(book.title).font(Ink.caption).foregroundStyle(Ink.muted).lineLimit(1)
+                }
+                HStack {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(Ink.ink)
+                            .frame(width: 44, height: 44)
+                            .background { Color.clear.glass(in: Circle(), interactive: true) }
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    headerCard
+                    filterRow
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("卷数").font(.system(size: 20, weight: .black)).foregroundStyle(Ink.ink)
+                        Text("\(book.chapters.count) 卷").font(Ink.caption).foregroundStyle(Ink.muted)
+                        Spacer()
+                        Button { withAnimation(.snappy) { ascending.toggle() } } label: {
+                            Label(ascending ? "按卷号排序" : "倒序", systemImage: "chevron.down")
+                                .font(Ink.caption).foregroundStyle(Ink.muted)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if shown.isEmpty {
+                        Text(filter == 2 ? "还没有读完的卷" : "都读完了")
+                            .font(Ink.sub).foregroundStyle(Ink.muted)
+                            .frame(maxWidth: .infinity).padding(.vertical, 40)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 10)], spacing: 10) {
+                            ForEach(shown) { ch in cell(ch) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16).padding(.bottom, 16)
+            }
+            if let p = progress { continueBar(p) }
+        }
+        .background(MangaPaperBackground())
+        .presentationDragIndicator(.visible)
+    }
+
+    // 头部玻璃卡：封面 + 书名作者 + 真实阅读进度（不写评分/连载等假数据）
+    private var headerCard: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Cover(book: book, radius: 10).frame(width: 76)
+                .padding(5)
+                .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(book.title).font(.system(size: 24, weight: .black)).foregroundStyle(Ink.ink).lineLimit(2)
+                if let a = book.author {
+                    Text(a).font(Ink.sub).foregroundStyle(Ink.muted).lineLimit(1)
+                }
+                HStack(spacing: 6) {
+                    Text("\(book.chapters.count)话").font(Ink.tiny.bold()).foregroundStyle(Ink.ink)
+                        .padding(.horizontal, 8).frame(height: 24)
+                        .background { Color.clear.glass(in: Capsule()) }
+                    Text("\(book.pageCount)页").font(Ink.tiny.bold()).foregroundStyle(Ink.ink)
+                        .padding(.horizontal, 8).frame(height: 24)
+                        .background { Color.clear.glass(in: Capsule()) }
+                    Spacer(minLength: 0)
+                    Text("共 \(book.chapters.count) 卷 · 已读 \(readCount) 卷")
+                        .font(Ink.caption).foregroundStyle(Ink.muted)
+                }
+                .padding(.top, 2)
+                HStack(spacing: 8) {
+                    Text("阅读进度").font(Ink.caption).foregroundStyle(Ink.muted).fixedSize()
+                    ProgressView(value: library.fraction(book)).tint(Color(red: 0.35, green: 0.38, blue: 0.95))
+                }
+                if let p = progress {
+                    Text("当前 第\(p.chapter + 1)卷 · 第\(p.page + 1)页")
+                        .font(Ink.caption).foregroundStyle(Ink.muted)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
+    }
+
+    private var filterRow: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                ForEach(Array(["全部", "未读", "已读"].enumerated()), id: \.offset) { i, t in
+                    Button { withAnimation(.snappy) { filter = i } } label: {
+                        Text(t).font(Ink.sub.weight(filter == i ? .bold : .regular))
+                            .foregroundStyle(Ink.ink)
+                            .padding(.horizontal, 16).frame(height: 34)
+                            .background {
+                                if filter == i {
+                                    Color.white.opacity(0.85).glass(in: Capsule(), interactive: true)
+                                } else {
+                                    Color.clear.glass(in: Capsule(), interactive: true)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Spacer(minLength: 0)
+            Label("网格", systemImage: "square.grid.2x2.fill").font(Ink.sub.bold()).foregroundStyle(Ink.ink)
+                .padding(.horizontal, 14).frame(height: 38)
+                .background { Color.clear.glass(in: Capsule()) }
+        }
+    }
+
+    private func cell(_ ch: Chapter) -> some View {
+        let current = progress?.chapter == ch.index
+        let done = (progress?.chapter ?? -1) > ch.index
+        let parts = BookDetailView.chapterParts(ch.title)
+        return Button { onPick(ch.index) } label: {
+            VStack(spacing: 2) {
+                Text("\(ch.index + 1)")
+                    .font(.system(size: 26, weight: .black))
+                    .foregroundStyle(current ? .white : Ink.ink)
+                Text(parts.main).font(Ink.tiny)
+                    .foregroundStyle(current ? .white.opacity(0.9) : Ink.muted).lineLimit(1)
+                if let sub = parts.sub {
+                    Text(sub).font(.system(size: 10))
+                        .foregroundStyle(current ? .white.opacity(0.85) : Ink.muted).lineLimit(1)
+                }
+                Text("\(ch.pages.count)页").font(.system(size: 10))
+                    .foregroundStyle(current ? .white.opacity(0.85) : Ink.muted)
+                if current, let p = progress, !ch.pages.isEmpty {
+                    ProgressView(value: Double(p.page + 1) / Double(ch.pages.count))
+                        .tint(.white).scaleEffect(y: 0.7)
+                }
+            }
+            .padding(.vertical, 10).padding(.horizontal, 4)
+            .frame(maxWidth: .infinity)
+            .background {
+                if current {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(LinearGradient(colors: [Color(red: 0.25, green: 0.45, blue: 0.98),
+                                                      Color(red: 0.45, green: 0.30, blue: 0.95)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .overlay { Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: true) }
+                        .shadow(color: Color(red: 0.35, green: 0.38, blue: 0.95).opacity(0.45), radius: 10, y: 4)
+                } else {
+                    Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: true)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if done || current {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(current ? .white : Color(red: 0.35, green: 0.55, blue: 0.98))
+                        .padding(5)
+                }
+            }
+            .overlay(alignment: .top) {
+                if current {
+                    Text("● 阅读中").font(.system(size: 10, weight: .bold)).foregroundStyle(Ink.ink)
+                        .padding(.horizontal, 8).frame(height: 20)
+                        .background { Color.white.opacity(0.9).glass(in: Capsule()) }
+                        .offset(y: -9)
+                }
+            }
+            .padding(.top, current ? 9 : 0)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // 底部继续阅读玻璃条
+    private func continueBar(_ p: ReadingProgress) -> some View {
+        HStack(spacing: 12) {
+            Cover(book: book, radius: 8).frame(width: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("继续阅读").font(Ink.caption).foregroundStyle(Ink.muted)
+                Text("第\(p.chapter + 1)卷 · 第\(p.page + 1)页")
+                    .font(Ink.headline).foregroundStyle(Ink.ink).lineLimit(1)
+                ProgressView(value: library.fraction(book))
+                    .tint(Color(red: 0.45, green: 0.30, blue: 0.95)).scaleEffect(y: 0.7)
+                Text("\(book.pageCount) 页 · 还剩 \(max(book.pageCount - library.readPages(book), 0)) 页")
+                    .font(Ink.caption).foregroundStyle(Ink.muted)
+            }
+            Spacer(minLength: 0)
+            Button { onPick(p.chapter) } label: {
+                HStack(spacing: 8) {
+                    Text("继续阅读").font(Ink.headline).foregroundStyle(.white)
+                    Image(systemName: "play.fill").font(Ink.caption.bold()).foregroundStyle(.white)
+                }
+                .padding(.horizontal, 18).frame(height: 48)
+                .background {
+                    Capsule().fill(LinearGradient(colors: [Color(red: 0.25, green: 0.55, blue: 0.98),
+                                                           Color(red: 0.55, green: 0.30, blue: 0.95)],
+                                                  startPoint: .leading, endPoint: .trailing))
+                        .overlay { Color.clear.glass(in: Capsule(), interactive: true) }
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
+        .padding(.horizontal, 14).padding(.bottom, 10)
     }
 }
 
