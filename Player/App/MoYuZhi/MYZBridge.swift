@@ -195,6 +195,8 @@ enum MYZBridge {
     }()
 
     private static var ids: Set<UUID> = []
+    /// 1.23.439 只在漫画页面移除的网盘漫画（ReadBook id）：同步时不再加回漫画页面，源文件保留
+    private static var hidden: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "myz.hidden") ?? [])
     private static var rid: [UUID: String] = [:]               // 墨与纸 id → ReadBook id
     private static var chapterKeys: [UUID: [String]] = [:]
     private static var keyCache: [String: String] = [:]
@@ -377,7 +379,7 @@ enum MYZBridge {
 
     /// 从 ReadingStore 重建网盘漫画（只在书单 / 在线资料变化时跑；翻页不跑）
     static func resync() {
-        let comics = ReadingStore.shared.list(.comic)
+        let comics = ReadingStore.shared.list(.comic).filter { !hidden.contains($0.id) }   // 1.23.439 只移除的不再加回
         var fresh: [Book] = []
         var newIds = Set<UUID>()
         var map: [UUID: String] = [:]
@@ -572,6 +574,21 @@ enum MYZBridge {
         let old = overlays[r]
         overlays[r] = o.isEmpty ? nil : o
         if overlays[r] != old, let d = try? JSONEncoder().encode(overlays) { UserDefaults.standard.set(d, forKey: "myz.overlays") }
+    }
+
+    /// 1.23.439 只在漫画页面移除：记进隐藏表，阅读库 / 网盘源文件 / 本机封面都不动
+    static func hide(_ b: Book) {
+        guard let r = rid[b.id] else { return }
+        hidden.insert(r)
+        UserDefaults.standard.set(Array(hidden), forKey: "myz.hidden")
+        ids.remove(b.id)
+    }
+
+    /// 1.23.439 从源文件删除网盘漫画：走 ReadDeleteCenter，网盘上的文件一起删，
+    /// 删完 removeBook 后 ReadingStore 变化触发 resync，漫画页面自动去掉这本
+    static func deleteSource(_ b: Book) {
+        guard let r = rid[b.id], let rb = ReadingStore.shared.book(r) else { return }
+        ReadDeleteCenter.shared.request(rb)
     }
 
     /// 书架「删除」网盘漫画：移出阅读库（本机导入的副本一起删），网盘上的文件不动

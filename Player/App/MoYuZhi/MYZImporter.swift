@@ -235,11 +235,6 @@ final class Library {
         MYZBridge.didUpdate(books[i])   // 1.23.250 网盘漫画：收藏 / 改名 / 简介等写回
     }
     func toggleFavorite(_ b: Book) { update(b.id) { $0.favorite.toggle() } }
-    func rename(_ b: Book, to title: String) {
-        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        update(b.id) { $0.title = t }
-    }
     func setProgress(_ id: UUID, chapter: Int, page: Int) {
         update(id) { $0.progress = .init(chapter: chapter, page: page); $0.lastReadAt = Date() }
         MYZBridge.didSetProgress(id, chapter: chapter, page: page)   // 1.23.250 网盘漫画进度写进阅读进度库
@@ -254,6 +249,23 @@ final class Library {
         books.removeAll { $0.id == b.id }
         save()
         Task.detached { try? FileManager.default.removeItem(at: Store.dir(b.id)) }
+    }
+
+    /// 1.23.439 删除分两种之一：只在漫画页面移除，源文件保留。
+    /// 网盘漫画记进隐藏表（同步不再加回，阅读库和网盘文件都不动）；
+    /// 本机导入的只删书目记录，导入的文件留在原地。
+    func removeOnly(_ b: Book) {
+        if MYZBridge.isBridged(b.id) { MYZBridge.hide(b) }
+        books.removeAll { $0.id == b.id }
+        save()
+    }
+
+    /// 1.23.439 删除分两种之二：从源文件删除。
+    /// 网盘漫画走 ReadDeleteCenter（网盘上也删，确认弹窗挂在漫画主页）；
+    /// 本机导入的删导入文件和阅读进度。
+    func deleteSource(_ b: Book) {
+        if MYZBridge.isBridged(b.id) { MYZBridge.deleteSource(b); return }
+        delete(b)
     }
 
     // MARK: 导入
