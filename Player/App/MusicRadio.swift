@@ -92,10 +92,10 @@ final class RadioStore: ObservableObject {
         }
     }
 
-    /// 1.23.395 台标自动获取：查无结果的缓存（带时间戳，14 天后重查），存 Radio/logo-cache.json
+    /// 1.23.395 台标自动获取：查无结果的缓存（带时间戳，14 天后重查），存 Radio/logo-cache-448.json（448 换新缓存，旧查无记录不挡新台标源）
     private var logoCache: [String: RadioLogoCacheEntry]?
     private var logoFetching = false
-    private static var logoCacheFile: URL { ChannelDirs.radio.appendingPathComponent("logo-cache.json") }
+    private static var logoCacheFile: URL { ChannelDirs.radio.appendingPathComponent("logo-cache-448.json") }
 
     private func save() {
         let s = Saved(stations: stations, subs: subs, homeId: homeId, favs: favs, prefs: prefs)
@@ -369,7 +369,7 @@ final class RadioStore: ObservableObject {
         Task { @MainActor in
             defer { self.logoFetching = false }
             for st in batch {
-                let result = await RadioLogoFetcher.fetch(name: st.name, url: st.url)
+                let result = await RadioLogoFetcher.fetch(name: st.name, url: st.url, group: st.group)
                 let key = Self.normalizedURL(st.url)
                 switch result {
                 case .found(let logo):
@@ -552,7 +552,9 @@ enum RadioLogoFetcher {
 
     private static let servers: [String] = ["de1.api.radio-browser.info", "de2.api.radio-browser.info"]
 
-    nonisolated static func fetch(name: String, url: String) async -> RadioLogoFetchResult {
+    nonisolated static func fetch(name: String, url: String, group: String? = nil) async -> RadioLogoFetchResult {
+        // 0) 1.23.448 用户的 china-radio-logos 台标库（1391 个大陆台标，index.json 按台名严格匹配）优先
+        if let logo = await chinaLogo(name: name, group: group) { return .found(logo) }
         var reached = false
         // 1) 流地址精确匹配（带令牌的地址不外发）
         let lower = url.lowercased()
@@ -584,6 +586,125 @@ enum RadioLogoFetcher {
             }
         }
         return reached ? .notFound : .failed
+    }
+
+
+    // MARK: 1.23.448 china-radio-logos 台标库
+    // jaksonou0315-hub/-china-radio-logos：index.json（name/province/city/frequency/file），
+    // file 为仓库内相对路径（如 中央/中国之声.png），raw 优先、jsDelivr 兜底。已有台标的台不走这里。
+
+    struct ChinaLogoEntry: Decodable, Sendable {
+        var name: String?
+        var province: String?
+        var city: String?
+        var frequency: Double?
+        var file: String?
+        enum CodingKeys: String, CodingKey { case name, province, city, frequency, file }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = try c.decodeIfPresent(String.self, forKey: .name)
+            province = try c.decodeIfPresent(String.self, forKey: .province)
+            city = try c.decodeIfPresent(String.self, forKey: .city)
+            file = try c.decodeIfPresent(String.self, forKey: .file)
+            if let v = try? c.decodeIfPresent(Double.self, forKey: .frequency) {
+                frequency = v
+            } else if let t = try? c.decodeIfPresent(String.self, forKey: .frequency) {
+                frequency = Double(t.filter { $0.isNumber || $0 == "." })
+            } else {
+                frequency = nil
+            }
+        }
+    }
+
+    private actor ChinaLogoIndex {
+        static let shared = ChinaLogoIndex()
+        private var entries: [ChinaLogoEntry]?
+        func load() async -> [ChinaLogoEntry]? {
+            if let entries { return entries }
+            let urls = [
+                "https://raw.githubusercontent.com/jaksonou0315-hub/-china-radio-logos/main/index.json",
+                "https://cdn.jsdelivr.net/gh/jaksonou0315-hub/-china-radio-logos@main/index.json",
+            ]
+            struct Wrapper: Decodable {
+                var stations: [ChinaLogoEntry]?
+                var items: [ChinaLogoEntry]?
+                var data: [ChinaLogoEntry]?
+            }
+            for raw in urls {
+                guard let u = URL(string: raw) else { continue }
+                var req = URLRequest(url: u, timeoutInterval: 15)
+                req.setValue("HarkPlayer/1.23.448", forHTTPHeaderField: "User-Agent")
+                guard let (d, r) = try? await URLSession.shared.data(for: req),
+                      (r as? HTTPURLResponse)?.statusCode == 200 else { continue }
+                if let list = try? JSONDecoder().decode([ChinaLogoEntry].self, from: d), !list.isEmpty {
+                    entries = list
+                    return list
+                }
+                if let w = try? JSONDecoder().decode(Wrapper.self, from: d),
+                   let list = w.stations ?? w.items ?? w.data, !list.isEmpty {
+                    entries = list
+                    return list
+                }
+            }
+            return nil
+        }
+    }
+
+    /// 台名核心再去 CNR/BCC/CRI 等台网前缀（「CNR 中国之声」→「中国之声」）
+    nonisolated private static func chinaCore(_ name: String) -> String {
+        var c = coreName(name)
+        for pre in ["cnr", "bcc", "cri", "cctv"] where c.hasPrefix(pre) && c.count > pre.count + 1 {
+            c = String(c.dropFirst(pre.count))
+            break
+        }
+        return c
+    }
+
+    nonisolated private static func chinaLogo(name: String, group: String?) async -> String? {
+        guard let entries = await ChinaLogoIndex.shared.load() else { return nil }
+        let core = chinaCore(name)
+        guard core.count >= 2 else { return nil }
+        let freqs = frequencies(name)
+        var scored: [(Int, ChinaLogoEntry)] = []
+        for e in entries {
+            guard let en = e.name, let file = e.file, !file.isEmpty else { continue }
+            let ec = chinaCore(en)
+            guard ec.count >= 2 else { continue }
+            var score = 0
+            if ec == core {
+                score = 100
+            } else if ec.contains(core) || core.contains(ec) {
+                let shorter = min(ec.count, core.count)
+                let longer = max(ec.count, core.count)
+                guard shorter >= 4, Double(shorter) / Double(longer) >= 0.6 else { continue }
+                score = 80
+            } else {
+                continue
+            }
+            if let f = e.frequency, f >= 87, f <= 108, !freqs.isEmpty {
+                if freqs.contains(Int(f)) { score += 15 } else { continue }   // 频率冲突不是这个台
+            }
+            if let province = e.province, !province.isEmpty,
+               (group ?? "").contains(province) || name.contains(province) { score += 5 }
+            if let city = e.city, city.count >= 2, name.contains(city) { score += 5 }
+            scored.append((score, e))
+        }
+        scored.sort { $0.0 > $1.0 }
+        guard let top = scored.first, let file = top.1.file else { return nil }
+        if scored.count > 1, top.0 - scored[1].0 < 10,
+           (scored[1].1.file ?? "") != file {
+            return nil   // 同名台多省分不清，宁可不给也不错台
+        }
+        let rel = file.hasPrefix("./") ? String(file.dropFirst(2)) : file
+        if rel.hasPrefix("http://") || rel.hasPrefix("https://") {
+            return await validLogo(rel)
+        }
+        let enc = rel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? rel
+        for base in ["https://raw.githubusercontent.com/jaksonou0315-hub/-china-radio-logos/main/",
+                     "https://cdn.jsdelivr.net/gh/jaksonou0315-hub/-china-radio-logos@main/"] {
+            if let logo = await validLogo(base + enc) { return logo }
+        }
+        return nil
     }
 
     /// 目录查询：两台服务器轮着试，都连不上返回 nil（算网络失败，不记查无）
