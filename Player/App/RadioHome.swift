@@ -184,7 +184,7 @@ struct MusicRadioSection: View {
 
     private var hotGrid: some View {
         // 1.23.442 iPad 横屏热门卡不再三列巨卡：按实测宽多列（卡宽约 250），手机两列 / 竖屏三列原样
-        let cols: Int = wide ? max(3, Int((width + 12) / 262)) : 2
+        let cols: Int = wide ? max(3, Int((width + 12) / 222)) : 3   // 1.23.451 热门卡缩小统一：手机三列
         let items: [RadioStation] = Array(filtered.prefix(cols * 3))
         let pid: UUID? = playingId
         let gap: CGFloat = 12
@@ -302,7 +302,7 @@ struct RadioNowCard: View {
     private func card(_ s: RadioStation) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 14) {
-                Button(action: openPlayer) { RadioLogo(station: s, size: 92) }
+                Button(action: openPlayer) { RadioLogo(station: s, size: 76) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("打开播放器")
                 info(s)
@@ -477,7 +477,7 @@ struct RadioHotCard: View {
     var onRename: (() -> Void)? = nil
     @ObservedObject private var player = MusicPlayer.shared
 
-    private var imgH: CGFloat { width * 0.54 }
+    private var imgH: CGFloat { width * 0.46 }
 
     var body: some View {
         Button {
@@ -495,7 +495,7 @@ struct RadioHotCard: View {
                 .clipped()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(station.name)
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(RadioVintage.cream)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -574,7 +574,7 @@ struct RadioHotCard: View {
 // MARK: - 添加电台胶囊 + 收藏圆（暖棕玻璃）
 
 enum RadioHomeMetrics {
-    static let actionHeight: CGFloat = 48
+    static let actionHeight: CGFloat = 44
 }
 
 struct RadioAddCapsule: View {

@@ -452,7 +452,7 @@ struct ShelfView: View {
             }
             .padding(8)
             .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
-            .frame(maxWidth: 300, alignment: .leading)
+            .frame(maxWidth: 248, alignment: .leading)   // 1.23.451 大卡缩小
         }
         .buttonStyle(.plain)
         .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
@@ -499,7 +499,7 @@ struct ShelfView: View {
     private func continueMiniCard(_ b: Book) -> some View {
         NavigationLink(value: MYZZoom.route(b.id, "mcont")) {
             HStack(alignment: .top, spacing: 10) {
-                Cover(book: b, radius: 8).frame(width: 64)
+                Cover(book: b, radius: 8).frame(width: 52)
                     .bookZoomSource(MYZZoom.src(b.id, "mcont"), corner: 8)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(b.title).font(Ink.headline).foregroundStyle(Ink.ink).lineLimit(1)
@@ -553,9 +553,9 @@ struct ShelfView: View {
                 }
                 .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
             } else {
-                let cols442 = MangaGridLayout.count(width: shelfWidth442, regular: hSize442 == .regular, phone: 4, target: 140, spacing: 10)
+                let cols442 = MangaGridLayout.count(width: shelfWidth442, regular: hSize442 == .regular, phone: 5, target: 112, spacing: 10)
                 let shown = Array(favoriteItems.prefix(cols442))
-                LazyVGrid(columns: MangaGridLayout.columns(width: shelfWidth442, regular: hSize442 == .regular, phone: 4, target: 140, spacing: 10), spacing: 14) {
+                LazyVGrid(columns: MangaGridLayout.columns(width: shelfWidth442, regular: hSize442 == .regular, phone: 5, target: 112, spacing: 10), spacing: 14) {
                     ForEach(shown) { b in favoriteCell(b) }
                 }
             }
@@ -637,7 +637,7 @@ struct ShelfView: View {
             } else if listLayout {
                 list
             } else {
-                LazyVGrid(columns: MangaGridLayout.columns(width: shelfWidth442, regular: hSize442 == .regular, phone: 3, target: 150, spacing: 14), spacing: 18) {
+                LazyVGrid(columns: MangaGridLayout.columns(width: shelfWidth442, regular: hSize442 == .regular, phone: 4, target: 118, spacing: 10), spacing: 18) {
                     ForEach(items) { b in mangaGridCell(b) }
                 }
             }
@@ -959,7 +959,7 @@ struct MangaFavoritesView: View {
                 } else if listLayout {
                     favList
                 } else {
-                    LazyVGrid(columns: MangaGridLayout.columns(width: favWidth442, regular: hSize442 == .regular, phone: 3, target: 150, spacing: 14), spacing: 18) {
+                    LazyVGrid(columns: MangaGridLayout.columns(width: favWidth442, regular: hSize442 == .regular, phone: 4, target: 118, spacing: 10), spacing: 18) {
                         ForEach(shown) { b in favGridCell(b) }
                     }
                 }

@@ -70,7 +70,7 @@ struct PodMetrics {
     func shelfColumns() -> (cols: [GridItem], side: CGFloat) {
         let w: CGFloat = max(width, 280)
         let g: CGFloat = gap
-        let minSide: CGFloat = regular ? 150 : 96
+        let minSide: CGFloat = regular ? 118 : 70   // 1.23.451 书架卡缩小统一：手机四列
         let n: Int = max(3, Int((w + g) / (minSide + g)))
         let side: CGFloat = floor((w - g * CGFloat(n - 1)) / CGFloat(n))
         return (Array(repeating: GridItem(.flexible(), spacing: g, alignment: .top), count: n), side)

@@ -249,7 +249,7 @@ struct PodContinueCard: View {
         return HStack(spacing: m.f(14)) {
             Button { open(x, now: now) } label: {
                 HStack(spacing: m.f(14)) {
-                    MusicCover(cover: x.episode.image ?? x.show.artwork, size: m.f(84), corner: m.f(13),
+                    MusicCover(cover: x.episode.image ?? x.show.artwork, size: m.f(68), corner: m.f(13),
                                gen: (x.show.title, x.show.author))
                         .padding(4)
                         .background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: m.f(17), style: .continuous), lite: true) }
@@ -282,7 +282,7 @@ struct PodContinueCard: View {
                 Image(systemName: now && player.playing ? "pause.fill" : "play.fill")
                     .font(.system(size: m.f(18), weight: .bold)).foregroundStyle(PodAddTheme.ink)
                     .offset(x: now && player.playing ? 0 : 2)
-                    .frame(width: m.f(50), height: m.f(50))
+                    .frame(width: m.f(44), height: m.f(44))
                     .podAddGlassCircle()
                     .contentShape(Circle())
             }
@@ -367,8 +367,8 @@ struct PodRecentUpdates: View {
 
     private var cardSide: CGFloat {
         let w: CGFloat = m.width > 0 ? m.width : 353
-        if m.regular { return min(180, max(130, w / 6)) }
-        return min(max((w - m.f(24)) / 3.55, 84), 120)
+        if m.regular { return min(140, max(104, w / 7)) }
+        return min(max((w - m.f(24)) / 4.4, 68), 96)
     }
 }
 
@@ -495,7 +495,7 @@ struct PodListenRow: View {
     private func info(_ tid: String) -> some View {
         let frac: Double = MusicResume.podcasts.progress(tid) ?? 0
         return HStack(spacing: m.f(12)) {
-            MusicCover(cover: item.episode.image ?? item.show.artwork, size: m.f(56), corner: m.f(12),
+            MusicCover(cover: item.episode.image ?? item.show.artwork, size: m.f(48), corner: m.f(12),
                        gen: (item.show.title, item.show.author))
             VStack(alignment: .leading, spacing: 4) {
                 Text(PodText.showLine(item.show, item.episode))
