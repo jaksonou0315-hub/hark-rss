@@ -193,6 +193,22 @@ struct Cover: View {
     }
 }
 
+/// 1.23.473 话数角标：封面右上角显示（如 42话 / 单卷 34页）。
+/// 原来话数胶囊在封面下方和评分挤一行，格子窄时胶囊/评分折行、各格高低不齐没法对齐；
+/// 挪到封面右上角后下方只剩评分一行定高，网格整齐对齐。
+struct MangaCountBadge473: View {
+    let book: Book
+    var body: some View {
+        Text(book.isSingleChapter ? "\(book.pageCount)页" : "\(book.chapters.count)话")
+            .font(.system(size: 10, weight: .bold).monospacedDigit())
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Color.black.opacity(0.55), in: Capsule())
+            .padding(7)
+    }
+}
+
 struct TagChip: View {
     let text: String
     var body: some View {
@@ -242,7 +258,8 @@ struct ImportJobsCard: View {
 enum ImportPicker { case files, folder }
 
 
-/// 1.23.461 漫画背景用用户找到的原图（MangaPaperBg，1125×2438）：
+/// 1.23.461 漫画背景用用户找到的原图（MangaPaperBg，1125×2438），
+/// 1.23.472 换用户新图（同 1125×2438，base64 文本随包、字节未改）：
 /// 替换 426/454 的 Canvas 自绘分镜纸底（网点/速度线/分镜框线不再自绘，图里本身就有）。
 /// 不要扩大变小：不拉伸、不加额外缩放倍率，按原图比例铺满整屏（scaledToFill 居中裁切），
 /// iPhone 屏比与原图几乎一致、基本不裁；宽屏只裁边不压扁。图下垫近白纸色兜底。
@@ -281,8 +298,23 @@ enum MangaGridLayout {
     }
 }
 
+/// 1.23.470 漫画主页三区「更多」各自新页面：继续阅读 / 我的漫画复用 ShelfView
+/// 的卡片、长按菜单、导入与删除确认，只换页面内容；收藏走既有 MangaFavoritesView。
+enum MangaShelfMode470 { case home, continueMore, myMangaMore }
+
+/// 1.23.470 网盘删源确认只挂主页实例，更多新页面不重复挂（防双弹）；
+/// 新页面删网盘源先回主页再弹，同收藏页/详情页。
+private struct MangaReadDelete470: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled { content.readDeleteDialogs() } else { content }
+    }
+}
+
 struct ShelfView: View {
+    let mode470: MangaShelfMode470
     @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss470
     @State private var tab = 0
     @AppStorage("shelfSort") private var sort: ShelfSort = .recent
     @State private var query = ""
@@ -294,11 +326,19 @@ struct ShelfView: View {
     @State private var sourceAsk: Book?         // 本机从源文件删除确认（网盘走 ReadDeleteCenter 自己的确认）
     @State private var dropTargeted = false
     @State private var showSearch = false   // 1.23.426 主页无搜索框，更多菜单里打开
-    @State private var showAllReading = false
     @AppStorage("shelfList") private var listLayout = false
     @Namespace private var zoom
     @Environment(\.horizontalSizeClass) private var hSize442
     @State private var shelfWidth442: CGFloat = 0
+    @State private var contFilter471 = 0   // 1.23.471 继续阅读页筛选：0全部 1在读 2已读完（真实进度）
+
+    init(mode470: MangaShelfMode470 = .home, initialTab470: Int = 0,
+         initialQuery470: String = "", initialShowSearch470: Bool = false) {
+        self.mode470 = mode470
+        _tab = State(initialValue: initialTab470)
+        _query = State(initialValue: initialQuery470)
+        _showSearch = State(initialValue: initialShowSearch470)
+    }
 
     private let tabs = ["全部", "在读", "收藏"]
     var items: [Book] {
@@ -317,16 +357,28 @@ struct ShelfView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                mangaHeader
-                if showSearch, !library.books.isEmpty { searchBar }
-                if !library.jobs.isEmpty { ImportJobsCard() }
-                if library.books.isEmpty && library.jobs.isEmpty {
-                    emptyState
+                if mode470 == .home {
+                    mangaHeader
+                    if showSearch, !library.books.isEmpty { searchBar }
+                    if !library.jobs.isEmpty { ImportJobsCard() }
+                    if library.books.isEmpty && library.jobs.isEmpty {
+                        emptyState
+                    } else {
+                        if let f = featured { heroCard(f) }
+                        if !readingItems.isEmpty { continueSection }
+                        favoriteSection
+                        myMangaSection(full470: false)
+                    }
                 } else {
-                    if let f = featured { heroCard(f) }
-                    if !readingItems.isEmpty { continueSection }
-                    favoriteSection
-                    myMangaSection
+                    moreTopBar470
+                    if mode470 == .myMangaMore { mangaHeader }   // 1.23.471 设计图：页顶漫格+用漫画装下整个世界
+                    if mode470 == .myMangaMore, showSearch, !library.books.isEmpty { searchBar }
+                    if !library.jobs.isEmpty { ImportJobsCard() }
+                    if mode470 == .continueMore {
+                        continueMoreSection470
+                    } else {
+                        myMangaSection(full470: true)
+                    }
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 22)
@@ -384,7 +436,7 @@ struct ShelfView: View {
             Button("从源文件删除", role: .destructive) { if let b = sourceAsk { withAnimation { library.deleteSource(b) } } }
             Button("取消", role: .cancel) {}
         } message: { Text("会删掉导入的源文件和阅读进度，删了找不回来。") }
-        .readDeleteDialogs()   // 1.23.439 网盘漫画从源文件删除的确认 / 结果（ReadDeleteCenter）
+        .modifier(MangaReadDelete470(enabled: mode470 == .home))   // 1.23.439/470 网盘删源确认只挂主页
     }
 
     private var mangaHeader: some View {
@@ -421,39 +473,51 @@ struct ShelfView: View {
         .background { Color.clear.glass(in: Capsule()) }
     }
 
+    // 1.23.469 大卡缩小：原竖大卡 232 宽 × 约 364 高占掉大半屏，底部话数/书名白字
+    // 直接压在封面图上与封面自带文字重叠、亮封面看不清。改横卡：封面左（92×138）、
+    // 文字全在封面右侧玻璃面上，整卡高约 162；书名两行缩字、话数页数一行缩字，不叠字。
     private func heroCard(_ b: Book) -> some View {
         NavigationLink(value: MYZZoom.route(b.id, "mhero")) {
-            ZStack(alignment: .bottom) {
-                Cover(book: b, radius: 18)
-                    .bookZoomSource(MYZZoom.src(b.id, "mhero"), corner: 18)
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
-                        if let t = b.tags?.first, !t.isEmpty { mangaChip(t) }
-                        if b.favorite { mangaChip("收藏") }
-                        Spacer(minLength: 0)
+            HStack(alignment: .center, spacing: 12) {
+                Cover(book: b, radius: 12)
+                    .frame(width: 92)
+                    .bookZoomSource(MYZZoom.src(b.id, "mhero"), corner: 12)
+                VStack(alignment: .leading, spacing: 6) {
+                    if (b.tags?.first?.isEmpty == false) || b.favorite {
+                        HStack(spacing: 6) {
+                            if let t = b.tags?.first, !t.isEmpty { mangaChip(t) }
+                            if b.favorite { mangaChip("收藏") }
+                        }
                     }
-                    HStack(spacing: 10) {
-                        Text(b.progress == nil ? "开始阅读" : "继续阅读")
-                            .font(Ink.headline).foregroundStyle(Ink.ink)
-                            .frame(maxWidth: .infinity).frame(height: 40)
-                            .background { Color.clear.glass(in: Capsule(), interactive: true) }
-                        Image(systemName: "play.fill").font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white).frame(width: 42, height: 42)
-                            .background(Ink.ink, in: Circle())
-                    }
+                    Text(b.title).font(Ink.title).foregroundStyle(Ink.ink)
+                        .lineLimit(2).minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         Text(b.isSingleChapter ? "\(b.pageCount) 页" : "\(b.chapters.count) 话 · \(b.pageCount) 页")
                         if let sc = b.score, sc > 0 { Text(String(format: "%.1f 分", sc)) }
-                        Text(b.title).lineLimit(1)
+                        if b.progress != nil {
+                            Text("看到 \(Int(library.fraction(b) * 100))%").foregroundStyle(Ink.seal)
+                        }
                     }
-                    .font(Ink.caption.bold()).foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
+                    .font(Ink.caption.bold()).foregroundStyle(Ink.muted)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    HStack(spacing: 10) {
+                        Text(b.progress == nil ? "开始阅读" : "继续阅读")
+                            .font(Ink.headline).foregroundStyle(Ink.ink)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity).frame(height: 36)
+                            .background { Color.clear.glass(in: Capsule(), interactive: true) }
+                        Image(systemName: "play.fill").font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white).frame(width: 38, height: 38)
+                            .background(Ink.ink, in: Circle())
+                    }
+                    .padding(.top, 2)
                 }
-                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(8)
-            .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
-            .frame(maxWidth: 232, alignment: .leading)   // 1.23.451 大卡缩小，460 再收一档
+            .padding(12)
+            .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous)) }
+            .frame(maxWidth: 560, alignment: .leading)   // iPad 不拉满宽，手机原宽不变
         }
         .buttonStyle(.plain)
         .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
@@ -478,30 +542,194 @@ struct ShelfView: View {
         }
     }
 
+    /// 1.23.470 三区右上统一「更多」玻璃胶囊（同位置、同尺寸），点进各自新页面
+    private func mangaMoreLink470<Destination: View>(_ destination: Destination) -> some View {
+        NavigationLink { destination } label: {
+            Text("更多").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                .padding(.horizontal, 12).frame(height: 30)
+                .background { Color.clear.glass(in: Capsule(), interactive: true) }
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 1.23.470 更多新页面顶栏：返回玻璃圆钮（同收藏页），标题在下方区头
+    private var moreTopBar470: some View {
+        HStack {
+            Button { dismiss470() } label: {
+                Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink)
+                    .frame(width: 34, height: 34)
+                    .background { Color.clear.glass(in: Circle(), interactive: true) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("返回")
+            .hit44(5)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 8)
+    }
+
+    /// 1.23.471 继续阅读页照设计图（缩小档）：大标题+CONTINUE READING+全部·共N部在看，
+    /// 筛选胶囊全部/在读/已读完（按真实进度，图中连载/完结无数据不做），排序行按上次阅读+
+    /// 共N部·剩余约N页（真实剩余页，图中剩余分钟不做假），行卡：封面左（%角标+播放圆）、
+    /// 书名/当前话/上次读到相对时间（lastReadAt 真实）/进度条/看到%+剩余页胶囊+继续读胶囊。
+    /// 点进详情、长按收藏/删除同主页；zoom 源与主页分开。主页继续阅读一排双卡不变。
+    private var contShown471: [Book] {
+        readingItems.filter { b in
+            switch contFilter471 {
+            case 1: return library.fraction(b) < 1
+            case 2: return b.pageCount > 0 && library.fraction(b) >= 1
+            default: return true
+            }
+        }
+    }
+
+    private var continueMoreSection470: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("继续阅读").font(.system(size: 32, weight: .black)).foregroundStyle(Ink.ink)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Text("CONTINUE READING").font(.system(size: 11, weight: .bold)).tracking(2).foregroundStyle(Ink.ink)
+                Text("全部 · 共 \(readingItems.count) 部在看").font(Ink.caption).foregroundStyle(Ink.muted)
+            }
+            HStack(spacing: 8) {
+                contChip471("全部", 0)
+                contChip471("在读", 1)
+                contChip471("已读完", 2)
+                Spacer(minLength: 0)
+            }
+            HStack {
+                HStack(spacing: 4) {
+                    Image(systemName: "clock").font(Ink.tiny)
+                    Text("按上次阅读排序").font(Ink.caption)
+                }
+                .foregroundStyle(Ink.muted)
+                Spacer(minLength: 0)
+                Text("\(contShown471.count) 部 · 剩余约 \(contShown471.reduce(0) { $0 + max($1.pageCount - library.readPages($1), 0) }) 页")
+                    .font(Ink.caption).foregroundStyle(Ink.muted).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            if contShown471.isEmpty {
+                Text(readingItems.isEmpty ? "还没有继续阅读" : "这个筛选下还没有漫画").foregroundStyle(Ink.muted)
+                    .frame(maxWidth: .infinity).padding(.top, 30)
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(contShown471) { b in continueRow471(b) }
+                }
+            }
+            Text("今天也要看漫画！").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                .padding(.horizontal, 12).frame(height: 30)
+                .background { Color.clear.glass(in: Capsule()) }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    private func contChip471(_ t: String, _ v: Int) -> some View {
+        Button { withAnimation(.snappy) { contFilter471 = v } } label: {
+            Text(t).font(Ink.caption.bold())
+                .foregroundStyle(contFilter471 == v ? .white : Ink.ink)
+                .padding(.horizontal, 14).frame(height: 30)
+                .background {
+                    if contFilter471 == v { Capsule().fill(Ink.ink) }
+                    Color.clear.glass(in: Capsule(), interactive: true)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(contFilter471 == v ? .isSelected : [])
+    }
+
+    /// 上次读到相对时间（真实 lastReadAt；没有就不显示这一行）
+    private func contAgo471(_ b: Book) -> String? {
+        guard let d = b.lastReadAt else { return nil }
+        let sec = max(Date().timeIntervalSince(d), 0)
+        if sec < 3600 { return "上次读到 \(max(Int(sec / 60), 1)) 分钟前" }
+        if sec < 86_400 { return "上次读到 \(Int(sec / 3600)) 小时前" }
+        return "上次读到 \(Int(sec / 86_400)) 天前"
+    }
+
+    private func continueRow471(_ b: Book) -> some View {
+        NavigationLink(value: MYZZoom.route(b.id, "mcontpage")) {
+            HStack(alignment: .top, spacing: 11) {
+                Cover(book: b, radius: 9).frame(width: 54)
+                    .bookZoomSource(MYZZoom.src(b.id, "mcontpage"), corner: 9)
+                    .padding(3)
+                    .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+                    .overlay(alignment: .topLeading) {
+                        Text("\(Int(library.fraction(b) * 100))%").font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(Color.black.opacity(0.55), in: Capsule())
+                            .padding(6)
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "play.fill").font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white).frame(width: 22, height: 22)
+                            .background(Ink.ink.opacity(0.85), in: Circle())
+                            .offset(x: -2, y: -2)
+                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(b.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.ink)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    if let t = library.progressText(b), !t.isEmpty {
+                        Text(t).font(Ink.caption).foregroundStyle(Ink.muted).lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    if let ago = contAgo471(b) {
+                        Text(ago).font(Ink.tiny).foregroundStyle(Ink.muted).lineLimit(1)
+                    }
+                    HStack(spacing: 8) {
+                        ProgressView(value: library.fraction(b)).tint(Ink.seal)
+                        Text("\(library.readPages(b)) / \(b.pageCount) 页")
+                            .font(Ink.tiny.monospacedDigit()).foregroundStyle(Ink.muted).lineLimit(1)
+                    }
+                    HStack(spacing: 8) {
+                        Text("看到 \(Int(library.fraction(b) * 100))%")
+                            .font(Ink.caption.bold()).foregroundStyle(Ink.seal)
+                        Text("剩余 \(max(b.pageCount - library.readPages(b), 0)) 页")
+                            .font(Ink.tiny).foregroundStyle(Ink.muted)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background { Color.clear.glass(in: Capsule()) }
+                        Spacer(minLength: 0)
+                        HStack(spacing: 2) {
+                            Text("继续读").font(Ink.caption.bold())
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                        }
+                        .foregroundStyle(Ink.ink)
+                        .padding(.horizontal, 10).frame(height: 26)
+                        .background { Color.clear.glass(in: Capsule(), interactive: true) }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.55))
+                Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
+    }
+
     private var continueSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
                 sectionHead("继续阅读", "MY MANGA · CONTINUE READING", icon: "play.fill")
-                Button { withAnimation(.snappy) { showAllReading.toggle() } } label: {
-                    Text(showAllReading ? "收起" : "全部").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
-                        .padding(.horizontal, 12).frame(height: 30)
-                        .background { Color.clear.glass(in: Capsule(), interactive: true) }
-                }
-                .buttonStyle(.plain)
+                mangaMoreLink470(ShelfView(mode470: .continueMore))
             }
             let cols442 = MangaGridLayout.count(width: shelfWidth442, regular: hSize442 == .regular, phone: 2, target: 270, spacing: 12)
-            let shown = showAllReading ? readingItems : Array(readingItems.prefix(cols442))
+            let shown = Array(readingItems.prefix(cols442))
             LazyVGrid(columns: MangaGridLayout.columns(width: shelfWidth442, regular: hSize442 == .regular, phone: 2, target: 270, spacing: 12), spacing: 12) {
                 ForEach(shown) { b in continueMiniCard(b) }
             }
         }
     }
 
-    private func continueMiniCard(_ b: Book) -> some View {
-        NavigationLink(value: MYZZoom.route(b.id, "mcont")) {
+    private func continueMiniCard(_ b: Book, srcTag470: String = "mcont") -> some View {
+        NavigationLink(value: MYZZoom.route(b.id, srcTag470)) {
             HStack(alignment: .top, spacing: 10) {
                 Cover(book: b, radius: 8).frame(width: 46)
-                    .bookZoomSource(MYZZoom.src(b.id, "mcont"), corner: 8)
+                    .bookZoomSource(MYZZoom.src(b.id, srcTag470), corner: 8)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(b.title).font(Ink.headline).foregroundStyle(Ink.ink).lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -529,14 +757,7 @@ struct ShelfView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
                 sectionHead("我的收藏", "MY COLLECTION", icon: "bookmark.fill")
-                if !favoriteItems.isEmpty {
-                    NavigationLink { MangaFavoritesView() } label: {
-                        Text("更多").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
-                            .padding(.horizontal, 12).frame(height: 30)
-                            .background { Color.clear.glass(in: Capsule(), interactive: true) }
-                    }
-                    .buttonStyle(.plain)
-                }
+                mangaMoreLink470(MangaFavoritesView())
             }
             if favoriteItems.isEmpty {
                 HStack(spacing: 10) {
@@ -570,12 +791,14 @@ struct ShelfView: View {
                     .bookZoomSource(MYZZoom.src(b.id, "mfav"), corner: 10)
                     .padding(4)
                     .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 13, style: .continuous)) }
+                    .overlay(alignment: .topTrailing) { MangaCountBadge473(book: b) }
                     .overlay(alignment: .topTrailing) {
+                        // 1.23.473 右上角让给话数角标，心号下移一格仍在右上
                         Image(systemName: "heart.fill").font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Ink.seal)
                             .frame(width: 22, height: 22)
                             .background { Color.clear.glass(in: Circle()) }
-                            .offset(x: 4, y: -4)
+                            .offset(x: 4, y: 26)
                     }
                     .overlay(alignment: .bottomLeading) {
                         if let sc = b.score, sc > 0 {
@@ -599,27 +822,33 @@ struct ShelfView: View {
         .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
     }
 
-    /// 收藏格副行：第一个标签 + 话数/页数，都是真实数据
+    /// 收藏格副行：第一个标签，没有标签显示作者，都没有留空行保对齐
+    /// （1.23.473 话数改封面右上角角标，副行不再带话数）
     private func favoriteSub(_ b: Book) -> String {
-        let count = b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话"
-        if let t = b.tags?.first, !t.isEmpty { return "\(t) · \(count)" }
-        return count
+        if let t = b.tags?.first, !t.isEmpty { return t }
+        return b.author ?? " "
     }
 
     // 1.23.434 我的漫画全部书架照定版图：背景分镜网点不变，无搜索/底部菜单；
     // 区头「我的漫画 / 全部漫画书架」+ 共N本，右上网格标识旁加竖排标，点按切换排列
     // （沿用 shelfList 持久化）；网格三列封面盖玻璃框，竖排液态玻璃行。功能不变。
-    private var myMangaSection: some View {
+    /// 1.23.470 主页只显示一排（网格一排 / 竖排一行），右上「更多」进我的漫画新页面看全部；
+    /// 新页面 full470=true 显示全部，网格/竖排、排序、筛选、搜索、导入同主页。
+    private func myMangaSection(full470: Bool) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: "bolt.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(Ink.ink)
                     .frame(width: 35, height: 35)
                     .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 11, style: .continuous)) }
-                Text("我的漫画").font(.system(size: 24, weight: .bold)).foregroundStyle(Ink.ink)
+                Text("我的漫画").font(.system(size: 22, weight: .bold)).foregroundStyle(Ink.ink)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Text("/ 全部漫画书架").font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.ink)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
+                if !full470 {
+                    mangaMoreLink470(ShelfView(mode470: .myMangaMore, initialTab470: tab,
+                                               initialQuery470: query, initialShowSearch470: showSearch))
+                }
             }
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -636,10 +865,13 @@ struct ShelfView: View {
                 Text(query.isEmpty ? "这里还没有书" : "没有找到「\(query)」").foregroundStyle(Ink.muted)
                     .frame(maxWidth: .infinity).padding(.top, 30)
             } else if listLayout {
-                list
+                list470(full470: full470)
             } else {
+                let cols470 = MangaGridLayout.count(width: shelfWidth442, regular: hSize442 == .regular, phone: 4, target: 118, spacing: 10)
                 LazyVGrid(columns: MangaGridLayout.columns(width: shelfWidth442, regular: hSize442 == .regular, phone: 4, target: 118, spacing: 10), spacing: 15) {
-                    ForEach(items) { b in mangaGridCell(b) }
+                    ForEach(full470 ? items : Array(items.prefix(cols470))) { b in
+                        mangaGridCell(b, srcTag470: full470 ? "mshelfpage" : "mshelf")
+                    }
                 }
             }
             Text("今天也要看漫画！").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
@@ -685,33 +917,32 @@ struct ShelfView: View {
         .accessibilityLabel("排序")
     }
 
-    private func mangaGridCell(_ b: Book) -> some View {
-        NavigationLink(value: MYZZoom.route(b.id, "mshelf")) {
+    private func mangaGridCell(_ b: Book, srcTag470: String = "mshelf") -> some View {
+        NavigationLink(value: MYZZoom.route(b.id, srcTag470)) {
             VStack(alignment: .leading, spacing: 5) {
                 // 封面盖略大一圈透明玻璃框：真 Glass.clear 在封面之下，不折射糊图
                 Cover(book: b, radius: 10, progress: library.fraction(b))
-                    .bookZoomSource(MYZZoom.src(b.id, "mshelf"), corner: 10)
+                    .bookZoomSource(MYZZoom.src(b.id, srcTag470), corner: 10)
                     .padding(5)
                     .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+                    .overlay(alignment: .topTrailing) { MangaCountBadge473(book: b) }
                 Text(b.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.ink).lineLimit(1)
                     .minimumScaleFactor(0.75)
+                // 1.23.473 话数上封面右上角，下方只剩心号/评分一行定高，不再折行错位
                 HStack(spacing: 4) {
-                    Text(b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话")
-                        .font(Ink.tiny).foregroundStyle(Ink.muted)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Ink.ink.opacity(0.06), in: Capsule())
-                    Spacer(minLength: 0)
                     if b.favorite {
                         Image(systemName: "heart.fill").font(Ink.tiny).foregroundStyle(Ink.seal)
                     }
                     if let sc = b.score, sc > 0 {
                         HStack(spacing: 2) {
                             Image(systemName: "star.fill")
-                            Text(String(format: "%.1f", sc))
+                            Text(String(format: "%.1f", sc)).lineLimit(1)
                         }
                         .font(Ink.tiny.bold()).foregroundStyle(Color(red: 0.85, green: 0.55, blue: 0.10))
                     }
+                    Spacer(minLength: 0)
                 }
+                .frame(height: 16)
             }
         }
         .buttonStyle(.plain)
@@ -769,13 +1000,13 @@ struct ShelfView: View {
 
     // 竖排视图（434 照定版图）：液态玻璃行卡，白纸底衬 + 真 Glass.clear 在内容之下 + 细墨描边，
     // 小封面盖玻璃框、话数/页数胶囊、进度、评分（有才显示）
-    private var list: some View {
+    private func list470(full470: Bool) -> some View {
         VStack(spacing: 10) {
-            ForEach(items) { b in
-                NavigationLink(value: MYZZoom.route(b.id, "mlist")) {
+            ForEach(full470 ? items : Array(items.prefix(1))) { b in
+                NavigationLink(value: MYZZoom.route(b.id, full470 ? "mlistpage" : "mlist")) {
                     HStack(spacing: 12) {
                         Cover(book: b, radius: 8).frame(width: 46)
-                            .bookZoomSource(MYZZoom.src(b.id, "mlist"), corner: 8)      // 1.23.270 封面 → 详情页 zoom
+                            .bookZoomSource(MYZZoom.src(b.id, full470 ? "mlistpage" : "mlist"), corner: 8)      // 1.23.270 封面 → 详情页 zoom
                             .padding(3)
                             .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 11, style: .continuous)) }
                         VStack(alignment: .leading, spacing: 6) {
@@ -858,6 +1089,7 @@ struct ShelfView: View {
                 shelfLongRow("trash.slash", "从源文件删除", "源文件一起删掉", destructive: true, compact: true) {
                     if MYZBridge.isBridged(b.id) {
                         closeLongMenu()
+                        if mode470 != .home { dismiss470() }   // 470 更多页先回主页，确认挂主页
                         library.deleteSource(b)   // 网盘：ReadDeleteCenter 延迟弹自己的确认
                     } else {
                         closeLongThen { sourceAsk = b }
@@ -927,6 +1159,7 @@ struct MangaFavoritesView: View {
     @AppStorage("shelfSort") private var sort: ShelfSort = .recent
     @AppStorage("favListLayout") private var listLayout = false
     @State private var tag: String?
+    @State private var favState471 = 0   // 1.23.471 收藏筛选：0全部 1在读 2已读完（真实进度，图中连载/完结不做）
     @State private var deleting: Book?
     /// 1.23.437 管理多选：点「管理」出现圆选定，单选/多选后移出收藏
     @State private var managing = false
@@ -940,8 +1173,13 @@ struct MangaFavoritesView: View {
         Array(Set(all.flatMap { $0.tags ?? [] }.filter { !$0.isEmpty })).sorted()
     }
     private var shown: [Book] {
-        guard let tag else { return all }
-        return all.filter { ($0.tags ?? []).contains(tag) }
+        all.filter { b in
+            let stateOK = favState471 == 0
+                || (favState471 == 1 && b.progress != nil && library.fraction(b) < 1)
+                || (favState471 == 2 && b.pageCount > 0 && library.fraction(b) >= 1)
+            let tagOK = tag == nil || (b.tags ?? []).contains(tag!)
+            return stateOK && tagOK
+        }
     }
     private var totalPages: Int { all.reduce(0) { $0 + $1.pageCount } }
     private var readingCount: Int { all.filter { $0.progress != nil && library.fraction($0) < 1 }.count }
@@ -953,7 +1191,7 @@ struct MangaFavoritesView: View {
                 topBar
                 header
                 statsCard
-                if !tags.isEmpty { filterRow }
+                filterRow
                 sortRow
                 if shown.isEmpty {
                     emptyCard
@@ -964,10 +1202,18 @@ struct MangaFavoritesView: View {
                         ForEach(shown) { b in favGridCell(b) }
                     }
                 }
-                Text("今天也要看漫画！").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
-                    .padding(.horizontal, 12).frame(height: 30)
-                    .background { Color.clear.glass(in: Capsule()) }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // 1.23.471 设计图底部整条玻璃条
+                HStack(spacing: 8) {
+                    Image(systemName: "heart.fill").font(Ink.caption).foregroundStyle(Ink.seal)
+                    Text("今天也要看漫画！").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14).frame(height: 38)
+                .background {
+                    Capsule().fill(Color.white.opacity(0.55))
+                    Color.clear.glass(in: Capsule())
+                }
+                .overlay { Capsule().strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
             }
             .padding(.horizontal, 16).padding(.bottom, 22)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
@@ -1152,7 +1398,7 @@ struct MangaFavoritesView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("我的收藏").font(.system(size: 35, weight: .black)).foregroundStyle(Ink.ink)
+                Text("我的收藏").font(.system(size: 32, weight: .black)).foregroundStyle(Ink.ink)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Text("MY COLLECTION").font(.system(size: 11, weight: .bold)).tracking(2).foregroundStyle(Ink.ink)
                     .padding(.leading, 39)
@@ -1219,7 +1465,9 @@ struct MangaFavoritesView: View {
     private var filterRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                filterChip("全部", active: tag == nil) { tag = nil }
+                filterChip("全部", active: favState471 == 0 && tag == nil) { favState471 = 0; tag = nil }
+                filterChip("在读", active: favState471 == 1) { favState471 = 1 }
+                filterChip("已读完", active: favState471 == 2) { favState471 = 2 }
                 ForEach(tags, id: \.self) { t in
                     filterChip(t, active: tag == t) { tag = t }
                 }
@@ -1295,13 +1543,15 @@ struct MangaFavoritesView: View {
                     .bookZoomSource(MYZZoom.src(b.id, "mfavpage"), corner: 10)
                     .padding(5)
                     .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+                    .overlay(alignment: .topTrailing) { MangaCountBadge473(book: b) }
                     .overlay(alignment: .topTrailing) {
                         if !managing {
+                            // 1.23.473 右上角让给话数角标，心号下移一格仍在右上
                             Image(systemName: "heart.fill").font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(Ink.seal)
                                 .frame(width: 24, height: 24)
                                 .background { Color.clear.glass(in: Circle()) }
-                                .offset(x: 4, y: -4)
+                                .offset(x: 4, y: 26)
                         }
                     }
                     .overlay(alignment: .topLeading) {
@@ -1313,24 +1563,22 @@ struct MangaFavoritesView: View {
                                 .strokeBorder(Ink.seal.opacity(0.8), lineWidth: 1.6)
                         }
                     }
-                Text(b.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.ink).lineLimit(1)
+                Text(b.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.ink).lineLimit(1)
                     .minimumScaleFactor(0.75)
                 Text(favSub(b)).font(Ink.tiny).foregroundStyle(Ink.muted).lineLimit(1)
                     .minimumScaleFactor(0.75)
+                // 1.23.473 话数上封面右上角，下方只剩评分一行定高，不再折行错位
                 HStack(spacing: 4) {
                     if let sc = b.score, sc > 0 {
                         HStack(spacing: 2) {
-                            Text(String(format: "%.1f", sc))
+                            Text(String(format: "%.1f", sc)).lineLimit(1)
                             Image(systemName: "star.fill")
                         }
                         .font(Ink.tiny.bold()).foregroundStyle(Color(red: 0.85, green: 0.55, blue: 0.10))
                     }
                     Spacer(minLength: 0)
-                    Text(b.isSingleChapter ? "\(b.pageCount)页" : "\(b.chapters.count)话 · \(b.pageCount)页")
-                        .font(Ink.tiny).foregroundStyle(Ink.muted)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Ink.ink.opacity(0.06), in: Capsule())
                 }
+                .frame(height: 16)
             }
             .contentShape(Rectangle())
     }
