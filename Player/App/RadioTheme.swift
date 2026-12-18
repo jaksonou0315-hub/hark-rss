@@ -511,6 +511,9 @@ enum RadioPastel: Int, CaseIterable, Sendable {
         }
     }
 
+    /// 冰川白太浅：字用深海蓝
+    var lightTile: Bool { self == .glacier }
+
     var colors: [Color] {
         stops.map { (v: (Double, Double, Double)) -> Color in Color(red: v.0, green: v.1, blue: v.2) }
     }
