@@ -82,8 +82,8 @@ struct YUEBookSearchSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background { BackgroundCrossfade(key: book.coverURL?.path ?? "").ignoresSafeArea() }   // 1.23.450 电子书搜索海报背景
-            .environment(\.colorScheme, .dark)
+            .background { EbookCreamBackground() }   // 1.23.455 电子书恢复之前：奶油暖底，撤销450海报背景
+            .environment(\.colorScheme, .light)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索全文")
             .onSubmit(of: .search) { run() }
             .navigationTitle("搜索")
