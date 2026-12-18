@@ -3,7 +3,7 @@ import ImageIO
 import Combine
 
 extension View {
-    /// Liquid Glass on iOS 26, frosted material on older systems.
+    /// 液态玻璃 2.0：iOS 26 真 Glass.clear 透明清玻璃（玻璃在内容之下），旧系统才回退 Material。
     @ViewBuilder
     func glass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
@@ -553,8 +553,15 @@ struct PosterTopFade: ViewModifier {
                 GeometryReader { g in
                     let c = NeutralNavy447.top
                     if blur {
-                        Rectangle().fill(.ultraThinMaterial)
-                            .overlay(c.opacity(0.35))
+                        // 液态玻璃 2.0：真 Glass.clear 清玻璃 + 中性海军蓝 tint 压住透出内容；
+                        // 玻璃层不挡手势（外层 allowsHitTesting(false)），旧系统才回退 Material
+                        Group {
+                            if #available(iOS 26.0, *) {
+                                Color.clear.glassEffect(Glass.clear.tint(c.opacity(0.35)), in: Rectangle())
+                            } else {
+                                Rectangle().fill(.ultraThinMaterial).overlay(c.opacity(0.35))
+                            }
+                        }
                             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
                                                  startPoint: .top, endPoint: .bottom))
                             .frame(height: g.safeAreaInsets.top + 60)
@@ -585,7 +592,7 @@ extension View {
     func hideTopEdge() -> some View { modifier(HideTopEdge()) }
 }
 
-// MARK: - 1.23.122 全局毛玻璃（用户：所有界面都做成毛玻璃，以后新功能也一样）
+// MARK: - 1.23.122 全局玻璃（液态玻璃 2.0 真清玻璃，旧系统才回退 Material）
 // 新写的 Form / List 一律：Form { Group { … }.glassRows() }.glassPage()
 extension View {
     /// 列表行：透明玻璃底（1.23.140 改成和「添加来源」一样的 Liquid Glass；行自己写了 listRowBackground 的以行为准）
@@ -605,19 +612,18 @@ extension View {
     }
 }
 
-/// 1.23.140 全 App 统一「透明玻璃」：iOS 26 用 Liquid Glass（和添加来源页一样），更早系统退回 ultraThinMaterial + 细白边。
-/// 以前的 ultraThinMaterial 在深色背景上发灰（用户 IMG_5150/5151），所有卡片 / 列表行都改用它。
+/// 1.23.140 全 App 统一「透明玻璃」：液态玻璃 2.0，iOS 26 一律真 Glass.clear 清玻璃
+/// （独立卡片 stroke: true 与 Form 分组行 stroke: false 行玻璃都是），玻璃做背景在内容之下；
+/// 更早系统才退回静态深色面。以前的 ultraThinMaterial 在深色背景上发灰（用户 IMG_5150/5151）。
 struct GlassPane<S: Shape>: View {
     var shape: S
     var stroke = true
-    // 1.23.145 玻璃更通透：低不透明度 + 背景模糊（material 只留 55%），让后面的渐变透出来；
-    // 独立卡片加细白渐变边 + 中性投影（Form 分组行 stroke: false 不加，免得每行一条光边）。
+    // 独立卡片加细白渐变边 + 中性投影（Form 分组行 stroke: false 不加，免得每行一条光边）；
+    // 行玻璃同为真 Glass.clear，只是不加边/投影。
     var body: some View {
         ZStack {
-            if stroke {
-                if #available(iOS 26.0, *) {
-                    Color.clear.glassEffect(Glass.clear.tint(NeutralNavy447.top.opacity(0.10)), in: shape) // 1.23.447 玻璃染色中性海军蓝
-                } else { flat }
+            if #available(iOS 26.0, *) {
+                Color.clear.glassEffect(Glass.clear.tint(NeutralNavy447.top.opacity(0.10)), in: shape) // 1.23.447 玻璃染色中性海军蓝
             } else { flat }
         }
         .overlay {
@@ -629,7 +635,7 @@ struct GlassPane<S: Shape>: View {
         .shadow(color: stroke ? Color.black.opacity(0.18) : .clear, radius: 14) // 1.23.447 去青色光晕，改中性投影
     }
     @ViewBuilder private var flat: some View {
-        // 1.23.380 行玻璃/旧系统回退改静态深色面，不用 Material 模拟（长列表逐行采样贵且雾面）
+        // 仅 iOS<26 回退：静态深色面，不用 Material 模拟（长列表逐行采样贵且雾面）
         // 1.23.447 改中性海军蓝 + 一点白，保证在海军蓝底上仍有层次
         shape.fill(NeutralNavy447.top.opacity(0.32))
         shape.fill(Color.white.opacity(0.05))

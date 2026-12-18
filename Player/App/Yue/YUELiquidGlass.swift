@@ -38,11 +38,11 @@ enum YUEInk {
 // MARK: - 玻璃
 
 extension View {
-    /// Liquid Glass（iOS 26 glassEffect），旧系统退回 ultraThinMaterial；都带中性染色 + 细高光描边
+    /// 液态玻璃 2.0 真清玻璃（iOS 26 glassEffect Glass.clear，玻璃在内容之下），旧系统退回 ultraThinMaterial；都带中性染色 + 细高光描边
     @ViewBuilder
     func yueGlass<S: Shape>(_ shape: S, tint: Color = YUEInk.glassTint, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+            self.glassEffect(Glass.clear.tint(tint).interactive(interactive), in: shape)
                 .overlay { shape.stroke(YUEInk.rim, lineWidth: 0.8).allowsHitTesting(false) }
         } else {
             self.background {
@@ -53,13 +53,9 @@ extension View {
         }
     }
 
-    /// 很高的面板（目录）用的轻玻璃：只叠半透明中性色 + 高光描边，不做实时模糊
+    /// 很高的面板（目录）用的玻璃：同 yueGlass 真 Glass.clear（玻璃在内容之下），不再半透明色模拟
     func yuePlainGlass<S: Shape>(_ shape: S) -> some View {
-        self.background {
-            shape.fill(Color.black.opacity(0.20))
-                .overlay(shape.fill(YUEInk.glassTint))
-        }
-        .overlay { shape.stroke(YUEInk.rim, lineWidth: 0.8).allowsHitTesting(false) }
+        yueGlass(shape)
     }
 }
 

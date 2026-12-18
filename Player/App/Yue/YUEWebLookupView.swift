@@ -205,7 +205,7 @@ struct YUEWebLookupView: View {
     var body: some View {
         ZStack {
             EbookCreamBackground()
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 topBar
                 siteBar
                 searchBar
@@ -237,28 +237,28 @@ struct YUEWebLookupView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
-                Text("取消").font(.system(size: 16, weight: .semibold)).foregroundStyle(Self.gray)
-                    .padding(.horizontal, 18).frame(height: 42).contentShape(Capsule())
+                Text("取消").font(.system(size: 15, weight: .semibold)).foregroundStyle(Self.gray)
+                    .padding(.horizontal, 15).frame(height: 38).contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .background { Capsule().fill(Color.white.opacity(0.45)) }
             .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
             Spacer(minLength: 0)
             Text("网页查找")
-                .font(.system(size: 21, weight: .bold, design: .serif))
+                .font(.system(size: 19, weight: .bold, design: .serif))
                 .foregroundStyle(Self.ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             HStack(spacing: 2) {
                 Button { model.webView?.goBack() } label: {
                     Image(systemName: "chevron.backward").font(.system(size: 16, weight: .semibold))
-                        .frame(width: 38, height: 42).contentShape(Rectangle())
+                        .frame(width: 34, height: 38).contentShape(Rectangle())
                 }
                 .disabled(!model.canGoBack)
                 .opacity(model.canGoBack ? 1 : 0.35)
                 .accessibilityLabel("网页后退")
                 Button { model.webView?.reload() } label: {
                     Image(systemName: "arrow.clockwise").font(.system(size: 16, weight: .semibold))
-                        .frame(width: 38, height: 42).contentShape(Rectangle())
+                        .frame(width: 34, height: 38).contentShape(Rectangle())
                 }
                 .accessibilityLabel("刷新网页")
             }
@@ -279,10 +279,10 @@ struct YUEWebLookupView: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(s == .douban ? Color(red: 0.10, green: 0.72, blue: 0.28)
                                                            : Color(red: 0.20, green: 0.40, blue: 0.95))
-                        Text(s.rawValue).font(.system(size: 16, weight: .semibold))
+                        Text(s.rawValue).font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(site == s ? Self.ink : Self.gray)
                     }
-                    .frame(maxWidth: .infinity).frame(height: 40)
+                    .frame(maxWidth: .infinity).frame(height: 36)
                     .background {
                         if site == s { Capsule().fill(Color.white.opacity(0.75)) }
                     }
@@ -301,7 +301,7 @@ struct YUEWebLookupView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Self.gray)
             TextField("书名", text: $query)
-                .font(.system(size: 17))
+                .font(.system(size: 15))
                 .foregroundStyle(Self.ink)
                 .submitLabel(.search)
                 .onSubmit { load() }
@@ -314,8 +314,8 @@ struct YUEWebLookupView: View {
                 .hit44(10)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 52)
+        .padding(.horizontal, 14)
+        .frame(height: 46)
         .background { Capsule().fill(Color.white.opacity(0.45)) }
         .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
     }
@@ -330,9 +330,9 @@ struct YUEWebLookupView: View {
                     .tint(Self.peach)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.65), lineWidth: 1)
         }
         .shadow(color: Color(red: 0.55, green: 0.38, blue: 0.20).opacity(0.18), radius: 14, x: 0, y: 6)
@@ -343,21 +343,21 @@ struct YUEWebLookupView: View {
         Button {
             Task { await readPage() }
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 ZStack {
                     Circle().fill(Color.white.opacity(0.55))
                     if reading {
                         ProgressView().tint(Self.peach)
                     } else {
                         Image(systemName: "waveform")
-                            .font(.system(size: 22, weight: .semibold))
+                            .font(.system(size: 19, weight: .semibold))
                             .foregroundStyle(Self.ink)
                     }
                 }
-                .frame(width: 56, height: 56)
+                .frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("从此页读取")
-                        .font(.system(size: 21, weight: .bold, design: .serif))
+                        .font(.system(size: 18, weight: .bold, design: .serif))
                         .foregroundStyle(Self.ink)
                     Text("读取封面 · 简介 · 出版社")
                         .font(.system(size: 13))
@@ -367,11 +367,11 @@ struct YUEWebLookupView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 38, height: 38)
                     .background { Circle().fill(Self.ink) }
             }
-            .padding(.horizontal, 12)
-            .frame(height: 78)
+            .padding(.horizontal, 11)
+            .frame(height: 68)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -527,7 +527,7 @@ struct YUEWebLookupConfirmView: View {
                         AsyncImage(url: url) { phase in
                             if let img = phase.image { img.resizable().scaledToFill() } else { Color(.secondarySystemBackground) }
                         }
-                        .frame(width: 50, height: 74)
+                        .frame(width: 44, height: 66)
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     }
                 }
@@ -568,7 +568,7 @@ struct YUEWebLookupConfirmView: View {
         if !value.isEmpty {
             row(item, label) {
                 Text(value)
-                    .font(.system(size: 15))
+                    .font(.system(size: 14))
                     .foregroundStyle(.primary)
                     .lineLimit(item == .summary ? 8 : 3)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -580,9 +580,9 @@ struct YUEWebLookupConfirmView: View {
         Button {
             if pick.contains(item) { pick.remove(item) } else { pick.insert(item) }
         } label: {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
                 Image(systemName: pick.contains(item) ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20))
+                    .font(.system(size: 18))
                     .foregroundStyle(pick.contains(item) ? accent : Color.secondary)
                     .frame(width: 24)
                 Text(label)

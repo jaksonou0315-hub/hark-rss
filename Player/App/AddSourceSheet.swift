@@ -72,7 +72,14 @@ struct AddSourceSheet: View {
         .appBackground()   // 1.23.129 统一背景
         .presentationDetents([.large])
         .presentationCornerRadius(30)
-        .presentationBackground(.ultraThinMaterial)
+        .presentationBackground {
+            // 液态玻璃 2.0：真 Glass.clear 清玻璃 + 中性海军蓝 tint，旧系统才回退 Material
+            if #available(iOS 26.0, *) {
+                Color.clear.glassEffect(Glass.clear.tint(NeutralNavy447.top.opacity(0.35)), in: Rectangle())
+            } else {
+                Rectangle().fill(.ultraThinMaterial)
+            }
+        }
     }
 
     @ViewBuilder private func rows(_ ks: [SourceKind]) -> some View {

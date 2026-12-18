@@ -5,7 +5,7 @@ import SwiftUI
 // - 背景：首页和推入页 = 静态晨雾蓝湖（模糊已烘进图里，运行时不做实时模糊，也不动画）
 //         播放页 = 四张壁纸 A 蓝海 / B 紫极光 / C 粉日落 / D 绿森林，按台的颜色选；
 //         只有播放页壁纸是动的（用户 2026-12-17 特许）：很慢的漂移 + 流光，换台交叉淡入；「减弱动态效果」时完全静止
-// - 玻璃：磨砂卡片（iOS 26 glassEffect / 旧系统 ultraThinMaterial + 白色高光描边）、玻璃圆钮、渐变胶囊按钮（天蓝 → 薰衣草）
+// - 玻璃：透明清玻璃卡片（iOS 26 Glass.clear glassEffect / 旧系统 ultraThinMaterial + 白色高光描边回退）、玻璃圆钮、渐变胶囊按钮（天蓝 → 薰衣草）
 // 图片都是资源目录里的 JPEG，Image(name) 交给系统解码缓存，body 里不取色、不解码
 // 1.23.374 恢复 372 收音机设计（主页/添加暖棕琥珀、播放奶油），结果页（失败/重复）保持原蓝湖+373 透明清玻璃；更多电台照新图（蓝湖+玻璃行卡，列表/网格可切）。
 // 1.23.281「梦幻蓝紫玻璃」：首页 / 推入页背景换黄昏蓝紫湖（RadioBgDusk，长春花蓝 → 薰衣草天、粉橙日落倒影、湖面往下沉到蓝紫深海蓝），
@@ -117,7 +117,8 @@ enum RadioVintage {
 }
 
 /// 1.23.393 电台背景分早 / 中 / 晚（照定版图暖棕收音机，色调随时间变）：
-/// 早上 = 晨光暖棕偏亮带一点玫瑰；中午 = 明亮金棕；晚上 = 定版图深棕琥珀辉光
+/// 早上 = 晨光暖棕偏亮带一点玫瑰；中午 = 明亮金棕；晚上 = 定版图深棕琥珀辉光。
+/// 1.23.463 主页等暖棕页背景改用户原图（RadioVintageBackground），早中晚只剩播放页奶油底在用
 enum RadioDaypart {
     case morning, noon, evening
 
@@ -126,24 +127,6 @@ enum RadioDaypart {
         if h >= 5 && h < 11 { return .morning }
         if h >= 11 && h < 17 { return .noon }
         return .evening
-    }
-
-    /// 背景三段渐变（上 / 中 / 下）
-    var stops: [Color] {
-        switch self {
-        case .morning:
-            return [Color(red: 0.38, green: 0.22, blue: 0.13),
-                    Color(red: 0.52, green: 0.31, blue: 0.17),
-                    Color(red: 0.28, green: 0.16, blue: 0.10)]
-        case .noon:
-            return [Color(red: 0.46, green: 0.29, blue: 0.14),
-                    Color(red: 0.60, green: 0.39, blue: 0.18),
-                    Color(red: 0.34, green: 0.20, blue: 0.11)]
-        case .evening:
-            return [Color(red: 0.20, green: 0.11, blue: 0.05),
-                    Color(red: 0.35, green: 0.19, blue: 0.09),
-                    Color(red: 0.15, green: 0.08, blue: 0.05)]
-        }
     }
 
     /// 1.23.394 播放页奶油底三段渐变（上 / 中 / 下）：早上晨光奶油偏玫瑰、中午明亮金奶油、晚上定版图蜜桃奶油渐深
@@ -192,37 +175,28 @@ enum RadioDaypart {
     }
 }
 
-/// 主页 / 添加电台页 / 电台收藏页 / 查看全部页：暖棕 + 琥珀辉光静态背景（扬声器同心弧，不动画），
-/// 1.23.393 按早 / 中 / 晚换色调（RadioDaypart）
+/// 1.23.463 电台背景用用户找到的原图（RadioVintageBg，1125×2438 深棕复古收音机）：
+/// 取代 393/454 代码暖棕早中晚渐变+琥珀辉光+扬声器同心弧（不再代码叠加，图里本身就有）。
+/// 不要扩大变小：不拉伸、不加额外缩放倍率，按原比例 scaledToFill 居中铺满整屏
+/// （iPhone 屏比与原图几乎一致基本不裁，宽屏只裁边不压扁），图下深棕色兜底。
+/// 全部原调用点同步：主页通道底/查看全部/整理/收藏/订阅/设置/添加表单/底部搜索，
+/// 奶油白字与暖琥珀透明清玻璃在内容之下不变，460 缩小尺寸保留。
+/// 播放页奶油底（RadioCreamBackground，深棕字体系）与添加成功/失败/重复结果页原样子未动。
 struct RadioVintageBackground: View {
     var body: some View {
-        // 1.23.454 电台改回复古早中晚（撤销 452 台标海报背景）：暖棕三段渐变 + 右上琥珀辉光
-        // + 左下柔光（早上玫瑰晨光 / 中午金 / 晚上琥珀）+ 扬声器同心弧，静态不动画
-        let part: RadioDaypart = RadioDaypart.current
-        return ZStack {
-            LinearGradient(colors: part.stops, startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [RadioVintage.amberLight.opacity(part.glow), Color.clear],
-                           center: UnitPoint(x: 0.92, y: 0.02), startRadius: 0, endRadius: 420)
-            RadialGradient(colors: [part.softGlow, Color.clear],
-                           center: UnitPoint(x: 0.05, y: 0.95), startRadius: 0, endRadius: 460)
-            speakerArcs
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// 右上扬声器同心弧（奶油细线极淡，只做氛围不抢内容）
-    private var speakerArcs: some View {
         GeometryReader { g in
-            ForEach(1...5, id: \.self) { i in
-                let d: CGFloat = CGFloat(i) * 130
-                Circle()
-                    .stroke(RadioVintage.cream.opacity(0.055), lineWidth: 1.2)
-                    .frame(width: d, height: d)
-                    .position(x: g.size.width * 1.04, y: g.size.height * 0.04)
+            ZStack {
+                Color(red: 0.10, green: 0.06, blue: 0.04)
+                if let ui = BgImages467.radio {
+                    Image(uiImage: ui)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height)
+                        .clipped()
+                }
             }
         }
+        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -297,7 +271,7 @@ struct RadioDialScale: View {
                 needle(w)
             }
         }
-        .frame(height: (showBubble ? 62 : 44) * scale)
+        .frame(height: (showBubble ? 62 : 38) * scale)   // 460 主页小刻度收高，播放页 scale 同步
         .accessibilityHidden(true)
     }
 
@@ -362,7 +336,7 @@ struct RadioGlassSurface<S: Shape>: View {
     var shape: S
     /// 染色（带透明度传进来，原样用）
     var tint: Color? = nil
-    /// 叠在卡片里的轻玻璃（长列表静态面保滚动帧率，反光/高光边同款）
+    /// 叠在卡片里的轻玻璃（465 同走真 Glass.clear；旧系统静态面回退，反光/高光边同款）
     var lite: Bool = false
     /// 胶囊 / 圆钮按压真玻璃形变（同音乐页 interactive）
     var interactive: Bool = false
@@ -391,19 +365,15 @@ struct RadioGlassSurface<S: Shape>: View {
     private var tintColor: Color { tint ?? RadioPalette.cardTint }
 
     @ViewBuilder private var base: some View {
-        if lite {
+        if #available(iOS 26.0, *) {
+            // 465 lite 同走真透明清玻璃（background 层，内容在玻璃之上）
+            Color.clear.glassEffect(Glass.clear.tint(tintColor).interactive(interactive), in: shape)
+        } else if lite {
+            // iOS <26 回退：原静态面
             ZStack {
                 shape.fill(Color(red: 0.80, green: 0.82, blue: 1.0).opacity(0.12))
                 shape.fill(tintColor)
             }
-        } else {
-            glass
-        }
-    }
-
-    @ViewBuilder private var glass: some View {
-        if #available(iOS 26.0, *) {
-            Color.clear.glassEffect(Glass.clear.tint(tintColor).interactive(interactive), in: shape)
         } else {
             ZStack {
                 shape.fill(.ultraThinMaterial).opacity(0.55)
@@ -414,12 +384,12 @@ struct RadioGlassSurface<S: Shape>: View {
 }
 
 extension View {
-    /// 磨砂玻璃卡片
+    /// 透明清玻璃卡片
     func radioGlass(_ r: CGFloat = 24, tint: Color? = nil) -> some View {
         background { RadioGlassSurface(shape: RoundedRectangle(cornerRadius: r, style: .continuous), tint: tint) }
     }
 
-    /// 轻玻璃（卡片里的格子、长列表）
+    /// 轻玻璃（卡片里的格子、长列表；465 同为真 Glass.clear）
     func radioGlassLite(_ r: CGFloat = 18, tint: Color? = nil) -> some View {
         background { RadioGlassSurface(shape: RoundedRectangle(cornerRadius: r, style: .continuous), tint: tint, lite: true) }
     }
@@ -455,9 +425,9 @@ struct RadioGradientButton: View {
                     Text(title)
                 }
             }
-            .font(.headline)
+            .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(amber ? RadioVintage.ink : Color.white)
-            .frame(maxWidth: .infinity, minHeight: 56)
+            .frame(maxWidth: .infinity, minHeight: 49)
             .background { label }
             .contentShape(Capsule())
         }
@@ -475,7 +445,7 @@ struct RadioGradientButton: View {
 
 /// 玻璃气泡（导入页顶部的大圆：＋ / ！ / 已存在）
 struct RadioGlassBubble<Icon: View>: View {
-    var size: CGFloat = 150
+    var size: CGFloat = 132
     /// 1.23.374 添加表单暖棕气泡；结果页 false = 原样子 + 透明清玻璃
     var warm: Bool = false
     @ViewBuilder var icon: () -> Icon

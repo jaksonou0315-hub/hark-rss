@@ -88,7 +88,7 @@ struct YUEPDFReaderView: View {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
                             .frame(width: 34, height: 34)
-                            .background(.regularMaterial, in: Circle())
+                            .glass(in: Circle(), interactive: true)
                     }
                     .foregroundStyle(.primary)
                     .accessibilityLabel("关闭")
@@ -101,7 +101,7 @@ struct YUEPDFReaderView: View {
             Spacer()
 
             if pageCount > 0 {
-                VStack(spacing: 14) {
+                VStack(spacing: 11) {
                     HStack(spacing: 12) {
                         Button("上一页") { jump(to: page - 1) }.disabled(page == 0)
                         Slider(value: Binding(
@@ -126,8 +126,8 @@ struct YUEPDFReaderView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, 15).padding(.top, 11).padding(.bottom, 7)
+                .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .shadow(color: .black.opacity(0.15), radius: 16, y: 6)
                 .padding(.horizontal, 12).padding(.bottom, 8)
             }
@@ -157,10 +157,10 @@ struct YUEPDFReaderView: View {
     private func bottomButton(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 20))
+                Image(systemName: icon).font(.system(size: 18))
                 Text(title).font(.caption2)
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 46)
         }
         .foregroundStyle(accent)
     }

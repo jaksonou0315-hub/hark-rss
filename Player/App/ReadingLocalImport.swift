@@ -110,7 +110,7 @@ struct ReadingAddSheet: View {
         }
         .padding(20)
         .presentationDetents([.height(380)])
-        .presentationBackground(.regularMaterial)
+        .presentationBackground { ReadImportSheetGlassBackground() }
         .fileImporter(isPresented: $picking, allowedContentTypes: ReadImported.types, allowsMultipleSelection: true) { r in
             if case .success(let urls) = r, !urls.isEmpty {
                 ReadImported.run(urls, pdfKind: kind)
@@ -132,5 +132,16 @@ struct ReadingAddSheet: View {
         .padding(14)
         .contentShape(Rectangle())
         .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+/// 导入 sheet 背景真清玻璃：iOS 26 Glass.clear 系统底色染色（玻璃在内容之下，深浅自适应），旧系统回退 regularMaterial
+struct ReadImportSheetGlassBackground: View {
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear.glassEffect(Glass.clear.tint(Color(.systemBackground).opacity(0.35)), in: Rectangle()).ignoresSafeArea()
+        } else {
+            Rectangle().fill(.regularMaterial).ignoresSafeArea()
+        }
     }
 }

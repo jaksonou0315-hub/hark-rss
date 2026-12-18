@@ -64,8 +64,9 @@ enum PodAddTheme {
     static let bad: Color = Color(red: 0.820, green: 0.320, blue: 0.240)
 }
 
-/// 透明清玻璃底（background 用，内容在玻璃之上）：iOS 26 真 Glass.clear，旧系统静态奶油面。
-/// frost（1.23.402 三点菜单专用）：奶油色液态玻璃增加模糊，后面内容糊掉、深色字看得清。
+/// 透明清玻璃底（background 用，内容在玻璃之上）：iOS 26 真 Glass.clear（含 lite 小件，465），
+/// 旧系统静态奶油面回退。frost（1.23.402 三点菜单专用，465 去 Material 层）：
+/// 奶油底衬保深色字可读 + 真清玻璃在底衬之上、内容之下。
 struct PodAddGlassBG<S: Shape>: View {
     var shape: S
     var lite = false
@@ -73,15 +74,19 @@ struct PodAddGlassBG<S: Shape>: View {
     var body: some View {
         ZStack {
             if frost {
-                shape.fill(.regularMaterial)
-                shape.fill(PodAddTheme.bg.opacity(0.72))
                 if #available(iOS 26.0, *) {
+                    // 465：去掉 Material 毛玻璃层，奶油底衬 + 真 Glass.clear
+                    shape.fill(PodAddTheme.bg.opacity(0.72))
                     Color.clear.glassEffect(Glass.clear.tint(PodAddTheme.bg.opacity(0.45)), in: shape)
+                } else {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(PodAddTheme.bg.opacity(0.72))
                 }
+            } else if #available(iOS 26.0, *) {
+                // 465 lite 同走真清玻璃，tint 按原静态面浓度收淡（无阴影差异保留）
+                Color.clear.glassEffect(Glass.clear.tint(lite ? PodAddTheme.glass.opacity(0.55) : PodAddTheme.glass), in: shape)
             } else if lite {
                 shape.fill(PodAddTheme.glass.opacity(0.55))
-            } else if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(Glass.clear.tint(PodAddTheme.glass), in: shape)
             } else {
                 shape.fill(.ultraThinMaterial).opacity(0.35)
                 shape.fill(PodAddTheme.glass.opacity(0.6))
@@ -109,11 +114,11 @@ extension View {
 
 /// 主按钮：参考图黑色胶囊
 struct PodAddPrimaryStyle: ButtonStyle {
-    var height: CGFloat = 48
+    var height: CGFloat = 44
     var enabled = true
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: max(14, height * 0.30), weight: .semibold))
+            .font(.system(size: max(13, height * 0.30), weight: .semibold))
             .foregroundStyle(enabled ? Color.white : PodAddTheme.ink.opacity(0.45))
             .frame(maxWidth: .infinity)
             .frame(height: max(44, height))
@@ -130,10 +135,10 @@ struct PodAddPrimaryStyle: ButtonStyle {
 
 /// 次按钮：奶油清玻璃胶囊深字
 struct PodAddSecondaryStyle: ButtonStyle {
-    var height: CGFloat = 48
+    var height: CGFloat = 44
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: max(14, height * 0.30), weight: .medium))
+            .font(.system(size: max(13, height * 0.30), weight: .medium))
             .foregroundStyle(PodAddTheme.ink)
             .frame(maxWidth: .infinity)
             .frame(height: max(44, height))
@@ -277,22 +282,24 @@ struct PodcastAddFlow: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: back) {
-                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                    Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(PodAddTheme.ink)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 39, height: 39)
                         .podAddGlassCircle()
                 }
                 .buttonStyle(PodPressStyle())
+                .hit44(3)
                 .accessibilityLabel("返回")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showHelp = true } label: {
-                    Image(systemName: "questionmark").font(.system(size: 16, weight: .semibold))
+                    Image(systemName: "questionmark").font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(PodAddTheme.ink)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 39, height: 39)
                         .podAddGlassCircle()
                 }
                 .buttonStyle(PodPressStyle())
+                .hit44(3)
                 .accessibilityLabel("如何获取链接")
             }
         }
@@ -448,21 +455,23 @@ struct PodcastAddFlow: View {
             Button { if let s = UIPasteboard.general.string { link = s.trimmed } } label: {
                 Label("粘贴", systemImage: "doc.on.clipboard")
                     .font(.system(size: m.f(13), weight: .medium))
-                    .padding(.horizontal, m.f(12)).frame(minHeight: 40)
+                    .padding(.horizontal, m.f(12)).frame(minHeight: 37)
                     .podAddGlassCapsule()
             }
             .buttonStyle(PodPressStyle())
+            .hit44(4)
             .foregroundStyle(PodAddTheme.ink)
             }
             Button(action: recognize) {
                 Label("识别添加", systemImage: "plus.circle")
                     .font(.system(size: m.f(13), weight: .semibold))
                     .foregroundStyle(kind == .empty || existing != nil ? PodAddTheme.ink.opacity(0.45) : .white)
-                    .padding(.horizontal, m.f(14)).frame(minHeight: 40)
+                    .padding(.horizontal, m.f(14)).frame(minHeight: 37)
                     .background(Capsule().fill(kind == .empty || existing != nil
                                                ? PodAddTheme.ink.opacity(0.18) : PodAddTheme.ink))
             }
             .buttonStyle(PodPressStyle())
+            .hit44(4)
             .disabled(kind == .empty)
         }
         .padding(.horizontal, m.f(12)).padding(.vertical, m.f(10))
@@ -526,15 +535,16 @@ struct PodcastAddFlow: View {
                 }
             }
             .padding(.leading, m.f(16)).padding(.trailing, 4)
-            .frame(minHeight: max(46, m.f(50)))
+            .frame(minHeight: max(44, m.f(50)))
             .podAddGlassCapsule()
             Button { pushSearch = true } label: {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: m.f(16), weight: .medium)).foregroundStyle(PodAddTheme.ink)
-                    .frame(width: max(46, m.f(50)), height: max(46, m.f(50)))
+                    .frame(width: max(42, m.f(50)), height: max(42, m.f(50)))
                     .podAddGlassCircle()
             }
             .buttonStyle(PodPressStyle())
+            .hit44(1)
             .accessibilityLabel("搜索播客目录")
         }
         .padding(.top, m.f(4))
@@ -572,7 +582,7 @@ struct PodcastAddFlow: View {
                     Text("正在加载 Apple 播客热门榜…")
                         .font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
                 }
-                .frame(maxWidth: .infinity, minHeight: 64)
+                .frame(maxWidth: .infinity, minHeight: 56)
             } else if trending.isEmpty {
                 trendFallback(m)
             } else {
@@ -644,18 +654,20 @@ struct PodcastAddFlow: View {
             NavigationLink(value: MusicRoute.podcast(ex.id)) {
                 Label("已订阅", systemImage: "checkmark")
                     .font(.system(size: m.f(11), weight: .medium)).foregroundStyle(PodAddTheme.ink2)
-                    .padding(.horizontal, m.f(10)).frame(minHeight: 34)
+                    .padding(.horizontal, m.f(10)).frame(minHeight: 32)
                     .podAddGlassCapsule(lite: true)
             }
             .buttonStyle(PodPressStyle())
+            .hit44(6)
         } else {
             Button { subscribeTrend(item) } label: {
                 Label("订阅", systemImage: "plus")
                     .font(.system(size: m.f(11), weight: .semibold)).foregroundStyle(PodAddTheme.ink)
-                    .padding(.horizontal, m.f(11)).frame(minHeight: 34)
+                    .padding(.horizontal, m.f(11)).frame(minHeight: 32)
                     .podAddGlassCapsule()
             }
             .buttonStyle(PodPressStyle())
+            .hit44(6)
         }
     }
 
@@ -668,10 +680,11 @@ struct PodcastAddFlow: View {
                 ForEach(["生活", "科技", "文化", "商业", "故事", "新闻"], id: \.self) { c in
                     NavigationLink(value: MusicRoute.podcastPage(.search(c))) {
                         Text(c).font(.system(size: m.f(12), weight: .medium)).foregroundStyle(PodAddTheme.ink)
-                            .padding(.horizontal, m.f(14)).frame(minHeight: 36)
+                            .padding(.horizontal, m.f(14)).frame(minHeight: 33)
                             .podAddGlassCapsule(lite: true)
                     }
                     .buttonStyle(PodPressStyle())
+                    .hit44(5)
                 }
             }
             Button { Task { await loadTrending(force: true) } } label: {
@@ -954,10 +967,10 @@ struct PodAddBadge: View {
     var body: some View {
         HStack(spacing: 5) {
             if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
-            Text(text).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+            Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
         }
         .foregroundStyle(outline ? PodAddTheme.acc : PodAddTheme.ink)
-        .padding(.horizontal, 10).padding(.vertical, 5)
+        .padding(.horizontal, 9).padding(.vertical, 4)
         .background {
             if outline {
                 Capsule().stroke(PodAddTheme.acc.opacity(0.7), lineWidth: 1)
@@ -1233,23 +1246,23 @@ struct PodLinkHelpSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("如何获取链接？")
-                    .font(.system(size: 22, weight: .bold, design: .serif))
-                    .padding(.top, 28).padding(.bottom, 10)
+                    .font(.system(size: 20, weight: .bold, design: .serif))
+                    .padding(.top, 24).padding(.bottom, 8)
                 ForEach(items.indices, id: \.self) { i in
                     let it: (String, String) = items[i]
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(it.0).font(.system(size: 15, weight: .semibold)).foregroundStyle(PodAddTheme.acc)
-                        Text(it.1).font(.system(size: 13)).foregroundStyle(PodAddTheme.ink2).lineSpacing(3)
+                        Text(it.0).font(.system(size: 14, weight: .semibold)).foregroundStyle(PodAddTheme.acc)
+                        Text(it.1).font(.system(size: 12)).foregroundStyle(PodAddTheme.ink2).lineSpacing(3)
                     }
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 10)
                     Rectangle().fill(PodAddTheme.line).frame(height: 0.6)
                 }
                 Button { dismiss() } label: { Text("知道了") }
-                    .buttonStyle(PodAddPrimaryStyle(height: 50))
-                    .padding(.top, 22)
+                    .buttonStyle(PodAddPrimaryStyle(height: 46))
+                    .padding(.top, 18)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
         }
         .foregroundStyle(PodAddTheme.ink)
         .presentationDetents([.medium, .large])

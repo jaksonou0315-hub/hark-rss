@@ -19,14 +19,14 @@ struct LibraryView: View {
         return base.filter { $0.title.localizedCaseInsensitiveContains(search) || ($0.originalTitle ?? "").localizedCaseInsensitiveContains(search) }
     }
 
-    private let cols = [GridItem(.adaptive(minimum: 108, maximum: 170), spacing: 14)]
+    private let cols = [GridItem(.adaptive(minimum: 96, maximum: 150), spacing: 12)]   // 1.23.460 收一档
 
     var body: some View {
         NavigationStack {
             ZStack {
                 AuroraBackground()
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 13) {
                         Picker("", selection: $filter) {
                             Text("全部").tag(0); Text("电影").tag(1); Text("剧集").tag(2)
                         }
@@ -59,7 +59,7 @@ struct LibraryView: View {
                         if library.items.isEmpty && !library.scanning {
                             emptyState
                         } else {
-                            LazyVGrid(columns: cols, spacing: 18) {
+                            LazyVGrid(columns: cols, spacing: 15) {
                                 ForEach(shown) { item in
                                     NavigationLink(value: DetailRoute(item, "lib")) { PosterCard(item: item, zoomID: DetailRoute(item, "lib").src) }
                                         .buttonStyle(.plain)
@@ -91,13 +91,13 @@ struct LibraryView: View {
 
     private var emptyState: some View {
         VStack(spacing: 14) {
-            Image(systemName: "film.stack").font(.system(size: 52)).foregroundStyle(.pink)
-            Text("媒体库还是空的").font(.title3.bold())
+            Image(systemName: "film.stack").font(.system(size: 44)).foregroundStyle(.pink)
+            Text("媒体库还是空的").font(.headline)
             Text("到「浏览」里添加 SMB、WebDAV、Emby、Jellyfin 或网盘，长按任意文件夹或视频选择「添加到媒体库」，即可生成海报墙。")
-                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
-        .padding(28)
-        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(22)
+        .glass(in: RoundedRectangle(cornerRadius: 23, style: .continuous))
         .padding()
     }
 }

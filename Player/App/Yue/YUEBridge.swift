@@ -361,7 +361,7 @@ struct YUEBridgeGate<Content: View>: View {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
                         .frame(width: 34, height: 34)
-                        .background(.regularMaterial, in: Circle())
+                        .glass(in: Circle(), interactive: true)
                 }
                 .foregroundStyle(.primary)
                 .accessibilityLabel("关闭")

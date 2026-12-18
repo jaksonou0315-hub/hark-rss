@@ -61,7 +61,7 @@ struct MYZPersonView: View {
         let w = ReadingPeople.collect(library.books, people: { MYZPeople.names($0.author) }, for: [name])
         let title = w.names.first ?? name
         let hero = w.items.first
-        let heroH = min(Device.windowSize.width * 1.1, 600)
+        let heroH = min(Device.windowSize.width * 0.92, 520)   // 1.23.460 收一档
         ZStack(alignment: .top) {
             AmbientBackground(book: hero)
             ScrollView {
@@ -82,7 +82,7 @@ struct MYZPersonView: View {
                             .musicStagger(shown, 1, reduceMotion)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 20).padding(.top, -72)
+                    .padding(.horizontal, 16).padding(.top, -62)
 
                     if w.items.isEmpty {
                         Text("没有找到这位作者的其它漫画").font(Ink.caption).foregroundStyle(.white.opacity(0.62))
@@ -92,7 +92,7 @@ struct MYZPersonView: View {
                             SectionTitle(text: "作品")
                             grid(w.items)
                         }
-                        .padding(.horizontal, 20).padding(.top, 28)
+                        .padding(.horizontal, 16).padding(.top, 22)
                         .musicStagger(shown, 2, reduceMotion)
                     }
                     if w.names.count > 1 {
@@ -102,11 +102,11 @@ struct MYZPersonView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             Text("书架署名里这些写法都归到这一页。").font(Ink.caption).foregroundStyle(.white.opacity(0.55))
                         }
-                        .padding(.horizontal, 20).padding(.top, 28)
+                        .padding(.horizontal, 16).padding(.top, 22)
                         .musicStagger(shown, 3, reduceMotion)
                     }
                 }
-                .padding(.bottom, 40)
+                .padding(.bottom, 32)
             }
             .ignoresSafeArea(edges: .top)
             .onScrollGeometryChange(for: CGFloat.self) { g in
@@ -126,11 +126,12 @@ struct MYZPersonView: View {
                 HStack {
                     Button { dismiss() } label: {
                         Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
+                            .frame(width: 38, height: 38)
                             .background { Color.clear.glass(in: Circle()) } // 1.23.447 海军蓝底透明清玻璃圆钮
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("返回")
+                    .hit44(3)
                     Spacer()
                 }
             }
@@ -142,15 +143,15 @@ struct MYZPersonView: View {
     /// 同书架：一行 3 本，封面底部朱红进度，下面书名 + 进度 / 格式页数
     private func grid(_ books: [Book]) -> some View {
         let row = "mperson#" + scope
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: Device.isPad ? 5 : 3)
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: Device.isPad ? 5 : 4)
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
             ForEach(Array(books.enumerated()), id: \.element.id) { i, b in
                 NavigationLink(value: MYZZoom.route(b.id, row)) {
                     VStack(alignment: .leading, spacing: 6) {
                         Cover(book: b, radius: 4, progress: library.fraction(b), badge: true)
                             .bookZoomSource(MYZZoom.src(b.id, row), corner: 4)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(b.title).font(Ink.caption.bold()).foregroundStyle(.white).lineLimit(1)
+                            Text(b.title).font(Ink.caption.bold()).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
                             if let p = library.progressText(b) {
                                 Text(p).font(Ink.tiny).foregroundStyle(Ink.seal.mix(with: .white, by: 0.30)).lineLimit(1) // 语义红保留，深底提亮
                             } else {

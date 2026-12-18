@@ -661,7 +661,7 @@ struct MusicRegionRow: View {
         let list = MusicRegion.allCases.filter { (cnt[$0] ?? 0) > 0 }
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Text("地区").font(.system(size: 18.5, weight: .bold)).padding(.top, 12).padding(.bottom, 5)   // 1.23.351 主页间距收紧
+                Text("地区").font(.system(size: 16.5, weight: .bold)).padding(.top, 12).padding(.bottom, 5)   // 1.23.351 主页间距收紧
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 8) {
                         ForEach(list, id: \.self) { r in
@@ -711,11 +711,11 @@ struct MusicRegionRow: View {
         // 1.23.288 参考图：固定 112 × 48 蓝紫玻璃胶囊卡，左边方形小封面 36，右边 地区名 13 / 「3,210 首」11
         HStack(spacing: 8) {
             if let c = covers.first {
-                MusicCover(cover: c, size: 36, corner: 9).musicCoverRim(9)
+                MusicCover(cover: c, size: 32, corner: 8).musicCoverRim(9)
             } else {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 36, height: 36)
+                    .frame(width: 32, height: 32)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(r.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
@@ -725,7 +725,7 @@ struct MusicRegionRow: View {
             Spacer(minLength: 0)
         }
         .padding(.leading, 7).padding(.trailing, 10)
-        .frame(width: 112, height: 48)
+        .frame(width: 100, height: 44)
         .contentShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
         .background { MusicHomeGlass(shape: RoundedRectangle(cornerRadius: 25, style: .continuous)) }
     }
@@ -762,7 +762,7 @@ struct MusicRegionView: View {
             VStack(alignment: .center, spacing: 8) {   // 1.23.353 地区页间距收紧照主页
                 RegionFan(covers: Array(albumsSorted.compactMap(\.cover).prefix(5)), colors: region.colors, width: w)
                 VStack(spacing: 2) {
-                    Text(region.title).font(.system(size: 22, weight: .heavy))
+                    Text(region.title).font(.system(size: 20, weight: .heavy))
                     Text("\(MusicLG.count(tracks.count)) 首 · \(MusicLG.count(artists.count)) 位歌手")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).monospacedDigit()
                 }
@@ -835,7 +835,7 @@ struct MusicRegionView: View {
 
     private func sectionHeader(_ title: String, more: @escaping () -> Void) -> some View {
         HStack {
-            Text(title).font(.system(size: 18.5, weight: .bold))
+            Text(title).font(.system(size: 16.5, weight: .bold))
             Spacer()
             Button(action: more) { MusicLGSeeAll() }.buttonStyle(.plain)
         }
@@ -864,7 +864,7 @@ struct MusicRegionView: View {
                     .musicCoverRim(10)
                     .musicRowStaticFrame(10, inset: 5)
                     .padding(.bottom, 3)
-                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
                 Text(ArtistAlias.display(a.artist)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(width: side.map { $0 + 10 }, alignment: .leading)
@@ -884,7 +884,7 @@ struct MusicRegionView: View {
                         MusicHomeArtistAvatar(name: a.name,
                                               candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
                                               side: side)
-                        Text(ArtistAlias.display(a.name)).font(.system(size: 13, weight: .medium))
+                        Text(ArtistAlias.display(a.name)).font(.system(size: 12, weight: .medium))
                             .lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
                         Text("\(a.albums.count) 张专辑").font(.system(size: 11))
                             .foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
@@ -923,8 +923,8 @@ struct MusicRegionView: View {
             HStack(spacing: 10) {
                 MusicCover(cover: t.cover, size: MusicLG.rowCover, corner: 8).musicCoverRim(8)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(t.title).font(.system(size: 15, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-                        .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
+                    Text(t.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                        .foregroundStyle(now ? MusicGlassTone.accent : Color.white)
                     Text(t.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
                 }
                 Spacer(minLength: 4)
@@ -980,8 +980,8 @@ struct MusicRegionView: View {
         let on: Bool = sub == s
         // 1.23.314 点国语/粤语筛选，再点同一颗取消（sub=nil 回到全部），切换另一颗直接换
         return Button { sub = on ? nil : s } label: {
-            Text(title).font(.system(size: 13, weight: on ? .semibold : .regular))
-                .padding(.horizontal, 12).frame(height: 26)
+            Text(title).font(.system(size: 12, weight: on ? .semibold : .regular))
+                .padding(.horizontal, 11).frame(height: 24)
                 .foregroundStyle(on ? Color.black : Color.white.opacity(0.75))
                 .contentShape(Capsule())
                 .musicGlassCapsule(on)
@@ -1007,7 +1007,7 @@ struct MusicRegionView: View {
     private func regionTab(_ title: String, _ v: Int) -> some View {
         let on: Bool = tab == v
         return Button { tab = v } label: {
-            Text(title).font(.system(size: 13, weight: on ? .semibold : .regular))
+            Text(title).font(.system(size: 12, weight: on ? .semibold : .regular))
                 .foregroundStyle(on ? Color.white : Color.white.opacity(0.7))
                 .frame(maxWidth: .infinity).frame(height: 24)   // +padding 3 分段总高 30
                 .contentShape(Capsule())
@@ -1025,7 +1025,7 @@ private struct RegionFan: View {
     var width: CGFloat
 
     var body: some View {
-        let big: CGFloat = min(134, max(100, width * 0.34))   // 中间卡约占屏宽 34%（1.23.313 紧凑化）
+        let big: CGFloat = min(118, max(88, width * 0.30))   // 中间卡约占屏宽 34%（1.23.313 紧凑化）
         let order: [Int] = fanOrder(covers.count)
         VStack(spacing: 2) {
         ZStack {

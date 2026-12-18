@@ -108,7 +108,7 @@ struct MusicMVTile: View {
                     .musicRowStaticFrame(14, inset: 5)   // 1.23.279 相框（静态面，画面仍是 16:9）
                     .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                     .padding(.bottom, 2)
-                Text(mv.title).font(.system(size: 15, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                Text(mv.title).font(.system(size: 13.5, weight: .medium)).foregroundStyle(.white).lineLimit(1)
                     .padding(.horizontal, 6)
                 if showArtist {
                     Text(mv.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
@@ -133,7 +133,7 @@ struct MusicMVGrid: View {
             Text("还没有 MV。把放 MV 的文件夹按「音乐」加进音乐库，或重新扫描已经加过的音乐文件夹，里面的视频文件就会出现在这里。")
                 .font(.system(size: 12)).foregroundStyle(.secondary).padding(.vertical, 20)
         } else {
-            LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading, spacing: 14) {   // 1.23.305 MV 2 列 16:9 卡间距 14；iPad 自适应列
+            LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading, spacing: 12) {   // 1.23.305 MV 2 列 16:9 卡间距 14；iPad 自适应列
                 ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist) }
             }
         }
@@ -151,7 +151,7 @@ struct MusicArtistMVsView: View {
             store.mvs(artist: name)
         }
         ScrollView {
-            MusicMVGrid(list: list, showArtist: false).padding(16).padding(.bottom, 120)
+            MusicMVGrid(list: list, showArtist: false).padding(14).padding(.bottom, 120)
         }
         .navigationTitle("\(ArtistAlias.display(name)) 的 MV")
         .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一

@@ -1,0 +1,20 @@
+import SwiftUI
+import UIKit
+
+/// 1.23.467 出包：漫画/电子书/电台三张用户原图背景（461/462/463）。
+/// GitHub snapshot 推送只收 UTF-8，二进制 jpg 推不上去；原图以 base64 文本
+/// （Resources/*.b64.txt）随包，运行时解码回原图字节，不压缩、不改尺寸，
+/// 显示仍 scaledToFill 原比例（不要扩大变小）。解码结果缓存，只解一次。
+enum BgImages467 {
+    static let manga: UIImage? = load("manga_paper_bg.b64")
+    static let ebook: UIImage? = load("ebook_cream_bg.b64")
+    static let radio: UIImage? = load("radio_vintage_bg.b64")
+
+    private static func load(_ name: String) -> UIImage? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8),
+              let data = Data(base64Encoded: text, options: .ignoreUnknownCharacters)
+        else { return nil }
+        return UIImage(data: data)
+    }
+}

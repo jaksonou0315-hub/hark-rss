@@ -154,7 +154,7 @@ struct DriveFolderPicker: View {
             .padding(.horizontal, 16)
         }
         .padding(.vertical, 10)
-        .background(.bar)
+        .glass(in: Rectangle(), tint: NeutralNavy447.top.opacity(0.35)) // 液态玻璃 2.0 清玻璃底栏（原 .bar Material）
     }
 }
 

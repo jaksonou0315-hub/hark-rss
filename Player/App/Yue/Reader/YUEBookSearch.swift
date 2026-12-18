@@ -71,9 +71,9 @@ struct YUEBookSearchSheet: View {
                                 onSelect(hit)
                                 dismiss()
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text(title(hit.chapter)).font(.caption).foregroundStyle(.secondary)
-                                    Text(hit.snippet).font(.callout).foregroundStyle(.primary).lineLimit(3)
+                                    Text(hit.snippet).font(.subheadline).foregroundStyle(.primary).lineLimit(3)
                                 }
                             }
                             .listRowBackground(Color.clear)
