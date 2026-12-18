@@ -100,10 +100,6 @@ final class RadioStore: ObservableObject {
     private var nextSeq: Int { (stations.compactMap(\.seq).max() ?? -1) + 1 }
 
     func setHome(_ id: UUID?) { homeId = id; save() }
-    func sortByName() {
-        stations.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        save()
-    }
 
     // MARK: 1.23.276 收藏 / 排序 / 设置
 
@@ -267,7 +263,6 @@ final class RadioStore: ObservableObject {
         save()
     }
     func removeAll() { stations = []; subs = []; homeId = nil; favs = []; save() }
-    func move(from: IndexSet, to: Int) { stations.move(fromOffsets: from, toOffset: to); save() }
 
     /// 解析 M3U：#EXTINF 行带 tvg-logo / group-title，逗号后是台名，下一行是地址。纯地址列表也行。返回新增个数。
     func importM3U(_ text: String) -> Int {
@@ -329,12 +324,6 @@ final class RadioStore: ObservableObject {
 
     var tracks: [MusicTrack] { stations.map(track) }
     static func isRadio(_ t: MusicTrack) -> Bool { t.sourceId == sid }
-    static func streamType(_ s: RadioStation) -> String {
-        let e = (URL(string: s.url)?.pathExtension ?? "").lowercased()
-        if e == "m3u8" { return "HLS" }
-        if e.isEmpty { return URL(string: s.url)?.scheme?.uppercased() ?? "" }
-        return e.uppercased()
-    }
     /// 1.23.276 新设计里的格式说明：HLS / MP3 / AAC / FLAC / OGG，其他都叫「直播流」
     static func formatLabel(_ s: RadioStation) -> String {
         let e = (URL(string: s.url)?.pathExtension ?? "").lowercased()
@@ -459,7 +448,6 @@ final class RadioListenClock {
 
 /// 1.23.276 台的颜色和台标上的字
 enum RadioArt {
-    static let palette: [String] = ["#F28C6B", "#3FA9F5", "#A35CFF", "#5CC9A7", "#F2B33D", "#F2545B"]
     static let categories: [String] = ["流行", "新闻", "电子", "爵士", "古典", "其他"]
 
     static func rgb(_ hex: String) -> (Double, Double, Double)? {
@@ -475,17 +463,6 @@ enum RadioArt {
     static func color(_ s: RadioStation) -> Color {
         if let c = s.color, let v = rgb(c) { return Color(red: v.0, green: v.1, blue: v.2) }
         return Color(hue: RadioLogo.hue(s.name), saturation: 0.55, brightness: 0.72)
-    }
-
-    static func dark(_ s: RadioStation) -> Color {
-        if let c = s.color, let v = rgb(c) { return Color(red: v.0 * 0.38, green: v.1 * 0.38, blue: v.2 * 0.38) }
-        let h: Double = RadioLogo.hue(s.name)
-        return Color(hue: fmod(h + 0.08, 1), saturation: 0.7, brightness: 0.32)
-    }
-
-    static func uiColor(_ s: RadioStation) -> UIColor {
-        if let c = s.color, let v = rgb(c) { return UIColor(red: v.0, green: v.1, blue: v.2, alpha: 1) }
-        return UIColor(hue: RadioLogo.hue(s.name), saturation: 0.55, brightness: 0.72, alpha: 1)
     }
 
     /// 台标上的两行字：「BCC 中广流行」→（中广流行, BCC）；「Capital FM」→（Capital, FM）；「CNA 938」→（938, CNA）
@@ -529,16 +506,6 @@ struct RadioLogo: View {
         var h: UInt32 = 2166136261
         for b in s.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
         return Double(h % 360) / 360
-    }
-    /// "BCC中广流行" → ("BCC", "中广流行")；"Capital FM" → ("Capital", "FM")；纯中文 → 前 4 字 + 余下
-    static func split(_ n: String) -> (String, String) {
-        let t = n.trimmingCharacters(in: .whitespaces)
-        let latin = t.prefix { $0.isASCII && $0 != " " }
-        if !latin.isEmpty && latin.count < t.count {
-            return (String(latin), t.dropFirst(latin.count).trimmingCharacters(in: .whitespaces))
-        }
-        if latin.isEmpty && t.count > 4 { return (String(t.prefix(4)), String(t.dropFirst(4))) }
-        return (t, "")
     }
 
     private var corner: CGFloat { size * 0.2 }

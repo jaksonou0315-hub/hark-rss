@@ -50,11 +50,10 @@ enum MusicLG {
     /// 页面大标题字号（参考图 歌曲 / 专辑 / 文件夹）
     static func titleSize(_ width: CGFloat) -> CGFloat { pageTitle * k(width) }
 
-    /// 「1,750」这种千分位
+    /// 「1,750」这种千分位（formatter 静态缓存，原每次新建）
+    private static let countFmt: NumberFormatter = { let f = NumberFormatter(); f.numberStyle = .decimal; return f }()
     static func count(_ n: Int) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        return f.string(from: NSNumber(value: n)) ?? "\(n)"
+        countFmt.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 
     /// 「11 小时」「42 分钟」（总时长，粗略）
@@ -100,7 +99,7 @@ struct MusicLGPageTitle: View {
                 if let count {
                     Text(count).font(.system(size: countPt ?? 20 * MusicLG.k(width), weight: .regular))
                         .foregroundStyle(.white.opacity(0.5))
-                        .monospacedDigit().lineLimit(1)
+                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -162,7 +161,7 @@ struct MusicLGPlayPair: View {
     private func pill(_ title: String, _ icon: String, hot: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold))
-            Text(title).font(.system(size: fontSize, weight: .semibold)).lineLimit(1)
+            Text(title).font(.system(size: fontSize, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
         }
         .foregroundStyle(Color.white)
         .frame(maxWidth: .infinity).frame(height: height)
@@ -193,7 +192,7 @@ struct MusicLGChip: View {
     var height: CGFloat = 32   // 1.23.305 胶囊统一高 32（约屏宽 8%）
     var body: some View {
         HStack(spacing: 5) {
-            Text(title).lineLimit(1)
+            Text(title).lineLimit(1).minimumScaleFactor(0.75)
             if let icon { Image(systemName: icon).font(.system(size: 11, weight: .bold)) }
         }
         .font(.system(size: 13, weight: on ? .semibold : .regular))
@@ -395,10 +394,10 @@ struct MusicLGSongRow: View {
             }
             .musicCoverRim(9)
             VStack(alignment: .leading, spacing: 1) {
-                Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
                     .foregroundStyle(Color.white)
                 Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
             }
             Spacer(minLength: 0)
         }
@@ -427,9 +426,9 @@ struct MusicLGTrackCard: View {
                     if sel { MusicCheck(on: select?.picked == true) }
                     MusicCover(cover: track.cover, size: MusicLG.rowCover, corner: 9).musicCoverRim(9)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                        Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
                             .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
-                        Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                        Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
                     }
                     Spacer(minLength: 0)
                     if now { MusicLGBars(playing: player.playing) }
@@ -498,8 +497,8 @@ struct AlbumTrackRow: View {
             }
             .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
                 if now {
                     MusicClockView { e in MusicHairline(frac: e / max(player.duration, 1)) }
                         .padding(.top, 2)
@@ -539,10 +538,10 @@ struct ArtistSongMini: View {
                 if sel { MusicCheck(on: select?.picked == true) }
                 MusicCover(cover: track.cover, size: height.map { min(32, max(28, $0 - 14)) } ?? 34, corner: 8).musicCoverRim(8)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                    Text(track.title).font(.system(size: 15, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
                         .minimumScaleFactor(0.6).allowsTightening(true)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
-                    Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
                         .minimumScaleFactor(0.7).allowsTightening(true)
                     if plays > 0 {
                         HStack(spacing: 6) {

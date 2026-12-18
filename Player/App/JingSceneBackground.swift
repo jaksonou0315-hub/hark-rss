@@ -21,7 +21,7 @@ struct JingScene: View {
 
     private var scene: some View {
         let layers = mixer.active.map { ($0.id, mixer.volume($0)) }
-        return TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { tl in
+        return TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || layers.isEmpty)) { tl in
             let t = clock.time(at: tl.date, playing: mixer.isPlaying)
             Canvas { ctx, size in
                 // 底色：按已选声音的主色调出一层很淡的渐变

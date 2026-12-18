@@ -700,7 +700,7 @@ struct MusicRegionRow: View {
                     .frame(width: 36, height: 36)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(r.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                Text(r.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
                 Text("\(MusicLG.count(count)) 首").font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.8)
             }
@@ -831,7 +831,7 @@ struct MusicRegionView: View {
                 MusicHomeArtistAvatar(name: a.name,
                                       candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
                                       side: side)
-                Text(ArtistAlias.display(a.name)).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                Text(ArtistAlias.display(a.name)).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(width: side + 8)
         }
@@ -846,8 +846,8 @@ struct MusicRegionView: View {
                     .musicCoverRim(10)
                     .musicRowStaticFrame(10, inset: 5)
                     .padding(.bottom, 3)
-                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(ArtistAlias.display(a.artist)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(ArtistAlias.display(a.artist)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(width: side.map { $0 + 10 }, alignment: .leading)
         }
@@ -867,9 +867,9 @@ struct MusicRegionView: View {
                                               candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
                                               side: side)
                         Text(ArtistAlias.display(a.name)).font(.system(size: 13, weight: .medium))
-                            .lineLimit(1).truncationMode(.tail)
+                            .lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
                         Text("\(a.albums.count) 张专辑").font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                            .foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -905,9 +905,9 @@ struct MusicRegionView: View {
             HStack(spacing: 10) {
                 MusicCover(cover: t.cover, size: MusicLG.rowCover, corner: 8).musicCoverRim(8)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(t.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                    Text(t.title).font(.system(size: 15, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
                         .foregroundStyle(now ? MusicGlassTone.pink : Color.white)
-                    Text(t.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(t.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
                 }
                 Spacer(minLength: 4)
                 if now { MusicLGBars(playing: player.playing) } else { MusicRowStaticCircle(icon: "play.fill", size: MusicLG.rowPlay) }

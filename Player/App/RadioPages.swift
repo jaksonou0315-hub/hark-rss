@@ -107,18 +107,12 @@ extension View {
 struct RadioSheetBackground: View {
     var body: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial)
+            // 1.23.380 不用 Material 毛玻璃：纯渐变深底（清玻璃在卡片层）
             LinearGradient(colors: [RadioPalette.periwinkle.opacity(0.55), RadioPalette.night.opacity(0.92)],
                            startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
     }
-}
-
-/// 页面底色：1.23.278 起是静态蓝湖（和首页同一张图，不动画；color 参数保留不用）
-struct RadioAmbient: View {
-    var color: Color
-    var body: some View { RadioLakeBackground() }
 }
 
 /// 当前（或首页 / 第一个）台的颜色
@@ -150,10 +144,11 @@ struct RadioChip: View {
                 }
                 Text(title)
             }
-            .font(.body.weight(on ? .semibold : .regular))
+            .font(.system(size: 14, weight: on ? .semibold : .regular))
             .foregroundStyle(on ? RadioVintage.ink : Color.white)
-            .padding(.horizontal, 20)
-            .frame(minHeight: 44)
+            .lineLimit(1).minimumScaleFactor(0.85)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 40)
             .background { chipBack }
             .shadow(color: shadowColor, radius: on && warm ? 10 : 6, y: 2)
             .contentShape(Capsule())
@@ -2336,15 +2331,5 @@ struct RadioDupCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(on ? "暂停" : "播放")
-    }
-}
-
-struct RadioCapsuleButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .background(Color.white.opacity(configuration.isPressed ? 0.16 : 0.08), in: Capsule())
-            .overlay { Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.8) }
     }
 }

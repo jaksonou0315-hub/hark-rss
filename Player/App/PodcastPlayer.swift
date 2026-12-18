@@ -72,7 +72,7 @@ struct PodcastPlayerView: View {
     private func narrowBody(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
         ScrollView {
             VStack(spacing: m.f(18)) {
-                cover(x, side: min(size.width - m.f(72), size.height * 0.40, 520))
+                cover(x, side: min(size.width * 0.68, size.height * 0.36, 520))
                     .padding(.top, m.f(14))
                 titles(m, x)
                 controlsBlock(m, x)
@@ -116,7 +116,7 @@ struct PodcastPlayerView: View {
                     .allowsHitTesting(false)
             }
             .overlay {
-                LinearGradient(colors: [Color.white.opacity(0.30), Color.white.opacity(0.04), Color.clear],
+                LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.02), Color.clear],
                                startPoint: .topLeading, endPoint: UnitPoint(x: 0.75, y: 0.8))
                     .clipShape(RoundedRectangle(cornerRadius: max(24, s * 0.09), style: .continuous))
                     .allowsHitTesting(false)

@@ -1327,9 +1327,11 @@ struct BookTocSheet: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 List { Group {
+                    // 1.23.380 分卷数只算一次（原每行全章扫描，千章书 O(n²)）
+                    let multiVol: Bool = Set(book.tracks.compactMap(\.disc)).count > 1
                     ForEach(Array(book.tracks.enumerated()), id: \.element.id) { i, t in
                         let vol = t.disc
-                        if Set(book.tracks.compactMap(\.disc)).count > 1, i == 0 || book.tracks[i - 1].disc != vol {
+                        if multiVol, i == 0 || book.tracks[i - 1].disc != vol {
                             Text(vol.map { "第 \($0) 季 / 卷" } ?? "其他").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         }
                         Button {

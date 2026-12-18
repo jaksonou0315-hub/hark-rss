@@ -239,7 +239,7 @@ struct JingTile: View {
             Text(sound.name).font(.system(size: 13))
                 .foregroundStyle(on ? JingSage.text : JingSage.sub)
             if on {
-                JingSlider(value: Binding(get: { mixer.volume(sound) }, set: { mixer.setVolume(sound, $0) }))
+                JingSlider(value: Binding(get: { mixer.volume(sound) }, set: { mixer.setVolume(sound, $0) }), onEnded: { mixer.persistVolumes() })
                     .padding(.horizontal, 12)
                     .transition(.opacity)
             }
@@ -274,6 +274,7 @@ struct JingTile: View {
 /// 细音量条（拖动不会触发外层点击）
 struct JingSlider: View {
     @Binding var value: Double
+    var onEnded: () -> Void = {}
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
@@ -285,7 +286,7 @@ struct JingSlider: View {
             .contentShape(Rectangle())
             .highPriorityGesture(DragGesture(minimumDistance: 0).onChanged { d in
                 value = min(1, max(0, Double(d.location.x / g.size.width)))
-            })
+            }.onEnded { _ in onEnded() })
         }
         .frame(height: 20)
     }
@@ -484,7 +485,7 @@ struct SagePlayer: View {
             Image(systemName: s.symbol).font(.system(size: 18, weight: .light))
                 .foregroundStyle(JingSage.accent).frame(width: 24)
             Text(s.name).font(.system(size: 15)).frame(width: 64, alignment: .leading)
-            JingSlider(value: Binding(get: { mixer.volume(s) }, set: { mixer.setVolume(s, $0) }))
+            JingSlider(value: Binding(get: { mixer.volume(s) }, set: { mixer.setVolume(s, $0) }), onEnded: { mixer.persistVolumes() })
             Text("\(Int(mixer.volume(s) * 100))%")
                 .font(.system(size: 13).monospacedDigit()).foregroundStyle(JingSage.sub).frame(width: 40, alignment: .trailing)
             Button { withAnimation(.snappy) { mixer.toggle(s) } } label: {

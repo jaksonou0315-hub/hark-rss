@@ -309,11 +309,13 @@ struct RoundIcon: View {
 struct AlbumPosterBackdrop: View {
     var cover: String
     @State private var image: UIImage?
+    @State private var loadedCover: String?
 
     init(cover: String) {
         self.cover = cover
         // 内存里已有预模糊图就第一帧直接上，不闪底色
         _image = State(initialValue: AlbumLook.cachedLook(cover)?.img)
+        _loadedCover = State(initialValue: AlbumLook.cachedLook(cover) == nil ? nil : cover)
     }
 
     var body: some View {
@@ -340,9 +342,17 @@ struct AlbumPosterBackdrop: View {
     }
 
     private func load() async {
-        if image != nil { return }
-        let img = await AlbumLook.look(cover)?.img
-        guard !Task.isCancelled, let img, image == nil else { return }
+        // 1.23.380 cover 变了要换图（原 image 非空就永不更新，歌手照片异步到达/刮削换封面背景不变）
+        if loadedCover == cover, image != nil { return }
+        if let hit = AlbumLook.cachedLook(cover)?.img {
+            loadedCover = cover
+            withAnimation(.easeOut(duration: 0.35)) { image = hit }
+            return
+        }
+        let want: String = cover
+        let img = await AlbumLook.look(want)?.img
+        guard !Task.isCancelled, let img, cover == want else { return }
+        loadedCover = want
         withAnimation(.easeOut(duration: 0.35)) { image = img }
     }
 }

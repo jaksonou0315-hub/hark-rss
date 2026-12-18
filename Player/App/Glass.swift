@@ -501,8 +501,8 @@ struct GlassPane<S: Shape>: View {
         .shadow(color: stroke ? AmbientLight.glow.opacity(0.16) : .clear, radius: 14)
     }
     @ViewBuilder private var flat: some View {
-        // 旧系统/行玻璃回退：深紫+电光蓝 tint 压住 material，不发白
-        shape.fill(.ultraThinMaterial).opacity(0.22)
+        // 1.23.380 行玻璃/旧系统回退改静态深紫面，不用 Material 模拟（长列表逐行采样贵且雾面）
+        shape.fill(MusicGlassTone.deepPurple.opacity(0.28))
         shape.fill(MusicGlassTone.glassTint.opacity(0.14))
     }
 }

@@ -10,8 +10,6 @@ import UniformTypeIdentifiers
 //   - 今日收听只观察 MusicPlayer（playing + current），不改播放器；按天记秒数存 UserDefaults，只算有声书。
 
 enum AudiobookTheme {
-    static let bg = Color(red: 0.043, green: 0.043, blue: 0.059)      // #0B0B0F
-    static let card = Color.white.opacity(0.07)
     static let fallbackAccent = Color(red: 0.25, green: 0.71, blue: 0.66)
 }
 

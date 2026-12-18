@@ -188,8 +188,10 @@ final class JingMixer: ObservableObject {
         guard isOn(s) else { return }
         volumes[s.id] = min(1, max(0, v))
         players[s.id]?.volume = target(s.id)
-        persist()
+        // 1.23.380 拖动中不逐帧写盘，松手时 persistVolumes()
     }
+
+    func persistVolumes() { persist() }
 
     /// 一次性换成一组声音（载入保存的混音用），不会逐个触发播放
     func setLevels(_ levels: [String: Double]) {
@@ -357,24 +359,8 @@ final class JingMixer: ObservableObject {
 
     // MARK: 锁屏 / 控制中心
 
-    private func setupRemoteCommands() {
-        let c = MPRemoteCommandCenter.shared()
-        c.playCommand.addTarget { [weak self] _ in self?.play(); return .success }
-        c.pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success }
-        c.togglePlayPauseCommand.addTarget { [weak self] _ in self?.togglePlay(); return .success }
-    }
-
     /// 锁屏 / 控制中心归音乐播放器管，环境音不抢
     private func updateNowPlaying() {}
-    private func updateNowPlayingUnused() {
-        guard !active.isEmpty else { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; return }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-            MPMediaItemPropertyTitle: title,
-            MPMediaItemPropertyArtist: "静",
-            MPNowPlayingInfoPropertyIsLiveStream: true,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
-        ]
-    }
 
     // MARK: 记住上次
 
@@ -412,7 +398,6 @@ extension Color {
     }
 }
 
-let jingTimerOptions: [Int?] = [15, 30, 45, 60, 120, nil]
 func jingTimerLabel(_ m: Int?) -> String {
     guard let m else { return "不限" }
     return m < 60 ? "\(m) 分钟" : "\(m / 60) 小时"

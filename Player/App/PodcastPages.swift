@@ -27,23 +27,21 @@ struct PodcastPageView: View {
 // MARK: - 颜色
 
 enum PodTheme {
-    /// 午夜海军蓝 #171937（与音乐/电台同底色）
-    static let bg: Color = Color(red: 0.090, green: 0.098, blue: 0.216)
-    /// 深紫 #32294E
-    static let bg2: Color = Color(red: 0.196, green: 0.161, blue: 0.306)
-    static let ink: Color = Color.white
-    /// 雾紫白 #A19AC1（次要文字）
-    static let ink2: Color = Color(red: 0.631, green: 0.604, blue: 0.757)
-    static let ink3: Color = Color(red: 0.631, green: 0.604, blue: 0.757).opacity(0.65)
-    static let line: Color = Color.white.opacity(0.12)
-    /// 荧光粉 #E15BB6（只做按钮/重点交互，不铺满）
-    static let acc: Color = Color(red: 0.882, green: 0.357, blue: 0.714)
+    // 1.23.380 子页（搜索/来源/OPML/历史）与奶油四页统一：同 PodAddTheme 色板
+    static let bg: Color = PodAddTheme.bg
+    static let bg2: Color = PodAddTheme.bg2
+    static let ink: Color = PodAddTheme.ink
+    static let ink2: Color = PodAddTheme.ink2
+    static let ink3: Color = PodAddTheme.ink3
+    static let line: Color = PodAddTheme.line
+    /// RSS 橙（只做图标/小点/选中，不铺满）
+    static let acc: Color = PodAddTheme.acc
     static let accInk: Color = Color.white
-    /// 透明清玻璃染色：深紫极淡，极光透过卡片
-    static let glass: Color = Color(red: 0.196, green: 0.161, blue: 0.306).opacity(0.22)
-    static let ring: Color = Color.white.opacity(0.28)
-    static let good: Color = Color(red: 0.45, green: 0.80, blue: 0.50)
-    static let bad: Color = Color(red: 0.95, green: 0.50, blue: 0.40)
+    /// 透明清玻璃染色：奶油白极淡
+    static let glass: Color = PodAddTheme.glass
+    static let ring: Color = PodAddTheme.ink2.opacity(0.28)
+    static let good: Color = PodAddTheme.good
+    static let bad: Color = PodAddTheme.bad
 }
 
 // MARK: - 尺寸：按实测宽度缩放（小屏小、大屏大），iPad regular 宽了多列 / 两栏
@@ -96,11 +94,11 @@ struct PodGlassBG<S: Shape>: View {
             }
         }
         .overlay {
-            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.10),
+            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.85), PodTheme.ink2.opacity(0.18),
                                                  PodTheme.acc.opacity(0.28)],
                                         startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
         }
-        .shadow(color: lite ? Color.clear : Color.black.opacity(0.3), radius: 12, y: 8)
+        .shadow(color: lite ? Color.clear : PodTheme.ink.opacity(0.14), radius: 12, y: 8)
     }
 }
 
@@ -108,11 +106,10 @@ extension View {
     func podGlass(_ r: CGFloat, lite: Bool = false) -> some View {
         background { PodGlassBG(shape: RoundedRectangle(cornerRadius: r, style: .continuous), lite: lite) }
     }
-    func podGlassCircle() -> some View { background { PodGlassBG(shape: Circle()) } }
     func podGlassCapsule(lite: Bool = false) -> some View { background { PodGlassBG(shape: Capsule(), lite: lite) } }
 }
 
-/// 粉紫渐变主按钮（1.23.325 与音乐页主按钮同系统）
+/// 黑胶囊主按钮（1.23.380 与奶油四页同款）
 struct PodPrimaryStyle: ButtonStyle {
     var height: CGFloat = 48
     var enabled = true
@@ -123,11 +120,10 @@ struct PodPrimaryStyle: ButtonStyle {
             .frame(maxWidth: .infinity)
             .frame(height: max(44, height))
             .background {
-                Capsule().fill(enabled ? AnyShapeStyle(LinearGradient(colors: [PodTheme.acc, Color(red: 0.380, green: 0.227, blue: 0.416)],
-                                                                      startPoint: .leading, endPoint: .trailing))
-                                       : AnyShapeStyle(PodTheme.acc.opacity(0.28)))
+                Capsule().fill(enabled ? AnyShapeStyle(PodTheme.ink)
+                                       : AnyShapeStyle(PodTheme.ink.opacity(0.28)))
                     .overlay { Capsule().stroke(Color.white.opacity(enabled ? 0.35 : 0.08), lineWidth: 0.6) }
-                    .shadow(color: Color.black.opacity(enabled ? 0.3 : 0), radius: 11, y: 8)
+                    .shadow(color: PodTheme.ink.opacity(enabled ? 0.22 : 0), radius: 11, y: 8)
             }
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
@@ -177,7 +173,7 @@ struct PodBadge: View {
             if outline {
                 Capsule().stroke(PodTheme.acc.opacity(0.7), lineWidth: 1)
             } else {
-                Capsule().fill(Color.black.opacity(0.35)).overlay { Capsule().stroke(PodTheme.ring, lineWidth: 0.6) }
+                Capsule().fill(PodTheme.glass).overlay { Capsule().stroke(PodTheme.ring, lineWidth: 0.6) }
             }
         }
     }
@@ -261,13 +257,13 @@ struct PodBar: View {
     }
 }
 
-/// 推入页底色：1.23.325 深海军蓝 + 固定极光（原湖面风景图撤下）；lake 参数保留兼容调用处
+/// 推入页底色：1.23.380 与奶油四页统一奶油底；lake 参数保留兼容调用处
 struct PodPageBackground: View {
     var lake = true
-    var body: some View { PodcastAuroraBackground() }
+    var body: some View { PodAddBackground() }
 }
 
-/// 推入页统一外观：深色、透明导航栏、量宽度
+/// 推入页统一外观：奶油浅色、透明导航栏、量宽度
 struct PodPageChrome: ViewModifier {
     var title: String
     var lake = true
@@ -277,7 +273,7 @@ struct PodPageChrome: ViewModifier {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .environment(\.colorScheme, .dark)
+            .environment(\.colorScheme, .light)
             .foregroundStyle(PodTheme.ink)
             .tint(PodTheme.acc)
             .podToastHost()
@@ -343,31 +339,17 @@ private struct PodToastHost: ViewModifier {
 extension View {
     func podToastHost() -> some View { modifier(PodToastHost()) }
 
-    /// 播客的底部面板
-    func podSheet(_ detents: Set<PresentationDetent>) -> some View {
-        self.presentationDetents(detents)
-            .presentationDragIndicator(.visible)
-            .presentationCornerRadius(32)
-            .presentationSizing(.form)
-            .presentationBackground { PodSheetBackground() }
-            .environment(\.colorScheme, .dark)
-    }
 }
 
-struct PodSheetBackground: View {
-    var body: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial).opacity(0.22)
-            LinearGradient(colors: [PodTheme.bg2.opacity(0.85), PodTheme.bg.opacity(0.95)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .ignoresSafeArea()
-    }
-}
 
 // MARK: - 文字工具
 
 enum PodText {
+    // 1.23.380 DateFormatter 静态缓存（原每行新建）
+    private static let dayFmt: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "yyyy-MM-dd"; return f }()
+    private static let monthDayFmt: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日"; return f }()
+    private static let yearMonthDayFmt: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "yyyy年M月d日"; return f }()
+    private static let stampFmt: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "yyyy-MM-dd HH:mm"; return f }()
     static func ago(_ d: Date?) -> String {
         guard let d else { return "从未" }
         let s: Double = Date().timeIntervalSince(d)
@@ -379,23 +361,15 @@ enum PodText {
     }
     static func day(_ d: Date?) -> String {
         guard let d else { return "" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: d)
+        return dayFmt.string(from: d)
     }
     static func monthDay(_ d: Date?) -> String {
         guard let d else { return "" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year) ? "M月d日" : "yyyy年M月d日"
+        let f: DateFormatter = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year) ? monthDayFmt : yearMonthDayFmt
         return f.string(from: d)
     }
     static func stamp(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "yyyy-MM-dd HH:mm"
-        return f.string(from: d)
+        return stampFmt.string(from: d)
     }
     static func minutes(_ sec: Double?) -> String? {
         guard let sec, sec > 0 else { return nil }
@@ -468,7 +442,7 @@ struct PodcastSearchPage: View {
     var body: some View {
         PodMeasure { m in
             ScrollView {
-                VStack(alignment: .leading, spacing: m.f(24)) {
+                VStack(alignment: .leading, spacing: m.f(18)) {
                     field(m)
                     content(m)
                 }
@@ -495,7 +469,7 @@ struct PodcastSearchPage: View {
                 .onSubmit(online)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-                .font(.system(size: m.f(17)))
+                .font(.system(size: m.f(15)))
             if !q.isEmpty {
                 Button { q = ""; hits = []; err = nil } label: {
                     Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).frame(width: 44, height: 44)
@@ -505,8 +479,8 @@ struct PodcastSearchPage: View {
             }
         }
         .padding(.leading, 16)
-        .frame(minHeight: max(48, m.f(52)))
-        .background { Capsule().fill(Color.black.opacity(0.25)).overlay { Capsule().stroke(PodTheme.acc.opacity(focused ? 0.8 : 0.3), lineWidth: 1) } }
+        .frame(minHeight: max(44, m.f(48)))
+        .background { PodAddGlassBG(shape: Capsule()).overlay { Capsule().stroke(PodTheme.acc.opacity(focused ? 0.8 : 0.3), lineWidth: 1) } }
     }
 
     @ViewBuilder private func content(_ m: PodMetrics) -> some View {
@@ -535,10 +509,10 @@ struct PodcastSearchPage: View {
         let cats: [String] = categories
         if !cats.isEmpty {
             VStack(alignment: .leading, spacing: m.f(14)) {
-                Text("按分类找").font(.system(size: m.f(22), weight: .bold))
+                Text("按分类找").font(.system(size: m.f(18), weight: .bold, design: .serif))
                 PodFlow(spacing: 10) {
                     ForEach(cats, id: \.self) { c in
-                        Button { category = category == c ? nil : c } label: { PodChip(title: c, on: category == c, height: m.f(46)) }
+                        Button { category = category == c ? nil : c } label: { PodChip(title: c, on: category == c, height: m.f(38), cream: true) }
                             .buttonStyle(PodPressStyle())
                     }
                 }
@@ -549,7 +523,7 @@ struct PodcastSearchPage: View {
     private func showList(_ m: PodMetrics, title: String, list: [PodcastShow]) -> some View {
         VStack(alignment: .leading, spacing: m.f(12)) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.system(size: m.f(22), weight: .bold))
+                Text(title).font(.system(size: m.f(18), weight: .bold, design: .serif))
                 Spacer()
                 Text("\(list.count) 个").font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2)
             }
@@ -558,7 +532,7 @@ struct PodcastSearchPage: View {
                     .font(.system(size: m.f(14))).foregroundStyle(PodTheme.ink2).padding(.vertical, 8)
             }
             LazyVStack(alignment: .leading, spacing: m.f(14)) {
-                ForEach(list) { s in PodShowRow(show: s, m: m) }
+                ForEach(list) { s in PodShowRow(show: s, m: m, cream: true) }
             }
         }
     }
@@ -570,7 +544,7 @@ struct PodcastSearchPage: View {
         if !eps.isEmpty {
             VStack(alignment: .leading, spacing: m.f(12)) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("单集").font(.system(size: m.f(22), weight: .bold))
+                    Text("单集").font(.system(size: m.f(18), weight: .bold, design: .serif))
                     Spacer()
                     Text("\(eps.count) 期").font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2)
                 }
@@ -609,9 +583,9 @@ struct PodcastSearchPage: View {
             player.play(store.tracks(s), start: s.episodes.firstIndex(of: x.episode) ?? 0)
         } label: {
             HStack(spacing: m.f(14)) {
-                MusicCover(cover: x.episode.image ?? x.show.artwork, size: m.f(78), corner: m.f(14))
+                MusicCover(cover: x.episode.image ?? x.show.artwork, size: m.f(56), corner: m.f(12))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(x.episode.title).font(.system(size: m.f(16), weight: .medium)).lineLimit(2)
+                    Text(x.episode.title).font(.system(size: m.f(14), weight: .medium)).lineLimit(2).minimumScaleFactor(0.85)
                     Text(epSub(x)).font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -630,7 +604,7 @@ struct PodcastSearchPage: View {
     @ViewBuilder private func onlineSection(_ m: PodMetrics, _ t: String) -> some View {
         VStack(alignment: .leading, spacing: m.f(12)) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Apple 播客目录").font(.system(size: m.f(22), weight: .bold))
+                Text("Apple 播客目录").font(.system(size: m.f(18), weight: .bold, design: .serif))
                 Spacer()
                 if searching { ProgressView().controlSize(.small) }
             }
@@ -649,9 +623,9 @@ struct PodcastSearchPage: View {
 
     private func hitRow(_ h: PodcastSearchHit, _ m: PodMetrics) -> some View {
         HStack(spacing: m.f(14)) {
-            MusicCover(cover: h.artwork, size: m.f(64), corner: m.f(12))
+            MusicCover(cover: h.artwork, size: m.f(52), corner: m.f(12))
             VStack(alignment: .leading, spacing: 3) {
-                Text(h.title).font(.system(size: m.f(16), weight: .medium)).lineLimit(2)
+                Text(h.title).font(.system(size: m.f(14), weight: .medium)).lineLimit(2).minimumScaleFactor(0.85)
                 Text([h.author, h.genre ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2).lineLimit(1)
             }
@@ -816,9 +790,9 @@ struct PodSourceRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: m.f(12)) {
             HStack(alignment: .top, spacing: m.f(14)) {
-                MusicCover(cover: show.artwork, size: m.f(64), corner: m.f(14))
+                MusicCover(cover: show.artwork, size: m.f(52), corner: m.f(12))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(show.title).font(.system(size: m.f(17), weight: .medium)).lineLimit(1)
+                    Text(show.title).font(.system(size: m.f(14), weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
                     Text(PodcastStore.stripQuery(show.feed).replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: ""))
                         .font(.system(size: m.f(13), design: .monospaced)).foregroundStyle(PodTheme.ink2).lineLimit(1).truncationMode(.middle)
                     Text("上次检查：" + PodText.ago(show.checked ?? show.updated)).font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2)
@@ -827,7 +801,7 @@ struct PodSourceRow: View {
                 status
             }
             HStack(spacing: 10) {
-                Spacer().frame(width: m.f(64))
+                Spacer().frame(width: m.f(52))
                 if show.failed != nil { small("重试", action: onRetry) }
                 small("更换 RSS 地址", action: onChange)
                 small("移除", red: true, action: onRemove)
@@ -920,9 +894,9 @@ struct PodcastHistoryPage: View {
 
     private func rowBody(_ r: Row, _ m: PodMetrics) -> some View {
         HStack(spacing: m.f(14)) {
-            MusicCover(cover: r.artwork, size: m.f(64), corner: m.f(14))
+            MusicCover(cover: r.artwork, size: m.f(52), corner: m.f(12))
             VStack(alignment: .leading, spacing: 4) {
-                Text(r.title).font(.system(size: m.f(17), weight: .medium)).lineLimit(1)
+                Text(r.title).font(.system(size: m.f(14), weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
                 Text(r.date == .distantPast ? "时间未知" : PodText.stamp(r.date)).font(.system(size: m.f(14))).foregroundStyle(PodTheme.ink2)
             }
             Spacer(minLength: 8)
@@ -1004,9 +978,9 @@ struct PodcastOPMLPage: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
         }
-        .frame(height: m.f(180))
+        .frame(height: m.f(140))
         .padding(m.f(14))
-        .background { RoundedRectangle(cornerRadius: m.f(22), style: .continuous).fill(Color.black.opacity(0.35)) }
+        .background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: m.f(22), style: .continuous)) }
         .overlay { RoundedRectangle(cornerRadius: m.f(22), style: .continuous).stroke(PodTheme.ring, lineWidth: 0.8) }
     }
 
@@ -1043,7 +1017,7 @@ struct PodcastOPMLPage: View {
         return HStack(spacing: m.f(14)) {
             MusicCover(cover: art, size: m.f(56), corner: m.f(12), gen: (it.title, ""))
             VStack(alignment: .leading, spacing: 3) {
-                Text(it.title).font(.system(size: m.f(17), weight: .medium)).lineLimit(1)
+                Text(it.title).font(.system(size: m.f(14), weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
                 Text(it.feed).font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
