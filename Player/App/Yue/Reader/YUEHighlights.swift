@@ -269,7 +269,7 @@ struct YUENotesSheet: View {
         }
     }
 
-    private func exportMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+    private func exportMenu<MenuLabel: View>(@ViewBuilder label: () -> MenuLabel) -> some View {
         Menu {
             ShareLink(item: library.notesMarkdown(for: book)) {
                 Label("分享 Markdown", systemImage: "square.and.arrow.up")
