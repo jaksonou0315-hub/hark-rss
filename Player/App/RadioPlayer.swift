@@ -1,10 +1,11 @@
 import SwiftUI
 
 // MARK: - 电台播放页（正在播放大卡封面 / 台名点进来）
-// 1.23.374 恢复 372 奶油设计：RadioCreamBackground 奶油暖光静态底 + 深棕字，顶栏返回 / 正在收听 / AirPlay /
-// ⋯ 菜单（睡眠定时 / 收藏 / 分享），玻璃泡大封面 + FM 胶囊（电平 + 频率），台名 + FM 芯片 / 正在播放·分类·格式 /
-// 当前歌名 / 已收听，FM 频率刻度卡（针上气泡），上一台 / 播放 / 下一台大玻璃圆钮，音量胶囊，收藏 / 分享分栏胶囊；
-// iPad 两栏同步（右栏加快速切台）。功能不变；下拉或点返回收起。
+// 1.23.394 复刻定版图：奶油暖光底分早 / 中 / 晚（RadioDaypart，与主页一致，不加问候语），顶栏返回 /
+// 红点正在收听 + LIVE·FM 直播 / AirPlay / ⋯ 菜单（睡眠定时 / 收藏 / 分享），厚玻璃泡大封面 + 深色 FM 胶囊 +
+// 页码点，台名 + FM 描边芯片 / 正在播放·分类 / 当前歌名或已收听，FM 频率刻度卡，上一台 / 播放 / 下一台
+// 大清玻璃圆钮，音量胶囊，收藏 / 分享一整条分栏胶囊；iPad 两栏同步（右栏加快速切台）。
+// 功能不变，不加图中底部菜单；下拉或点返回收起。
 
 struct RadioPlayerView: View {
     @ObservedObject private var radio = RadioStore.shared
@@ -70,9 +71,18 @@ struct RadioPlayerView: View {
 
     private func topBar(_ s: RadioStation) -> some View {
         ZStack {
-            Text("正在收听")
-                .font(.headline)
-                .foregroundStyle(RadioVintage.ink)
+            VStack(spacing: 2) {
+                HStack(spacing: 6) {
+                    Circle().fill(Color(red: 0.93, green: 0.25, blue: 0.32)).frame(width: 7, height: 7)
+                    Text("正在收听")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(RadioVintage.ink)
+                }
+                Text("LIVE · FM 直播")
+                    .font(.system(size: 11, weight: .medium))
+                    .kerning(1)
+                    .foregroundStyle(RadioVintage.inkSub)
+            }
             HStack(spacing: 10) {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left")
@@ -144,12 +154,13 @@ struct RadioPlayerView: View {
     // MARK: 一栏（手机 / 窄屏）
 
     private func stackLayout(_ s: RadioStation, size: CGSize) -> some View {
-        let colW: CGFloat = min(size.width - 40, 520)
-        let cover: CGFloat = min(colW * 0.72, size.height * 0.34, 320)
+        let colW: CGFloat = min(size.width * 0.88, 520)
+        let cover: CGFloat = min(size.width * 0.68, size.height * 0.33, 320)
         return ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 18) {
+            VStack(spacing: 16) {
                 RadioCreamCover(station: s, size: cover)
-                    .padding(.top, 10)
+                    .padding(.top, 8)
+                RadioPlayerDots()
                 RadioCreamTitle(station: s)
                 RadioDialCard(station: s)
                 RadioCreamTransport(station: s)
@@ -170,8 +181,9 @@ struct RadioPlayerView: View {
         let right: CGFloat = total - left - 48
         let cover: CGFloat = min(left - 20, size.height * 0.52, 440)
         return HStack(alignment: .center, spacing: 48) {
-            VStack(spacing: 22) {
+            VStack(spacing: 18) {
                 RadioCreamCover(station: s, size: cover)
+                RadioPlayerDots()
                 RadioCreamTitle(station: s)
             }
             .frame(width: left)

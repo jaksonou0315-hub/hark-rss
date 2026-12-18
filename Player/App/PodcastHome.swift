@@ -5,6 +5,23 @@ import SwiftUI
 // 功能不变：搜索、⋯（订阅源 / 导入记录 / OPML 导入导出 / 刷新全部）、继续听、最近收听展开、
 // 最近更新播放、书架全部 / 收藏 / 最近更新 / 分类筛选、长按菜单、添加播客。顶部 / 底部原菜单不动。
 
+/// 1.23.401 播客通道整屏奶油背景（含顶部通道按钮 / 导航栏后面，跟着分页左右滑；同电台页做法）。
+/// 原播客通道没有整屏背景，顶部露根部深色底成一块颜色模块，用户要求去掉、奶油延到顶部。
+struct PodcastChannelBackdrop: View {
+    var index: Int?
+    @ObservedObject private var drift = MusicChannelDrift.shared
+
+    var body: some View {
+        if let index, drift.width > 0 {
+            let d: CGFloat = CGFloat(index) - drift.position
+            if abs(d) < 1 {
+                PodAddBackground()
+                    .offset(x: d * drift.width)
+            }
+        }
+    }
+}
+
 struct MusicPodcastSection: View {
     @ObservedObject private var store = PodcastStore.shared
     @ObservedObject private var player = MusicPlayer.shared
@@ -140,7 +157,8 @@ struct PodHomeTopBar: View {
     }
 }
 
-/// ⋯ 面板（订阅源管理 / 导入记录 / 导入 OPML / 导出 OPML / 刷新全部）
+/// ⋯ 面板（订阅源管理 / 导入记录 / 导入 OPML / 导出 OPML / 刷新）。
+/// 1.23.402 照定版图：奶油色液态玻璃 2.0 增加模糊，后面糊掉、深色字看得清。
 struct PodMoreMenu: View {
     var m: PodMetrics
     var close: () -> Void
@@ -156,22 +174,18 @@ struct PodMoreMenu: View {
             divider
             link("导入 OPML", "square.and.arrow.down", .opml, badge: 0)
             divider
-            ShareLink(item: PodcastOPMLFile(text: store.exportOPML()), preview: SharePreview("拾音订阅.opml")) {
-                rowLabel("导出 OPML", "square.and.arrow.up", badge: 0)
-            }
-            .buttonStyle(.plain)
-            .simultaneousGesture(TapGesture().onEnded { close() })
+            link("导出 OPML", "square.and.arrow.up", .export, badge: 0)
             divider
             Button {
                 close()
                 Task { await store.refreshAll() }
-            } label: { rowLabel(store.refreshing ? "正在刷新…" : "刷新全部节目", "arrow.clockwise", badge: 0) }
+            } label: { rowLabel(store.refreshing ? "正在刷新…" : "刷新", "arrow.clockwise", badge: 0) }
             .buttonStyle(.plain)
             .disabled(store.refreshing || store.shows.isEmpty)
         }
         .padding(.bottom, 8)
         .frame(width: min(300, max(250, m.f(270))))
-        .podAddGlass(m.f(24))
+        .podAddGlass(m.f(24), frost: true)
     }
 
     private var divider: some View {
@@ -511,6 +525,46 @@ struct PodListenRow: View {
     }
 }
 
+/// 分类胶囊换行布局：按自身文字宽度排，满一行换下一行，最多 maxRows 行；
+/// 超出行数的胶囊不占位不显示（选中项已由调用方排到前面，不会被挤掉）。
+struct PodCapsuleFlow: Layout {
+    var spacing: CGFloat = 8
+    var maxRows: Int = 2
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, row = 1, widest: CGFloat = 0
+        for v in subviews {
+            let sz = v.sizeThatFits(.init(width: maxW, height: nil))
+            if x > 0 && x + sz.width > maxW {
+                if row >= maxRows { break }
+                row += 1; x = 0; y += rowH + spacing; rowH = 0
+            }
+            x += sz.width + spacing
+            rowH = max(rowH, sz.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + rowH)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0, row = 1
+        for v in subviews {
+            let sz = v.sizeThatFits(.init(width: bounds.width, height: nil))
+            if x > bounds.minX && x + sz.width > bounds.maxX {
+                if row >= maxRows {
+                    v.place(at: CGPoint(x: bounds.minX, y: bounds.minY), proposal: .init(width: 0, height: 0))
+                    continue
+                }
+                row += 1; x = bounds.minX; y += rowH + spacing; rowH = 0
+            }
+            v.place(at: CGPoint(x: x, y: y), proposal: .init(sz))
+            x += sz.width + spacing
+            rowH = max(rowH, sz.height)
+        }
+    }
+}
+
 // MARK: - 我的书架（分类胶囊筛选 + 订阅播客网格）
 
 struct PodShelf: View {
@@ -569,17 +623,55 @@ struct PodShelf: View {
         }
     }
 
+    /// 分类胶囊换行排布，最多两行，不横滚、不超出屏幕。
+    /// 选中的分类排到分类最前，保证两行内一定看得见、点得到。
     private var capsuleRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                capsule("全部", icon: nil)
-                capsule("收藏", icon: "heart")
-                capsule("最近更新", icon: "clock")
-                ForEach(categories, id: \.self) { c in capsule(c, icon: nil) }
-            }
-            .padding(.vertical, 2)
+        let cats: [String] = categories.sorted { a, b in
+            if a == sel { return true }
+            if b == sel { return false }
+            return false
         }
-        .scrollClipDisabled()
+        return PodCapsuleFlow(spacing: 8, maxRows: 2) {
+            capsule("全部", icon: nil)
+            capsule("收藏", icon: "heart")
+            capsule("最近更新", icon: "clock")
+            if overflows(cats) { moreCapsule }
+            ForEach(cats, id: \.self) { c in capsule(c, icon: nil) }
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// 估算胶囊总宽是否超过两行（超出才出「显示更多」入口，入口排在分类前保证看得见）
+    private func overflows(_ cats: [String]) -> Bool {
+        let maxW: CGFloat = (m.width > 0 ? m.width : 390) * 0.98
+        func w(_ t: String, icon: Bool) -> CGFloat {
+            var text: CGFloat = 0
+            for ch in t { text += ch.isASCII ? m.f(7) : m.f(12) }
+            return text + 26 + (icon ? 16 : 0)
+        }
+        var widths: [CGFloat] = [w("全部", icon: false), w("收藏", icon: true), w("最近更新", icon: true)]
+        widths += cats.map { w($0, icon: false) }
+        var x: CGFloat = 0, row = 1
+        for wd in widths {
+            if x > 0 && x + wd > maxW { row += 1; x = 0 }
+            if row > 2 { return true }
+            x += wd + 8
+        }
+        return false
+    }
+
+    private var moreCapsule: some View {
+        NavigationLink(value: MusicRoute.podcastPage(.categories)) {
+            HStack(spacing: 5) {
+                Text("显示更多").font(.system(size: m.f(12), weight: .semibold)).lineLimit(1)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(PodAddTheme.ink)
+            .padding(.horizontal, 13).frame(minHeight: 36)
+            .background { PodAddGlassBG(shape: Capsule(), lite: true) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PodPressStyle())
     }
 
     private func capsule(_ t: String, icon: String?) -> some View {
@@ -605,12 +697,99 @@ struct PodShelf: View {
     }
 }
 
+/// 1.23.406 书架分类「显示更多」页：背景同播客主页奶油背景，全部（含收藏/最近更新）与所有分类
+/// 都列出来可点筛选，点选后回书架；液态玻璃 2.0。
+struct PodcastCategoriesPage: View {
+    @ObservedObject private var store = PodcastStore.shared
+    @AppStorage("podcast.shelfTab") private var selRaw = "全部"
+    @Environment(\.dismiss) private var dismiss
+
+    private var categories: [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for s in store.shelf where s.categoryLabel != "未分类" && seen.insert(s.categoryLabel).inserted {
+            out.append(s.categoryLabel)
+        }
+        return out
+    }
+
+    private func count(_ t: String) -> Int {
+        switch t {
+        case "全部", "最近更新": return store.shelf.count
+        case "收藏": return store.shelf.filter(\.isFav).count
+        default: return store.shelf.filter { $0.categoryLabel == t }.count
+        }
+    }
+
+    var body: some View {
+        PodMeasure { m in
+            ScrollView {
+                VStack(alignment: .leading, spacing: m.f(14)) {
+                    Text("全部分类").font(.system(size: m.f(24), weight: .bold, design: .serif))
+                    Text("点一个分类，回到书架按它筛选")
+                        .font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
+                    row("全部", icon: "square.grid.2x2", m: m)
+                    row("收藏", icon: "heart", m: m)
+                    row("最近更新", icon: "clock", m: m)
+                    ForEach(categories, id: \.self) { c in row(c, icon: "tag", m: m) }
+                }
+                .frame(maxWidth: m.regular ? 640 : .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, m.f(20))
+                .padding(.top, m.f(10))
+                .padding(.bottom, 120)
+            }
+        }
+        .podPage("显示更多")
+    }
+
+    private func row(_ t: String, icon: String, m: PodMetrics) -> some View {
+        let on: Bool = selRaw == t
+        return Button {
+            selRaw = t
+            dismiss()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 14))
+                    .frame(width: 28, height: 28)
+                    .background { PodAddGlassBG(shape: Circle(), lite: true) }
+                Text(t).font(.system(size: m.f(14), weight: on ? .semibold : .regular))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer()
+                Text("\(count(t)) 个").font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
+                if on {
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(PodAddTheme.acc)
+                }
+            }
+            .foregroundStyle(PodAddTheme.ink)
+            .padding(.horizontal, 14).frame(minHeight: 52)
+            .background {
+                if on {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(PodAddTheme.ink.opacity(0.08))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .stroke(PodAddTheme.acc.opacity(0.55), lineWidth: 1)
+                        }
+                } else {
+                    PodAddGlassBG(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), lite: true)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(PodPressStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 /// 下划线标签（节目详情用；cream = 奶油版）
 struct PodTabs: View {
     var titles: [String]
     var selected: String
     var m: PodMetrics
     var cream = false
+    var dark = false
     var pick: (String) -> Void
     var body: some View {
         VStack(spacing: 0) {
@@ -618,7 +797,7 @@ struct PodTabs: View {
                 ForEach(titles, id: \.self) { t in tab(t) }
                 Spacer(minLength: 0)
             }
-            Rectangle().fill(cream ? PodAddTheme.line : PodTheme.line).frame(height: 0.6)
+            Rectangle().fill(dark ? PodDetailTheme.line : cream ? PodAddTheme.line : PodTheme.line).frame(height: 0.6)
         }
     }
 
@@ -626,14 +805,15 @@ struct PodTabs: View {
         let on: Bool = t == selected
         return Button { pick(t) } label: {
             Text(t)
-                .font(.system(size: cream ? m.f(13) : m.f(17), weight: on ? .bold : .regular))
-                .foregroundStyle(cream ? (on ? PodAddTheme.ink : PodAddTheme.ink2)
+                .font(.system(size: cream || dark ? m.f(13) : m.f(17), weight: on ? .bold : .regular))
+                .foregroundStyle(dark ? (on ? PodDetailTheme.ink : PodDetailTheme.ink2)
+                                       : cream ? (on ? PodAddTheme.ink : PodAddTheme.ink2)
                                        : (on ? PodTheme.ink : PodTheme.ink2))
                 .lineLimit(1).minimumScaleFactor(0.85)
                 .padding(.horizontal, m.f(10))
-                .frame(minHeight: cream ? 40 : 48)
+                .frame(minHeight: cream || dark ? 40 : 48)
                 .overlay(alignment: .bottom) {
-                    if on { Capsule().fill(cream ? PodAddTheme.acc : PodTheme.acc).frame(height: 3) }
+                    if on { Capsule().fill(dark ? PodDetailTheme.acc : cream ? PodAddTheme.acc : PodTheme.acc).frame(height: 3) }
                 }
                 .contentShape(Rectangle())
         }

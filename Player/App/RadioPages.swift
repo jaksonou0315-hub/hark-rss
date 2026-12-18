@@ -3,7 +3,8 @@ import AVFoundation
 import UniformTypeIdentifiers
 
 // MARK: - 1.23.276 电台通道：推入的页面（更多电台 / 整理电台 / 我的收藏 / 电台订阅 / 设置）和公用小部件
-// 1.23.374 电台收藏页照参考图改暖棕收音机（心形标题 / 管理 / 搜索 / 分类选中琥珀 / 2 列玻璃大卡，不加参考图底部菜单栏）。
+// 1.23.374 电台收藏页照参考图改暖棕收音机（心形标题 / 管理 / 分类选中琥珀 / 2 列玻璃大卡，不加参考图底部菜单栏）。
+// 1.23.398 更多电台 / 电台收藏取消搜索标识与搜索框（整理电台搜索保留）。
 // 1.23.278 蓝湖主题：推入页都换静态蓝湖背景 + 磨砂玻璃；导入电台改成整页（玻璃气泡大卡 + 玻璃输入行 + 渐变保存键），
 // 新增「添加失败」「重复添加」两个结果页；功能（颜色、试听、批量粘贴、M3U 导入）不变
 
@@ -256,7 +257,7 @@ struct RadioTileLabel: View {
         }
         .padding(8)
         .frame(width: side, alignment: .center)
-        .radioGlassLite(side * 0.16, tint: RadioPalette.cardTint)
+        .radioGlassLite(side * 0.16, tint: RadioVintage.glassTint)
         .contentShape(Rectangle())
     }
 
@@ -328,9 +329,8 @@ struct RadioGridPage: View {
     @State private var askDelete = false
     @State private var renaming: RadioStation?
     @State private var newName = ""
-    /// 1.23.374 更多电台列表 / 网格切换（持久化）
+    /// 1.23.374 更多电台列表 / 网格切换（持久化）；1.23.393 切换入口移进右上三点菜单（竖排 / 网格）
     @AppStorage("radio.more.grid") private var moreGrid = false
-    @State private var showPlayer = false
 
     /// 1.23.283 分类：有分组（M3U group-title 等）用分组，没有就按台名关键词归类（RadioCategory）；空分类不出现
     private var categories: [String] {
@@ -338,7 +338,8 @@ struct RadioGridPage: View {
     }
 
     private var list: [RadioStation] {
-        let needle: String = q.trimmed
+        // 1.23.398 更多电台取消搜索，只整理电台按关键词筛
+        let needle: String = organize ? q.trimmed : ""
         return radio.stations.filter { s in
             let okC: Bool = cat == "全部" || RadioCategory.of(s) == cat
             if !okC { return false }
@@ -352,15 +353,14 @@ struct RadioGridPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if organize {
-                    RadioSearchField(text: $q)
+                    RadioSearchField(text: $q, warm: true)
                     categoryRow
                     Text("共 \(list.count) 台")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(RadioPalette.glacier.opacity(0.8))
+                        .foregroundStyle(RadioVintage.cream.opacity(0.8))
                     grid
                 } else {
                     moreHeader
-                    searchRow
                     categoryRow
                     if moreGrid { grid } else { moreList }
                 }
@@ -372,13 +372,12 @@ struct RadioGridPage: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.immediately)
-        .background { RadioLakeBackground() }
+        .background { RadioVintageBackground() }
         .navigationTitle(organize ? "整理电台" : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar { toolbarItems }
         .safeAreaInset(edge: .bottom) { if selecting { selectBar } }
-        .fullScreenCover(isPresented: $showPlayer) { RadioPlayerView() }
         .alert(deleteTitle, isPresented: $askDelete) {
             Button("删除", role: .destructive) { runDelete() }
             Button("取消", role: .cancel) { pendingDelete = [] }
@@ -390,7 +389,7 @@ struct RadioGridPage: View {
         }
         .radioToastHost()
         .environment(\.colorScheme, .dark)
-        // 1.23.283 选择 / 删除只作用于当前可见项：换分类 / 搜索时把看不见的已选去掉；分类删空了回到「全部」
+        // 1.23.283 选择 / 删除只作用于当前可见项：换分类（整理页含搜索）时把看不见的已选去掉；分类删空了回到「全部」
         .onChange(of: cat) { _, _ in trimPicked() }
         .onChange(of: q) { _, _ in trimPicked() }
         .onChange(of: radio.stations.count) { _, _ in resetCatIfGone() }
@@ -415,18 +414,47 @@ struct RadioGridPage: View {
         if cat != "全部" && !categories.contains(cat) { cat = "全部" }
     }
 
+    /// 1.23.393 查看全部页：与返回键平行，右边三点菜单（选择 / 竖排 / 网格）；
+    /// 1.23.398 搜索标识取消。整理页保持原「选择 / 完成」
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItemGroup(placement: .topBarTrailing) {
             if organize {
-            Button(selecting ? "完成" : "选择") {
-                if selecting { endSelect() } else { picked = []; withAnimation(.snappy) { selecting = true } }
-            }
-            .fontWeight(.semibold)
-            // 1.23.281 不再用粉色强调：白字（iOS 26 工具栏自带玻璃底 = 冰川白玻璃）
-            .tint(Color.white)
-            .foregroundStyle(Color.white)
+                Button(selecting ? "完成" : "选择") {
+                    if selecting { endSelect() } else { startSelect() }
+                }
+                .fontWeight(.semibold)
+                .tint(Color.white)
+                .foregroundStyle(Color.white)
+            } else if selecting {
+                Button("完成") { endSelect() }
+                    .fontWeight(.semibold)
+                    .tint(Color.white)
+                    .foregroundStyle(Color.white)
+            } else {
+                LockedMenu {
+                    Button { startSelect() } label: {
+                        Label("选择", systemImage: "checkmark.circle")
+                    }
+                    Divider()
+                    Button { withAnimation(.snappy) { moreGrid = false } } label: {
+                        Label("竖排", systemImage: moreGrid ? "list.bullet" : "checkmark")
+                    }
+                    Button { withAnimation(.snappy) { moreGrid = true } } label: {
+                        Label("网格", systemImage: moreGrid ? "checkmark" : "square.grid.2x2")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(RadioVintage.cream)
+                }
+                .accessibilityLabel("更多操作")
             }
         }
+    }
+
+    private func startSelect() {
+        picked = []
+        withAnimation(.snappy) { selecting = true }
     }
 
     @ViewBuilder private var categoryRow: some View {
@@ -434,9 +462,9 @@ struct RadioGridPage: View {
         if !cats.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    RadioChip(title: "全部", on: cat == "全部") { cat = "全部" }
+                    RadioChip(title: "全部", on: cat == "全部", warm: true) { cat = "全部" }
                     ForEach(cats, id: \.self) { c in
-                        RadioChip(title: c, on: cat == c) { cat = c }
+                        RadioChip(title: c, on: cat == c, warm: true) { cat = c }
                     }
                 }
                 .padding(.vertical, 2)
@@ -445,49 +473,19 @@ struct RadioGridPage: View {
     }
 
 
-    // MARK: 1.23.374 更多电台（照参考图：标题副题 / 搜索胶囊 / 分类胶囊 / 玻璃行卡；可切网格）
+    // MARK: 1.23.374 更多电台（照参考图：标题副题 / 分类胶囊 / 玻璃行卡；可切网格）
 
     private var moreHeader: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("更多电台")
-                    .font(.system(size: 30, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .shadow(color: RadioPalette.inkShadow, radius: 6, y: 1)
-                Text("精选全球好声音 · 实时收听")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.78))
-            }
-            Spacer()
-            Button {
-                withAnimation(.snappy) { moreGrid.toggle() }
-            } label: {
-                Image(systemName: moreGrid ? "list.bullet" : "square.grid.2x2")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 52, height: 52)
-                    .radioGlassCircle(tint: RadioPalette.iceTint)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(moreGrid ? "切换为列表" : "切换为网格")
+        VStack(alignment: .leading, spacing: 4) {
+            Text("全部电台")
+                .font(.system(size: 30, weight: .heavy))
+                .foregroundStyle(RadioVintage.cream)
+                .shadow(color: Color.black.opacity(0.35), radius: 6, y: 1)
+            Text("共 \(radio.stations.count) 台 · 实时收听")
+                .font(.subheadline)
+                .foregroundStyle(RadioVintage.cream.opacity(0.75))
         }
-    }
-
-    private var searchRow: some View {
-        HStack(spacing: 12) {
-            RadioSearchField(text: $q, placeholder: "搜索电台、节目或主播")
-            Button { showPlayer = true } label: {
-                Image(systemName: "waveform")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 52, height: 52)
-                    .radioGlassCircle(tint: RadioPalette.iceTint)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("打开播放器")
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var moreList: some View {
@@ -495,11 +493,24 @@ struct RadioGridPage: View {
         let playingId: UUID? = radio.station(for: player.current)?.id
         return LazyVStack(spacing: 12) {
             ForEach(items) { s in
-                RadioMoreRow(station: s, playing: playingId == s.id,
-                             onRename: { newName = s.name; renaming = s })
+                if selecting {
+                    Button { toggle(s.id) } label: {
+                        RadioMoreRow(station: s, playing: playingId == s.id,
+                                     onRename: { newName = s.name; renaming = s })
+                            .allowsHitTesting(false)
+                            .overlay(alignment: .topTrailing) {
+                                RadioCheck(on: picked.contains(s.id)).padding(10)
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.opacity)
+                } else {
+                    RadioMoreRow(station: s, playing: playingId == s.id,
+                                 onRename: { newName = s.name; renaming = s })
+                }
             }
             if items.isEmpty {
-                Text(radio.stations.isEmpty ? "还没有电台" : "没有找到匹配的电台")
+                Text(radio.stations.isEmpty ? "还没有电台" : "这个分类还没有电台")
                     .font(.subheadline).foregroundStyle(.white.opacity(0.7))
                     .padding(.top, 60)
             }
@@ -521,7 +532,7 @@ struct RadioGridPage: View {
         }
         .overlay {
             if items.isEmpty {
-                Text(radio.stations.isEmpty ? "还没有电台" : "没有找到匹配的电台")
+                Text(radio.stations.isEmpty ? "还没有电台" : (organize ? "没有找到匹配的电台" : "这个分类还没有电台"))
                     .font(.subheadline).foregroundStyle(.secondary)
                     .padding(.top, 60)
             }
@@ -590,7 +601,7 @@ struct RadioGridPage: View {
         .font(.body.weight(.semibold))
         .foregroundStyle(.white)
         .padding(.leading, 20).padding(.trailing, 10).padding(.vertical, 8)
-        .radioGlassCapsule(tint: RadioPalette.night.opacity(0.40))
+        .radioGlassCapsule(tint: RadioVintage.brown.opacity(0.55))
         .frame(maxWidth: 560)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
@@ -713,7 +724,7 @@ struct RadioMoreRow: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .radioGlassLite(24, tint: RadioPalette.cardTint)
+        .radioGlassLite(24, tint: RadioVintage.glassTint)
         .lockedContextMenu { RadioStationMenu(station: station, onRename: onRename) }
     }
 
@@ -769,7 +780,7 @@ struct RadioMoreRow: View {
                 }
             }
             .frame(width: 52, height: 52)
-            .radioGlassCircle(tint: RadioPalette.iceTint)
+            .radioGlassCircle(tint: RadioVintage.glassTint)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -805,15 +816,14 @@ struct RadioCheck: View {
     }
 }
 
-// MARK: - 电台收藏（1.23.374 照参考图：暖棕收音机背景 / 心形标题 / 管理胶囊 / 搜索胶囊 /
+// MARK: - 电台收藏（1.23.374 照参考图：暖棕收音机背景 / 心形标题 / 管理胶囊 /
 // 分类胶囊选中琥珀 / 2 列玻璃大卡；不加参考图底部菜单栏，原底部标签栏不动。
-// 功能：搜索 + 分类只筛收藏，播放 / 取消收藏 / 长按菜单照旧，管理进整理电台）
+// 功能：分类只筛收藏（1.23.398 搜索取消），播放 / 取消收藏 / 长按菜单照旧，管理进整理电台）
 
 struct RadioFavoritesPage: View {
     @ObservedObject private var radio = RadioStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @Environment(\.horizontalSizeClass) private var hSize
-    @State private var q = ""
     @State private var cat = "全部"
     @State private var width: CGFloat = 0
 
@@ -822,14 +832,10 @@ struct RadioFavoritesPage: View {
         RadioCategory.ordered(radio.favStations)
     }
 
-    /// 搜索 + 分类筛过的收藏（搜索认台名 / 分组 / 分类 / 地址）
+    /// 分类筛过的收藏
     private var list: [RadioStation] {
-        let needle: String = q.trimmed
-        return radio.favStations.filter { s in
-            if cat != "全部" && RadioCategory.of(s) != cat { return false }
-            if needle.isEmpty { return true }
-            let hay: String = s.name + " " + (s.group ?? "") + " " + RadioCategory.of(s) + " " + s.url
-            return hay.localizedCaseInsensitiveContains(needle)
+        radio.favStations.filter { s in
+            cat == "全部" || RadioCategory.of(s) == cat
         }
     }
 
@@ -840,7 +846,6 @@ struct RadioFavoritesPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
-                RadioSearchField(text: $q, placeholder: "搜索收藏的电台、主持人…", warm: true)
                 categoryRow
                 content
             }
@@ -850,7 +855,6 @@ struct RadioFavoritesPage: View {
             .frame(maxWidth: 1100)
             .frame(maxWidth: .infinity)
         }
-        .scrollDismissesKeyboard(.immediately)
         .background { RadioVintageBackground() }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -925,7 +929,7 @@ struct RadioFavoritesPage: View {
         if radio.favStations.isEmpty {
             emptyState(icon: "heart", title: "还没有收藏的电台", sub: "点播放页的 ♥ 收藏电台")
         } else if list.isEmpty {
-            emptyState(icon: "magnifyingglass", title: "没有找到匹配的电台", sub: "换个关键词，或切回「全部」分类")
+            emptyState(icon: "heart", title: "这个分类还没有收藏", sub: "切回「全部」分类看看")
         } else {
             favGrid(list)
         }
@@ -2331,5 +2335,118 @@ struct RadioDupCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(on ? "暂停" : "播放")
+    }
+}
+
+// MARK: - 1.23.399 电台搜索页（下方菜单的搜索：在电台通道点搜索只显示电台内容）
+// 新搜索页面只含「我的收藏」和「全部电台」两区，每一行四个电台；可搜台名 / 分类 / 格式（支持拼音），点台播放。
+// 背景暖棕分早 / 中 / 晚（RadioVintageBackground），不加早上好类提示；格子液态玻璃 2.0 透明清玻璃（RadioTile 的 radioGlassLite）。
+
+struct RadioSearchView: View {
+    @ObservedObject private var radio = RadioStore.shared
+    @ObservedObject private var player = MusicPlayer.shared
+    @State private var q = ""
+    @State private var width: CGFloat = 393
+    /// 台名拼音键缓存（台名 -> 全拼 / 首字母），台增删改名后重算
+    @State private var pinyin: [String: String] = [:]
+
+    private var trimmed: String { q.trimmingCharacters(in: .whitespaces) }
+
+    private func hit(_ s: RadioStation) -> Bool {
+        let t: String = trimmed
+        if t.isEmpty { return true }
+        if s.name.localizedCaseInsensitiveContains(t) { return true }
+        if let g = s.group, g.localizedCaseInsensitiveContains(t) { return true }
+        if RadioStore.formatLabel(s).localizedCaseInsensitiveContains(t) { return true }
+        let qq: String = t.lowercased().filter { $0 != " " }
+        guard !qq.isEmpty, qq.allSatisfy({ $0.isASCII }), let k = pinyin[s.name], !k.isEmpty else { return false }
+        return PinyinKey.match(k, qq)
+    }
+
+    private var favHits: [RadioStation] { radio.favStations.filter(hit) }
+    private var allHits: [RadioStation] { radio.stations.filter(hit) }
+    private var playingId: UUID? { radio.station(for: player.current)?.id }
+    /// 一行四个：边距 16x2 + 列距 10x3，宽屏内容限宽居中格子不撑太大
+    private var side: CGFloat { max((min(width - 32, 640) - 30) / 4, 64) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    RadioSearchField(text: $q, placeholder: "搜索电台", warm: true)
+                    if radio.stations.isEmpty {
+                        empty("还没有电台", "先在电台页添加电台，再回来搜索")
+                    } else if favHits.isEmpty && allHits.isEmpty {
+                        empty("没有找到电台", "换个台名或分类试试")
+                    } else {
+                        if !favHits.isEmpty { section("我的收藏", icon: "heart.fill", list: favHits) }
+                        if !allHits.isEmpty { section("全部电台", icon: "radio", list: allHits) }
+                    }
+                }
+                .frame(maxWidth: 640, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, RadioInset.bottom)
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .scrollIndicators(.hidden)
+            .background { RadioVintageBackground() }
+            .environment(\.colorScheme, .dark)
+            .navigationTitle("搜索电台")
+            .navigationBarTitleDisplayMode(.inline)
+            .radioToastHost()
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+            if abs(w - width) > 0.5 { width = w }
+        }
+        .task(id: radio.stations.map(\.name).joined(separator: "\n")) {
+            let names: [String] = Array(Set(radio.stations.map(\.name)))
+            let built: [String: String] = await Task.detached(priority: .utility) {
+                var out: [String: String] = [:]
+                for n in names { out[n] = PinyinKey.key(n) }
+                return out
+            }.value
+            if !Task.isCancelled { pinyin = built }
+        }
+    }
+
+    private func section(_ title: String, icon: String, list: [RadioStation]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(RadioVintage.amberLight)
+                Text(title)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(RadioVintage.cream)
+                Text("\(list.count) 台")
+                    .font(.system(size: 12))
+                    .foregroundStyle(RadioVintage.cream.opacity(0.66))
+                Spacer(minLength: 0)
+            }
+            LazyVGrid(columns: RadioLayout.columns(4), alignment: .leading, spacing: 12) {
+                ForEach(list) { s in
+                    RadioTile(station: s, side: side, playing: playingId == s.id)
+                }
+            }
+        }
+    }
+
+    private func empty(_ title: String, _ sub: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: "radio")
+                .font(.system(size: 30, weight: .medium))
+                .foregroundStyle(RadioVintage.cream.opacity(0.6))
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(RadioVintage.cream)
+            Text(sub)
+                .font(.system(size: 12))
+                .foregroundStyle(RadioVintage.cream.opacity(0.66))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+        .radioGlass(22, tint: RadioVintage.glassTint)
     }
 }

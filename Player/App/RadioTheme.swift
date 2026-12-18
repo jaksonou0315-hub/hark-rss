@@ -116,25 +116,100 @@ enum RadioVintage {
     }
 }
 
-/// 主页 / 添加电台页 / 电台收藏页：暖棕 + 琥珀辉光静态背景（扬声器同心弧，不动画；其余推入页仍蓝湖）
+/// 1.23.393 电台背景分早 / 中 / 晚（照定版图暖棕收音机，色调随时间变）：
+/// 早上 = 晨光暖棕偏亮带一点玫瑰；中午 = 明亮金棕；晚上 = 定版图深棕琥珀辉光
+enum RadioDaypart {
+    case morning, noon, evening
+
+    static var current: RadioDaypart {
+        let h: Int = Calendar.current.component(.hour, from: Date())
+        if h >= 5 && h < 11 { return .morning }
+        if h >= 11 && h < 17 { return .noon }
+        return .evening
+    }
+
+    /// 背景三段渐变（上 / 中 / 下）
+    var stops: [Color] {
+        switch self {
+        case .morning:
+            return [Color(red: 0.38, green: 0.22, blue: 0.13),
+                    Color(red: 0.52, green: 0.31, blue: 0.17),
+                    Color(red: 0.28, green: 0.16, blue: 0.10)]
+        case .noon:
+            return [Color(red: 0.46, green: 0.29, blue: 0.14),
+                    Color(red: 0.60, green: 0.39, blue: 0.18),
+                    Color(red: 0.34, green: 0.20, blue: 0.11)]
+        case .evening:
+            return [Color(red: 0.20, green: 0.11, blue: 0.05),
+                    Color(red: 0.35, green: 0.19, blue: 0.09),
+                    Color(red: 0.15, green: 0.08, blue: 0.05)]
+        }
+    }
+
+    /// 1.23.394 播放页奶油底三段渐变（上 / 中 / 下）：早上晨光奶油偏玫瑰、中午明亮金奶油、晚上定版图蜜桃奶油渐深
+    var playerStops: [Color] {
+        switch self {
+        case .morning:
+            return [Color(red: 0.99, green: 0.95, blue: 0.90),
+                    Color(red: 0.98, green: 0.89, blue: 0.82),
+                    Color(red: 0.94, green: 0.80, blue: 0.68)]
+        case .noon:
+            return [Color(red: 1.0, green: 0.97, blue: 0.90),
+                    Color(red: 0.98, green: 0.91, blue: 0.76),
+                    Color(red: 0.95, green: 0.82, blue: 0.60)]
+        case .evening:
+            return [Color(red: 0.98, green: 0.93, blue: 0.86),
+                    Color(red: 0.96, green: 0.85, blue: 0.72),
+                    Color(red: 0.90, green: 0.72, blue: 0.54)]
+        }
+    }
+
+    /// 播放页下半暖棕收音机氛围强度（照定版图下半渐入暖棕）
+    var playerWarmth: Double {
+        switch self {
+        case .morning: return 0.30
+        case .noon: return 0.34
+        case .evening: return 0.46
+        }
+    }
+
+    /// 右上琥珀辉光强度
+    var glow: Double {
+        switch self {
+        case .morning: return 0.34
+        case .noon: return 0.30
+        case .evening: return 0.42
+        }
+    }
+
+    /// 左下柔光色（早上偏玫瑰晨光，中午偏金，晚上琥珀）
+    var softGlow: Color {
+        switch self {
+        case .morning: return Color(red: 1.0, green: 0.62, blue: 0.48).opacity(0.22)
+        case .noon: return Color(red: 1.0, green: 0.82, blue: 0.45).opacity(0.22)
+        case .evening: return RadioVintage.amberLight.opacity(0.20)
+        }
+    }
+}
+
+/// 主页 / 添加电台页 / 电台收藏页 / 查看全部页：暖棕 + 琥珀辉光静态背景（扬声器同心弧，不动画），
+/// 1.23.393 按早 / 中 / 晚换色调（RadioDaypart）
 struct RadioVintageBackground: View {
     var body: some View {
-        GeometryReader { g in
+        let part: RadioDaypart = RadioDaypart.current
+        return GeometryReader { g in
             let w: CGFloat = g.size.width
             let h: CGFloat = g.size.height
             ZStack {
-                LinearGradient(colors: [Color(red: 0.20, green: 0.11, blue: 0.05),
-                                        Color(red: 0.35, green: 0.19, blue: 0.09),
-                                        Color(red: 0.15, green: 0.08, blue: 0.05)],
-                               startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: part.stops, startPoint: .top, endPoint: .bottom)
                 Ellipse()
-                    .fill(RadialGradient(colors: [RadioVintage.amber.opacity(0.42), Color.clear],
+                    .fill(RadialGradient(colors: [RadioVintage.amber.opacity(part.glow), Color.clear],
                                          center: .center, startRadius: 0, endRadius: w * 0.62))
                     .frame(width: w * 1.25, height: w * 1.25)
                     .position(x: w * 0.88, y: h * 0.06)
                     .blendMode(.screen)
                 Ellipse()
-                    .fill(RadialGradient(colors: [RadioVintage.amberLight.opacity(0.20), Color.clear],
+                    .fill(RadialGradient(colors: [part.softGlow, Color.clear],
                                          center: .center, startRadius: 0, endRadius: w * 0.5))
                     .frame(width: w, height: w)
                     .position(x: w * 0.05, y: h * 0.92)
@@ -165,24 +240,26 @@ struct RadioVintageBackground: View {
     }
 }
 
-/// 播放页：奶油暖光静态底（深棕字）
+/// 播放页：奶油暖光静态底（深棕字），1.23.394 分早 / 中 / 晚（RadioDaypart，与主页一致）；
+/// 下半渐入暖棕收音机氛围（照定版图），不加问候语
 struct RadioCreamBackground: View {
     var body: some View {
-        GeometryReader { g in
+        let part: RadioDaypart = RadioDaypart.current
+        return GeometryReader { g in
             let w: CGFloat = g.size.width
             let h: CGFloat = g.size.height
             ZStack {
-                LinearGradient(colors: [Color(red: 0.99, green: 0.96, blue: 0.90),
-                                        Color(red: 0.97, green: 0.90, blue: 0.79),
-                                        Color(red: 0.93, green: 0.83, blue: 0.68)],
-                               startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: part.playerStops, startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [Color.clear, RadioVintage.brown.opacity(part.playerWarmth * 0.55),
+                                        RadioVintage.brown.opacity(part.playerWarmth)],
+                               startPoint: UnitPoint(x: 0.5, y: 0.52), endPoint: .bottom)
                 Ellipse()
-                    .fill(RadialGradient(colors: [RadioVintage.amberLight.opacity(0.38), Color.clear],
+                    .fill(RadialGradient(colors: [RadioVintage.amberLight.opacity(part.glow), Color.clear],
                                          center: .center, startRadius: 0, endRadius: w * 0.6))
                     .frame(width: w * 1.2, height: w * 1.2)
                     .position(x: w * 0.85, y: h * 0.04)
                 Ellipse()
-                    .fill(RadialGradient(colors: [Color(red: 0.96, green: 0.62, blue: 0.55).opacity(0.20), Color.clear],
+                    .fill(RadialGradient(colors: [part.softGlow, Color.clear],
                                          center: .center, startRadius: 0, endRadius: w * 0.5))
                     .frame(width: w, height: w)
                     .position(x: w * 0.02, y: h * 0.96)
@@ -270,13 +347,15 @@ struct RadioDialScale: View {
                     .frame(width: major ? 1.6 : 1, height: major ? 13 : 7)
                     .offset(x: x(Double(f), w) - 0.5, y: top)
             }
-            ForEach([88, 92, 96, 100, 104, 108], id: \.self) { f in
-                Text(String(f))
+            // 1.23.394 播放页照定版图刻度字 87.5 / 92.0 / 96.5 / 101.0 / 104.5 / 108.0；主页小刻度不变
+            let labels: [Double] = showBubble ? [87.5, 92.0, 96.5, 101.0, 104.5, 108.0] : [88, 92, 96, 100, 104, 108]
+            ForEach(labels, id: \.self) { f in
+                Text(showBubble ? String(format: "%.1f", f) : String(Int(f)))
                     .font(.system(size: 10, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(labelInk)
-                    .frame(width: 30)
-                    .offset(x: min(max(x(Double(f), w) - 15, -4), w - 26), y: top + 16)
+                    .frame(width: 34)
+                    .offset(x: min(max(x(f, w) - 17, -4), w - 30), y: top + 16)
             }
         }
     }
@@ -286,8 +365,8 @@ struct RadioDialScale: View {
         let top: CGFloat = showBubble ? 24 : 4
         return ZStack(alignment: .topLeading) {
             Rectangle()
-                .fill(RadioVintage.amber)
-                .frame(width: 2.4, height: 20)
+                .fill(showBubble ? RadioVintage.ink : RadioVintage.amber)
+                .frame(width: 2.4, height: showBubble ? 34 : 20)
                 .shadow(color: RadioVintage.amber.opacity(0.8), radius: 4)
                 .offset(x: nx - 1.2, y: top)
             if showBubble {
@@ -295,10 +374,13 @@ struct RadioDialScale: View {
                     .font(.system(size: 11, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(RadioVintage.ink)
-                    .padding(.horizontal, 8)
-                    .frame(height: 20)
-                    .background { Capsule().fill(RadioVintage.amberGradient) }
-                    .offset(x: min(max(nx - 20, 0), max(w - 44, 0)), y: 0)
+                    .padding(.horizontal, 10)
+                    .frame(height: 22)
+                    .background {
+                        Capsule().fill(Color.white.opacity(0.85))
+                        RadioGlassSurface(shape: Capsule(), tint: RadioVintage.creamGlassTint, interactive: true)
+                    }
+                    .offset(x: min(max(nx - 22, 0), max(w - 48, 0)), y: 0)
             }
         }
     }
