@@ -450,6 +450,7 @@ struct DetailView: View {
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(on == "heart.fill" ? (active ? "取消收藏" : "收藏") : on == "flag.fill" ? (active ? "取消已观看" : "标记已观看") : (active ? "移出想看" : "加入想看"))
     }
 
     /// 读取本地 NFO 的结果，显示在剧情介绍上方：先是一个小胶囊，点一下展开说明，随后自己消失。
@@ -634,7 +635,7 @@ struct DetailView: View {
                     Text(Self.seasonName(ep.season ?? 1) + " · " + epTitle(ep)).font(.headline).lineLimit(2)
                     Spacer()
                     Button { withAnimation { pickedEp = nil } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.5)) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).accessibilityLabel("关闭").hit44(10)
                 }
                 if let o = ep.episodeOverview ?? epOverview[ep.id], !o.isEmpty {
                     Text(o).font(.subheadline).foregroundStyle(.white.opacity(0.85))
@@ -919,7 +920,7 @@ struct DetailView: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left").font(.body.weight(.semibold)).frame(width: 44, height: 44)
             }
-            .glass(in: Circle(), interactive: true)
+            .glass(in: Circle(), interactive: true).accessibilityLabel("返回")
             Spacer()
             LockedMenu {
                 // 1.23.50 菜单统一顺序：版本播放 → 观看状态 → 整理 → 扫描 → 下载·分享 → 移除（红色最后）
@@ -970,7 +971,7 @@ struct DetailView: View {
             } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.semibold)).frame(width: 44, height: 44)
             }
-            .glass(in: Circle(), interactive: true)
+            .glass(in: Circle(), interactive: true).accessibilityLabel("更多")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)

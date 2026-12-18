@@ -53,6 +53,8 @@ struct CPDanmakuSearchCenter: View {
                     Button { query = "" } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.4))
                     }
+                    .accessibilityLabel("清除搜索")
+                    .hit44(10)
                 }
             }
             .font(.system(size: 15))
@@ -185,6 +187,8 @@ struct CPDanmakuSearchCenter: View {
                             .frame(width: 28, height: 28)
                             .background(.white, in: Circle()).foregroundStyle(.black)
                     }
+                    .accessibilityLabel("添加屏蔽词")
+                    .hit44(6)
                 }
                 .padding(6).background(.white.opacity(0.07), in: Capsule())
             }
@@ -195,6 +199,8 @@ struct CPDanmakuSearchCenter: View {
                         Button { blockedWords.removeAll { $0 == word } } label: {
                             Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
                         }
+                        .accessibilityLabel("删除屏蔽词\(word)")
+                        .hit44(3)
                     }
                     .font(.system(size: 12))
                     .padding(.horizontal, 10).padding(.vertical, 6)
@@ -523,6 +529,7 @@ struct CPAIWatchAssistant: View {
                         .background(.white, in: Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("发送")
                 .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .opacity(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
             }

@@ -33,7 +33,7 @@ struct HarkPlayerApp: App {
             }
             .preferredColorScheme(.dark)
             .sheet(item: $catPick.pick) { CategorySheet(pick: $0) }
-            .tint(.pink)
+            .tint(.white) // 1.23.447 粉只留随机/收藏/正在播放等重点，全局控件中性
             // 1.23.254 原 YueApp 的 onOpenURL：「用 Hark 影音打开」/ 共享来的 txt、epub、pdf 导入「阅」书库
             .onOpenURL { url in
                 guard url.isFileURL, ["txt", "epub", "pdf"].contains(url.pathExtension.lowercased()) else { return }
@@ -132,9 +132,10 @@ struct RootView: View {
         // 1.23.252 第四阶段：音乐播放页 = 同层覆盖层，从迷你条展开（不再是 sheet）；底部标签栏不动，展开后被盖住
         .overlay { MusicExpandHost() }
         .background { RadioPlayerPresenter() }     // 1.23.279 电台在放时迷你条打开电台播放页
+        .background { PodcastPlayerPresenter() }   // 播客在放时迷你条打开奶油播客播放页（与播客主页 / 详情同一页）
         .modifier(MusicDeleteHost())
         .modifier(MusicEditHost())
-        // 1.23.267 有声书 / 播客播放页也在上面的 MusicExpandHost 覆盖层里（原来是 sheet）
+        // 1.23.267 有声书播放页也在上面的 MusicExpandHost 覆盖层里（原来是 sheet）
 
         .fullScreenCover(item: $router.request) { r in
             PlayerEntry(request: r)

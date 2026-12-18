@@ -124,7 +124,13 @@ struct BookPersonView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 本页实例标记：栈里同一个人的页面出现两次也不会有两个同 id 的 zoom 来源
     @State private var scope = String(UUID().uuidString.prefix(6))
-    private let cols = Array(repeating: GridItem(.flexible(), spacing: 12), count: Device.isPad ? 6 : 3)
+    @Environment(\.horizontalSizeClass) private var hSize442
+    /// 1.23.442 列数按窗口宽算：手机 3 列原样，regular 宽屏多列，分屏窄回 3 列（原按 isPad 定死 6 列）
+    private var cols: [GridItem] {
+        let w = Device.windowSize.width - 32
+        let n = (hSize442 == .regular && w >= 560) ? max(3, Int((w + 12) / 162)) : 3
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: n)
+    }
 
     var body: some View {
         let w = BookPeople.works(for: name)
@@ -134,7 +140,7 @@ struct BookPersonView: View {
         let heroH = min(width * 1.1, 600)
         ZStack(alignment: .top) {
             ArtistParallaxBackdrop(scroll: scroll) {
-                BackgroundCrossfade(key: heroCover ?? "")
+                BackgroundCrossfade(key: heroCover ?? "", navy: true) // 1.23.447 背景海军蓝，封面本体保留
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

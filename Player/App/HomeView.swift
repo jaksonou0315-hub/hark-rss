@@ -4,17 +4,12 @@ import Combine
 // MARK: - Palette
 
 enum HomeStyle {
-    static let bg = Color(red: 0.235, green: 0.215, blue: 0.205)
+    static let bg = Color(red: 0.090, green: 0.098, blue: 0.224) // 1.23.447 中性深海军蓝
     static let card = Color.white.opacity(0.10)
+    // 1.23.447 取消极光/粉彩色块：分类卡只用深海军蓝明暗
     static let gradients: [[Color]] = [
-        [Color(red: 0.62, green: 0.72, blue: 0.95), Color(red: 0.80, green: 0.70, blue: 0.95)],
-        [Color(red: 0.98, green: 0.80, blue: 0.70), Color(red: 0.98, green: 0.88, blue: 0.80)],
-        [Color(red: 0.62, green: 0.88, blue: 0.78), Color(red: 0.70, green: 0.80, blue: 0.95)],
-        [Color(red: 0.98, green: 0.62, blue: 0.62), Color(red: 0.99, green: 0.75, blue: 0.62)],
-        [Color(red: 0.80, green: 0.70, blue: 0.98), Color(red: 0.92, green: 0.72, blue: 0.95)],
-        [Color(red: 0.70, green: 0.92, blue: 0.70), Color(red: 0.95, green: 0.95, blue: 0.62)],
-        [Color(red: 0.55, green: 0.80, blue: 0.92), Color(red: 0.62, green: 0.90, blue: 0.80)],
-        [Color(red: 0.98, green: 0.72, blue: 0.82), Color(red: 0.88, green: 0.76, blue: 0.98)],
+        [Color(red: 0.090, green: 0.098, blue: 0.224), Color(red: 0.137, green: 0.165, blue: 0.302)],
+        [Color(red: 0.071, green: 0.078, blue: 0.180), Color(red: 0.106, green: 0.118, blue: 0.200)],
     ]
 }
 
@@ -1107,6 +1102,7 @@ struct HomeView: View {
                 Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)
+            .accessibilityLabel("更多")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
@@ -1255,9 +1251,9 @@ struct HomeView: View {
         let movies = shelves.nMovies, shows = shelves.nShows, other = shelves.nOther
         return VStack(spacing: 14) {
             HStack(spacing: 10) {
-                statTile("电影", movies, Color(red: 0.42, green: 0.45, blue: 0.85), "film")
-                statTile("电视剧", shows, Color(red: 0.30, green: 0.62, blue: 0.45), "tv")
-                statTile("其他", other, Color(red: 0.62, green: 0.48, blue: 0.32), "square.grid.2x2")
+                statTile("电影", movies, Color(red: 0.137, green: 0.165, blue: 0.302), "film")
+                statTile("电视剧", shows, Color(red: 0.137, green: 0.165, blue: 0.302), "tv")
+                statTile("其他", other, Color(red: 0.137, green: 0.165, blue: 0.302), "square.grid.2x2")
             }
             Text("共 \(library.items.count) 部影片 · \(library.items.reduce(0) { $0 + $1.files.count }) 个视频文件")
                 .font(.footnote).foregroundStyle(.white.opacity(0.6)).monospacedDigit()
@@ -1712,7 +1708,7 @@ struct BucketCard: View {
                 Spacer()
                 Text("\(bucket.items.count)").font(.caption.weight(.bold).monospacedDigit())
             }
-            .foregroundStyle(Color(white: 0.15))
+            .foregroundStyle(.white)
             .padding(.horizontal, 12).padding(.bottom, 9)
         }
         .frame(width: 168, height: 118)
@@ -1888,12 +1884,14 @@ struct ItemGridView: View {
                     Button { selected = selected.count == items.count ? [] : Set(items.map(\.id)) } label: {
                         Image(systemName: selected.count == items.count ? "circle.dashed" : "checklist").font(.system(size: 15, weight: .semibold))
                     }
+                    .hit44(6)
                     .accessibilityLabel(selected.count == items.count ? "全不选" : "全选")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { selecting = false; selected = [] } label: {
                         Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
                     }
+                    .hit44(6)
                     .accessibilityLabel("完成")
                 }
             } else {
@@ -1901,6 +1899,7 @@ struct ItemGridView: View {
                     // inside one sub-category: back returns to the shelves of 「全部」, not out of the page
                     ToolbarItem(placement: .topBarLeading) {
                         Button { clearSub() } label: { Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold)) }
+                            .hit44(6)
                             .accessibilityLabel("返回")
                     }
                 }
@@ -1909,6 +1908,7 @@ struct ItemGridView: View {
                     Button { selecting = true; selected = [] } label: {
                         Image(systemName: "checkmark.circle").font(.system(size: 15, weight: .semibold))
                     }
+                    .hit44(6)
                     .accessibilityLabel("选择")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -1918,6 +1918,8 @@ struct ItemGridView: View {
                         sortButton(2, "评分", "低→高", "高→低")
                         sortButton(3, "年份", "从旧到新", "从新到旧")
                     } label: { Image(systemName: "arrow.up.arrow.down").font(.system(size: 14, weight: .semibold)) }
+                    .hit44(6)
+                    .accessibilityLabel("排序")
                     .menuActionDismissBehavior(.disabled)
                 }
             }
@@ -2252,6 +2254,8 @@ struct LibrarySearchView: View {
                                     Spacer()
                                     Button { historyRaw = "" } label: { Image(systemName: "trash").font(.title3) }
                                         .buttonStyle(.plain).foregroundStyle(.secondary)
+                                        .hit44(10)
+                                        .accessibilityLabel("清除历史记录")
                                 }
                                 ChipFlow(spacing: 10) {
                                     ForEach(history, id: \.self) { h in

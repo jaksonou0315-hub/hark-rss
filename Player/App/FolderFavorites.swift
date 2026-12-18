@@ -394,7 +394,7 @@ struct AddedSourcesView: View {
         .sheet(item: $picking) { DriveFolderPicker(source: $0, defaultMusic: section == 1) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: SourceRoute.addList) { Image(systemName: "plus") }
+                NavigationLink(value: SourceRoute.addList) { Image(systemName: "plus") }.accessibilityLabel("添加来源")
             }
         }
     }

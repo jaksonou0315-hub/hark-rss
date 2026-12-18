@@ -135,7 +135,7 @@ struct DriveFolderPicker: View {
                                 Button { withAnimation { model.remove(p) } } label: {
                                     Image(systemName: "xmark.circle.fill").font(.footnote).foregroundStyle(.secondary)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.plain).accessibilityLabel("移除\(p.dir.name)").hit44(10)
                             }
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .background(Capsule().fill(Color(.tertiarySystemFill)))
@@ -195,7 +195,7 @@ private struct PickerDirList: View {
                     .font(.title3).foregroundStyle(on ? Color.accentColor : Color.secondary)
                     .frame(width: 30, height: 40).contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.borderless).accessibilityLabel(on ? "取消选择\(d.name)" : "选择\(d.name)").hit44(6)
             NavigationLink(value: d) {
                 HStack(spacing: 10) {
                     Image(systemName: "folder.fill").foregroundStyle(.blue)

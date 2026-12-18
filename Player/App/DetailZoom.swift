@@ -119,7 +119,7 @@ struct DetailHeroLayer<Content: View>: View {
     }
 }
 
-// MARK: - 详情页：模糊背景（静态，独立图层）
+// MARK: - 详情页：背景（静态，独立图层）
 
 enum DetailBackdropCache {
     nonisolated(unsafe) private static let cache: NSCache<NSURL, UIImage> = {
@@ -129,47 +129,13 @@ enum DetailBackdropCache {
     nonisolated static func set(_ u: URL, _ img: UIImage) { cache.setObject(img, forKey: u as NSURL) }
 }
 
-/// 背景图（backdrop / 海报）缩到 180 宽做一次高斯模糊并按地址缓存，全屏铺满 + 暗色渐变遮罩；不做任何循环动画
+/// 1.23.447 影视详情背景不再铺模糊海报色：统一中性深海军蓝渐变（海报/剧照本体在前景照常显示）。
+/// url / fallback 参数保留兼容调用点，不再加载、不再模糊。
 struct DetailBlurBackdrop: View {
     let url: URL?
-    /// 背景图还没好时先用海报的模糊小图（PosterTone 已有缓存，进来同步可用），不出现空白
     let fallback: UIImage?
-    @State private var img: UIImage?
-    @State private var imgURL: URL?
 
     var body: some View {
-        let ready: UIImage? = {
-            guard let url else { return nil }
-            if imgURL == url, let img { return img }
-            return DetailBackdropCache.get(url)
-        }()
-        ZStack {
-            HomeStyle.bg
-            if let fallback {
-                Color.clear.overlay { Image(uiImage: fallback).resizable().scaledToFill() }.clipped()
-            }
-            if let ready {
-                Color.clear.overlay { Image(uiImage: ready).resizable().scaledToFill() }.clipped()
-                    .transition(.opacity)
-            }
-            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0),
-                                   .init(color: .black.opacity(0.55), location: 0.45),
-                                   .init(color: .black.opacity(0.82), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .task(id: url) {
-            guard let u = url else { return }
-            if let c = DetailBackdropCache.get(u) { img = c; imgURL = u; return }
-            var src = PosterCache.shared.cached(u)
-            if src == nil { src = await PosterCache.shared.loadLocal(u) }
-            if src == nil { src = await PosterCache.shared.load(u) }
-            guard let src, !Task.isCancelled else { return }
-            let out = await Task.detached(priority: .userInitiated) { HeroSync.blur(src) }.value
-            guard let out, !Task.isCancelled else { return }
-            DetailBackdropCache.set(u, out)
-            withAnimation(.easeOut(duration: 0.3)) { img = out; imgURL = u }
-        }
+        NeutralNavyBackdrop()
     }
 }

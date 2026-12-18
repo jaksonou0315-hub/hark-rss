@@ -90,6 +90,8 @@ func cpPanelHeader(_ title: String, subtitle: String, onClose: @escaping () -> V
                 .background(.white.opacity(0.08), in: Circle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("关闭面板")
+        .hit44(5)
     }
 }
 
@@ -121,6 +123,8 @@ struct CPPanelPage<Content: View, Trailing: View, Footer: View>: View {
                         .background(.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("关闭面板")
+                .hit44(5)
             }
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: spacing) {
@@ -792,6 +796,8 @@ struct CPEpisodeCarousel: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("收起选集")
+                .hit44(8)
             }
 
             ScrollViewReader { proxy in

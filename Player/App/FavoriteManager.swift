@@ -268,6 +268,7 @@ struct FavoriteButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isFavorite ? "取消收藏" : "收藏")
+        .hit44(max(0, (44 - frameSize) / 2))
     }
 }
 

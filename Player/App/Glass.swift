@@ -9,10 +9,10 @@ extension View {
         if #available(iOS 26.0, *) {
             self.glassEffect(Glass.clear.tint(tint).interactive(interactive), in: shape) // 1.23.322 透明清玻璃不要毛玻璃
         } else {
-            // 旧系统回退：无 tint 时用深紫+电光蓝 tint 压住 material，不发白（与音乐玻璃同档）
+            // 旧系统回退：无 tint 时用中性深海军蓝 tint 压住 material，不发白（1.23.447）
             self.background(.ultraThinMaterial, in: shape)
                 .overlay(shape.stroke(Color.white.opacity(0.18), lineWidth: 0.7))
-                .background(shape.fill((tint ?? MusicGlassTone.glassTint).opacity(0.16)))
+                .background(shape.fill((tint ?? NeutralNavy447.mid).opacity(0.16)))
         }
     }
 
@@ -25,6 +25,13 @@ extension View {
         }
     }
 
+    /// 1.23.443 点击区扩到约 44pt、视觉和布局不变（HIG 最低命中区）：
+    /// 先 padding 撑大、contentShape 定形、再负 padding 收回布局尺寸，
+    /// 只扩大可点范围，圆钮/图标本身大小位置不动。pad 按原尺寸差的一半给。
+    func hit44(_ pad: CGFloat = 8) -> some View {
+        self.padding(pad).contentShape(Rectangle()).padding(-pad)
+    }
+
     @ViewBuilder
     func minimizingTabBar() -> some View {
         if #available(iOS 26.0, *) {
@@ -32,6 +39,110 @@ extension View {
             self.tabBarMinimizeBehavior(.onScrollDown).tabViewSearchActivation(.searchTabSelection)
         } else {
             self
+        }
+    }
+}
+
+/// 1.23.443 纯图标按钮的 VoiceOver 标签：共享圆钮助手只拿到 SF Symbol 名，
+/// 按符号名给中文标签，避免纯图标按钮读不出用途。未知符号回退「按钮」，
+/// 调用点能写具体语义时仍应直接写 accessibilityLabel 覆盖。
+enum IconA11y443 {
+    static func label(_ symbol: String) -> String {
+        switch symbol {
+        case "play.fill", "play": return "播放"
+        case "pause.fill", "pause": return "暂停"
+        case "stop.fill": return "停止"
+        case "backward.fill", "backward.end.fill": return "上一首"
+        case "forward.fill", "forward.end.fill": return "下一首"
+        case "gobackward", "gobackward.15": return "后退15秒"
+        case "goforward", "goforward.15": return "前进15秒"
+        case "gobackward.10": return "后退10秒"
+        case "goforward.10": return "前进10秒"
+        case "gobackward.30": return "后退30秒"
+        case "goforward.30": return "前进30秒"
+        case "heart", "heart.fill": return "收藏"
+        case "star", "star.fill": return "评分"
+        case "bookmark", "bookmark.fill": return "书签"
+        case "ellipsis", "ellipsis.circle", "ellipsis.circle.fill": return "更多"
+        case "chevron.left": return "返回"
+        case "chevron.right": return "前进"
+        case "chevron.down": return "收起"
+        case "chevron.up": return "展开"
+        case "xmark", "xmark.circle.fill": return "关闭"
+        case "plus", "plus.circle", "plus.circle.fill": return "添加"
+        case "minus", "minus.circle": return "减少"
+        case "magnifyingglass": return "搜索"
+        case "gearshape", "gearshape.fill", "slider.horizontal.3": return "设置"
+        case "square.and.arrow.up": return "分享"
+        case "trash", "trash.fill": return "删除"
+        case "pencil", "square.and.pencil": return "编辑"
+        case "checkmark", "checkmark.circle.fill": return "完成"
+        case "list.bullet", "list.bullet.rectangle": return "列表"
+        case "square.grid.2x2", "square.grid.2x2.fill", "square.grid.3x3": return "网格"
+        case "shuffle": return "随机播放"
+        case "repeat", "repeat.1": return "循环播放"
+        case "speaker.wave.2", "speaker.wave.2.fill", "speaker.wave.3.fill": return "音量"
+        case "speaker.slash", "speaker.slash.fill": return "静音"
+        case "airplayaudio", "airplayvideo": return "隔空播放"
+        case "moon", "moon.fill": return "夜间模式"
+        case "sun.max", "sun.max.fill": return "日间模式"
+        case "textformat.size", "textformat": return "字号"
+        case "book", "book.fill", "books.vertical": return "目录"
+        case "headphones": return "听书"
+        case "timer", "clock", "clock.fill": return "定时"
+        case "arrow.down", "arrow.down.circle": return "下载"
+        case "arrow.up", "arrow.up.circle": return "上传"
+        case "arrow.clockwise": return "刷新"
+        case "arrow.left": return "返回"
+        case "arrow.right": return "前进"
+        case "eye", "eye.fill": return "查看"
+        case "eye.slash": return "隐藏"
+        case "info.circle": return "详情"
+        case "questionmark.circle": return "帮助"
+        case "person", "person.fill", "person.circle": return "我的"
+        case "house", "house.fill": return "主页"
+        case "music.note", "music.note.list": return "音乐"
+        case "radio", "antenna.radiowaves.left.and.right": return "电台"
+        case "mic", "mic.fill": return "语音"
+        case "camera", "photo", "photo.on.rectangle": return "图片"
+        case "folder", "folder.fill": return "文件夹"
+        case "doc", "doc.text": return "文档"
+        case "link": return "链接"
+        case "qrcode": return "扫码"
+        case "calendar": return "日历"
+        case "bell", "bell.fill": return "通知"
+        case "lock", "lock.fill": return "锁定"
+        case "lock.open", "lock.open.fill": return "解锁"
+        case "wand.and.stars", "sparkles": return "智能"
+        case "paintpalette", "paintpalette.fill": return "上色"
+        case "crop": return "裁剪"
+        case "character.book.closed", "character": return "翻译"
+        case "rectangle.split.2x1", "rectangle.split.2x1.fill": return "双页"
+        case "arrow.left.arrow.right": return "切换"
+        case "arrow.up.arrow.down": return "排序"
+        case "line.3.horizontal.decrease.circle", "line.3.horizontal.decrease": return "筛选"
+        case "square.stack", "square.stack.fill": return "书架"
+        case "checkmark.seal", "checkmark.seal.fill": return "已完成"
+        case "exclamationmark.triangle", "exclamationmark.circle": return "提醒"
+        case "waveform": return "波形"
+        case "crown.fill": return "排行榜"
+        case "chevron.up.chevron.down": return "选择"
+        case "speaker.fill": return "音量"
+        case "film", "film.stack": return "影视"
+        case "dot.radiowaves.left.and.right", "dot.radiowaves.up.forward": return "广播"
+        case "captions.bubble", "text.bubble", "text.quote": return "字幕"
+        case "arrow.down.circle.fill": return "下载"
+        case "highlighter": return "划线"
+        case "book.pages": return "阅读"
+        case "chart.bar.xaxis": return "统计"
+        case "play.circle.fill": return "播放"
+        case "pause.circle.fill": return "暂停"
+        case "person.wave.2": return "声音"
+        case "moon.zzz": return "助眠"
+        case "tag": return "标签"
+        case "target": return "目标"
+        case "note.text": return "笔记"
+        default: return "按钮"
         }
     }
 }
@@ -46,9 +157,33 @@ struct GlassGroup<Content: View>: View {
     var body: some View { content }
 }
 
+/// 1.23.447 全 App 背景统一：中性深海军蓝（#171937 → 更深），不再跟封面色、不再极光渐变/光晕。
+/// 封面/海报本体、粉色重点、漫画纸底、电子书奶油底不受影响（不在这里）。
+enum NeutralNavy447 {
+    static let top = Color(red: 0.090, green: 0.098, blue: 0.216)    // #171937
+    static let mid = Color(red: 0.063, green: 0.071, blue: 0.169)    // #10122B
+    static let bottom = Color(red: 0.027, green: 0.031, blue: 0.094) // #070818
+    static var gradient: LinearGradient {
+        LinearGradient(stops: [.init(color: top, location: 0),
+                               .init(color: mid, location: 0.55),
+                               .init(color: bottom, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// 全屏中性海军蓝背景层（静态，不参与排版、不挡手势）
+struct NeutralNavyBackdrop: View {
+    var body: some View {
+        NeutralNavy447.gradient
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 struct AuroraBackground: View {
-    // 统一成媒体库的动态 Mesh 背景（VideoBackdrop）；旧极光渐变已删
-    var body: some View { VideoBackdrop() }
+    // 1.23.447 极光背景全清：统一中性深海军蓝渐变（名字保留，调用点不变）
+    var body: some View { NeutralNavyBackdrop() }
 }
 
 /// Poster sizes (same defaults as OmniPlay: TMDB w500 file kept as downloaded, decoded to 640 px for display).
@@ -308,7 +443,7 @@ final class PosterCache {
     }
 }
 
-/// Episode thumbnail: 单集缩略图 → TMDB 横屏海报 (also when the still fails to load) → 竖版海报 on a blurred copy of itself.
+/// Episode thumbnail: 单集缩略图 → TMDB 横屏海报 (also when the still fails to load) → 竖版海报 on 中性海军蓝底（1.23.447）。
 struct EpisodeThumb: View {
     var still: URL?
     var backdrop: URL?
@@ -319,7 +454,8 @@ struct EpisodeThumb: View {
             PosterImage(url: main, title: title, fallback: still != nil ? (backdrop ?? poster) : poster)
         } else if let poster {
             ZStack {
-                PosterImage(url: poster, title: "").blur(radius: 16).opacity(0.75)
+                // 1.23.447 背景不再用模糊封面色：中性海军蓝垫底，竖版海报本体保留
+                NeutralNavy447.gradient
                 PosterImage(url: poster, title: title).aspectRatio(2 / 3, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)).padding(.vertical, 6)
             }
@@ -344,7 +480,7 @@ struct PosterImage: View {
                 Color.clear.overlay { Image(uiImage: img).resizable().scaledToFill().allowsHitTesting(false) }.clipped()
             } else {
                 ZStack {
-                    LinearGradient(colors: [.indigo.opacity(0.6), .purple.opacity(0.4)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [NeutralNavy447.top, NeutralNavy447.bottom], startPoint: .top, endPoint: .bottom) // 1.23.447 占位底中性海军蓝
                     VStack(spacing: 6) {
                         Image(systemName: "film").font(.title2)
                         Text(title).font(.caption.weight(.semibold)).multilineTextAlignment(.center).lineLimit(3).padding(.horizontal, 6)
@@ -402,20 +538,20 @@ struct PosterImage: View {
     }
 }
 
-/// 1.23.108：去掉 iOS 26 顶部滚动边缘模糊，改成从海报/封面取色的渐变，保证返回键和标题看得清
+/// 1.23.108：去掉 iOS 26 顶部滚动边缘模糊，改成顶部渐变，保证返回键和标题看得清。
+/// 1.23.447 不再从海报/封面取色：统一中性深海军蓝渐变（cover 参数保留兼容，不再取色）。
 struct PosterTopFade: ViewModifier {
     var cover: String?
     /// 1.23.113 MV 页：磨砂底，内容不再从状态栏后面透出
     var blur = false
-    /// 1.23.272 有声书首页自己铺封面色背景，不要这层顶部压暗
+    /// 1.23.272 有声书首页自己铺背景，不要这层顶部压暗
     var hidden = false
-    @State private var tint: UIColor?
     func body(content: Content) -> some View {
         content
             .modifier(HideTopEdge())
             .overlay(alignment: .top) {
                 GeometryReader { g in
-                    let c = Self.dark(tint)
+                    let c = NeutralNavy447.top
                     if blur {
                         Rectangle().fill(.ultraThinMaterial)
                             .overlay(c.opacity(0.35))
@@ -427,20 +563,14 @@ struct PosterTopFade: ViewModifier {
                     LinearGradient(colors: [c.opacity(0.92), c.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: g.safeAreaInsets.top + 64)
                         .ignoresSafeArea(edges: .top)
-                        .animation(.easeInOut(duration: 0.6), value: tint)
                     }
                 }
                 .allowsHitTesting(false)
                 .opacity(hidden ? 0 : 1)
             }
-            .task(id: cover) { tint = await CoverTint.color(cover) }
     }
-    /// 海报主色压暗，保证白字可读
-    static func dark(_ c: UIColor?) -> Color {
-        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        guard let c, c.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else { return Color(white: 0.08) }
-        return Color(hue: h, saturation: min(s, 0.7), brightness: min(b, 0.32))
-    }
+    /// 1.23.447 保留旧签名兼容：不再按封面色压暗，恒为中性海军蓝
+    static func dark(_ c: UIColor?) -> Color { NeutralNavy447.top }
 }
 
 private struct HideTopEdge: ViewModifier {
@@ -462,14 +592,12 @@ extension View {
     func glassRows() -> some View {
         modifier(GlassRowsMod())
     }
-    /// 1.23.129 统一页面背景：所有 Form / List 页铺媒体库那套深色极光背景（AuroraBackground），去掉系统灰底。
-    /// 以前铺的是音乐背景风格（随机海报 / 模糊封面），在文件源等页面变成灰色，和顶部接不上。
-    /// 只有音乐播放页、专辑、歌手页继续跟封面色；影视详情页保留海报背景（它们不用这个）。
-    /// 1.23.131 影视类页面（文件源、服务器、设置、搜索…）= 放大海报毛玻璃；音乐类页面传 music: true = 专辑封面毛玻璃
-    /// 1.23.348 unified = 音乐浏览页与主页统一背景（镜面 cover + 极光静态版）
+    /// 1.23.129 统一页面背景：所有 Form / List 页铺统一深色背景，去掉系统灰底。
+    /// 1.23.447 默认分支极光/封面色全清，改中性深海军蓝；music / unified 路由保留
+    /// （音乐背景本体在音乐文件里统一处理），影视详情/首页 hero 背景同改海军蓝。
     func glassPage(music: Bool = false, unified: Bool = false) -> some View {
         scrollContentBackground(.hidden)
-            .background { if unified { MusicUnifiedBackdrop() } else if music { MusicBackdrop() } else { VideoBackdrop() } }
+            .background { if unified { MusicUnifiedBackdrop() } else if music { MusicBackdrop() } else { NeutralNavyBackdrop() } }
     }
     /// 1.23.129 公用页面背景（ScrollView / VStack 页面用）：新页面默认用它 + glassCard
     func appBackground() -> some View {
@@ -483,27 +611,28 @@ struct GlassPane<S: Shape>: View {
     var shape: S
     var stroke = true
     // 1.23.145 玻璃更通透：低不透明度 + 背景模糊（material 只留 55%），让后面的渐变透出来；
-    // 独立卡片加细白渐变边 + 柔和蓝青外发光（Form 分组行 stroke: false 不加，免得每行一条光边）。
+    // 独立卡片加细白渐变边 + 中性投影（Form 分组行 stroke: false 不加，免得每行一条光边）。
     var body: some View {
         ZStack {
             if stroke {
                 if #available(iOS 26.0, *) {
-                    Color.clear.glassEffect(Glass.clear.tint(AmbientLight.glow.opacity(0.06)), in: shape)
+                    Color.clear.glassEffect(Glass.clear.tint(NeutralNavy447.top.opacity(0.10)), in: shape) // 1.23.447 玻璃染色中性海军蓝
                 } else { flat }
             } else { flat }
         }
         .overlay {
             if stroke {
-                shape.stroke(LinearGradient(colors: [.white.opacity(0.30), .white.opacity(0.06), AmbientLight.glow.opacity(0.18)],
+                shape.stroke(LinearGradient(colors: [.white.opacity(0.30), .white.opacity(0.06), .white.opacity(0.18)],
                                             startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.7)
             }
         }
-        .shadow(color: stroke ? AmbientLight.glow.opacity(0.16) : .clear, radius: 14)
+        .shadow(color: stroke ? Color.black.opacity(0.18) : .clear, radius: 14) // 1.23.447 去青色光晕，改中性投影
     }
     @ViewBuilder private var flat: some View {
-        // 1.23.380 行玻璃/旧系统回退改静态深紫面，不用 Material 模拟（长列表逐行采样贵且雾面）
-        shape.fill(MusicGlassTone.deepPurple.opacity(0.28))
-        shape.fill(MusicGlassTone.glassTint.opacity(0.14))
+        // 1.23.380 行玻璃/旧系统回退改静态深色面，不用 Material 模拟（长列表逐行采样贵且雾面）
+        // 1.23.447 改中性海军蓝 + 一点白，保证在海军蓝底上仍有层次
+        shape.fill(NeutralNavy447.top.opacity(0.32))
+        shape.fill(Color.white.opacity(0.05))
     }
 }
 

@@ -469,10 +469,10 @@ struct DanmakuSettingsView: View {
             Text(title)
             Spacer()
             Button { v.wrappedValue = max(lo, ((v.wrappedValue - step) * 100).rounded() / 100) } label: { Image(systemName: "minus").frame(width: 36, height: 30) }
-                .buttonStyle(.bordered).disabled(v.wrappedValue <= lo + 0.001)
+                .buttonStyle(.bordered).disabled(v.wrappedValue <= lo + 0.001).accessibilityLabel("减小\(title)").hit44(6)
             Text("\(Int((v.wrappedValue * 100).rounded()))%").monospacedDigit().foregroundStyle(.orange).frame(minWidth: 56)
             Button { v.wrappedValue = min(hi, ((v.wrappedValue + step) * 100).rounded() / 100) } label: { Image(systemName: "plus").frame(width: 36, height: 30) }
-                .buttonStyle(.bordered).disabled(v.wrappedValue >= hi - 0.001)
+                .buttonStyle(.bordered).disabled(v.wrappedValue >= hi - 0.001).accessibilityLabel("增大\(title)").hit44(6)
         }
     }
 }
@@ -548,7 +548,7 @@ struct AddDanmakuServerView: View {
                 }
             }.glassRows() }.glassPage()
             .navigationTitle("添加服务器").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭") } }
         }
     }
     private var clean: String { url.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) }
@@ -571,7 +571,7 @@ struct DanmakuSearchView: View {
                 Text("弹幕").font(.headline)
                 HStack {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.title3).frame(width: 44, height: 44) }
-                        .glass(in: Circle(), interactive: true)
+                        .glass(in: Circle(), interactive: true).accessibilityLabel("关闭")
                     Spacer()
                 }
             }

@@ -208,7 +208,7 @@ struct DownloadsView: View {
                             ProgressView(value: dl.progress[k] ?? 0)
                             Text("\(Int((dl.progress[k] ?? 0) * 100))%").font(.caption.monospacedDigit())
                             Button(role: .destructive) { dl.cancel(k) } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.borderless)
+                                .buttonStyle(.borderless).accessibilityLabel("取消下载").hit44(10)
                         }
                     }
                 }
@@ -268,7 +268,7 @@ struct EditInfoView: View {
                         HStack {
                             TextField("片名", text: $query).submitLabel(.search).onSubmit { Task { await search() } }
                             if !query.isEmpty {
-                                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.accessibilityLabel("清除搜索").hit44(8)
                             }
                         }
                         .padding(.horizontal, 12).frame(height: 44)
@@ -320,7 +320,7 @@ struct EditInfoView: View {
             .navigationTitle("编辑信息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") } }
+                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭") }
                 ToolbarItem(placement: .primaryAction) { Button("命名规则") { showRules = true } }
             }
             .sheet(isPresented: $showRules) { NamingRulesView() }

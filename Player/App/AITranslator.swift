@@ -346,7 +346,7 @@ struct AITranslateSettings: View {
                 LockedMenu {
                     if models.isEmpty { Text("点「获取模型列表」") }
                     ForEach(models, id: \.self) { m in Button(m) { cfg.model = m } }
-                } label: { Image(systemName: "chevron.up.chevron.down") }
+                } label: { Image(systemName: "chevron.up.chevron.down") }.accessibilityLabel("选择模型").hit44(10)
             }
             Button {
                 fetching = true; modelNote = nil

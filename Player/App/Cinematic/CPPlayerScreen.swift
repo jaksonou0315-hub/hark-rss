@@ -140,6 +140,7 @@ struct CPPlayerScreen: View {
                             vm.locked = false
                             vm.showControls()
                         }
+                        .accessibilityLabel("解锁")
                         .padding(.leading, 42)
                         Spacer()
                     }
@@ -477,6 +478,10 @@ struct CPControlLayer: View {
     var menuOpen: Bool = false
     let onClose: () -> Void
 
+    /// 竖屏手机（393 一档）：左右 42 边距 + 倍速 + 6 个图标文字药丸 + 全屏约需 720pt，远超可用宽，
+    /// 药丸会被挤压截断。竖屏改小边距、药丸横滑（倍速 / 全屏固定两端）；横屏与 iPad（宽 ≥ 600）照旧不变
+    private var compact: Bool { vm.screenSize.width > 0 && vm.screenSize.width < 600 }
+
     var body: some View {
         ZStack {
             LinearGradient(
@@ -504,7 +509,7 @@ struct CPControlLayer: View {
                     .allowsHitTesting(!menuOpen)
                 bottomBar
             }
-            .padding(.horizontal, 42)
+            .padding(.horizontal, compact ? 16 : 42)
             .padding(.top, 22)
             .padding(.bottom, 22)
         }
@@ -526,9 +531,12 @@ struct CPControlLayer: View {
                 Text(vm.movieTitle)
                     .font(.system(size: 18, weight: .semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Text(subtitleLine)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
 
             HStack(spacing: 6) {
@@ -556,6 +564,7 @@ struct CPControlLayer: View {
     private var centerControls: some View {
         HStack(spacing: 48) {
             circleButton(PlayerView.seekIcon("gobackward", backStep), size: 58) { vm.skip(Double(-backStep)) }
+                .accessibilityLabel("后退\(backStep)秒")
             Button { vm.togglePlayback() } label: {
                 Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 27, weight: .semibold))
@@ -564,50 +573,79 @@ struct CPControlLayer: View {
                     .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(vm.isPlaying ? "暂停" : "播放")
             circleButton(PlayerView.seekIcon("goforward", fwdStep), size: 58) { vm.skip(Double(fwdStep)) }
+                .accessibilityLabel("前进\(fwdStep)秒")
         }
     }
 
-    private var bottomBar: some View {
-        HStack(spacing: 12) {
-            // 1.23.261 倍速改为从按钮弹出的竖列表
-            Button {
-                vm.togglePanel(.speed)
-            } label: {
-                Text(String(format: "%gx", Double(vm.playbackRate)))
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(width: 58, height: 48)
-                    .background(vm.activePanel == .speed ? AnyShapeStyle(Color.white.opacity(0.2)) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+    @ViewBuilder private var bottomBar: some View {
+        if compact {
+            // 竖屏：倍速、全屏固定两端，6 个药丸在中间横滑（缩小字号 / 内边距，文字不截断，功能全保留）
+            HStack(spacing: 8) {
+                speedButton(compact: true)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) { pills(compact: true) }
+                }
+                .scrollIndicators(.hidden)
+                .frame(height: 44)
+                fullscreenButton
             }
-            .buttonStyle(.plain)
-            .cpMenuAnchor(.speed)
+        } else {
+            HStack(spacing: 12) {
+                speedButton(compact: false)
 
-            Spacer(minLength: 8)
+                Spacer(minLength: 8)
 
-            // 字幕 / 弹幕：先弹紧凑菜单，菜单里进字幕搜索中心 / 弹幕搜索中心（抽屉）
-            actionPill("captions.bubble", "字幕", active: vm.activePanel == .subtitleSettings) { vm.togglePanel(.subtitleSettings) }
-                .cpMenuAnchor(.subtitleSettings)
-            actionPill("waveform", "音频") { vm.togglePanel(.audio) }
-            actionPill("text.bubble", "弹幕", active: vm.danmakuEnabled) { vm.togglePanel(.danmakuSettings) }
-                .cpMenuAnchor(.danmakuSettings)
-            actionPill("sparkles", "AI 助手") { vm.togglePanel(.ai) }
-            actionPill("list.bullet.rectangle", "选集", active: vm.activePanel == .episodes) { vm.togglePanel(.episodes) }
-            actionPill("rectangle.portrait", "画面") { vm.togglePanel(.display) }
+                pills(compact: false)
 
-            Spacer(minLength: 8)
+                Spacer(minLength: 8)
 
-            circleButton("arrow.up.left.and.arrow.down.right", size: 44) {
-                vm.togglePanel(.display)
+                fullscreenButton
             }
         }
+    }
+
+    // 1.23.261 倍速改为从按钮弹出的竖列表
+    private func speedButton(compact: Bool) -> some View {
+        Button {
+            vm.togglePanel(.speed)
+        } label: {
+            Text(String(format: "%gx", Double(vm.playbackRate)))
+                .font(.system(size: compact ? 13 : 14, weight: .semibold))
+                .lineLimit(1)
+                .frame(width: compact ? 50 : 58, height: compact ? 44 : 48)
+                .background(vm.activePanel == .speed ? AnyShapeStyle(Color.white.opacity(0.2)) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .cpMenuAnchor(.speed)
+    }
+
+    // 字幕 / 弹幕：先弹紧凑菜单，菜单里进字幕搜索中心 / 弹幕搜索中心（抽屉）
+    @ViewBuilder private func pills(compact: Bool) -> some View {
+        actionPill("captions.bubble", "字幕", active: vm.activePanel == .subtitleSettings, compact: compact) { vm.togglePanel(.subtitleSettings) }
+            .cpMenuAnchor(.subtitleSettings)
+        actionPill("waveform", "音频", compact: compact) { vm.togglePanel(.audio) }
+        actionPill("text.bubble", "弹幕", active: vm.danmakuEnabled, compact: compact) { vm.togglePanel(.danmakuSettings) }
+            .cpMenuAnchor(.danmakuSettings)
+        actionPill("sparkles", "AI 助手", compact: compact) { vm.togglePanel(.ai) }
+        actionPill("list.bullet.rectangle", "选集", active: vm.activePanel == .episodes, compact: compact) { vm.togglePanel(.episodes) }
+        actionPill("rectangle.portrait", "画面", compact: compact) { vm.togglePanel(.display) }
+    }
+
+    private var fullscreenButton: some View {
+        circleButton("arrow.up.left.and.arrow.down.right", size: 44) {
+            vm.togglePanel(.display)
+        }
+        .accessibilityLabel("画面设置")
     }
 
     private func circleButton(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
         CPCircleButton(symbol: symbol, size: size, action: action)
     }
 
-    private func actionPill(_ symbol: String, _ title: String, active: Bool = false, action: @escaping () -> Void) -> some View {
-        CPActionPill(symbol: symbol, title: title, active: active, action: action)
+    private func actionPill(_ symbol: String, _ title: String, active: Bool = false, compact: Bool = false, action: @escaping () -> Void) -> some View {
+        CPActionPill(symbol: symbol, title: title, active: active, compact: compact, action: action)
     }
 }
 
@@ -649,6 +687,14 @@ struct CPCircleButton: View {
     let action: () -> Void
 
     var body: some View {
+        if size < 44 {
+            button443.hit44((44 - size) / 2)
+        } else {
+            button443
+        }
+    }
+
+    private var button443: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .medium))
@@ -657,22 +703,26 @@ struct CPCircleButton: View {
                 .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(IconA11y443.label(symbol))
     }
 }
 
-/// Phase3 actionPill
+/// Phase3 actionPill（compact = 竖屏底栏横滑版：字号 / 内边距缩小，高度仍 44 保点击区，文字固定宽不截断）
 struct CPActionPill: View {
     let symbol: String
     let title: String
     var active: Bool = false
+    var compact: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .padding(.horizontal, 15)
-                .frame(height: 46)
+                .font(.system(size: compact ? 12 : 13, weight: .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: compact, vertical: false)
+                .padding(.horizontal, compact ? 11 : 15)
+                .frame(height: compact ? 44 : 46)
                 .background(active ? AnyShapeStyle(Color.white.opacity(0.2)) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
                 .overlay(Capsule().stroke(.white.opacity(active ? 0.32 : 0.15), lineWidth: 1))
         }

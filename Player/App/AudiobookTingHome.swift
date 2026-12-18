@@ -1,108 +1,75 @@
 import SwiftUI
-import UIKit
 
 // MARK: - 1.23.272 有声书通道首页（按用户 2026-12-15 的 Ting 录屏 + 参考代码改版）
-// 这里放首页用到的小零件：封面取色（AudiobookTint）、页面背景、今日收听统计（AudiobookListenLog）、有声书文件夹自动扫描。
-// 规则：
-//   - 取色不在 body 里做：后台用 ArtworkManager 的 thumb + AlbumLook.dominant 算，结果进 AlbumPaletteStore（已有的 Caches/album-palette.json）
-//     和本类的内存表；换书时 0.45 秒交叉淡入。用户批准：只有有声书首页背景随「继续收听」那本书的封面主色变（静态径向渐变，不持续动画）。
+// 这里放首页用到的小零件：中性海军蓝主题（AudiobookTheme / AudiobookTint）、页面背景、
+// 今日收听统计（AudiobookListenLog）、有声书文件夹自动扫描。
+// 1.23.447 背景封面色 / 极光光晕全清：有声书主页 / 书架 / 搜索 / 播放、播客专辑页及更多弹窗
+// 统一中性深海军蓝（#171937 向更深渐变 + 极淡白晕），不再随封面变绿 / 红 / 紫；
+// 封面本体颜色保留，粉只留收藏 / 正在播放等重点，播客其他奶油页不动。
 //   - 今日收听只观察 MusicPlayer（playing + current），不改播放器；按天记秒数存 UserDefaults，只算有声书。
 
 enum AudiobookTheme {
-    static let fallbackAccent = Color(red: 0.25, green: 0.71, blue: 0.66)
+    /// 背景顶色 #171937 午夜海军蓝
+    static let navy = Color(red: 0.090, green: 0.098, blue: 0.216)
+    /// 背景中段 #10122A
+    static let navyMid = Color(red: 0.063, green: 0.071, blue: 0.165)
+    /// 背景底色 #08091A
+    static let navyDeep = Color(red: 0.031, green: 0.035, blue: 0.102)
+    /// 前景中性强调（进度 / 标签 / 图标）：浅蓝灰，白字体系内可读，不随封面变
+    static let accent = Color(red: 0.604, green: 0.659, blue: 0.847)
+    /// 玻璃 tint / 辉光 / 选中态：中蓝灰（海军蓝同族提亮），白图标 / 白字可读
+    static let glassTint = Color(red: 0.290, green: 0.353, blue: 0.620)
+    /// 粉 #E15BB6：只留收藏 / 正在播放等重点
+    static let pink = Color(red: 0.882, green: 0.357, blue: 0.714)
+    /// 兼容旧调用（播放页展开层拿它当背景基色）：固定海军蓝，不再是封面色
+    static let fallbackAccent = navy
 }
 
-// MARK: 封面主色（换书时交叉淡入）
+// MARK: 中性海军蓝（447 起不再取封面色；接口保留兼容旧调用）
 
 @MainActor
 final class AudiobookTint: ObservableObject {
     static let shared = AudiobookTint()
-    @Published private(set) var accent: Color = AudiobookTheme.fallbackAccent
-    /// 当前颜色对应的封面（nil = 还没定过）
+    /// 背景基色，固定海军蓝（旧代码拿它做背景 / 光晕基色时也只会得到海军蓝）
+    @Published private(set) var accent: Color = AudiobookTheme.navy
+    /// 最近一次 update 的封面标识（只记标识，不再取色）
     @Published private(set) var key: String?
-    private var memo: [String: Color] = [:]
 
     private init() {}
 
-    /// 在 .task 里调用（不要在 body 里）
+    /// 兼容旧调用：在 .task 里调用；447 起不取色、不动画，只记标识
     func update(_ cover: String?) async {
         let k: String = cover ?? ""
-        if k == key { return }
-        var c: Color = AudiobookTheme.fallbackAccent
-        if !k.isEmpty {
-            if let m = memo[k] {
-                c = m
-            } else if let p = await Self.palette(k) {
-                let a: Color = Self.accent(p)
-                memo[k] = a
-                c = a
-            }
-        }
-        if Task.isCancelled { return }
-        if key == nil {
-            accent = c
-            key = k
-        } else {
-            withAnimation(.easeInOut(duration: 0.45)) {
-                accent = c
-                key = k
-            }
-        }
+        if k != key { key = k }
     }
 
-    private static func palette(_ k: String) async -> AlbumPalette? {
-        if let p = AlbumPaletteStore.cached(k) { return p }
-        await AlbumPaletteStore.ready()
-        if let p = AlbumPaletteStore.cached(k) { return p }
-        guard let img = await ArtworkManager.shared.image(k, .thumb), let cg = img.cgImage else { return nil }
-        let p: AlbumPalette? = await Task.detached(priority: .utility) { () -> AlbumPalette? in
-            AlbumLook.dominant(cg)
-        }.value
-        if let p { AlbumPaletteStore.put(p, k) }
-        return p
-    }
-
-    private nonisolated static func hsb(_ r: Double, _ g: Double, _ b: Double) -> (h: CGFloat, s: CGFloat, v: CGFloat) {
-        var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
-        UIColor(red: r, green: g, blue: b, alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &a)
-        return (h, s, v)
-    }
-
-    /// 主色提亮提饱和（同参考代码）；主色发灰时先找有颜色的次色
+    /// 兼容旧调用（播放页展开层）：忽略封面调色板，固定返回海军蓝
     nonisolated static func accent(_ p: AlbumPalette) -> Color {
-        var cands: [[Double]] = [[p.r, p.g, p.b]]
-        if let alts = p.alts { cands.append(contentsOf: alts) }
-        var pick: (h: CGFloat, s: CGFloat, v: CGFloat) = hsb(p.r, p.g, p.b)
-        for c in cands where c.count >= 3 {
-            let x = hsb(c[0], c[1], c[2])
-            if x.s >= 0.12 { pick = x; break }
-        }
-        if pick.s < 0.08 { return Color(white: 0.82) }
-        let sat: Double = Double(min(pick.s * 1.4 + 0.15, 0.9))
-        let bri: Double = Double(max(pick.v, 0.72))
-        return Color(hue: Double(pick.h), saturation: sat, brightness: bri)
+        AudiobookTheme.navy
     }
 }
 
-/// 1.23.367 有声书首页背景照预览图：只用「继续收听」海报提取的颜色做整屏渐变，
-/// 不是海报图本身。主色先压灰压暗保白字对比，上亮下深 + 一团同色光晕。
-struct AudiobookHomeBackdrop: View {
-    @ObservedObject private var tint = AudiobookTint.shared
+/// 1.23.447 中性深海军蓝整屏背景：#171937 向更深渐变 + 极淡白晕，无封面色 / 极光色。
+/// 有声书主页 / 书架 / 搜索与播客专辑页 / 更多弹窗共用这一张，保证各页一致。
+struct AudiobookNavyBackdrop: View {
     var body: some View {
-        let c: Color = tint.accent
-        let top: Color = c.mix(with: Color.white, by: 0.42).mix(with: MusicGlassTone.navy, by: 0.38)
-        let mid: Color = c.mix(with: MusicGlassTone.navy, by: 0.55)
-        let bottom: Color = c.mix(with: Color.black, by: 0.72)
         ZStack {
-            LinearGradient(colors: [top, mid, bottom], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [c.opacity(0.38), Color.clear], center: UnitPoint(x: 0.5, y: 0.18), startRadius: 0, endRadius: 460)
-            LinearGradient(colors: [Color.white.opacity(0.10), Color.clear, Color.black.opacity(0.28)],
+            LinearGradient(colors: [AudiobookTheme.navy, AudiobookTheme.navyMid, AudiobookTheme.navyDeep],
+                           startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [Color.white.opacity(0.07), Color.clear],
+                           center: UnitPoint(x: 0.5, y: 0.18), startRadius: 0, endRadius: 460)
+            LinearGradient(colors: [Color.white.opacity(0.04), Color.clear, Color.black.opacity(0.25)],
                            startPoint: .top, endPoint: .bottom)
         }
-        .animation(.easeInOut(duration: 0.45), value: tint.key)
         .ignoresSafeArea()
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
+}
+
+/// 有声书首页 / 书架 / 搜索背景（447 中性海军蓝，见 AudiobookNavyBackdrop）
+struct AudiobookHomeBackdrop: View {
+    var body: some View { AudiobookNavyBackdrop() }
 }
 
 /// 1.23.367 书籍封面盖一层比封面大一点的透明玻璃（照预览图/362 玻璃叠层）：
@@ -119,14 +86,14 @@ struct AudiobookCoverGlass<Content: View>: View {
             .padding(inset)
             .background {
                 if live {
-                    MusicGlassSurface(shape: shape, tint: MusicGlassTone.deepPurple.opacity(0.22), clear: true)
+                    MusicGlassSurface(shape: shape, tint: AudiobookTheme.navy.opacity(0.22), clear: true)
                 } else {
                     MusicRowStaticSurface(shape: shape)
                 }
             }
             .overlay {
                 shape.stroke(LinearGradient(
-                    colors: [Color.white.opacity(0.70), Color.white.opacity(0.20), MusicGlassTone.pink.opacity(0.32)],
+                    colors: [Color.white.opacity(0.70), Color.white.opacity(0.20), Color.white.opacity(0.28)],
                     startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
                     .allowsHitTesting(false)
             }
