@@ -135,7 +135,9 @@ struct YUEVoiceAvatar: View {
             .font(.system(size: size * 0.42, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(Circle().fill(Color(hex: option.avatarHex)))
+            .background(Circle().fill(LinearGradient(colors: [Color(hex: option.avatarHex).opacity(0.75), Color(hex: option.avatarHex)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .overlay(Circle().stroke(.white.opacity(0.55), lineWidth: 1.5))
+            .shadow(color: Color(hex: option.avatarHex).opacity(0.35), radius: 6, y: 3)
     }
 }
 
@@ -162,22 +164,36 @@ struct YUEVoicePickerView: View {
     @State private var genderFilter: String?
     @State private var styleFilter: String?
 
+    // 1.23.417 奶油暖底照定版图
+    private let ink = Color(red: 0.32, green: 0.19, blue: 0.10)
+    private let subInk = Color(red: 0.55, green: 0.38, blue: 0.24)
+    private let peach = Color(red: 0.85, green: 0.52, blue: 0.38)
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                tabBar
-                filterBar
-                Divider()
-                content
+            ZStack {
+                EbookCreamBackground()
+                VStack(spacing: 0) {
+                    tabBar
+                    filterBar
+                    Divider().overlay(ink.opacity(0.12))
+                    content
+                }
             }
             .safeAreaInset(edge: .bottom) { footer }
             .navigationTitle("声音")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                        .font(.body.weight(.medium)).foregroundStyle(peach)
+                        .padding(.horizontal, 16).frame(height: 36)
+                        .glass(in: Capsule(), tint: peach.opacity(0.25), interactive: true)
+                }
             }
         }
-        .tint(accent)
+        .tint(peach)
+        .environment(\.colorScheme, .light)
         .onAppear { catalog = YUEVoiceCatalog.all(narrator) }
     }
 
@@ -192,9 +208,15 @@ struct YUEVoicePickerView: View {
                     } label: {
                         Text(t.rawValue)
                             .font(.subheadline.weight(tab == t ? .semibold : .regular))
-                            .padding(.horizontal, 14).frame(height: 34)
-                            .background(tab == t ? accent : Color(.secondarySystemFill), in: Capsule())
-                            .foregroundStyle(tab == t ? Color.white : Color.primary)
+                            .padding(.horizontal, 16).frame(height: 38)
+                            .foregroundStyle(tab == t ? Color.white : ink)
+                            .background {
+                                if tab == t {
+                                    Capsule().fill(LinearGradient(colors: [peach.opacity(0.85), peach], startPoint: .top, endPoint: .bottom))
+                                        .shadow(color: peach.opacity(0.4), radius: 6, y: 3)
+                                }
+                            }
+                            .glass(in: Capsule(), tint: tab == t ? peach.opacity(0.35) : .white.opacity(0.35), interactive: true)
                     }
                     .buttonStyle(.plain)
                 }
@@ -236,9 +258,9 @@ struct YUEVoicePickerView: View {
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .font(.footnote)
-            .padding(.horizontal, 11).frame(height: 30)
-            .background(value == nil ? Color(.secondarySystemFill) : accent.opacity(0.15), in: Capsule())
-            .foregroundStyle(value == nil ? Color.primary : accent)
+            .padding(.horizontal, 13).frame(height: 34)
+            .foregroundStyle(value == nil ? ink : peach)
+            .glass(in: Capsule(), tint: value == nil ? .white.opacity(0.35) : peach.opacity(0.3), interactive: true)
         }
     }
 
@@ -268,10 +290,20 @@ struct YUEVoicePickerView: View {
         if list.isEmpty {
             ContentUnavailableView(emptyTitle, systemImage: tab == .favorites ? "heart" : "waveform",
                                    description: Text(emptyHint))
+                .foregroundStyle(ink)
                 .frame(maxHeight: .infinity)
         } else {
-            List(list) { o in row(o) }
-                .listStyle(.plain)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { i, o in
+                        row(o).padding(.horizontal, 16)
+                        if i < list.count - 1 {
+                            Divider().overlay(ink.opacity(0.10)).padding(.leading, 92).padding(.trailing, 16)
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
+            }
         }
     }
 
@@ -297,22 +329,22 @@ struct YUEVoicePickerView: View {
         return HStack(spacing: 12) {
             Button { choose(o) } label: {
                 HStack(spacing: 12) {
-                    YUEVoiceAvatar(option: o, size: 48)
+                    YUEVoiceAvatar(option: o, size: 60)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(o.name).font(.body.weight(.semibold)).lineLimit(1)
-                        Text("\(o.engine.rawValue) · \(o.accent)").font(.caption).foregroundStyle(.secondary)
+                        Text(o.name).font(.body.weight(.semibold)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
+                        Text("\(o.engine.rawValue) · \(o.accent)").font(.caption).foregroundStyle(subInk)
                         HStack(spacing: 4) {
                             ForEach(Array(o.tags.prefix(3)), id: \.self) { t in
                                 Text(t).font(.caption2)
-                                    .padding(.horizontal, 7).padding(.vertical, 2)
-                                    .background(Color(.tertiarySystemFill), in: Capsule())
-                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                    .foregroundStyle(subInk)
+                                    .glass(in: Capsule(), tint: peach.opacity(0.22))
                             }
                         }
                     }
                     Spacer(minLength: 0)
                     if selected {
-                        Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(accent)
+                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(peach)
                     }
                 }
                 .contentShape(Rectangle())
@@ -322,13 +354,13 @@ struct YUEVoicePickerView: View {
             Button { toggleFavorite(o) } label: {
                 Image(systemName: fav ? "heart.fill" : "heart")
                     .font(.title3)
-                    .foregroundStyle(fav ? Color.pink : Color.secondary)
+                    .foregroundStyle(fav ? peach : subInk.opacity(0.7))
                     .frame(width: 40, height: 40)
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.borderless)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 10)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -359,19 +391,18 @@ struct YUEVoicePickerView: View {
             }
         }
         .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
-        .background(.bar)
     }
 
     private func footerMenu<C: View>(_ icon: String, _ title: String, @ViewBuilder _ content: () -> C) -> some View {
         Menu { content() } label: {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 15))
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 16))
                 Text(title).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
             }
-            .frame(maxWidth: .infinity, minHeight: 46)
-            .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .foregroundStyle(ink)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: .white.opacity(0.35), interactive: true)
         }
-        .foregroundStyle(.primary)
     }
 
     private var sleepText: String {

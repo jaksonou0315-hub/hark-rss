@@ -328,58 +328,108 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     }
 }
 
-// MARK: - 页面 6：听书播放页
+// MARK: - 页面 6：听书播放页（1.23.416 照定版图：奶油暖底、封面 2:3 盖玻璃、朗读文字玻璃卡、声音图标人在说话）
 
 struct YUEListenView: View {
     @ObservedObject var narrator: YUENarrator
     let book: YUEBook
     let chapterTitle: String
-    @Environment(\.colorScheme) private var scheme
-    /// 当前句卡片字号（2026-12-13）：15–28，步长 1
     @AppStorage("listenFontSize") private var listenFontSize: Double = 20
     @State private var showVoices = false
 
-    private var accent: Color { Color.bookAccent(book, dark: scheme == .dark) }
     private static let listenFontRange: ClosedRange<Double> = 15...28
+    private let ink = Color(red: 0.32, green: 0.19, blue: 0.10)
+    private let subInk = Color(red: 0.55, green: 0.38, blue: 0.24)
+    private let peach = Color(red: 0.94, green: 0.62, blue: 0.47)
 
-    // 仿 Apple 图书有声书播放页：封面色渐变背景 + 大封面 + 当前句卡片 + 大号播放控件 + 底部胶囊菜单
+    private func clean(_ t: String) -> String { t.replacingOccurrences(of: "\u{2029}", with: "") }
+    private var nextSentences: [String] {
+        let rest = narrator.sentences.dropFirst(narrator.index + 1).prefix(2)
+        return rest.map { clean($0) }.filter { !$0.isEmpty }
+    }
+
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(hex: book.coverHex).opacity(scheme == .dark ? 0.55 : 0.35),
-                                    Color(.systemBackground)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-
+            EbookCreamBackground()
             ScrollView {
-                VStack(spacing: 22) {
-                    Capsule().fill(.secondary.opacity(0.4)).frame(width: 36, height: 5).padding(.top, 8)
+                VStack(spacing: 18) {
+                    Capsule().fill(ink.opacity(0.25)).frame(width: 36, height: 5).padding(.top, 8)
 
-                    YUECover(book: book).frame(width: 170, height: 246)
-                        .scaleEffect(narrator.isPlaying ? 1 : 0.9)           // 暂停时封面微缩，同 Apple 播放页
-                        .animation(.spring(response: 0.4, dampingFraction: 0.7), value: narrator.isPlaying)
-                        .padding(.top, 6)
+                    // 大封面 2:3，略大玻璃框在封面之下（液态玻璃 2.0，不折射糊图）
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white.opacity(0.35))
+                            .frame(width: 186, height: 276)
+                            .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        YUECover(book: book).frame(width: 172, height: 258)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: .black.opacity(0.25), radius: 12, x: 3, y: 8)
+                    }
+                    .scaleEffect(narrator.isPlaying ? 1 : 0.96)
+                    .animation(.spring(response: 0.4, dampingFraction: 0.7), value: narrator.isPlaying)
 
-                    VStack(spacing: 4) {
-                        Text(book.title).font(.system(.title3, design: .serif).weight(.bold))
-                        Text(chapterTitle).font(.subheadline).foregroundStyle(.secondary)
+                    VStack(spacing: 6) {
+                        Text(book.title).font(.system(size: 27, weight: .semibold, design: .serif))
+                            .foregroundStyle(ink).multilineTextAlignment(.center)
+                            .lineLimit(2).minimumScaleFactor(0.75)
+                        if !book.author.isEmpty {
+                            Text(book.author).font(.subheadline).foregroundStyle(subInk)
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        if !chapterTitle.isEmpty {
+                            Label(chapterTitle, systemImage: "book.fill")
+                                .font(.subheadline.weight(.medium)).foregroundStyle(ink)
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                                .padding(.horizontal, 14).frame(height: 34)
+                                .glass(in: Capsule())
+                        }
                     }
 
-                    // 当前朗读的句子
-                    Text(narrator.current.replacingOccurrences(of: "\u{2029}", with: ""))
-                        .font(.system(size: listenFontSize, design: .serif)).lineSpacing(6)
-                        .multilineTextAlignment(.center)
-                        .minimumScaleFactor(0.6)                              // 长句+大字号时整体缩小，不撑高卡片
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(16)
-                        .frame(height: 128)                                    // 卡片固定高度（缩小到一屏放得下菜单）：调字号时下面不跳动
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .contentTransition(.opacity)
-                        .animation(.easeOut, value: narrator.index)
-                        .animation(.easeOut(duration: 0.2), value: listenFontSize)
+                    // 朗读文字玻璃卡：正在朗读 + 当前句高亮 + 后两句
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Label(narrator.isPlaying ? "正在朗读" : "已暂停", systemImage: "waveform")
+                                .font(.subheadline.weight(.medium)).foregroundStyle(subInk)
+                            Spacer()
+                            Text("\(min(narrator.index + 1, max(narrator.sentences.count, 1))) / \(narrator.sentences.count)")
+                                .font(.subheadline.monospacedDigit()).foregroundStyle(subInk)
+                        }
+                        Text(clean(narrator.current))
+                            .font(.system(size: listenFontSize, design: .serif)).foregroundStyle(ink)
+                            .lineSpacing(5).minimumScaleFactor(0.6)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(peach.opacity(0.38), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        ForEach(Array(nextSentences.enumerated()), id: \.offset) { _, t in
+                            Text(t).font(.system(size: max(listenFontSize - 2, 14), design: .serif))
+                                .foregroundStyle(ink.opacity(0.85)).lineSpacing(5)
+                                .lineLimit(2).minimumScaleFactor(0.7)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(18)
+                    .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .animation(.easeOut, value: narrator.index)
 
-                    // 进度
-                    VStack(spacing: 6) {
-                        ProgressView(value: narrator.progress).tint(accent)
+                    // 进度句数（可拖动跳句）
+                    VStack(spacing: 8) {
+                        GeometryReader { g in
+                            let frac = narrator.sentences.isEmpty ? 0 : Double(narrator.index) / Double(max(narrator.sentences.count - 1, 1))
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(ink.opacity(0.15)).frame(height: 4)
+                                Capsule().fill(peach).frame(width: max(g.size.width * frac, 4), height: 4)
+                                Circle().fill(.white).frame(width: 16, height: 16)
+                                    .overlay(Circle().stroke(peach, lineWidth: 2))
+                                    .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+                                    .offset(x: max(min(g.size.width * frac - 8, g.size.width - 16), 0))
+                            }
+                            .frame(height: 20)
+                            .contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0).onEnded { v in
+                                guard narrator.sentences.count > 1, g.size.width > 0 else { return }
+                                let target = Int((Double(v.location.x / g.size.width) * Double(narrator.sentences.count - 1)).rounded())
+                                narrator.skip(max(0, min(narrator.sentences.count - 1, target)) - narrator.index)
+                            })
+                        }
+                        .frame(height: 20)
                         HStack {
                             Text("第 \(narrator.index + 1) 句")
                             Spacer()
@@ -387,22 +437,25 @@ struct YUEListenView: View {
                             Spacer()
                             Text("共 \(narrator.sentences.count) 句")
                         }
-                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        .font(.caption.monospacedDigit()).foregroundStyle(subInk)
                     }
 
-                    // 播放控件
-                    HStack(spacing: 18) {
+                    // 播放控制玻璃圆钮
+                    HStack(spacing: 16) {
                         control("backward.end.fill", 20) { narrator.skip(-1) }
-                        control("gobackward", 26) { narrator.skipParagraph(false) }
+                        control("gobackward.15", 24) { narrator.skipParagraph(false) }
                         Button { narrator.toggle() } label: {
                             Image(systemName: narrator.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 30, weight: .bold)).foregroundStyle(.white)
-                                .frame(width: 76, height: 76)
-                                .background(Circle().fill(accent))
-                                .shadow(color: accent.opacity(0.4), radius: 12, y: 6)
+                                .font(.system(size: 34, weight: .bold)).foregroundStyle(.white)
+                                .frame(width: 92, height: 92)
+                                .background(Circle().fill(LinearGradient(colors: [peach.opacity(0.85), peach],
+                                                                          startPoint: .topLeading, endPoint: .bottomTrailing)))
+                                .glass(in: Circle(), tint: peach.opacity(0.35), interactive: true)
+                                .shadow(color: peach.opacity(0.45), radius: 14, y: 7)
                         }
+                        .buttonStyle(YUEPressScaleStyle())
                         .contentTransition(.symbolEffect(.replace))
-                        control("goforward", 26) { narrator.skipParagraph(true) }
+                        control("goforward.15", 24) { narrator.skipParagraph(true) }
                         control("forward.end.fill", 20) { narrator.skip(1) }
                     }
 
@@ -411,9 +464,9 @@ struct YUEListenView: View {
                             .font(.caption).foregroundStyle(.orange).multilineTextAlignment(.center)
                     }
 
-                    // 底部胶囊菜单：语速 / 字号 / 定时 / 声音
+                    // 语速 / 字号 / 定时 / 声音（声音图标：人在说话）
                     HStack(spacing: 10) {
-                        pill(String(format: "%gx", narrator.rate), "speedometer") {
+                        pill("语速 " + String(format: "%gx", narrator.rate), "speedometer") {
                             Picker("语速", selection: $narrator.rate) {
                                 ForEach(YUENarrator.rates, id: \.self) { Text(String(format: "%gx", $0)).tag($0) }
                             }
@@ -429,28 +482,27 @@ struct YUEListenView: View {
 
                     if narrator.engine == .kokoro {
                         HStack {
-                            Image(systemName: "server.rack").foregroundStyle(.secondary)
+                            Image(systemName: "server.rack").foregroundStyle(subInk)
                             TextField("Kokoro 服务器 http://IP:8880", text: $narrator.kokoroServer)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                                 .keyboardType(.URL)
                         }
-                        .font(.subheadline)
-                        .padding(.horizontal, 14).frame(height: 44)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .font(.subheadline).foregroundStyle(ink)
+                        .padding(.horizontal, 14).frame(height: 48)
+                        .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                 }
-                .padding(.horizontal, 24).padding(.bottom, 30)
+                .padding(.horizontal, 22).padding(.bottom, 30)
             }
         }
-        .tint(accent)
+        .environment(\.colorScheme, .light)
         .sheet(isPresented: $showVoices) {
-            YUEVoicePickerView(narrator: narrator, accent: accent)
+            YUEVoicePickerView(narrator: narrator, accent: peach)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
     }
 
-    /// 字号胶囊「⁻A⁺」：中间大 A，左上角小「−」、右上角小「+」；点左半边减小、右半边增大，到边界变灰
     private var fontSizePill: some View {
         let canDown = listenFontSize > Self.listenFontRange.lowerBound
         let canUp = listenFontSize < Self.listenFontRange.upperBound
@@ -463,19 +515,20 @@ struct YUEListenView: View {
                     listenFontSize = min(Self.listenFontRange.upperBound, listenFontSize + 1)
                 }
             }
-            HStack(alignment: .top, spacing: 1) {
-                Text("−").font(.system(size: 12, weight: .bold)).opacity(canDown ? 1 : 0.3)
-                    .offset(y: -2)
-                Text("A").font(.system(size: 22, weight: .semibold, design: .serif))
-                Text("+").font(.system(size: 12, weight: .bold)).opacity(canUp ? 1 : 0.3)
-                    .offset(y: -2)
+            VStack(spacing: 2) {
+                HStack(alignment: .top, spacing: 1) {
+                    Text("−").font(.system(size: 11, weight: .bold)).opacity(canDown ? 1 : 0.3).offset(y: -2)
+                    Text("A").font(.system(size: 20, weight: .semibold, design: .serif))
+                    Text("+").font(.system(size: 11, weight: .bold)).opacity(canUp ? 1 : 0.3).offset(y: -2)
+                }
+                Text("字号").font(.caption2)
             }
+            .foregroundStyle(ink)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .foregroundStyle(.primary)
+        .frame(maxWidth: .infinity, minHeight: 58)
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: true)
         .accessibilityElement(children: .contain)
         .accessibilityValue("字号 \(Int(listenFontSize))")
     }
@@ -484,25 +537,27 @@ struct YUEListenView: View {
         Button {
             withAnimation(.easeOut(duration: 0.2)) { change() }
         } label: {
-            Color.clear.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            Color.clear.frame(maxWidth: .infinity, minHeight: 58).contentShape(Rectangle())
         }
         .disabled(!enabled)
         .accessibilityLabel(label)
     }
 
-    /// 「音色」按钮：与其他胶囊同一排布，图标用通用的「说话人+声波」让人一眼看出是朗读声音；
-    /// 文字为当前音色短名，系统默认时显示「音色」
+    /// 声音：图标人在说话（person.wave.2），点开声音广场
     private var voicePill: some View {
         let v = YUEVoiceCatalog.current(narrator)
         return Button { showVoices = true } label: {
-            Image(systemName: "person.wave.2").font(.system(size: 17))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(spacing: 3) {
+                Image(systemName: "person.wave.2").font(.system(size: 20))
+                Text("声音").font(.caption2)
+            }
+            .foregroundStyle(ink)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(YUEPressScaleStyle())
-        .foregroundStyle(.primary)
-        .accessibilityLabel("音色：\(v.name)")
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: true)
+        .accessibilityLabel("声音：\(v.name)")
     }
 
     private var sleepText: String {
@@ -511,20 +566,27 @@ struct YUEListenView: View {
     }
 
     private func control(_ icon: String, _ size: CGFloat, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).frame(width: 48, height: 48) }
-            .foregroundStyle(.primary)
-    }
-
-    /// 胶囊菜单按钮：图标 + 当前值，点开是选择菜单
-    private func pill<C: View>(_ title: String, _ icon: String, @ViewBuilder _ content: () -> C) -> some View {
-        Menu { content() } label: {
-            Image(systemName: icon).font(.system(size: 17))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: size, weight: .semibold))
+                .foregroundStyle(ink).frame(width: 56, height: 56)
+                .contentShape(Circle())
         }
         .buttonStyle(YUEPressScaleStyle())
-        .foregroundStyle(.primary)
+        .glass(in: Circle(), interactive: true)
+    }
+
+    private func pill<C: View>(_ title: String, _ icon: String, @ViewBuilder _ content: () -> C) -> some View {
+        Menu { content() } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 20))
+                Text(title).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(ink)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(YUEPressScaleStyle())
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: true)
         .accessibilityLabel(title)
     }
 }

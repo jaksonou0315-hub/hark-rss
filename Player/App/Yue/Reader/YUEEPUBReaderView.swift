@@ -124,6 +124,7 @@ struct YUEEPUBReaderView: View {
         .animation(.easeOut(duration: 0.25), value: narrator.isActive)
         .background {
             Group {
+                Button("") { toggleBookmark() }.keyboardShortcut("b")
                 Button("") { showTOC = true; chrome = true }.keyboardShortcut("t")
                 Button("") { showSearch = true }.keyboardShortcut("f")
                 Button("") { startListening() }.keyboardShortcut("l")
@@ -175,6 +176,9 @@ struct YUEEPUBReaderView: View {
                     Spacer()
                     circleButton("magnifyingglass") { showSearch = true }
                     circleButton("highlighter") { showNotes = true }
+                    // 1.23.419 书签标识在笔记旁，可点加/取消本章书签（EPUB 按章记，目录书签里打开）
+                    circleButton(isBookmarked ? "bookmark.fill" : "bookmark", active: isBookmarked) { toggleBookmark() }
+                        .accessibilityLabel(isBookmarked ? "取消书签" : "添加书签")
                 }
             }
             .padding(.horizontal, 16).padding(.top, 6)
@@ -189,12 +193,13 @@ struct YUEEPUBReaderView: View {
                         get: { Double(chapter) },
                         set: { go(to: Int($0.rounded())) }),
                         in: 0...Double(max(book.chapters.count - 1, 1)), step: 1)
+                        .tint(Color(red: 0.92, green: 0.58, blue: 0.36))
                     Button("下一章") { if chapter + 1 < book.chapters.count { go(to: chapter + 1) } }
                         .disabled(chapter + 1 >= book.chapters.count)
                 }
                 .font(.footnote)
                 HStack {
-                    bottomButton("list.bullet", "目录") { showTOC = true }
+                    bottomButton("book", "目录") { showTOC = true }
                         .popover(isPresented: $showTOC, arrowEdge: .bottom) {
                             YUETOCSheet(book: book, current: chapter,
                                      go: { go(to: $0) },
@@ -206,7 +211,7 @@ struct YUEEPUBReaderView: View {
                         theme = theme.isDark ? .paper : .night
                     }
                     bottomButton("headphones", "听书") { startListening() }
-                    bottomButton("textformat.size", "设置") { showSettings = true }
+                    bottomButton("slider.horizontal.3", "设置") { showSettings = true }
                         .popover(isPresented: $showSettings, arrowEdge: .bottom) {
                             YUEReaderSettings(fontSize: $fontSize, lineSpacing: $lineSpacing, theme: $theme, mode: $mode,
                                            font: $font, conversion: $conversion, accent: accent)
@@ -218,19 +223,34 @@ struct YUEEPUBReaderView: View {
                 }
             }
             .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 16, y: 6)
+            .background { if !theme.isDark { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color(red: 0.99, green: 0.95, blue: 0.89).opacity(0.55)) } }
+            .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.22))
+            .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
             .padding(.horizontal, 12).padding(.bottom, 8)
         }
     }
 
-    private func circleButton(_ icon: String, _ action: @escaping () -> Void) -> some View {
+    /// 液态玻璃圆钮；active 时蜜桃色（如已加书签）
+    private func circleButton(_ icon: String, active: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 14, weight: .bold))
                 .frame(width: 34, height: 34)
-                .background(.regularMaterial, in: Circle())
+                .glass(in: Circle(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(active ? 0.45 : 0.25), interactive: true)
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(active ? Color(red: 0.92, green: 0.58, blue: 0.36)
+                         : theme.isDark ? .primary : Color(red: 0.30, green: 0.20, blue: 0.12))
+    }
+
+    // MARK: 书签（1.23.419，EPUB 按章：用本章纯文本做片段，与目录书签共用同一套存储）
+
+    private var isBookmarked: Bool {
+        _ = library.bookmarks[book.id]
+        return library.bookmark(in: book, chapter: chapter, page: current.text) != nil
+    }
+
+    private func toggleBookmark() {
+        library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.title, page: current.text)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     private func bottomButton(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
@@ -241,7 +261,7 @@ struct YUEEPUBReaderView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 50)
         }
-        .foregroundStyle(accent)
+        .foregroundStyle(theme.isDark ? accent : Color(red: 0.36, green: 0.24, blue: 0.14))
     }
 
     // MARK: 逻辑

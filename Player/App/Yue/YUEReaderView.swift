@@ -288,13 +288,15 @@ struct YUEReaderView: View {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
                             .frame(width: 34, height: 34)
-                            .background(.regularMaterial, in: Circle())
+                            .glass(in: Circle(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.25), interactive: true)
                     }
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(theme.isDark ? .primary : Color(red: 0.30, green: 0.20, blue: 0.12))
                     Spacer()
-                    // 全文搜索、笔记（合并书斋）
+                    // 全文搜索、笔记、书签（1.23.419 书签标识移到笔记旁，可点加/取消当前页书签）
                     circleButton("magnifyingglass") { showSearch = true }
                     circleButton("highlighter") { showNotes = true }
+                    circleButton(isBookmarked ? "bookmark.fill" : "bookmark", active: isBookmarked) { toggleBookmark() }
+                        .accessibilityLabel(isBookmarked ? "取消书签" : "添加书签")
                 }
             }
             .padding(.horizontal, 16).padding(.top, 6)
@@ -309,12 +311,13 @@ struct YUEReaderView: View {
                         get: { Double(chapter) },
                         set: { go(to: Int($0.rounded()), page: 0) }),
                         in: 0...Double(max(book.chapters.count - 1, 1)), step: 1)
+                        .tint(Color(red: 0.92, green: 0.58, blue: 0.36))
                     Button("下一章") { if chapter + 1 < book.chapters.count { go(to: chapter + 1, page: 0) } }
                         .disabled(chapter + 1 >= book.chapters.count)
                 }
                 .font(.footnote)
                 HStack {
-                    bottomButton("list.bullet", "目录") { showTOC = true }
+                    bottomButton("book", "目录") { showTOC = true }
                         // iPad 弹出气泡，iPhone 自动变成底部弹层
                         .popover(isPresented: $showTOC, arrowEdge: .bottom) {
                             YUETOCSheet(book: book, current: chapter,
@@ -328,7 +331,7 @@ struct YUEReaderView: View {
                     }
                     bottomButton("headphones", "听书") { startListening() }
                     bottomButton(isBookmarked ? "bookmark.fill" : "bookmark", "书签") { toggleBookmark() }
-                    bottomButton("textformat.size", "设置") { showSettings = true }
+                    bottomButton("slider.horizontal.3", "设置") { showSettings = true }
                         .popover(isPresented: $showSettings, arrowEdge: .bottom) {
                             YUEReaderSettings(fontSize: $fontSize, lineSpacing: $lineSpacing, theme: $theme, mode: $mode, font: $font, conversion: $conversion, accent: accent)
                                 .tint(accent)
@@ -340,8 +343,9 @@ struct YUEReaderView: View {
             }
             .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
             // 悬浮圆角面板（毛玻璃 + 投影），不再贴边
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 16, y: 6)
+            .background { if !theme.isDark { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color(red: 0.99, green: 0.95, blue: 0.89).opacity(0.55)) } }
+            .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.22))
+            .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
             .padding(.horizontal, 12).padding(.bottom, 8)
         }
     }
@@ -354,17 +358,18 @@ struct YUEReaderView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 50)
         }
-        .foregroundStyle(accent)
+        .foregroundStyle(theme.isDark ? accent : Color(red: 0.36, green: 0.24, blue: 0.14))
     }
 
-    /// 左上关闭按钮同款圆形按钮
-    private func circleButton(_ icon: String, _ action: @escaping () -> Void) -> some View {
+    /// 左上关闭按钮同款圆形按钮（液态玻璃圆钮）；active 时蜜桃色（如已加书签）
+    private func circleButton(_ icon: String, active: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 14, weight: .bold))
                 .frame(width: 34, height: 34)
-                .background(.regularMaterial, in: Circle())
+                .glass(in: Circle(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(active ? 0.45 : 0.25), interactive: true)
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(active ? Color(red: 0.92, green: 0.58, blue: 0.36)
+                         : theme.isDark ? .primary : Color(red: 0.30, green: 0.20, blue: 0.12))
     }
 
     // MARK: 高亮 / 搜索定位（合并书斋）
@@ -710,43 +715,123 @@ struct YUETOCSheet: View {
     var go: (Int) -> Void
     var open: (YUEBookmark) -> Void
     @State private var tab = 0
+    private let ink = Color(red: 0.30, green: 0.20, blue: 0.12)
+    private let subInk = Color(red: 0.55, green: 0.44, blue: 0.34)
+    private let peach = Color(red: 0.95, green: 0.62, blue: 0.38)
 
     var body: some View {
-        NavigationStack {
-            Group {
+        ZStack {
+            EbookCreamBackground()
+            VStack(spacing: 14) {
+                HStack {
+                    Text("目录").font(.system(size: 32, weight: .semibold, design: .serif)).foregroundStyle(ink)
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").font(.headline).foregroundStyle(ink)
+                            .frame(width: 42, height: 42).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glass(in: Circle(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.25), interactive: true)
+                }
+                // 目录 / 书签分段玻璃
+                HStack(spacing: 4) {
+                    segment("目录 · \(book.chapters.count)", 0)
+                    segment("书签 · \(library.bookmarks(of: book).count)", 1)
+                }
+                .padding(4)
+                .glass(in: Capsule(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.20))
                 if tab == 0 { chapters } else { marks }
             }
-            .safeAreaInset(edge: .top) {
-                Picker("", selection: $tab) {
-                    Text("目录 · \(book.chapters.count)").tag(0)
-                    Text("书签 · \(library.bookmarks(of: book).count)").tag(1)
-                }
-                .pickerStyle(.segmented).padding(.horizontal, 20).padding(.vertical, 8)
-                .background(.bar)
-            }
-            .navigationTitle(book.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .padding(.horizontal, 18).padding(.top, 18)
         }
+        .preferredColorScheme(.light)
+    }
+
+    private func segment(_ title: String, _ value: Int) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.18)) { tab = value } } label: {
+            Text(title).font(.subheadline.weight(tab == value ? .semibold : .regular))
+                .foregroundStyle(tab == value ? ink : subInk)
+                .frame(maxWidth: .infinity).frame(height: 38)
+                .background { if tab == value { Capsule().fill(Color.white.opacity(0.75)) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var bookCard: some View {
+        HStack(spacing: 14) {
+            Group {
+                if let url = book.coverURL {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() }
+                        else { Color(hex: book.coverHex) }
+                    }
+                } else { Color(hex: book.coverHex) }
+            }
+            .frame(width: 52, height: 74)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.18)).frame(width: 4) }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(book.title).font(.system(size: 19, weight: .semibold, design: .serif))
+                    .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.75)
+                if !book.author.isEmpty {
+                    Text(book.author).font(.subheadline).foregroundStyle(subInk).lineLimit(1)
+                }
+                Text("共 \(book.chapters.count) 章").font(.caption).foregroundStyle(subInk)
+            }
+            Spacer()
+            Text("\(Int(library.percent(of: book) * 100))%").font(.headline.monospacedDigit()).foregroundStyle(peach)
+        }
+        .padding(14)
+        .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.45)) }
+        .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.20))
     }
 
     private var chapters: some View {
         ScrollViewReader { proxy in
-            List(book.chapters) { c in
-                Button {
-                    go(c.id); dismiss()
-                } label: {
-                    HStack {
-                        Text(c.title).foregroundStyle(c.id == current ? Color.accentColor : Color.primary)
-                        Spacer()
-                        if library.bookmarks(of: book).contains(where: { $0.chapter == c.id }) {
-                            Image(systemName: "bookmark").font(.caption).foregroundStyle(.secondary)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 10) {
+                    bookCard
+                    ForEach(book.chapters) { c in
+                        Button { go(c.id); dismiss() } label: {
+                            HStack(spacing: 10) {
+                                if c.id == current {
+                                    RoundedRectangle(cornerRadius: 2).fill(peach).frame(width: 4, height: 38)
+                                }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(c.title).font(.body.weight(c.id == current ? .semibold : .regular))
+                                        .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
+                                    if c.id == current {
+                                        Text("正在读 · \(Int(library.percent(of: book) * 100))%")
+                                            .font(.caption).foregroundStyle(peach)
+                                    }
+                                }
+                                Spacer()
+                                if library.bookmarks(of: book).contains(where: { $0.chapter == c.id }) {
+                                    Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(peach)
+                                }
+                                if c.id < current {
+                                    Text("已读").font(.caption).foregroundStyle(subInk)
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(Color(red: 0.45, green: 0.68, blue: 0.48))
+                                } else if c.id > current {
+                                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(subInk)
+                                }
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 12)
+                            .background {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(c.id == current ? peach.opacity(0.22) : Color.white.opacity(0.38))
+                            }
+                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
-                        if c.id == current { Image(systemName: "book.fill").foregroundStyle(.tint) }
+                        .buttonStyle(.plain)
+                        .id(c.id)
                     }
+                    Text("— 已全部加载 —").font(.caption).foregroundStyle(subInk).padding(.vertical, 8)
                 }
-                .id(c.id)
+                .padding(.bottom, 24)
             }
-            .listStyle(.plain)
             .onAppear { proxy.scrollTo(current, anchor: .center) }
         }
     }
@@ -754,27 +839,44 @@ struct YUETOCSheet: View {
     @ViewBuilder private var marks: some View {
         let list = library.bookmarks(of: book)
         if list.isEmpty {
-            ContentUnavailableView("还没有书签", systemImage: "bookmark",
-                                   description: Text("阅读时点工具栏的「书签」添加"))
+            VStack(spacing: 12) {
+                Image(systemName: "bookmark").font(.system(size: 38)).foregroundStyle(peach)
+                Text("还没有书签").font(.system(size: 20, weight: .semibold, design: .serif)).foregroundStyle(ink)
+                Text("阅读时点工具栏的「书签」添加").font(.subheadline).foregroundStyle(subInk)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 44)
+            .background { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white.opacity(0.45)) }
+            .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.20))
+            Spacer()
         } else {
-            List {
-                ForEach(list) { m in
-                    Button { open(m); dismiss() } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(m.chapterTitle).font(.subheadline.weight(.semibold))
-                                Spacer()
-                                Text(m.createdAt, format: .relative(presentation: .named))
-                                    .font(.caption2).foregroundStyle(.secondary)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 10) {
+                    ForEach(list) { m in
+                        Button { open(m); dismiss() } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack {
+                                    Text(m.chapterTitle).font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                                    Spacer()
+                                    Text(m.createdAt, format: .relative(presentation: .named))
+                                        .font(.caption2).foregroundStyle(subInk)
+                                }
+                                Text(m.snippet + "…").font(.footnote).foregroundStyle(subInk).lineLimit(2)
                             }
-                            Text(m.snippet + "…").font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.42)) }
+                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
-                        .foregroundStyle(.primary)
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button(role: .destructive) { library.deleteBookmark(m, in: book) } label: {
+                                Label("删除书签", systemImage: "trash")
+                            }
+                        }
                     }
                 }
-                .onDelete { idx in idx.map { list[$0] }.forEach { library.deleteBookmark($0, in: book) } }
+                .padding(.bottom, 24)
             }
-            .listStyle(.plain)
         }
     }
 }

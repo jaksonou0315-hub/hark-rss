@@ -198,7 +198,7 @@ struct YUESelectableTextView: UIViewRepresentable {
     }
 }
 
-// MARK: - 笔记列表（按章分组，点按跳转，左滑删除，导出 Markdown）
+// MARK: - 笔记列表（1.23.422 照定版图：奶油暖底液态玻璃 2.0，统计卡/搜索筛选/章节笔记卡，点按编辑）
 
 struct YUENotesSheet: View {
     @EnvironmentObject var library: YUELibrary
@@ -207,59 +207,269 @@ struct YUENotesSheet: View {
     var go: (YUEHighlight) -> Void
     @State private var editing: YUEHighlight?
     @State private var exporting = false
+    @State private var query = ""
+    @State private var filter = 0   // 0 全部 1 划线 2 想法
+    @State private var recentFirst = false   // false 按章节顺序 true 最近优先
+    private let ink = Color(red: 0.30, green: 0.20, blue: 0.12)
+    private let subInk = Color(red: 0.55, green: 0.44, blue: 0.34)
+    private let peach = Color(red: 0.95, green: 0.62, blue: 0.38)
+    private let creamTint = Color(red: 1.0, green: 0.85, blue: 0.72)
+
+    private var all: [YUEHighlight] { library.highlights(of: book) }
+    private var ideaCount: Int { all.filter { !$0.note.isEmpty }.count }
+
+    private var filtered: [YUEHighlight] {
+        let list = all.filter { h in
+            let kindOK = filter == 0 || (filter == 1 && h.note.isEmpty) || (filter == 2 && !h.note.isEmpty)
+            let q = query.trimmingCharacters(in: .whitespaces)
+            return kindOK && (q.isEmpty || h.text.contains(q) || h.note.contains(q) || chapterTitle(h.chapter).contains(q))
+        }
+        return recentFirst ? list.sorted { $0.createdAt > $1.createdAt } : list
+    }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                let list = library.highlights(of: book)
-                if list.isEmpty {
-                    ContentUnavailableView("还没有高亮", systemImage: "highlighter",
-                                           description: Text("阅读时长按页面，选择文字后点「高亮」或「笔记」"))
-                } else {
-                    List {
-                        ForEach(groupedChapters(list), id: \.self) { c in
-                            Section(chapterTitle(c)) {
-                                ForEach(list.filter { $0.chapter == c }) { h in
-                                    row(h)
-                                }
-                                .onDelete { idx in
-                                    let items = list.filter { $0.chapter == c }
-                                    idx.map { items[$0] }.forEach { library.deleteHighlight($0, in: book) }
-                                }
-                            }
-                        }
-                    }
-                    .listStyle(.insetGrouped)
-                }
+        ZStack {
+            EbookCreamBackground()
+            VStack(spacing: 14) {
+                header
+                statsCard
+                searchBar
+                filterRow
+                content
             }
-            .navigationTitle("笔记 · \(library.highlights(of: book).count)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        ShareLink(item: library.notesMarkdown(for: book)) {
-                            Label("分享 Markdown", systemImage: "square.and.arrow.up")
-                        }
-                        Button {
-                            UIPasteboard.general.string = library.notesMarkdown(for: book)
-                        } label: { Label("拷贝 Markdown", systemImage: "doc.on.doc") }
-                        Button { exporting = true } label: {
-                            Label("存储为 .md 文件", systemImage: "folder")
-                        }
-                    } label: { Image(systemName: "square.and.arrow.up") }
-                }
+            .padding(.horizontal, 18).padding(.top, 18)
+        }
+        .preferredColorScheme(.light)
+        .fileExporter(isPresented: $exporting,
+                      document: YUEMarkdownDocument(text: library.notesMarkdown(for: book)),
+                      contentType: YUEMarkdownDocument.markdownType,
+                      defaultFilename: "\(book.title)-笔记") { _ in }
+        .sheet(item: $editing) { h in YUEHighlightEditorSheet(highlight: h, book: book) }
+    }
+
+    // 日期 + 衬线大标题 + 副题；右上完成/导出玻璃钮（图中加号/三点无对应功能，不做假按钮）
+    private var header: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Date.now, format: .dateTime.month().day().weekday(.wide))
+                    .font(.caption).foregroundStyle(subInk)
+                Text("笔记").font(.system(size: 38, weight: .bold, design: .serif)).foregroundStyle(ink)
+                Text("把每一章，记成你的样子。").font(.subheadline).foregroundStyle(subInk)
             }
-            .fileExporter(isPresented: $exporting,
-                          document: YUEMarkdownDocument(text: library.notesMarkdown(for: book)),
-                          contentType: YUEMarkdownDocument.markdownType,
-                          defaultFilename: "\(book.title)-笔记") { _ in }
-            .sheet(item: $editing) { h in YUEHighlightEditorSheet(highlight: h, book: book) }
+            Spacer()
+            Button("完成") { dismiss() }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(peach)
+                .padding(.horizontal, 16).frame(height: 42)
+                .glass(in: Capsule(), tint: creamTint.opacity(0.25), interactive: true)
+            exportMenu {
+                Image(systemName: "ellipsis").font(.headline).foregroundStyle(ink)
+                    .frame(width: 42, height: 42).contentShape(Circle())
+            }
+            .glass(in: Circle(), tint: creamTint.opacity(0.25), interactive: true)
         }
     }
 
-    private func groupedChapters(_ list: [YUEHighlight]) -> [Int] {
-        Array(Set(list.map(\.chapter))).sorted()
+    private func exportMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+        Menu {
+            ShareLink(item: library.notesMarkdown(for: book)) {
+                Label("分享 Markdown", systemImage: "square.and.arrow.up")
+            }
+            Button { UIPasteboard.general.string = library.notesMarkdown(for: book) } label: {
+                Label("拷贝 Markdown", systemImage: "doc.on.doc")
+            }
+            Button { exporting = true } label: { Label("存储为 .md 文件", systemImage: "folder") }
+        } label: { label() }
+    }
+
+    // 统计玻璃卡：笔记数量 / 已写想法占比环（真实数据）/ 导出（Markdown，无 PDF 假功能）
+    private var statsCard: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: "note.text").font(.title3).foregroundStyle(peach)
+                    .frame(width: 44, height: 44)
+                    .background { RoundedRectangle(cornerRadius: 13, style: .continuous).fill(peach.opacity(0.20)) }
+                Text("笔记数量").font(.caption).foregroundStyle(subInk)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text("\(all.count)").font(.system(size: 30, weight: .bold, design: .serif)).foregroundStyle(ink)
+                    Text("篇").font(.caption).foregroundStyle(subInk)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            divider
+            VStack(spacing: 6) {
+                ZStack {
+                    Circle().stroke(peach.opacity(0.22), lineWidth: 7)
+                    Circle().trim(from: 0, to: all.isEmpty ? 0 : Double(ideaCount) / Double(all.count))
+                        .stroke(LinearGradient(colors: [peach.opacity(0.65), peach],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                                style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text(all.isEmpty ? "0%" : "\(Int((Double(ideaCount) / Double(all.count) * 100).rounded()))%")
+                        .font(.subheadline.weight(.bold)).foregroundStyle(ink)
+                }
+                .frame(width: 62, height: 62)
+                Text("已写想法").font(.caption).foregroundStyle(subInk)
+                Text("\(ideaCount) / \(all.count) 篇").font(.caption2).foregroundStyle(subInk.opacity(0.85))
+            }
+            .frame(maxWidth: .infinity)
+            divider
+            VStack(spacing: 8) {
+                exportMenu {
+                    Label("导出", systemImage: "square.and.arrow.up")
+                        .font(.headline).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(height: 52)
+                        .background { Capsule().fill(LinearGradient(colors: [peach.opacity(0.70), peach],
+                                                                    startPoint: .leading, endPoint: .trailing)) }
+                        .contentShape(Capsule())
+                }
+                .glass(in: Capsule(), tint: peach.opacity(0.35), interactive: true)
+                Text("Markdown").font(.caption).foregroundStyle(subInk)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.leading, 12)
+        }
+        .padding(16)
+        .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.white.opacity(0.42)) }
+        .glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous), tint: creamTint.opacity(0.20))
+    }
+
+    private var divider: some View {
+        Rectangle().fill(subInk.opacity(0.25)).frame(width: 0.7).padding(.vertical, 6)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(subInk)
+            TextField("搜索笔记、章节…", text: $query)
+                .foregroundStyle(ink).autocorrectionDisabled()
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(subInk) }
+                    .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14).frame(height: 46)
+        .background { Capsule().fill(Color.white.opacity(0.45)) }
+        .glass(in: Capsule(), tint: creamTint.opacity(0.20))
+    }
+
+    private var filterRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                filterCapsule("全部", all.count, 0)
+                filterCapsule("划线", all.count - ideaCount, 1)
+                filterCapsule("想法", ideaCount, 2)
+                Menu {
+                    Button { recentFirst = false } label: {
+                        Label("按章节顺序", systemImage: recentFirst ? "list.number" : "checkmark")
+                    }
+                    Button { recentFirst = true } label: {
+                        Label("最近优先", systemImage: recentFirst ? "checkmark" : "clock")
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(recentFirst ? "最近" : "章节").font(.subheadline.weight(.semibold))
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .foregroundStyle(ink).padding(.horizontal, 14).frame(height: 38)
+                    .contentShape(Capsule())
+                }
+                .glass(in: Capsule(), tint: creamTint.opacity(0.20), interactive: true)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func filterCapsule(_ title: String, _ count: Int, _ value: Int) -> some View {
+        Button { filter = value } label: {
+            HStack(spacing: 6) {
+                Text(title).font(.subheadline.weight(filter == value ? .semibold : .regular))
+                Text("\(count)").font(.caption.weight(.semibold))
+                    .padding(.horizontal, 7).frame(height: 20)
+                    .background { Capsule().fill(Color.white.opacity(filter == value ? 0.55 : 0.45)) }
+            }
+            .foregroundStyle(ink).padding(.horizontal, 14).frame(height: 38)
+            .background { if filter == value { Capsule().fill(peach.opacity(0.40)) } }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glass(in: Capsule(), tint: creamTint.opacity(0.20), interactive: true)
+    }
+
+    @ViewBuilder private var content: some View {
+        let list = filtered
+        if all.isEmpty {
+            emptyCard
+        } else if list.isEmpty {
+            VStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.title).foregroundStyle(peach)
+                Text("没有找到笔记").font(.headline).foregroundStyle(ink)
+                Text("换个关键词或筛选看看").font(.subheadline).foregroundStyle(subInk)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 40)
+            .background { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white.opacity(0.42)) }
+            .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: creamTint.opacity(0.20))
+            Spacer()
+        } else {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 2).fill(peach).frame(width: 4, height: 20)
+                        Text("章节笔记").font(.system(size: 20, weight: .bold, design: .serif)).foregroundStyle(ink)
+                        Text("共 \(Set(list.map(\.chapter)).count) 章")
+                            .font(.caption.weight(.semibold)).foregroundStyle(subInk)
+                            .padding(.horizontal, 9).frame(height: 24)
+                            .background { Capsule().fill(Color.white.opacity(0.50)) }
+                        Spacer()
+                        Text(recentFirst ? "按时间排序" : "按章节排序").font(.caption).foregroundStyle(subInk)
+                    }
+                    ForEach(list) { h in row(h) }
+                }
+                .padding(.bottom, 24)
+            }
+        }
+    }
+
+    private var emptyCard: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 16) {
+                VStack(spacing: 14) {
+                    Image(systemName: "book.pages").font(.system(size: 52)).foregroundStyle(peach)
+                        .frame(width: 118, height: 118)
+                        .background { Circle().fill(Color.white.opacity(0.55)) }
+                        .glass(in: Circle(), tint: creamTint.opacity(0.25))
+                    Text("还没有做笔记").font(.system(size: 24, weight: .semibold, design: .serif)).foregroundStyle(ink)
+                    Text("在阅读时，长按页面选择文字\n即可记录你的想法与划线")
+                        .font(.subheadline).foregroundStyle(subInk).multilineTextAlignment(.center)
+                    Button { dismiss() } label: {
+                        Label("去阅读", systemImage: "book")
+                            .font(.headline).foregroundStyle(.white)
+                            .padding(.horizontal, 34).frame(height: 50)
+                            .background { Capsule().fill(LinearGradient(colors: [peach.opacity(0.75), peach],
+                                                                         startPoint: .leading, endPoint: .trailing)) }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .glass(in: Capsule(), tint: peach.opacity(0.35), interactive: true)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 38).padding(.horizontal, 20)
+                .background { RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color.white.opacity(0.42)) }
+                .glass(in: RoundedRectangle(cornerRadius: 30, style: .continuous), tint: creamTint.opacity(0.20))
+                HStack(spacing: 12) {
+                    Image(systemName: "lightbulb").foregroundStyle(peach)
+                        .frame(width: 42, height: 42)
+                        .background { Circle().fill(peach.opacity(0.22)) }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("小提示").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                        Text("长按文字可快速添加笔记").font(.caption).foregroundStyle(subInk)
+                    }
+                    Spacer()
+                }
+                .padding(14)
+                .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.42)) }
+                .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), tint: creamTint.opacity(0.20))
+            }
+            .padding(.bottom, 24)
+        }
     }
 
     private func chapterTitle(_ c: Int) -> String {
@@ -267,31 +477,51 @@ struct YUENotesSheet: View {
     }
 
     private func row(_ h: YUEHighlight) -> some View {
-        Button { go(h); dismiss() } label: {
-            HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 2).fill(Color(hex: h.colorHex)).frame(width: 4)
-                VStack(alignment: .leading, spacing: 6) {
+        // 1.23.420 点一下笔记直接进编辑页；跳原文保留在长按菜单
+        Button { editing = h } label: {
+            HStack(alignment: .top, spacing: 12) {
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: h.colorHex)).frame(width: 5)
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(chapterTitle(h.chapter))
+                        .font(.caption.weight(.semibold)).foregroundStyle(ink)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background { Capsule().fill(Color(hex: h.colorHex).opacity(0.35)) }
                     Text(h.text.trimmingCharacters(in: CharacterSet(charactersIn: "\u{3000} \n")))
-                        .font(.callout).lineLimit(4).foregroundStyle(.primary)
+                        .font(.system(size: 17, weight: .semibold, design: .serif)).lineLimit(2).foregroundStyle(ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if !h.note.isEmpty {
-                        Text(h.note).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+                        Text(h.note).font(.footnote).foregroundStyle(subInk).lineLimit(2)
                     }
-                    Text(h.createdAt, format: .relative(presentation: .named))
-                        .font(.caption2).foregroundStyle(.tertiary)
+                    HStack(spacing: 12) {
+                        Label { Text(h.createdAt, format: .relative(presentation: .named)) }
+                            icon: { Image(systemName: "clock") }
+                        Label("\(h.text.count + h.note.count) 字", systemImage: "doc.text")
+                        Spacer()
+                        Text(h.note.isEmpty ? "划线" : "想法")
+                            .font(.caption2.weight(.semibold)).foregroundStyle(peach)
+                            .padding(.horizontal, 9).frame(height: 22)
+                            .background { Capsule().fill(peach.opacity(0.18)) }
+                    }
+                    .font(.caption).foregroundStyle(subInk)
                 }
             }
+            .padding(14)
+            .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.42)) }
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
+        .buttonStyle(.plain)
+        .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), tint: creamTint.opacity(0.16))
+        .accessibilityHint("点按编辑笔记")
         .contextMenu {
             Button { editing = h } label: { Label("编辑笔记与颜色", systemImage: "square.and.pencil") }
+            Button { go(h); dismiss() } label: { Label("跳到原文", systemImage: "book") }
             Button(role: .destructive) { library.deleteHighlight(h, in: book) } label: { Label("删除", systemImage: "trash") }
-        }
-        .swipeActions(edge: .leading) {
-            Button { editing = h } label: { Label("编辑", systemImage: "square.and.pencil") }.tint(.orange)
         }
     }
 }
 
-/// 编辑高亮颜色与笔记
+/// 编辑高亮颜色与笔记（1.23.421 照定版图：奶油暖底液态玻璃 2.0，原文玻璃卡实时预览高亮色）
 struct YUEHighlightEditorSheet: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.dismiss) private var dismiss
@@ -299,45 +529,158 @@ struct YUEHighlightEditorSheet: View {
     let book: YUEBook
     @State private var note = ""
     @State private var color: UInt32 = YUEHighlightPalette.colors[0]
+    @State private var confirmDelete = false
+    private let ink = Color(red: 0.30, green: 0.20, blue: 0.12)
+    private let subInk = Color(red: 0.55, green: 0.44, blue: 0.34)
+    private let peach = Color(red: 0.95, green: 0.62, blue: 0.38)
+    private let creamTint = Color(red: 1.0, green: 0.85, blue: 0.72)
+
+    private var chapterTitle: String {
+        book.chapters.indices.contains(highlight.chapter)
+            ? book.chapters[highlight.chapter].title : "第 \(highlight.chapter + 1) 章"
+    }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("原文") { Text(highlight.text).font(.callout).lineLimit(8) }
-                Section("颜色") {
-                    HStack(spacing: 16) {
-                        ForEach(YUEHighlightPalette.colors, id: \.self) { hex in
-                            Circle().fill(Color(hex: hex)).frame(width: 32, height: 32)
-                                .overlay(Circle().stroke(Color.primary, lineWidth: color == hex ? 2 : 0))
-                                .onTapGesture { color = hex }
-                        }
+        ZStack {
+            EbookCreamBackground()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    header
+                    VStack(spacing: 4) {
+                        Text("编辑笔记").font(.system(size: 30, weight: .semibold, design: .serif)).foregroundStyle(ink)
+                        Text("高亮与笔记").font(.subheadline).foregroundStyle(subInk)
                     }
-                    .padding(.vertical, 4)
+                    quoteCard
+                    colorRow
+                    noteCard
                 }
-                Section("笔记") { TextEditor(text: $note).frame(minHeight: 120) }
-                Section {
-                    Button("删除高亮", role: .destructive) {
-                        library.deleteHighlight(highlight, in: book)
-                        dismiss()
-                    }
-                }
+                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 28)
             }
-            .navigationTitle("高亮与笔记")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        var h = highlight
-                        h.note = note
-                        h.colorHex = color
-                        library.updateHighlight(h, in: book)
-                        dismiss()
-                    }
-                }
-            }
-            .onAppear { note = highlight.note; color = highlight.colorHex }
         }
-        .presentationDetents([.medium, .large])
+        .preferredColorScheme(.light)
+        .presentationDetents([.large])
+        .onAppear { note = highlight.note; color = highlight.colorHex }
+        .confirmationDialog("删除这条高亮？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("删除高亮", role: .destructive) {
+                library.deleteHighlight(highlight, in: book)
+                dismiss()
+            }
+            Button("取消", role: .cancel) {}
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Button("取消") { dismiss() }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                .padding(.horizontal, 18).frame(height: 42)
+                .glass(in: Capsule(), tint: creamTint.opacity(0.25), interactive: true)
+            Spacer()
+            Button {
+                var h = highlight
+                h.note = note
+                h.colorHex = color
+                library.updateHighlight(h, in: book)
+                dismiss()
+            } label: {
+                Label("保存", systemImage: "checkmark")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                    .padding(.horizontal, 18).frame(height: 42)
+                    .background { Capsule().fill(peach.opacity(0.45)) }
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .glass(in: Capsule(), tint: peach.opacity(0.35), interactive: true)
+        }
+    }
+
+    private var quoteCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Label("原文", systemImage: "quote.opening")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .background { Capsule().fill(Color.white.opacity(0.45)) }
+                    .glass(in: Capsule(), tint: creamTint.opacity(0.20))
+                Spacer()
+                Label(book.author.isEmpty ? "《\(book.title)》" : "《\(book.title)》 \(book.author)",
+                      systemImage: "book")
+                    .font(.caption).foregroundStyle(subInk).lineLimit(1)
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .background { Capsule().fill(Color.white.opacity(0.45)) }
+                    .glass(in: Capsule(), tint: creamTint.opacity(0.20))
+            }
+            // 选中颜色实时预览：原文垫所选高亮色
+            Text(highlight.text.trimmingCharacters(in: CharacterSet(charactersIn: "\u{3000} \n")))
+                .font(.system(size: 19, design: .serif)).foregroundStyle(ink)
+                .lineSpacing(8).lineLimit(8)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(hex: color).opacity(0.55)) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(chapterTitle).font(.caption).foregroundStyle(subInk)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(18)
+        .background { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.white.opacity(0.42)) }
+        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: creamTint.opacity(0.20))
+    }
+
+    private var colorRow: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("高亮颜色").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                Text("轻点选择，实时预览").font(.caption).foregroundStyle(subInk)
+            }
+            Spacer()
+            ForEach(YUEHighlightPalette.colors, id: \.self) { hex in
+                Button { color = hex } label: {
+                    Circle().fill(Color(hex: hex).opacity(0.85)).frame(width: 40, height: 40)
+                        .overlay {
+                            if color == hex {
+                                Image(systemName: "checkmark").font(.headline.weight(.bold)).foregroundStyle(.white)
+                            }
+                        }
+                        .overlay(Circle().stroke(ink.opacity(color == hex ? 0.65 : 0), lineWidth: 2).padding(-4))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("高亮颜色")
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var noteCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Label("我的笔记", systemImage: "square.and.pencil")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .background { Capsule().fill(Color.white.opacity(0.45)) }
+                    .glass(in: Capsule(), tint: creamTint.opacity(0.20))
+                Spacer()
+                Text("\(note.count) 字").font(.caption).foregroundStyle(subInk)
+                Button { confirmDelete = true } label: {
+                    Image(systemName: "trash").font(.subheadline).foregroundStyle(subInk)
+                        .frame(width: 36, height: 36).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glass(in: Circle(), tint: creamTint.opacity(0.20), interactive: true)
+                .accessibilityLabel("删除高亮")
+            }
+            ZStack(alignment: .topLeading) {
+                if note.isEmpty {
+                    Text("写下你的想法…").font(.body).foregroundStyle(subInk.opacity(0.7))
+                        .padding(.top, 8).padding(.leading, 5)
+                }
+                TextEditor(text: $note)
+                    .font(.body).foregroundStyle(ink)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 150)
+            }
+        }
+        .padding(18)
+        .background { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.white.opacity(0.42)) }
+        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: creamTint.opacity(0.20))
     }
 }

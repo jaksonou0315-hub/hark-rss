@@ -1,4 +1,4 @@
-// 阅：编辑信息「网页查找」（1.23.264，2026-12-14）
+// 阅：编辑信息「网页查找」（1.23.264，2026-12-14；1.23.425 照定版图改奶油暖底液态玻璃2.0，功能不变）
 // 「联网查找」（Google Books / Open Library）完全搜不到的书：内置浏览器按书名搜豆瓣或百度，
 // 用户自己点进书页 →「从此页读取」注入 JS 抓封面/书名/作者/译者/出版社/出版年/ISBN/简介 →
 // 确认面板逐项勾选 →「填入」写回编辑信息草稿（仍需在编辑信息里点「完成」保存）。只在阅，不动其它通道。
@@ -196,81 +196,184 @@ struct YUEWebLookupView: View {
         _query = State(initialValue: query)
     }
 
+    // 1.23.425 奶油暖底配色（与电子书主页/编辑信息一致）
+    private static let ink = Color(red: 0.30, green: 0.20, blue: 0.12)
+    private static let gray = Color(red: 0.55, green: 0.44, blue: 0.34)
+    private static let peach = Color(red: 0.95, green: 0.62, blue: 0.38)
+    private static let creamTint = Color(red: 1.0, green: 0.85, blue: 0.72)
+
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                VStack(spacing: 8) {
-                    Picker("", selection: $site) {
-                        ForEach(Site.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("书名", text: $query)
-                            .submitLabel(.search)
-                            .onSubmit { load() }
-                        if !query.isEmpty {
-                            Button { query = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 38)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(.secondarySystemBackground)))
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-
-                ZStack(alignment: .top) {
-                    YUEWebLookupWebView(model: model)
-                    if model.loading {
-                        ProgressView(value: model.progress)
-                            .progressViewStyle(.linear)
-                            .tint(accent)
-                    }
-                }
-
-                Button {
-                    Task { await readPage() }
-                } label: {
-                    if reading { ProgressView().tint(accent) } else { Text("从此页读取") }
-                }
-                .buttonStyle(YUECapsuleButtonStyle(fill: Color(red: 235/255, green: 236/255, blue: 231/255),
-                                                   foreground: accent, width: .fill))
-                .disabled(reading)
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 10)
+        ZStack {
+            EbookCreamBackground()
+            VStack(spacing: 12) {
+                topBar
+                siteBar
+                searchBar
+                webCard
+                readButton
             }
-            .navigationTitle("网页查找")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button { model.webView?.goBack() } label: { Image(systemName: "chevron.backward") }
-                        .disabled(!model.canGoBack)
-                    Button { model.webView?.reload() } label: { Image(systemName: "arrow.clockwise") }
-                }
-            }
-            .onChange(of: site) { _, _ in load() }
-            .onAppear { if model.webView?.url == nil { load() } }
-            .sheet(item: $found) { info in
-                YUEWebLookupConfirmView(info: info, current: current, accent: accent) { fill in
-                    onFill(fill)
-                    found = nil
-                    dismiss()
-                }
-                .presentationDetents([.large])
-            }
-            .alert("提示", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-                Button("好") { notice = nil }
-            } message: { Text(notice ?? "") }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
         }
-        .tint(accent)
+        .environment(\.colorScheme, .light)
+        .tint(Self.peach)
+        .onChange(of: site) { _, _ in load() }
+        .onAppear { if model.webView?.url == nil { load() } }
+        .sheet(item: $found) { info in
+            YUEWebLookupConfirmView(info: info, current: current, accent: accent) { fill in
+                onFill(fill)
+                found = nil
+                dismiss()
+            }
+            .presentationDetents([.large])
+        }
+        .alert("提示", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("好") { notice = nil }
+        } message: { Text(notice ?? "") }
+    }
+
+    // 顶栏：取消玻璃胶囊 · 网页查找 · 后退/刷新玻璃胶囊
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Button { dismiss() } label: {
+                Text("取消").font(.system(size: 16, weight: .semibold)).foregroundStyle(Self.gray)
+                    .padding(.horizontal, 18).frame(height: 42).contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .background { Capsule().fill(Color.white.opacity(0.45)) }
+            .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
+            Spacer(minLength: 0)
+            Text("网页查找")
+                .font(.system(size: 21, weight: .bold, design: .serif))
+                .foregroundStyle(Self.ink).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            HStack(spacing: 2) {
+                Button { model.webView?.goBack() } label: {
+                    Image(systemName: "chevron.backward").font(.system(size: 16, weight: .semibold))
+                        .frame(width: 38, height: 42).contentShape(Rectangle())
+                }
+                .disabled(!model.canGoBack)
+                .opacity(model.canGoBack ? 1 : 0.35)
+                Button { model.webView?.reload() } label: {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 16, weight: .semibold))
+                        .frame(width: 38, height: 42).contentShape(Rectangle())
+                }
+            }
+            .foregroundStyle(Self.ink)
+            .buttonStyle(.plain)
+            .background { Capsule().fill(Color.white.opacity(0.45)) }
+            .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
+        }
+    }
+
+    // 豆瓣 / 百度分段玻璃胶囊（照定版图，选中白胶囊）
+    private var siteBar: some View {
+        HStack(spacing: 4) {
+            ForEach(Site.allCases) { s in
+                Button { site = s } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: s == .douban ? "leaf.fill" : "pawprint.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(s == .douban ? Color(red: 0.10, green: 0.72, blue: 0.28)
+                                                           : Color(red: 0.20, green: 0.40, blue: 0.95))
+                        Text(s.rawValue).font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(site == s ? Self.ink : Self.gray)
+                    }
+                    .frame(maxWidth: .infinity).frame(height: 40)
+                    .background {
+                        if site == s { Capsule().fill(Color.white.opacity(0.75)) }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background { Capsule().fill(Color.white.opacity(0.30)) }
+        .glass(in: Capsule(), tint: Self.creamTint.opacity(0.22), interactive: true)
+    }
+
+    // 搜索玻璃框
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Self.gray)
+            TextField("书名", text: $query)
+                .font(.system(size: 17))
+                .foregroundStyle(Self.ink)
+                .submitLabel(.search)
+                .onSubmit { load() }
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Self.gray.opacity(0.55))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 52)
+        .background { Capsule().fill(Color.white.opacity(0.45)) }
+        .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
+    }
+
+    // 网页装进圆角玻璃卡（网页本身不染色，玻璃只在框上）
+    private var webCard: some View {
+        ZStack(alignment: .top) {
+            YUEWebLookupWebView(model: model)
+            if model.loading {
+                ProgressView(value: model.progress)
+                    .progressViewStyle(.linear)
+                    .tint(Self.peach)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.65), lineWidth: 1)
+        }
+        .shadow(color: Color(red: 0.55, green: 0.38, blue: 0.20).opacity(0.18), radius: 14, x: 0, y: 6)
+    }
+
+    // 底部「从此页读取」大玻璃胶囊（照定版图；副题写真实用途，不写假分钟）
+    private var readButton: some View {
+        Button {
+            Task { await readPage() }
+        } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.55))
+                    if reading {
+                        ProgressView().tint(Self.peach)
+                    } else {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(Self.ink)
+                    }
+                }
+                .frame(width: 56, height: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("从此页读取")
+                        .font(.system(size: 21, weight: .bold, design: .serif))
+                        .foregroundStyle(Self.ink)
+                    Text("读取封面 · 简介 · 出版社")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Self.gray)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background { Circle().fill(Self.ink) }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 78)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(reading)
+        .background { Capsule().fill(Color.white.opacity(0.40)) }
+        .glass(in: Capsule(), tint: Self.creamTint.opacity(0.30), interactive: true)
     }
 
     private func searchURL() -> URL? {
@@ -412,7 +515,9 @@ struct YUEWebLookupConfirmView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            ZStack {
+                EbookCreamBackground()
+                List {
                 if let url = info.coverURL {
                     row(.cover, "封面") {
                         AsyncImage(url: url) { phase in
@@ -429,6 +534,8 @@ struct YUEWebLookupConfirmView: View {
                 textRow(.pubYear, "出版年", info.pubYear)
                 textRow(.isbn, "ISBN", info.isbn)
                 textRow(.summary, "简介", info.summary)
+                }
+                .scrollContentBackground(.hidden)
             }
             .navigationTitle("从此页读取")
             .navigationBarTitleDisplayMode(.inline)
@@ -448,7 +555,8 @@ struct YUEWebLookupConfirmView: View {
                 Button("好") { notice = nil }
             } message: { Text(notice ?? "") }
         }
-        .tint(accent)
+        .environment(\.colorScheme, .light)
+        .tint(Color(red: 0.95, green: 0.62, blue: 0.38))
     }
 
     @ViewBuilder
@@ -482,6 +590,7 @@ struct YUEWebLookupConfirmView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowBackground(Color.white.opacity(0.45))
     }
 
     private func apply() async {
