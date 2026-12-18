@@ -93,6 +93,7 @@ struct YUEAuthorView: View {
             }
             ArtistTopGlass(scroll: scroll)
         }
+        .environment(\.colorScheme, .dark) // 1.23.447 作者页背景海军蓝，文字翻白
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .hideTopEdge()

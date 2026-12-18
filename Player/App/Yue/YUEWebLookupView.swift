@@ -255,10 +255,12 @@ struct YUEWebLookupView: View {
                 }
                 .disabled(!model.canGoBack)
                 .opacity(model.canGoBack ? 1 : 0.35)
+                .accessibilityLabel("网页后退")
                 Button { model.webView?.reload() } label: {
                     Image(systemName: "arrow.clockwise").font(.system(size: 16, weight: .semibold))
                         .frame(width: 38, height: 42).contentShape(Rectangle())
                 }
+                .accessibilityLabel("刷新网页")
             }
             .foregroundStyle(Self.ink)
             .buttonStyle(.plain)
@@ -308,6 +310,8 @@ struct YUEWebLookupView: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Self.gray.opacity(0.55))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+                .hit44(10)
             }
         }
         .padding(.horizontal, 16)

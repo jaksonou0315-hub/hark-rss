@@ -176,6 +176,7 @@ struct YUEEPUBReaderView: View {
                     Spacer()
                     circleButton("magnifyingglass") { showSearch = true }
                     circleButton("highlighter") { showNotes = true }
+                    .accessibilityLabel("笔记")
                     // 1.23.419 书签标识在笔记旁，可点加/取消本章书签（EPUB 按章记，目录书签里打开）
                     circleButton(isBookmarked ? "bookmark.fill" : "bookmark", active: isBookmarked) { toggleBookmark() }
                         .accessibilityLabel(isBookmarked ? "取消书签" : "添加书签")
@@ -204,7 +205,7 @@ struct YUEEPUBReaderView: View {
                             YUETOCSheet(book: book, current: chapter,
                                      go: { go(to: $0) },
                                      open: { go(to: $0.chapter) })
-                                .frame(minWidth: 360, idealWidth: 400, minHeight: 520)
+                                .yueReaderPopover446(idealWidth: 400, minHeight: 520)
                                 .presentationDetents([.medium, .large])
                         }
                     bottomButton(theme.isDark ? "sun.max" : "moon", theme.isDark ? "日间" : "夜间") {
@@ -216,8 +217,8 @@ struct YUEEPUBReaderView: View {
                             YUEReaderSettings(fontSize: $fontSize, lineSpacing: $lineSpacing, theme: $theme, mode: $mode,
                                            font: $font, conversion: $conversion, accent: accent)
                                 .tint(accent)
-                                .frame(minWidth: 380, idealWidth: 420, minHeight: 560)
-                                .presentationDetents([.height(620), .large])
+                                .yueReaderPopover446(idealWidth: 420, minHeight: 560)
+                                .presentationDetents([.height(YUEPopoverCap446.settingsDetent), .large])
                                 .presentationDragIndicator(.visible)
                         }
                 }
@@ -239,6 +240,8 @@ struct YUEEPUBReaderView: View {
         }
         .foregroundStyle(active ? Color(red: 0.92, green: 0.58, blue: 0.36)
                          : theme.isDark ? .primary : Color(red: 0.30, green: 0.20, blue: 0.12))
+        .accessibilityLabel(IconA11y443.label(icon))
+        .hit44(4)
     }
 
     // MARK: 书签（1.23.419，EPUB 按章：用本章纯文本做片段，与目录书签共用同一套存储）

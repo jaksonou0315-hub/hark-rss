@@ -1,379 +1,372 @@
 import SwiftUI
 
-// 1.23.274 阅 iPhone 主页「液态玻璃 2.0」：
-// 背景 = 当前阅读这本书的封面（铺满、模糊、压暗）；上半屏 = 封面 +「当前阅读」书名作者 + 已读 / 剩余 +「继续阅读」朱红玻璃钮；
-// 下半屏 =「阅读目标」大玻璃卡（金色枯笔圆相 / 今日还差 / 连续·最长 / 本周七点 / 年度读完 + 刻度）；
-// 再下面 =「书库」排（最近三本），「显示更多 ›」推入书架页。尺寸全按实际屏幕宽高算。
+// 1.23.444 电子书主页真机不对修复：
+// 根因：1.23.413 的奶油书架改在 ReadingHomeView 上，但那个页面全工程没有任何入口打开它；
+// 真入口是媒体库右上角电子书 → YUEEbookChannel → YUELibraryView → iPhone 走本页 YUEPhoneHome，
+// 一直是旧的深色「閱」封面背景页，所以 441 真机还是旧样子。
+// 本版把定版图（奶油暖底、日期问候、继续阅读大玻璃卡、阅读目标+本周、我的书架/最近上架木质层板）
+// 落到真入口本页，数据走阅自己的真实进度与阅读分钟（不写假分钟）；无搜索标识、不加图中底部菜单，
+// 右上加号保留导入/Wi-Fi 传书/自动补全，点书进详情（zoom 照旧），继续阅读直达阅读器。
 
 struct YUEPhoneHome: View {
     @EnvironmentObject var library: YUELibrary
     @EnvironmentObject var stats: YUEReadingStats
     var onRead: (YUEBook) -> Void
 
-    var body: some View {
-        GeometryReader { g in
-            ScrollView(.vertical) {
-                page(g.size)
-            }
-            .scrollIndicators(.hidden)
-        }
-        .background { YUECoverBackdrop(book: library.backdropBook) }
-        .toolbar(.hidden, for: .navigationBar)
-        .environment(\.colorScheme, .dark)
-    }
+    @State private var importing = false
+    @State private var showWiFi = false
+    @State private var editingGoal = false
+    @AppStorage("autoFetchMetadata") private var autoFetchMetadata = true
 
-    private func page(_ size: CGSize) -> some View {
-        let w: CGFloat = max(0, min(size.width, 640) - 40)
-        return VStack(alignment: .leading, spacing: 24) {
-            header
-            heroSection(width: w, screen: size)
-            YUEGoalsGlassCard(width: w)
-            YUEHomeLibraryRow(width: w)
-        }
-        .frame(width: w, alignment: .leading)
-        .padding(.bottom, 40)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text("閱")
-                .font(YUEInk.serif(30, .bold))
-                .foregroundStyle(YUEInk.ivory)
-            YUESeal(text: "书", size: 22)
-            Spacer(minLength: 0)
-        }
-        .padding(.top, 8)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    @ViewBuilder private func heroSection(width: CGFloat, screen: CGSize) -> some View {
-        if let b = library.currentlyReading {
-            YUEHomeHero(book: b, width: width, screenHeight: screen.height, onRead: onRead)
-        }
-    }
-}
-
-// MARK: - 当前阅读（上半屏）
-
-struct YUEHomeHero: View {
-    @EnvironmentObject var library: YUELibrary
-    let book: YUEBook
-    let width: CGFloat
-    let screenHeight: CGFloat
-    var onRead: (YUEBook) -> Void
-
-    /// 封面高：屏高 32%，夹在 180–340，且宽不超过内容宽 55%
-    private var coverH: CGFloat {
-        let h: CGFloat = min(max(screenHeight * 0.32, 180), 340)
-        return min(h, width * 0.55 * 1.5)
-    }
+    private static let ink = Color(red: 0.23, green: 0.16, blue: 0.11)
+    private static let sub = Color(red: 0.45, green: 0.36, blue: 0.28)
+    private static let amber = ReadingHomeView.amber
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            YUECover(book: book)
-                .frame(width: coverH / 1.5, height: coverH)
-                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(YUEInk.rim, lineWidth: 0.8))
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 20)
-            titleBlock
-            YUEGoldRule().padding(.vertical, 12)
-            statusRow
-        }
-        .frame(minHeight: screenHeight * 0.46, alignment: .bottom)
-    }
-
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("当前阅读")
-                .font(YUEInk.serif(15))
-                .foregroundStyle(YUEInk.gold)
-            Text(book.title)
-                .font(YUEInk.serif(30, .bold))
-                .foregroundStyle(YUEInk.ivory)
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
-            Text(book.author)
-                .font(YUEInk.serif(15))
-                .foregroundStyle(YUEInk.ivory.opacity(0.72))
-                .lineLimit(1)
-        }
-    }
-
-    private var progressText: String {
-        let pct = Int(library.percent(of: book) * 100)
-        return "已读 \(pct)% · 剩余约 \(library.minutesLeft(of: book)) 分钟"
-    }
-
-    private var statusRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 12) {
-                statusText
-                Spacer(minLength: 8)
-                readButton
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                statusText
-                readButton
-            }
-        }
-    }
-
-    private var statusText: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(progressText)
-                .font(YUEInk.serif(14))
-                .foregroundStyle(YUEInk.ivory.opacity(0.85))
-                .lineLimit(1)
-                .fixedSize()
-            YUEHairline(value: library.percent(of: book))
-                .frame(width: 150)
-        }
-    }
-
-    private var readButton: some View {
-        Button("继续阅读") { onRead(book) }
-            .buttonStyle(YUEVermilionButtonStyle())
-            .fixedSize()
-    }
-}
-
-// MARK: - 阅读目标（下半屏大玻璃卡）
-
-struct YUEGoalsGlassCard: View {
-    @EnvironmentObject var stats: YUEReadingStats
-    let width: CGFloat
-    @State private var editing = false
-
-    private static let weekdays: [String] = ["一", "二", "三", "四", "五", "六", "日"]
-
-    private var inner: CGFloat { max(0, width - 40) }
-    private var ensoSize: CGFloat { min(inner * 0.44, 170) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            header
-            HStack(alignment: .center, spacing: 18) {
-                ensoButton
-                rightColumn
-            }
-            YUEGoldRule()
-            yearBlock
-        }
-        .padding(20)
-        .frame(width: width, alignment: .leading)
-        .yueGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .sheet(isPresented: $editing) { YUEGoalSettings().presentationDetents([.height(300)]) }
-    }
-
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("阅读目标")
-                .font(YUEInk.serif(20, .bold))
-                .foregroundStyle(YUEInk.gold)
-            Spacer()
-            Button { editing = true } label: {
-                Text("调整")
-                    .font(YUEInk.serif(16))
-                    .foregroundStyle(YUEInk.gold)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .frame(height: 28)
-    }
-
-    /// 圆相（点了也打开「调整阅读目标」，同原来的圆环）
-    private var ensoButton: some View {
-        Button { editing = true } label: {
-            ZStack {
-                YUEEnso(progress: stats.todayProgress, lineWidth: max(6, ensoSize * 0.06))
-                VStack(spacing: 0) {
-                    Text("\(stats.todayMinutes)")
-                        .font(YUEInk.serif(ensoSize * 0.30, .medium).monospacedDigit())
-                        .foregroundStyle(YUEInk.ivory)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                    Text("/\(stats.dailyGoal) 分钟")
-                        .font(YUEInk.serif(13))
-                        .foregroundStyle(YUEInk.gold)
-                        .lineLimit(1)
-                }
-                .padding(ensoSize * 0.16)
-            }
-            .frame(width: ensoSize, height: ensoSize)
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("今日阅读 \(stats.todayMinutes) / \(stats.dailyGoal) 分钟")
-    }
-
-    private var todayLine: Text {
-        if stats.todayProgress >= 1 {
-            return Text("今日 ").foregroundStyle(YUEInk.ivory) + Text("目标达成").foregroundStyle(YUEInk.gold)
-        }
-        let left: Int = max(0, stats.dailyGoal - stats.todayMinutes)
-        return Text("今日 ").foregroundStyle(YUEInk.ivory) + Text("还差 \(left) 分钟").foregroundStyle(YUEInk.gold)
-    }
-
-    private var rightColumn: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            todayLine
-                .font(YUEInk.serif(17, .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text("连续 \(stats.streak) 天 · 最长 \(stats.longestStreak) 天")
-                .font(YUEInk.serif(15))
-                .foregroundStyle(YUEInk.ivory.opacity(0.9))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            weekDots
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var weekDots: some View {
-        let days: [Date] = stats.week
-        return HStack(spacing: 0) {
-            ForEach(0..<7, id: \.self) { i in
-                dot(days[i], label: Self.weekdays[i])
-            }
-        }
-    }
-
-    private func dot(_ d: Date, label: String) -> some View {
-        let met: Bool = stats.met(d)
-        let today: Bool = Calendar.current.isDateInToday(d)
-        let ring: Color = today ? YUEInk.vermilionLight : YUEInk.ivory.opacity(0.45)
-        return VStack(spacing: 5) {
-            ZStack {
-                Circle().fill(met ? YUEInk.gold : Color.clear)
-                Circle().stroke(met ? YUEInk.gold : ring, lineWidth: 1)
-            }
-            .frame(width: 9, height: 9)
-            Text(label)
-                .font(YUEInk.serif(12))
-                .foregroundStyle(today ? YUEInk.vermilionLight : YUEInk.ivory.opacity(0.75))
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var yearText: String {
-        let y = String(Calendar.current.component(.year, from: .now))
-        return "\(y) 年已读完 \(stats.finishedThisYear) / \(stats.yearlyGoal) 本"
-    }
-
-    private var yearBlock: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(yearText)
-                .font(YUEInk.serif(16, .medium))
-                .foregroundStyle(YUEInk.gold)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            YUEYearTicks(done: stats.finishedThisYear, total: stats.yearlyGoal)
-                .frame(height: 14)
-        }
-    }
-}
-
-// MARK: - 主页「书库」排：最近三本，「显示更多 ›」推入书架页
-
-struct YUEHomeLibraryRow: View {
-    @EnvironmentObject var library: YUELibrary
-    let width: CGFloat
-
-    private var spacing: CGFloat { 14 }
-    private var cellW: CGFloat { max(1, (width - spacing * 2) / 3) }
-    private var coverH: CGFloat { cellW * 1.5 }
-
-    var body: some View {
-        let items: [YUEBook] = Array(library.recentOrder.prefix(3))
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 16) {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 22) {
                 header
-                shelf(items)
+                if library.books.isEmpty {
+                    emptyCard
+                } else {
+                    continueSection
+                    goalRow
+                    shelfSection
+                    recentSection
+                }
             }
+            .padding(.top, 8)
+            .padding(.bottom, 40)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.hidden)
+        .background { EbookCreamBackground() }
+        .foregroundStyle(Self.ink)
+        .toolbar(.hidden, for: .navigationBar)
+        .environment(\.colorScheme, .light)
+        .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
+        .sheet(isPresented: $editingGoal) { YUEGoalSettings().presentationDetents([.height(300)]) }
     }
+
+    // MARK: 头部：日期 + 问候（无搜索标识），右上加号添加
 
     private var header: some View {
         HStack(alignment: .center) {
-            HStack(spacing: 8) {
-                Text("书库")
-                    .font(YUEInk.serif(20, .bold))
-                    .foregroundStyle(YUEInk.ivory)
-                YUESeal(text: "书", size: 20)
-            }
-            .padding(.horizontal, 16)
-            .frame(height: 44)
-            .yueGlass(Capsule())
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            Spacer()
-            NavigationLink(value: YUEShelfRoute.shelf) {
-                HStack(spacing: 2) {
-                    Text("显示更多")
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                }
-                .font(YUEInk.serif(16))
-                .foregroundStyle(YUEInk.gold)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private func shelf(_ items: [YUEBook]) -> some View {
-        ZStack(alignment: .topLeading) {
-            plank
-            HStack(alignment: .top, spacing: spacing) {
-                ForEach(0..<3, id: \.self) { i in
-                    slot(items, i)
-                }
-            }
-        }
-        .frame(width: width, alignment: .topLeading)
-    }
-
-    /// 玻璃搁板：横在封面底边
-    private var plank: some View {
-        Color.clear
-            .frame(width: width + 12, height: 8)
-            .yueGlass(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            .offset(x: -6, y: coverH - 3)
-    }
-
-    @ViewBuilder private func slot(_ items: [YUEBook], _ i: Int) -> some View {
-        if i < items.count {
-            cell(items[i])
-        } else {
-            Color.clear.frame(width: cellW, height: 1)
-        }
-    }
-
-    private func cell(_ b: YUEBook) -> some View {
-        NavigationLink(value: YUEZoom.route(b, "yhome")) {
-            VStack(spacing: 6) {
-                YUECover(book: b)
-                    .frame(width: cellW, height: coverH)
-                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(YUEInk.rim, lineWidth: 0.8))
-                    .bookZoomSource(YUEZoom.src(b.id, "yhome"), corner: 4)      // 1.23.269 封面 → 详情页 zoom
-                    .padding(.bottom, 6)
-                Text(b.title)
-                    .font(YUEInk.serif(14, .medium))
-                    .foregroundStyle(YUEInk.ivory)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                Text(library.percentLabel(of: b))
-                    .font(YUEInk.serif(12))
-                    .foregroundStyle(YUEInk.gold)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(ReadingHomeView.dateLine)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Self.amber)
+                Text(ReadingHomeView.greeting)
+                    .font(.system(size: 32, weight: .semibold, design: .serif))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text("今天也留一点时间给自己。")
+                    .font(.subheadline)
+                    .foregroundStyle(Self.sub)
             }
-            .frame(width: cellW)
+            Spacer(minLength: 8)
+            Menu {
+                Button { importing = true } label: { Label("从「文件」导入", systemImage: "folder") }
+                Button { showWiFi = true } label: { Label("Wi‑Fi 传书", systemImage: "wifi") }
+                Divider()
+                Toggle(isOn: $autoFetchMetadata) { Label("导入后联网补全封面与简介", systemImage: "sparkles") }
+            } label: {
+                Image(systemName: "plus").font(.headline)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .glass(in: Circle(), interactive: true)
+            .accessibilityLabel("添加书籍")
+        }
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var emptyCard: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "books.vertical").font(.system(size: 46)).foregroundStyle(Self.amber)
+            Text("还没有电子书").font(.headline)
+            Text("点右上角加号从「文件」导入，或到「文件源」里长按放电子书的文件夹，选「添加到阅读库」→「电子书」。支持 EPUB、PDF 和 TXT。")
+                .font(.footnote)
+                .foregroundStyle(Self.sub)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.white.opacity(0.38)) }
+        .glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.top, 30)
+    }
+
+    // MARK: 区头
+
+    private func sectionHeader(_ title: String, sub: String? = nil, trailing: String,
+                               route: YUEShelfRoute = .shelf) -> some View {
+        NavigationLink(value: route) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 22, weight: .semibold, design: .serif))
+                    if let sub { Text(sub).font(.caption).foregroundStyle(Self.sub) }
+                }
+                Spacer()
+                Text(trailing).font(.subheadline).foregroundStyle(Self.sub)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Self.sub)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .accessibilityLabel("\(title)，\(trailing)")
+    }
+
+    // MARK: 继续阅读大玻璃卡
+
+    @ViewBuilder private var continueSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("继续阅读", trailing: "全部")
+            if let b = library.currentlyReading {
+                Button { onRead(b) } label: { continueCard(b, started: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("继续阅读 \(b.title)")
+            } else if let b = library.books.max(by: { $0.addedAt < $1.addedAt }) {
+                NavigationLink(value: YUEZoom.route(b, "yhome")) { continueCard(b, started: false) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("最近上架 \(b.title)，还未开始")
+            }
+        }
+    }
+
+    private func continueCard(_ b: YUEBook, started: Bool) -> some View {
+        let pct = min(1, max(0, library.percent(of: b)))
+        let loc = library.locationTitle(of: b)
+        return HStack(alignment: .top, spacing: 16) {
+            cover(b, width: 104)
+                .bookZoomSource(YUEZoom.src(b.id, "yhome"), corner: 8)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(started ? (loc.isEmpty ? "正在读" : "正在读 · \(loc)") : "最近上架 · 还未开始")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Self.sub)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(Capsule().fill(.white.opacity(0.55)))
+                Text(b.title)
+                    .font(.system(size: 24, weight: .semibold, design: .serif))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                if !b.author.isEmpty {
+                    Text(b.author).font(.subheadline).foregroundStyle(Self.sub)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                if let s = b.summary, !s.isEmpty {
+                    Text(s).font(.footnote).foregroundStyle(Self.sub)
+                        .lineLimit(2).minimumScaleFactor(0.85)
+                }
+                Spacer(minLength: 4)
+                Capsule().fill(Color.black.opacity(0.10)).frame(height: 4)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { g in
+                            Capsule().fill(Self.amber).frame(width: max(4, g.size.width * pct))
+                        }
+                    }
+                HStack {
+                    Text("已读 \(Int((pct * 100).rounded()))%")
+                    Spacer()
+                    Text(pct >= 0.999 ? "已读完" : "还剩约 \(library.minutesLeft(of: b)) 分钟")
+                }
+                .font(.caption)
+                .foregroundStyle(Self.sub)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            }
+            VStack(spacing: 4) {
+                Spacer()
+                Image(systemName: "play.fill").font(.title3)
+                    .foregroundStyle(Color(white: 0.12))
+                    .frame(width: 52, height: 52)
+                    .glass(in: Circle(), interactive: true)
+                Text("继续 →").font(.caption).foregroundStyle(Self.sub)
+            }
+        }
+        .padding(16)
+        .frame(minHeight: 188)
+        .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.white.opacity(0.38)) }
+        .glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 16)
+        .contentShape(Rectangle())
+    }
+
+    /// 2:3 封面 + 书脊侧阴影 + 页边高光
+    private func cover(_ b: YUEBook, width: CGFloat) -> some View {
+        YUECover(book: b)
+            .frame(width: width, height: width * 1.5)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.18)).frame(width: 5) }
+            .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.35)).frame(width: 1.5) }
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 6)
+    }
+
+    // MARK: 阅读目标 + 本周（真实分钟）
+
+    private var goalRow: some View {
+        HStack(alignment: .top, spacing: 12) {
+            goalCard
+            weekCard
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var goalCard: some View {
+        Button { editingGoal = true } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "target").foregroundStyle(Self.amber)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("阅读目标").font(.headline)
+                        Text("今日 · \(ReadingHomeView.dateLine)")
+                            .font(.caption).foregroundStyle(Self.sub)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                }
+                HStack(spacing: 14) {
+                    ZStack {
+                        Circle().stroke(Color.black.opacity(0.08), lineWidth: 10)
+                        Circle().trim(from: 0, to: max(0.02, stats.todayProgress))
+                            .stroke(Self.amber, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        VStack(spacing: 1) {
+                            Text("\(Int((stats.todayProgress * 100).rounded()))%").font(.title3.bold())
+                            Text("\(stats.todayMinutes) / \(stats.dailyGoal) 分钟")
+                                .font(.caption2).foregroundStyle(Self.sub)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                    }
+                    .frame(width: 92, height: 92)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(stats.todayProgress >= 1 ? "目标达成" : "再读 \(max(0, stats.dailyGoal - stats.todayMinutes)) 分钟")
+                            .font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(stats.todayProgress >= 1 ? "今天读得很棒" : "即可完成今日目标")
+                            .font(.caption).foregroundStyle(Self.sub)
+                    }
+                }
+                if stats.streak > 0 {
+                    Label("连续阅读 \(stats.streak) 天", systemImage: "flame.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Self.amber)
+                        .padding(.horizontal, 9)
+                        .frame(height: 26)
+                        .background(Capsule().fill(.white.opacity(0.55)))
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.white.opacity(0.38)) }
+            .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("阅读目标，今日 \(stats.todayMinutes) / \(stats.dailyGoal) 分钟，点按调整")
+    }
+
+    private var weekCard: some View {
+        let days = stats.week
+        let mins = days.map { stats.minutes(on: $0) }
+        let peak = max(1, mins.max() ?? 1)
+        let total = mins.reduce(0, +)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("本周").font(.headline)
+            HStack(alignment: .bottom, spacing: 5) {
+                ForEach(0..<7, id: \.self) { i in
+                    let today = Calendar.current.isDateInToday(days[i])
+                    VStack(spacing: 6) {
+                        Text(["一", "二", "三", "四", "五", "六", "日"][i])
+                            .font(.caption2)
+                            .foregroundStyle(today ? Self.amber : Self.sub)
+                        Capsule()
+                            .fill(mins[i] > 0 ? Self.amber.opacity(0.85) : Color.black.opacity(0.10))
+                            .frame(width: 10, height: 22 + 44 * CGFloat(mins[i]) / CGFloat(peak))
+                    }
+                }
+            }
+            .frame(height: 92, alignment: .bottom)
+            Text(total >= 60 ? "共 \(total / 60) 小时 \(total % 60) 分" : "共 \(total) 分钟")
+                .font(.caption).foregroundStyle(Self.sub)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .padding(16)
+        .background { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.white.opacity(0.38)) }
+        .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("本周阅读共 \(total) 分钟")
+    }
+
+    // MARK: 我的书架 / 最近上架：木质层板立放 2:3 封面
+
+    private var shelfSection: some View {
+        let sorted = library.books.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("我的书架", sub: "木质层板 · 正在收藏", trailing: "管理")
+            plank(sorted, source: "yshelf444")
+        }
+    }
+
+    private var recentSection: some View {
+        let recent = Array(library.books.sorted { $0.addedAt > $1.addedAt }.prefix(12))
+        return VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("最近上架", sub: "2:3 封面 · 立放陈列", trailing: "查看全部", route: .recent)
+            plank(recent, source: "yrecent444")
+        }
+    }
+
+    private func plank(_ books: [YUEBook], source: String) -> some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .bottom, spacing: 14) {
+                    ForEach(books) { b in
+                        NavigationLink(value: YUEZoom.route(b, source)) {
+                            cover(b, width: 92)
+                                .overlay(alignment: .bottom) {
+                                    Text(b.title)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .padding(.horizontal, 6).padding(.vertical, 4)
+                                        .frame(maxWidth: .infinity)
+                                        .background(LinearGradient(colors: [.clear, .black.opacity(0.55)],
+                                                                   startPoint: .top, endPoint: .bottom))
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                .bookZoomSource(YUEZoom.src(b.id, source), corner: 5)
+                        }
+                        .buttonStyle(.plain)
+                        .lockedContextMenu {
+                            Button(role: .destructive) { library.remove(b) } label: {
+                                Label("从阅读库移除", systemImage: "trash")
+                            }
+                        }
+                        .accessibilityLabel(b.title)
+                    }
+                }
+                .padding(.horizontal, 20).padding(.top, 6)
+            }
+            .scrollIndicators(.hidden)
+            // 木质层板：暖棕渐变 + 顶面高光 + 下方阴影，书立在板上
+            ZStack(alignment: .top) {
+                LinearGradient(colors: [Color(red: 0.62, green: 0.42, blue: 0.26),
+                                        Color(red: 0.48, green: 0.31, blue: 0.19),
+                                        Color(red: 0.36, green: 0.23, blue: 0.14)],
+                               startPoint: .top, endPoint: .bottom)
+                Rectangle().fill(.white.opacity(0.35)).frame(height: 1.5)
+            }
+            .frame(height: 14)
+            .shadow(color: Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.45), radius: 8, x: 0, y: 7)
+            .padding(.top, -1)
+            .allowsHitTesting(false)
+        }
     }
 }

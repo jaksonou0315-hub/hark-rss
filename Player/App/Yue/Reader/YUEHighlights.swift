@@ -266,6 +266,8 @@ struct YUENotesSheet: View {
                     .frame(width: 42, height: 42).contentShape(Circle())
             }
             .glass(in: Circle(), tint: creamTint.opacity(0.25), interactive: true)
+            .accessibilityLabel("导出笔记")
+            .hit44(1)
         }
     }
 
@@ -345,6 +347,8 @@ struct YUENotesSheet: View {
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(subInk) }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("清除搜索")
+                    .hit44(10)
             }
         }
         .padding(.horizontal, 14).frame(height: 46)
@@ -644,6 +648,7 @@ struct YUEHighlightEditorSheet: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .hit44(2)
                 .accessibilityLabel("高亮颜色")
             }
         }
@@ -666,6 +671,7 @@ struct YUEHighlightEditorSheet: View {
                 }
                 .buttonStyle(.plain)
                 .glass(in: Circle(), tint: creamTint.opacity(0.20), interactive: true)
+                .hit44(4)
                 .accessibilityLabel("删除高亮")
             }
             ZStack(alignment: .topLeading) {

@@ -340,6 +340,8 @@ struct YUEEditBookInfoView: View {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(Self.gray.opacity(0.6))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("清除\(label)")
+                    .hit44(10)
                 }
             }
             .padding(.horizontal, 16).frame(height: 52)

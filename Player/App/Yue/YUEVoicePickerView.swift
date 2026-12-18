@@ -359,6 +359,8 @@ struct YUEVoicePickerView: View {
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(fav ? "取消收藏声音" : "收藏声音")
+            .hit44(2)
         }
         .padding(.vertical, 10)
         .accessibilityAddTraits(selected ? .isSelected : [])

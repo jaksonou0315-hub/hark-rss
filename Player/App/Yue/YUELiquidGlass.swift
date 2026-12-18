@@ -17,16 +17,16 @@ enum YUEInk {
     static let vermilion = Color(red: 0.800, green: 0.247, blue: 0.157)
     /// 浅朱（深底上的朱红文字）
     static let vermilionLight = Color(red: 0.957, green: 0.502, blue: 0.396)
-    /// 玻璃的暖粉象牙染色
-    static let glassTint = Color(red: 1.0, green: 0.902, blue: 0.867).opacity(0.16)
+    /// 玻璃染色：1.23.447 暖粉染色全清，改中性白（奶油底/金/朱红前景保留）
+    static let glassTint = Color.white.opacity(0.10)
     /// 主按钮的朱红玻璃染色
     static let vermilionTint = Color(red: 0.800, green: 0.247, blue: 0.157).opacity(0.72)
-    /// 无封面时的暖棕底
-    static let warmBase = Color(red: 0.235, green: 0.184, blue: 0.165)
+    /// 背景底色：1.23.447 暖棕底改中性深海军蓝（名字保留兼容）
+    static let warmBase = NeutralNavy447.top
 
-    /// 玻璃边缘的细高光（左上亮、右下带一点金）
+    /// 玻璃边缘的细高光（左上亮、右下一点白；1.23.447 去金色描边）
     static var rim: LinearGradient {
-        LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.10), gold.opacity(0.30)],
+        LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.10), Color.white.opacity(0.30)],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
@@ -38,7 +38,7 @@ enum YUEInk {
 // MARK: - 玻璃
 
 extension View {
-    /// Liquid Glass（iOS 26 glassEffect），旧系统退回 ultraThinMaterial；都带暖色染色 + 细高光描边
+    /// Liquid Glass（iOS 26 glassEffect），旧系统退回 ultraThinMaterial；都带中性染色 + 细高光描边
     @ViewBuilder
     func yueGlass<S: Shape>(_ shape: S, tint: Color = YUEInk.glassTint, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
@@ -53,7 +53,7 @@ extension View {
         }
     }
 
-    /// 很高的面板（目录）用的轻玻璃：背景本身已经是模糊封面，只叠半透明暖色 + 高光描边，不做实时模糊
+    /// 很高的面板（目录）用的轻玻璃：只叠半透明中性色 + 高光描边，不做实时模糊
     func yuePlainGlass<S: Shape>(_ shape: S) -> some View {
         self.background {
             shape.fill(Color.black.opacity(0.20))
@@ -63,71 +63,13 @@ extension View {
     }
 }
 
-// MARK: - 背景：当前这本书的封面，铺满全屏（scaledToFill + clipped，不变形）、重度模糊、压暗
+// MARK: - 背景：1.23.447 封面模糊底全清，统一中性深海军蓝（封面本体保留，book 参数保留兼容）
 
 struct YUECoverBackdrop: View {
     let book: YUEBook?
-    @State private var loaded: UIImage?
-    @State private var loadedKey: String?
-
-    private var key: String? { book?.coverURL?.path }
 
     var body: some View {
-        GeometryReader { g in
-            ZStack {
-                baseColor
-                imageLayer(g.size)
-                scrim
-            }
-            .frame(width: g.size.width, height: g.size.height)
-            .clipped()
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .task(id: key) { await load() }
-    }
-
-    private var baseColor: Color {
-        if let book { return Color(hex: book.coverHex) }
-        return YUEInk.warmBase
-    }
-
-    private var shownImage: UIImage? {
-        if let book, let c = YUECoverArt.cachedImage(for: book) { return c }
-        if let k = key, loadedKey == k { return loaded }
-        return nil
-    }
-
-    @ViewBuilder private func imageLayer(_ size: CGSize) -> some View {
-        if let img = shownImage {
-            Image(uiImage: img)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size.width, height: size.height)
-                .clipped()
-                .blur(radius: 34, opaque: true)
-                .transition(.opacity)
-        }
-    }
-
-    /// 压暗：整体一层 + 上下渐深，象牙白文字在任何封面上都看得清
-    private var scrim: some View {
-        ZStack {
-            Color.black.opacity(0.30)
-            LinearGradient(colors: [Color.black.opacity(0.28), Color.clear, Color.black.opacity(0.38)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-    }
-
-    private func load() async {
-        guard let book, let k = key, YUECoverArt.cachedImage(for: book) == nil else { return }
-        let img = await YUECoverArt.loadImage(for: book)
-        guard !Task.isCancelled, let img else { return }
-        withAnimation(.easeOut(duration: 0.35)) {
-            loaded = img
-            loadedKey = k
-        }
+        NeutralNavyBackdrop()
     }
 }
 
@@ -413,9 +355,10 @@ struct YUEVerticalText: View {
 
 // MARK: - 书库数据小工具（iPhone 主页 / 书架共用）
 
-/// iPhone 主页「显示更多」推入的书架页
+/// iPhone 主页推入的书架页：shelf = 我的书架管理，recent = 最近上架查看全部（1.23.444）
 enum YUEShelfRoute: Hashable {
     case shelf
+    case recent
 }
 
 /// 书架网格的一行（3 本）

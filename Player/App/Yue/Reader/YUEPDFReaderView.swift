@@ -91,6 +91,8 @@ struct YUEPDFReaderView: View {
                             .background(.regularMaterial, in: Circle())
                     }
                     .foregroundStyle(.primary)
+                    .accessibilityLabel("关闭")
+                    .hit44(5)
                     Spacer()
                 }
             }
@@ -113,7 +115,7 @@ struct YUEPDFReaderView: View {
                         bottomButton("list.bullet", "目录") { showTOC = true }
                             .popover(isPresented: $showTOC, arrowEdge: .bottom) {
                                 outline
-                                    .frame(minWidth: 360, idealWidth: 400, minHeight: 520)
+                                    .yueReaderPopover446(idealWidth: 400, minHeight: 520)
                                     .presentationDetents([.medium, .large])
                             }
                         bottomButton(theme.isDark ? "sun.max" : "moon", theme.isDark ? "日间" : "夜间") {

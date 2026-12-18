@@ -71,7 +71,7 @@ struct SourcesView: View {
                         ForEach(SourceKind.allCases.filter { $0 != .local && mode.includes($0) }) { k in
                             Button { editing = MediaSource(kind: k, name: k.title) } label: { Label(k.title, systemImage: k.icon) }
                         }
-                    } label: { Image(systemName: "plus") }
+                    } label: { Image(systemName: "plus") }.accessibilityLabel("添加来源")
                 }
             }
             .sheet(item: $editing) { SourceEditor(source: $0) }
@@ -230,7 +230,7 @@ struct FolderView: View {
                             Button(role: .destructive) { delTarget = d } label: { Label("删除源文件…", systemImage: "trash") }
                         }
                     }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多").hit44(10)
             }
         }
         .task { await load() }

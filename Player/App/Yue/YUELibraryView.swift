@@ -60,6 +60,7 @@ struct YUELibraryView: View {
                     NavigationStack { content }
                         .environment(\.detailZoomNS, zoomNS)
                 }
+                .environment(\.colorScheme, .light)   // 1.23.444 奶油底配浅色（详情页自带深色覆盖）
             } else {
                 // 1.23.274 iPhone：去掉底部「主页 / 书库」标签，只有主页；主页「书库」排的「显示更多 ›」推入书架页（可返回 / 侧滑返回）
                 phoneStack
@@ -86,6 +87,8 @@ struct YUELibraryView: View {
             }
         }
         .navigationTitle("阅")
+        .scrollContentBackground(.hidden)
+        .background { EbookCreamBackground() }   // 1.23.444 iPad 侧边栏同主页奶油暖底
     }
 
     // MARK: 书架内容（两端共用）
@@ -116,7 +119,7 @@ struct YUELibraryView: View {
                 }
                 .padding(.horizontal, isPad ? 32 : 20).padding(.top, isPad ? 0 : 8).padding(.bottom, 40)
             }
-            .background { YUEBackdrop(books: library.books) })
+            .background { EbookCreamBackground() })   // 1.23.444 iPad 书架同主页奶油暖底（原随机封面模糊底）
             // 从「文件」或其他 App 拖 TXT / EPUB / PDF 到书架即可导入（iPad 分屏好用）
             .dropDestination(for: URL.self) { urls, _ in
                 let ok = urls.filter { YUELibrary.isSupported($0) }
@@ -170,6 +173,7 @@ struct YUELibraryView: View {
                 .searchable(text: $query, prompt: "书名或作者")
                 .toolbar {
                     Menu { addMenuItems } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("添加书籍")
                 }
         } else {
             v.toolbar(.hidden, for: .navigationBar)
@@ -207,11 +211,8 @@ struct YUELibraryView: View {
         .padding(.horizontal, 20)
         .padding(.top, 6)
         .padding(.bottom, 8)
-        // 1.23.262：有随机封面背景时顶栏用系统磨砂，透出背景；没有封面时照旧纯色
-        .background {
-            if YUERandomBG.cover(library.books) != nil { Rectangle().fill(.bar).ignoresSafeArea(edges: .top) }
-            else { Color(.systemBackground).ignoresSafeArea(edges: .top) }
-        }
+        // 1.23.447：顶栏恒用系统磨砂（奶油底本身不动），不再按随机封面切换、也不在 body 里解码封面
+        .background { Rectangle().fill(.bar).ignoresSafeArea(edges: .top) }
     }
 
     // MARK: iPhone（1.23.274 液态玻璃 2.0：只有主页；书架页从主页推入）
@@ -223,8 +224,8 @@ struct YUELibraryView: View {
                 .navigationDestination(for: YUEBookRoute.self) { r in
                     YUEBookDetailView(book: r.book, onRead: { homeReading = $0 }).readingZoomDestination(r.src)
                 }
-                .navigationDestination(for: YUEShelfRoute.self) { _ in
-                    YUEPhoneShelf(grid: $grid, query: $query)
+                .navigationDestination(for: YUEShelfRoute.self) { route in
+                    YUEPhoneShelf(grid: $grid, query: $query, mode: route)
                 }
         }
         .environment(\.detailZoomNS, zoomNS)
@@ -398,9 +399,9 @@ struct YUECover: View {
     }
 }
 
-// MARK: - 1.23.262 阅 背景：照音乐通道 1.23.95 那套（随机一张封面、磨砂模糊、每次启动换一张、静态不动画）
+// MARK: - 阅 背景：1.23.447 随机封面模糊底全清，作者页等背景统一中性深海军蓝（奶油底页面不动，封面本体保留）
 
-/// 随机挑一本有封面的电子书，整个启动期间固定这一张；没有书 / 都没封面时返回 nil，背景退回原来的系统底色
+/// 旧版随机封面挑选（1.23.447 起背景不再使用，保留 API 兼容；调用它仍会同步解码，新代码不要用）
 @MainActor enum YUERandomBG {
     private static var picked: URL?
     private static var unreadable: Set<URL> = []      // 读不出来的封面不再每次重试
@@ -415,26 +416,11 @@ struct YUECover: View {
     }
 }
 
+/// 作者页背景：1.23.447 统一中性深海军蓝渐变（books 参数保留兼容，不再读随机封面）
 struct YUEBackdrop: View {
     let books: [YUEBook]
     var body: some View {
-        if let img = YUERandomBG.cover(books) {
-            GeometryReader { g in
-                ZStack {
-                    Color(.systemBackground)
-                    Image(uiImage: img).resizable().scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height).clipped()
-                        .blur(radius: 50).opacity(0.9)
-                    // 音乐那套是黑色压暗；阅 的文字跟随系统深浅色，所以压一层系统底色保证字看得清
-                    Color(.systemBackground).opacity(0.55)
-                }
-                .frame(width: g.size.width, height: g.size.height).clipped()
-            }
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-        } else {
-            Color(.systemBackground).ignoresSafeArea()
-        }
+        NeutralNavyBackdrop()
     }
 }
 

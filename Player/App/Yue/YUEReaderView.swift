@@ -1,6 +1,33 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// 446 阅读设置 / 目录 popover 按窗口封顶：原 minWidth 360/380、idealWidth 400/420
+/// 在 375 以下溢出、393 也贴边，设置高 620 在小屏近乎满屏。改为
+/// min(原宽, 窗口宽-24)、minHeight 按窗高封顶（设置 / 目录内容本身可滚动）；
+/// iPad 窗口够宽时数值与原来完全一致，观感不变。窄屏时 popover 在 iPhone 上
+/// 适配成底部 sheet，maxWidth 放到窗口宽，内容仍铺满 sheet、不留边。
+/// TXT / EPUB / PDF 三个阅读器共用（EPUB、PDF 在 Reader/ 下同模块引用）。
+enum YUEPopoverCap446 {
+    /// 设置 sheet 初始高度：原 620，小屏按窗高 85% 封顶（不再满屏），大屏仍 620
+    @MainActor static var settingsDetent: CGFloat {
+        min(620, max(300, Device.windowSize.height * 0.85))
+    }
+}
+
+extension View {
+    /// idealWidth 传原 idealWidth（原 minWidth 恒为 idealWidth-40），minHeight 传原 minHeight
+    @MainActor
+    func yueReaderPopover446(idealWidth: CGFloat, minHeight: CGFloat) -> some View {
+        let win = Device.windowSize
+        let capW = max(240, min(idealWidth, win.width - 24))
+        let minW = max(240, min(idealWidth - 40, win.width - 24))
+        let capMinH = min(minHeight, max(280, win.height * 0.7))
+        return frame(minWidth: minW, idealWidth: capW,
+                     maxWidth: win.width > 600 ? capW : max(win.width, capW),
+                     minHeight: capMinH)
+    }
+}
+
 // 页面 3：阅读器 —— 点屏幕中间呼出/隐藏工具栏；左右翻页或上下滚动
 // 页面 4：阅读设置（底部弹层）—— 字号、行距、字体、主题、翻页方式、亮度
 // 页面 5：目录（侧边弹层）
@@ -291,10 +318,13 @@ struct YUEReaderView: View {
                             .glass(in: Circle(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.25), interactive: true)
                     }
                     .foregroundStyle(theme.isDark ? .primary : Color(red: 0.30, green: 0.20, blue: 0.12))
+                    .accessibilityLabel("关闭")
+                    .hit44(4)
                     Spacer()
                     // 全文搜索、笔记、书签（1.23.419 书签标识移到笔记旁，可点加/取消当前页书签）
                     circleButton("magnifyingglass") { showSearch = true }
                     circleButton("highlighter") { showNotes = true }
+                    .accessibilityLabel("笔记")
                     circleButton(isBookmarked ? "bookmark.fill" : "bookmark", active: isBookmarked) { toggleBookmark() }
                         .accessibilityLabel(isBookmarked ? "取消书签" : "添加书签")
                 }
@@ -323,7 +353,7 @@ struct YUEReaderView: View {
                             YUETOCSheet(book: book, current: chapter,
                                      go: { go(to: $0, page: 0) },
                                      open: { open($0) })
-                                .frame(minWidth: 360, idealWidth: 400, minHeight: 520)
+                                .yueReaderPopover446(idealWidth: 400, minHeight: 520)
                                 .presentationDetents([.medium, .large])
                         }
                     bottomButton(theme.isDark ? "sun.max" : "moon", theme.isDark ? "日间" : "夜间") {
@@ -335,8 +365,8 @@ struct YUEReaderView: View {
                         .popover(isPresented: $showSettings, arrowEdge: .bottom) {
                             YUEReaderSettings(fontSize: $fontSize, lineSpacing: $lineSpacing, theme: $theme, mode: $mode, font: $font, conversion: $conversion, accent: accent)
                                 .tint(accent)
-                                .frame(minWidth: 380, idealWidth: 420, minHeight: 560)
-                                .presentationDetents([.height(620), .large])
+                                .yueReaderPopover446(idealWidth: 420, minHeight: 560)
+                                .presentationDetents([.height(YUEPopoverCap446.settingsDetent), .large])
                                 .presentationDragIndicator(.visible)
                         }
                 }
@@ -370,6 +400,8 @@ struct YUEReaderView: View {
         }
         .foregroundStyle(active ? Color(red: 0.92, green: 0.58, blue: 0.36)
                          : theme.isDark ? .primary : Color(red: 0.30, green: 0.20, blue: 0.12))
+        .accessibilityLabel(IconA11y443.label(icon))
+        .hit44(4)
     }
 
     // MARK: 高亮 / 搜索定位（合并书斋）
@@ -732,6 +764,8 @@ struct YUETOCSheet: View {
                     }
                     .buttonStyle(.plain)
                     .glass(in: Circle(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.25), interactive: true)
+                    .accessibilityLabel("关闭")
+                    .hit44(1)
                 }
                 // 目录 / 书签分段玻璃
                 HStack(spacing: 4) {

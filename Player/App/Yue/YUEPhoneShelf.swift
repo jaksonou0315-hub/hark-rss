@@ -1,170 +1,207 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// 1.23.274 阅 iPhone 书架页「液态玻璃 2.0」（主页「书库」排「显示更多 ›」推入，左上返回 / 侧滑返回）：
-// 左侧细玻璃竖栏：返回 · 竖排「书架」· 印章 · N 本 · 竖排分类（同 iPad 侧边栏 YUEShelf；选中 = 朱红玻璃小胶囊）；
-// 右上三颗玻璃小圆钮：搜索（展开搜索框）/ 网格 ↔ 列表 / ＋（导入菜单，同原来）；
-// 三列封面（2:3）+ 每排一条玻璃搁板；列表模式为玻璃行。没有「继续阅读」卡。
-// 拖放导入、导入进度、导入失败提示、Wi‑Fi 传书、长按删除照旧。
+// 1.23.444 电子书书架真入口按 414 定版图改（本地叠加，暂不出包）：
+// 主页「继续阅读·全部 / 我的书架·管理」→ .shelf 管理模式（多选 / 筛选 / 排序 / 底部已选操作条），
+// 「最近上架·查看全部」→ .recent 最近模式（按上架时间筛选，点书 zoom 进详情）。
+// 奶油暖底 + 浅色 + 深棕字 + 液态玻璃 2.0 真 Glass.clear（.glass，玻璃在内容之下）；
+// 无搜索标识（query 绑定保留兼容，进页清空、不使用），不加定版图底部菜单，
+// 图中加入书单 / 移动 / 标签无真实功能，不做假按钮。
+// 保留：导入 / Wi‑Fi 传书 / 自动补全菜单、拖放导入、网格 ↔ 列表切换、长按从阅读库移除。
 
 struct YUEPhoneShelf: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.dismiss) private var dismiss
     @Binding var grid: Bool
     @Binding var query: String
+    var mode: YUEShelfRoute = .shelf
 
-    @State private var shelf: YUEShelf = .all
-    @State private var searchOpen = false
     @State private var importing = false
     @State private var showWiFi = false
-    @FocusState private var searchFocused: Bool
+    @State private var selected: Set<UUID> = []
+    @State private var shelfFilter = 0
+    @State private var recentFilter = 0
+    @State private var sort = 0
+    @State private var confirmDelete = false
     @AppStorage("autoFetchMetadata") private var autoFetchMetadata = true
 
-    private var railW: CGFloat { 58 }
-    private var gutter: CGFloat { 10 }
+    private static let ink = Color(red: 0.23, green: 0.16, blue: 0.11)
+    private static let sub = Color(red: 0.45, green: 0.36, blue: 0.28)
+    private static let amber = ReadingHomeView.amber
+    private let cols = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: 3)
+    private let shelfFilters = ["全部", "在读", "已读完", "想读"]
+    private let recentFilters = ["全部", "本周上架", "本月上架", "更早"]
+    private let sorts = ["按书名排序", "按上架时间", "按作者排序"]
+
+    private var isManage: Bool { mode == .shelf }
+
+    /// 已选且仍在库中的书（删书 / 筛选后计数都以真实在库为准）
+    private var selectedBooks: [YUEBook] { library.books.filter { selected.contains($0.id) } }
 
     private var shown: [YUEBook] {
-        let base = library.booksOnShelf(shelf)
-        if query.isEmpty { return base }
-        return base.filter { YUEZhFold.contains([$0.title, $0.author], query: query) }
+        isManage ? manageShown : recentShown
+    }
+
+    /// 管理：想读 = 进度 0，在读 0<p<0.99，已读完 p>=0.99；排序真实生效
+    private var manageShown: [YUEBook] {
+        let base = library.books.filter { b in
+            let p = library.percent(of: b)
+            switch shelfFilter {
+            case 1: return p > 0 && p < 0.99
+            case 2: return p >= 0.99
+            case 3: return p == 0
+            default: return true
+            }
+        }
+        switch sort {
+        case 1: return base.sorted { $0.addedAt > $1.addedAt }
+        case 2:
+            return base.sorted {
+                let c = $0.author.localizedStandardCompare($1.author)
+                return c == .orderedSame
+                    ? $0.title.localizedStandardCompare($1.title) == .orderedAscending
+                    : c == .orderedAscending
+            }
+        default:
+            return base.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+    }
+
+    /// 最近：按 addedAt 降序；本周 / 本月按当前周、月区间，更早 = 本月之前
+    private var recentShown: [YUEBook] {
+        let cal = Calendar.current
+        let now = Date()
+        let week = cal.dateInterval(of: .weekOfYear, for: now)
+        let month = cal.dateInterval(of: .month, for: now)
+        return library.books.sorted { $0.addedAt > $1.addedAt }.filter { b in
+            switch recentFilter {
+            case 1: return week?.contains(b.addedAt) ?? false
+            case 2: return month?.contains(b.addedAt) ?? false
+            case 3: return month.map { b.addedAt < $0.start } ?? false
+            default: return true
+            }
+        }
     }
 
     var body: some View {
-        GeometryReader { g in
-            HStack(alignment: .top, spacing: gutter) {
-                rail(bottomInset: g.safeAreaInsets.bottom)
-                mainColumn(width: max(0, g.size.width - railW - gutter * 3),
-                           bottomInset: g.safeAreaInsets.bottom)
-            }
-            .padding(.horizontal, gutter)
-            .padding(.top, 4)
-            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
-        }
-        .ignoresSafeArea(.container, edges: .bottom)
-        .background { YUECoverBackdrop(book: library.backdropBook) }
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
-        .environment(\.colorScheme, .dark)
-        .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
-        .onAppear { if !query.isEmpty { searchOpen = true } }
-    }
-
-    // MARK: 左侧竖栏
-
-    private func rail(bottomInset: CGFloat) -> some View {
         ScrollView(.vertical) {
-            VStack(spacing: 14) {
-                Button { dismiss() } label: { YUEGlassCircle(systemName: "chevron.left") }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("返回")
-                YUEVerticalText(text: "书架", size: 28, weight: .bold, color: YUEInk.gold)
-                    .accessibilityAddTraits(.isHeader)
-                YUESeal(text: "书", size: 22)
-                countBlock
-                Rectangle().fill(YUEInk.gold.opacity(0.4)).frame(width: 18, height: 0.8)
-                ForEach(YUEShelf.allCases) { s in
-                    filterButton(s)
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                filterRow
+                if shown.isEmpty {
+                    emptyCard
+                } else if grid {
+                    gridBody
+                } else {
+                    listBody
                 }
             }
-            .padding(.top, 7)
-            .padding(.bottom, 16 + bottomInset)
-            .frame(width: railW)
+            .padding(.top, 8)
+            .padding(.bottom, isManage && !selectedBooks.isEmpty ? 118 : 40)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(width: railW)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .yueGlass(RoundedRectangle(cornerRadius: railW / 2, style: .continuous))
-    }
-
-    private var countBlock: some View {
-        VStack(spacing: 2) {
-            Text("\(library.books.count)")
-                .font(YUEInk.serif(16, .semibold).monospacedDigit())
-                .foregroundStyle(YUEInk.ivory)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text("本")
-                .font(YUEInk.serif(12))
-                .foregroundStyle(YUEInk.ivory.opacity(0.75))
+        .background { EbookCreamBackground() }
+        .foregroundStyle(Self.ink)
+        .overlay(alignment: .bottom) { selectionBar }
+        .animation(.snappy(duration: 0.25), value: selected)
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .environment(\.colorScheme, .light)
+        .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
+        .onAppear { if !query.isEmpty { query = "" } }   // 无搜索标识：旧 query 进页清空、不参与筛选
+        .alert("从阅读库移除已选的 \(selectedBooks.count) 本？", isPresented: $confirmDelete) {
+            Button("取消", role: .cancel) {}
+            Button("移除", role: .destructive) {
+                for b in selectedBooks { library.remove(b) }
+                selected = []
+            }
+        } message: {
+            Text("只从阅读库移除，不删源文件。")
         }
-        .accessibilityElement(children: .combine)
     }
 
-    private func filterButton(_ s: YUEShelf) -> some View {
-        let selected: Bool = shelf == s
-        return Button {
-            withAnimation(.snappy(duration: 0.25)) { shelf = s }
+    // MARK: 页头：返回玻璃圆钮 + 衬线大标题 + 琥珀点 + 副题；右上网格/列表 + 添加菜单
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Button { dismiss() } label: { glassCircle("chevron.left") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回")
+                Spacer(minLength: 0)
+                Button { grid.toggle() } label: {
+                    glassCircle(grid ? "list.bullet" : "square.grid.2x2")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(grid ? "列表" : "网格")
+                Menu { addMenuItems } label: { glassCircle("plus") }
+                    .accessibilityLabel("添加书籍")
+            }
+            HStack(alignment: .center, spacing: 8) {
+                HStack(alignment: .top, spacing: 6) {
+                    Text(isManage ? "我的书架" : "最近上架")
+                        .font(.system(size: 34, weight: .semibold, design: .serif))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Circle().fill(Self.amber).frame(width: 7, height: 7).padding(.top, 9)
+                }
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if isManage { selectAllButton }
+            }
+            Text(isManage
+                 ? "共 \(library.books.count) 本 · 已选 \(selectedBooks.count) 本"
+                 : "共 \(library.books.count) 本 · 按上架时间排序")
+                .font(.subheadline)
+                .foregroundStyle(Self.sub)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func glassCircle(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(Self.ink)
+            .frame(width: 44, height: 44)
+            .background { Circle().fill(.white.opacity(0.38)) }
+            .glass(in: Circle(), interactive: true)
+            .contentShape(Circle())
+    }
+
+    /// 全选 / 取消全选：作用于当前筛选结果
+    private var allShownSelected: Bool {
+        !shown.isEmpty && shown.allSatisfy { selected.contains($0.id) }
+    }
+
+    private var selectAllButton: some View {
+        Button {
+            if allShownSelected {
+                selected.subtract(shown.map { $0.id })
+            } else {
+                selected.formUnion(shown.map { $0.id })
+            }
         } label: {
-            YUEVerticalText(text: s.rawValue, size: 16, weight: selected ? .semibold : .regular,
-                            color: selected ? YUEInk.ivory : YUEInk.ivory.opacity(0.72))
-                .padding(.vertical, 10)
-                .frame(width: 44)
-                .frame(minHeight: 44)
-                .background { filterBackground(selected) }
-                .contentShape(Rectangle())
+            Text(allShownSelected ? "取消全选" : "全选")
+                .font(.subheadline)
+                .foregroundStyle(Self.ink)
+                .lineLimit(1)
+                .padding(.horizontal, 18)
+                .frame(height: 38)
+                .background { Capsule().fill(.white.opacity(0.38)) }
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(s.rawValue)
-        .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
+        .glass(in: Capsule(), interactive: true)
+        .hit44(3)
+        .disabled(shown.isEmpty)
+        .opacity(shown.isEmpty ? 0.45 : 1)
     }
 
-    @ViewBuilder private func filterBackground(_ selected: Bool) -> some View {
-        if selected {
-            Color.clear.yueGlass(Capsule(), tint: YUEInk.vermilionTint)
-        }
-    }
-
-    // MARK: 右侧：顶部按钮 + 搜索 + 书
-
-    private func mainColumn(width: CGFloat, bottomInset: CGFloat) -> some View {
-        VStack(spacing: 10) {
-            topButtons
-            if searchOpen { searchField }
-            ScrollView(.vertical) {
-                shelfBody(width)
-                    .padding(.top, 6)
-                    .padding(.bottom, 30 + bottomInset)
-            }
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.immediately)
-        }
-        .frame(width: width)
-        .animation(.easeOut(duration: 0.2), value: searchOpen)
-    }
-
-    private var topButtons: some View {
-        let layoutLabel: String = grid ? "列表" : "网格"
-        return HStack(spacing: 12) {
-            Spacer(minLength: 0)
-            Button { toggleSearch() } label: {
-                YUEGlassCircle(systemName: "magnifyingglass", active: searchOpen)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("搜索")
-            Button { grid.toggle() } label: {
-                YUEGlassCircle(systemName: grid ? "list.bullet" : "square.grid.2x2")
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(layoutLabel)
-            Menu { addMenuItems } label: {
-                YUEGlassCircle(systemName: "plus")
-            }
-            .accessibilityLabel("添加书籍")
-        }
-    }
-
-    private func toggleSearch() {
-        if searchOpen && query.isEmpty {
-            searchFocused = false
-            searchOpen = false
-        } else {
-            searchOpen = true
-            searchFocused = true
-        }
-    }
-
-    /// 「＋」菜单内容（同原来：导入 / Wi‑Fi 传书 / 自动补全开关）
+    /// 「＋」菜单内容（导入 / Wi‑Fi 传书 / 自动补全开关，同原来）
     @ViewBuilder private var addMenuItems: some View {
         Button { importing = true } label: { Label("从「文件」导入", systemImage: "folder") }
         Button { showWiFi = true } label: { Label("Wi‑Fi 传书", systemImage: "wifi") }
@@ -172,134 +209,334 @@ struct YUEPhoneShelf: View {
         Toggle(isOn: $autoFetchMetadata) { Label("导入后联网补全封面与简介", systemImage: "sparkles") }
     }
 
-    private var searchField: some View {
+    // MARK: 筛选胶囊（选中蜜桃/琥珀）+ 管理模式排序菜单
+
+    private var filterRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(YUEInk.gold)
-            TextField("", text: $query, prompt: Text("书名或作者").foregroundStyle(YUEInk.ivory.opacity(0.5)))
-                .font(.system(size: 17))
-                .foregroundStyle(YUEInk.ivory)
-                .focused($searchFocused)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-            if !query.isEmpty {
-                Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(YUEInk.ivory.opacity(0.6))
-                        .frame(width: 32, height: 44)
-                        .contentShape(Rectangle())
+            if isManage {
+                ForEach(shelfFilters.indices, id: \.self) { i in
+                    filterCapsule(shelfFilters[i], on: shelfFilter == i) { shelfFilter = i }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("清除")
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 44)
-        .yueGlass(Capsule())
-        .transition(.move(edge: .top).combined(with: .opacity))
-    }
-
-    @ViewBuilder private func shelfBody(_ width: CGFloat) -> some View {
-        if grid {
-            gridRows(width)
-        } else {
-            listRows
-        }
-    }
-
-    // MARK: 网格：三列 2:3 封面 + 玻璃搁板
-
-    private func gridRows(_ width: CGFloat) -> some View {
-        let spacing: CGFloat = 12
-        let cellW: CGFloat = max(1, floor((width - spacing * 2) / 3))
-        let rows: [YUEBookRow] = YUEBookRow.rows(shown, columns: 3)
-        return LazyVStack(alignment: .leading, spacing: 24) {
-            ForEach(rows) { row in
-                shelfRow(row, cellW: cellW, spacing: spacing, width: width)
-            }
-        }
-    }
-
-    private func shelfRow(_ row: YUEBookRow, cellW: CGFloat, spacing: CGFloat, width: CGFloat) -> some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear
-                .frame(width: width, height: 7)
-                .yueGlass(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                .offset(y: cellW * 1.5 - 3)
-            HStack(alignment: .top, spacing: spacing) {
-                ForEach(row.books) { b in
-                    gridCell(b, cellW: cellW)
+                Spacer(minLength: 2)
+                sortMenu
+            } else {
+                ForEach(recentFilters.indices, id: \.self) { i in
+                    filterCapsule(recentFilters[i], on: recentFilter == i) { recentFilter = i }
                 }
+                Spacer(minLength: 0)
             }
         }
-        .frame(width: width, alignment: .topLeading)
+        .padding(.horizontal, 16)
     }
 
-    private func gridCell(_ b: YUEBook, cellW: CGFloat) -> some View {
-        NavigationLink(value: YUEZoom.route(b, "ygrid")) {
-            VStack(spacing: 5) {
-                YUECover(book: b)
-                    .frame(width: cellW, height: cellW * 1.5)
-                    .bookZoomSource(YUEZoom.src(b.id, "ygrid"), corner: 4)      // 1.23.269 封面 → 详情页 zoom
-                    .padding(.bottom, 7)
-                Text(b.title)
-                    .font(YUEInk.serif(13, .medium))
-                    .foregroundStyle(YUEInk.ivory)
-                    .lineLimit(1)
-                Text(library.percentLabel(of: b))
-                    .font(YUEInk.serif(11))
-                    .foregroundStyle(YUEInk.gold)
-                    .lineLimit(1)
-            }
-            .frame(width: cellW)
-            .contentShape(Rectangle())
+    private func filterCapsule(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: on ? .semibold : .regular))
+                .foregroundStyle(Self.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .padding(.horizontal, 13)
+                .frame(height: 36)
+                .background { Capsule().fill(on ? Self.amber.opacity(0.42) : .white.opacity(0.30)) }
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .lockedContextMenu { Button("删除", role: .destructive) { library.remove(b) } }
+        .glass(in: Capsule(), interactive: true)
+        .hit44(4)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(on ? AccessibilityTraits.isSelected : AccessibilityTraits())
     }
 
-    // MARK: 列表：玻璃行
+    private var sortMenu: some View {
+        Menu {
+            ForEach(sorts.indices, id: \.self) { i in
+                Button { sort = i } label: {
+                    if sort == i { Label(sorts[i], systemImage: "checkmark") } else { Text(sorts[i]) }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Text(sorts[sort])
+                    .font(.system(size: 14))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(Self.sub)
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("排序，当前\(sorts[sort])")
+    }
 
-    private var listRows: some View {
-        LazyVStack(spacing: 10) {
+    // MARK: 空态：奶油玻璃卡
+
+    private var emptyCard: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "books.vertical")
+                .font(.system(size: 40))
+                .foregroundStyle(Self.amber)
+            Text(emptyTitle).font(.headline)
+            Text(emptyHint)
+                .font(.footnote)
+                .foregroundStyle(Self.sub)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.white.opacity(0.38)) }
+        .glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.top, 24)
+    }
+
+    private var emptyTitle: String {
+        if library.books.isEmpty { return "还没有电子书" }
+        return isManage ? "这个分类下还没有书" : "这个时间段还没有上架的书"
+    }
+
+    private var emptyHint: String {
+        if library.books.isEmpty {
+            return "点右上角加号从「文件」导入，或用 Wi‑Fi 传书。支持 EPUB、PDF 和 TXT。"
+        }
+        return isManage ? "换个筛选看看，或点右上角加号导入新书。" : "换个时间段看看，或点右上角加号导入新书。"
+    }
+
+    // MARK: 网格：3 列 2:3 封面 + 书脊阴影，书名作者居中缩字
+
+    private var gridBody: some View {
+        LazyVGrid(columns: cols, spacing: 22) {
             ForEach(shown) { b in
-                listRow(b)
+                if isManage {
+                    Button { toggle(b) } label: { gridCell(b) }
+                        .buttonStyle(.plain)
+                        .lockedContextMenu { removeMenuItem(b) }
+                        .accessibilityLabel("\(b.title)，\(selected.contains(b.id) ? "已选" : "未选")")
+                        .accessibilityAddTraits(selected.contains(b.id) ? AccessibilityTraits.isSelected : AccessibilityTraits())
+                } else {
+                    NavigationLink(value: YUEZoom.route(b, "yrecentgrid")) { gridCell(b) }
+                        .buttonStyle(.plain)
+                        .lockedContextMenu { removeMenuItem(b) }
+                        .accessibilityLabel(b.title)
+                }
             }
         }
+        .padding(.horizontal, 16)
+    }
+
+    private func gridCell(_ b: YUEBook) -> some View {
+        VStack(spacing: 5) {
+            cover(b)
+                .overlay(alignment: .topLeading) {
+                    if isManage { selectMark(selected.contains(b.id)).offset(x: -7, y: -7) }
+                }
+            Text(b.title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Self.ink)
+                .multilineTextAlignment(.center)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+            Text(authorLine(b))
+                .font(.caption)
+                .foregroundStyle(Self.sub)
+                .multilineTextAlignment(.center)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+            if !isManage {
+                Text(addedLine(b.addedAt))
+                    .font(.caption2)
+                    .foregroundStyle(Self.sub.opacity(0.85))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    /// 2:3 封面 + 书脊侧阴影 + 页边高光；最近模式带 zoom 来源
+    private func cover(_ b: YUEBook) -> some View {
+        let base = Color.clear
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .overlay { YUECover(book: b) }
+            .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.18)).frame(width: 5) }
+            .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.35)).frame(width: 1.5) }
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .shadow(color: .black.opacity(0.26), radius: 8, x: 3, y: 5)
+        return Group {
+            if isManage {
+                base
+            } else {
+                base.bookZoomSource(YUEZoom.src(b.id, "yrecentgrid"), corner: 6)
+            }
+        }
+    }
+
+    /// 左上选中圈：选中琥珀勾，未选白圈
+    private func selectMark(_ on: Bool) -> some View {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: 22))
+            .foregroundStyle(on ? Self.amber : .white.opacity(0.95))
+            .background(Circle().fill(on ? .white : .black.opacity(0.18)).padding(2))
+            .shadow(color: .black.opacity(0.20), radius: 3, y: 1)
+            .accessibilityHidden(true)
+    }
+
+    // MARK: 列表：玻璃行；管理行左选中圈多选，最近点进详情 zoom
+
+    private var listBody: some View {
+        LazyVStack(spacing: 10) {
+            ForEach(shown) { b in
+                if isManage {
+                    Button { toggle(b) } label: { listRow(b) }
+                        .buttonStyle(.plain)
+                        .lockedContextMenu { removeMenuItem(b) }
+                        .accessibilityLabel("\(b.title)，\(selected.contains(b.id) ? "已选" : "未选")")
+                        .accessibilityAddTraits(selected.contains(b.id) ? AccessibilityTraits.isSelected : AccessibilityTraits())
+                } else {
+                    NavigationLink(value: YUEZoom.route(b, "yrecentlist")) { listRow(b) }
+                        .buttonStyle(.plain)
+                        .lockedContextMenu { removeMenuItem(b) }
+                        .accessibilityLabel(b.title)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
     }
 
     private func listRow(_ b: YUEBook) -> some View {
-        NavigationLink(value: YUEZoom.route(b, "ylist")) {
-            HStack(spacing: 12) {
-                YUECover(book: b)
-                    .frame(width: 44, height: 66)
-                    .bookZoomSource(YUEZoom.src(b.id, "ylist"), corner: 4)      // 1.23.269 封面 → 详情页 zoom
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(b.title)
-                        .font(YUEInk.serif(16, .medium))
-                        .foregroundStyle(YUEInk.ivory)
-                        .lineLimit(1)
-                    Text(library.metaLabel(of: b))
-                        .font(.caption)
-                        .foregroundStyle(YUEInk.ivory.opacity(0.65))
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                Text(library.percentLabel(of: b))
-                    .font(YUEInk.serif(12))
-                    .foregroundStyle(YUEInk.gold)
+        HStack(spacing: 12) {
+            if isManage { selectMark(selected.contains(b.id)) }
+            listCover(b)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(b.title)
+                    .font(.system(size: 16, weight: .medium, design: .serif))
+                    .foregroundStyle(Self.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(listSub(b))
+                    .font(.caption)
+                    .foregroundStyle(Self.sub)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .yueGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(Rectangle())
+            Spacer(minLength: 4)
+            if isManage {
+                Text(library.percentLabel(of: b))
+                    .font(.caption)
+                    .foregroundStyle(Self.amber)
+                    .lineLimit(1)
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Self.sub.opacity(0.7))
+            }
         }
-        .buttonStyle(.plain)
-        .lockedContextMenu { Button("删除", role: .destructive) { library.remove(b) } }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white.opacity(0.38)) }
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private func listCover(_ b: YUEBook) -> some View {
+        let base = YUECover(book: b)
+            .frame(width: 48, height: 72)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.18)).frame(width: 4) }
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .shadow(color: .black.opacity(0.22), radius: 5, x: 2, y: 3)
+        if isManage {
+            base
+        } else {
+            base.bookZoomSource(YUEZoom.src(b.id, "yrecentlist"), corner: 5)
+        }
+    }
+
+    private func listSub(_ b: YUEBook) -> String {
+        if isManage {
+            if !b.author.isEmpty { return library.metaLabel(of: b) }
+            let size = b.format == .pdf ? "\(b.pageCount ?? 0) 页" : "\(b.chapters.count) 章"
+            return b.format == .txt ? size : size + " · " + b.format.displayName
+        }
+        let author = b.author.isEmpty ? "" : b.author + " · "
+        return author + addedLine(b.addedAt)
+    }
+
+    private func authorLine(_ b: YUEBook) -> String {
+        b.author.isEmpty ? library.percentLabel(of: b) : b.author
+    }
+
+    private func addedLine(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.month, .day], from: d)
+        return "\(c.month ?? 1)月\(c.day ?? 1)日 上架"
+    }
+
+    private func toggle(_ b: YUEBook) {
+        withAnimation(.snappy(duration: 0.2)) {
+            if selected.contains(b.id) { selected.remove(b.id) } else { selected.insert(b.id) }
+        }
+    }
+
+    @ViewBuilder private func removeMenuItem(_ b: YUEBook) -> some View {
+        Button(role: .destructive) {
+            selected.remove(b.id)
+            library.remove(b)
+        } label: {
+            Label("从阅读库移除", systemImage: "trash")
+        }
+    }
+
+    // MARK: 底部悬浮已选操作玻璃条（仅管理模式有选中时）
+
+    @ViewBuilder private var selectionBar: some View {
+        if isManage && !selectedBooks.isEmpty {
+            HStack(spacing: 18) {
+                Text("已选 \(selectedBooks.count) 本")
+                    .font(.subheadline)
+                    .foregroundStyle(Self.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 8)
+                Button { selected = [] } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "xmark.circle").font(.title3)
+                        Text("取消选择").font(.caption2)
+                    }
+                    .foregroundStyle(Self.ink)
+                    .frame(minWidth: 52, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "trash").font(.title3)
+                        Text("删除").font(.caption2)
+                    }
+                    .foregroundStyle(.red)
+                    .frame(minWidth: 52, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("删除已选的 \(selectedBooks.count) 本")
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            .background { Capsule().fill(.white.opacity(0.45)) }
+            .glass(in: Capsule())
+            .padding(.horizontal, 16)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 14)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
     }
 }
 
-// MARK: - 导入相关（拖放 / 文件导入 / 失败提示 / 进度 / Wi‑Fi 传书），iPhone 书架页用
+// MARK: - 导入相关（拖放 / 文件导入 / 失败提示 / 进度 / Wi‑Fi 传书），iPhone 书架页与主页共用
 
 struct YUEImportHandling: ViewModifier {
     @EnvironmentObject var library: YUELibrary
@@ -347,10 +584,11 @@ struct YUEImportHandling: ViewModifier {
                 ProgressView()
                 Text("正在导入 \(library.importingCount) 本…").font(.footnote)
             }
-            .foregroundStyle(YUEInk.ivory)
+            .foregroundStyle(Color(red: 0.23, green: 0.16, blue: 0.11))
             .padding(.horizontal, 16)
             .frame(height: 44)
-            .yueGlass(Capsule())
+            .background { Capsule().fill(.white.opacity(0.45)) }
+            .glass(in: Capsule())
             .padding(.bottom, 24)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }

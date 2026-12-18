@@ -364,6 +364,8 @@ struct YUEBridgeGate<Content: View>: View {
                         .background(.regularMaterial, in: Circle())
                 }
                 .foregroundStyle(.primary)
+                .accessibilityLabel("关闭")
+                .hit44(5)
                 .padding(.horizontal, 16).padding(.top, 6)
             }
             .task {
