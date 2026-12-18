@@ -185,7 +185,7 @@ struct MusicBookView: View {
         return Button(action: play) {
             HStack(spacing: 12) {
                 Group {
-                    if isCur { Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").foregroundStyle(.white)   // 1.23.464 粉删改白 }
+                    if isCur { Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").foregroundStyle(.white) }   // 1.23.464 粉删改白
                     else if done { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                     else { Text("\(i + 1)").foregroundStyle(.secondary) }
                 }
