@@ -721,7 +721,7 @@ struct MusicAlbumMoreSheet: View {
         .presentationCornerRadius(32)
         .presentationBackground {
             ZStack {
-                BackgroundCrossfade(key: heroCover ?? "")
+                BackgroundCrossfade(key: album.cover ?? "")
                 PodDetailGlassBG(shape: RoundedRectangle(cornerRadius: 32, style: .continuous))
             }
         }
