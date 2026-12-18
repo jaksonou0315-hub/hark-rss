@@ -186,9 +186,9 @@ struct FavoriteSourcesView: View {
     @ViewBuilder private func favRow(_ f: FavoriteFolder) -> some View {
         if let s = store.source(f.sourceId) {
             NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) {
-                HStack(spacing: 14) {
-                    Image(systemName: "folder.fill").font(.title3).foregroundStyle(s.kind.tint)
-                        .frame(width: 36, height: 36)
+                HStack(spacing: 12) {
+                    Image(systemName: "folder.fill").font(.headline).foregroundStyle(s.kind.tint)
+                        .frame(width: 32, height: 32)
                         .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(f.title).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -196,10 +196,11 @@ struct FavoriteSourcesView: View {
                     }
                     Spacer(minLength: 0)
                     Button { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: {
-                        Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 44, height: 44).contentShape(Rectangle())
+                        Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 38, height: 38).contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("取消收藏")
+                    .hit44(3)
                 }
             }
             .swipeActions {
@@ -238,8 +239,8 @@ struct FavoriteSourcesView: View {
                     ReadingSourcesList(kind: .ebook) { toast = $0 }
                 } else if favs.items.isEmpty {
                     VStack(spacing: 14) {
-                        Image(systemName: "star.square.on.square").font(.system(size: 46)).foregroundStyle(.secondary)
-                        Text("还没有收藏的文件夹").font(.headline)
+                        Image(systemName: "star.square.on.square").font(.system(size: 40)).foregroundStyle(.secondary)
+                        Text("还没有收藏的文件夹").font(.subheadline.weight(.semibold))
                         Text("点右下角的 ＋，进入已添加的网盘，在想看的电影、电视剧文件夹上长按选「收藏」，或在文件夹里点右上角 ⋯ 收藏。")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
                         Button { showAddSheet = true } label: { Label("添加 / 管理网盘", systemImage: "plus") }
@@ -613,29 +614,36 @@ struct ZhEditButton: View {
 
 
 extension View {
-    /// 1.23.106 文件源列表：每行一张独立毛玻璃卡片，去掉系统分组的黑底和分隔线
+    /// 1.23.106 文件源列表：每行一张独立清玻璃卡片，去掉系统分组的黑底和分隔线
     func glassListRow(compact: Bool = false) -> some View {   // 1.23.157 compact = 文件源页小卡片
         listRowBackground(
             Group {
-                if compact { FrostPane(radius: 14) }   // 1.23.159 文件源卡片 = 毛玻璃（奶白半透明 + 细白边，无青色光边）
-                else { GlassPane(shape: RoundedRectangle(cornerRadius: 18, style: .continuous)) }
+                if compact { FrostPane(radius: 14) }   // 1.23.159 文件源卡片 = 清玻璃（奶白 tint + 细白边，无青色光边）
+                else { GlassPane(shape: RoundedRectangle(cornerRadius: 15, style: .continuous)) }
             }
             .padding(.horizontal, 16).padding(.vertical, compact ? 3 : 5)
         )
         .listRowSeparator(.hidden)
-        .listRowInsets(compact ? EdgeInsets(top: 8, leading: 28, bottom: 8, trailing: 24) : EdgeInsets(top: 13, leading: 30, bottom: 13, trailing: 26))
+        .listRowInsets(compact ? EdgeInsets(top: 7, leading: 24, bottom: 7, trailing: 20) : EdgeInsets(top: 11, leading: 26, bottom: 11, trailing: 22))
     }
 }
 
-/// 1.23.159 经典毛玻璃卡片（ultraThinMaterial + 约 12% 白 + 0.5pt 白描边）
+/// 1.23.159 文件源卡片：液态玻璃 2.0 真 Glass.clear 清玻璃（约 12% 白 tint + 0.5pt 白描边），
+/// 玻璃做 listRowBackground 在行内容之下；旧系统才回退 Material + 白面。
 struct FrostPane: View {
     var radius: CGFloat = 14
     var body: some View {
         let r = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        r.fill(.ultraThinMaterial)
-            .overlay(r.fill(Color.white.opacity(0.12)))
-            .overlay(r.strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
-            .environment(\.colorScheme, .dark)
+        Group {
+            if #available(iOS 26.0, *) {
+                Color.clear.glassEffect(Glass.clear.tint(Color.white.opacity(0.12)), in: r)
+            } else {
+                r.fill(.ultraThinMaterial)
+                    .overlay(r.fill(Color.white.opacity(0.12)))
+            }
+        }
+        .overlay(r.strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -679,7 +687,7 @@ struct ReadingSourcesList: View {
     var body: some View {
         if mine.isEmpty {
             VStack(spacing: 14) {
-                Image(systemName: "books.vertical").font(.system(size: 46)).foregroundStyle(.secondary)
+                Image(systemName: "books.vertical").font(.system(size: 40)).foregroundStyle(.secondary)
                 Text(kind == .comic ? "还没有漫画文件夹" : (kind == .ebook ? "还没有电子书文件夹" : "还没有阅读文件夹")).font(.headline)
                 Text("进入已添加的网盘，在放漫画或电子书的文件夹上长按，选「添加到阅读库」，或在星标旁的胶囊里选「漫画」「电子书」。")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
@@ -708,9 +716,9 @@ struct ReadingSourcesList: View {
     }
 
     @ViewBuilder private func card(_ f: ReadFolder, _ s: MediaSource) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: f.kind.icon).font(.title3).foregroundStyle(s.kind.tint)
-                .frame(width: 36, height: 36)
+        HStack(spacing: 12) {
+            Image(systemName: f.kind.icon).font(.headline).foregroundStyle(s.kind.tint)
+                .frame(width: 32, height: 32)
                 .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
             VStack(alignment: .leading, spacing: 3) {
                 Text(f.dir == nil ? "\(s.name) 全部" : f.name).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -718,10 +726,11 @@ struct ReadingSourcesList: View {
             }
             Spacer(minLength: 0)
             Button { reading.remove(f); toast("已从阅读库移除") } label: {
-                Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 44, height: 44).contentShape(Rectangle())
+                Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 38, height: 38).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("移出阅读库")
+            .hit44(3)
         }
     }
 

@@ -127,16 +127,16 @@ struct PodHomeTopBar: View {
             Spacer(minLength: 8)
             NavigationLink(value: MusicRoute.podcastPage(.search(""))) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .medium)).foregroundStyle(PodAddTheme.ink)
-                    .frame(width: 42, height: 42).podAddGlassCircle()
+                    .font(.system(size: 15, weight: .medium)).foregroundStyle(PodAddTheme.ink)
+                    .frame(width: 38, height: 38).podAddGlassCircle()
             }
             .buttonStyle(PodPressStyle())
-            .hit44(1)
+            .hit44(3)
             .accessibilityLabel("搜索")
             Button(action: onMore) {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(PodAddTheme.ink)
-                    .frame(width: 42, height: 42).podAddGlassCircle()
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(PodAddTheme.ink)
+                    .frame(width: 38, height: 38).podAddGlassCircle()
                     .overlay(alignment: .topTrailing) {
                         if alert {
                             Circle().fill(PodAddTheme.bad).frame(width: 9, height: 9)
@@ -146,7 +146,7 @@ struct PodHomeTopBar: View {
                     }
             }
             .buttonStyle(PodPressStyle())
-            .hit44(1)
+            .hit44(3)
             .accessibilityLabel("更多")
         }
     }
@@ -169,7 +169,7 @@ struct PodMoreMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("更多").font(.system(size: m.f(16), weight: .bold, design: .serif))
-                .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 6)
+                .padding(.horizontal, 15).padding(.top, 13).padding(.bottom, 5)
             link("订阅源管理", "dot.radiowaves.up.forward", .sources, badge: store.failedCount)
             divider
             link("导入记录", "clock", .history, badge: 0)
@@ -186,12 +186,12 @@ struct PodMoreMenu: View {
             .disabled(store.refreshing || store.shows.isEmpty)
         }
         .padding(.bottom, 8)
-        .frame(width: min(300, max(250, m.f(270))))
+        .frame(width: min(272, max(228, m.f(270))))
         .podAddGlass(m.f(24), frost: true)
     }
 
     private var divider: some View {
-        Rectangle().fill(PodAddTheme.line).frame(height: 0.6).padding(.horizontal, 18)
+        Rectangle().fill(PodAddTheme.line).frame(height: 0.6).padding(.horizontal, 15)
     }
 
     private func link(_ t: String, _ icon: String, _ p: PodcastPage, badge: Int) -> some View {
@@ -202,7 +202,7 @@ struct PodMoreMenu: View {
 
     private func rowLabel(_ t: String, _ icon: String, badge: Int) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 15)).foregroundStyle(PodAddTheme.ink2).frame(width: 24)
+            Image(systemName: icon).font(.system(size: 14)).foregroundStyle(PodAddTheme.ink2).frame(width: 22)
             Text(t).font(.system(size: m.f(14)))
             Spacer(minLength: 8)
             if badge > 0 {
@@ -212,8 +212,8 @@ struct PodMoreMenu: View {
             }
         }
         .foregroundStyle(PodAddTheme.ink)
-        .padding(.horizontal, 18)
-        .frame(minHeight: max(48, m.f(50)))
+        .padding(.horizontal, 15)
+        .frame(minHeight: max(44, m.f(50)))
         .contentShape(Rectangle())
     }
 }
@@ -287,6 +287,7 @@ struct PodContinueCard: View {
                     .contentShape(Circle())
             }
             .buttonStyle(PodPressStyle())
+            .hit44(4)
             .accessibilityLabel(now && player.playing ? "暂停" : "继续收听")
         }
         .padding(m.f(14))
@@ -301,10 +302,11 @@ struct PodContinueCard: View {
             NavigationLink(value: MusicRoute.podcastPage(.add)) {
                 Label("添加播客", systemImage: "plus")
                     .font(.system(size: m.f(13), weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 16).frame(minHeight: 40)
+                    .padding(.horizontal, 14).frame(minHeight: 37)
                     .background(Capsule().fill(PodAddTheme.acc))
             }
             .buttonStyle(PodPressStyle())
+            .hit44(4)
         }
         .padding(m.f(16))
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -367,8 +369,8 @@ struct PodRecentUpdates: View {
 
     private var cardSide: CGFloat {
         let w: CGFloat = m.width > 0 ? m.width : 353
-        if m.regular { return min(140, max(104, w / 7)) }
-        return min(max((w - m.f(24)) / 4.4, 68), 96)
+        if m.regular { return min(126, max(94, w / 7.8)) }
+        return min(max((w - m.f(24)) / 4.9, 62), 86)
     }
 }
 
@@ -390,7 +392,7 @@ struct PodUpdateCard: View {
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: now && player.playing ? "pause.fill" : "play.fill")
                             .font(.system(size: 11, weight: .bold)).foregroundStyle(PodAddTheme.ink)
-                            .frame(width: 34, height: 34).podAddGlassCircle()
+                            .frame(width: 31, height: 31).podAddGlassCircle()
                             .padding(7)
                     }
             }
@@ -481,11 +483,12 @@ struct PodListenRow: View {
                 .buttonStyle(PodPressStyle())
             Button { toggle(now) } label: {
                 Image(systemName: now && player.playing ? "pause.fill" : "play.fill")
-                    .font(.system(size: 14, weight: .bold)).foregroundStyle(PodAddTheme.ink)
-                    .frame(width: 44, height: 44).podAddGlassCircle()
+                    .font(.system(size: 13, weight: .bold)).foregroundStyle(PodAddTheme.ink)
+                    .frame(width: 40, height: 40).podAddGlassCircle()
                     .contentShape(Circle())
             }
             .buttonStyle(PodPressStyle())
+            .hit44(2)
             .accessibilityLabel(now && player.playing ? "暂停" : "播放")
         }
         .padding(m.f(12))
@@ -669,11 +672,12 @@ struct PodShelf: View {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
             }
             .foregroundStyle(PodAddTheme.ink)
-            .padding(.horizontal, 13).frame(minHeight: 36)
+            .padding(.horizontal, 11).frame(minHeight: 34)
             .background { PodAddGlassBG(shape: Capsule(), lite: true) }
             .contentShape(Capsule())
         }
         .buttonStyle(PodPressStyle())
+        .hit44(5)
     }
 
     private func capsule(_ t: String, icon: String?) -> some View {
@@ -684,7 +688,7 @@ struct PodShelf: View {
                 Text(t).font(.system(size: m.f(12), weight: on ? .semibold : .regular)).lineLimit(1)
             }
             .foregroundStyle(on ? Color.white : PodAddTheme.ink)
-            .padding(.horizontal, 13).frame(minHeight: 36)
+            .padding(.horizontal, 11).frame(minHeight: 34)
             .background {
                 if on {
                     Capsule().fill(PodAddTheme.ink)   // 1.23.454 奶油风选中黑胶囊白字（回退 452 橙）
@@ -695,6 +699,7 @@ struct PodShelf: View {
             .contentShape(Capsule())
         }
         .buttonStyle(PodPressStyle())
+        .hit44(5)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -752,8 +757,8 @@ struct PodcastCategoriesPage: View {
             dismiss()
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 14))
-                    .frame(width: 28, height: 28)
+                Image(systemName: icon).font(.system(size: 13))
+                    .frame(width: 25, height: 25)
                     .background { PodAddGlassBG(shape: Circle(), lite: true) }
                 Text(t).font(.system(size: m.f(14), weight: on ? .semibold : .regular))
                     .lineLimit(1).minimumScaleFactor(0.8)
@@ -765,7 +770,7 @@ struct PodcastCategoriesPage: View {
                 }
             }
             .foregroundStyle(PodAddTheme.ink)
-            .padding(.horizontal, 14).frame(minHeight: 52)
+            .padding(.horizontal, 12).frame(minHeight: 46)
             .background {
                 if on {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -813,13 +818,14 @@ struct PodTabs: View {
                                        : (on ? PodTheme.ink : PodTheme.ink2))
                 .lineLimit(1).minimumScaleFactor(0.85)
                 .padding(.horizontal, m.f(10))
-                .frame(minHeight: cream || dark ? 40 : 48)
+                .frame(minHeight: cream || dark ? 36 : 44)
                 .overlay(alignment: .bottom) {
                     if on { Capsule().fill(dark ? PodDetailTheme.acc : cream ? PodAddTheme.acc : PodTheme.acc).frame(height: 3) }
                 }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .hit44(4)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -848,9 +854,9 @@ struct PodShelfTile: View {
     var body: some View {
         NavigationLink(value: BookZoom.podRoute(show.id, row, cover: show.artwork)) {
             VStack(alignment: .leading, spacing: 4) {
-                MusicCover(cover: show.artwork, size: side - 8, corner: m.f(14), gen: (show.title, show.author))
+                MusicCover(cover: show.artwork, size: side - 16, corner: m.f(14), gen: (show.title, show.author))
                     .bookZoomSource(BookZoom.podSrc(show.id, row), corner: m.f(14))
-                    .padding(4)
+                    .padding(8)
                     .background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: m.f(17), style: .continuous), lite: true) }
                     .overlay {
                         RoundedRectangle(cornerRadius: m.f(17), style: .continuous)

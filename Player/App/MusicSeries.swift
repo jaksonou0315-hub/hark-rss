@@ -204,8 +204,8 @@ struct MusicSeriesTile: View {
             .shadow(color: .black.opacity(0.35), radius: 9, y: 5)
             .padding(.horizontal, 4)
             .padding(.bottom, 6)
-            Text(series.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            Text(MusicSeriesView.summary(series)).font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(series.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(MusicSeriesView.summary(series)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
@@ -247,7 +247,7 @@ struct MusicSeriesView: View {
     var body: some View {
         ScrollView {
             if let s = MusicSeriesIndex.find(seriesId, in: store.albums) {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 14) {
                     VStack(spacing: 8) {
                         MusicCover(cover: s.cover, size: Device.isPad ? 300 : 230, corner: 14)
                         Text(s.title).font(.title2.bold()).multilineTextAlignment(.center)
@@ -257,10 +257,10 @@ struct MusicSeriesView: View {
                     HStack(spacing: 16) {
                         Button { player.play(s.tracks, shuffled: true) } label: { RoundIcon(system: "shuffle") }
                         Button { player.play(s.tracks) } label: {
-                            Label("播放整个系列", systemImage: "play.fill").font(.title3.bold()).foregroundStyle(Color.white)
-                                .frame(maxWidth: .infinity).frame(height: 58)
+                            Label("播放整个系列", systemImage: "play.fill").font(.title3.bold()).foregroundStyle(Color.black)   // 1.23.464 白胶囊配黑字
+                                .frame(maxWidth: .infinity).frame(height: 50)
                                 .contentShape(Capsule())
-                                .musicGlassCapsule(true, tint: MusicGlassTone.pink)      // 播放主操作保留粉
+                                .musicGlassCapsule(true, tint: MusicGlassTone.accent)      // 播放主操作白胶囊
                         }
                     }
                     .buttonStyle(.plain)
@@ -268,7 +268,7 @@ struct MusicSeriesView: View {
                         if s.seasons.count > 1 {
                             Text("第 \(sec.season) 季").font(.title3.bold())
                         }
-                        LazyVGrid(columns: cols, spacing: 18) {
+                        LazyVGrid(columns: cols, spacing: 14) {
                             ForEach(sec.albums) { a in
                                 NavigationLink(value: MusicZoom.route(a.id, "series")) {
                                     VStack(alignment: .leading, spacing: 4) {
@@ -284,7 +284,7 @@ struct MusicSeriesView: View {
                         }
                     }
                 }
-                .padding(16)
+                .padding(14)
             } else {
                 ContentUnavailableView("这个系列已经不存在", systemImage: "square.stack")
                     .padding(.top, 80)

@@ -186,8 +186,8 @@ struct YUEVoicePickerView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
-                        .font(.body.weight(.medium)).foregroundStyle(peach)
-                        .padding(.horizontal, 16).frame(height: 36)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(peach)
+                        .padding(.horizontal, 13).frame(height: 32)
                         .glass(in: Capsule(), tint: peach.opacity(0.25), interactive: true)
                 }
             }
@@ -207,8 +207,8 @@ struct YUEVoicePickerView: View {
                         withAnimation(.easeOut(duration: 0.2)) { tab = t }
                     } label: {
                         Text(t.rawValue)
-                            .font(.subheadline.weight(tab == t ? .semibold : .regular))
-                            .padding(.horizontal, 16).frame(height: 38)
+                            .font(.footnote.weight(tab == t ? .semibold : .regular))
+                            .padding(.horizontal, 13).frame(height: 34)
                             .foregroundStyle(tab == t ? Color.white : ink)
                             .background {
                                 if tab == t {
@@ -258,7 +258,7 @@ struct YUEVoicePickerView: View {
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .font(.footnote)
-            .padding(.horizontal, 13).frame(height: 34)
+            .padding(.horizontal, 11).frame(height: 30)
             .foregroundStyle(value == nil ? ink : peach)
             .glass(in: Capsule(), tint: value == nil ? .white.opacity(0.35) : peach.opacity(0.3), interactive: true)
         }
@@ -298,7 +298,7 @@ struct YUEVoicePickerView: View {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, o in
                         row(o).padding(.horizontal, 16)
                         if i < list.count - 1 {
-                            Divider().overlay(ink.opacity(0.10)).padding(.leading, 92).padding(.trailing, 16)
+                            Divider().overlay(ink.opacity(0.10)).padding(.leading, 80).padding(.trailing, 16)
                         }
                     }
                 }
@@ -329,9 +329,9 @@ struct YUEVoicePickerView: View {
         return HStack(spacing: 12) {
             Button { choose(o) } label: {
                 HStack(spacing: 12) {
-                    YUEVoiceAvatar(option: o, size: 60)
+                    YUEVoiceAvatar(option: o, size: 52)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(o.name).font(.body.weight(.semibold)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(o.name).font(.subheadline.weight(.semibold)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
                         Text("\(o.engine.rawValue) · \(o.accent)").font(.caption).foregroundStyle(subInk)
                         HStack(spacing: 4) {
                             ForEach(Array(o.tags.prefix(3)), id: \.self) { t in
@@ -355,14 +355,14 @@ struct YUEVoicePickerView: View {
                 Image(systemName: fav ? "heart.fill" : "heart")
                     .font(.title3)
                     .foregroundStyle(fav ? peach : subInk.opacity(0.7))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 36, height: 36)
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(fav ? "取消收藏声音" : "收藏声音")
-            .hit44(2)
+            .hit44(4)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -398,12 +398,12 @@ struct YUEVoicePickerView: View {
     private func footerMenu<C: View>(_ icon: String, _ title: String, @ViewBuilder _ content: () -> C) -> some View {
         Menu { content() } label: {
             VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 16))
+                Image(systemName: icon).font(.system(size: 14))
                 Text(title).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
             }
             .foregroundStyle(ink)
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: .white.opacity(0.35), interactive: true)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous), tint: .white.opacity(0.35), interactive: true)
         }
     }
 

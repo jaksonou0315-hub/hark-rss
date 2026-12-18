@@ -940,7 +940,7 @@ struct PlayerView: View {
                 }
                     .frame(width: land ? 240 : min(g.size.width - 32, 250),
                            height: min(g.size.height * 0.7, panelHeight(k)))
-                    .background(.ultraThinMaterial.opacity(0.95), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 0.5))
@@ -1815,7 +1815,7 @@ struct MediaInfoPill: View {
         .foregroundStyle(.white)
         .padding(.leading, stage == 3 ? 0 : 11).padding(.trailing, stage == 2 ? 18 : (stage == 3 ? 0 : 11))
         .frame(height: 52)
-        .background(.ultraThinMaterial.opacity(0.85), in: Capsule())
+        .glass(in: Capsule())
         .background(Color.black.opacity(0.3), in: Capsule())
         .clipShape(Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
@@ -1843,7 +1843,7 @@ struct MediaInfoPill: View {
 }
 
 
-/// 1.23.105 VideoQualityBadge：播放器右上角。分辨率实心块 + 动态范围彩色字 + 编码小字，毛玻璃胶囊
+/// 1.23.105 VideoQualityBadge：播放器右上角。分辨率实心块 + 动态范围彩色字 + 编码小字，清玻璃胶囊
 struct VideoQualityBadge: View {
     let q: PlayerController.VideoQuality
     private var rangeColor: Color {
@@ -1856,7 +1856,7 @@ struct VideoQualityBadge: View {
     var body: some View {
         Content(q: q)
         .padding(.horizontal, 6).frame(height: 28)
-        .background(Capsule().fill(.ultraThinMaterial))
+        .glass(in: Capsule(), tint: .black.opacity(0.15))
         .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
         .fixedSize()
         .allowsHitTesting(false)

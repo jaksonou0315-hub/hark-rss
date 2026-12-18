@@ -95,7 +95,7 @@ struct MusicBookView: View {
                 // 1.23.442 iPad 适配：大海报原来铺满屏宽高到 680，iPad 上巨幅；regular 宽屏限宽 720 / 限高 520 居中
                 let wide442 = hSize442 == .regular && w > 560
                 let heroW = wide442 ? min(w, 720) : w
-                let heroH = wide442 ? min(heroW * 0.78, 520) : min(w * 1.25, 680) // 1.23.118 大海报加高（用户选图 2）
+                let heroH = wide442 ? min(heroW * 0.68, 460) : min(w * 1.08, 600) // 1.23.118 大海报加高（用户选图 2）
                 // 1.23.268 底部渐隐到模糊封面背景（原来渐变到一块主色）
                 MusicCoverFill(cover: a.cover)
                     .frame(width: heroW, height: heroH)
@@ -104,9 +104,9 @@ struct MusicBookView: View {
                     .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .white.opacity(0.45), location: 0.82),
                                                  .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                     .modifier(StretchyHero(height: heroH))
-                VStack(spacing: 14) {
-                    VStack(spacing: 4) {
-                        Text(a.title.isEmpty ? "未命名" : a.title).font(.title2.bold()).multilineTextAlignment(.center)
+                VStack(spacing: 12) {
+                    VStack(spacing: 3) {
+                        Text(a.title.isEmpty ? "未命名" : a.title).font(.system(size: 20, weight: .bold)).multilineTextAlignment(.center)
                             .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                             .musicStagger(shown, 0, reduceMotion)
                         if a.artist != "未知歌手" {
@@ -133,22 +133,22 @@ struct MusicBookView: View {
                         }
                         .glassButton()
                     }
-                    .controlSize(.large)
+                    .controlSize(.regular)
                     .musicStagger(shown, 3, reduceMotion)
                     LazyVStack(spacing: 0) {
                         ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
                             Group {
                                 row(t, i: i, spoken: k.spoken) { player.play(a.tracks, start: i) }
-                                Divider().padding(.leading, 44)
+                                Divider().padding(.leading, 40)
                             }
                             .musicRowIn(shown, i, reduceMotion)      // 1.23.268 标题块之后逐行出现（前 12 行错开）
                         }
                     }
                 }
-                .padding(16)
-                .frame(maxWidth: wide442 ? 760 : .infinity)
+                .padding(14)
+                .frame(maxWidth: wide442 ? 680 : .infinity)
                 .frame(maxWidth: .infinity)
-                .padding(.top, -88)
+                .padding(.top, -76)
                 .padding(.bottom, 90)
             } else {
                 ContentUnavailableView("不存在", systemImage: "book.closed")
@@ -185,21 +185,21 @@ struct MusicBookView: View {
         return Button(action: play) {
             HStack(spacing: 12) {
                 Group {
-                    if isCur { Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").foregroundStyle(.pink) }
+                    if isCur { Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").foregroundStyle(.white)   // 1.23.464 粉删改白 }
                     else if done { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                     else { Text("\(i + 1)").foregroundStyle(.secondary) }
                 }
-                .font(.subheadline).frame(width: 32)
+                .font(.system(size: 13.5)).frame(width: 30)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(t.title).lineLimit(2).foregroundStyle(done && !isCur ? Color.secondary : Color.primary)
+                    Text(t.title).font(.system(size: 15)).lineLimit(2).foregroundStyle(done && !isCur ? Color.secondary : Color.primary)
                     if let p = prog, !done, p > 0.01 {
-                        ProgressView(value: p).tint(.pink).frame(maxWidth: 160)
+                        ProgressView(value: p).tint(.white).frame(maxWidth: 160)   // 1.23.464 进度粉删改白
                     }
                 }
                 Spacer()
                 if let d = t.duration, d > 0 { Text(MusicTime.text(d)).font(.caption).foregroundStyle(.secondary) }
             }
-            .padding(.vertical, 10).contentShape(Rectangle())
+            .padding(.vertical, 8).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .lockedContextMenu {

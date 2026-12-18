@@ -230,14 +230,14 @@ struct YUENotesSheet: View {
     var body: some View {
         ZStack {
             EbookCreamBackground()
-            VStack(spacing: 14) {
+            VStack(spacing: 11) {
                 header
                 statsCard
                 searchBar
                 filterRow
                 content
             }
-            .padding(.horizontal, 18).padding(.top, 18)
+            .padding(.horizontal, 16).padding(.top, 14)
         }
         .preferredColorScheme(.light)
         .fileExporter(isPresented: $exporting,
@@ -253,21 +253,21 @@ struct YUENotesSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Date.now, format: .dateTime.month().day().weekday(.wide))
                     .font(.caption).foregroundStyle(subInk)
-                Text("笔记").font(.system(size: 38, weight: .bold, design: .serif)).foregroundStyle(ink)
+                Text("笔记").font(.system(size: 32, weight: .bold, design: .serif)).foregroundStyle(ink)
                 Text("把每一章，记成你的样子。").font(.subheadline).foregroundStyle(subInk)
             }
             Spacer()
             Button("完成") { dismiss() }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(peach)
-                .padding(.horizontal, 16).frame(height: 42)
+                .padding(.horizontal, 14).frame(height: 36)
                 .glass(in: Capsule(), tint: creamTint.opacity(0.25), interactive: true)
             exportMenu {
                 Image(systemName: "ellipsis").font(.headline).foregroundStyle(ink)
-                    .frame(width: 42, height: 42).contentShape(Circle())
+                    .frame(width: 36, height: 36).contentShape(Circle())
             }
             .glass(in: Circle(), tint: creamTint.opacity(0.25), interactive: true)
             .accessibilityLabel("导出笔记")
-            .hit44(1)
+            .hit44(4)
         }
     }
 
@@ -287,12 +287,12 @@ struct YUENotesSheet: View {
     private var statsCard: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: "note.text").font(.title3).foregroundStyle(peach)
-                    .frame(width: 44, height: 44)
-                    .background { RoundedRectangle(cornerRadius: 13, style: .continuous).fill(peach.opacity(0.20)) }
+                Image(systemName: "note.text").font(.headline).foregroundStyle(peach)
+                    .frame(width: 38, height: 38)
+                    .background { RoundedRectangle(cornerRadius: 11, style: .continuous).fill(peach.opacity(0.20)) }
                 Text("笔记数量").font(.caption).foregroundStyle(subInk)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text("\(all.count)").font(.system(size: 30, weight: .bold, design: .serif)).foregroundStyle(ink)
+                    Text("\(all.count)").font(.system(size: 26, weight: .bold, design: .serif)).foregroundStyle(ink)
                     Text("篇").font(.caption).foregroundStyle(subInk)
                 }
             }
@@ -300,16 +300,16 @@ struct YUENotesSheet: View {
             divider
             VStack(spacing: 6) {
                 ZStack {
-                    Circle().stroke(peach.opacity(0.22), lineWidth: 7)
+                    Circle().stroke(peach.opacity(0.22), lineWidth: 6)
                     Circle().trim(from: 0, to: all.isEmpty ? 0 : Double(ideaCount) / Double(all.count))
                         .stroke(LinearGradient(colors: [peach.opacity(0.65), peach],
                                                startPoint: .topLeading, endPoint: .bottomTrailing),
-                                style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                                style: StrokeStyle(lineWidth: 6, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text(all.isEmpty ? "0%" : "\(Int((Double(ideaCount) / Double(all.count) * 100).rounded()))%")
                         .font(.subheadline.weight(.bold)).foregroundStyle(ink)
                 }
-                .frame(width: 62, height: 62)
+                .frame(width: 54, height: 54)
                 Text("已写想法").font(.caption).foregroundStyle(subInk)
                 Text("\(ideaCount) / \(all.count) 篇").font(.caption2).foregroundStyle(subInk.opacity(0.85))
             }
@@ -318,8 +318,8 @@ struct YUENotesSheet: View {
             VStack(spacing: 8) {
                 exportMenu {
                     Label("导出", systemImage: "square.and.arrow.up")
-                        .font(.headline).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).frame(height: 52)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(height: 46)
                         .background { Capsule().fill(LinearGradient(colors: [peach.opacity(0.70), peach],
                                                                     startPoint: .leading, endPoint: .trailing)) }
                         .contentShape(Capsule())
@@ -330,9 +330,9 @@ struct YUENotesSheet: View {
             .frame(maxWidth: .infinity)
             .padding(.leading, 12)
         }
-        .padding(16)
-        .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous), tint: creamTint.opacity(0.20))
+        .padding(13)
+        .background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.42)) }
+        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: creamTint.opacity(0.20))
     }
 
     private var divider: some View {
@@ -351,7 +351,7 @@ struct YUENotesSheet: View {
                     .hit44(10)
             }
         }
-        .padding(.horizontal, 14).frame(height: 46)
+        .padding(.horizontal, 13).frame(height: 42)
         .background { Capsule().fill(Color.white.opacity(0.45)) }
         .glass(in: Capsule(), tint: creamTint.opacity(0.20))
     }
@@ -371,10 +371,10 @@ struct YUENotesSheet: View {
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(recentFirst ? "最近" : "章节").font(.subheadline.weight(.semibold))
+                        Text(recentFirst ? "最近" : "章节").font(.footnote.weight(.semibold))
                         Image(systemName: "chevron.down").font(.caption2.weight(.bold))
                     }
-                    .foregroundStyle(ink).padding(.horizontal, 14).frame(height: 38)
+                    .foregroundStyle(ink).padding(.horizontal, 12).frame(height: 34)
                     .contentShape(Capsule())
                 }
                 .glass(in: Capsule(), tint: creamTint.opacity(0.20), interactive: true)
@@ -386,12 +386,12 @@ struct YUENotesSheet: View {
     private func filterCapsule(_ title: String, _ count: Int, _ value: Int) -> some View {
         Button { filter = value } label: {
             HStack(spacing: 6) {
-                Text(title).font(.subheadline.weight(filter == value ? .semibold : .regular))
+                Text(title).font(.footnote.weight(filter == value ? .semibold : .regular))
                 Text("\(count)").font(.caption.weight(.semibold))
                     .padding(.horizontal, 7).frame(height: 20)
                     .background { Capsule().fill(Color.white.opacity(filter == value ? 0.55 : 0.45)) }
             }
-            .foregroundStyle(ink).padding(.horizontal, 14).frame(height: 38)
+            .foregroundStyle(ink).padding(.horizontal, 12).frame(height: 34)
             .background { if filter == value { Capsule().fill(peach.opacity(0.40)) } }
             .contentShape(Capsule())
         }
@@ -418,7 +418,7 @@ struct YUENotesSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
                         RoundedRectangle(cornerRadius: 2).fill(peach).frame(width: 4, height: 20)
-                        Text("章节笔记").font(.system(size: 20, weight: .bold, design: .serif)).foregroundStyle(ink)
+                        Text("章节笔记").font(.system(size: 17, weight: .bold, design: .serif)).foregroundStyle(ink)
                         Text("共 \(Set(list.map(\.chapter)).count) 章")
                             .font(.caption.weight(.semibold)).foregroundStyle(subInk)
                             .padding(.horizontal, 9).frame(height: 24)
@@ -437,17 +437,17 @@ struct YUENotesSheet: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 16) {
                 VStack(spacing: 14) {
-                    Image(systemName: "book.pages").font(.system(size: 52)).foregroundStyle(peach)
-                        .frame(width: 118, height: 118)
+                    Image(systemName: "book.pages").font(.system(size: 44)).foregroundStyle(peach)
+                        .frame(width: 100, height: 100)
                         .background { Circle().fill(Color.white.opacity(0.55)) }
                         .glass(in: Circle(), tint: creamTint.opacity(0.25))
-                    Text("还没有做笔记").font(.system(size: 24, weight: .semibold, design: .serif)).foregroundStyle(ink)
+                    Text("还没有做笔记").font(.system(size: 20, weight: .semibold, design: .serif)).foregroundStyle(ink)
                     Text("在阅读时，长按页面选择文字\n即可记录你的想法与划线")
                         .font(.subheadline).foregroundStyle(subInk).multilineTextAlignment(.center)
                     Button { dismiss() } label: {
                         Label("去阅读", systemImage: "book")
-                            .font(.headline).foregroundStyle(.white)
-                            .padding(.horizontal, 34).frame(height: 50)
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 28).frame(height: 44)
                             .background { Capsule().fill(LinearGradient(colors: [peach.opacity(0.75), peach],
                                                                          startPoint: .leading, endPoint: .trailing)) }
                             .contentShape(Capsule())
@@ -455,12 +455,12 @@ struct YUENotesSheet: View {
                     .buttonStyle(.plain)
                     .glass(in: Capsule(), tint: peach.opacity(0.35), interactive: true)
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 38).padding(.horizontal, 20)
-                .background { RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color.white.opacity(0.42)) }
-                .glass(in: RoundedRectangle(cornerRadius: 30, style: .continuous), tint: creamTint.opacity(0.20))
+                .frame(maxWidth: .infinity).padding(.vertical, 30).padding(.horizontal, 18)
+                .background { RoundedRectangle(cornerRadius: 25, style: .continuous).fill(Color.white.opacity(0.42)) }
+                .glass(in: RoundedRectangle(cornerRadius: 25, style: .continuous), tint: creamTint.opacity(0.20))
                 HStack(spacing: 12) {
                     Image(systemName: "lightbulb").foregroundStyle(peach)
-                        .frame(width: 42, height: 42)
+                        .frame(width: 36, height: 36)
                         .background { Circle().fill(peach.opacity(0.22)) }
                     VStack(alignment: .leading, spacing: 3) {
                         Text("小提示").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
@@ -468,9 +468,9 @@ struct YUENotesSheet: View {
                     }
                     Spacer()
                 }
-                .padding(14)
-                .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.42)) }
-                .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), tint: creamTint.opacity(0.20))
+                .padding(12)
+                .background { RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Color.white.opacity(0.42)) }
+                .glass(in: RoundedRectangle(cornerRadius: 17, style: .continuous), tint: creamTint.opacity(0.20))
             }
             .padding(.bottom, 24)
         }
@@ -492,7 +492,7 @@ struct YUENotesSheet: View {
                         .padding(.horizontal, 10).frame(height: 24)
                         .background { Capsule().fill(Color(hex: h.colorHex).opacity(0.35)) }
                     Text(h.text.trimmingCharacters(in: CharacterSet(charactersIn: "\u{3000} \n")))
-                        .font(.system(size: 17, weight: .semibold, design: .serif)).lineLimit(2).foregroundStyle(ink)
+                        .font(.system(size: 15, weight: .semibold, design: .serif)).lineLimit(2).foregroundStyle(ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !h.note.isEmpty {
                         Text(h.note).font(.footnote).foregroundStyle(subInk).lineLimit(2)
@@ -510,12 +510,12 @@ struct YUENotesSheet: View {
                     .font(.caption).foregroundStyle(subInk)
                 }
             }
-            .padding(14)
-            .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.42)) }
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(12)
+            .background { RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Color.white.opacity(0.42)) }
+            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         }
         .buttonStyle(.plain)
-        .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), tint: creamTint.opacity(0.16))
+        .glass(in: RoundedRectangle(cornerRadius: 17, style: .continuous), tint: creamTint.opacity(0.16))
         .accessibilityHint("点按编辑笔记")
         .contextMenu {
             Button { editing = h } label: { Label("编辑笔记与颜色", systemImage: "square.and.pencil") }
@@ -548,17 +548,17 @@ struct YUEHighlightEditorSheet: View {
         ZStack {
             EbookCreamBackground()
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 18) {
+                VStack(spacing: 15) {
                     header
                     VStack(spacing: 4) {
-                        Text("编辑笔记").font(.system(size: 30, weight: .semibold, design: .serif)).foregroundStyle(ink)
+                        Text("编辑笔记").font(.system(size: 26, weight: .semibold, design: .serif)).foregroundStyle(ink)
                         Text("高亮与笔记").font(.subheadline).foregroundStyle(subInk)
                     }
                     quoteCard
                     colorRow
                     noteCard
                 }
-                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 28)
+                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 22)
             }
         }
         .preferredColorScheme(.light)
@@ -577,7 +577,7 @@ struct YUEHighlightEditorSheet: View {
         HStack {
             Button("取消") { dismiss() }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(ink)
-                .padding(.horizontal, 18).frame(height: 42)
+                .padding(.horizontal, 15).frame(height: 36)
                 .glass(in: Capsule(), tint: creamTint.opacity(0.25), interactive: true)
             Spacer()
             Button {
@@ -589,7 +589,7 @@ struct YUEHighlightEditorSheet: View {
             } label: {
                 Label("保存", systemImage: "checkmark")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(ink)
-                    .padding(.horizontal, 18).frame(height: 42)
+                    .padding(.horizontal, 15).frame(height: 36)
                     .background { Capsule().fill(peach.opacity(0.45)) }
                     .contentShape(Capsule())
             }
@@ -616,17 +616,17 @@ struct YUEHighlightEditorSheet: View {
             }
             // 选中颜色实时预览：原文垫所选高亮色
             Text(highlight.text.trimmingCharacters(in: CharacterSet(charactersIn: "\u{3000} \n")))
-                .font(.system(size: 19, design: .serif)).foregroundStyle(ink)
-                .lineSpacing(8).lineLimit(8)
+                .font(.system(size: 17, design: .serif)).foregroundStyle(ink)
+                .lineSpacing(6).lineLimit(8)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(hex: color).opacity(0.55)) }
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(chapterTitle).font(.caption).foregroundStyle(subInk)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(18)
-        .background { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: creamTint.opacity(0.20))
+        .padding(15)
+        .background { RoundedRectangle(cornerRadius: 23, style: .continuous).fill(Color.white.opacity(0.42)) }
+        .glass(in: RoundedRectangle(cornerRadius: 23, style: .continuous), tint: creamTint.opacity(0.20))
     }
 
     private var colorRow: some View {
@@ -638,7 +638,7 @@ struct YUEHighlightEditorSheet: View {
             Spacer()
             ForEach(YUEHighlightPalette.colors, id: \.self) { hex in
                 Button { color = hex } label: {
-                    Circle().fill(Color(hex: hex).opacity(0.85)).frame(width: 40, height: 40)
+                    Circle().fill(Color(hex: hex).opacity(0.85)).frame(width: 36, height: 36)
                         .overlay {
                             if color == hex {
                                 Image(systemName: "checkmark").font(.headline.weight(.bold)).foregroundStyle(.white)
@@ -648,7 +648,7 @@ struct YUEHighlightEditorSheet: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .hit44(2)
+                .hit44(4)
                 .accessibilityLabel("高亮颜色")
             }
         }
@@ -682,11 +682,11 @@ struct YUEHighlightEditorSheet: View {
                 TextEditor(text: $note)
                     .font(.body).foregroundStyle(ink)
                     .scrollContentBackground(.hidden)
-                    .frame(minHeight: 150)
+                    .frame(minHeight: 128)
             }
         }
-        .padding(18)
-        .background { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: creamTint.opacity(0.20))
+        .padding(15)
+        .background { RoundedRectangle(cornerRadius: 23, style: .continuous).fill(Color.white.opacity(0.42)) }
+        .glass(in: RoundedRectangle(cornerRadius: 23, style: .continuous), tint: creamTint.opacity(0.20))
     }
 }

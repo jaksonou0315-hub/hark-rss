@@ -78,8 +78,8 @@ struct AudiobookHomeBackdrop: View {
 }
 
 /// 1.23.367 书籍封面盖一层比封面大一点的透明玻璃（照预览图/362 玻璃叠层）：
-/// 玻璃只做 background + 高光边 overlay，不用 glassEffect 盖封面（309 教训）；
-/// 长网格走静态面保滚动帧率，少量大卡传 live=true 走真 Glass.clear。
+/// 玻璃只做 background（465 长网格也真 Glass.clear）+ 高光边 overlay，
+/// 不用 glassEffect 盖封面（309 教训）；live 参数保留兼容旧调用，现统一真玻璃。
 struct AudiobookCoverGlass<Content: View>: View {
     var corner: CGFloat = 10
     var inset: CGFloat = 5
@@ -90,11 +90,7 @@ struct AudiobookCoverGlass<Content: View>: View {
         content
             .padding(inset)
             .background {
-                if live {
-                    MusicGlassSurface(shape: shape, tint: AudiobookTheme.navy.opacity(0.22), clear: true)
-                } else {
-                    MusicRowStaticSurface(shape: shape)
-                }
+                MusicGlassSurface(shape: shape, tint: AudiobookTheme.navy.opacity(0.22), clear: true)
             }
             .overlay {
                 shape.stroke(LinearGradient(
@@ -192,7 +188,7 @@ final class AudiobookListenLog: ObservableObject {
 struct AudiobookRing: View {
     var value: Double
     var color: Color
-    var size: CGFloat = 32
+    var size: CGFloat = 28
     var body: some View {
         ZStack {
             Circle().stroke(Color.white.opacity(0.12), lineWidth: 4)
@@ -241,27 +237,27 @@ struct AudiobookStatChips: View {
         return HStack(spacing: 10) {
             AudiobookRing(value: v, color: accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text("今日已听 \(m) 分钟").font(.system(size: 13, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
-                Text("目标 \(goal) 分钟").font(.system(size: 13)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
+                Text("今日已听 \(m) 分钟").font(.system(size: 12, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
+                Text("目标 \(goal) 分钟").font(.system(size: 12)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .musicGlass(18)
+        .padding(.horizontal, 11).padding(.vertical, 8)
+        .musicGlass(16)
     }
 
     private var streakChip: some View {
         let n: Int = log.streak
         return HStack(spacing: 10) {
             Text("🔥").font(.subheadline)
-                .frame(width: 32, height: 32)
-                .background(Color.white.opacity(0.08), in: Circle())
+                .frame(width: 28, height: 28)
+                .background { MusicGlassSurface(shape: Circle(), tint: Color.white.opacity(0.08), clear: true) }
             VStack(alignment: .leading, spacing: 2) {
-                Text("连续 \(n) 天").font(.system(size: 13, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
-                Text("保持住").font(.system(size: 13)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
+                Text("连续 \(n) 天").font(.system(size: 12, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
+                Text("保持住").font(.system(size: 12)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .musicGlass(18)
+        .padding(.horizontal, 11).padding(.vertical, 8)
+        .musicGlass(16)
     }
 }
 

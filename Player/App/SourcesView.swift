@@ -30,15 +30,15 @@ struct SourcesView: View {
             ZStack {
                 AuroraBackground()
                 ScrollView {
-                    LazyVStack(spacing: 12) {
+                    LazyVStack(spacing: 10) {
                         ForEach(store.sources.filter { mode.includes($0.kind) }) { s in
                             NavigationLink(value: BrowseTarget(source: s, dir: nil)) {
                                 HStack(spacing: 14) {
-                                    Image(systemName: s.kind.icon).font(.title2).foregroundStyle(s.kind.tint)
-                                        .frame(width: 46, height: 46)
+                                    Image(systemName: s.kind.icon).font(.title3).foregroundStyle(s.kind.tint)
+                                        .frame(width: 40, height: 40)
                                         .glass(in: Circle(), tint: s.kind.tint.opacity(0.25))
                                     VStack(alignment: .leading, spacing: 3) {
-                                        Text(s.name).font(.headline)
+                                        Text(s.name).font(.subheadline.weight(.semibold))
                                         Text(s.kind == .local ? "通过「文件」App 或电脑共享导入" : (s.host.isEmpty ? s.kind.title : s.host))
                                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }
@@ -48,8 +48,8 @@ struct SourcesView: View {
                                     }
                                     Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                                 }
-                                .padding(14)
-                                .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
+                                .padding(12)
+                                .glass(in: RoundedRectangle(cornerRadius: 19, style: .continuous), interactive: true)
                             }
                             .buttonStyle(.plain)
                             .lockedContextMenu {
@@ -144,14 +144,14 @@ struct FolderView: View {
                 ProgressView("加载中…")
             } else if let error {
                 VStack(spacing: 12) {
-                    Image(systemName: "wifi.exclamationmark").font(.largeTitle).foregroundStyle(.orange)
+                    Image(systemName: "wifi.exclamationmark").font(.title).foregroundStyle(.orange)
                     Text(error).multilineTextAlignment(.center).font(.subheadline)
                     Button("重试") { Task { await load() } }.glassButton(prominent: true)
                 }
-                .padding(24).glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous)).padding()
+                .padding(20).glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous)).padding()
             } else if posterMode {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 108, maximum: 170), spacing: 14)], spacing: 18) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 150), spacing: 12)], spacing: 15) {
                         ForEach(visible) { f in
                             cell(f) {
                                 VStack(alignment: .leading, spacing: 5) {
@@ -173,11 +173,11 @@ struct FolderView: View {
                         cell(f) {
                             HStack(spacing: 12) {
                                 if let p = f.posterURL ?? smartItem(f)?.poster {
-                                    PosterImage(url: p, title: "").frame(width: 40, height: 56).clipShape(RoundedRectangle(cornerRadius: 6))
+                                    PosterImage(url: p, title: "").frame(width: 36, height: 50).clipShape(RoundedRectangle(cornerRadius: 6))
                                 } else {
                                     Image(systemName: f.isDir ? "folder.fill" : (f.isVideo ? "film" : (f.isAudio ? "music.note" : (f.isSubtitle ? "captions.bubble" : "doc"))))
-                                        .font(.title3).foregroundStyle(f.isDir ? Color.blue : (f.isVideo ? Color.pink : (f.isAudio ? Color.orange : Color.secondary)))
-                                        .frame(width: 40)
+                                        .font(.headline).foregroundStyle(f.isDir ? Color.blue : (f.isVideo ? Color.pink : (f.isAudio ? Color.orange : Color.secondary)))
+                                        .frame(width: 36)
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
                                     if let it = smartItem(f) {
@@ -753,7 +753,7 @@ struct QRLoginView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
+            VStack(spacing: 16) {
                 Spacer()
                 Group {
                     if let qrText, let img = Self.qr(qrText) {
@@ -766,11 +766,11 @@ struct QRLoginView: View {
                         ProgressView()
                     }
                 }
-                .frame(width: 240, height: 240)
-                .padding(16)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .frame(width: 212, height: 212)
+                .padding(13)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                 if let userCode {
-                    Text("授权码：\(userCode)").font(.title3.monospaced().bold()).textSelection(.enabled)
+                    Text("授权码：\(userCode)").font(.headline.monospaced().bold()).textSelection(.enabled)
                 }
                 Text(status).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary).multilineTextAlignment(.center)
                 if failed { Button("重试") { Task { await run() } }.glassButton(prominent: true) }

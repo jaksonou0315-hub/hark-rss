@@ -95,29 +95,29 @@ struct YUELibraryView: View {
 
     private var content: some View {
             libraryChrome(ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 23) {
                     if query.isEmpty && isPad && shelf == .all {
                         if isPad {
                             // iPad：继续阅读与阅读目标并排
-                            HStack(alignment: .top, spacing: 20) {
+                            HStack(alignment: .top, spacing: 16) {
                                 if let b = library.currentlyReading { continueCard(b).frame(maxWidth: .infinity) }
                                 YUEReadingGoalsCard().frame(maxWidth: .infinity)
                             }
                         }
                     }
                     HStack {
-                        Text(isPad ? (shelf ?? .all).rawValue : "全部书籍").font(.system(.title3, design: .serif).weight(.bold))
+                        Text(isPad ? (shelf ?? .all).rawValue : "全部书籍").font(.system(.headline, design: .serif).weight(.bold))
                         Text("\(shown.count)").foregroundStyle(.secondary)
                         Spacer()
                         Picker("", selection: $grid) {
                             Image(systemName: "square.grid.2x2").tag(true)
                             Image(systemName: "list.bullet").tag(false)
                         }
-                        .pickerStyle(.segmented).frame(width: 96)
+                        .pickerStyle(.segmented).frame(width: 86)
                     }
                     if grid { gridView } else { listView }
                 }
-                .padding(.horizontal, isPad ? 32 : 20).padding(.top, isPad ? 0 : 8).padding(.bottom, 40)
+                .padding(.horizontal, isPad ? 28 : 16).padding(.top, isPad ? 0 : 8).padding(.bottom, 32)
             }
             .background { EbookCreamBackground() })   // 1.23.444 iPad 书架同主页奶油暖底（原随机封面模糊底）
             // 从「文件」或其他 App 拖 TXT / EPUB / PDF 到书架即可导入（iPad 分屏好用）
@@ -147,7 +147,7 @@ struct YUELibraryView: View {
                         Text("正在导入 \(library.importingCount) 本…").font(.footnote)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
+                    .glass(in: Capsule())
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -188,7 +188,7 @@ struct YUELibraryView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("书名或作者", text: $query)
-                    .font(.system(size: 17))
+                    .font(.system(size: 15))
                     .submitLabel(.search)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
@@ -208,11 +208,11 @@ struct YUELibraryView: View {
             }
             .accessibilityLabel("添加书籍")
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 8)
-        // 1.23.447：顶栏恒用系统磨砂（奶油底本身不动），不再按随机封面切换、也不在 body 里解码封面
-        .background { Rectangle().fill(.bar).ignoresSafeArea(edges: .top) }
+        // 顶栏真清玻璃（Glass.clear via .glass，玻璃在内容之下；奶油底本身不动），不再 .bar 磨砂
+        .background { Color.clear.glass(in: Rectangle(), tint: Color.white.opacity(0.22)).ignoresSafeArea(edges: .top) }
     }
 
     // MARK: iPhone（1.23.274 液态玻璃 2.0：只有主页；书架页从主页推入）
@@ -235,10 +235,10 @@ struct YUELibraryView: View {
     private func continueCard(_ b: YUEBook) -> some View {
         return Button { reading = b } label: {
             HStack(spacing: 16) {
-                YUECover(book: b).frame(width: 44, height: 64)
+                YUECover(book: b).frame(width: 40, height: 58)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("继续阅读").font(.caption).foregroundStyle(.secondary)
-                    Text(b.title).font(.headline)
+                    Text(b.title).font(.subheadline.weight(.semibold))
                     Text(library.locationTitle(of: b))
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     YUEHairline(value: library.percent(of: b), tint: .yueAccent)      // 1.23.274 进度条改细线
@@ -246,8 +246,8 @@ struct YUELibraryView: View {
                 }
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
             }
-            .padding(16)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(13)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
         .padding(.top, 8)
@@ -256,9 +256,9 @@ struct YUELibraryView: View {
     private var gridView: some View {
         // 1.23.258：iPhone 固定一行 3 本（三等分），iPad 仍为自适应列
         let columns = isPad
-            ? [GridItem(.adaptive(minimum: 140), spacing: 28)]
-            : Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: isPad ? 30 : 20) {
+            ? [GridItem(.adaptive(minimum: 124), spacing: 24)]
+            : Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3)
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: isPad ? 25 : 16) {
             ForEach(shown) { b in
                 NavigationLink(value: YUEZoom.route(b, "ygrid")) {
                     VStack(alignment: .leading, spacing: isPad ? 8 : 6) {
@@ -285,16 +285,16 @@ struct YUELibraryView: View {
             ForEach(shown) { b in
                 NavigationLink(value: YUEZoom.route(b, "ylist")) {
                     HStack(spacing: 14) {
-                        YUECover(book: b).frame(width: 44, height: 64)
+                        YUECover(book: b).frame(width: 40, height: 58)
                             .bookZoomSource(YUEZoom.src(b.id, "ylist"), corner: 4)      // 1.23.269 封面 → 详情页 zoom
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(b.title).font(.body.weight(.medium))
+                            Text(b.title).font(.subheadline.weight(.medium))
                             Text(metaText(b)).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Text(percentText(b)).font(.caption).foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 8)
                 }
                 .buttonStyle(.plain)
                 .contextMenu { Button("删除", role: .destructive) { library.remove(b) } }

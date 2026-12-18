@@ -71,7 +71,7 @@ struct CPPlayerScreen: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 12)
-                            .background(.ultraThinMaterial, in: Capsule())
+                            .glass(in: Capsule(), tint: .black.opacity(0.18))
                             .padding(.bottom, 40)
                     }
                     .allowsHitTesting(false)
@@ -106,7 +106,7 @@ struct CPPlayerScreen: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 12)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .glass(in: Capsule(), tint: .black.opacity(0.18))
                         .allowsHitTesting(false)
                 }
 
@@ -120,7 +120,7 @@ struct CPPlayerScreen: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 12)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .glass(in: Capsule(), tint: .black.opacity(0.18))
                         .padding(.top, 24)
                         Spacer()
                     }
@@ -181,7 +181,7 @@ struct CPPlayerScreen: View {
                         .tint(.white)
                         .scaleEffect(1.2)
                         .padding(22)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                        .glass(in: RoundedRectangle(cornerRadius: 18), tint: .black.opacity(0.18))
                 }
 
                 if let message = vm.statusMessage {
@@ -193,7 +193,7 @@ struct CPPlayerScreen: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 12)
-                            .background(.ultraThinMaterial, in: Capsule())
+                            .glass(in: Capsule(), tint: .black.opacity(0.18))
                             .padding(.bottom, 28)
                             .padding(.horizontal, 40)
                     }
@@ -295,7 +295,7 @@ struct CPPlayerScreen: View {
                 .padding(.bottom, extraB)
                 .frame(maxWidth: .infinity)
                 .frame(height: CPLayout.drawerHeight(size), alignment: .top)
-                .background(.ultraThinMaterial, in: shape)
+                .glass(in: shape, tint: .black.opacity(0.22))
                 .overlay(shape.stroke(.white.opacity(0.12), lineWidth: 1))
                 .clipShape(shape)
                 .padding(.horizontal, CPLayout.drawerSideInset)
@@ -324,7 +324,7 @@ struct CPPlayerScreen: View {
                                y: size.height > 0 ? (above ? r.minY : r.maxY) / size.height : 1)
         return CPPanelView(vm: vm, panel: panel)
             .frame(width: w, height: h, alignment: .top)
-            .background(.ultraThinMaterial, in: shape)
+            .glass(in: shape, tint: .black.opacity(0.22))
             .overlay(shape.stroke(.white.opacity(0.13), lineWidth: 1))
             .clipShape(shape)
             .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
@@ -569,7 +569,7 @@ struct CPControlLayer: View {
                 Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 27, weight: .semibold))
                     .frame(width: 76, height: 76)
-                    .background(.ultraThinMaterial, in: Circle())
+                    .glass(in: Circle(), interactive: true)
                     .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1))
             }
             .buttonStyle(.plain)
@@ -611,11 +611,15 @@ struct CPControlLayer: View {
         Button {
             vm.togglePanel(.speed)
         } label: {
-            Text(String(format: "%gx", Double(vm.playbackRate)))
+            let t = Text(String(format: "%gx", Double(vm.playbackRate)))
                 .font(.system(size: compact ? 13 : 14, weight: .semibold))
                 .lineLimit(1)
                 .frame(width: compact ? 50 : 58, height: compact ? 44 : 48)
-                .background(vm.activePanel == .speed ? AnyShapeStyle(Color.white.opacity(0.2)) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+            if vm.activePanel == .speed {
+                t.glass(in: Capsule(), tint: .white.opacity(0.2), interactive: true)
+            } else {
+                t.glass(in: Capsule(), interactive: true)
+            }
         }
         .buttonStyle(.plain)
         .cpMenuAnchor(.speed)
@@ -699,7 +703,7 @@ struct CPCircleButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .medium))
                 .frame(width: size, height: size)
-                .background(.ultraThinMaterial, in: Circle())
+                .glass(in: Circle(), interactive: true)
                 .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
         }
         .buttonStyle(.plain)
@@ -717,14 +721,20 @@ struct CPActionPill: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: symbol)
+            let pill = Label(title, systemImage: symbol)
                 .font(.system(size: compact ? 12 : 13, weight: .medium))
                 .lineLimit(1)
                 .fixedSize(horizontal: compact, vertical: false)
                 .padding(.horizontal, compact ? 11 : 15)
                 .frame(height: compact ? 44 : 46)
-                .background(active ? AnyShapeStyle(Color.white.opacity(0.2)) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
-                .overlay(Capsule().stroke(.white.opacity(active ? 0.32 : 0.15), lineWidth: 1))
+            Group {
+                if active {
+                    pill.glass(in: Capsule(), tint: .white.opacity(0.2), interactive: true)
+                } else {
+                    pill.glass(in: Capsule(), interactive: true)
+                }
+            }
+            .overlay(Capsule().stroke(.white.opacity(active ? 0.32 : 0.15), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }

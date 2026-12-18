@@ -79,7 +79,7 @@ struct JingSleepView: View {
             Button { dismiss() } label: {
                 Label("退出", systemImage: "chevron.left")
                     .font(.system(size: 15, weight: .medium))
-                    .padding(.horizontal, 14).frame(height: 40)
+                    .padding(.horizontal, 13).frame(height: 36)
                     .background(Color.white.opacity(0.12), in: Capsule())
                     .overlay(Capsule().stroke(Color.white.opacity(0.25)))
                     .foregroundStyle(Color(jhex: 0xC8CBD2))
@@ -100,16 +100,16 @@ struct JingSleepView: View {
                     Text(tl.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
                         .font(.system(size: UIDevice.current.userInterfaceIdiom == .pad ? 160 : 88, weight: .ultraLight).monospacedDigit())
                 }
-                Text("早上好，慢慢醒来").font(.system(size: 17)).foregroundStyle(.white.opacity(0.7))
+                Text("早上好，慢慢醒来").font(.system(size: 15)).foregroundStyle(.white.opacity(0.7))
                 Spacer()
                 Button { alarm.dismiss(); dismiss() } label: {
-                    Text("我醒了").font(.system(size: 17, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 56)
+                    Text("我醒了").font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 50)
                         .background(Color(jhex: 0xF4C38B), in: Capsule())
                         .foregroundStyle(.black)
                 }
                 Button { alarm.snooze() } label: {
-                    Text("再睡 9 分钟").font(.system(size: 15)).frame(maxWidth: .infinity, minHeight: 48)
+                    Text("再睡 9 分钟").font(.system(size: 14)).frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(.white.opacity(0.7))
                 }
                 .padding(.bottom, 24)
@@ -122,8 +122,8 @@ struct JingSleepView: View {
     private func sleepButton(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 24, weight: .medium))
-                    .frame(width: 68, height: 68)
+                Image(systemName: icon).font(.system(size: 21, weight: .medium))
+                    .frame(width: 60, height: 60)
                     .background(Color.white.opacity(0.18), in: Circle())
                     .overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 1.5))
                 Text(title).font(.system(size: 13))

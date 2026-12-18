@@ -5,6 +5,8 @@ import SwiftUI
 // 刻度卡 / 音量 / 收藏分享约 88% 屏宽圆角玻璃；上一台 / 下一台 72、播放 104 清玻璃圆钮。
 // 447 一屏适配：各部件带 fit 缩放（RadioPlayerView 按屏宽/屏高算，393x852 时约 0.82），
 // 尺寸/字号/间距同乘 fit，封面单独按屏宽 60% 与可用高 33.5% 取小，整页不滚动一屏看全。
+// 460 fit 再乘 0.88（393 时约 0.72）：台名约 19.5、上一台/下一台约 52、播放约 75、
+// 刻度卡/音量/收藏分享高约 87/45/46；小屏视觉不足 44 的钮 hit44 动态补。
 
 /// 玻璃泡大封面：厚透明清玻璃环 + 圆形封面 + 高光，底部深色 FM 胶囊（电平 + 频率 MHz，读不出频率显格式）
 struct RadioCreamCover: View {
@@ -244,6 +246,7 @@ struct RadioCreamTransport: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .hit44(max(0, (44 - 72 * fit) / 2))
         .accessibilityLabel(label)
     }
 
@@ -267,6 +270,7 @@ struct RadioCreamTransport: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .hit44(max(0, (44 - 104 * fit) / 2))
         .accessibilityLabel(on ? "暂停" : "播放")
     }
 }
@@ -328,6 +332,7 @@ struct RadioCreamFavShare: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .hit44(max(0, (44 - 64 * fit) / 2))
         .accessibilityLabel(fav ? "取消收藏" : "收藏")
     }
 
@@ -337,6 +342,7 @@ struct RadioCreamFavShare: View {
                 shareLabel.opacity(1)
             }
             .buttonStyle(.plain)
+            .hit44(max(0, (44 - 64 * fit) / 2))
             .accessibilityLabel("分享")
         } else {
             shareLabel.opacity(0.5)

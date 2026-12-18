@@ -285,22 +285,22 @@ private struct MangaSheetTopBar: View {
         HStack(spacing: 10) {
             Button(action: onCancel) {
                 Text("取消").font(Ink.headline).foregroundStyle(Ink.seal)
-                    .padding(.horizontal, 16).frame(height: 40)
+                    .padding(.horizontal, 14).frame(height: 36)
                     .background { Color.clear.glass(in: Capsule(), interactive: true) }
             }
             .buttonStyle(.plain)
             Spacer(minLength: 0)
-            Text(title).font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink).lineLimit(1)
+            Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.ink).lineLimit(1)
             Spacer(minLength: 0)
             if let saveTitle, let onSave {
                 Button(action: onSave) {
                     Text(saveTitle).font(Ink.headline).foregroundStyle(.white)
-                        .padding(.horizontal, 16).frame(height: 40)
+                        .padding(.horizontal, 14).frame(height: 36)
                         .background(Ink.ink, in: Capsule())
                 }
                 .buttonStyle(.plain)
             } else {
-                Color.clear.frame(width: 64, height: 40)
+                Color.clear.frame(width: 56, height: 36)
             }
         }
     }
@@ -314,11 +314,11 @@ private struct MangaSheetHead: View {
     var badge: String?
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.ink)
-                .frame(width: 42, height: 42)
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.ink)
+                .frame(width: 36, height: 36)
                 .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.system(size: 22, weight: .bold)).foregroundStyle(Ink.ink)
+                Text(title).font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink)
                 Text(sub).font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(Ink.muted)
             }
             Spacer(minLength: 0)
@@ -347,7 +347,7 @@ struct MatchView: View {
         ZStack {
             MangaPaperBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 13) {
                     MangaSheetTopBar(title: "匹配书籍信息", onCancel: { dismiss() })
                     MangaSheetHead(icon: "magnifyingglass", title: "联网匹配", sub: "ONLINE MATCH",
                                    badge: book.bangumiID == nil ? "未匹配" : "已匹配")
@@ -365,7 +365,7 @@ struct MatchView: View {
                         ForEach(results) { s in resultCard(s) }
                     }
                 }
-                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 30)
+                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -389,18 +389,18 @@ struct MatchView: View {
                     .hit44(10)
                 }
             }
-            .padding(.horizontal, 14).frame(height: 46)
+            .padding(.horizontal, 13).frame(height: 42)
             .background { Color.clear.glass(in: Capsule()) }
             Button { Task { await search() } } label: {
                 Text("开始匹配").font(Ink.headline).foregroundStyle(.white)
-                    .padding(.horizontal, 16).frame(height: 46)
+                    .padding(.horizontal, 14).frame(height: 42)
                     .background(Ink.ink, in: Capsule())
             }
             .buttonStyle(.plain)
             .disabled(loading)
         }
-        .padding(12)
-        .mangaCard(22)
+        .padding(10)
+        .mangaCard(19)
     }
 
     private func statusCard(icon: String, title: String, sub: String, spinning: Bool = false) -> some View {
@@ -408,22 +408,22 @@ struct MatchView: View {
             if spinning {
                 ProgressView().controlSize(.large).tint(Ink.seal)
             } else {
-                Image(systemName: icon).font(.system(size: 30, weight: .light)).foregroundStyle(Ink.muted)
+                Image(systemName: icon).font(.system(size: 26, weight: .light)).foregroundStyle(Ink.muted)
             }
             Text(title).font(Ink.headline).foregroundStyle(Ink.ink)
             Text(sub).font(Ink.caption).foregroundStyle(Ink.muted)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 30).padding(.horizontal, 18)
-        .mangaCard(22)
+        .padding(.vertical, 24).padding(.horizontal, 16)
+        .mangaCard(19)
     }
 
     private func resultCard(_ s: BGMSubject) -> some View {
         Button { Task { applying = s.id; await library.apply(s, to: book.id); dismiss() } } label: {
             HStack(alignment: .top, spacing: 12) {
                 AsyncImage(url: s.thumbURL) { img in img.resizable().scaledToFill() } placeholder: { Ink.line }
-                    .frame(width: 54, height: 78)
+                    .frame(width: 48, height: 69)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .padding(4)
                     .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
@@ -449,9 +449,9 @@ struct MatchView: View {
                         .padding(.top, 4)
                 }
             }
-            .padding(12)
-            .mangaCard(20)
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(10)
+            .mangaCard(17)
+            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(applying != nil)
@@ -498,7 +498,7 @@ struct MYZEditInfoView: View {
                     tagsCard
                     syncBar
                 }
-                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 30)
+                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -513,12 +513,12 @@ struct MYZEditInfoView: View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
                 Text("取消").font(Ink.headline).foregroundStyle(Ink.ink)
-                    .padding(.horizontal, 16).frame(height: 40)
+                    .padding(.horizontal, 14).frame(height: 36)
                     .background { Color.clear.glass(in: Capsule(), interactive: true) }
             }
             .buttonStyle(.plain)
             Spacer(minLength: 0)
-            Text("编辑信息").font(.system(size: 26, weight: .black)).foregroundStyle(Ink.ink)
+            Text("编辑信息").font(.system(size: 23, weight: .black)).foregroundStyle(Ink.ink)
                 .lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             Button {
@@ -526,7 +526,7 @@ struct MYZEditInfoView: View {
                 dismiss()
             } label: {
                 Text("保存").font(Ink.headline).foregroundStyle(.white)
-                    .padding(.horizontal, 18).frame(height: 40)
+                    .padding(.horizontal, 16).frame(height: 36)
                     .background(Ink.ink, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -537,9 +537,9 @@ struct MYZEditInfoView: View {
     private func cardHead(_ label: String, _ icon: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.ink)
-                .frame(width: 32, height: 32)
+                .frame(width: 29, height: 29)
                 .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 9, style: .continuous)) }
-            Text(label).font(.system(size: 18, weight: .bold)).foregroundStyle(Ink.ink)
+            Text(label).font(.system(size: 16, weight: .bold)).foregroundStyle(Ink.ink)
             Spacer(minLength: 0)
             Image(systemName: "pencil").font(Ink.caption).foregroundStyle(Ink.muted)
         }
@@ -570,21 +570,21 @@ struct MYZEditInfoView: View {
         HStack(alignment: .top, spacing: 14) {
             // 封面盖略大一圈玻璃框，玻璃在封面之下不折射糊图
             Cover(book: book, radius: 12)
-                .frame(width: 104)
+                .frame(width: 92)
                 .padding(5)
                 .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous)) }
             VStack(alignment: .leading, spacing: 10) {
                 cardHead("书名", "book")
-                inputBox(count: title.count, minHeight: 58) {
+                inputBox(count: title.count, minHeight: 52) {
                     TextField("请输入书名", text: $title, axis: .vertical)
-                        .font(.system(size: 20, weight: .semibold)).foregroundStyle(Ink.ink)
+                        .font(.system(size: 18, weight: .semibold)).foregroundStyle(Ink.ink)
                         .lineLimit(2)
                 }
                 Text("作品在详情页与目录中展示").font(Ink.caption).foregroundStyle(Ink.muted)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .padding(14)
+        .padding(12)
         .mangaCard(22)
     }
 
@@ -596,14 +596,14 @@ struct MYZEditInfoView: View {
                     .font(Ink.body).foregroundStyle(Ink.ink)
             }
         }
-        .padding(14)
+        .padding(12)
         .mangaCard(22)
     }
 
     private var summaryCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             cardHead("简介", "text.alignleft")
-            inputBox(count: summary.count, minHeight: 150) {
+            inputBox(count: summary.count, minHeight: 132) {
                 ZStack(alignment: .topLeading) {
                     if summary.isEmpty {
                         Text("点击添加作品简介，介绍故事内容、世界观与看点…")
@@ -614,11 +614,11 @@ struct MYZEditInfoView: View {
                     TextEditor(text: $summary)
                         .font(Ink.body).foregroundStyle(Ink.ink)
                         .scrollContentBackground(.hidden)
-                        .frame(minHeight: 150)
+                        .frame(minHeight: 132)
                 }
             }
         }
-        .padding(14)
+        .padding(12)
         .mangaCard(22)
     }
 
@@ -626,13 +626,13 @@ struct MYZEditInfoView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: "tag").font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.ink)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 29, height: 29)
                     .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 9, style: .continuous)) }
-                Text("标签").font(.system(size: 18, weight: .bold)).foregroundStyle(Ink.ink)
+                Text("标签").font(.system(size: 16, weight: .bold)).foregroundStyle(Ink.ink)
                 Spacer(minLength: 0)
                 Button { tagFocused = true } label: {
                     Image(systemName: "plus").font(Ink.headline).foregroundStyle(Ink.ink)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 29, height: 29)
                         .background { Color.clear.glass(in: Circle(), interactive: true) }
                 }
                 .buttonStyle(.plain)
@@ -651,12 +651,12 @@ struct MYZEditInfoView: View {
                         .hit44(4)
                         .accessibilityLabel("移除标签\(tag)")
                     }
-                    .padding(.horizontal, 12).frame(height: 34)
+                    .padding(.horizontal, 11).frame(height: 31)
                     .background { Color.clear.glass(in: Capsule(), interactive: true) }
                 }
                 Button { tagFocused = true } label: {
                     Label("添加标签", systemImage: "plus").font(Ink.sub).foregroundStyle(Ink.muted)
-                        .padding(.horizontal, 12).frame(height: 34)
+                        .padding(.horizontal, 11).frame(height: 31)
                         .overlay { Capsule().strokeBorder(Ink.ink.opacity(0.25),
                                                           style: StrokeStyle(lineWidth: 0.8, dash: [4, 3])) }
                 }
@@ -665,7 +665,7 @@ struct MYZEditInfoView: View {
             TextField("用逗号分隔添加标签", text: $tags)
                 .font(Ink.body).foregroundStyle(Ink.ink)
                 .focused($tagFocused)
-                .padding(.horizontal, 14).frame(height: 44)
+                .padding(.horizontal, 13).frame(height: 40)
                 .background {
                     let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
                     shape.fill(Color.white.opacity(0.45))
@@ -673,7 +673,7 @@ struct MYZEditInfoView: View {
                 }
             Text("点击 × 可移除标签").font(Ink.caption).foregroundStyle(Ink.muted)
         }
-        .padding(14)
+        .padding(12)
         .mangaCard(22)
     }
 
@@ -691,7 +691,7 @@ struct MYZEditInfoView: View {
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 16).frame(minHeight: 48)
+        .padding(.horizontal, 14).frame(minHeight: 44)
         .mangaCard(16)
     }
 }
@@ -771,24 +771,24 @@ struct PagePickerView: View {
                     if entries.isEmpty {
                         VStack(spacing: 8) {
                             Image(systemName: "photo.on.rectangle.angled")
-                                .font(.system(size: 30, weight: .light)).foregroundStyle(Ink.muted)
+                                .font(.system(size: 26, weight: .light)).foregroundStyle(Ink.muted)
                             Text("没有可选择的页面").font(Ink.headline).foregroundStyle(Ink.ink)
                             Text("这本书还没有可用的正文页面").font(Ink.caption).foregroundStyle(Ink.muted)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 34).padding(.horizontal, 18)
+                        .padding(.vertical, 28).padding(.horizontal, 16)
                         .mangaCard(22)
                         .padding(.horizontal, 18).padding(.top, 8)
                     } else {
                         LazyVGrid(columns: hSize442 == .regular
-                                    ? [GridItem(.adaptive(minimum: 150), spacing: 12)]
-                                    : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3),
-                                  spacing: 14) {
+                                    ? [GridItem(.adaptive(minimum: 132), spacing: 10)]
+                                    : Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
+                                  spacing: 12) {
                             ForEach(entries) { entry in
                                 pageCell(entry).id(entry.index)
                             }
                         }
-                        .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 18)
+                        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
                     }
                 }
                 .disabled(saving)
@@ -805,7 +805,7 @@ struct PagePickerView: View {
             HStack {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(Ink.ink)
-                        .frame(width: 42, height: 42)
+                        .frame(width: 36, height: 36)
                         .background { Color.clear.glass(in: Circle(), interactive: true) }
                 }
                 .buttonStyle(.plain)
@@ -814,14 +814,14 @@ struct PagePickerView: View {
                 Spacer(minLength: 0)
                 Button { dismiss() } label: {
                     Text("取消").font(Ink.headline).foregroundStyle(Ink.ink)
-                        .padding(.horizontal, 16).frame(height: 40)
+                        .padding(.horizontal, 14).frame(height: 36)
                         .background { Color.clear.glass(in: Capsule(), interactive: true) }
                 }
                 .buttonStyle(.plain)
             }
-            Text("更换封面").font(.system(size: 44, weight: .black)).foregroundStyle(Ink.ink)
+            Text("更换封面").font(.system(size: 38, weight: .black)).foregroundStyle(Ink.ink)
                 .lineLimit(1).minimumScaleFactor(0.8)
-            Text("选一页当封面").font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink)
+            Text("选一页当封面").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.ink)
             HStack(spacing: 10) {
                 Capsule().fill(Ink.ink.opacity(0.45)).frame(width: 42, height: 1)
                 Text("CHANGE COVER").font(.system(size: 9, weight: .semibold)).tracking(2)
@@ -865,18 +865,18 @@ struct PagePickerView: View {
                 }
                 .padding(5)
                 .background {
-                    Color.clear.glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous),
+                    Color.clear.glass(in: RoundedRectangle(cornerRadius: 15, style: .continuous),
                                       interactive: true)
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
                         .strokeBorder(border, lineWidth: isSelected ? 2 : 0.8)
                 }
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: isSelected ? "checkmark" : "circle")
                         .font(.system(size: isSelected ? 12 : 22, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 23, height: 23)
                         .background(isSelected ? Ink.ink : Color.black.opacity(0.16), in: Circle())
                         .overlay(Circle().strokeBorder(.white.opacity(0.78), lineWidth: 1))
                         .padding(10)
@@ -902,7 +902,7 @@ struct PagePickerView: View {
     }
 
     private func bottomBar(_ proxy: ScrollViewProxy) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             if let entry = selectedEntry {
                 Button {
                     withAnimation(.snappy(duration: 0.3)) {
@@ -912,7 +912,7 @@ struct PagePickerView: View {
                     HStack(spacing: 12) {
                         PageThumb(page: entry.item)
                             .aspectRatio(2/3, contentMode: .fit)
-                            .frame(width: 42)
+                            .frame(width: 37)
                             .background(Ink.line.opacity(0.55))
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .padding(4)
@@ -939,7 +939,7 @@ struct PagePickerView: View {
             HStack(spacing: 12) {
                 Button { dismiss() } label: {
                     Text("取消").font(Ink.headline).foregroundStyle(Ink.ink)
-                        .frame(maxWidth: .infinity).frame(height: 52)
+                        .frame(maxWidth: .infinity).frame(height: 46)
                         .background { Color.clear.glass(in: Capsule(), interactive: true) }
                 }
                 .buttonStyle(.plain)
@@ -953,7 +953,7 @@ struct PagePickerView: View {
                         Text(saving ? "正在设置…" : "设为封面").font(Ink.headline)
                     }
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).frame(height: 52)
+                    .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Ink.ink, in: Capsule())
                     .overlay(Capsule().strokeBorder(
                         LinearGradient(colors: [Color(red: 0.35, green: 0.75, blue: 0.95),
@@ -967,7 +967,7 @@ struct PagePickerView: View {
                 .opacity(selectedEntry == nil ? 0.45 : 1)
             }
         }
-        .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 12)
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 12)
         .background {
             LinearGradient(colors: [Color.white.opacity(0),
                                     Color(red: 0.985, green: 0.98, blue: 0.965).opacity(0.94)],
@@ -1030,8 +1030,8 @@ struct SummaryBlock: View {
                 }
             }
         }
-        .padding(16)
-        .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous)) }   // 1.23.427 真 Glass.clear
+        .padding(13)
+        .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 15, style: .continuous)) }   // 1.23.427 真 Glass.clear
     }
 
     @ViewBuilder private func summary(_ s: String) -> some View {
