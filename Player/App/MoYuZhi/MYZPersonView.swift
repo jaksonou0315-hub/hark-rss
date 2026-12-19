@@ -4,7 +4,9 @@ import SwiftUI
 // - 转场 id「c|排|书 id」：书架 mshelf / 列表 mlist / 继续阅读 mcont / 作者页 mperson#页实例；Namespace 在 MYZRootView 书架栈根
 // - 作者页仿歌手页（MusicArtistView / BookPersonView），配色字号沿用墨与纸（米白纸 + 墨黑 + 朱红，Ink 字号表）：
 //   顶部大图（该作者第一本书的封面，后台缩图解码、淡入）0.5x 视差缩小淡出、名字随滚动缩小淡出、顶栏小标题淡入 + 毛玻璃；
-//   背景 AmbientBackground 1.23.447 改中性深海军蓝（封面晕染全清，封面本体保留，前景改白字）；
+//   背景 1.23.573 改与音乐歌手页同一套 CinematicArtworkBackgroundEngine（主色/辅助/点缀取色、
+//   模糊扩散、自动暗罩、交叉淡入）；漫画无作者大图来源，喂图同 510 口径用页面上方大图
+//   （该作者第一本封面），加载失败兜底第二本封面，无作品清引擎露黑底；前景白字不变；
 //   下面同一作者的漫画，点封面 zoom 进详情。
 // - 署名拆分 MYZPeople：按 / 、 , ; & | × 和前后带空格的 x 拆，去「作画 / 原作 / 著」等角色前后缀；
 //   比较键 ReadingPeople.keys（YUEZhFold 简繁折叠 + 括号别名）。只读墨与纸自己的书库
@@ -62,14 +64,39 @@ struct MYZPersonView: View {
     @State private var shown = false
     /// 本页实例标记：栈里同一作者的页面出现两次也不会有两个同 id 的 zoom 来源
     @State private var scope = String(UUID().uuidString.prefix(6))
+    /// 1.23.573 作者页自有引擎（模糊半径同歌手页默认 22；不抢音乐共享引擎，
+    /// 进出作者页不改音乐主页/歌手/专辑/播放背景）
+    @StateObject private var bgEngine573 = CinematicArtworkBackgroundEngine()
 
     var body: some View {
         let w = ReadingPeople.collect(library.books, people: { MYZPeople.names($0.author) }, for: [name])
         let title = w.names.first ?? name
         let hero = w.items.first
         let heroH = min(Device.windowSize.width * 0.92, 520)   // 1.23.460 收一档
+        // 1.23.573 喂图：上方大图（第一本封面）优先，失败兜底第二本；revision 带 coverVersion，
+        // 换封面后背景跟着重新取色
+        let bgSource573 = hero.map { ArtworkSource.localFile(Store.cover($0.id), revision: "\($0.coverVersion ?? 0)") }
+        let bgFallback573 = w.items.dropFirst().first.map {
+            ArtworkSource.localFile(Store.cover($0.id), revision: "\($0.coverVersion ?? 0)")
+        }
         ZStack(alignment: .top) {
-            AmbientBackground(book: hero)
+            // 1.23.573 与音乐歌手页同一套引擎背景 + 顶部轻压暗（同歌手页，
+            // 状态栏/返回圆钮在亮封面上仍看得清）；布局内容不动，只换背景层
+            ZStack {
+                CinematicArtworkBackground(engine: bgEngine573)
+                    .task(id: (hero?.id.uuidString ?? "") + "|" + "\(hero?.coverVersion ?? 0)") {
+                        if let bgSource573 {
+                            await bgEngine573.setArtwork(bgSource573, fallback: bgFallback573)
+                        } else {
+                            bgEngine573.clear() // 无作品不留上一页背景
+                        }
+                    }
+                LinearGradient(stops: [.init(color: .black.opacity(0.22), location: 0),
+                                       .init(color: .clear, location: 0.16)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ReadingHeroImage(url: hero.map { Store.cover($0.id) }, placeholder: NeutralNavy447.mid, version: hero?.coverVersion ?? 0)
@@ -168,6 +195,13 @@ struct MYZPersonView: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
                 .buttonStyle(.plain)
+                // 1.23.572 作者页原无长按：补系统 contextMenu 收藏/移出（删除需确认弹窗，
+                // 本页无此基础设施，仍走书架长按/详情页；contextMenu 不与点按推页冲突）
+                .contextMenu {
+                    Button { library.toggleFavorite(b) } label: {
+                        Label(b.favorite ? "移出收藏" : "收藏", systemImage: b.favorite ? "heart.slash" : "heart")
+                    }
+                }
                 .musicRowIn(shown, i, reduceMotion)
             }
         }

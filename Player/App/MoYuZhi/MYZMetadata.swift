@@ -267,19 +267,27 @@ private extension View {
     func mangaCard(_ radius: CGFloat = 20) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background {
-            shape.fill(Color.white.opacity(0.55))
-            Color.clear.glass(in: shape)
+            shape.fill(Color.white.opacity(0.88))
+            MangaSoftGlass533(shape: shape)
         }
         .overlay { shape.strokeBorder(Ink.ink.opacity(0.10), lineWidth: 0.8) }
         .shadow(color: Color.black.opacity(0.06), radius: 14, y: 8)
     }
-    /// 569 代码包卡：黑描边 1.2 + 硬阴影 3,3，底衬弱折射玻璃 533（60% 白 + 清玻璃）
+    /// 570 卡：黑描边 1.2 + 硬阴影 3,3，实色浅底（去玻璃折射防文字重影）
     func mangaCard569(_ radius: CGFloat = 18) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background { MangaSoftGlass533(shape: shape) }
+        return background { MangaFlat570(shape: shape) }
             .overlay { shape.strokeBorder(Ink.ink, lineWidth: 1.2) }
             .shadow(color: Color.black.opacity(0.85), radius: 0, x: 3, y: 3)
     }
+}
+
+/// 1.23.570 编辑/匹配共用实色浅底：569 玻璃底衬（60% 白 + Glass.clear interactive）
+/// 叠在 sheet/漫画纸上折射出双层重影且多一层背景板；改一层实色浅灰白，无玻璃。
+enum MangaBg570 { static let color = Color(red: 0.965, green: 0.965, blue: 0.96) }
+struct MangaFlat570<S: Shape>: View {
+    let shape: S
+    var body: some View { shape.fill(MangaBg570.color) }
 }
 
 // MARK: - 联网匹配（1.23.569 代码包：底部浮动弹窗）
@@ -287,7 +295,7 @@ private extension View {
 // 搜索胶囊 44 + 黑「匹配」；全部 N/同名/同作者真筛选；结果组卡行封面 40×56 +
 // 书名 15 + 副题 12 + 真评分（无评分不显示）+「应用」小胶囊；
 // 无完全同名时提示只搜作者（点按真搜）。背景不动：弹窗下仍是漫画纸背景。
-// 卡片黑描边 1.2 + 硬阴影 3,3，底衬 MangaSoftGlass533 弱折射（60% 白 + 清玻璃）。
+// 卡片黑描边 1.2 + 硬阴影 3,3，570 实色浅底。
 
 struct MatchView: View {
     @Environment(Library.self) private var library
@@ -375,7 +383,7 @@ struct MatchView: View {
             .frame(maxHeight: 640)
             .background {
                 let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
-                MangaSoftGlass533(shape: shape)
+                MangaFlat570(shape: shape)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 34, style: .continuous)
@@ -409,7 +417,7 @@ struct MatchView: View {
                 }
             }
             .padding(.horizontal, 12).frame(height: 44)
-            .background { MangaSoftGlass533(shape: Capsule()) }
+            .background { MangaFlat570(shape: Capsule()) }
             .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1.2) }
             Button { Task { await search() } } label: {
                 Text("匹配").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
@@ -436,7 +444,7 @@ struct MatchView: View {
                 .padding(.horizontal, 11).frame(height: 32)
                 .background {
                     if filter569 == value { Capsule().fill(Ink.ink) }
-                    else { MangaSoftGlass533(shape: Capsule()) }
+                    else { MangaFlat570(shape: Capsule()) }
                 }
                 .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1) }
         }
@@ -514,7 +522,7 @@ struct MatchView: View {
                 } label: {
                     Text("应用").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.ink)
                         .padding(.horizontal, 12).frame(height: 28)
-                        .background { MangaSoftGlass533(shape: Capsule()) }
+                        .background { MangaFlat570(shape: Capsule()) }
                         .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1) }
                 }
                 .buttonStyle(.plain).disabled(applying != nil)
@@ -538,8 +546,7 @@ struct MatchView: View {
 // 相册/联网匹配小胶囊，功能真实）；基本信息组卡行高 48、标签宽 44、清除圆钮 18、
 // 分隔左距 68，标签黑胶囊可删 + 虚线添加；简介组题 + 真实字数、卡高 164；
 // 底注「书名会显示在详情页与目录中，保存后立即生效」。
-// 背景不动：仍 MangaPaperBackground 漫画纸原图。卡片黑描边 + 硬阴影，
-// 底衬 MangaSoftGlass533 弱折射，玻璃在内容之下。
+// 1.23.570 背景改联网匹配同款实色浅底，只一层；卡片黑描边 + 硬阴影。
 
 struct MYZEditInfoView: View {
     @Environment(Library.self) private var library
@@ -562,7 +569,7 @@ struct MYZEditInfoView: View {
 
     var body: some View {
         ZStack {
-            MangaPaperBackground()
+            MangaBg570.color.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     topBar569
@@ -608,7 +615,7 @@ struct MYZEditInfoView: View {
             Button { dismiss() } label: {
                 Text("取消").font(.system(size: 15, weight: .medium)).foregroundStyle(Ink.ink)
                     .padding(.horizontal, 16).frame(height: 36)
-                    .background { MangaSoftGlass533(shape: Capsule()) }
+                    .background { MangaFlat570(shape: Capsule()) }
                     .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1.2) }
             }
             .buttonStyle(.plain)
@@ -667,7 +674,7 @@ struct MYZEditInfoView: View {
         .padding(.horizontal, 11).frame(height: 32)
         .background {
             if dark { Capsule().fill(Ink.ink) }
-            else { MangaSoftGlass533(shape: Capsule()) }
+            else { MangaFlat570(shape: Capsule()) }
         }
         .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1) }
     }
@@ -914,7 +921,7 @@ struct PagePickerView: View {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(Ink.ink)
                         .frame(width: 36, height: 36)
-                        .background { Color.clear.glass(in: Circle(), interactive: true) }
+                        .background { MangaSoftGlass533(shape: Circle()) }
                 }
                 .buttonStyle(.plain)
                 .hit44(1)
@@ -923,7 +930,7 @@ struct PagePickerView: View {
                 Button { dismiss() } label: {
                     Text("取消").font(Ink.headline).foregroundStyle(Ink.ink)
                         .padding(.horizontal, 14).frame(height: 36)
-                        .background { Color.clear.glass(in: Capsule(), interactive: true) }
+                        .background { MangaSoftGlass533(shape: Capsule()) }
                 }
                 .buttonStyle(.plain)
             }
@@ -968,13 +975,12 @@ struct PagePickerView: View {
                     Text(pageLabel(entry.index))
                         .font(Ink.tiny.monospacedDigit()).foregroundStyle(Ink.ink)
                         .padding(.horizontal, 8).frame(height: 24)
-                        .background { Color.white.opacity(0.72).glass(in: Capsule()) }
+                        .background { MangaSoftGlass533(shape: Capsule()) }
                         .padding(9)
                 }
                 .padding(5)
                 .background {
-                    Color.clear.glass(in: RoundedRectangle(cornerRadius: 15, style: .continuous),
-                                      interactive: true)
+                    MangaSoftGlass533(shape: RoundedRectangle(cornerRadius: 15, style: .continuous))
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: 15, style: .continuous)
@@ -995,7 +1001,7 @@ struct PagePickerView: View {
                     if isSelected {
                         Text("已选").font(Ink.tiny.bold()).foregroundStyle(Ink.ink)
                             .padding(.horizontal, 10).frame(height: 22)
-                            .background { Color.white.opacity(0.78).glass(in: Capsule()) }
+                            .background { MangaSoftGlass533(shape: Capsule()) }
                     } else {
                         Color.clear
                     }
@@ -1025,7 +1031,7 @@ struct PagePickerView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .padding(4)
                             .background {
-                                Color.clear.glass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                MangaSoftGlass533(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                         VStack(alignment: .leading, spacing: 3) {
                             Text("已选 \(pageLabel(entry.index))")
@@ -1048,7 +1054,7 @@ struct PagePickerView: View {
                 Button { dismiss() } label: {
                     Text("取消").font(Ink.headline).foregroundStyle(Ink.ink)
                         .frame(maxWidth: .infinity).frame(height: 46)
-                        .background { Color.clear.glass(in: Capsule(), interactive: true) }
+                        .background { MangaSoftGlass533(shape: Capsule()) }
                 }
                 .buttonStyle(.plain)
                 Button { confirm() } label: {
@@ -1143,10 +1149,10 @@ struct SummaryBlock: View {
         .padding(13)
         .background {
             if matte533 {
-                RoundedRectangle(cornerRadius: 15, style: .continuous).fill(.white.opacity(0.72))
+                RoundedRectangle(cornerRadius: 15, style: .continuous).fill(.white.opacity(0.88))
                     .overlay { RoundedRectangle(cornerRadius: 15, style: .continuous).fill(.ultraThinMaterial) }
             } else {
-                Color.clear.glass(in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                MangaSoftGlass533(shape: RoundedRectangle(cornerRadius: 15, style: .continuous))
             }
         }
     }
