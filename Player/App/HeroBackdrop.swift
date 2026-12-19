@@ -96,11 +96,12 @@ struct VideoPosterBackdrop566: View {
 /// 共用背景层本体（无喂图）：深色兜底 + 引擎当前帧/预览色，
 /// 引擎无帧时透明露深色。文件源/服务器/设置三页直接挂它。
 struct VideoSharedBackdrop565: View {
-    var engine: CinematicArtworkBackgroundEngine = VideoArtwork565.engine
+    var engine: CinematicArtworkBackgroundEngine
     @ObservedObject private var observed: CinematicArtworkBackgroundEngine
-    init(engine: CinematicArtworkBackgroundEngine = VideoArtwork565.engine) {
-        self.engine = engine
-        _observed = ObservedObject(wrappedValue: engine)
+    @MainActor init(engine: CinematicArtworkBackgroundEngine? = nil) {
+        let e = engine ?? VideoArtwork565.engine
+        self.engine = e
+        _observed = ObservedObject(wrappedValue: e)
     }
     private var hasFrame: Bool { observed.current != nil || observed.previewColors != nil }
     var body: some View {
