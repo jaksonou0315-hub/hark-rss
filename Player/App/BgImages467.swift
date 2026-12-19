@@ -16,6 +16,12 @@ enum BgImages467 {
     static let walnutShelf: UIImage? = load("walnut_shelf.b64")
     /// 1.23.535 代码包香薰花瓶图（透明底，电子书首页我的收藏层右下摆件）。
     static let ebookVase535: UIImage? = load("ebook_vase535.b64")
+    /// 1.23.562 播客背景换用户麦克风耳机咖啡杯奶油暖图（704×1520，JPEG q88，
+    /// 原比例 scaledToFill，PodAddBackground 全部调用点同步）。
+    static let podcast562: UIImage? = load("podcast_cream_bg.b64")
+    /// 1.23.563 播客播放页专用背景：同图模糊版带同心弧（704×1520，JPEG q88，
+    /// 原比例 scaledToFill）；只播放页用，其他播客页保持 562 清晰图。
+    static let podcastPlayer563: UIImage? = load("podcast_player_bg.b64")
 
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "txt"),

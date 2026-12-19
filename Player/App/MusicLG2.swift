@@ -366,7 +366,7 @@ struct MusicLGSongRow: View {
             if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
             MusicLGFormatBadge(track: track)
             if !sel {
-                LockedMenu { TrackMenu(tracks: [track], onSelect: select?.begin) } label: {
+                TrackMenu550Button(track: track) {
                     Image(systemName: "ellipsis").font(.system(size: 13.5, weight: .bold)).foregroundStyle(.white.opacity(0.85))
                         .frame(width: 36, height: 44).contentShape(Rectangle())
                 }
@@ -395,7 +395,7 @@ struct MusicLGSongRow: View {
             }
             .musicCoverRim(9)
             VStack(alignment: .leading, spacing: 1) {
-                Text(track.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(track.title).font(.system(size: height == nil ? 13.5 : 13, weight: .medium))  // 1.23.545 定高行收一号字保垂直居中不贴边.lineLimit(1).minimumScaleFactor(0.75)
                     .foregroundStyle(Color.white)
                 Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
@@ -427,9 +427,9 @@ struct MusicLGTrackCard: View {
                     if sel { MusicCheck(on: select?.picked == true) }
                     MusicCover(cover: track.cover, size: MusicLG.rowCover, corner: 9).musicCoverRim(9)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(track.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                        Text(track.title).font(.system(size: height == nil ? 13.5 : 13, weight: .medium))  // 1.23.545 定高行收一号字保垂直居中不贴边.lineLimit(1).minimumScaleFactor(0.75)
                             .foregroundStyle(now ? MusicGlassTone.accent : Color.white)
-                        Text(track.artist).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
+                        Text(track.artist).font(.system(size: height == nil ? 11.5 : 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
                     }
                     Spacer(minLength: 0)
                     if now { MusicLGBars(playing: player.playing) }
@@ -476,7 +476,7 @@ struct AlbumTrackRow: View {
                 .buttonStyle(.plain)
             if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
             if !sel {
-                LockedMenu { TrackMenu(tracks: [track], onSelect: select?.begin) } label: {
+                TrackMenu550Button(track: track) {
                     Image(systemName: "ellipsis").font(.system(size: 13.5, weight: .bold)).foregroundStyle(.white.opacity(0.8))
                         .frame(width: 32, height: 40).contentShape(Rectangle())
                 }
@@ -499,8 +499,8 @@ struct AlbumTrackRow: View {
             }
             .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(track.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-                Text(track.artist).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(track.title).font(.system(size: height == nil ? 13.5 : 13, weight: .medium))  // 1.23.545 定高行收一号字保垂直居中不贴边.lineLimit(1).minimumScaleFactor(0.75)
+                Text(track.artist).font(.system(size: height == nil ? 11.5 : 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
                 if now {
                     MusicClockView { e in MusicHairline(frac: e / max(player.duration, 1)) }
                         .padding(.top, 2)
@@ -540,10 +540,10 @@ struct ArtistSongMini: View {
                 if sel { MusicCheck(on: select?.picked == true) }
                 MusicCover(cover: track.cover, size: height.map { min(32, max(28, $0 - 14)) } ?? 34, corner: 8).musicCoverRim(8)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(track.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                    Text(track.title).font(.system(size: height == nil ? 13.5 : 13, weight: .medium))  // 1.23.545 定高行收一号字保垂直居中不贴边.lineLimit(1).minimumScaleFactor(0.75)
                         .minimumScaleFactor(0.6).allowsTightening(true)
                         .foregroundStyle(now ? MusicGlassTone.accent : Color.white)
-                    Text(track.artist).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
+                    Text(track.artist).font(.system(size: height == nil ? 11.5 : 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
                         .minimumScaleFactor(0.7).allowsTightening(true)
                     if plays > 0 {
                         HStack(spacing: 6) {
@@ -558,7 +558,8 @@ struct ArtistSongMini: View {
                 if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: 24) }
             }
             .padding(.horizontal, 6)
-            .frame(height: height)
+            // 1.23.545 常听小卡内容垂直居中，歌名不贴上边缘
+            .frame(height: height, alignment: .center)
             .frame(minHeight: height == nil ? 44 : 0)
             .contentShape(Rectangle())
             .musicLGRowCard(now, r: 16)

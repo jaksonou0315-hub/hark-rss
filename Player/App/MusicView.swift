@@ -281,6 +281,7 @@ struct MusicHomeView: View {
     /// 1.23.188：有声书单独一个库（有声书页的书、扫描提示、菜单都看它）
     @ObservedObject private var bookStore = MusicStore.books
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var podStore553 = PodcastStore.shared   // 1.23.553 顶部三点播客菜单（失败数/刷新态）
     @State private var tab = 5
     @State private var q = ""
     @State private var kind: MusicKind = .music
@@ -292,6 +293,23 @@ struct MusicHomeView: View {
     /// 点胶囊触发的程序滚动进行中：途经的页不算用户选中（跨几页时 scrollPosition 可能先报中间页）
     @State private var pageGuard = MusicPageGuard()
     @State private var showAPI = false
+    // 1.23.552 音乐首页 ⋯ 底部弹窗（用户代码包 1_音乐首页）
+    @State private var showHomeMenu552 = false
+    @State private var homeExpand552: String? = nil
+    // 1.23.554 文件夹卡 ⋯ 改底部弹窗（552 漏网补齐）
+    @State private var folderMenu554: MusicFolder? = nil
+    @State private var folderMenuCount554 = 0
+    @State private var folderRemove554: MusicFolder? = nil
+    // 1.23.556 电台首页 ⋯ 底部弹窗（开关仍走 MusicPresence，弹窗挂本层全屏）
+    @ObservedObject private var presence556 = MusicPresence.shared
+    @State private var showRadioImport556 = false
+    @State private var showRadioSort556 = false
+    @State private var showRadioPlayer556 = false
+    // 1.23.555 有声书首页 ⋯ 底部弹窗
+    @State private var showBookHome555 = false
+    @State private var bookHomeExpand555: String? = nil
+    @State private var defaultSkipTick555 = 0
+    @EnvironmentObject private var artworkEngine552: CinematicArtworkBackgroundEngine
     /// 多选删除源文件：歌曲存歌曲 id，专辑存专辑 id，文件夹存文件夹 uuid
     @State private var selecting = false
     @State private var picked: Set<String> = []
@@ -344,6 +362,12 @@ struct MusicHomeView: View {
                 channelBody
             }
         }
+        .overlay {
+            if showHomeMenu552 { homeMenuSheet552 }
+            if showBookHome555 { bookHomeSheet555 }
+            if presence556.radioMenuOpen { radioHomeSheet556 }
+            if let folder554 = folderMenu554 { folderMenuSheet554(folder554) }
+        }
         .onAppear { MusicArtworkQueueWatch.shared.start(); AlbumPaletteStore.warm() }     // 1.23.252 补 换歌时预取当前 / 下一首封面（只读播放队列）；主色缓存后台预读
         // 选到哪个分类，顶部标题就是哪个
         .safeAreaInset(edge: .bottom) {
@@ -367,6 +391,15 @@ struct MusicHomeView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text(MusicStore.deleteMessage(deleteGroups))
+        }
+        .confirmationDialog("从音乐库移除这个文件夹？源文件不受影响。",
+                            isPresented: Binding(get: { folderRemove554 != nil },
+                                                 set: { if !$0 { folderRemove554 = nil } }),
+                            titleVisibility: .visible) {
+            Button("移除", role: .destructive) {
+                if let folder554 = folderRemove554 { store.removeFolder(folder554) }
+                folderRemove554 = nil
+            }
         }
         .alert("删除结果", isPresented: Binding(get: { deleteResult != nil }, set: { if !$0 { deleteResult = nil } })) {
             Button("好", role: .cancel) {}
@@ -428,22 +461,51 @@ struct MusicHomeView: View {
                     } label: { Image(systemName: "ellipsis") }
                     .tint(Color.white)
                     .accessibilityLabel("更多操作")
+                } else if podcast {
+                // 1.23.553 播客首页标题行搜索/三点去掉后，播客菜单项并入顶部频道行三点（保留此钮）；
+                // 订阅源管理另有「我的书架·管理›」同入口，导入记录/OPML/刷新只在此。搜索走底栏播客搜索，
+                // 目录搜索在「添加播客」页。原播客页顶部三点误显音乐菜单项，一并换成播客项。
+                LockedMenu {
+                    NavigationLink(value: MusicRoute.podcastPage(.add)) {
+                        Label("添加播客", systemImage: "plus")
+                    }
+                    NavigationLink(value: MusicRoute.podcastPage(.sources)) {
+                        Label(podStore553.failedCount > 0 ? "订阅源管理（\(podStore553.failedCount) 个失败）" : "订阅源管理",
+                              systemImage: "dot.radiowaves.up.forward")
+                    }
+                    NavigationLink(value: MusicRoute.podcastPage(.history)) {
+                        Label("导入记录", systemImage: "clock")
+                    }
+                    NavigationLink(value: MusicRoute.podcastPage(.opml)) {
+                        Label("导入 OPML", systemImage: "square.and.arrow.down")
+                    }
+                    NavigationLink(value: MusicRoute.podcastPage(.export)) {
+                        Label("导出 OPML", systemImage: "square.and.arrow.up")
+                    }
+                    Button { Task { await podStore553.refreshAll() } } label: {
+                        Label(podStore553.refreshing ? "正在刷新…" : "刷新全部", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(podStore553.refreshing || podStore553.shows.isEmpty)
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
+                } else if !bookPage && kind == .music {
+                // 1.23.552 音乐部分 ⋯ 改底部弹窗（有声书/播客菜单不变）
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        showHomeMenu552.toggle()
+                        if !showHomeMenu552 { homeExpand552 = nil }
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
+                } else if bookPage {
+                // 1.23.555 有声书首页 ⋯ 改底部弹窗（深紫，HTML 1_有声书首页）
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        showBookHome555.toggle()
+                        if !showBookHome555 { bookHomeExpand555 = nil }
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
                 } else {
                 LockedMenu {
-                    if bookPage {
-                        // 有声书页：只放有声书用得上的
-                        Button { Task { await bookStore.continueTags(.audiobook) } } label: { Label("继续读取标签", systemImage: "tag") }
-                            .disabled(bookStore.scanning != nil)
-                        Button { Task { await bookStore.rescan(kind: .audiobook) } } label: { Label("重新扫描有声书文件夹", systemImage: "arrow.clockwise") }
-                            .disabled(bookStore.scanning != nil)
-                        Picker(selection: Binding(get: { player.bookRate }, set: { player.setBookRate($0) })) {
-                            ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] as [Float], id: \.self) { Text(String(format: "%g 倍", Double($0))).tag($0) }
-                        } label: { Label("默认播放速度", systemImage: "gauge.with.dots.needle.50percent") }
-                            .pickerStyle(.menu)
-                        Button { showAPI = true } label: { Label("自定义封面接口", systemImage: "link") }
-                    } else {
-                        musicMenuItems
-                    }
+                    musicMenuItems
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
                 }
             }
@@ -451,7 +513,334 @@ struct MusicHomeView: View {
         }
         .navigationBarBackButtonHidden(!isChannelHome)   // 1.23.530 子页用左上返回回主页、搜索页无返回键(右滑返回)；主页保留系统返回
         .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
+        // 1.23.556 电台首页弹窗的导入 / 排序 / 播放页（原由电台主页呈现，菜单上移本层后同移）
+        .fullScreenCover(isPresented: $showRadioImport556) {
+            RadioImportSheet(onOpen: { _ in
+                showRadioImport556 = false
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 450_000_000)
+                    showRadioPlayer556 = true
+                }
+            })
+        }
+        .sheet(isPresented: $showRadioSort556) { RadioSortSheet() }
+        .fullScreenCover(isPresented: $showRadioPlayer556) { RadioPlayerView() }
         .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+    }
+
+    // MARK: 1.23.556 电台首页 ⋯ 底部弹窗（HTML 1_电台首页，深棕琥珀）
+    private var radioHomeSheet556: some View {
+        RadioHomeSheet556(
+            onImport: { runRadioHome556 { showRadioImport556 = true } },
+            onSort: { runRadioHome556 { showRadioSort556 = true } },
+            onClose: { closeRadioHome556() })
+    }
+
+    private func closeRadioHome556() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            presence556.radioMenuOpen = false
+        }
+    }
+
+    private func runRadioHome556(_ action: @escaping () -> Void) {
+        closeRadioHome556()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+    }
+
+    // MARK: 1.23.555 有声书首页 ⋯ 底部弹窗（HTML 1_有声书首页）
+    // 头「有声书」+ 真实「N 本 · 最近导入 M 本」；书库组扫描新文件/
+    // 重新扫描有声书文件夹/继续读取标签（副说明）；播放组默认播放
+    // 速度、默认跳过片头片尾（展开选，没单独设过的书用默认）；
+    // 封面来源。功能与原系统菜单一致，一项不丢。
+    private var bookHomeSheet555: some View {
+        let books = bookStore.books(.audiobook)
+        let recent = books.filter {
+            ($0.tracks.compactMap(\.added).max() ?? .distantPast)
+                > Date().addingTimeInterval(-30 * 86400)
+        }.count
+        return MusicSheet552(tint: AudiobookSheet555.tint,
+                             onClose: { closeBookHome555() }) {
+            MusicSheetHead552(title: "有声书",
+                              subtitle: "\(Self.countText552(books.count)) 本 · 最近导入 \(recent) 本") {
+                Image(systemName: "book.closed.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 50, height: 50)
+                    .background { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.14)) }
+            }
+            MusicSheetGroupTitle552(text: "书库")
+            MusicSheetGroup552 {
+                MusicSheetRow552(title: "扫描新文件", icon: "arrow.clockwise",
+                                 disabled: bookStore.scanning != nil) {
+                    runBookHome555 { Task { await bookStore.rescanAll(.newOnly) } }
+                }
+                MusicSheetSep552()
+                MusicSheetRow552(title: "重新扫描有声书文件夹", icon: "arrow.triangle.2.circlepath",
+                                 disabled: bookStore.scanning != nil) {
+                    runBookHome555 { Task { await bookStore.rescan(kind: .audiobook) } }
+                }
+                MusicSheetSep552()
+                MusicSheetRow552(title: "继续读取标签", icon: "tag",
+                                 subtitle: "接着上次没读完的继续",
+                                 disabled: bookStore.scanning != nil) {
+                    runBookHome555 { Task { await bookStore.continueTags(.audiobook) } }
+                }
+            }
+            MusicSheetGroupTitle552(text: "播放")
+            MusicSheetGroup552 {
+                MusicSheetRow552(title: "默认播放速度", icon: "gauge.with.dots.needle.50percent",
+                                 value: String(format: "%g×", Double(player.bookRate)),
+                                 chevron: true, open: bookHomeExpand555 == "rate") {
+                    toggleBookHomeExpand555("rate")
+                }
+                if bookHomeExpand555 == "rate" {
+                    ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] as [Float], id: \.self) { r in
+                        MusicSheetSubRow552(title: String(format: "%g 倍", Double(r)),
+                                            icon: player.bookRate == r ? "checkmark" : "gauge.with.dots.needle.50percent") {
+                            player.setBookRate(r)
+                            toggleBookHomeExpand555("rate")
+                        }
+                    }
+                }
+                MusicSheetSep552()
+                MusicSheetRow552(title: "默认跳过片头片尾", icon: "forward.end",
+                                 value: defaultSkipValue555,
+                                 chevron: true, open: bookHomeExpand555 == "skip") {
+                    toggleBookHomeExpand555("skip")
+                }
+                if bookHomeExpand555 == "skip" { defaultSkipRows555 }
+            }
+            MusicSheetGroup552(last: true) {
+                MusicSheetRow552(title: "封面来源", icon: "link", chevron: true) {
+                    runBookHome555 { showAPI = true }
+                }
+            }
+        }
+    }
+
+    private var defaultSkipValue555: String {
+        let i = BookPrefs.defaultIntro, o = BookPrefs.defaultOutro
+        if i == 0 && o == 0 { return "关" }
+        return "头 \(Int(i)) 秒 · 尾 \(Int(o)) 秒"
+    }
+
+    @ViewBuilder private var defaultSkipRows555: some View {
+        let _ = defaultSkipTick555
+        let skips: [Double] = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120]
+        Text("默认跳过片头").font(.system(size: 13))
+            .foregroundStyle(Color.white.opacity(0.55))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 54).padding(.top, 8)
+        ForEach(skips, id: \.self) { v in
+            MusicSheetSubRow552(title: v == 0 ? "不跳过" : "\(Int(v)) 秒",
+                                icon: BookPrefs.defaultIntro == v ? "checkmark" : "forward.end") {
+                BookPrefs.defaultIntro = v
+                defaultSkipTick555 += 1   // 触发重绘打勾
+            }
+        }
+        Text("默认跳过片尾").font(.system(size: 13))
+            .foregroundStyle(Color.white.opacity(0.55))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 54).padding(.top, 8)
+        ForEach(skips, id: \.self) { v in
+            MusicSheetSubRow552(title: v == 0 ? "不跳过" : "\(Int(v)) 秒",
+                                icon: BookPrefs.defaultOutro == v ? "checkmark" : "backward.end") {
+                BookPrefs.defaultOutro = v
+                defaultSkipTick555 += 1
+            }
+        }
+    }
+
+    private func toggleBookHomeExpand555(_ key: String) {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            bookHomeExpand555 = bookHomeExpand555 == key ? nil : key
+        }
+    }
+
+    private func closeBookHome555() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            showBookHome555 = false
+            bookHomeExpand555 = nil
+        }
+    }
+
+    private func runBookHome555(_ action: @escaping () -> Void) {
+        closeBookHome555()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+    }
+
+    // MARK: 1.23.552 音乐首页 ⋯ 底部弹窗（用户代码包 1_音乐首页）
+    // 头音符图标+「音乐库」+真实「N 首 · M 张专辑」；曲库组扫描新歌/
+    // 完整重扫（副说明）/合并分期专辑（右值开/关，点按切换）；
+    // 播放组随机播放全部/音量均衡（右值真实模式，展开选）/淡入淡出
+    // （右值真实秒数，展开选）；歌词与封面来源；选择歌曲…（原多选删除，
+    // 底栏删除+二次确认）。功能与原系统菜单一致，一项不丢。
+    private var homeMenuSheet552: some View {
+        MusicSheet552(tint: artworkEngine552.current?.primary
+                        ?? Color(red: 130 / 255, green: 105 / 255, blue: 82 / 255),
+                      onClose: { closeHomeMenu552() }) {
+            MusicSheetHead552(title: "音乐库",
+                              subtitle: "\(Self.countText552(store.musicTracks.count)) 首 · \(Self.countText552(store.albums.count)) 张专辑") {
+                Image(systemName: "music.note")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 50, height: 50)
+                    .background { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.14)) }
+            }
+            MusicSheetGroupTitle552(text: "曲库")
+            MusicSheetGroup552 {
+                MusicSheetRow552(title: "扫描新歌", icon: "arrow.clockwise",
+                                 disabled: store.scanning != nil || store.folders.isEmpty) {
+                    runHome552 { Task { await store.rescanAll(.newOnly) } }
+                }
+                MusicSheetSep552()
+                MusicSheetRow552(title: "完整重扫", icon: "arrow.triangle.2.circlepath",
+                                 subtitle: "重新读取全部标签，耗时较长",
+                                 disabled: store.scanning != nil || store.folders.isEmpty) {
+                    runHome552 { Task { await store.rescanAll(.full) } }
+                }
+                MusicSheetSep552()
+                MusicSheetRow552(title: "合并分期专辑", icon: "square.stack.3d.up",
+                                 subtitle: "把上下集合成一个系列",
+                                 value: seriesOn ? "开" : "关") {
+                    seriesOn.toggle()
+                }
+                if seriesOn && !MusicSeriesIndex.off.isEmpty {
+                    MusicSheetSep552()
+                    MusicSheetRow552(title: "恢复已拆开的系列", icon: "arrow.uturn.backward") {
+                        runHome552 { MusicSeriesIndex.resetOff(); store.objectWillChange.send() }
+                    }
+                }
+            }
+            MusicSheetGroupTitle552(text: "播放")
+            MusicSheetGroup552 {
+                if !store.musicTracks.isEmpty {
+                    MusicSheetRow552(title: "随机播放全部音乐", icon: "shuffle") {
+                        runHome552 { player.play(store.musicTracks, shuffled: true) }
+                    }
+                    MusicSheetSep552()
+                }
+                MusicSheetRow552(title: "音量均衡", icon: "speaker.wave.2",
+                                 value: rgMode.title, chevron: true,
+                                 open: homeExpand552 == "rg") {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        homeExpand552 = homeExpand552 == "rg" ? nil : "rg"
+                    }
+                }
+                if homeExpand552 == "rg" {
+                    ForEach(MusicAudioPrefs.RG.allCases) { m in
+                        MusicSheetSubRow552(title: m.title,
+                                            icon: m == rgMode ? "checkmark" : "speaker.wave.2") {
+                            rgMode = m; MusicAudioPrefs.rgMode = m
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { homeExpand552 = nil }
+                        }
+                    }
+                }
+                MusicSheetSep552()
+                MusicSheetRow552(title: "淡入淡出", icon: "waveform.path",
+                                 value: fade == 0 ? "关闭" : "\(Int(fade)) 秒",
+                                 chevron: true, open: homeExpand552 == "fade") {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        homeExpand552 = homeExpand552 == "fade" ? nil : "fade"
+                    }
+                }
+                if homeExpand552 == "fade" {
+                    MusicSheetSubRow552(title: "关闭", icon: fade == 0 ? "checkmark" : "waveform.path") {
+                        fade = 0; MusicAudioPrefs.fade = 0
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { homeExpand552 = nil }
+                    }
+                    ForEach([1.0, 2, 3, 5, 8], id: \.self) { v in
+                        MusicSheetSubRow552(title: "\(Int(v)) 秒",
+                                            icon: fade == v ? "checkmark" : "waveform.path") {
+                            fade = v; MusicAudioPrefs.fade = v
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { homeExpand552 = nil }
+                        }
+                    }
+                }
+            }
+            MusicSheetGroup552 {
+                MusicSheetRow552(title: "歌词与封面来源", icon: "link", chevron: true) {
+                    runHome552 { showAPI = true }
+                }
+            }
+            if canSelect {
+                MusicSheetGroup552(last: true) {
+                    MusicSheetRow552(title: "选择歌曲…", icon: "checkmark.circle") {
+                        runHome552 { picked = []; selecting = true }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func countText552(_ n: Int) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        return f.string(from: NSNumber(value: n)) ?? "\(n)"
+    }
+
+    private func closeHomeMenu552() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            showHomeMenu552 = false
+            homeExpand552 = nil
+        }
+    }
+
+    private func runHome552(_ action: @escaping () -> Void) {
+        closeHomeMenu552()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+    }
+
+    // MARK: 1.23.554 文件夹卡 ⋯ 底部弹窗（552 漏网补齐）
+    // 头文件夹图标 + 文件夹名 + 真实「来源 · 类型 · N 首」；刷新一组、
+    // 目录里的内容展开选（原 MusicKindPicker 子菜单）、移除红字垫底二次确认。
+    private func folderMenuSheet554(_ folder: MusicFolder) -> some View {
+        let src: String = SourceStore.shared.source(folder.sourceId)?.name ?? ""
+        let sub: String = [src, folder.k.title, "\(MusicLG.count(folderMenuCount554)) 首"]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        return MusicSheet552(tint: artworkEngine552.current?.primary
+                               ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
+                             onClose: { closeFolderMenu554() }) {
+            MusicSheetHead552(title: folder.title, subtitle: sub) {
+                Image(systemName: folder.k == .music ? "folder.fill" : folder.k.icon)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 50, height: 50)
+                    .background { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.14)) }
+            }
+            MusicSheetGroup552 {
+                MusicSheetRow552(title: "刷新此文件夹", icon: "arrow.clockwise") {
+                    runFolder554 { Task { await store.scan(folder) } }
+                }
+            }
+            MusicSheetGroupTitle552(text: "目录里的内容")
+            MusicSheetGroup552 {
+                ForEach(Array(MusicKind.folderKinds.enumerated()), id: \.element.id) { i, k in
+                    if i > 0 { MusicSheetSep552() }
+                    MusicSheetRow552(title: k.title,
+                                     icon: folder.k == k ? "checkmark" : k.icon,
+                                     value: folder.k == k ? "当前" : "") {
+                        runFolder554 { MusicStore.shared.setKind(folder, k) }
+                    }
+                }
+            }
+            MusicSheetGroup552(last: true) {
+                MusicSheetRow552(title: "从音乐库移除", icon: "trash", red: true) {
+                    runFolder554 { folderRemove554 = folder }
+                }
+            }
+            MusicSheetNote552(text: "只从音乐库移除，不删除源文件，移除前会再次确认")
+        }
+    }
+
+    private func closeFolderMenu554() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { folderMenu554 = nil }
+    }
+
+    /// 关弹窗后再执行（移除确认不被弹窗动画盖住）
+    private func runFolder554(_ action: @escaping () -> Void) {
+        closeFolderMenu554()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
     }
 
     /// 1.23.286 音乐通道导航栏右上 ⋯ 菜单的选项（内容 / 功能不变）
@@ -1211,14 +1600,14 @@ struct MusicHomeView: View {
                 if selecting {
                     MusicCheck(on: picked.contains(f.id.uuidString)).frame(width: 44, height: 44)
                 } else {
-                    LockedMenu {
-                        Button { Task { await store.scan(f) } } label: { Label("刷新此文件夹", systemImage: "arrow.clockwise") }
-                        MusicKindPicker(folder: f)
-                        Button(role: .destructive) { store.removeFolder(f) } label: { Label("从音乐库移除", systemImage: "trash") }
+                    Button {
+                        folderMenuCount554 = n
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { folderMenu554 = f }
                     } label: {
                         Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(Color.white)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("更多")
                 }
             }
@@ -1376,6 +1765,8 @@ struct TrackMenu: View {
     /// 1.23.390 歌手页按国家/地区分组：分类后台算完要刷新分组
     @ObservedObject private var regions = MusicRegions.shared
     @ObservedObject private var offline = MusicOffline.shared
+    /// 1.23.550 前往歌手推入所在导航栈
+    @Environment(\.musicStackID) private var stack550
 
     private var isRadio: Bool { tracks.contains(where: RadioStore.isRadio) }
     private var single: MusicTrack? { tracks.count == 1 ? tracks.first : nil }
@@ -1389,6 +1780,8 @@ struct TrackMenu: View {
             }
             if let t = single {
                 Button { MusicPlayer.shared.playNext(t) } label: { Label("下一首播放", systemImage: "text.insert") }
+                // 1.23.550 单曲菜单补加入播放队列（与行尾 ⋯ 锚定菜单一致）
+                Button { MusicPlayer.shared.addToQueue([t]) } label: { Label("加入播放队列", systemImage: "text.append") }
             }
         }
         // ② 收藏 · 歌单 · 缓存
@@ -1408,8 +1801,10 @@ struct TrackMenu: View {
                 Button { offline.download(tracks) } label: { Label(tracks.count == 1 ? "缓存到本机" : "全部缓存到本机", systemImage: "arrow.down.circle") }
             }
         }
-        // ③ 前往（播放页）
-        if let t0 = single, onGoto != nil || onLyrics != nil {
+        // ③ 前往（播放页 onGoto / 行长按推入所在栈，1.23.550 补前往歌手）
+        if let t0 = single, onGoto != nil || onLyrics != nil
+            || (!isRadio && stack550 != nil && !t0.albumArtistName.isEmpty
+                && MusicStore.shared.kind(of: t0) == .music) {
             // 1.23.64：播放队列里的是旧副本，专辑分组可能已重算；用曲库里最新的这首定位专辑 / 艺术家
             let t = MusicStore.track(t0.id) ?? t0
             Section {
@@ -1422,6 +1817,14 @@ struct TrackMenu: View {
                     } else {
                         Button { onGoto(.book(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
                     }
+                }
+                if onGoto == nil, let stack550, !isRadio, !t.albumArtistName.isEmpty,
+                   MusicStore.shared.kind(of: t) == .music {
+                    Button {
+                        NotificationCenter.default.post(name: .musicOpenRoute, object: nil,
+                                                        userInfo: ["stack": stack550,
+                                                                   "route": MusicRoute.artist(MusicEntity.artistID(t.albumArtistName))])
+                    } label: { Label("前往歌手", systemImage: "person") }
                 }
                 if let onLyrics { Button(action: onLyrics) { Label("在线搜索歌词", systemImage: "text.magnifyingglass") } }
             }
@@ -1454,15 +1857,22 @@ struct TrackMenu: View {
                     Button { MusicEditCenter.shared.pickCover(album.id) } label: { Label("更换封面（相册）", systemImage: "photo") }
                     Button { MusicEditCenter.shared.show(.onlineCover(album)) } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
                 } else if let t = single {
-                    if let onEdit {
-                        Button(action: onEdit) { Label("编辑标签", systemImage: "pencil") }
-                    } else {
-                        Button { MusicEditCenter.shared.show(.track(t)) } label: { Label("编辑标签", systemImage: "pencil") }
-                        Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
-                    }
+                    // 1.23.550 单曲编辑/刮削/重新读取收进「标签与元数据 ›」
+                    Menu {
+                        if let onEdit {
+                            Button(action: onEdit) { Label("编辑标签", systemImage: "pencil") }
+                        } else {
+                            Button { MusicEditCenter.shared.show(.track(t)) } label: { Label("编辑标签", systemImage: "pencil") }
+                            Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
+                        }
+                        Button {
+                            Task { await MusicStore.shared.readTags(tracks: [t], title: "「\(t.title)」") }
+                        } label: { Label("重新读取标签", systemImage: "tag") }
+                    } label: { Label("标签与元数据", systemImage: "tag") }
                 }
                 // 1.23.59（用户要求）：专辑内页 ⋯ / 单曲长按也能重新读取标签（只读这些文件，115 不批量读）
-                if !tracks.isEmpty {
+                // 1.23.550 单曲的重新读取已收进上面二级，这里只剩专辑/多曲
+                if !tracks.isEmpty, single == nil {
                     Button {
                         let title = album.map { "「\($0.title)」" } ?? (single.map { "「\($0.title)」" } ?? "这 \(tracks.count) 首")
                         let list = tracks
@@ -1473,7 +1883,8 @@ struct TrackMenu: View {
         }
         // ⑤ 整理
         Section {
-            if let onSelect {
+            // 1.23.550 单首菜单去掉多选删除（多选只走页面选择模式），整张/多曲保留
+            if let onSelect, tracks.count > 1 {
                 Button(action: onSelect) { Label("多选删除源文件…", systemImage: "checkmark.circle") }
             }
             // 整张专辑换到有声书 / 音乐（单曲长按也是整张一起移）
@@ -1488,7 +1899,7 @@ struct TrackMenu: View {
             }
             if !tracks.isEmpty, !isRadio {
                 Button(role: .destructive) { MusicDeleteCenter.shared.request(tracks) } label: {
-                    Label(tracks.count == 1 ? "删除歌曲（源文件）…" : "删除这 \(tracks.count) 首歌曲（源文件）…", systemImage: "trash")
+                    Label(tracks.count == 1 ? "删除源文件…" : "删除这 \(tracks.count) 首歌曲（源文件）…", systemImage: "trash")
                 }
             }
         }
@@ -1620,6 +2031,10 @@ struct MusicListView: View {
     @State private var renaming = false
     @State private var name = ""
     @State private var confirmDelete = false
+    // 1.23.554 右上 ⋯ 改底部弹窗（552 漏网补齐）
+    @State private var showMenu554 = false
+    @State private var confirmClear554 = false
+    @EnvironmentObject private var artworkEngine554: CinematicArtworkBackgroundEngine
     @Environment(\.dismiss) private var dismiss
 
     private var playlist: MusicPlaylist? {
@@ -1705,23 +2120,17 @@ struct MusicListView: View {
                 }
             }
         }.glassRows() }.glassPage(unified: true)   // 1.23.348 与主页统一（收藏/最近/缓存/歌单详情）
+        .overlay {
+            if showMenu554 { listMenuSheet554(list) }
+        }
         .listStyle(.plain)
         .listSectionSpacing(0)
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                LockedMenu {
-                    if !list.isEmpty && route != .offline {
-                        Button { offline.download(list) } label: { Label("全部缓存到本机", systemImage: "arrow.down.circle") }
-                    }
-                    if route == .recent {
-                        Button(role: .destructive) { user.clearRecent() } label: { Label("清空最近播放", systemImage: "trash") }
-                    }
-                    if let p = playlist {
-                        Button { name = p.name; renaming = true } label: { Label("重命名", systemImage: "pencil") }
-                        Button(role: .destructive) { confirmDelete = true } label: { Label("删除歌单", systemImage: "trash") }
-                    }
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu554.toggle() }
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
             }
             if playlist != nil { ToolbarItem(placement: .topBarTrailing) { ZhEditButton() } }
@@ -1734,6 +2143,83 @@ struct MusicListView: View {
         .confirmationDialog("删除这个歌单？歌曲文件不受影响。", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除", role: .destructive) { if let p = playlist { user.deletePlaylist(p.id); dismiss() } }
         }
+        .confirmationDialog("清空最近播放？播放次数不受影响。", isPresented: $confirmClear554, titleVisibility: .visible) {
+            Button("清空", role: .destructive) { user.clearRecent() }
+        }
+    }
+
+    // MARK: 1.23.554 歌单详情/收藏/最近/缓存页 ⋯ 底部弹窗（552 漏网补齐）
+    // 头图标 + 标题 + 真实「N 首 · 时长」；全部缓存/重命名一组，
+    // 清空最近播放/删除歌单红字单独垫底、走二次确认（删除歌单原确认保留）。
+    private func listMenuSheet554(_ list: [MusicTrack]) -> some View {
+        let secs: Double = list.compactMap(\.duration).reduce(0, +)
+        let meta: String = ["\(MusicLG.count(list.count)) 首", MusicLG.total(secs)]
+            .compactMap { $0 }.joined(separator: " · ")
+        let canCache = !list.isEmpty && route != .offline
+        let hasRed = route == .recent || playlist != nil
+        return MusicSheet552(tint: artworkEngine554.current?.primary
+                               ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
+                             onClose: { closeMenu554() }) {
+            MusicSheetHead552(title: title, subtitle: meta) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.14))
+                    if route == .favorites || route == .favoriteTracks {
+                        MusicLGHeart(size: 22)
+                    } else {
+                        Image(systemName: icon).font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                    }
+                }
+                .frame(width: 50, height: 50)
+            }
+            if canCache || playlist != nil {
+                MusicSheetGroup552(last: !hasRed) {
+                    if canCache {
+                        MusicSheetRow552(title: "全部缓存到本机", icon: "arrow.down.circle",
+                                         subtitle: "共 \(list.count) 首，下载后可离线播放") {
+                            runMenu554 { offline.download(list) }
+                        }
+                    }
+                    if canCache && playlist != nil { MusicSheetSep552() }
+                    if let p = playlist {
+                        MusicSheetRow552(title: "重命名", icon: "pencil") {
+                            runMenu554 { name = p.name; renaming = true }
+                        }
+                    }
+                }
+            }
+            if hasRed {
+                MusicSheetGroup552(last: true) {
+                    if route == .recent {
+                        MusicSheetRow552(title: "清空最近播放", icon: "trash", red: true) {
+                            runMenu554 { confirmClear554 = true }
+                        }
+                    }
+                    if playlist != nil {
+                        MusicSheetRow552(title: "删除歌单", icon: "trash", red: true) {
+                            runMenu554 { confirmDelete = true }
+                        }
+                    }
+                }
+                if playlist != nil {
+                    MusicSheetNote552(text: "删除歌单不会删除歌曲文件，删除前会再次确认")
+                }
+            }
+            if !canCache && !hasRed {
+                MusicSheetNote552(text: "暂无可操作项")
+            }
+        }
+    }
+
+    private func closeMenu554() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu554 = false }
+    }
+
+    /// 关弹窗后再执行（重命名输入框/删除确认不被弹窗动画盖住）
+    private func runMenu554(_ action: @escaping () -> Void) {
+        closeMenu554()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
     }
 
     private var icon: String {

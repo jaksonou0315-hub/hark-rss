@@ -26,16 +26,25 @@ private struct BookZoomSource: ViewModifier {
     @Environment(\.detailZoomNS) private var ns
     let id: String
     let corner: CGFloat
-    @State private var visible = true
     @ViewBuilder func body(content: Content) -> some View {
         if let ns {
-            content.matchedTransitionSource(id: visible ? id : id + "|off", in: ns) { c in
+            // 1.23.540 源 id 固定：转场中途可见性翻转改 id 会让 zoom 源消失/重现出重影
+            content.matchedTransitionSource(id: id, in: ns) { c in
                 c.clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             }
-            .onScrollVisibilityChange(threshold: 0.2) { visible = $0 }
         } else {
             content
         }
+    }
+}
+
+/// 1.23.540 zoom 源开关：全部书库页等更多页不登记（普通推入单一机制），主页格子登记
+struct BookZoomSource540: ViewModifier {
+    let enabled: Bool
+    let src: String
+    var corner: CGFloat = 8
+    func body(content: Content) -> some View {
+        if enabled { content.bookZoomSource(src, corner: corner) } else { content }
     }
 }
 

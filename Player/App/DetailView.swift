@@ -317,13 +317,18 @@ struct DetailView: View {
 
     // MARK: hero
 
-    /// Page background: the poster itself, heavily blurred like frosted glass (Liquid Glass look), fixed behind the
-    /// scrolling content. Falls back to the poster's average colour while the image loads.
-    // 1.23.135 海报下方底色 = 全 App 统一动态 Mesh 背景
-    // 1.23.252 改为作品自己的背景图（backdrop → TMDB backdrop → 海报）全屏高斯模糊 + 暗色渐变，固定不动的独立图层；
-    // 模糊图只在第一次缩小解码后算一次，按地址缓存（和首页大海报背景共用 HeroSync.blur）
+    /// 1.23.567 详情页背景读取该影视的主海报取色：同 565/566 引擎法
+    /// （主色/辅助/点缀、模糊 38、自动暗罩、交叉淡入 0.8s、自有引擎
+    /// 不抢主页共用色）。喂图口径同 566：iPad 用 backdrop、手机用
+    /// poster（主海报），缺一补另一，TMDB backdrop 兜底；相关推荐进
+    /// 新详情是新页面自有引擎随新片变色，无海报露原深色兜底。
+    private var mainPosterURL567: URL? {
+        Device.isPad ? (item?.backdrop ?? details?.backdrop ?? item?.poster)
+                     : (item?.poster ?? item?.backdrop ?? details?.backdrop)
+    }
+
     @ViewBuilder private func backdrop(_ size: CGSize) -> some View {
-        DetailBlurBackdrop(url: item?.backdrop ?? details?.backdrop ?? item?.poster, fallback: tone.blurred)
+        VideoPosterBackdrop566(url: mainPosterURL567)
     }
 
     private func hero(_ item: LibraryItem, width: CGFloat, height: CGFloat) -> some View {

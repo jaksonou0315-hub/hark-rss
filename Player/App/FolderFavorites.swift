@@ -229,7 +229,7 @@ struct FavoriteSourcesView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
-                AuroraBackground()
+                VideoSharedBackdrop565() // 1.23.565 与影视主页共用大海报色
                 VStack(spacing: 0) {
                 Picker("", selection: $section) { Text("影视").tag(0); Text("音乐").tag(1); Text("阅读").tag(2) }   // 1.23.190 阅读
                     .pickerStyle(.segmented).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)

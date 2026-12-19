@@ -14,9 +14,12 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
         return viewControllers.count > 1
     }
 
+    // 1.23.540 右滑重影根治：系统 interactive pop 不再与滚动/自定义手势同时识别。
+    // 原来返回 true，左缘拖动时 pop 转场与 ScrollView/自定义 DragGesture 一起动，
+    // 当前页与上一页双层半透明叠加、文字重影。同一页面只保留一种返回机制。
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                   shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        gestureRecognizer == interactivePopGestureRecognizer
+        false
     }
 }
 
@@ -32,6 +35,9 @@ extension Notification.Name {
 /// 纵向列表滚动；起手不在左缘的横向轨道/翻页完全不受影响；键盘弹出时同样可滑。
 struct SearchSwipeBack518: ViewModifier {
     var action: () -> Void
+    /// 1.23.540 只有无系统返回的根搜索标签才跟随位移；推入/弹层页只认阈值触发，
+    /// 位移交给系统 pop，避免自定义 offset 与系统转场双层叠加
+    var follow = false
     @State private var dragX: CGFloat = 0
 
     func body(content: Content) -> some View {
@@ -44,7 +50,7 @@ struct SearchSwipeBack518: ViewModifier {
                               v.translation.width > 0,
                               abs(v.translation.width) > abs(v.translation.height) * 1.4
                         else { return }
-                        dragX = min(v.translation.width * 0.55, 140)
+                        if follow { dragX = min(v.translation.width * 0.55, 140) }
                     }
                     .onEnded { v in
                         let hit = v.startLocation.x <= 36
@@ -69,8 +75,8 @@ extension View {
     }
     /// 根搜索标签页：右滑回上一根标签（RootView 监听）
     func searchSwipeBackRoot518() -> some View {
-        modifier(SearchSwipeBack518 {
+        modifier(SearchSwipeBack518(action: {
             NotificationCenter.default.post(name: .harkSearchSwipeBack518, object: nil)
-        })
+        }, follow: true))
     }
 }

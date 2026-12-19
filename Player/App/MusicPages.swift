@@ -214,7 +214,7 @@ struct MusicCardRow: View {
             .buttonStyle(.plain)
             if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
             if !sel {
-                LockedMenu { TrackMenu(tracks: [track], onSelect: select?.begin) } label: {
+                TrackMenu550Button(track: track) {
                     Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 34, height: 40)
                 }
                 .accessibilityLabel("更多").hit44(5)
@@ -296,7 +296,7 @@ struct MusicAlbumView: View {
         // 1.23.354 海报增大照参考图：居中大海报约屏宽 64%（393 宽约 252，旧 42% 上限 170 太小）
         let side: CGFloat = min(max(w * 0.56, 176), 232)
         let top: CGFloat = MusicLG.safeTop + 52
-        let heroH: CGFloat = top + side + side * 0.08 + 3   // 1.23.383 专辑名与海报距离减半（倒影区 0.16→0.08）
+        let heroH: CGFloat = top + side + 24 + side * 0.08 + 3   // 1.23.383 专辑名与海报距离减半（倒影区 0.16→0.08）；1.23.544 玻璃框 inset 3→15，hero 高同步 +24
         ZStack(alignment: .top) {
             // 专辑详情背景：CinematicArtworkBackgroundEngine（加载/取色/模糊/切换全在引擎）
             CinematicArtworkBackground(engine: artworkEngine)
@@ -359,7 +359,7 @@ struct MusicAlbumView: View {
         .toolbar {
             if let a = store.album(aid) {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showMore = true } label: { Image(systemName: "ellipsis") }.accessibilityLabel("更多")
+                    Button { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMore = true } } label: { Image(systemName: "ellipsis") }.accessibilityLabel("更多")
                 }
             }
         }
@@ -393,9 +393,11 @@ struct MusicAlbumView: View {
         .sheet(isPresented: $pickCover) {
             if let a = store.album(aid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
         }
-        .sheet(isPresented: $showMore) {
-            if let a = store.album(aid) {
-                MusicAlbumMoreSheet(album: a, onSelect: { picked = []; selecting = true })
+        .overlay {
+            // 1.23.552 专辑页 ⋯ 统一底部弹窗（原系统 sheet）
+            if showMore, let a = store.album(aid) {
+                MusicAlbumMoreSheet(album: a, onSelect: { picked = []; selecting = true },
+                                    onClose: { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMore = false } })
             }
         }
         .onAppear { if !shown { shown = true } }
@@ -419,7 +421,7 @@ struct MusicAlbumView: View {
                 .overlay { AlbumMotionOverlay(album: a) }      // 1.23.71 动态封面
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .musicCoverRim(18)
-                .musicLGFrame(18, inset: 3, live: true)   // 1.23.300 细玻璃边（旧 inset 6 厚粉框）
+                .musicLGFrame(18, inset: 15, live: true)   // 1.23.544 厚玻璃框：每侧 15pt（原 1.23.300 inset 3 太窄贴封面）；封面 side 不变、框外扩，外圆角 18+15=33
                 .shadow(color: Color.black.opacity(0.45), radius: 16, y: 8)
             // 1.23.447 海报下方倒影撤掉，只留同高空白露出海军蓝，布局比例不变
             Color.clear.frame(width: side, height: side * 0.08).padding(.top, 3)
@@ -573,13 +575,14 @@ struct MusicAlbumView: View {
 
     private func albumWide(_ a: MusicAlbum) -> some View {
         let lw: CGFloat = min(max(mWidth * 0.36, 300), 392)
-        let cs: CGFloat = lw - 56
+        let cs: CGFloat = lw - 86   // 1.23.544 宽屏同步厚玻璃框 inset 15：封面收 30、框总宽仍 lw-56 不撑左栏
         return HStack(alignment: .top, spacing: 8) {
             ScrollView {
                 VStack(spacing: 0) {
                     MusicCover(cover: a.cover, size: cs, corner: 18, gen: (a.title, a.artist))
                         .overlay { AlbumMotionOverlay(album: a).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)) }
                         .musicCoverRim(18)
+                        .musicLGFrame(18, inset: 15, live: true)   // 1.23.544 与手机专辑页同款厚玻璃框（原宽屏无框）
                         .shadow(color: .black.opacity(0.4), radius: 18, y: 10)
                         .padding(.top, 16)
                     albumTitle(a).padding(.top, 9)   // 1.23.383 宽屏同样减半
@@ -609,13 +612,13 @@ struct MusicAlbumView: View {
     }
 }
 
-// MARK: - 专辑页更多弹窗（1.23.447 海军蓝背景 + 液态玻璃2.0清玻璃 + 白字浅灰）
-// 原工具栏系统菜单改 sheet，功能与 MusicAlbumMenu/TrackMenu 专辑分支一致，长按菜单不变。
+// MARK: - 专辑页 ⋯ 底部弹窗（1.23.552 统一 MusicSheet552，原系统 sheet）
 
 struct MusicAlbumMoreSheet: View {
     var album: MusicAlbum
     var onSelect: () -> Void
-    @Environment(\.dismiss) private var dismiss
+    var onClose: () -> Void
+    @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var offline = MusicOffline.shared
     @ObservedObject private var job = MusicScrapeJob.shared
@@ -625,128 +628,166 @@ struct MusicAlbumMoreSheet: View {
     private var isRadio: Bool { tracks.contains(where: RadioStore.isRadio) }
     private var allCached: Bool { !tracks.isEmpty && tracks.allSatisfy { offline.isCached($0) } }
 
+    // 1.23.549 专辑页 ⋯ 底部弹窗按用户 HTML 重排：一屏看完不滚动。
+    // 去播放/随机（与页面按钮重复）；顶部一排快捷按钮（下一首/加入队列/
+    // 加入歌单/缓存）；其余分「专辑信息」「元数据与封面」两组卡，
+    // 两个封面入口并成「更换封面 ›」；选择歌曲… 独立一组；
+    // 删除单独最底红字。功能与条件同原（电台隐藏编辑/刮削/封面/标签/
+    // 移到/删除，全缓存时快捷钮切删除缓存，刮削中切停止刮削）。
+    // 552 统一浮动弹窗：圆角 38、左右底距 8、抓手下滑关闭，一屏看完。
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(album.title.isEmpty ? "未知专辑" : album.title)
-                    .font(.system(size: 20, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
-                    .padding(.horizontal, 24).padding(.top, 28)
-                Text("\(ArtistAlias.display(album.artist)) · \(tracks.count) 首")
-                    .font(.system(size: 12)).foregroundStyle(PodDetailTheme.ink2)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                    .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 8)
-                row("播放", "play.fill") { run { MusicPlayer.shared.play(tracks) } }
-                divider
-                row("随机播放", "shuffle") { run { MusicPlayer.shared.play(tracks, shuffled: true) } }
-                divider
-                expandRow("加入歌单", "text.badge.plus", key: "playlist")
-                if open == "playlist" {
-                    subRow("新建歌单并加入", "plus") {
+        MusicSheet552(tint: artworkEngine.current?.primary
+                        ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
+                      onClose: onClose) {
+                header549
+                quickRow549
+                if open == "playlist" { playlistExpand549 }
+                if !isRadio {
+                    MusicSheetGroupTitle552(text: "专辑信息")
+                    MusicSheetGroup552 {
+                        MusicSheetRow552(title: "编辑专辑信息", icon: "pencil") { run { MusicEditCenter.shared.show(.album(album)) } }
+                        if let f = tracks.first, MusicStore.shared.kind(of: f) == .music {
+                            MusicSheetSep552()
+                            MusicSheetRow552(title: "修改分类", icon: "globe.asia.australia", chevron: true, open: open == "region") { withAnimation(.easeInOut(duration: 0.2)) { open = open == "region" ? nil : "region" } }
+                            if open == "region" { regionExpand549 }
+                        }
+                        if let t = tracks.first {
+                            MusicSheetSep552()
+                            MusicSheetRow552(title: kindTitle(t), icon: kindIcon(t)) { run { markKind(t) } }
+                        }
+                    }
+                    MusicSheetGroupTitle552(text: "元数据与封面")
+                    MusicSheetGroup552 {
+                        if job.albumId == album.id {
+                            MusicSheetRow552(title: "停止刮削", icon: "stop.circle", red: true) { run { job.cancel() } }
+                        } else {
+                            MusicSheetRow552(title: "刮削整张专辑", icon: "wand.and.stars") {
+                                run { MusicEditCenter.shared.show(.scrapeAlbum(album)) }
+                            }
+                            .disabled(job.albumId != nil)
+                            .opacity(job.albumId != nil ? 0.4 : 1)
+                        }
+                        if tracks.count == 1, let t = tracks.first {
+                            MusicSheetSep552()
+                            MusicSheetRow552(title: "逐首刮削…", icon: "magnifyingglass") {
+                                run { MusicEditCenter.shared.show(.scrape(t)) }
+                            }
+                        } else if !tracks.isEmpty {
+                            MusicSheetSep552()
+                            MusicSheetRow552(title: "逐首刮削…", icon: "magnifyingglass", chevron: true, open: open == "scrape") { withAnimation(.easeInOut(duration: 0.2)) { open = open == "scrape" ? nil : "scrape" } }
+                            if open == "scrape" { scrapeExpand549 }
+                        }
+                        MusicSheetSep552()
+                        MusicSheetRow552(title: "更换封面", icon: "photo.on.rectangle", chevron: true, open: open == "cover") { withAnimation(.easeInOut(duration: 0.2)) { open = open == "cover" ? nil : "cover" } }
+                        if open == "cover" {
+                            MusicSheetSep552()
+                            MusicSheetSubRow552(title: "从相册选择", icon: "photo") { run { MusicEditCenter.shared.pickCover(album.id) } }
+                            MusicSheetSep552()
+                            MusicSheetSubRow552(title: "在线找封面", icon: "photo.on.rectangle") {
+                                run { MusicEditCenter.shared.show(.onlineCover(album)) }
+                            }
+                        }
+                        if !tracks.isEmpty {
+                            MusicSheetSep552()
+                            MusicSheetRow552(title: "重新读取标签", icon: "tag") {
+                                let list = tracks
+                                let title = "「\(album.title)」"
+                                run { Task { await MusicStore.shared.readTags(tracks: list, title: title) } }
+                            }
+                        }
+                    }
+                }
+                MusicSheetGroup552 {
+                    MusicSheetRow552(title: "选择歌曲…", icon: "checkmark.circle") { run(onSelect) }
+                }
+                if !tracks.isEmpty, !isRadio {
+                    MusicSheetGroup552(last: true) {
+                        MusicSheetRow552(title: "删除 \(tracks.count) 首源文件…", icon: "trash", red: true) {
+                            let list = tracks
+                            run { MusicDeleteCenter.shared.request(list) }
+                        }
+                    }
+                }
+        }
+    }
+
+    private var header549: some View {
+        MusicSheetHead552(title: album.title.isEmpty ? "未知专辑" : album.title,
+                          subtitle: "\(ArtistAlias.display(album.artist)) · \(tracks.count) 首") {
+            MusicCover(cover: album.cover, size: 50, corner: 10, gen: (album.title, album.artist))
+        }
+    }
+
+    private var quickRow549: some View {
+        HStack(spacing: 8) {
+            MusicSheetQuick552(title: "下一首", icon: "text.insert") { run { MusicPlayer.shared.playNext(tracks) } }
+            MusicSheetQuick552(title: "加入队列", icon: "text.append") { run { MusicPlayer.shared.addToQueue(tracks) } }
+            MusicSheetQuick552(title: "加入歌单", icon: "text.badge.plus", open: open == "playlist") {
+                withAnimation(.easeInOut(duration: 0.2)) { open = open == "playlist" ? nil : "playlist" }
+            }
+            if allCached {
+                MusicSheetQuick552(title: "删缓存", icon: "arrow.down.circle.dotted") {
+                    run { tracks.forEach { offline.remove($0) } }
+                }
+            } else {
+                MusicSheetQuick552(title: "缓存", icon: "arrow.down.circle") { run { offline.download(tracks) } }
+            }
+        }
+        .padding(.bottom, 12)
+        .disabled(tracks.isEmpty)
+        .opacity(tracks.isEmpty ? 0.4 : 1)
+    }
+
+    private var playlistExpand549: some View {
+        MusicSheetGroup552 {
+            ScrollView {
+                VStack(spacing: 0) {
+                    MusicSheetSubRow552(title: "新建歌单并加入", icon: "plus") {
                         run { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: tracks.map(\.id)) }
                     }
                     ForEach(user.playlists) { p in
-                        subRow(p.name, "music.note.list") { run { user.add(tracks.map(\.id), to: p.id) } }
+                        MusicSheetSep552()
+                        MusicSheetSubRow552(title: p.name, icon: "music.note.list") { run { user.add(tracks.map(\.id), to: p.id) } }
                     }
                 }
-                if !tracks.isEmpty, !allCached {
-                    divider
-                    row("全部缓存到本机", "arrow.down.circle") { run { offline.download(tracks) } }
+            }
+            .frame(maxHeight: 184)
+        }
+    }
+
+    private var regionExpand549: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                MusicSheetSep552()
+                MusicSheetSubRow552(title: "自动", icon: currentRegion == nil ? "checkmark" : "wand.and.stars") {
+                    run { MusicRegions.shared.setAlbum(album.id, nil) }
                 }
-                if !isRadio {
-                    divider
-                    row("编辑专辑标签", "pencil") { run { MusicEditCenter.shared.show(.album(album)) } }
-                    if let f = tracks.first, MusicStore.shared.kind(of: f) == .music {
-                        divider
-                        expandRow(regionTitle, "globe.asia.australia", key: "region")
-                        if open == "region" {
-                            subRow("自动", currentRegion == nil ? "checkmark" : "wand.and.stars") {
-                                run { MusicRegions.shared.setAlbum(album.id, nil) }
-                            }
-                            ForEach(regionOptions, id: \.code) { t in
-                                subRow(t.title, currentRegion == t ? "checkmark" : "globe") {
-                                    run { MusicRegions.shared.setAlbum(album.id, t) }
-                                }
-                            }
-                        }
-                    }
-                    divider
-                    if job.albumId == album.id {
-                        row("停止刮削", "stop.circle", red: true) { run { job.cancel() } }
-                    } else {
-                        row("刮削元数据（整张专辑）", "wand.and.stars") {
-                            run { MusicEditCenter.shared.show(.scrapeAlbum(album)) }
-                        }
-                        .disabled(job.albumId != nil)
-                        .opacity(job.albumId != nil ? 0.4 : 1)
-                    }
-                    if tracks.count == 1, let t = tracks.first {
-                        divider
-                        row("刮削元数据（手动选）", "magnifyingglass") {
-                            run { MusicEditCenter.shared.show(.scrape(t)) }
-                        }
-                    } else if !tracks.isEmpty {
-                        divider
-                        expandRow("刮削单曲元数据（手动选）", "magnifyingglass", key: "scrape")
-                        if open == "scrape" {
-                            ForEach(tracks, id: \.id) { t in
-                                subRow(t.title.isEmpty ? "未知歌曲" : t.title, "music.note") {
-                                    run { MusicEditCenter.shared.show(.scrape(t)) }
-                                }
-                            }
-                        }
-                    }
-                    divider
-                    row("更换封面（相册）", "photo") { run { MusicEditCenter.shared.pickCover(album.id) } }
-                    divider
-                    row("在线找封面", "photo.on.rectangle") {
-                        run { MusicEditCenter.shared.show(.onlineCover(album)) }
-                    }
-                    if !tracks.isEmpty {
-                        divider
-                        row("重新读取标签", "tag") {
-                            let list = tracks
-                            let title = "「\(album.title)」"
-                            run { Task { await MusicStore.shared.readTags(tracks: list, title: title) } }
-                        }
+                ForEach(regionOptions, id: \.code) { t in
+                    MusicSheetSep552()
+                    MusicSheetSubRow552(title: t.title, icon: currentRegion == t ? "checkmark" : "globe") {
+                        run { MusicRegions.shared.setAlbum(album.id, t) }
                     }
                 }
-                divider
-                row("多选删除源文件…", "checkmark.circle") { run(onSelect) }
-                if let t = tracks.first, !isRadio {
-                    divider
-                    row(kindTitle(t), kindIcon(t)) { run { markKind(t) } }
-                }
-                if allCached {
-                    divider
-                    row("删除本机缓存", "arrow.down.circle.dotted", red: true) {
-                        run { tracks.forEach { offline.remove($0) } }
-                    }
-                }
-                if !tracks.isEmpty, !isRadio {
-                    divider
-                    row("删除这 \(tracks.count) 首歌曲（源文件）…", "trash", red: true) {
-                        let list = tracks
-                        run { MusicDeleteCenter.shared.request(list) }
-                    }
-                }
-                Spacer(minLength: 24)
             }
         }
-        .foregroundStyle(PodDetailTheme.ink)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(32)
-        .presentationBackground {
-            ZStack {
-                BackgroundCrossfade(key: album.cover ?? "")
-                PodDetailGlassBG(shape: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .frame(maxHeight: 184)
+    }
+
+    private var scrapeExpand549: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(tracks, id: \.id) { t in
+                    MusicSheetSep552()
+                    MusicSheetSubRow552(title: t.title.isEmpty ? "未知歌曲" : t.title, icon: "music.note") {
+                        run { MusicEditCenter.shared.show(.scrape(t)) }
+                    }
+                }
             }
         }
-        .environment(\.colorScheme, .dark)
+        .frame(maxHeight: 220)
     }
 
     private var currentRegion: RegionTag? { MusicRegions.shared.manualTag(album: album.id) }
-    private var regionTitle: String { "修改分类" + (currentRegion.map { "（\($0.title)）" } ?? "") }
     private var regionOptions: [RegionTag] {
         var o = [RegionTag(.cpop), RegionTag(.cpop, .mandarin), RegionTag(.cpop, .cantonese)]
         o += MusicRegion.allCases.filter { $0 != .cpop }.map { RegionTag($0) }
@@ -754,7 +795,7 @@ struct MusicAlbumMoreSheet: View {
     }
 
     private func kindTitle(_ t: MusicTrack) -> String {
-        MusicStore.shared.kind(of: t) == .music ? "标记为有声书（移到有声书）" : "标记为音乐（移到音乐）"
+        MusicStore.shared.kind(of: t) == .music ? "移到有声书" : "移到音乐"
     }
     private func kindIcon(_ t: MusicTrack) -> String {
         MusicStore.shared.kind(of: t) == .music ? "book" : "music.note"
@@ -769,64 +810,10 @@ struct MusicAlbumMoreSheet: View {
     }
 
     private func run(_ action: @escaping () -> Void) {
-        dismiss()
+        onClose()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { action() }
     }
 
-    private var divider: some View {
-        Rectangle().fill(PodDetailTheme.line).frame(height: 0.6).padding(.horizontal, 24)
-    }
-
-    private func row(_ t: String, _ icon: String, red: Bool = false,
-                     action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 24)
-                Text(t).lineLimit(1).minimumScaleFactor(0.7)
-                Spacer()
-            }
-            .font(.system(size: 14))
-            .foregroundStyle(red ? PodDetailTheme.bad : PodDetailTheme.ink)
-            .padding(.horizontal, 24).frame(minHeight: 54)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func expandRow(_ t: String, _ icon: String, key: String) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) { open = open == key ? nil : key }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 24)
-                Text(t).lineLimit(1).minimumScaleFactor(0.7)
-                Spacer()
-                Image(systemName: open == key ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(PodDetailTheme.ink2)
-            }
-            .font(.system(size: 14))
-            .foregroundStyle(PodDetailTheme.ink)
-            .padding(.horizontal, 24).frame(minHeight: 54)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func subRow(_ t: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 24)
-                Text(t).lineLimit(1).minimumScaleFactor(0.7)
-                Spacer()
-            }
-            .font(.system(size: 13))
-            .foregroundStyle(PodDetailTheme.ink2)
-            .padding(.leading, 36).padding(.trailing, 24).frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
 }
 
 // MARK: - 歌手页
@@ -921,6 +908,15 @@ struct MusicArtistView: View {
     @ObservedObject private var alias = ArtistAlias.shared
     @State private var merging = false
     @State private var photoPick = false
+    // 1.23.552 歌手页 ⋯ 底部弹窗：快捷排+选择歌曲/编辑歌手信息，
+    // 照片/分类/标签/合并/取消合并/删除全部收进「编辑歌手信息」弹窗
+    @State private var showMenu548 = false
+    @State private var playlistOpen548 = false
+    @State private var editOpen548 = false
+    @State private var regionOpen548 = false
+    @State private var confirmUnmerge548 = false
+    @ObservedObject private var offline548 = MusicOffline.shared
+    @ObservedObject private var regions548 = MusicRegions.shared
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
     @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
@@ -1045,24 +1041,20 @@ struct MusicArtistView: View {
             // 顶栏毛玻璃：按滚动距离从透明连续过渡到毛玻璃（只读 scroll.glass）
             ArtistTopGlass(scroll: scroll)
         }
+        .overlay {
+            // 1.23.552 ⋯ 底部弹窗
+            if showMenu548 { menuSheet552(name: name, all: all, albumCount: albums.count, cover: photo ?? albums.first?.cover) }
+        }
         .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                LockedMenu {
-                    if !all.isEmpty { TrackMenu(tracks: all, onSelect: { picked = []; selecting = true }) }
-                    // 1.23.49 中英文名合并
-                    Section {
-                        Button { photoPick = true } label: { Label("更换歌手照片…", systemImage: "photo.on.rectangle") }
-                        Button { merging = true } label: { Label("合并到其他歌手…", systemImage: "person.2") }
-                        // 1.23.62 地区分类：这位歌手（含合并的别名）整体改
-                        RegionPickMenu(current: MusicRegions.shared.manualTag(artist: name)) { MusicRegions.shared.setArtist(name, $0) }
-                        let al = alias.aliases(of: name)
-                        if !al.isEmpty {
-                            Button(role: .destructive) { alias.split(name) } label: {
-                                Label("取消合并（\(al.joined(separator: "、"))）", systemImage: "person.2.slash")
-                            }
-                        }
+                // 1.23.552 ⋯ 底部弹窗：
+                // 552 主弹窗去重复播放/随机，编辑类收进编辑歌手信息弹窗
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        showMenu548.toggle()
+                        if !showMenu548 { playlistOpen548 = false; editOpen548 = false; regionOpen548 = false }
                     }
                 } label: { Image(systemName: "ellipsis") }.accessibilityLabel("更多")
             }
@@ -1078,6 +1070,13 @@ struct MusicArtistView: View {
         .task(id: name) { photo = await ArtistPhotoStore.photo(ArtistAlias.canon(name)) }
         .sheet(isPresented: $merging) { ArtistMergeSheet(name: name) }
         .sheet(isPresented: $photoPick) { ArtistPhotoSheet(name: ArtistAlias.display(name)) { u in ArtistPhotoStore.set(ArtistAlias.canon(name), u); photo = u } }
+        // 1.23.548 取消合并确认：名字串放弹窗正文（菜单行只写「取消合并…」白字，不删文件）
+        .confirmationDialog("取消合并？", isPresented: $confirmUnmerge548, titleVisibility: .visible) {
+            Button("取消合并") { alias.split(name) }
+            Button("不取消", role: .cancel) {}
+        } message: {
+            Text("将拆开已合并的 \(alias.aliases(of: name).count) 个名字：\(alias.aliases(of: name).joined(separator: "、"))。只改归类，不删文件，歌曲会按原名字分开显示。")
+        }
         .safeAreaInset(edge: .bottom) {
             if selecting {
                 MusicSelectBar(count: pickedTracks(albums).count, busy: del.busy,
@@ -1088,6 +1087,219 @@ struct MusicArtistView: View {
             }
         }
         .onAppear { if !shown { shown = true } }
+    }
+
+    // MARK: 1.23.552 歌手页 ⋯ 底部弹窗（用户代码包 2_歌手页 / 3_编辑歌手信息）
+    // 主弹窗：头圆图+歌手名+「N 首 · M 张专辑」真实数；快捷排下一首/加入队列/
+    // 加入歌单/缓存；组卡选择歌曲…/编辑歌手信息›。编辑弹窗（头带返回钮）：
+    // 资料组更换照片/修改分类›/重新读取标签，合并组合并/取消合并（白字+右值
+    // 「N 个名字」，名字串进确认弹窗），删除全部源文件唯一红字垫底+说明小字。
+    private func menuSheet552(name: String, all: [MusicTrack], albumCount: Int, cover: String?) -> some View {
+        let tint552 = artworkEngine.current?.primary
+            ?? Color(red: 66 / 255, green: 88 / 255, blue: 52 / 255)
+        return MusicSheet552(tint: tint552, onClose: { closeMenu548() }) {
+            if editOpen548 {
+                editSheet552(name: name, all: all, cover: cover)
+            } else {
+                mainSheet552(name: name, all: all, albumCount: albumCount, cover: cover)
+            }
+        }
+    }
+
+    private func closeMenu548() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            showMenu548 = false
+            playlistOpen548 = false
+            editOpen548 = false
+            regionOpen548 = false
+        }
+    }
+
+    /// 关弹窗后再执行（删除/取消合并确认、多选栏、sheet 不被弹窗动画盖住）
+    private func run548(_ action: @escaping () -> Void) {
+        closeMenu548()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+    }
+
+    @ViewBuilder private func mainSheet552(name: String, all: [MusicTrack], albumCount: Int, cover: String?) -> some View {
+        let allCached = !all.isEmpty && all.allSatisfy { offline548.isCached($0) }
+        MusicSheetHead552(title: ArtistAlias.display(name),
+                          subtitle: "\(all.count) 首 · \(albumCount) 张专辑") {
+            MusicCover(cover: cover, size: 50, corner: 25, gen: (name, ""))
+        }
+        if !all.isEmpty {
+            HStack(spacing: 8) {
+                MusicSheetQuick552(title: "下一首", icon: "text.insert") {
+                    run548 { MusicPlayer.shared.playNext(all) }
+                }
+                MusicSheetQuick552(title: "加入队列", icon: "text.append") {
+                    run548 { MusicPlayer.shared.addToQueue(all) }
+                }
+                MusicSheetQuick552(title: "加入歌单", icon: "text.badge.plus", open: playlistOpen548) {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        playlistOpen548.toggle()
+                    }
+                }
+                if allCached {
+                    MusicSheetQuick552(title: "删缓存", icon: "arrow.down.circle.dotted") {
+                        run548 { all.forEach { offline548.remove($0) } }
+                    }
+                } else {
+                    MusicSheetQuick552(title: "缓存", icon: "arrow.down.circle") {
+                        run548 { offline548.download(all) }
+                    }
+                }
+            }
+            .padding(.bottom, 12)
+            if playlistOpen548 {
+                MusicSheetGroup552 {
+                    MusicSheetSubRow552(title: "新建歌单并加入", icon: "plus") {
+                        run548 { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: all.map(\.id)) }
+                    }
+                    if user.playlists.count > 4 {
+                        ScrollView(showsIndicators: false) {
+                            VStack(spacing: 0) { playlistRows548(all) }
+                        }
+                        .frame(height: 184)
+                    } else {
+                        playlistRows548(all)
+                    }
+                }
+            }
+        }
+        MusicSheetGroup552(last: true) {
+            if !all.isEmpty {
+                MusicSheetRow552(title: "选择歌曲…", icon: "checkmark.circle") {
+                    run548 { picked = []; selecting = true }
+                }
+                MusicSheetSep552()
+            }
+            MusicSheetRow552(title: "编辑歌手信息", icon: "person.crop.circle", chevron: true) {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                    editOpen548 = true
+                    playlistOpen548 = false
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func editSheet552(name: String, all: [MusicTrack], cover: String?) -> some View {
+        let isRadio = all.contains(where: RadioStore.isRadio)
+        let al = alias.aliases(of: name)
+        let currentRegion = regions548.manualTag(artist: name)
+        MusicSheetHead552(title: "编辑歌手信息", subtitle: ArtistAlias.display(name),
+                          onBack: {
+                              withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                                  editOpen548 = false
+                                  regionOpen548 = false
+                              }
+                          }) {
+            MusicCover(cover: cover, size: 50, corner: 25, gen: (name, ""))
+        }
+        MusicSheetGroupTitle552(text: "资料")
+        MusicSheetGroup552 {
+            MusicSheetRow552(title: "更换歌手照片…", icon: "photo.on.rectangle") {
+                run548 { photoPick = true }
+            }
+            MusicSheetSep552()
+            MusicSheetRow552(title: "修改分类", icon: "globe.asia.australia",
+                             chevron: true, open: regionOpen548) {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                    regionOpen548.toggle()
+                }
+            }
+            if regionOpen548 {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        MusicSheetSubRow552(title: "自动",
+                                            icon: currentRegion == nil ? "checkmark" : "wand.and.stars") {
+                            run548 { MusicRegions.shared.setArtist(name, nil) }
+                        }
+                        ForEach(regionOptions548, id: \.code) { t in
+                            MusicSheetSubRow552(title: t.title,
+                                                icon: currentRegion == t ? "checkmark" : "globe") {
+                                run548 { MusicRegions.shared.setArtist(name, t) }
+                            }
+                        }
+                    }
+                }
+                .frame(height: 184)
+            }
+            if !all.isEmpty, !isRadio {
+                MusicSheetSep552()
+                MusicSheetRow552(title: "重新读取标签", icon: "tag") {
+                    let list = all
+                    run548 { Task { await MusicStore.shared.readTags(tracks: list, title: "这 \(list.count) 首") } }
+                }
+            }
+            // 原单曲/单专辑条件项（歌手只有一首/一张专辑时才有，功能不丢）
+            if all.count == 1, let t = all.first, !isRadio {
+                MusicSheetSep552()
+                MusicSheetRow552(title: fav.isTrackFavorite(t.id) ? "取消收藏" : "收藏",
+                                 icon: fav.isTrackFavorite(t.id) ? "heart.slash" : "heart") {
+                    run548 { FavoriteManager.shared.toggleTrack(t.id) }
+                }
+                MusicSheetSep552()
+                MusicSheetRow552(title: "编辑标签", icon: "pencil") {
+                    run548 { MusicEditCenter.shared.show(.track(t)) }
+                }
+                MusicSheetSep552()
+                MusicSheetRow552(title: "刮削元数据", icon: "wand.and.stars") {
+                    run548 { MusicEditCenter.shared.show(.scrape(t)) }
+                }
+            }
+            if let t = all.first, !isRadio, Set(all.map(\.albumKey)).count == 1 {
+                let asBook = MusicStore.shared.kind(of: t) == .music
+                MusicSheetSep552()
+                MusicSheetRow552(title: asBook ? "移到有声书" : "移到音乐",
+                                 icon: asBook ? "book" : "music.note") {
+                    run548 {
+                        let folderMusic = MusicStore.shared.folderKind(of: t) == .music
+                        BookPrefs.shared.update(t.albumKey) {
+                            if asBook { $0.asMusic = false; $0.asBook = folderMusic }
+                            else { $0.asBook = false; $0.asMusic = !folderMusic }
+                        }
+                    }
+                }
+            }
+        }
+        MusicSheetGroupTitle552(text: "合并")
+        MusicSheetGroup552 {
+            MusicSheetRow552(title: "合并到其他歌手…", icon: "person.2") {
+                run548 { merging = true }
+            }
+            if !al.isEmpty {
+                MusicSheetSep552()
+                // 取消合并白字不红（不删文件）；名字串进确认弹窗正文
+                MusicSheetRow552(title: "取消合并…", icon: "person.2.slash",
+                                 value: "\(al.count) 个名字") {
+                    run548 { confirmUnmerge548 = true }
+                }
+            }
+        }
+        if !all.isEmpty, !isRadio {
+            MusicSheetGroup552(last: true) {
+                MusicSheetRow552(title: "删除全部源文件…", icon: "trash", red: true) {
+                    let list = all
+                    run548 { MusicDeleteCenter.shared.request(list) }
+                }
+            }
+            MusicSheetNote552(text: "共 \(all.count) 首，删除前会再次确认")
+        }
+    }
+
+    private var regionOptions548: [RegionTag] {
+        var o = [RegionTag(.cpop), RegionTag(.cpop, .mandarin), RegionTag(.cpop, .cantonese)]
+        o += MusicRegion.allCases.filter { $0 != .cpop }.map { RegionTag($0) }
+        return o
+    }
+
+    @ViewBuilder private func playlistRows548(_ all: [MusicTrack]) -> some View {
+        ForEach(user.playlists) { p in
+            MusicSheetSubRow552(title: p.name, icon: "music.note.list") {
+                run548 { user.add(all.map(\.id), to: p.id) }
+            }
+        }
     }
 
     private func sectionTitle(_ t: String) -> some View {
@@ -1140,7 +1352,7 @@ struct MusicArtistView: View {
                             .musicLGFrame(10, inset: 5, live: true)
                             .padding(.bottom, 4)
                         Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                        Text(a.year.map { "(\($0))" } ?? "\(a.tracks.count) 首")
+                        Text(a.year.map { "(" + String($0) + ")" } ?? "\(a.tracks.count) 首")  // 1.23.545 年份不走千分位（2,021→2021）
                             .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
                     }
                     .frame(width: side + 10)
@@ -1374,53 +1586,400 @@ struct MusicArtistView: View {
 }
 
 /// 歌手页 › 查看全部歌曲
+/// 1.23.545 常听歌曲二级页重做：歌手页那块的展开版——两行标题、歌手图模糊背景、
+/// 播放实心白/随机玻璃、分区行+排序、一整块圆角 24 玻璃卡排行（排名/封面/专辑名/
+/// 次数进度条/N 次/⋯），点整行播放，完整排行无查看全部。
 struct MusicArtistSongsView: View {
     var name: String
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var user = MusicUserData.shared
     @State private var selecting = false
     @State private var picked: Set<String> = []
     @ObservedObject private var del = MusicDeleteCenter.shared
+    @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
+    @State private var photo: String?
+    @State private var sort545: Sort545 = .plays
+    // 1.23.552 右上 ⋯ 底部弹窗，功能与原菜单本页项一致
+    @State private var showMenu546 = false
+    @State private var playlistOpen546 = false
+    @ObservedObject private var offline546 = MusicOffline.shared
 
-    var body: some View {
-        let songs = MusicArtistData.songs(MusicArtistData.albums(name))
-        List { Group {
-            Section {
-                // 1.23.334 播放/随机与主页统一 MusicLGPlayPair（随机白灰渐变、播放深紫玻璃、高 38）
-                MusicLGPlayPair(disabled: songs.list.isEmpty,
-                                onPlay: { player.play(songs.list) },
-                                onShuffle: { player.play(songs.list, shuffled: true) })
-                .listRowBackground(Color.clear)
-            }
-            Section {
-                ForEach(Array(songs.list.enumerated()), id: \.element.id) { i, t in
-                    TrackRow(track: t, showCover: true,
-                             select: MusicSelect(on: selecting, picked: picked.contains(t.id),
-                                                 toggle: { if picked.contains(t.id) { picked.remove(t.id) } else { picked.insert(t.id) } },
-                                                 begin: { picked = [t.id]; selecting = true })) { player.play(songs.list, start: i) }
-                }
-            } header: {
-                if songs.played { Text("按播放次数") }
-            }
-        }.glassRows() }.glassPage(unified: true)   // 1.23.348 与主页统一
-        .navigationTitle(name)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                LockedMenu {
-                    TrackMenu(tracks: songs.list, onSelect: { picked = []; selecting = true })
-                } label: { Image(systemName: "ellipsis") }.accessibilityLabel("更多")
-                .disabled(songs.list.isEmpty)
+    private enum Sort545: String, CaseIterable {
+        case plays = "播放次数"
+        case recent = "最近播放"
+        case title = "歌名"
+        var caption: String {
+            switch self {
+            case .plays: return "按你的播放次数"
+            case .recent: return "按最近播放"
+            case .title: return "按歌名"
             }
         }
+    }
+
+    init(name: String) {
+        self.name = name
+        _photo = State(initialValue: ArtistPhotoStore.cachedPhoto(ArtistAlias.canon(name)))
+    }
+
+    var body: some View {
+        let canon = ArtistAlias.canon(name)
+        let albums = MusicArtistData.albums(canon)
+        let base = MusicArtistData.songs(albums)
+        let list = sorted545(base.list)
+        let topPlays = Double(list.map { user.plays[$0.id] ?? 0 }.max() ?? 0)
+        // 1.23.545 背景与歌手页同一引擎同一喂图（歌手大图高清版，缺失兜底首张专辑封面），
+        // 顶部重度模糊保留歌手色调、向下渐暗，进来颜色不跳
+        let bgCover = photo != nil ? ArtistPhotoStore.hiRes(photo) : albums.first?.cover
+        let bgFallback = photo != nil ? albums.first?.cover : nil
+        let rankTint: Color = (artworkEngine.current?.primary ?? Color.white).mix(with: Color.white, by: 0.72)
+        ZStack(alignment: .top) {
+            ZStack {
+                CinematicArtworkBackground(engine: artworkEngine)
+                    .task(id: (bgCover ?? "") + "|" + (bgFallback ?? "")) {
+                        if let source = ArtworkSource.fromCover(bgCover) {
+                            await artworkEngine.setArtwork(
+                                source, fallback: ArtworkSource.fromCover(bgFallback))
+                        } else {
+                            artworkEngine.clear()
+                        }
+                    }
+                // 向下渐变到主色派生的深色、底部更暗（不写死某位歌手的绿色）
+                LinearGradient(colors: [Color.black.opacity(0.10),
+                                        Color.black.opacity(0.38),
+                                        Color.black.opacity(0.72)] as [Color],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    playPair545(list)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                    sectionRow545(count: list.count)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 20)
+                        .padding(.bottom, 10)
+                    if list.isEmpty {
+                        Text("还没有歌曲").font(.system(size: 15))
+                            .foregroundStyle(Color.white.opacity(0.6))
+                            .frame(maxWidth: .infinity).padding(.vertical, 40)
+                    } else {
+                        rankCard545(list, topPlays: topPlays, rankTint: rankTint)
+                            .padding(.horizontal, 16)
+                    }
+                }
+                // 1.23.545 底部留迷你播放条 + Tab 高，最后一首不被遮
+                .padding(.bottom, 156)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .overlay(alignment: .bottom) {
+            // 1.23.545 底部深色渐隐：列表文字不透到迷你条/Tab 后面打架（全局组件不改）
+            LinearGradient(colors: [Color.clear, Color.black.opacity(0.55)] as [Color],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 130)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        }
+        .overlay {
+            // 1.23.552 ⋯ 底部弹窗
+            if showMenu546 { menuSheet552(list, played: base.played, cover: photo ?? albums.first?.cover) }
+        }
+        .environment(\.colorScheme, .dark)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // 1.23.545 两行标题：常听歌曲 + 歌手名（首字母大写走 ArtistAlias.display）
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(base.played ? "常听歌曲" : "热门歌曲")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.white).lineLimit(1)
+                    Text(ArtistAlias.display(name))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.6)).lineLimit(1)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                // 1.23.552 ⋯ 底部弹窗，再点 ⋯ 或点暗幕关闭
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        showMenu546.toggle()
+                        if !showMenu546 { playlistOpen546 = false }
+                    }
+                } label: { Image(systemName: "ellipsis") }
+                .accessibilityLabel("更多")
+                .disabled(list.isEmpty)
+            }
+        }
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .hideTopEdge()
+        .task(id: canon) { photo = await ArtistPhotoStore.photo(canon) }
         .safeAreaInset(edge: .bottom) {
             if selecting {
                 MusicSelectBar(count: picked.count, busy: del.busy,
                                disabledReason: store.scanning != nil ? "正在扫描或读取标签，完成后才能删除" : nil,
                                onCancel: { selecting = false; picked = [] },
-                               onAll: { picked = Set(songs.list.map(\.id)) },
-                               onDelete: { MusicDeleteCenter.shared.request(songs.list.filter { picked.contains($0.id) }) { selecting = false; picked = [] } })
+                               onAll: { picked = Set(list.map(\.id)) },
+                               onDelete: { MusicDeleteCenter.shared.request(list.filter { picked.contains($0.id) }) { selecting = false; picked = [] } })
             }
         }
+    }
+
+    // MARK: 1.23.552 常听歌曲页 ⋯ 底部弹窗（用户代码包 4_常听歌曲页）
+    // 头封面+「常听歌曲」+「歌手 · N 首」真实数；快捷排下一首/加入队列/
+    // 加入歌单/缓存；组卡选择歌曲…/重新读取标签。删光源文件红项没有
+    // （547 定版：删除只走选择歌曲多选底栏+二次确认）。
+    private func menuSheet552(_ list: [MusicTrack], played: Bool, cover: String?) -> some View {
+        let tint552 = artworkEngine.current?.primary
+            ?? Color(red: 70 / 255, green: 88 / 255, blue: 60 / 255)
+        let isRadio = list.contains(where: RadioStore.isRadio)
+        let allCached = !list.isEmpty && list.allSatisfy { offline546.isCached($0) }
+        return MusicSheet552(tint: tint552, onClose: { closeMenu546() }) {
+            MusicSheetHead552(title: played ? "常听歌曲" : "热门歌曲",
+                              subtitle: "\(ArtistAlias.display(name)) · \(list.count) 首") {
+                MusicCover(cover: cover, size: 50, corner: 10, gen: (name, ""))
+            }
+            HStack(spacing: 8) {
+                MusicSheetQuick552(title: "下一首", icon: "text.insert") {
+                    run546 { MusicPlayer.shared.playNext(list) }
+                }
+                MusicSheetQuick552(title: "加入队列", icon: "text.append") {
+                    run546 { MusicPlayer.shared.addToQueue(list) }
+                }
+                MusicSheetQuick552(title: "加入歌单", icon: "text.badge.plus", open: playlistOpen546) {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        playlistOpen546.toggle()
+                    }
+                }
+                if allCached {
+                    MusicSheetQuick552(title: "删缓存", icon: "arrow.down.circle.dotted") {
+                        run546 { list.forEach { offline546.remove($0) } }
+                    }
+                } else {
+                    MusicSheetQuick552(title: "缓存", icon: "arrow.down.circle") {
+                        run546 { offline546.download(list) }
+                    }
+                }
+            }
+            .padding(.bottom, 12)
+            if playlistOpen546 {
+                MusicSheetGroup552 {
+                    MusicSheetSubRow552(title: "新建歌单并加入", icon: "plus") {
+                        run546 { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: list.map(\.id)) }
+                    }
+                    if user.playlists.count > 4 {
+                        ScrollView(showsIndicators: false) {
+                            VStack(spacing: 0) { playlistRows546(list) }
+                        }
+                        .frame(height: 184)
+                    } else {
+                        playlistRows546(list)
+                    }
+                }
+            }
+            MusicSheetGroup552(last: true) {
+                MusicSheetRow552(title: "选择歌曲…", icon: "checkmark.circle") {
+                    run546 { picked = []; selecting = true }
+                }
+                if !isRadio {
+                    MusicSheetSep552()
+                    MusicSheetRow552(title: "重新读取标签", icon: "tag") {
+                        let tracks = list
+                        run546 { Task { await MusicStore.shared.readTags(tracks: tracks, title: "这 \(tracks.count) 首") } }
+                    }
+                }
+            }
+        }
+    }
+
+    private func closeMenu546() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            showMenu546 = false
+            playlistOpen546 = false
+        }
+    }
+
+    /// 关弹窗后再执行（删除确认/多选栏等不被弹窗动画盖住）
+    private func run546(_ action: @escaping () -> Void) {
+        closeMenu546()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+    }
+
+    @ViewBuilder private func playlistRows546(_ list: [MusicTrack]) -> some View {
+        ForEach(user.playlists) { p in
+            MusicSheetSubRow552(title: p.name, icon: "music.note.list") {
+                run546 { user.add(list.map(\.id), to: p.id) }
+            }
+        }
+    }
+
+    /// 1.23.545 真实排序：播放次数（MusicUserData.plays）/ 最近播放（playLog 最新时间）/ 歌名
+    private func sorted545(_ list: [MusicTrack]) -> [MusicTrack] {
+        switch sort545 {
+        case .plays:
+            return list.sorted { (user.plays[$0.id] ?? 0) > (user.plays[$1.id] ?? 0) }
+        case .recent:
+            var last: [String: Date] = [:]
+            for m in user.playLog { if (last[m.id] ?? .distantPast) < m.at { last[m.id] = m.at } }
+            return list.sorted { (last[$0.id] ?? .distantPast) > (last[$1.id] ?? .distantPast) }
+        case .title:
+            return list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+    }
+
+    /// 1.23.545 播放实心白（黑字、无外发光）/ 随机玻璃，高 48、间距 12、无多余玻璃矩形底、无 ♡
+    private func playPair545(_ list: [MusicTrack]) -> some View {
+        HStack(spacing: 12) {
+            Button { player.play(list) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
+                    Text("播放").font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(Color.black)
+                .frame(maxWidth: .infinity).frame(height: 48)
+                .background { Capsule().fill(Color.white) }
+                .contentShape(Capsule())
+            }
+            Button { player.play(list, shuffled: true) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "shuffle").font(.system(size: 15, weight: .semibold))
+                    Text("随机").font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(Color.white)
+                .frame(maxWidth: .infinity).frame(height: 48)
+                .background {
+                    MusicGlassSurface(shape: Capsule(), interactive: true)
+                }
+                .contentShape(Capsule())
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(list.isEmpty)
+        .opacity(list.isEmpty ? 0.5 : 1)
+    }
+
+    /// 1.23.545 分区行：左「共 N 首 · 按…」+ 右「排序 ⌄」胶囊（真切换）
+    private func sectionRow545(count: Int) -> some View {
+        HStack(alignment: .center) {
+            Text("共 \(count) 首 · \(sort545.caption)")
+                .font(.system(size: 15))
+                .foregroundStyle(Color.white.opacity(0.6))
+                .lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 8)
+            LockedMenu {
+                ForEach(Sort545.allCases, id: \.self) { s in
+                    Button { sort545 = s } label: {
+                        if s == sort545 { Label(s.rawValue, systemImage: "checkmark") }
+                        else { Text(s.rawValue) }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("排序").font(.system(size: 13, weight: .medium))
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(Color.white.opacity(0.85))
+                .padding(.horizontal, 12).frame(height: 30)
+                .contentShape(Capsule())
+                .background { MusicGlassSurface(shape: Capsule(), interactive: true) }
+            }
+            .accessibilityLabel("排序")
+        }
+    }
+
+    /// 1.23.545 一整块圆角 24 玻璃卡（玻璃在内容后），行间细分隔线从歌名左开始
+    private func rankCard545(_ list: [MusicTrack], topPlays: Double, rankTint: Color) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                if i > 0 {
+                    Rectangle().fill(Color.white.opacity(0.12))
+                        .frame(height: 0.5)
+                        .padding(.leading, 108).padding(.trailing, 16)
+                }
+                rankRow545(t, rank: i + 1, list: list, index: i, topPlays: topPlays, rankTint: rankTint)
+            }
+        }
+        .padding(.vertical, 6)
+        .background {
+            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 24, style: .continuous), clear: true)
+        }
+    }
+
+    private func rankRow545(_ t: MusicTrack, rank: Int, list: [MusicTrack], index: Int,
+                            topPlays: Double, rankTint: Color) -> some View {
+        let plays = user.plays[t.id] ?? 0
+        let now: Bool = player.current?.id == t.id
+        return HStack(spacing: 0) {
+            Button {
+                if selecting {
+                    if picked.contains(t.id) { picked.remove(t.id) } else { picked.insert(t.id) }
+                } else {
+                    player.play(list, start: index)
+                }
+            } label: {
+                HStack(spacing: 0) {
+                    // 排名：前三主色派生浅亮色，其余白 45%
+                    if selecting {
+                        MusicCheck(on: picked.contains(t.id)).frame(width: 26)
+                    } else {
+                        Text("\(rank)")
+                            .font(.system(size: 15, weight: rank <= 3 ? .bold : .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(rank <= 3 ? rankTint : Color.white.opacity(0.45))
+                            .frame(width: 26)
+                    }
+                    MusicCover(cover: t.cover, size: 44, corner: 8, gen: (t.title, t.artist))
+                        .musicCoverRim(8)
+                        .padding(.leading, 10)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.title.isEmpty ? "未知歌曲" : t.title)
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .foregroundStyle(now ? rankTint : Color.white)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        Text(t.albumTitle.isEmpty ? "未知专辑" : t.albumTitle)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        // 沿用歌手页播放次数进度条：高 3、底白 14%、填充白 75%、按第一名换算
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.14))
+                                Capsule().fill(Color.white.opacity(0.75))
+                                    .frame(width: g.size.width * CGFloat(min(1, Double(plays) / max(topPlays, 1))))
+                            }
+                        }
+                        .frame(height: 3)
+                        .padding(.top, 2)
+                        .opacity(plays > 0 ? 1 : 0.35)
+                    }
+                    .padding(.leading, 12)
+                    Spacer(minLength: 8)
+                    Text("\(plays) 次")
+                        .font(.system(size: 13)).monospacedDigit()
+                        .foregroundStyle(Color.white.opacity(0.45))
+                        .fixedSize()
+                }
+                .padding(.leading, 16)
+                .frame(height: 66)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // 最右 ⋯ 真实菜单（点整行播放，无 ▶ 圆钮）
+            TrackMenu550Button(track: t, hideArtist: true) {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.7))
+                    .frame(width: 40, height: 66)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("更多")
+            .padding(.trailing, 6)
+        }
+        .lockedContextMenu { if !selecting { TrackMenu(tracks: [t], onSelect: { picked = [t.id]; selecting = true }) } }
     }
 }
 
@@ -1567,11 +2126,9 @@ struct NowPlayingView: View {
                         FavoriteButton(isFavorite: fav.isTrackFavorite(t.id), size: 20, glass: true, frameSize: 36) {
                             fav.toggleTrack(t.id)
                         }
-                        LockedMenu {
-                            TrackMenu(tracks: [t], onGoto: { r in
-                                if !MusicNav.open(r) { goto = MusicGoto(route: r) }
-                            }, onLyrics: { player.searchLyricsOnline() })
-                        } label: {
+                        TrackMenu550Button(track: t, playerSheet: true, onGoto: { r in
+                            if !MusicNav.open(r) { goto = MusicGoto(route: r) }
+                        }, onLyrics: { player.searchLyricsOnline() }) {
                             Image(systemName: "ellipsis").font(.title3.weight(.semibold)).foregroundStyle(fg)
                                 .frame(width: 36, height: 36)
                                 .background { MusicGlassSurface(shape: Circle(), interactive: true) }
@@ -1778,11 +2335,9 @@ struct NowPlayingView: View {
             FavoriteButton(isFavorite: fav.isTrackFavorite(t.id), size: 18, glass: true, frameSize: 38) {
                 fav.toggleTrack(t.id)
             }
-            LockedMenu {
-                TrackMenu(tracks: [t], onGoto: { r in
-                    if !MusicNav.open(r) { goto = MusicGoto(route: r) }
-                }, onLyrics: { player.searchLyricsOnline() })
-            } label: {
+            TrackMenu550Button(track: t, playerSheet: true, onGoto: { r in
+                if !MusicNav.open(r) { goto = MusicGoto(route: r) }
+            }, onLyrics: { player.searchLyricsOnline() }) {
                 Image(systemName: "ellipsis").font(.title3.weight(.semibold)).foregroundStyle(fg)
                     .frame(width: 38, height: 38)
                     .background { MusicGlassSurface(shape: Circle(), interactive: true) }

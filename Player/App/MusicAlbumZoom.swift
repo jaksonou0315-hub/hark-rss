@@ -32,13 +32,12 @@ enum MusicZoom {
 private struct MusicArtistZoomSource: ViewModifier {
     @Environment(\.detailZoomNS) private var ns
     let id: String
-    @State private var visible = true
     @ViewBuilder func body(content: Content) -> some View {
         if let ns {
-            content.matchedTransitionSource(id: visible ? id : id + "|off", in: ns) { c in
+            // 1.23.540 源 id 固定：转场中途可见性翻转改 id 会让 zoom 源消失/重现出重影
+            content.matchedTransitionSource(id: id, in: ns) { c in
                 c.clipShape(RoundedRectangle(cornerRadius: 999))   // 只支持 RoundedRectangle：大圆角即圆形
             }
-            .onScrollVisibilityChange(threshold: 0.2) { visible = $0 }      // 1.23.252 补 滚出可见范围 → 返回用普通动画
         } else {
             content
         }
@@ -51,16 +50,15 @@ private struct MusicZoomSource: ViewModifier {
     @Environment(\.detailZoomNS) private var ns
     let id: String
     let corner: CGFloat
-    @State private var visible = true
     /// 1.23.252 补 ArtworkManager：记下这一排出现过的专辑（顺序），专辑页用来预取相邻专辑
     var albumId: String = ""
     var row: String = ""
     @ViewBuilder func body(content: Content) -> some View {
         if let ns {
-            content.matchedTransitionSource(id: visible ? id : id + "|off", in: ns) { c in
+            // 1.23.540 源 id 固定：转场中途可见性翻转改 id 会让 zoom 源消失/重现出重影
+            content.matchedTransitionSource(id: id, in: ns) { c in
                 c.clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))   // 1.23.252 补 格子圆角 → 0 连续过渡
             }
-            .onScrollVisibilityChange(threshold: 0.2) { visible = $0 }
             .onAppear { MusicRowMemory.saw(row, albumId) }
         } else {
             content

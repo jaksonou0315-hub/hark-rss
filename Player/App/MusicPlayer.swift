@@ -70,6 +70,8 @@ final class MusicPlayer: ObservableObject {
     /// 睡眠定时：到点暂停；chapterEnd = 本章 / 这首放完就停
     @Published private(set) var sleepAt: Date?
     @Published private(set) var sleepChapterEnd = false
+    /// 1.23.555 睡眠「播完 N 集停止」还剩几集（含正在放的这集）
+    @Published private(set) var sleepChaptersLeft = 1
     @Published private(set) var lyricsLoading = false
     private var lyricsFor: String?
 
@@ -225,6 +227,37 @@ final class MusicPlayer: ObservableObject {
         dropPreload()
     }
 
+    /// 1.23.547 整列插到当前这首后面（常听歌曲页菜单）：保持列表顺序，
+    /// 队列里已有的同曲先移走（正在放的这首不动、不重复插），预加载作废重排；
+    /// 没有正在播放（队列空）时等同播放整列第一首并建队列。
+    func playNext(_ tracks: [MusicTrack]) {
+        guard !tracks.isEmpty else { return }
+        guard let curID = current?.id else { play(tracks); return }
+        var seen = Set<String>()
+        let add = tracks.filter { $0.id != curID && seen.insert($0.id).inserted }
+        guard !add.isEmpty else { return }
+        let ids = Set(add.map(\.id))
+        queue = queue.filter { $0.id == curID || !ids.contains($0.id) }
+        index = queue.firstIndex { $0.id == curID } ?? 0
+        queue.insert(contentsOf: add, at: index + 1)
+        dropPreload()
+    }
+
+    /// 1.23.547 整列追加到队尾（常听歌曲页菜单）：保持列表顺序，
+    /// 队列里已有的同曲先移走再追加（正在放的这首不动）；队列空时等同播放整列。
+    func addToQueue(_ tracks: [MusicTrack]) {
+        guard !tracks.isEmpty else { return }
+        guard let curID = current?.id else { play(tracks); return }
+        var seen = Set<String>()
+        let add = tracks.filter { $0.id != curID && seen.insert($0.id).inserted }
+        guard !add.isEmpty else { return }
+        let ids = Set(add.map(\.id))
+        queue = queue.filter { $0.id == curID || !ids.contains($0.id) }
+        index = queue.firstIndex { $0.id == curID } ?? 0
+        queue.append(contentsOf: add)
+        dropPreload()
+    }
+
     /// 曲库里的信息改了（刮削）：队列里的同一首跟着换
     func refreshInfo(_ ts: [MusicTrack]) {
         let m = Dictionary(ts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -287,8 +320,11 @@ final class MusicPlayer: ObservableObject {
         // A11 电台断流 / 结束：退避重连同一个台，不跳台
         if auto, isLive, !sleepChapterEnd { reconnectRadio(); return }
         // A9 睡眠「本章结束」：先停，指到下一章但不加载（继续播放时才 load，不会先响一下）
-        if auto && sleepChapterEnd {
-            sleepChapterEnd = false; sleepAt = nil
+        if auto && sleepChapterEnd && sleepChaptersLeft > 1 {
+            // 1.23.555 播完 2 集：这集结束只扣一集，照常进下一集
+            sleepChaptersLeft -= 1
+        } else if auto && sleepChapterEnd {
+            sleepChapterEnd = false; sleepAt = nil; sleepChaptersLeft = 1
             if let tr = current, MusicStore.shared.kind(of: tr).spoken { MusicResume.shared.save(tr, pos: duration, dur: duration) }
             stopEngines()
             playing = false
@@ -345,8 +381,9 @@ final class MusicPlayer: ObservableObject {
     }
 
     /// minutes = nil 关闭；chapterEnd = 本章放完停
-    func setSleep(minutes: Int?, chapterEnd: Bool = false) {
+    func setSleep(minutes: Int?, chapterEnd: Bool = false, chapters: Int = 1) {
         sleepChapterEnd = chapterEnd
+        sleepChaptersLeft = max(1, chapters)
         sleepAt = minutes.map { Date().addingTimeInterval(Double($0) * 60) }
         if chapterEnd {
             // 已排好的下一首撤掉，放完这一首走 next(auto:) 停下
@@ -361,7 +398,7 @@ final class MusicPlayer: ObservableObject {
     /// 有声书：每本书设置的跳过片尾
     private func outroTick() {
         guard let tr = current, playing, !loading, duration > 30, MusicStore.shared.kind(of: tr).spoken else { return }
-        let out = BookPrefs.shared.get(tr.albumKey).outro
+        let out = BookPrefs.shared.outro(for: tr.albumKey)   // 1.23.555 没单独设用首页默认
         guard out > 0, duration > out + 10, elapsed >= duration - out else { return }
         MusicResume.shared.save(tr, pos: duration, dur: duration)
         pendingSeek = -1          // 不再保存这首的位置
@@ -568,7 +605,7 @@ final class MusicPlayer: ObservableObject {
         if MusicStore.shared.kind(of: tr).spoken {
             pendingSeek = MusicResume.shared.position(tr.id)
             // 从头开始的章节：跳过片头
-            let intro = BookPrefs.shared.get(tr.albumKey).intro
+            let intro = BookPrefs.shared.intro(for: tr.albumKey)   // 1.23.555 没单独设用首页默认
             if pendingSeek == nil, intro > 0 { pendingSeek = intro }
             // 1.23.368：开始放就记最近收听，首页继续收听立刻换成这本（不等 5 秒定时保存）
             if !reload { MusicResume.shared.touch(tr) }
@@ -762,7 +799,7 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func upcomingIndex() -> Int? {
-        if mode == .repeatOne || queue.isEmpty || sleepChapterEnd { return nil }
+        if mode == .repeatOne || queue.isEmpty || (sleepChapterEnd && sleepChaptersLeft <= 1) { return nil }
         if mode == .shuffle {
             guard queue.count > 1 else { return nil }
             var n = index

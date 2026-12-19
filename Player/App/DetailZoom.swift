@@ -119,23 +119,6 @@ struct DetailHeroLayer<Content: View>: View {
     }
 }
 
-// MARK: - 详情页：背景（静态，独立图层）
-
-enum DetailBackdropCache {
-    nonisolated(unsafe) private static let cache: NSCache<NSURL, UIImage> = {
-        let c = NSCache<NSURL, UIImage>(); c.countLimit = 60; return c
-    }()
-    nonisolated static func get(_ u: URL) -> UIImage? { cache.object(forKey: u as NSURL) }
-    nonisolated static func set(_ u: URL, _ img: UIImage) { cache.setObject(img, forKey: u as NSURL) }
-}
-
-/// 1.23.447 影视详情背景不再铺模糊海报色：统一中性深海军蓝渐变（海报/剧照本体在前景照常显示）。
-/// url / fallback 参数保留兼容调用点，不再加载、不再模糊。
-struct DetailBlurBackdrop: View {
-    let url: URL?
-    let fallback: UIImage?
-
-    var body: some View {
-        NeutralNavyBackdrop()
-    }
-}
+// 1.23.567 详情页背景改主海报取色引擎（DetailView.backdrop 挂
+// VideoPosterBackdrop566），原 DetailBlurBackdrop 深蓝层与无引用的
+// DetailBackdropCache 已删。

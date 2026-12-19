@@ -71,6 +71,16 @@ import SwiftUI
 // 书架书本保持531尺寸（440约66×115，与包76×114协调不超屏）、胡桃木层板保留，
 // 我的收藏右下摆件换代码包香薰花瓶图（高约112、不遮书）。既定规则不带回：无问候/日期/加号、
 // 更多/我的收藏文案、一页不滚动、影视款底栏、真实数据、Glass.clear。背景图见 EbookCreamBackground。
+// 1.23.537 电子书首页比例对齐代码包预览（真机反馈不一样）：根源是 body 把 VStack 帧高
+// 强制=g.height/scale 且继续卡/目标卡内有无上限 Spacer，余量全被卡内 Spacer 吸收把卡撑高
+// （真机继续卡约屏高27% vs 预览17%），书架被顶出屏。改：各块定高（继续卡150/目标行120/
+// 层板95.5u），卡内 Spacer 去掉/封顶，弹性间距只在区块间（上限30），整页按自然高
+// (440约669/393约644) 与可用高算缩放。书本回489尺寸48.7×85u(440=55×96)，播放钮44→38，
+// 花瓶78u。无问候/更多/我的收藏/真实数据/玻璃/新背景/底栏不变。
+// 1.23.538 底部书架（我的收藏层）移到底部菜单栏上方完整显示（用户指）：整页以底栏顶
+// （safeAreaInset 菜单占高约70，GeometryReader 可用高已扣除）为下限底锚定，收藏区头+
+// 书本+层板完整落在菜单上方，层板底距菜单顶10pt不被遮挡；余量优先进三段区块间距
+// （等分、单段封顶60，超出进顶部留白），矮屏等比缩放锚定底部保收藏层完整。一页不滚动。
 // 本版把定版图（奶油暖底、继续阅读大玻璃卡、阅读目标+本周、我的书架/我的收藏木质层板）
 // 落到真入口本页，数据走阅自己的真实进度与阅读分钟（不写假分钟）；无搜索标识、不加图中底部菜单，
 // 点书进详情（zoom 照旧），继续阅读直达阅读器。
@@ -94,7 +104,12 @@ struct YUEPhoneHome: View {
         // 可用高 < 700（小屏/Dynamic Type 放大）整页等比缩小锚定顶部，最近上架不出屏。
         GeometryReader { g in
             let contentW = min(g.size.width, 640)
-            let scale = min(1, g.size.height / 660) // 535 自然高约685(440)/634(393)，小屏等比收
+            // 538 自然高按定高块实算：顶6+继续(29+6+150)+目标120+书架层(46+95.5u)
+            // +收藏层(46+95.5u，空收藏72u)+间距3×14+底10（层板底距底栏顶10）
+            let plankH538 = 95.5 * (contentW - 32) / 361
+            let favPlankH538 = (library.favoriteBooks.isEmpty ? 72 : 95.5) * (contentW - 32) / 361
+            let natural538 = 6 + 185 + 14 + 120 + 14 + (46 + plankH538) + 14 + (46 + favPlankH538) + 10
+            let scale = min(1, g.size.height / natural538)
             VStack(alignment: .leading, spacing: 0) {
                 if library.books.isEmpty {
                     Spacer(minLength: 0)
@@ -111,10 +126,12 @@ struct YUEPhoneHome: View {
                 }
             }
             .padding(.top, 6)
-            .padding(.bottom, 8)
-            .frame(width: contentW, height: g.size.height / scale, alignment: .top)
-            .scaleEffect(scale, anchor: .top)
-            .frame(width: g.size.width, height: g.size.height, alignment: .top)
+            .padding(.bottom, 10) // 538 收藏层板底距底栏顶10，整层完整在菜单上方
+            // 538 帧高填满可用高（底栏 safeAreaInset 已扣除）并底锚定：余量进区块间距，
+            // 间距封顶后仍有余量进顶部留白；矮屏 scale<1 等比收，收藏层始终贴底完整
+            .frame(width: contentW, height: g.size.height / scale, alignment: .bottom)
+            .scaleEffect(scale, anchor: .bottom)
+            .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
         }
         .background { EbookCreamBackground() }
         .foregroundStyle(Self.ink)
@@ -128,9 +145,11 @@ struct YUEPhoneHome: View {
         .onAppear { library.objectWillChange.send() }   // 519 返回书架立即按最新 lastRead 刷新继续收听
     }
 
-    /// 480 区块间弹性间距：吸收一页多余高度，单段 10…48，不把内容顶出屏
+    /// 480 区块间弹性间距：吸收一页多余高度，不把内容顶出屏
     private var sectionGap: some View {
-        Spacer(minLength: 8).frame(maxHeight: 26) // 489 上限收紧，余量不全摊成大空档
+        // 538 余量优先进三段区块间距等分（卡内不吸收），单段封顶60防过空，
+        // 超出部分由整页底锚定留在顶部；收藏层始终贴底栏上方
+        Spacer(minLength: 10).frame(maxHeight: 60)
     }
 
     private var emptyCard: some View {
@@ -257,22 +276,22 @@ struct YUEPhoneHome: View {
                 .foregroundStyle(Self.sub)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .padding(.trailing, 52)
+                .padding(.trailing, 46)
                 Capsule().fill(Color.black.opacity(0.10)).frame(height: 6)
                     .overlay(alignment: .leading) {
                         GeometryReader { g in
                             Capsule().fill(LinearGradient(colors: ([Color(red: 0.98, green: 0.60, blue: 0.20), Color(red: 0.96, green: 0.72, blue: 0.28)] as [Color]), startPoint: .leading, endPoint: .trailing)).frame(width: max(6, g.size.width * pct))
                         }
                     }
-                    .padding(.trailing, 52)
+                    .padding(.trailing, 46)
             }
         }
         .padding(16)
-        .frame(minHeight: coverW * 118 / 88 + 32)
+        .frame(height: 150) // 537 定高150≈预览屏高17%(852)，不再被 Spacer 撑高
         .overlay(alignment: .bottomTrailing) {
-            Image(systemName: "play.fill").font(.system(size: 17))
+            Image(systemName: "play.fill").font(.system(size: 15))
                 .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
+                .frame(width: 38, height: 38) // 537 预览播放钮约38
                 .background(Circle().fill(Color(red: 0.16, green: 0.14, blue: 0.13).opacity(0.95)))
                 .shadow(color: .black.opacity(0.25), radius: 8, x: 0, y: 4)
                 .padding(16)
@@ -382,7 +401,6 @@ struct YUEPhoneHome: View {
                     }
                     Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
             }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -490,7 +508,7 @@ struct YUEPhoneHome: View {
         let last = books.dropFirst(faceCount + spineCount).first
         let spineBudget: CGFloat = leaning ? 36 : 44 // 531 封面增大后书脊预算收窄保总宽 // 489 书脊约15pt宽(440)总预算
         let widths = spineWidths475(spines, budget: spineBudget)
-        let heightU489: CGFloat = emptyHint != nil ? 84 : 112 // 531 层高加大给大书 // 489 空收藏层收高，不一大片空白
+        let heightU489: CGFloat = emptyHint != nil ? 72 : 95.5 // 537 回489层高，一页装下两层
         return GeometryReader { g in
             let u = g.size.width / 361
             ZStack(alignment: .bottomLeading) {
@@ -518,7 +536,7 @@ struct YUEPhoneHome: View {
                             plankLink(last, source: source) {
                                 plankFace(last, source: source, u: u)
                                     .rotationEffect(.degrees(12), anchor: .bottomLeading)
-                                    .frame(width: 64 * u, height: 104 * u, alignment: .bottomLeading)
+                                    .frame(width: 56 * u, height: 92 * u, alignment: .bottomLeading)
                             }
                         } else {
                             Color.clear.frame(width: 12 * u, height: 1)
@@ -554,7 +572,7 @@ struct YUEPhoneHome: View {
                         Image(uiImage: vase)
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 53 * u, height: (emptyHint != nil ? 84 : 100) * u, alignment: .bottomTrailing)
+                            .frame(width: 42 * u, height: (emptyHint != nil ? 62 : 78) * u, alignment: .bottomTrailing) // 537 花瓶约层高82%
                             .shadow(color: Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.30), radius: 4 * u, x: -2 * u, y: 3 * u)
                     } else { vase475(u: u) }
                 }
@@ -606,9 +624,9 @@ struct YUEPhoneHome: View {
                                    Color(red: 0.94, green: 0.89, blue: 0.80).opacity(0.85)]
         let softShadow: Color = Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.34)
         let base = YUECover(book: b)
-            .frame(width: 116 * u, height: 204 * u)
+            .frame(width: 97.4 * u, height: 170 * u)
             .scaleEffect(0.5)
-            .frame(width: 58 * u, height: 102 * u) // 531 增大：440屏约66×115，393屏58×102
+            .frame(width: 48.7 * u, height: 85 * u) // 537 回489：440屏55×96
             .overlay(alignment: .leading) {
                 LinearGradient(colors: spineShade, startPoint: .leading, endPoint: .trailing)
                     .frame(width: 5 * u)
@@ -673,7 +691,7 @@ struct YUEPhoneHome: View {
             .padding(.vertical, 4 * u)
             .padding(.horizontal, 1.2 * u)
         }
-        .frame(width: w * u, height: 102 * u)
+        .frame(width: w * u, height: 85 * u)
         .shadow(color: Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.30), radius: 4 * u, x: -2 * u, y: 3.5 * u)
         .shadow(color: .black.opacity(0.22), radius: 1.4 * u, x: -0.8 * u, y: 1 * u)
         .contentShape(Rectangle())

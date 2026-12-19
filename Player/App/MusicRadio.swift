@@ -62,6 +62,8 @@ final class RadioStore: ObservableObject {
     @Published private(set) var homeId: UUID?
     /// 1.23.276 我的收藏（按收藏先后）
     @Published private(set) var favs: [UUID] = []
+    /// 1.23.559 最近收听（按最近播放先后，搜索页「最近收听」用）
+    @Published private(set) var recents: [UUID] = []
     /// 1.23.276 电台设置
     @Published private(set) var prefs = RadioPrefs()
 
@@ -71,6 +73,7 @@ final class RadioStore: ObservableObject {
         var homeId: UUID?
         var favs: [UUID]?
         var prefs: RadioPrefs?
+        var recents: [UUID]?
     }
     /// 1.23.188：电台自己的目录，旧的 Music/radio.json 第一次启动时复制过来
     private static var file: URL { ChannelDirs.radio.appendingPathComponent("radio.json") }
@@ -80,6 +83,7 @@ final class RadioStore: ObservableObject {
         if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
             stations = s.stations; subs = s.subs ?? []; homeId = s.homeId
             favs = s.favs ?? []
+            recents = s.recents ?? []
             prefs = s.prefs ?? RadioPrefs()
         }
         // 旧数据没有加入顺序：按现在的顺序补上
@@ -98,7 +102,7 @@ final class RadioStore: ObservableObject {
     private static var logoCacheFile: URL { ChannelDirs.radio.appendingPathComponent("logo-cache-448.json") }
 
     private func save() {
-        let s = Saved(stations: stations, subs: subs, homeId: homeId, favs: favs, prefs: prefs)
+        let s = Saved(stations: stations, subs: subs, homeId: homeId, favs: favs, prefs: prefs, recents: recents)
         if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
     }
 
@@ -113,6 +117,18 @@ final class RadioStore: ObservableObject {
         if let i = favs.firstIndex(of: id) { favs.remove(at: i) } else { favs.append(id) }
         save()
     }
+    /// 1.23.559 最近收听的台（删掉的自动过滤，最多留 24 个）
+    var recentStations: [RadioStation] {
+        let byId: [UUID: RadioStation] = Dictionary(stations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return recents.compactMap { byId[$0] }
+    }
+    func notePlayed(_ id: UUID) {
+        recents.removeAll { $0 == id }
+        recents.insert(id, at: 0)
+        if recents.count > 24 { recents = Array(recents.prefix(24)) }
+        save()
+    }
+
     var favStations: [RadioStation] {
         let byId: [UUID: RadioStation] = Dictionary(stations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return favs.compactMap { byId[$0] }
@@ -186,11 +202,24 @@ final class RadioStore: ObservableObject {
         return keep.count
     }
 
+    /// 1.23.557 删订阅源不影响收藏：收藏过的台保留（脱离订阅），没收藏的跟着删
     func removeSub(_ id: UUID) {
         subs.removeAll { $0.id == id }
+        for i in stations.indices where stations[i].subId == id && favs.contains(stations[i].id) {
+            stations[i].subId = nil
+        }
         stations.removeAll { $0.subId == id }
         let alive = Set(stations.map(\.id))
         favs.removeAll { !alive.contains($0) }
+        save()
+    }
+
+    /// 1.23.557 整理页「移动分类」：批量改分组（写 group，分类胶囊立刻按新分组归类）
+    func setGroup(_ ids: Set<UUID>, _ group: String) {
+        guard !ids.isEmpty else { return }
+        for i in stations.indices where ids.contains(stations[i].id) {
+            stations[i].group = group
+        }
         save()
     }
 
@@ -273,10 +302,11 @@ final class RadioStore: ObservableObject {
     func remove(_ ids: Set<UUID>) {
         stations.removeAll { ids.contains($0.id) }
         favs.removeAll { ids.contains($0) }
+        recents.removeAll { ids.contains($0) }
         if let h = homeId, ids.contains(h) { homeId = nil }
         save()
     }
-    func removeAll() { stations = []; subs = []; homeId = nil; favs = []; save() }
+    func removeAll() { stations = []; subs = []; homeId = nil; favs = []; recents = []; save() }
 
     /// 解析 M3U：#EXTINF 行带 tvg-logo / group-title，逗号后是台名，下一行是地址。纯地址列表也行。返回新增个数。
     func importM3U(_ text: String) -> Int {
@@ -424,6 +454,7 @@ enum RadioPlay {
             return "已开启仅 Wi-Fi 播放，当前不是 Wi-Fi"
         }
         guard let i = radio.stations.firstIndex(where: { $0.id == s.id }) else { return nil }
+        radio.notePlayed(s.id)   // 1.23.559 记最近收听（搜索页用）
         MusicPlayer.shared.play(radio.tracks, start: i)
         return nil
     }

@@ -33,7 +33,9 @@ extension MusicStore {
     }
 
     static func deleteMessage(_ gs: [MusicDeleteGroup]) -> String {
-        var lines = gs.map { "\($0.name)：\($0.tracks.count) 首，\($0.kind.note)" }
+        // 1.23.547 确认弹窗先写清总共选了几首；永久删除的源在下面逐行注明无法恢复
+        var lines = ["共选 \(gs.reduce(0) { $0 + $1.tracks.count }) 首，删除的是源文件，不是只从列表移除。"]
+        lines += gs.map { "\($0.name)：\($0.tracks.count) 首，\($0.kind.note)" }
         if gs.contains(where: { $0.kind != .unsupported }) {
             lines.append("")
             lines.append("删除成功的歌会从音乐库、收藏和歌单里移除，并清掉本机缓存、封面和歌词缓存。网盘上的同名 .lrc 不会删。")

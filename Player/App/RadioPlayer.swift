@@ -19,6 +19,7 @@ struct RadioPlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var drag: CGFloat = 0
     @State private var showSleep = false
+    @State private var showMenu556 = false   // 1.23.556 播放页 ⋯ 改底部弹窗
 
     /// 正在放的台；没放就显示首页电台 / 第一个
     private var station: RadioStation? { RadioAccent.station }
@@ -30,6 +31,23 @@ struct RadioPlayerView: View {
                 RadioCreamBackground()
                 if let s = station {
                     content(s, size: size)
+                    if showMenu556 {
+                        RadioPlayerSheet556(station: s, fav: radio.isFav(s.id),
+                                            sleepValue: sleepValue556,
+                                            onSleep: {
+                                                closeMenu556()
+                                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                                    showSleep = true
+                                                }
+                                            },
+                                            onFav: {
+                                                let fav: Bool = radio.isFav(s.id)
+                                                radio.toggleFav(s.id)
+                                                RadioToast.shared.show(fav ? "已取消收藏" : "已收藏 \(s.name)")
+                                                closeMenu556()
+                                            },
+                                            onClose: { closeMenu556() })
+                    }
                 } else {
                     Text("还没有电台").foregroundStyle(RadioVintage.inkSub)
                 }
@@ -126,23 +144,10 @@ struct RadioPlayerView: View {
         .accessibilityLabel("AirPlay")
     }
 
+    /// 1.23.556 ⋯ 改底部弹窗（收藏 / 睡眠定时 / 分享，功能不变）
     private func moreMenu(_ s: RadioStation) -> some View {
-        let fav: Bool = radio.isFav(s.id)
-        return LockedMenu {
-            Button { showSleep = true } label: {
-                Label(sleepTitle, systemImage: player.sleepAt == nil ? "moon" : "moon.fill")
-            }
-            Button {
-                radio.toggleFav(s.id)
-                RadioToast.shared.show(fav ? "已取消收藏" : "已收藏 \(s.name)")
-            } label: {
-                Label(fav ? "取消收藏" : "收藏", systemImage: fav ? "heart.slash" : "heart")
-            }
-            if let u = URL(string: s.url) {
-                ShareLink(item: u, subject: Text(s.name), message: Text(s.name)) {
-                    Label("分享", systemImage: "square.and.arrow.up")
-                }
-            }
+        Button {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu556 = true }
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 15, weight: .bold))
@@ -151,13 +156,19 @@ struct RadioPlayerView: View {
                 .radioGlassCircle(tint: RadioVintage.creamGlassTint)
                 .contentShape(Circle())
         }
+        .buttonStyle(.plain)
         .hit44(3)
         .accessibilityLabel("更多操作")
     }
 
-    private var sleepTitle: String {
-        guard let end = player.sleepAt else { return "睡眠定时" }
-        return "睡眠定时 · " + RadioListenClock.text(max(end.timeIntervalSinceNow, 0))
+    private func closeMenu556() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu556 = false }
+    }
+
+    /// 睡眠定时剩余（弹窗行右值；没开为空）
+    private var sleepValue556: String {
+        guard let end = player.sleepAt else { return "" }
+        return "剩 " + RadioListenClock.text(max(end.timeIntervalSinceNow, 0))
     }
 
     // MARK: 一栏（手机 / 窄屏）

@@ -31,7 +31,7 @@ struct SourcesView: View {
     var body: some View {
         NavigationStack(path: $path487) {
             ZStack {
-                AuroraBackground()
+                VideoSharedBackdrop565() // 1.23.565 与影视主页共用大海报色
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         ForEach(store.sources.filter { mode.includes($0.kind) }) { s in

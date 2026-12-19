@@ -591,6 +591,9 @@ struct MusicRecentAlbumsView: View {
     @ObservedObject private var store = MusicStore.shared
     @State private var recentCache = MusicDerivedCache<[MusicAlbum]>()
     @AppStorage(RecentAlbumSort.key) private var sort: RecentAlbumSort = .added
+    // 1.23.554 右上 ⋯（排序）改底部弹窗（552 漏网补齐）
+    @State private var showMenu554 = false
+    @EnvironmentObject private var artworkEngine554: CinematicArtworkBackgroundEngine
     /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
@@ -643,17 +646,42 @@ struct MusicRecentAlbumsView: View {
         .background { MusicCoverBackdrop(cover: list.first(where: { $0.cover?.isEmpty == false })?.cover,
                                          playerStyle: true) }
         .navigationTitle("最近添加专辑")
-        // 1.23.392 右上三点菜单恢复（排序，沿用既有 RecentAlbumSort）
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                LockedMenu {
-                    ForEach(RecentAlbumSort.allCases) { s in
-                        Button { sort = s } label: {
-                            Label(s.rawValue, systemImage: sort == s ? "checkmark" : "arrow.up.arrow.down")
+        .overlay {
+            if showMenu554 {
+                MusicSheet552(tint: artworkEngine554.current?.primary
+                                ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
+                              onClose: { closeMenu554() }) {
+                    MusicSheetHead552(title: "最近添加专辑",
+                                      subtitle: "\(list.count) 张专辑 · 按\(sort.rawValue)排序") {
+                        MusicCover(cover: list.first(where: { $0.cover?.isEmpty == false })?.cover,
+                                   size: 50, corner: 10)
+                    }
+                    MusicSheetGroupTitle552(text: "排序")
+                    MusicSheetGroup552(last: true) {
+                        ForEach(Array(RecentAlbumSort.allCases.enumerated()), id: \.element.id) { i, s in
+                            if i > 0 { MusicSheetSep552() }
+                            MusicSheetRow552(title: s.rawValue,
+                                             icon: sort == s ? "checkmark" : "arrow.up.arrow.down",
+                                             value: sort == s ? "当前" : "") {
+                                sort = s
+                                closeMenu554()
+                            }
                         }
                     }
+                }
+            }
+        }
+        // 1.23.392 右上三点（排序，沿用既有 RecentAlbumSort）；1.23.554 改底部弹窗
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu554.toggle() }
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("排序")
             }
         }
+    }
+
+    private func closeMenu554() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu554 = false }
     }
 }

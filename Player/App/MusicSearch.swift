@@ -87,7 +87,8 @@ struct MusicSearchView: View {
     private var idleScale: CGFloat {
         let h = Device.windowSize.height
         let avail = h - 372
-        let need: CGFloat = 3 * 24 + 84 + 120 + 122 + 2 * 12 + 8
+        // 1.23.558 热门歌手海报放大（外径 58→104），热行增高约 46 计入预算，小屏 k 相应收小保一屏
+        let need: CGFloat = 3 * 24 + 130 + 120 + 122 + 2 * 12 + 8
         return max(0.5, min(0.88, avail / need))
     }
 
@@ -102,7 +103,9 @@ struct MusicSearchView: View {
         let recent = idleData.recent
         let mvList = idleData.mvs
         let k = idleScale
-        let av = 66 * k, al = 92 * k, mw = 146 * k
+        // 1.23.558 热门歌手海报外径 66k（440 屏约 58）放大到 104（440 屏一排露出约 3.5 个横滚），
+        // 厚玻璃环在 MusicHomeArtistAvatar 内按外径 12% 同比例；小屏随 k 等比收小。最近添加/MV 尺寸不变
+        let av = 104 * min(1, k / 0.88), al = 92 * k, mw = 146 * k
         VStack(alignment: .leading, spacing: 12 * k) {
             if !hot.isEmpty {
                 VStack(alignment: .leading, spacing: 6 * k) {
@@ -113,7 +116,7 @@ struct MusicSearchView: View {
                                 NavigationLink(value: MusicZoom.artistRoute(a.name, "searchHot")) {
                                     VStack(spacing: 4) {
                                         MusicHomeArtistAvatar(name: a.name, candidates: MusicHomeArtistAvatar.candidateCovers(for: a), side: av - 8)   // 1.23.306 多级兜底，不登记 zoom 防空圆
-                                        Text(ArtistAlias.display(a.name)).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75).frame(width: av + 8)
+                                        Text(ArtistAlias.display(a.name)).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.75).multilineTextAlignment(.center).frame(width: av + 8)
                                     }
                                 }.buttonStyle(.plain)
                             }

@@ -41,8 +41,8 @@ actor ArtworkProcessor {
 
     /// 1.23.502 只读已缓存取色（内存/磁盘 metadata），不下载、不处理、
     /// 不读背景图：拖动 Preview 只更新预览颜色，未缓存返回 nil。
-    func cachedColors(_ source: ArtworkSource) -> (primary: RGBColor, secondary: RGBColor)? {
-        let key = source.cacheKey
+    func cachedColors(_ source: ArtworkSource, blurRadius: Double = 22) -> (primary: RGBColor, secondary: RGBColor)? {
+        let key = Self.cacheKey(source, blurRadius: blurRadius)
         if let cached = memoryCache[key] {
             return (cached.primary, cached.secondary)
         }
@@ -53,8 +53,8 @@ actor ArtworkProcessor {
         return (cached.primary, cached.secondary)
     }
 
-    func process(_ source: ArtworkSource, assetData: Data? = nil) async throws -> ProcessedArtwork {
-        let key = source.cacheKey
+    func process(_ source: ArtworkSource, assetData: Data? = nil, blurRadius: Double = 22) async throws -> ProcessedArtwork {
+        let key = Self.cacheKey(source, blurRadius: blurRadius)
         if let cached = memoryCache[key] { return cached }
         if let task = inFlight[key] { return try await task.value }
 
@@ -100,7 +100,7 @@ actor ArtworkProcessor {
                 guard let assetData else { throw ArtworkEngineError.missingAssetData }
                 original = assetData
             }
-            let result = try self.makeProcessedArtwork(from: original)
+            let result = try self.makeProcessedArtwork(from: original, blurRadius: blurRadius)
             try? result.blurredJPEG.write(to: diskURL, options: .atomic)
             let metadata = CachedColorMetadata(primary: result.primary, secondary: result.secondary, darkness: result.darkness)
             if let encoded = try? JSONEncoder().encode(metadata) {
@@ -121,13 +121,18 @@ actor ArtworkProcessor {
         }
     }
 
+    /// 1.23.565 模糊半径进缓存键：影视 38 与音乐 22 同图不串缓存，默认 22 键不变旧缓存照用
+    private static func cacheKey(_ source: ArtworkSource, blurRadius: Double) -> String {
+        blurRadius == 22 ? source.cacheKey : source.cacheKey + "|blur\(Int(blurRadius))"
+    }
+
     private func diskURL(for key: String) -> URL {
         // 文件名由稳定 key 的 UTF-8 十六进制表示构成，避免依赖第三方哈希库。
         let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         return cacheDirectory.appendingPathComponent(digest + ".jpg")
     }
 
-    private func makeProcessedArtwork(from data: Data) throws -> ProcessedArtwork {
+    private func makeProcessedArtwork(from data: Data, blurRadius: Double = 22) throws -> ProcessedArtwork {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             throw ArtworkEngineError.invalidImage
@@ -138,7 +143,7 @@ actor ArtworkProcessor {
         let resized = input.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let blur = CIFilter.gaussianBlur()
         blur.inputImage = resized.clampedToExtent()
-        blur.radius = 22
+        blur.radius = Float(blurRadius) // 1.23.565 影视海报文字人脸多，调用方传更大半径（38），音乐默认 22 不变
         guard let output = blur.outputImage?.cropped(to: resized.extent),
               let rendered = ciContext.createCGImage(output, from: output.extent) else {
             throw ArtworkEngineError.processingFailed

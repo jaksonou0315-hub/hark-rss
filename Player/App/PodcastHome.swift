@@ -1,10 +1,12 @@
 import SwiftUI
 
+// MARK: - 1.23.553 播客首页去掉与「我的播客」平齐的搜索钮+三点钮（顶部频道行右端三点保留，
+// 播客菜单项并入顶部三点；搜索走底栏播客搜索/添加播客页目录搜索）。标题行只剩标题+副题。
 // MARK: - 1.23.528 播客主页整理成基本一屏：订阅只一行+查看全部、分类单行横滑、
 // 节目/专辑名单行截断、继续听卡/分类胶囊/封面框换 527 同款强清玻璃。
 // MARK: - 1.23.377 播客主页照参考图改版：奶油白杂志风（我的播客 / 继续听大卡 / 最近更新横滑 /
 // 我的书架分类胶囊 / 订阅播客网格），液态玻璃 2.0 透明清玻璃，字号按手机屏宽收小自动缩字。
-// 功能不变：搜索、⋯（订阅源 / 导入记录 / OPML 导入导出 / 刷新全部）、继续听、最近收听展开、
+// 功能不变：搜索、⋯（订阅源 / 导入记录 / OPML 导入导出 / 刷新全部，553 起在顶部频道行三点）、继续听、最近收听展开、
 // 最近更新播放、书架全部 / 收藏 / 最近更新 / 分类筛选、长按菜单、添加播客。顶部 / 底部原菜单不动。
 
 /// 1.23.401 播客通道整屏奶油背景（含顶部通道按钮 / 导航栏后面，跟着分页左右滑；同电台页做法）。
@@ -30,14 +32,13 @@ struct MusicPodcastSection: View {
     @ObservedObject private var resume = MusicResume.podcasts
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var width: CGFloat = 0
-    @State private var menuOpen = false
     @State private var showPlayer = false
     @State private var showRecent = false
 
     var body: some View {
         let m = PodMetrics(width: width, regular: hSize == .regular)
         VStack(alignment: .leading, spacing: m.f(16)) {
-            PodHomeTopBar(m: m, alert: store.failedCount > 0, onMore: toggleMenu)
+            PodHomeTopBar(m: m)
             continueBlock(m)
             PodRecentUpdates(m: m, openPlayer: { showPlayer = true })
             PodShelf(m: m)
@@ -52,14 +53,12 @@ struct MusicPodcastSection: View {
                 .padding(.top, -8)
                 .padding(.bottom, -160)
         }
-        .overlay(alignment: .topTrailing) { menuLayer(m) }
         .foregroundStyle(PodAddTheme.ink)
         .tint(PodAddTheme.acc)
         .environment(\.colorScheme, .light)
         .podToastHost()
         .fullScreenCover(isPresented: $showPlayer) { PodcastPlayerView() }
         .onAppear { store.autoRefreshIfDue() }
-        .onDisappear { menuOpen = false }
     }
 
     @ViewBuilder private func continueBlock(_ m: PodMetrics) -> some View {
@@ -90,67 +89,20 @@ struct MusicPodcastSection: View {
         }
     }
 
-    private func toggleMenu() {
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { menuOpen.toggle() }
-    }
-
-    private func closeMenu() {
-        withAnimation(.easeOut(duration: 0.2)) { menuOpen = false }
-    }
-
-    @ViewBuilder private func menuLayer(_ m: PodMetrics) -> some View {
-        if menuOpen {
-            ZStack(alignment: .topTrailing) {
-                Color.black.opacity(0.001)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture { closeMenu() }
-                PodMoreMenu(m: m, close: closeMenu)
-                    .padding(.top, m.tap(44) + 8)
-                    .transition(.scale(scale: 0.85, anchor: .topTrailing).combined(with: .opacity))
-            }
-        }
-    }
 }
 
 struct PodHomeTopBar: View {
     var m: PodMetrics
-    var alert: Bool
-    var onMore: () -> Void
     @ObservedObject private var store = PodcastStore.shared
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("我的播客")
-                    .font(.system(size: m.f(28), weight: .bold, design: .serif))
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                Text(subtitle).font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            NavigationLink(value: MusicRoute.podcastPage(.search(""))) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .medium)).foregroundStyle(PodAddTheme.ink)
-                    .frame(width: 38, height: 38).podPlayerGlassCircle()
-            }
-            .buttonStyle(PodPressStyle())
-            .hit44(3)
-            .accessibilityLabel("搜索")
-            Button(action: onMore) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(PodAddTheme.ink)
-                    .frame(width: 38, height: 38).podPlayerGlassCircle()
-                    .overlay(alignment: .topTrailing) {
-                        if alert {
-                            Circle().fill(PodAddTheme.bad).frame(width: 9, height: 9)
-                                .overlay { Circle().stroke(PodAddTheme.bg, lineWidth: 1.5) }
-                                .offset(x: -5, y: 5)
-                        }
-                    }
-            }
-            .buttonStyle(PodPressStyle())
-            .hit44(3)
-            .accessibilityLabel("更多")
+        // 1.23.553 只剩标题+副题（搜索/三点已去掉，入口见顶部频道行三点与底栏搜索）
+        VStack(alignment: .leading, spacing: 3) {
+            Text("我的播客")
+                .font(.system(size: m.f(28), weight: .bold, design: .serif))
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Text(subtitle).font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var subtitle: String {
@@ -158,65 +110,6 @@ struct PodHomeTopBar: View {
         f.locale = Locale(identifier: "zh_CN")
         f.dateFormat = "EEE，M月d日"
         return "\(store.shelf.count) 个订阅 · " + f.string(from: Date())
-    }
-}
-
-/// ⋯ 面板（订阅源管理 / 导入记录 / 导入 OPML / 导出 OPML / 刷新）。
-/// 1.23.402 照定版图：奶油色液态玻璃 2.0 增加模糊，后面糊掉、深色字看得清。
-struct PodMoreMenu: View {
-    var m: PodMetrics
-    var close: () -> Void
-    @ObservedObject private var store = PodcastStore.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("更多").font(.system(size: m.f(16), weight: .bold, design: .serif))
-                .padding(.horizontal, 15).padding(.top, 13).padding(.bottom, 5)
-            link("订阅源管理", "dot.radiowaves.up.forward", .sources, badge: store.failedCount)
-            divider
-            link("导入记录", "clock", .history, badge: 0)
-            divider
-            link("导入 OPML", "square.and.arrow.down", .opml, badge: 0)
-            divider
-            link("导出 OPML", "square.and.arrow.up", .export, badge: 0)
-            divider
-            Button {
-                close()
-                Task { await store.refreshAll() }
-            } label: { rowLabel(store.refreshing ? "正在刷新…" : "刷新", "arrow.clockwise", badge: 0) }
-            .buttonStyle(.plain)
-            .disabled(store.refreshing || store.shows.isEmpty)
-        }
-        .padding(.bottom, 8)
-        .frame(width: min(272, max(228, m.f(270))))
-        .podAddGlass(m.f(24), frost: true)
-    }
-
-    private var divider: some View {
-        Rectangle().fill(PodAddTheme.line).frame(height: 0.6).padding(.horizontal, 15)
-    }
-
-    private func link(_ t: String, _ icon: String, _ p: PodcastPage, badge: Int) -> some View {
-        NavigationLink(value: MusicRoute.podcastPage(p)) { rowLabel(t, icon, badge: badge) }
-            .buttonStyle(.plain)
-            .simultaneousGesture(TapGesture().onEnded { close() })
-    }
-
-    private func rowLabel(_ t: String, _ icon: String, badge: Int) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 14)).foregroundStyle(PodAddTheme.ink2).frame(width: 22)
-            Text(t).font(.system(size: m.f(14)))
-            Spacer(minLength: 8)
-            if badge > 0 {
-                Text("\(badge)").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                    .frame(minWidth: 22, minHeight: 22)
-                    .background(Circle().fill(PodAddTheme.bad))
-            }
-        }
-        .foregroundStyle(PodAddTheme.ink)
-        .padding(.horizontal, 15)
-        .frame(minHeight: max(44, m.f(50)))
-        .contentShape(Rectangle())
     }
 }
 

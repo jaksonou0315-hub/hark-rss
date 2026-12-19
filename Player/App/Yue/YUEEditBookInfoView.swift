@@ -1,11 +1,10 @@
-// 1.23.424 联网查找照定版图：奶油暖底液态玻璃 2.0，返回/联网查找，点一行应用简介出版社，结果玻璃卡。
-// 1.23.423 照定版图：奶油暖底液态玻璃 2.0，封面 2:3 盖略大透明玻璃框（玻璃在封面之下），
-// 相册/联网/网页查找三段玻璃胶囊，书名/作者/出版社/简介玻璃卡（图标+字数+清除），取消/完成玻璃胶囊。字段与功能不变。
-// 封面与简介（2026-12-13）：编辑书籍信息 —— 书名、作者、出版社、简介；相册换封面 / 恢复默认 / 联网查找
-// 1.23.257：界面照录屏重做（白底、无卡片/Form）。尺寸全部固定（录屏 1020px 宽屏幕 ÷ 2.595 ≈ pt）：
-// 顶栏 60（文字中线 35）· 封面 136×198 · 胶囊 44 高（1.23.258 统一，原 113/98×50）· 标签 14pt 高 20 · 输入框 347×50 圆角 12 · 简介框 172 高 ·
-// 「联网查找」面板顶边固定在页顶下 347pt，从底部升起盖住下半页，不推动下层。
-// 键盘：整页 ignoresSafeArea(.keyboard)，聚焦时不自动滚动（ScrollLock 把非手势滚动复位），只在键盘出现时给底部留出可手动滚动的余量。
+// 1.23.568 编辑书籍信息按用户代码包改版（1编辑书籍信息/2联网查找/3网页查找）：
+// 奶油背景同电子书（EbookCreamBackground 原比例），顶栏取消/编辑书籍信息/完成
+// （564 无色块，背景透到顶）；封面组卡 84×120 + 从相册选/联网/网页查找小胶囊；
+// 基本信息组卡行（书名/作者/出版社，标签 56 + 输入 + 清除）；简介组卡 + 字数；
+// 联网查找改底部浮动弹窗（暗幕点外关、抓手下滑关、结果行 + 应用钮、没找到试试网页查找）。
+// HTML 磨砂玻璃换 Liquid Glass 2.0 Glass.clear + 白色底衬。字段与功能不变：
+// 相册换封面 / 长按恢复默认 / 联网候选应用封面简介出版社 / 网页查找 / 完成保存同步书架。
 import SwiftUI
 import PhotosUI
 
@@ -30,7 +29,7 @@ struct YUEEditBookInfoView: View {
     @State private var message: String?
 
     @State private var showOnline = false
-    @State private var showWebLookup = false   // 1.23.264 网页查找
+    @State private var showWebLookup = false
     @FocusState private var focus: Field?
     enum Field: Hashable { case title, author, publisher, summary }
 
@@ -40,7 +39,7 @@ struct YUEEditBookInfoView: View {
     @State private var userScrolling = false
     @State private var keyboardHeight: CGFloat = 0
 
-    /// 封面的待保存改动（点「保存」才写文件）
+    /// 封面的待保存改动（点「完成」才写文件）
     enum CoverChange {
         case unchanged
         case image(Data)          // 相册或联网候选的图片
@@ -55,43 +54,13 @@ struct YUEEditBookInfoView: View {
         _summary = State(initialValue: book.summary ?? "")
     }
 
-    // MARK: 固定尺寸与配色（录屏取值）
-
-    private enum M {
-        static let side: CGFloat = 23            // 左右边距
-        static let barHeight: CGFloat = 52   // 1.23.460 收一档       // 顶栏 / 面板头
-        static let coverW: CGFloat = 118
-        static let coverH: CGFloat = 177
-        static let coverTop: CGFloat = 14        // 顶栏下 → 封面
-        static let buttonsTop: CGFloat = 15      // 封面下 → 胶囊
-        static let buttonH: CGFloat = YUECapsuleMetrics.height   // 1.23.258 统一胶囊 44（原 50，宽 113/98 改为随文字 + 左右 22）
-        static let buttonGap: CGFloat = 9
-        static let firstLabelTop: CGFloat = 24   // 胶囊下 → 第一个标签
-        static let labelH: CGFloat = 20
-        static let labelGap: CGFloat = 6         // 标签 → 输入框
-        static let fieldGap: CGFloat = 15        // 输入框 → 下一个标签
-        static let fieldH: CGFloat = 50
-        static let fieldRadius: CGFloat = 12
-        static let fieldInset: CGFloat = 17      // 输入框文字左右内边距
-        static let summaryH: CGFloat = 172
-        static let bottomPad: CGFloat = 22
-        static let panelTop: CGFloat = 305       // 面板顶边距页顶
-        static let panelRadius: CGFloat = 20
-        static let wPhoto: CGFloat = 112         // 1.23.264 三颗胶囊固定宽
-        static let wLookup: CGFloat = 100
-    }
-
-    // 1.23.423 奶油暖底配色（与电子书主页/笔记页一致）
-    private static let ink = Color(red: 0.30, green: 0.20, blue: 0.12)       // 深棕标题/输入
-    private static let textInk = Color(red: 0.30, green: 0.20, blue: 0.12)
-    private static let gray = Color(red: 0.55, green: 0.44, blue: 0.34)      // 浅棕副题
-    private static let divider = Color(red: 0.55, green: 0.44, blue: 0.34).opacity(0.25)
-    private static let placeholder = Color(red: 0.55, green: 0.44, blue: 0.34).opacity(0.55)
-    private static let peach = Color(red: 0.95, green: 0.62, blue: 0.38)
+    // 代码包配色（390 基准）：深棕字 #3a2a1c、副字 rgba(60,40,20,.55)、橙 #e0843c
+    private static let ink = Color(red: 0.227, green: 0.165, blue: 0.110)
+    private static let sub = Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.55)
+    private static let faint = Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.35)
+    private static let sep = Color(red: 0.471, green: 0.314, blue: 0.157).opacity(0.15)
+    private static let orange = Color(red: 0.878, green: 0.518, blue: 0.235)
     private static let creamTint = Color(red: 1.0, green: 0.85, blue: 0.72)
-
-    /// 蜜桃强调（完成、聚焦描边）
-    private var accent: Color { Self.peach }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -101,18 +70,14 @@ struct YUEEditBookInfoView: View {
                 form
             }
             if showOnline {
-                VStack(spacing: 0) {
-                    Color.clear.frame(height: M.panelTop).allowsHitTesting(false)
-                    onlinePanel
-                }
-                .ignoresSafeArea(.container, edges: .bottom)
-                .transition(.move(edge: .bottom))
-                .zIndex(1)
+                onlineLayer
+                    .transition(.opacity)
+                    .zIndex(1)
             }
         }
         .ignoresSafeArea(.keyboard)
         .environment(\.colorScheme, .light)
-        .tint(accent)
+        .tint(Self.orange)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
             Task {
@@ -139,6 +104,9 @@ struct YUEEditBookInfoView: View {
                              current: YUEWebLookupFill(title: title, author: author, publisher: publisher, summary: summary),
                              accent: YUEInk.darkGold) { fill in applyWeb(fill) }
                 .environment(\.colorScheme, .light)
+                .presentationDetents([.large])
+                .presentationBackground(.clear)
+                .presentationDragIndicator(.hidden)
         }
     }
 
@@ -155,38 +123,37 @@ struct YUEEditBookInfoView: View {
         }
     }
 
-    // MARK: 顶栏：取消 · 编辑书籍信息 · 完成（玻璃胶囊照定版图）
+    // MARK: 顶栏：取消 · 编辑书籍信息 · 完成（无色块，背景透到顶）
 
     private var topBar: some View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
-                Text("取消").font(.system(size: 15, weight: .semibold)).foregroundStyle(Self.gray)
-                    .padding(.horizontal, 15).frame(height: 38).contentShape(Capsule())
+                Text("取消").font(.system(size: 15, weight: .medium)).foregroundStyle(Self.ink)
+                    .padding(.horizontal, 16).frame(height: 36).contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .background { Capsule().fill(Color.white.opacity(0.45)) }
+            .background { Capsule().fill(Color.white.opacity(0.55)) }
             .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
             Spacer(minLength: 0)
             Text("编辑书籍信息")
-                .font(.system(size: 19, weight: .bold, design: .serif))
+                .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Self.ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if saving {
-                ProgressView().tint(accent).frame(width: 68, height: 38)
+                ProgressView().tint(Self.orange).frame(width: 62, height: 36)
             } else {
                 Button { focus = nil; save() } label: {
-                    Text("完成").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 17).frame(height: 38)
-                        .background { Capsule().fill(LinearGradient(colors: [Self.peach.opacity(0.75), Self.peach],
-                                                                    startPoint: .topLeading, endPoint: .bottomTrailing)) }
+                    Text("完成").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(height: 36)
+                        .background { Capsule().fill(Self.orange) }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .glass(in: Capsule(), tint: Self.peach.opacity(0.35), interactive: true)
             }
         }
         .padding(.horizontal, 16)
-        .frame(height: M.barHeight)
+        .padding(.top, 12)
+        .frame(height: 56)
         .zIndex(1)
     }
 
@@ -194,28 +161,24 @@ struct YUEEditBookInfoView: View {
 
     private var form: some View {
         ScrollView(.vertical) {
-            VStack(spacing: 13) {
-                coverRow
-                sourceBar
-                fieldCard(icon: "book.fill", tint: Self.peach, label: "书名",
-                          prompt: "书名", text: $title, field: .title)
-                fieldCard(icon: "person.fill", tint: Color(red: 0.45, green: 0.72, blue: 0.52), label: "作者",
-                          prompt: "作者", text: $author, field: .author)
-                fieldCard(icon: "building.2.fill", tint: Color(red: 0.52, green: 0.64, blue: 0.78), label: "出版社",
-                          prompt: "出版社", text: $publisher, field: .publisher)
+            VStack(spacing: 0) {
+                coverCard
+                groupTitle("基本信息").padding(.top, 16)
+                basicCard
+                groupTitle("简介", trailing: "\(summary.count) 字").padding(.top, 16)
                 summaryCard
-                HStack(spacing: 6) {
-                    Image(systemName: "info.circle").font(.caption)
-                    Text("信息将同步至您的书架").font(.caption)
+                HStack(spacing: 5) {
+                    Image(systemName: "info.circle").font(.system(size: 13))
+                    Text("修改后会同步到你的书架").font(.system(size: 12))
                 }
-                .foregroundStyle(Self.gray)
-                .frame(maxWidth: .infinity).frame(height: 34)
-                .background { Capsule().fill(Color.white.opacity(0.35)) }
-                .glass(in: Capsule(), tint: Self.creamTint.opacity(0.18))
+                .foregroundStyle(Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.5))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6).padding(.vertical, 8)
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, M.bottomPad)
+            .padding(.bottom, 22)
+            .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
@@ -237,170 +200,144 @@ struct YUEEditBookInfoView: View {
         .ignoresSafeArea(.container, edges: .bottom)
     }
 
-    // 封面 2:3 盖略大透明玻璃框（玻璃在封面之下不折射糊图）+ 右侧说明照定版图
-    private var coverRow: some View {
-        HStack(alignment: .top, spacing: 15) {
-            ZStack {
-                Color.clear
-                    .frame(width: M.coverW + 10, height: M.coverH + 10)
-                    .background { RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Color.white.opacity(0.35)) }
-                    .glass(in: RoundedRectangle(cornerRadius: 17, style: .continuous), tint: Self.creamTint.opacity(0.20))
-                coverPreview
-                    .frame(width: M.coverW, height: M.coverH)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(alignment: .bottom) { coverBottomBar }
-            }
-            .contentShape(Rectangle())
-            .contextMenu { coverMenu }
-            VStack(alignment: .leading, spacing: 10) {
-                Text("书籍封面").font(.system(size: 19, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
-                Text("建议使用 2:3 竖版封面，支持 JPG、PNG，上传后将自动裁切为标准比例。")
-                    .font(.footnote).foregroundStyle(Self.gray).lineSpacing(3)
-                HStack(spacing: 5) {
-                    Image(systemName: "sparkles").font(.caption.weight(.semibold))
-                    Text("1200 × 1800 px 推荐").font(.caption.weight(.semibold))
+    private func groupTitle(_ text: String, trailing: String? = nil) -> some View {
+        HStack {
+            Text(text)
+            Spacer(minLength: 0)
+            if let trailing { Text(trailing) }
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(Self.sub)
+        .padding(.horizontal, 6)
+        .padding(.bottom, 6)
+    }
+
+    /// 组卡：白底衬 + Liquid Glass 2.0 清玻璃，圆角 18
+    private func groupBG(_ radius: CGFloat = 18) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(Color.white.opacity(0.55))
+    }
+
+    // 封面组卡：84×120 封面 + 右侧从相册选/联网/网页查找
+    private var coverCard: some View {
+        HStack(alignment: .center, spacing: 14) {
+            coverPreview
+                .frame(width: 84, height: 120)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .shadow(color: Color(red: 0.314, green: 0.196, blue: 0.078).opacity(0.2), radius: 7, y: 6)
+                .contentShape(Rectangle())
+                .contextMenu { coverMenu }
+            VStack(alignment: .leading, spacing: 0) {
+                Text("封面").font(.system(size: 16, weight: .bold)).foregroundStyle(Self.ink)
+                Text("2:3 竖版，推荐 1200×1800")
+                    .font(.system(size: 12)).foregroundStyle(Self.sub)
+                    .padding(.top, 3).padding(.bottom, 10)
+                VStack(spacing: 6) {
+                    PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
+                        miniLabel("photo.on.rectangle", "从相册选")
+                    }
+                    .buttonStyle(.plain)
+                    HStack(spacing: 6) {
+                        Button { openOnline() } label: { miniLabel("globe", "联网") }
+                            .buttonStyle(.plain)
+                        Button { focus = nil; showWebLookup = true } label: { miniLabel("magnifyingglass", "网页查找") }
+                            .buttonStyle(.plain)
+                    }
                 }
-                .foregroundStyle(Self.gray)
-                .padding(.horizontal, 10).frame(height: 30)
-                .background { Capsule().fill(Color.white.opacity(0.40)) }
-                .glass(in: Capsule(), tint: Self.creamTint.opacity(0.20))
             }
-            .padding(.top, 8)
             Spacer(minLength: 0)
         }
+        .padding(14)
+        .background { groupBG() }
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Self.creamTint.opacity(0.20))
     }
 
-    private var coverBottomBar: some View {
-        PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
-            HStack(spacing: 6) {
-                Image(systemName: "camera.fill").font(.subheadline)
-                Text("更换封面").font(.subheadline.weight(.semibold))
-                Spacer(minLength: 0)
-                Text("2 : 3").font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 7).frame(height: 20)
-                    .background { Capsule().fill(Color.white.opacity(0.30)) }
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 11).frame(height: 38)
-            .background { Rectangle().fill(Color.black.opacity(0.38)) }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    // 相册 / 联网 / 网页查找三段玻璃胶囊（功能不变）
-    private var sourceBar: some View {
-        HStack(spacing: 0) {
-            PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
-                sourceLabel("photo.on.rectangle", "相册", active: true)
-            }
-            .buttonStyle(.plain)
-            sourceDivider
-            Button { openOnline() } label: { sourceLabel("globe", "联网", active: false) }
-                .buttonStyle(.plain)
-            sourceDivider
-            Button { focus = nil; showWebLookup = true } label: { sourceLabel("magnifyingglass", "网页查找", active: false) }
-                .buttonStyle(.plain)
-        }
-        .padding(5)
-        .background { Capsule().fill(Color.white.opacity(0.42)) }
-        .glass(in: Capsule(), tint: Self.creamTint.opacity(0.20))
-    }
-
-    private func sourceLabel(_ icon: String, _ text: String, active: Bool) -> some View {
+    private func miniLabel(_ icon: String, _ text: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.subheadline.weight(.semibold))
-            Text(text).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            Image(systemName: icon).font(.system(size: 16))
+            Text(text).font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
         }
-        .foregroundStyle(active ? Self.peach : Self.gray)
-        .frame(maxWidth: .infinity).frame(height: 41)
-        .background { if active { Capsule().fill(Self.peach.opacity(0.22)) } }
+        .foregroundStyle(Self.ink)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity).frame(height: 34)
+        .background { Capsule().fill(Color.white.opacity(0.55)) }
+        .glass(in: Capsule(), tint: Self.creamTint.opacity(0.22), interactive: true)
         .contentShape(Capsule())
     }
 
-    private var sourceDivider: some View {
-        Rectangle().fill(Self.divider).frame(width: 0.7, height: 26)
+    // 基本信息组卡：行高 48，标签 56，分隔左距 80
+    private var basicCard: some View {
+        VStack(spacing: 0) {
+            fieldRow(label: "书名", prompt: "书名", text: $title, field: .title)
+            separator
+            fieldRow(label: "作者", prompt: "作者", text: $author, field: .author)
+            separator
+            fieldRow(label: "出版社", prompt: "选填", text: $publisher, field: .publisher)
+        }
+        .background { groupBG() }
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Self.creamTint.opacity(0.20))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    // 字段玻璃卡：图标 + 标签 + 字数（真实字数，不设假上限）+ 输入 + 清除照定版图
-    private func fieldCard(icon: String, tint: Color, label: String,
-                           prompt: String, text: Binding<String>, field: Field) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            cardHeader(icon: icon, tint: tint, label: label, count: text.wrappedValue.count)
-            Rectangle().fill(Self.divider).frame(height: 0.7)
-            HStack(spacing: 8) {
-                TextField("", text: text, prompt: Text(prompt).foregroundColor(Self.placeholder))
-                    .font(.system(size: 15))
-                    .foregroundStyle(Self.textInk)
-                    .focused($focus, equals: field)
-                    .submitLabel(.next)
-                    .onSubmit { advance(from: field) }
-                if !text.wrappedValue.isEmpty {
-                    Button { text.wrappedValue = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(Self.gray.opacity(0.6))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("清除\(label)")
-                    .hit44(10)
+    private var separator: some View {
+        Rectangle().fill(Self.sep).frame(height: 0.5).padding(.leading, 80)
+    }
+
+    private func fieldRow(label: String, prompt: String,
+                          text: Binding<String>, field: Field) -> some View {
+        HStack(spacing: 10) {
+            Text(label)
+                .font(.system(size: 15)).foregroundStyle(Self.sub)
+                .frame(width: 56, alignment: .leading)
+            TextField("", text: text,
+                      prompt: Text(prompt).foregroundColor(Self.faint))
+                .font(.system(size: 16))
+                .foregroundStyle(Self.ink)
+                .focused($focus, equals: field)
+                .submitLabel(.next)
+                .onSubmit { advance(from: field) }
+            if !text.wrappedValue.isEmpty {
+                Button { text.wrappedValue = "" } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 18, height: 18)
+                        .background { Circle().fill(Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.22)) }
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除\(label)")
+                .hit44(10)
             }
-            .padding(.horizontal, 14).frame(height: 47)
         }
-        .background { RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 19, style: .continuous), tint: Self.creamTint.opacity(0.20))
-        .overlay(focusRing(focus == field))
-        .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .padding(.horizontal, 14)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
         .onTapGesture { focus = field }
     }
 
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            cardHeader(icon: "text.alignleft", tint: Color(red: 0.78, green: 0.60, blue: 0.85),
-                       label: "简介", count: summary.count)
-            Rectangle().fill(Self.divider).frame(height: 0.7)
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: $summary)
-                    .font(.system(size: 15))
-                    .lineSpacing(4)
-                    .foregroundStyle(Self.textInk)
-                    .scrollContentBackground(.hidden)
-                    .focused($focus, equals: .summary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                if summary.isEmpty {
-                    Text("写几句这本书讲什么…")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Self.placeholder)
-                        .padding(.leading, 16)
-                        .padding(.top, 14)
-                        .allowsHitTesting(false)
-                }
+        ZStack(alignment: .topLeading) {
+            TextEditor(text: $summary)
+                .font(.system(size: 14.5))
+                .lineSpacing(5)
+                .foregroundStyle(Self.ink)
+                .scrollContentBackground(.hidden)
+                .focused($focus, equals: .summary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+            if summary.isEmpty {
+                Text("写几句这本书讲什么…")
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Self.faint)
+                    .padding(.leading, 14)
+                    .padding(.top, 14)
+                    .allowsHitTesting(false)
             }
-            .frame(height: 132)
         }
-        .background { RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 19, style: .continuous), tint: Self.creamTint.opacity(0.20))
-        .overlay(focusRing(focus == .summary))
-    }
-
-    private func cardHeader(icon: String, tint: Color, label: String, count: Int) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                .frame(width: 30, height: 30)
-                .background { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(0.75)) }
-            Text(label).font(.system(size: 15, weight: .semibold)).foregroundStyle(Self.ink)
-            Spacer(minLength: 0)
-            Text("\(count) 字").font(.caption).foregroundStyle(Self.gray)
-        }
-        .padding(.horizontal, 14).frame(height: 48)
-    }
-
-    /// 聚焦描边：始终在，只改透明度（不影响布局）
-    private func focusRing(_ on: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 19, style: .continuous)
-            .strokeBorder(accent, lineWidth: 1.6)
-            .opacity(on ? 1 : 0)
-            .allowsHitTesting(false)
+        .frame(height: 118)
+        .background { groupBG() }
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Self.creamTint.opacity(0.20))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func advance(from field: Field) {
@@ -435,7 +372,7 @@ struct YUEEditBookInfoView: View {
         return true
     }
 
-    /// 预览：新图片 / 默认封面 / 当前封面（详情页同款 YUECover，书脊 + 阴影）
+    /// 预览：新图片 / 默认封面 / 当前封面（详情页同款 YUECover）
     @ViewBuilder private var coverPreview: some View {
         switch coverChange {
         case .image(let data):
@@ -443,15 +380,12 @@ struct YUEEditBookInfoView: View {
                 ZStack(alignment: .leading) {
                     Color.clear
                         .overlay(Image(uiImage: img).resizable().scaledToFill())
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .clipped()
                     LinearGradient(colors: [.black.opacity(0.22), .white.opacity(0.18), .clear],
                                    startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 10)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .frame(width: 8)
                 }
-                .frame(width: M.coverW, height: M.coverH)
-                .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
-                .shadow(color: .black.opacity(0.18), radius: 10, y: 6)
+                .frame(width: 84, height: 120)
             } else {
                 YUECover(book: previewBook)
             }
@@ -476,7 +410,7 @@ struct YUEEditBookInfoView: View {
         return b
     }
 
-    // MARK: 联网查找面板
+    // MARK: 联网查找底部弹窗
 
     private func openOnline() {
         focus = nil
@@ -488,170 +422,179 @@ struct YUEEditBookInfoView: View {
         withAnimation(.easeOut(duration: 0.25)) { showOnline = false }
     }
 
-    private var onlinePanel: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button { closeOnline() } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left").font(.subheadline.weight(.bold))
-                        Text("返回").font(.system(size: 15, weight: .semibold))
-                    }
-                    .foregroundStyle(Self.gray)
-                    .padding(.horizontal, 14).frame(height: 38).contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .background { Capsule().fill(Color.white.opacity(0.45)) }
-                .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
-                Spacer(minLength: 0)
-                Text("联网查找")
-                    .font(.system(size: 18, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
-                Spacer(minLength: 0)
-                Color.clear.frame(width: 76, height: 38)
-            }
-            .padding(.horizontal, 16).padding(.top, 12)
-            VStack(alignment: .leading, spacing: 5) {
-                Text("联网查找书籍")
-                    .font(.system(size: 24, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
-                Text("点一行，应用它的简介和出版社")
-                    .font(.system(size: 13)).foregroundStyle(Self.gray)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
-
-            ScrollView(.vertical) {
-                VStack(spacing: 11) {
-                    if searching {
-                        statusCard("正在查找…", icon: "magnifyingglass")
-                    } else if searched && candidates.isEmpty {
-                        statusCard("没有找到匹配的书目，可以改改书名或作者再试。", icon: "book.closed")
-                    } else {
-                        if !candidates.isEmpty {
-                            Text("找到 \(candidates.count) 条结果")
-                                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Self.gray)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        ForEach(candidates) { c in
-                            Button {
-                                Task {
-                                    await apply(c)
-                                    closeOnline()
-                                }
-                            } label: { candidateCard(c) }
-                            .buttonStyle(.plain)
-                            .disabled(applyingID != nil)
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 26)
-            }
-            .scrollIndicators(.hidden)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background {
-            ZStack {
-                UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
-                    .fill(Color(red: 0.98, green: 0.94, blue: 0.88).opacity(0.96))
-                EbookCreamBackground()
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous))
-            }
-            .overlay(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
-                .stroke(Color.white.opacity(0.65), lineWidth: 0.8))
-            .shadow(color: .black.opacity(0.22), radius: 12, y: -3)
-        }
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous))
-        .contentShape(Rectangle())
+    private var queryText: String {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = t.isEmpty ? book.title : t
+        let a = author.trimmingCharacters(in: .whitespacesAndNewlines)
+        return a.isEmpty ? name : "\(name) · \(a)"
     }
 
-    private func statusCard(_ text: String, icon: String) -> some View {
+    private var onlineLayer: some View {
+        ZStack(alignment: .bottom) {
+            Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.22)
+                .ignoresSafeArea()
+                .onTapGesture { closeOnline() }
+            onlineSheet
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
+                .frame(maxWidth: 640)
+                .transition(.move(edge: .bottom))
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+    }
+
+    private var onlineSheet: some View {
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.2))
+                .frame(width: 38, height: 5)
+                .padding(.top, 8).padding(.bottom, 12)
+                .gesture(DragGesture(minimumDistance: 12).onEnded { v in
+                    if v.translation.height > 24 { closeOnline() }
+                })
+            HStack(spacing: 10) {
+                Text("联网查找").font(.system(size: 18, weight: .bold)).foregroundStyle(Self.ink)
+                Spacer(minLength: 0)
+                Button { closeOnline() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background { Circle().fill(Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.22)) }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭联网查找")
+                .hit44(8)
+            }
+            .padding(.bottom, 4)
+            Text(onlineSubtitle)
+                .font(.system(size: 13)).foregroundStyle(Self.sub)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 12)
+
+            ScrollView(.vertical) {
+                VStack(spacing: 10) {
+                    if searching {
+                        statusRow("正在按「\(queryText)」查找…", icon: "magnifyingglass")
+                    } else if searched && candidates.isEmpty {
+                        statusRow("没有找到匹配的书目，可以改改书名或作者再试。", icon: "book.closed")
+                    } else {
+                        ForEach(candidates) { c in candidateCard(c) }
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .frame(maxHeight: 430)
+
+            Button {
+                closeOnline()
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    showWebLookup = true
+                }
+            } label: {
+                HStack(spacing: 2) {
+                    Text("没找到想要的？").foregroundStyle(Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.6))
+                    Text("试试网页查找 ›").fontWeight(.semibold).foregroundStyle(Self.orange)
+                }
+                .font(.system(size: 13.5))
+                .frame(maxWidth: .infinity).frame(height: 40)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 6)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
+        .background {
+            RoundedRectangle(cornerRadius: 36, style: .continuous)
+                .fill(Color(red: 0.980, green: 0.957, blue: 0.925).opacity(0.94))
+        }
+        .glass(in: RoundedRectangle(cornerRadius: 36, style: .continuous), tint: Self.creamTint.opacity(0.25))
+        .shadow(color: Color(red: 0.314, green: 0.196, blue: 0.078).opacity(0.18), radius: 20, y: -5)
+        .contentShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
+    }
+
+    private var onlineSubtitle: String {
+        if searching { return "正在查找封面、简介和出版社…" }
+        if searched && candidates.isEmpty { return "按「\(queryText)」没有找到结果" }
+        return "按「\(queryText)」找到 \(candidates.count) 个结果，点「应用」填入封面、简介和出版社"
+    }
+
+    private func statusRow(_ text: String, icon: String) -> some View {
         HStack(spacing: 12) {
-            if searching { ProgressView().tint(accent) }
-            else { Image(systemName: icon).foregroundStyle(Self.gray) }
-            Text(text).font(.system(size: 14)).foregroundStyle(Self.gray)
+            if searching { ProgressView().tint(Self.orange) }
+            else { Image(systemName: icon).foregroundStyle(Self.sub) }
+            Text(text).font(.system(size: 14)).foregroundStyle(Self.sub)
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
-        .padding(15)
-        .background { RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 19, style: .continuous), tint: Self.creamTint.opacity(0.20))
+        .padding(14)
+        .background { groupBG() }
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Self.creamTint.opacity(0.20))
     }
 
     private func candidateCard(_ c: YUEMetadataCandidate) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack(alignment: .top, spacing: 13) {
-                candidateThumb(c)
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(c.title)
-                        .font(.system(size: 17, weight: .bold, design: .serif)).foregroundStyle(Self.ink)
+        HStack(alignment: .center, spacing: 12) {
+            candidateThumb(c)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(c.title)
+                    .font(.system(size: 15.5, weight: .bold)).foregroundStyle(Self.ink)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                let meta = [c.author, c.publisher ?? ""]
+                    .filter { !$0.isEmpty }.joined(separator: " · ")
+                if !meta.isEmpty {
+                    Text(meta).font(.system(size: 12.5))
+                        .foregroundStyle(Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.6))
+                        .lineLimit(1)
+                }
+                if !c.source.isEmpty {
+                    Text(c.source).font(.system(size: 12.5)).foregroundStyle(Self.orange)
+                        .lineLimit(1)
+                }
+                if let s = c.summary, !s.isEmpty {
+                    Text(s).font(.system(size: 12.5)).foregroundStyle(Self.sub)
                         .lineLimit(2).multilineTextAlignment(.leading)
-                    if !c.author.isEmpty {
-                        HStack(spacing: 6) {
-                            Image(systemName: "person.circle").font(.subheadline)
-                            Text(c.author).font(.system(size: 13)).lineLimit(1)
-                        }
-                        .foregroundStyle(Self.gray)
-                    }
-                    if !c.source.isEmpty {
-                        Text(c.source).font(.caption.weight(.semibold)).foregroundStyle(Self.gray)
-                            .padding(.horizontal, 10).frame(height: 26)
-                            .background { Capsule().fill(Self.peach.opacity(0.16)) }
-                    }
-                }
-                Spacer(minLength: 0)
-                if applyingID == c.id { ProgressView().tint(accent) }
-            }
-            if let summary = c.summary, !summary.isEmpty {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("应用简介").font(.system(size: 14, weight: .bold)).foregroundStyle(Self.ink)
-                    Text(summary).font(.system(size: 13)).foregroundStyle(Self.gray)
-                        .lineLimit(3).lineSpacing(4).multilineTextAlignment(.leading)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.38)) }
-            }
-            if let publisher = c.publisher, !publisher.isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: "building.columns").font(.subheadline).foregroundStyle(Self.peach)
-                    Text("出版社").font(.system(size: 14, weight: .bold)).foregroundStyle(Self.ink)
-                    Text(publisher).font(.system(size: 14)).foregroundStyle(Self.gray).lineLimit(1)
-                    Spacer(minLength: 0)
+                        .padding(.top, 2)
                 }
             }
-            HStack(spacing: 6) {
-                Text("使用此书").font(.system(size: 15, weight: .bold))
-                Image(systemName: "checkmark").font(.subheadline.weight(.bold))
+            Spacer(minLength: 0)
+            Button {
+                Task {
+                    await apply(c)
+                    closeOnline()
+                }
+            } label: {
+                if applyingID == c.id {
+                    ProgressView().tint(.white).frame(width: 58, height: 32)
+                } else {
+                    Text("应用").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).frame(height: 32)
+                }
             }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity).frame(height: 44)
-            .background { Capsule().fill(LinearGradient(colors: [Self.peach.opacity(0.78), Self.peach],
-                                                        startPoint: .topLeading, endPoint: .bottomTrailing)) }
-            .glass(in: Capsule(), tint: Self.peach.opacity(0.30), interactive: true)
+            .buttonStyle(.plain)
+            .background { Capsule().fill(Self.orange) }
+            .contentShape(Capsule())
+            .disabled(applyingID != nil)
         }
-        .padding(15)
-        .background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.42)) }
-        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: Self.creamTint.opacity(0.20))
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(12)
+        .background { groupBG() }
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Self.creamTint.opacity(0.20))
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    /// 56×84 封面（2:3，玻璃在封面之下不折射糊图），有封面图就盖上
+    /// 56×84 封面（2:3），有封面图就盖上
     private func candidateThumb(_ c: YUEMetadataCandidate) -> some View {
-        ZStack {
-            Color.clear.frame(width: 64, height: 92)
-                .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.35)) }
-                .glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous), tint: Self.creamTint.opacity(0.20))
-            ZStack(alignment: .leading) {
-                Color(hex: YUEBookParser.stableColor(for: c.title))
-                AsyncImage(url: c.coverURL) { phase in
-                    if let img = phase.image { img.resizable().scaledToFill() }
-                    else { Color.clear }
-                }
-                .frame(width: 56, height: 84).clipped()
-                Color.black.opacity(0.14).frame(width: 3)
+        ZStack(alignment: .leading) {
+            Color(hex: YUEBookParser.stableColor(for: c.title))
+            AsyncImage(url: c.coverURL) { phase in
+                if let img = phase.image { img.resizable().scaledToFill() }
+                else { Color.clear }
             }
-            .frame(width: 56, height: 84)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: 56, height: 84).clipped()
+            Color.black.opacity(0.14).frame(width: 3)
         }
+        .frame(width: 56, height: 84)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
     // MARK: 动作

@@ -213,8 +213,7 @@ struct YUELibraryView: View {
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 8)
-        // 顶栏真清玻璃（Glass.clear via .glass，玻璃在内容之下；奶油底本身不动），不再 .bar 磨砂
-        .background { Color.clear.glass(in: Rectangle(), tint: Color.white.opacity(0.22)).ignoresSafeArea(edges: .top) }
+        // 564 同详情页去掉顶栏整条玻璃色块：背景直接透到顶，搜索胶囊/＋钮靠自身玻璃
     }
 
     // MARK: iPhone（1.23.274 液态玻璃 2.0：只有主页；书架页从主页推入）

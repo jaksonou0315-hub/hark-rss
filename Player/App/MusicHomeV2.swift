@@ -986,9 +986,9 @@ struct CoverFlowTransform {
         let progress = min(abs(distance) / max(cardWidth, 1), 2.0)
         let direction = distance < 0 ? 1.0 : -1.0
         return CoverFlowTransform(
-            rotationY: direction * min(Double(progress * 34), 68),
+            rotationY: direction * min(Double(progress * 34), 34),   // 543 上限34°：远卡不再转到68°穿插
             scale: max(0.72, 1.0 - progress * 0.14),
-            opacity: max(0.35, 1.0 - Double(progress) * 0.28),
+            opacity: max(0.85, 1.0 - Double(progress) * 0.075),   // 543 侧卡不低于0.85，防半透明透出后卡白边
             offsetY: progress * 12,
             zIndex: 10 - Double(progress),
             brightness: -0.08 * Double(progress))
@@ -1034,6 +1034,9 @@ struct MusicHomeFlowHero: View {
     // 511 preview/浏览状态放非发布盒子：最近中心变化只回调预览色，
     // 不触发 hero（卡片+标题+圆点）整棵重算造成跳变/残影。
     @State private var previewBox = FlowPreviewBox511()
+    /// 543 标题跟随最近中心：拖动中最近中心变化即换标题/圆点
+    /// （只在最近中心切换时赋值，非逐帧；定版 current 逻辑不变）。
+    @State private var titlePreviewID: String?
     /// 吸附定版触觉计数：只在中心专辑真正切换并停稳时 +1，
     /// 拖动预览不震、首次出现不震（初始 0 不触发）。
     @State private var centerHapticTrigger = 0
@@ -1043,12 +1046,12 @@ struct MusicHomeFlowHero: View {
     private var cardWidth: CGFloat { wide ? 238 : min(238, width * 0.54) }
     private var cardHeight: CGFloat { cardWidth }   // 方封面（规格 268 收敛，见上）
     private var containerHeight: CGFloat { cardHeight + 28 }
-    private var spacing: CGFloat { -34 * cardWidth / 238 }
+    private var spacing: CGFloat { -12 * cardWidth / 238 }   // 543 负间距-34→-12：卡不穿插，侧卡露出靠旋转投影
     private var pos: Int {
-        albums.firstIndex { $0.id == (current ?? scrollID) } ?? 0
+        albums.firstIndex { $0.id == (titlePreviewID ?? current ?? scrollID) } ?? 0
     }
     private var selected: MusicAlbum? {
-        albums.first { $0.id == (current ?? scrollID) } ?? albums.first
+        albums.first { $0.id == (titlePreviewID ?? current ?? scrollID) } ?? albums.first
     }
 
     var body: some View {
@@ -1108,7 +1111,7 @@ struct MusicHomeFlowHero: View {
     private var flow: some View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: spacing) {
-                ForEach(albums) { album in
+                ForEach(Array(albums.enumerated()), id: \.element.id) { idx, album in
                     GeometryReader { proxy in
                         let frame = proxy.frame(in: .named("CoverFlowSpace"))
                         let distance = frame.midX - width / 2
@@ -1120,6 +1123,10 @@ struct MusicHomeFlowHero: View {
                                         value: [album.id: frame.midX])
                     }
                     .frame(width: cardWidth, height: containerHeight)
+                    // 543 zIndex 提到 GeometryReader 外层（LazyHStack 直接子视图），
+                    // 按与最近中心的序号距离排序，中心最上，侧卡不压中心
+                    // （原 zIndex 在 GeometryReader 内层，对重叠兄弟排序不可靠）。
+                    .zIndex(10 - Double(abs(idx - pos)))
                     .id(album.id)
                 }
             }
@@ -1138,6 +1145,7 @@ struct MusicHomeFlowHero: View {
             }) else { return }
             guard previewBox.id != nearest.key else { return }
             previewBox.id = nearest.key
+            titlePreviewID = nearest.key   // 543 标题拖动中跟随最近中心，不等停稳
             onPreviewAlbum?(nearest.key)
         }
         .onScrollPhaseChange { _, phase in
@@ -1173,7 +1181,7 @@ struct MusicHomeFlowHero: View {
         // 倒影常驻淡出不增删视图，滑动不跳。
         let focus = Double(max(0, min(1, 1 - abs(distance) / 90)))
         let face = MusicHomeFlowCard(album: a, width: cardWidth, zoom: true,
-                                     rim: Double(max(0, 1 - abs(distance) / cardWidth * 1.4)),
+                                     rim: Double(max(0, 1 - abs(distance) / (cardWidth * 0.55))),   // 543 玻璃边随距离快速淡到0，侧卡不露白竖条
                                      reflectionOpacity: Double(max(0, min(1, 1 - (abs(distance) / cardWidth - 1.5)))),
                                      focus: focus)
         // 511 中央/侧边同一 Button 结构：isCenter 变化不换视图身份，
@@ -1193,12 +1201,11 @@ struct MusicHomeFlowHero: View {
         .accessibilityLabel("\(a.title)，\(a.artist)")
         .scaleEffect(transform.scale, anchor: .top)
         .rotation3DEffect(.degrees(transform.rotationY),
-                          axis: (x: 0, y: 1, z: 0), perspective: 0.42)
+                          axis: (x: 0, y: 1, z: 0), perspective: 0.28)   // 543 透视0.42→0.28，侧卡投影不再被拉宽穿插
         .offset(y: transform.offsetY)
         .brightness(transform.brightness)
         .saturation(1 - 0.10 * Double(min(abs(distance) / cardWidth, 2)))
         .opacity(transform.opacity)
-        .zIndex(transform.zIndex)
     }
 
     private var dots: some View {
@@ -1225,6 +1232,7 @@ struct MusicHomeFlowHero: View {
     private func syncToPlaying(_ id: String) {
         guard albums.contains(where: { $0.id == id }), scrollID != id else { return }
         previewBox.id = id
+        titlePreviewID = id   // 543 标题同步播放专辑
         current = id
         withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
             scrollID = id
@@ -1239,6 +1247,7 @@ struct MusicHomeFlowHero: View {
             current = albums[start].id
             scrollID = albums[start].id
             previewBox.id = albums[start].id
+            titlePreviewID = albums[start].id
             return
         }
         if scrollID != current { scrollID = current }
@@ -1254,7 +1263,7 @@ private struct MusicHomeFlowCard: View {
     var reflectionOpacity: Double = 1
     var focus: Double = 0   // 511 连续聚焦量 0...1，高光/阴影插值不跳变
 
-    private var inset: CGFloat { (width * 0.045).rounded() }
+    private var inset: CGFloat { max(6, (width * 0.028).rounded()) }   // 543 玻璃框inset约10.7→6.7pt，旋转后不拉成白竖条
     private var outerR: CGFloat { width * 0.1 }
     private var innerR: CGFloat { max(6, width * 0.1 - inset) }
 
@@ -1287,9 +1296,11 @@ private struct MusicHomeFlowCard: View {
             // 边缘高光描边：聚焦 0.55 / 非聚焦 0.2 → 0.02 → 0.25，线宽 1
             // （只做高光边，不在封面上加 glassEffect；玻璃在封面后方）
             RoundedRectangle(cornerRadius: outerR, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.2 + 0.35 * focus),
-                                                       Color.white.opacity(0.02),
-                                                       Color.white.opacity(0.25)],
+                // 543 高光描边随 focus 衰减：侧卡 focus=0 时只剩约两成，
+                // 不再恒定 0.25 白边被透视拉成竖条；中心卡不变。
+                .strokeBorder(LinearGradient(colors: [Color.white.opacity((0.2 + 0.35 * focus) * (0.2 + 0.8 * focus)),
+                                                       Color.white.opacity(0.02 * (0.2 + 0.8 * focus)),
+                                                       Color.white.opacity(0.25 * (0.2 + 0.8 * focus))] as [Color],
                                               startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.22 + 0.10 * focus), radius: 10 + 10 * focus, y: 10)   // 511 阴影收小防滑动露黑矩形

@@ -8,7 +8,7 @@ import SwiftUI
 // 收藏后进主页「我的收藏」层与收藏页；实心琥珀=已收藏，空心=未收藏）。
 // 已读进度线，目录默认从正在读章列 5 章、可查看全部，当前章蜜桃高亮、章节旁播放圆钮。
 // 液态玻璃 2.0：.glass（Glass.clear）在内容之下，封面盖在略大玻璃框之上不被折射。
-// 491 章节名显示清理（§ 等首尾装饰符号剥掉，YUEChapterTitle491）；顶栏加奶油玻璃底衬防滚动重叠。
+// 491 章节名显示清理（§ 等首尾装饰符号剥掉，YUEChapterTitle491）；顶栏奶油玻璃底衬 564 已去掉，背景透到顶。
 // 532 详情清单：简介13无衬线2行、平面封面112×168、按钮/爱心52等高、删重复时长、目录统一、底栏遮罩。
 struct YUEBookDetailView: View {
     @EnvironmentObject var library: YUELibrary
@@ -648,15 +648,8 @@ private struct DetailChrome: ViewModifier {
                     .padding(.top, 4)
                     .padding(.bottom, 8)
                     .frame(maxWidth: .infinity)
-                    // 491 顶栏奶油玻璃底衬：滚动时章节行不再透到「书籍详情」标题下面重叠
-                    .background {
-                        ZStack(alignment: .bottom) {
-                            Color(red: 0.98, green: 0.94, blue: 0.88).opacity(0.94)
-                            Rectangle().fill(Self.ink.opacity(0.08)).frame(height: 0.6)
-                        }
-                        .glass(in: Rectangle(), tint: Self.creamTint.opacity(0.20))
-                        .ignoresSafeArea(.container, edges: .top)
-                    }
+                    // 564 去掉 491 顶栏整条奶油玻璃色块：背景图直接透到顶，
+                    // 返回/编辑靠自身玻璃圆钮/胶囊，标题无底衬
                 }
         } else {
             content

@@ -142,6 +142,8 @@ struct RootView: View {
         .modifier(MusicAccessory(active: music.active))
         // 1.23.252 第四阶段：音乐播放页 = 同层覆盖层，从迷你条展开（不再是 sheet）；底部标签栏不动，展开后被盖住
         .overlay { MusicExpandHost().environmentObject(artworkEngine) } // 496 播放器覆盖层在 TabView 注入范围外，单独注入同一引擎防 EnvironmentObject 缺失崩溃
+        .overlay { TrackMenu550Host().environmentObject(artworkEngine) } // 1.23.552 单曲 ⋯ 底部弹窗宿主（盖播放页）
+        .overlay { BookSheet555Host() } // 1.23.555 长按有声书底部弹窗宿主
         .background { RadioPlayerPresenter() }     // 1.23.279 电台在放时迷你条打开电台播放页
         .background { PodcastPlayerPresenter() }   // 播客在放时迷你条打开奶油播客播放页（与播客主页 / 详情同一页）
         .modifier(MusicDeleteHost())

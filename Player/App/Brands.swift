@@ -125,7 +125,7 @@ struct BrandPageView: View {
     var body: some View {
         ZStack(alignment: .top) {
             VideoBackdrop()
-            if !hero.isEmpty { HeroBlurBackdrop(sync: heroSync) }   // 1.23.252
+            if !hero.isEmpty { HeroBlurBackdrop(sync: heroSync, sharedEngine: false) }   // 1.23.252
             // 1.23.93 用户：去掉顶部品牌色渐变
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {

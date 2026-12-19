@@ -199,23 +199,40 @@ struct YUEWebLookupView: View {
     // 1.23.425 奶油暖底配色（与电子书主页/编辑信息一致）
     private static let ink = Color(red: 0.30, green: 0.20, blue: 0.12)
     private static let gray = Color(red: 0.55, green: 0.44, blue: 0.34)
-    private static let peach = Color(red: 0.95, green: 0.62, blue: 0.38)
+    private static let peach = Color(red: 0.878, green: 0.518, blue: 0.235)   // 1.23.568 代码包橙 #e0843c
     private static let creamTint = Color(red: 1.0, green: 0.85, blue: 0.72)
 
+    // 1.23.568 网页查找按用户代码包改浮动大弹窗：左右/底距 8、圆角 36、抓手，
+    // 顶栏取消/网页查找/后退刷新，豆瓣⌄+搜索胶囊一行，网页圆角 20，底部读取条。
     var body: some View {
-        ZStack {
-            EbookCreamBackground()
-            VStack(spacing: 10) {
-                topBar
-                siteBar
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.2))
+                .frame(width: 38, height: 5)
+                .padding(.top, 8).padding(.bottom, 12)
+            topBar
+            HStack(spacing: 8) {
+                siteMenu
                 searchBar
-                webCard
-                readButton
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+            webCard
+            readButton
+                .padding(.top, 10)
         }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+        .frame(maxWidth: 640, maxHeight: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 36, style: .continuous)
+                .fill(Color(red: 0.980, green: 0.957, blue: 0.925).opacity(0.94))
+        }
+        .glass(in: RoundedRectangle(cornerRadius: 36, style: .continuous), tint: Self.creamTint.opacity(0.25))
+        .shadow(color: Color(red: 0.314, green: 0.196, blue: 0.078).opacity(0.18), radius: 20, y: -5)
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
         .environment(\.colorScheme, .light)
         .tint(Self.peach)
         .onChange(of: site) { _, _ in load() }
@@ -238,27 +255,27 @@ struct YUEWebLookupView: View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
                 Text("取消").font(.system(size: 15, weight: .semibold)).foregroundStyle(Self.gray)
-                    .padding(.horizontal, 15).frame(height: 38).contentShape(Capsule())
+                    .padding(.horizontal, 16).frame(height: 34).contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .background { Capsule().fill(Color.white.opacity(0.45)) }
             .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
             Spacer(minLength: 0)
             Text("网页查找")
-                .font(.system(size: 19, weight: .bold, design: .serif))
+                .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Self.ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             HStack(spacing: 2) {
                 Button { model.webView?.goBack() } label: {
                     Image(systemName: "chevron.backward").font(.system(size: 16, weight: .semibold))
-                        .frame(width: 34, height: 38).contentShape(Rectangle())
+                        .frame(width: 34, height: 34).contentShape(Rectangle())
                 }
                 .disabled(!model.canGoBack)
                 .opacity(model.canGoBack ? 1 : 0.35)
                 .accessibilityLabel("网页后退")
                 Button { model.webView?.reload() } label: {
                     Image(systemName: "arrow.clockwise").font(.system(size: 16, weight: .semibold))
-                        .frame(width: 34, height: 38).contentShape(Rectangle())
+                        .frame(width: 34, height: 34).contentShape(Rectangle())
                 }
                 .accessibilityLabel("刷新网页")
             }
@@ -269,31 +286,31 @@ struct YUEWebLookupView: View {
         }
     }
 
-    // 豆瓣 / 百度分段玻璃胶囊（照定版图，选中白胶囊）
-    private var siteBar: some View {
-        HStack(spacing: 4) {
+    // 来源胶囊：豆瓣⌄ 菜单切换豆瓣/百度（代码包单胶囊）
+    private var siteMenu: some View {
+        Menu {
             ForEach(Site.allCases) { s in
-                Button { site = s } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: s == .douban ? "leaf.fill" : "pawprint.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(s == .douban ? Color(red: 0.10, green: 0.72, blue: 0.28)
-                                                           : Color(red: 0.20, green: 0.40, blue: 0.95))
-                        Text(s.rawValue).font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(site == s ? Self.ink : Self.gray)
+                Button {
+                    site = s
+                } label: {
+                    if site == s {
+                        Label(s.rawValue, systemImage: "checkmark")
+                    } else {
+                        Text(s.rawValue)
                     }
-                    .frame(maxWidth: .infinity).frame(height: 36)
-                    .background {
-                        if site == s { Capsule().fill(Color.white.opacity(0.75)) }
-                    }
-                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
             }
+        } label: {
+            HStack(spacing: 4) {
+                Text(site.rawValue).font(.system(size: 14, weight: .semibold))
+                Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(Self.ink)
+            .padding(.horizontal, 12).frame(height: 40)
+            .background { Capsule().fill(Color.white.opacity(0.55)) }
+            .glass(in: Capsule(), tint: Self.creamTint.opacity(0.22), interactive: true)
+            .contentShape(Capsule())
         }
-        .padding(4)
-        .background { Capsule().fill(Color.white.opacity(0.30)) }
-        .glass(in: Capsule(), tint: Self.creamTint.opacity(0.22), interactive: true)
     }
 
     // 搜索玻璃框
@@ -301,7 +318,7 @@ struct YUEWebLookupView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Self.gray)
             TextField("书名", text: $query)
-                .font(.system(size: 15))
+                .font(.system(size: 15.5))
                 .foregroundStyle(Self.ink)
                 .submitLabel(.search)
                 .onSubmit { load() }
@@ -315,7 +332,7 @@ struct YUEWebLookupView: View {
             }
         }
         .padding(.horizontal, 14)
-        .frame(height: 46)
+        .frame(height: 40)
         .background { Capsule().fill(Color.white.opacity(0.45)) }
         .glass(in: Capsule(), tint: Self.creamTint.opacity(0.25), interactive: true)
     }
@@ -338,46 +355,39 @@ struct YUEWebLookupView: View {
         .shadow(color: Color(red: 0.55, green: 0.38, blue: 0.20).opacity(0.18), radius: 14, x: 0, y: 6)
     }
 
-    // 底部「从此页读取」大玻璃胶囊（照定版图；副题写真实用途，不写假分钟）
+    // 底部读取条：左说明 + 右橙色「读取封面和简介」（未读取前不声称已识别到书）
     private var readButton: some View {
-        Button {
-            Task { await readPage() }
-        } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle().fill(Color.white.opacity(0.55))
-                    if reading {
-                        ProgressView().tint(Self.peach)
-                    } else {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(Self.ink)
-                    }
-                }
-                .frame(width: 48, height: 48)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("从此页读取")
-                        .font(.system(size: 18, weight: .bold, design: .serif))
-                        .foregroundStyle(Self.ink)
-                    Text("读取封面 · 简介 · 出版社")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Self.gray)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
-                    .background { Circle().fill(Self.ink) }
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("从此页读取")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Self.ink)
+                    .lineLimit(1)
+                Text("封面 · 简介 · 出版社")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Self.gray)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 11)
-            .frame(height: 68)
+            Spacer(minLength: 0)
+            Button {
+                Task { await readPage() }
+            } label: {
+                if reading {
+                    ProgressView().tint(.white).frame(width: 132, height: 40)
+                } else {
+                    Text("读取封面和简介")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(height: 40)
+                }
+            }
+            .buttonStyle(.plain)
+            .background { Capsule().fill(Self.peach) }
             .contentShape(Capsule())
+            .disabled(reading)
         }
-        .buttonStyle(.plain)
-        .disabled(reading)
-        .background { Capsule().fill(Color.white.opacity(0.40)) }
-        .glass(in: Capsule(), tint: Self.creamTint.opacity(0.30), interactive: true)
+        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+        .background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.55)) }
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Self.creamTint.opacity(0.20))
     }
 
     private func searchURL() -> URL? {

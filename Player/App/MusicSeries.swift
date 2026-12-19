@@ -234,6 +234,9 @@ struct MusicSeriesView: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @Environment(\.dismiss) private var dismiss
+    // 1.23.554 右上 ⋯ 改底部弹窗（552 漏网补齐）
+    @State private var showMenu554 = false
+    @EnvironmentObject private var artworkEngine554: CinematicArtworkBackgroundEngine
     /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
@@ -291,16 +294,39 @@ struct MusicSeriesView: View {
             }
         }
         .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一（原无自有背景）
+        .overlay {
+            if showMenu554, let s = MusicSeriesIndex.find(seriesId, in: store.albums) {
+                MusicSheet552(tint: artworkEngine554.current?.primary
+                                ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
+                              onClose: { closeMenu554() }) {
+                    MusicSheetHead552(title: s.title, subtitle: Self.summary(s)) {
+                        MusicCover(cover: s.cover, size: 50, corner: 10)
+                    }
+                    MusicSheetGroup552(last: true) {
+                        MusicSheetRow552(title: "不合并这个系列", icon: "square.stack.3d.down.right",
+                                         subtitle: "拆开后按单张专辑显示，可在音乐首页菜单恢复") {
+                            closeMenu554()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                MusicSeriesIndex.turnOff(seriesId)
+                                store.objectWillChange.send()
+                                dismiss()
+                            }
+                        }
+                    }
+                }
+            }
+        }
         .navigationTitle("系列")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                LockedMenu {
-                    Button { MusicSeriesIndex.turnOff(seriesId); store.objectWillChange.send(); dismiss() } label: {
-                        Label("不合并这个系列", systemImage: "square.stack.3d.down.right")
-                    }
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu554.toggle() }
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
             }
         }
+    }
+    private func closeMenu554() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu554 = false }
     }
 }

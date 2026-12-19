@@ -1743,6 +1743,9 @@ struct ItemGridView: View {
     @State private var stalePool: [LibraryItem]?
     @State private var selected = Set<String>()
     @State private var toast: String?
+    /// 1.23.566 背景代表海报：当前列表（分类/子分类/排序后）第一张有图的海报，
+    /// recompute 时更新；进子分类/返回全部时随列表变，背景交叉淡入跟随。
+    @State private var bgURL566: URL? = nil
 
     private var items: [LibraryItem] { memoItems }
     private var entries: [Entry] { memoEntries }
@@ -1750,6 +1753,9 @@ struct ItemGridView: View {
         let xs = computeItems()
         memoItems = xs
         memoEntries = computeEntries(xs)
+        // 1.23.566 代表海报与轮播喂图同口径：iPad 用 backdrop、手机用 poster，缺一补另一
+        let rep566 = xs.first { $0.poster != nil || $0.backdrop != nil }
+        bgURL566 = Device.isPad ? (rep566?.backdrop ?? rep566?.poster) : (rep566?.poster ?? rep566?.backdrop)
     }
     private func computeItems() -> [LibraryItem] {
         let xs: [LibraryItem]
@@ -1820,7 +1826,7 @@ struct ItemGridView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            VideoBackdrop()
+            VideoPosterBackdrop566(url: bgURL566)   // 1.23.566 分类/子分类页背景按代表海报取色（自有引擎）
             ScrollView {
                 // sub-category chip bar removed (user 2025-11-26): 「全部 · N」 on each shelf opens that sub-category
                 if showShelves { subShelvesView } else {
@@ -2159,9 +2165,18 @@ struct ItemGridView: View {
 struct BucketListView: View {
     let title: String
     let buckets: [Bucket]
+    /// 1.23.566 代表海报：第一个分类桶里第一张有图的海报（同 ItemGridView 口径）
+    private var bgURL566: URL? {
+        for b in buckets {
+            if let it = b.items.first(where: { $0.poster != nil || $0.backdrop != nil }) {
+                return Device.isPad ? (it.backdrop ?? it.poster) : (it.poster ?? it.backdrop)
+            }
+        }
+        return nil
+    }
     var body: some View {
         ZStack {
-            VideoBackdrop()
+            VideoPosterBackdrop566(url: bgURL566)   // 1.23.566 类型等桶列表页背景按代表海报取色
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
                     ForEach(Array(buckets.enumerated()), id: \.element.id) { i, b in

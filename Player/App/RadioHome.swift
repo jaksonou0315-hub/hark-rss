@@ -5,7 +5,7 @@ import SwiftUI
 // （方封面 / 台名 / 直播中 LIVE / 大圆播放键 / FM 刻度盘 / 收藏·上一台·下一台·分享·音量）、
 // 分类胶囊筛「热门电台」、热门电台一行两个宽卡（图上 LIVE + 播放圆、台名、FM·分类、标签胶囊）、
 // 右上「查看全部」进全部电台页（主页「整理」取消）；下面添加电台胶囊 + 爱心收藏圆。
-// 功能不变：⋯ 菜单（导入 / 排序 / 订阅 / 设置）1.23.408 移到导航栏右上（原右上设置齿轮取消，只电台主页），
+// 功能不变：⋯ 菜单（导入 / 排序 / 订阅 / 设置）1.23.408 移到导航栏右上，1.23.556 改底部弹窗（RadioSheet556，挂 MusicView 全屏层），
 // 长按菜单、重命名；顶部通道胶囊 / 底部标签栏不动。
 
 struct MusicRadioSection: View {
@@ -46,7 +46,6 @@ struct MusicRadioSection: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
         }
-        .overlay(alignment: .topTrailing) { menuLayer }
         .radioToastHost()
         .fullScreenCover(isPresented: $showImport) { RadioImportSheet(onOpen: openFromImport) }
         .sheet(isPresented: $showSort) { RadioSortSheet() }
@@ -102,28 +101,6 @@ struct MusicRadioSection: View {
             }
             Spacer()   // 1.23.408 ⋯ 移到导航栏右上，问候语旁不再放
         }
-    }
-
-    // MARK: ⋯ 菜单（自己画的玻璃菜单；推页的两项是 NavigationLink，不靠代码跳转）
-
-    @ViewBuilder private var menuLayer: some View {
-        if presence.radioMenuOpen {
-            ZStack(alignment: .topTrailing) {
-                Color.black.opacity(0.001)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture { closeMenu() }
-                RadioMenuPanel(onImport: { closeMenu(); showImport = true },
-                               onSort: { closeMenu(); showSort = true },
-                               onLink: { closeMenu() })
-                    .padding(.top, 4)   // 1.23.408 按钮上移导航栏，面板贴主页顶部右下展开
-                    .transition(.scale(scale: 0.85, anchor: .topTrailing).combined(with: .opacity))
-            }
-        }
-    }
-
-    private func closeMenu() {
-        withAnimation(.easeOut(duration: 0.2)) { presence.radioMenuOpen = false }
     }
 
     // MARK: 空
@@ -237,46 +214,6 @@ struct RadioSectionHeader: View {
             .buttonStyle(.plain)
             .hit44(6)
         }
-    }
-}
-
-/// ⋯ 菜单面板
-struct RadioMenuPanel: View {
-    let onImport: () -> Void
-    let onSort: () -> Void
-    let onLink: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Button(action: onImport) { RadioMenuRow(title: "导入电台", icon: "square.and.arrow.down") }
-            Button(action: onSort) { RadioMenuRow(title: "排序", icon: "arrow.up.arrow.down") }
-            NavigationLink(value: MusicRoute.radio(.subs)) { RadioMenuRow(title: "电台订阅", icon: "dot.radiowaves.up.forward") }
-                .simultaneousGesture(TapGesture().onEnded { onLink() })
-            Divider().overlay(Color.white.opacity(0.2)).padding(.horizontal, 16).padding(.vertical, 4)
-            NavigationLink(value: MusicRoute.radio(.settings)) { RadioMenuRow(title: "设置", icon: "gearshape") }
-                .simultaneousGesture(TapGesture().onEnded { onLink() })
-        }
-        .buttonStyle(.plain)
-        .padding(.vertical, 6)
-        .frame(width: 236)
-        .radioGlass(24, tint: RadioVintage.brown.opacity(0.55))
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
-    }
-}
-
-struct RadioMenuRow: View {
-    let title: String
-    let icon: String
-    var body: some View {
-        HStack {
-            Text(title).font(.system(size: 15))
-            Spacer()
-            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
-        }
-        .foregroundStyle(RadioVintage.cream)
-        .padding(.horizontal, 18)
-        .frame(minHeight: 46)
-        .contentShape(Rectangle())
     }
 }
 

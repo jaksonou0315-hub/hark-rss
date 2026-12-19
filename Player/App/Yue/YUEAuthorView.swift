@@ -97,7 +97,8 @@ struct YUEAuthorView: View {
             } action: { _, y in
                 scroll.update(y, hero: heroH)
             }
-            ArtistTopGlass(scroll: scroll)
+            // 564 同详情页去掉顶栏整条玻璃色块：背景直接透到顶，顶栏小标题无底衬
+            // （ArtistTopGlass 本体保留，音乐歌手/漫画作者页照旧）
         }
         .environment(\.colorScheme, .dark) // 1.23.447 作者页背景海军蓝，文字翻白
         .navigationBarTitleDisplayMode(.inline)

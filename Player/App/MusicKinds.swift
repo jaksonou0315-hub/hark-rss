@@ -69,6 +69,8 @@ struct MusicBookView: View {
     @State private var editTrack: MusicTrack?
     @State private var pickPhoto = false
     @State private var onlineCover = false
+    @State private var showMenu555 = false
+    @State private var episode555: MusicTrack?
     // 1.23.268 同专辑页：模糊封面 + 主色遮罩静态背景（BackgroundCrossfade，不叠电影级图层），标题区逐项淡入上移，章节行逐行出现
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -158,12 +160,36 @@ struct MusicBookView: View {
         .onAppear { if !shown { shown = true } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let a = store.album(bid) {
+            if store.album(bid) != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    LockedMenu {
-                        BookMenu(book: a, onEdit: { edit = a }, onCover: { pickPhoto = true }, onOnlineCover: { onlineCover = true })
+                    // 1.23.555 详情页三点改底部弹窗（原 BookMenu 18 项滚动）
+                    Button {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                            showMenu555 = true
+                        }
                     } label: { Image(systemName: "ellipsis") }.accessibilityLabel("更多")
                 }
+            }
+        }
+        .overlay {
+            if showMenu555, let a = store.album(bid) {
+                MusicSheet552(tint: AudiobookSheet555.tint,
+                              onClose: { closeMenu555() }) {
+                    BookSheet555(book: a,
+                                 onEdit: { edit = a },
+                                 onCover: { pickPhoto = true },
+                                 onOnlineCover: { onlineCover = true },
+                                 run: { runMenu555($0) })
+                }
+            }
+            if let t = episode555, let a = store.album(bid) {
+                MusicSheet552(tint: AudiobookSheet555.tint,
+                              onClose: { closeEpisode555() }) {
+                    EpisodeSheet555(track: t, bookTitle: a.title,
+                                    onEdit: { editTrack = t },
+                                    run: { runEpisode555($0) })
+                }
+                .id(t.id)
             }
         }
         .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
@@ -178,11 +204,29 @@ struct MusicBookView: View {
         .hideTopEdge()
     }
 
+    private func closeMenu555() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu555 = false }
+    }
+
+    private func runMenu555(_ action: @escaping () -> Void) {
+        closeMenu555()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+    }
+
+    private func closeEpisode555() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { episode555 = nil }
+    }
+
+    private func runEpisode555(_ action: @escaping () -> Void) {
+        closeEpisode555()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+    }
+
     private func row(_ t: MusicTrack, i: Int, spoken: Bool, play: @escaping () -> Void) -> some View {
         let isCur = player.current?.id == t.id
         let done = spoken && resume.finished(t.id)
         let prog = spoken ? resume.progress(t.id) : nil
-        return Button(action: play) {
+        let btn555 = Button(action: play) {
             HStack(spacing: 12) {
                 Group {
                     if isCur { Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").foregroundStyle(.white) }   // 1.23.464 粉删改白
@@ -202,14 +246,17 @@ struct MusicBookView: View {
             .padding(.vertical, 8).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .lockedContextMenu {
+        // 1.23.555 长按单集改底部弹窗（有声书/播客）；环境音长按菜单不变
+        return Group {
             if spoken {
-                Section {
-                    Button { resume.markDone([t]) } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
-                    Button { resume.reset([t.id]) } label: { Label("标记为未听", systemImage: "circle") }
+                btn555.onLongPressGesture(minimumDuration: 0.45) {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        episode555 = t
+                    }
                 }
+            } else {
+                btn555.lockedContextMenu { TrackMenu(tracks: [t]) }
             }
-            TrackMenu(tracks: [t], onEdit: spoken ? { editTrack = t } : nil)
         }
     }
 }

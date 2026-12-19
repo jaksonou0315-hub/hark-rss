@@ -91,7 +91,8 @@ struct PodcastPlayerView: View {
         let m = PodMetrics(width: size.width, regular: hSize == .regular)
         let x: (show: PodcastShow, episode: PodcastEpisode)? = store.episode(for: player.current)
         ZStack {
-            PodAddBackground()
+            // 1.23.563 播放页背景换同图模糊版带同心弧，原比例；强玻璃/布局不变。
+            PodAddBackground(playerBlur563: true)
             PodPlayerAmbient()
             VStack(spacing: 0) {
                 topBar(m, x)

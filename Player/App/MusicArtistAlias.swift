@@ -27,7 +27,7 @@ final class ArtistAlias: ObservableObject {
         let c = canon(name)
         let all = [c] + Array(shared.names(of: c)).sorted()
         // 1.23.221 中国区中文名如果其实就是标成日文的那个全汉字名（米津玄師 → 米津玄师），不当中文
-        if let z = shared.zh[c.lowercased()], !z.isEmpty, lang(z) != "ja", !all.contains(where: { lang($0) == "ja" && norm($0) == norm(z) }) { return z }
+        if let z = shared.zh[c.lowercased()], !z.isEmpty, lang(z) != "ja", !all.contains(where: { lang($0) == "ja" && norm($0) == norm(z) }) { return prettyLatin545(z) }
         func rank(_ s: String) -> Int {
             let l = lang(s)
             if l == "ja" || l == "ko" || hasHangul(s) || hasKana(s) { return 2 }
@@ -39,7 +39,18 @@ final class ArtistAlias: ObservableObject {
             return 3
         }
         let best = all.min { rank($0) < rank($1) } ?? c
-        return rank(best) < rank(c) ? best : c
+        return prettyLatin545(rank(best) < rank(c) ? best : c)
+    }
+    /// 1.23.545 纯拉丁小写艺名显示首字母大写（iu→IU、jay chou→Jay Chou）：
+    /// 只动全小写拉丁词（≤3 字母短名全大写），混合大小写/中文/韩文日文原样不碰
+    static func prettyLatin545(_ s: String) -> String {
+        s.split(separator: " ", omittingEmptySubsequences: false).map { w -> String in
+            let word = String(w)
+            let letters = word.filter { $0.isLetter }
+            guard !letters.isEmpty, letters.allSatisfy({ $0.isASCII && $0.isLowercase }) else { return word }
+            if letters.count <= 3 { return word.uppercased() }
+            return word.prefix(1).uppercased() + word.dropFirst()
+        }.joined(separator: " ")
     }
     // MARK: 1.23.221 别名语言标记（规整后的名字 → zh-Hans / zh-Hant / ja / ko / en）；没标记的按文字猜
     nonisolated static let langKey = "music.artistLang"

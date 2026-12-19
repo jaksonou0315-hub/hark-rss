@@ -114,7 +114,7 @@ struct SettingsView: View {
                     LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
                     LabeledContent("解码内核", value: "VLCKit 3.6 (FFmpeg)")
                 } header: { Text("关于 Hark 影音") }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.scrollContentBackground(.hidden).background { VideoSharedBackdrop565() } // 1.23.565 与影视主页共用大海报色
             .navigationTitle("设置")
             .navigationDestination(item: $page) { p in
                 switch p {

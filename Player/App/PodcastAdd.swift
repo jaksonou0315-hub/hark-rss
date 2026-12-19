@@ -149,48 +149,36 @@ struct PodAddSecondaryStyle: ButtonStyle {
     }
 }
 
-/// 奶油底 + 右上蜜桃光晕 + 同心弧 + 声波刻度残影（静态，不逐帧动画）。
-/// 1.23.454 回退 452 海报背景：主页 / 添加 / 子页 / 播放页恢复奶油白杂志风整屏底（含导航栏后）。
+/// 1.23.562 播客背景换用户麦克风耳机咖啡杯奶油暖图（704×1520）：原比例
+/// scaledToFill 居中铺满不拉伸（不要扩大不要变小，同 535 电子书背景先例），
+/// 图下半奶油渐变天然适合深字；解码失败兜底原奶油渐变。共用组件一处改，
+/// 全部奶油页同步：通道整屏底/首页/添加/搜索/书架显示更多与查看全部/
+/// 源管理/导入记录/OPML 导入导出（podPage）/播放队列 sheet/
+/// 节目详情编辑 sheet。播放页 563 起传 playerBlur563 用模糊版；
+/// 节目详情主页走 524 封面色引擎背景，不在此列。
 struct PodAddBackground: View {
+    /// 1.23.563 播客播放页专用模糊版背景（同图模糊带同心弧）；默认 false
+    /// 走 562 清晰图，其他播客页不变。模糊图缺失兜底清晰图。
+    var playerBlur563: Bool = false
     var body: some View {
         GeometryReader { g in
-            let w: CGFloat = max(g.size.width, 1)
-            let h: CGFloat = max(g.size.height, 1)
             ZStack {
-                LinearGradient(colors: [PodAddTheme.bg, PodAddTheme.bg2],
+                LinearGradient(colors: [PodAddTheme.bg, PodAddTheme.bg2] as [Color],
                                startPoint: .top, endPoint: .bottom)
-                // 右上蜜桃光晕
-                RadialGradient(colors: [Color(red: 1.0, green: 0.85, blue: 0.72, opacity: 0.55),
-                                        Color(red: 1.0, green: 0.85, blue: 0.72, opacity: 0)],
-                               center: .center, startRadius: 0, endRadius: w * 0.75)
-                    .frame(width: w * 1.5, height: w * 1.5)
-                    .position(x: w * 0.92, y: h * 0.02)
-                // 同心弧残影（右上）
-                ForEach(0..<4, id: \.self) { i in
-                    let d: CGFloat = w * (0.55 + CGFloat(i) * 0.28)
-                    Circle()
-                        .stroke(PodAddTheme.acc.opacity(0.10 - Double(i) * 0.018), lineWidth: 1)
-                        .frame(width: d, height: d)
-                        .position(x: w * 0.98, y: h * 0.04)
+                if let ui = playerBlur563
+                    ? (BgImages467.podcastPlayer563 ?? BgImages467.podcast562)
+                    : BgImages467.podcast562 {
+                    Image(uiImage: ui)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height)
+                        .clipped()
                 }
-                // 声波刻度残影（左下，静态高度）
-                HStack(alignment: .center, spacing: 5) {
-                    ForEach(Array([10, 22, 34, 18, 42, 26, 14, 30, 20, 38, 16, 24].enumerated()),
-                            id: \.offset) { pair in
-                        Capsule()
-                            .fill(PodAddTheme.ink.opacity(0.07))
-                            .frame(width: 3, height: CGFloat(pair.element))
-                    }
-                }
-                .position(x: w * 0.16, y: h * 0.94)
             }
-            .frame(width: w, height: h)
-            .clipped()
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
-
 
 struct PodTrendItem: Identifiable, Hashable {
     var id: String

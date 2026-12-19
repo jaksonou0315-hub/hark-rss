@@ -629,6 +629,8 @@ struct ShelfView: View {
     }
 
     /// 1.23.470 更多新页面顶栏：返回玻璃圆钮（同收藏页），标题在下方区头
+    /// 1.23.536 我的漫画页三点菜单从工具行上移到顶栏右上，与返回键同行平齐
+    /// （同 34 圆钮同 MangaSoftGlass533，菜单内容不变）；继续阅读页无三点，不加
     private var moreTopBar470: some View {
         HStack {
             Button { dismiss470() } label: {
@@ -640,6 +642,7 @@ struct ShelfView: View {
             .accessibilityLabel("返回")
             .hit44(5)
             Spacer(minLength: 0)
+            if mode470 == .myMangaMore { moreMenu }
         }
         .padding(.top, 8)
     }
@@ -936,11 +939,11 @@ struct ShelfView: View {
                 }
                 Spacer(minLength: 0)
                 // 1.23.483 主页我的漫画去掉网格/竖排切换、排序、更多三点（用户指截图这几个）；
-                // 更多页（full470）保留，导入/搜索/筛选/排序/排列功能不丢
+                // 更多页（full470）保留网格/竖排+排序靠右，导入/搜索/筛选/排序/排列功能不丢；
+                // 1.23.536 三点菜单上移顶栏与返回键平齐（见 moreTopBar470），工具行不留空洞
                 if full470 {
                     layoutToggle
                     sortMenu
-                    moreMenu
                 }
             }
             if shown485.isEmpty {

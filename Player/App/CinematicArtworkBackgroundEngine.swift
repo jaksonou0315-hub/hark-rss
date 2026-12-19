@@ -27,6 +27,8 @@ public final class CinematicArtworkBackgroundEngine: ObservableObject {
     @Published public private(set) var previewColors: ArtworkPreviewColors?
 
     public var transitionDuration: Double = 0.72
+    /// 1.23.565 背景模糊半径：音乐默认 22；影视海报文字人脸多，影视主页实例传 38
+    public let blurRadius: Double
     private let processor = ArtworkProcessor()
     private var activeTask: Task<Void, Never>?
     private var transitionTask: Task<Void, Never>?
@@ -41,7 +43,7 @@ public final class CinematicArtworkBackgroundEngine: ObservableObject {
     public static weak var shared: CinematicArtworkBackgroundEngine?
 
     // 524 shared 只认根视图先建的共享引擎；播客专辑页等自有实例不劫持首页喂图
-    public init() { if Self.shared == nil { Self.shared = self } }
+    public init(blurRadius: Double = 22) { self.blurRadius = blurRadius; if Self.shared == nil { Self.shared = self } }
 
     /// Preview：拖动中只更新预览颜色层。从已缓存取色结果拿主辅色，
     /// 未缓存不下载、不处理、不切背景图片（保留当前背景图）。
@@ -49,12 +51,18 @@ public final class CinematicArtworkBackgroundEngine: ObservableObject {
         let key = source.cacheKey
         guard key != currentSourceKey else { clearPreview(); return }
         let token = UUID(); previewToken = token
-        guard let colors = await processor.cachedColors(source),
+        guard let colors = await processor.cachedColors(source, blurRadius: blurRadius),
               previewToken == token else { return }
         previewColors = ArtworkPreviewColors(
             id: key,
             primary: Color(red: colors.primary.red, green: colors.primary.green, blue: colors.primary.blue),
             secondary: Color(red: colors.secondary.red, green: colors.secondary.green, blue: colors.secondary.blue))
+    }
+
+    /// 1.23.565 预热取色+模糊进缓存（不切背景）：影视轮播 8 张海报先备好，
+    /// 滑动 Preview 才有缓存色可叠；失败静默，Commit 时引擎自会重试/保留旧背景。
+    public func warmArtwork(_ source: ArtworkSource) async {
+        _ = try? await processor.process(source, assetData: nil, blurRadius: blurRadius)
     }
 
     public func clearPreview() {
@@ -89,11 +97,11 @@ public final class CinematicArtworkBackgroundEngine: ObservableObject {
                 }
                 let processed: ProcessedArtwork
                 do {
-                    processed = try await processor.process(source, assetData: assetData)
+                    processed = try await processor.process(source, assetData: assetData, blurRadius: blurRadius)
                 } catch {
                     // 主图失败退回兜底图（歌手页：大歌手图片失败 → 专辑封面）
                     guard let fallback, fallback.cacheKey != source.cacheKey else { throw error }
-                    processed = try await processor.process(fallback, assetData: nil)
+                    processed = try await processor.process(fallback, assetData: nil, blurRadius: blurRadius)
                 }
                 try Task.checkCancellation()
                 guard requestID == id else { return }
