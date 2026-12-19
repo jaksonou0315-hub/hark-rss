@@ -1943,7 +1943,7 @@ struct KindMarkButton: View {
         if store.kind(of: track) == .music {
             Button {
                 prefs.update(key) { $0.asMusic = false; $0.asBook = folderMusic }
-            } label: { Label("移到有声书", systemImage: "book") // 1.23.550 文案缩短一行 }
+            } label: { Label("移到有声书", systemImage: "book") } // 1.23.550 文案缩短一行
         } else {
             Button {
                 prefs.update(key) { $0.asBook = false; $0.asMusic = !folderMusic }

@@ -2126,9 +2126,9 @@ struct NowPlayingView: View {
                         FavoriteButton(isFavorite: fav.isTrackFavorite(t.id), size: 20, glass: true, frameSize: 36) {
                             fav.toggleTrack(t.id)
                         }
-                        TrackMenu550Button(track: t, playerSheet: true, onGoto: { r in
+                        TrackMenu550Button(track: t, onGoto: { r in
                             if !MusicNav.open(r) { goto = MusicGoto(route: r) }
-                        }, onLyrics: { player.searchLyricsOnline() }) {
+                        }, onLyrics: { player.searchLyricsOnline() }, playerSheet: true) {
                             Image(systemName: "ellipsis").font(.title3.weight(.semibold)).foregroundStyle(fg)
                                 .frame(width: 36, height: 36)
                                 .background { MusicGlassSurface(shape: Circle(), interactive: true) }
@@ -2335,9 +2335,9 @@ struct NowPlayingView: View {
             FavoriteButton(isFavorite: fav.isTrackFavorite(t.id), size: 18, glass: true, frameSize: 38) {
                 fav.toggleTrack(t.id)
             }
-            TrackMenu550Button(track: t, playerSheet: true, onGoto: { r in
+            TrackMenu550Button(track: t, onGoto: { r in
                 if !MusicNav.open(r) { goto = MusicGoto(route: r) }
-            }, onLyrics: { player.searchLyricsOnline() }) {
+            }, onLyrics: { player.searchLyricsOnline() }, playerSheet: true) {
                 Image(systemName: "ellipsis").font(.title3.weight(.semibold)).foregroundStyle(fg)
                     .frame(width: 38, height: 38)
                     .background { MusicGlassSurface(shape: Circle(), interactive: true) }
