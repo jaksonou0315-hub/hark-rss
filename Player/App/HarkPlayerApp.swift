@@ -64,6 +64,10 @@ struct RootView: View {
 
     var body: some View {
         tabView569
+            .modifier(RootHandlers569(tab: $tab, lastTab: $lastTab, favSearch: $favSearch,
+                                      searchMusic: $searchMusic, searchRadio: $searchRadio,
+                                      searchPodcast: $searchPodcast, searchAudiobook: $searchAudiobook))
+            .modifier(RootOverlays569(engine: artworkEngine, request: $router.request))
     }
 
     private var tabView569: some View {
@@ -72,93 +76,135 @@ struct RootView: View {
             Tab("文件源", systemImage: "folder", value: 1) { FavoriteSourcesView() }
             Tab("服务器", systemImage: "server.rack", value: 2) { SourcesView(mode: .servers) }
             Tab("设置", systemImage: "gearshape", value: 3) { SettingsView() }
-            if lastTab == 1 && favSearch {
-                Tab(value: 4, role: .search) { FavoriteFilesSearchView() }
-            } else if lastTab == 1 {
-                Tab("添加", systemImage: "plus", value: 4, role: .search) { Color.clear }
-            } else if searchRadio {
-                Tab(value: 4, role: .search) { RadioSearchView() }
-            } else if searchPodcast {
-                Tab(value: 4, role: .search) { PodcastSearchView() }
-            } else if searchAudiobook {
-                Tab(value: 4, role: .search) { AudiobookSearchView() }
-            } else if searchMusic {
-                Tab(value: 4, role: .search) { MusicSearchView() }
-            } else {
-                Tab(value: 4, role: .search) { LibrarySearchView() }
-            }
+            searchTab569
         }
         .environmentObject(artworkEngine)
-        // 1.23.490 电子书/漫画全屏页底部菜单点根项：切到对应根 tab（cover 那边随后 dismiss）
-        // 1.23.518 搜索页右滑返回上一页（搜索页已取消上方返回键）
-        .onReceive(NotificationCenter.default.publisher(for: .harkSearchSwipeBack518)) { _ in
-            if tab == 4 { tab = lastTab }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .harkSwitchRootTab490)) { n in
-            if let t = n.object as? Int { tab = t; if t != 4 { lastTab = t } }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .readingAddSource)) { _ in
-            // 1.23.218 阅读「添加文件夹来源」：去文件源，打开添加来源
-            tab = 1; lastTab = 1
-            ReadAfter.run(0.4) { NotificationCenter.default.post(name: .openSourceManager, object: nil) }
-        }
-        .onChange(of: tab) { old, new in
-            if new == 4 && lastTab == 1 && !favSearch {
-                // On 文件源 the search slot is a ＋ that opens 文件源管理.
-                tab = 1
-                NotificationCenter.default.post(name: .openSourceManager, object: nil)
-                return
-            }
-            if new != 4 {
-                lastTab = new
-                searchRadio = new == 0 && music.radioOn
-                searchPodcast = new == 0 && music.podcastOn
-                searchAudiobook = new == 0 && music.audiobookOn
-                searchMusic = new == 0 && !music.radioOn && !music.podcastOn && !music.audiobookOn && !music.pages.isEmpty
-            }
-        }
-        // 切到搜索时音乐页会消失，所以只在不在搜索标签时更新
-        .onChange(of: music.pages) { _, p in if tab != 4 { searchMusic = tab == 0 && !music.radioOn && !music.podcastOn && !music.audiobookOn && !p.isEmpty } }
-        // 1.23.399 切到 / 离开电台通道时换搜索页；正在搜索标签里不换（免得搜一半被换掉）
-        .onChange(of: music.radioOn) { _, r in
-            if tab != 4 {
-                searchRadio = tab == 0 && r
-                searchMusic = tab == 0 && !r && !music.podcastOn && !music.audiobookOn && !music.pages.isEmpty
-            }
-        }
-        // 1.23.407 切到 / 离开播客通道时换搜索页；正在搜索标签里不换，离开播客恢复原搜索
-        .onChange(of: music.podcastOn) { _, r in
-            if tab != 4 {
-                searchPodcast = tab == 0 && r
-                searchMusic = tab == 0 && !r && !music.radioOn && !music.audiobookOn && !music.pages.isEmpty
-            }
-        }
-        // 1.23.409 切到 / 离开有声书通道时换搜索页；正在搜索标签里不换，离开有声书恢复原搜索
-        .onChange(of: music.audiobookOn) { _, r in
-            if tab != 4 {
-                searchAudiobook = tab == 0 && r
-                searchMusic = tab == 0 && !r && !music.radioOn && !music.podcastOn && !music.pages.isEmpty
-            }
-        }
-        .onChange(of: favNav.inFolder) { _, v in if tab == 1 { favSearch = v } }
-        .onChange(of: router.request?.id) { _, v in if v != nil { PlaybackFocus.shared.claim(.video) } else { PlaybackFocus.shared.release(.video) } }   // 1.23.199 看视频时音乐 / 朗读让出，关掉后交还
-        .minimizingTabBar()
-        .modifier(MusicAccessory(active: music.active))
-        // 1.23.252 第四阶段：音乐播放页 = 同层覆盖层，从迷你条展开（不再是 sheet）；底部标签栏不动，展开后被盖住
-        .overlay { MusicExpandHost().environmentObject(artworkEngine) } // 496 播放器覆盖层在 TabView 注入范围外，单独注入同一引擎防 EnvironmentObject 缺失崩溃
-        .overlay { TrackMenu550Host().environmentObject(artworkEngine) } // 1.23.552 单曲 ⋯ 底部弹窗宿主（盖播放页）
-        .overlay { BookSheet555Host() } // 1.23.555 长按有声书底部弹窗宿主
-        .background { RadioPlayerPresenter() }     // 1.23.279 电台在放时迷你条打开电台播放页
-        .background { PodcastPlayerPresenter() }   // 播客在放时迷你条打开奶油播客播放页（与播客主页 / 详情同一页）
-        .modifier(MusicDeleteHost())
-        .modifier(MusicEditHost())
-        // 1.23.267 有声书播放页也在上面的 MusicExpandHost 覆盖层里（原来是 sheet）
+    }
 
-        .fullScreenCover(item: $router.request) { r in
-            PlayerEntry(request: r)
-                .onAppear { TimeMeshPause.shared.videoFullscreen = true }       // 1.23.135 背景动画暂停省电
-                .onDisappear { TimeMeshPause.shared.videoFullscreen = false }
+    @TabContentBuilder
+    private var searchTab569: some TabContent<Int> {
+        if lastTab == 1 && favSearch {
+            Tab(value: 4, role: .search) { FavoriteFilesSearchView() }
+        } else if lastTab == 1 {
+            Tab("添加", systemImage: "plus", value: 4, role: .search) { Color.clear }
+        } else if searchRadio {
+            Tab(value: 4, role: .search) { RadioSearchView() }
+        } else if searchPodcast {
+            Tab(value: 4, role: .search) { PodcastSearchView() }
+        } else if searchAudiobook {
+            Tab(value: 4, role: .search) { AudiobookSearchView() }
+        } else if searchMusic {
+            Tab(value: 4, role: .search) { MusicSearchView() }
+        } else {
+            Tab(value: 4, role: .search) { LibrarySearchView() }
         }
+    }
+}
+
+/// 569 compile fix 5：RootView 修饰链拆独立 ViewModifier，消 type-check 超时
+private struct RootHandlers569: ViewModifier {
+    @Binding var tab: Int
+    @Binding var lastTab: Int
+    @Binding var favSearch: Bool
+    @Binding var searchMusic: Bool
+    @Binding var searchRadio: Bool
+    @Binding var searchPodcast: Bool
+    @Binding var searchAudiobook: Bool
+    @ObservedObject private var favNav = FavoritesNav.shared
+    @ObservedObject private var music = MusicPresence.shared
+    @ObservedObject private var router = PlaybackRouter.shared
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .harkSearchSwipeBack518)) { _ in
+                if tab == 4 { tab = lastTab }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .harkSwitchRootTab490)) { n in
+                if let t = n.object as? Int { tab = t; if t != 4 { lastTab = t } }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .readingAddSource)) { _ in
+                tab = 1; lastTab = 1
+                ReadAfter.run(0.4) { NotificationCenter.default.post(name: .openSourceManager, object: nil) }
+            }
+            .modifier(RootTabChange569(tab: $tab, lastTab: $lastTab, favSearch: $favSearch,
+                                       searchMusic: $searchMusic, searchRadio: $searchRadio,
+                                       searchPodcast: $searchPodcast, searchAudiobook: $searchAudiobook))
+    }
+}
+
+private struct RootTabChange569: ViewModifier {
+    @Binding var tab: Int
+    @Binding var lastTab: Int
+    @Binding var favSearch: Bool
+    @Binding var searchMusic: Bool
+    @Binding var searchRadio: Bool
+    @Binding var searchPodcast: Bool
+    @Binding var searchAudiobook: Bool
+    @ObservedObject private var favNav = FavoritesNav.shared
+    @ObservedObject private var music = MusicPresence.shared
+    @ObservedObject private var router = PlaybackRouter.shared
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: tab) { _, new in
+                if new == 4 && lastTab == 1 && !favSearch {
+                    tab = 1
+                    NotificationCenter.default.post(name: .openSourceManager, object: nil)
+                    return
+                }
+                if new != 4 {
+                    lastTab = new
+                    searchRadio = new == 0 && music.radioOn
+                    searchPodcast = new == 0 && music.podcastOn
+                    searchAudiobook = new == 0 && music.audiobookOn
+                    searchMusic = new == 0 && !music.radioOn && !music.podcastOn && !music.audiobookOn && !music.pages.isEmpty
+                }
+            }
+            .onChange(of: music.pages) { _, p in if tab != 4 { searchMusic = tab == 0 && !music.radioOn && !music.podcastOn && !music.audiobookOn && !p.isEmpty } }
+            .onChange(of: music.radioOn) { _, r in
+                if tab != 4 {
+                    searchRadio = tab == 0 && r
+                    searchMusic = tab == 0 && !r && !music.podcastOn && !music.audiobookOn && !music.pages.isEmpty
+                }
+            }
+            .onChange(of: music.podcastOn) { _, r in
+                if tab != 4 {
+                    searchPodcast = tab == 0 && r
+                    searchMusic = tab == 0 && !r && !music.radioOn && !music.audiobookOn && !music.pages.isEmpty
+                }
+            }
+            .onChange(of: music.audiobookOn) { _, r in
+                if tab != 4 {
+                    searchAudiobook = tab == 0 && r
+                    searchMusic = tab == 0 && !r && !music.radioOn && !music.podcastOn && !music.pages.isEmpty
+                }
+            }
+            .onChange(of: favNav.inFolder) { _, v in if tab == 1 { favSearch = v } }
+            .onChange(of: router.request?.id) { _, v in if v != nil { PlaybackFocus.shared.claim(.video) } else { PlaybackFocus.shared.release(.video) } }
+    }
+}
+
+private struct RootOverlays569: ViewModifier {
+    let engine: CinematicArtworkBackgroundEngine
+    @Binding var request: PlayRequest?
+    @ObservedObject private var music = MusicPresence.shared
+
+    func body(content: Content) -> some View {
+        content
+            .minimizingTabBar()
+            .modifier(MusicAccessory(active: music.active))
+            .overlay { MusicExpandHost().environmentObject(engine) }
+            .overlay { TrackMenu550Host().environmentObject(engine) }
+            .overlay { BookSheet555Host() }
+            .background { RadioPlayerPresenter() }
+            .background { PodcastPlayerPresenter() }
+            .modifier(MusicDeleteHost())
+            .modifier(MusicEditHost())
+            .fullScreenCover(item: $request) { r in
+                PlayerEntry(request: r)
+                    .onAppear { TimeMeshPause.shared.videoFullscreen = true }
+                    .onDisappear { TimeMeshPause.shared.videoFullscreen = false }
+            }
     }
 }
 
