@@ -1,0 +1,157 @@
+import SwiftUI
+import Combine
+
+/// 统一音乐首页状态管理（1.23.499）：Cover Flow 与背景不再各维护
+/// 一套状态。Store 管状态（选中 / 正在播放 / 背景专辑 / 锁定），
+/// HomeArtworkCoordinator 管去重调用，图片处理全走统一引擎。
+/// 专辑用真实模型 MusicAlbum（id / cover），播放状态来自 MusicPlayer。
+@MainActor
+final class MusicHomeStore: ObservableObject {
+
+    @Published var albums: [MusicAlbum] = []
+    @Published var selectedAlbumID: String?
+    @Published var playingAlbumID: String?
+    @Published var backgroundAlbumID: String?
+    @Published var isPlaying = false
+    @Published var isBackgroundLocked = false
+
+    private let coordinator: HomeArtworkCoordinator
+    private var didRandomBackground = false
+    // 1.23.500 预览节流：最近中心 id 去重 + 120ms 时间节流（尾随补发），
+    // 避免滑动时高频状态更新触发 SwiftUI 重绘。
+    private var lastPreviewID: String?
+    private var lastPreviewAt: Date = .distantPast
+    private var pendingPreviewTask: Task<Void, Never>?
+
+    init(engine: CinematicArtworkBackgroundEngine) {
+        coordinator = HomeArtworkCoordinator(engine: engine)
+    }
+
+    var selectedAlbum: MusicAlbum? { albums.first { $0.id == selectedAlbumID } }
+    var playingAlbum: MusicAlbum? {
+        playingAlbumID.flatMap { id in albums.first { $0.id == id } ?? MusicStore.shared.album(id) }
+    }
+    var backgroundAlbum: MusicAlbum? {
+        backgroundAlbumID.flatMap { id in albums.first { $0.id == id } ?? MusicStore.shared.album(id) }
+    }
+
+    /// 首页轮播专辑变化时同步（不重置选中/背景状态）。
+    func syncAlbums(_ flow: [MusicAlbum]) {
+        if albums.map(\.id) != flow.map(\.id) { albums = flow }
+        if selectedAlbumID == nil { selectedAlbumID = flow.first?.id }
+        if backgroundAlbumID == nil { backgroundAlbumID = flow.first?.id }
+    }
+
+    // MARK: Preview 拖动：只更新预览颜色，不切换背景图片
+    /// 双状态机制（1.23.502）：拖动只从已缓存取色拿主辅色叠预览层，
+    /// 未缓存不下载不切图；backgroundAlbumID 仍是已 Commit 的背景专辑，
+    /// 吸附后 selectAlbum 才正式切封面。播放锁定中浏览不影响背景。
+    func previewAlbum(_ id: String) {
+        // 三状态分开：selected=正在浏览，playing=正在播放，
+        // background=背景使用；预览只动 selected，不动 background/playing。
+        if selectedAlbumID != id { selectedAlbumID = id }
+        guard !isBackgroundLocked, backgroundAlbumID != id,
+              lastPreviewID != id else {
+            if backgroundAlbumID == id { coordinator.clearPreview() }
+            return
+        }
+        let now = Date()
+        let elapsed = now.timeIntervalSince(lastPreviewAt)
+        if elapsed < 0.12 {
+            // 节流窗口内只保留最新一张，窗口结束尾随补发
+            pendingPreviewTask?.cancel()
+            pendingPreviewTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(Int((0.12 - elapsed) * 1000)))
+                guard !Task.isCancelled else { return }
+                self?.applyPreview(id)
+            }
+            return
+        }
+        applyPreview(id)
+    }
+
+    private func applyPreview(_ id: String) {
+        guard !isBackgroundLocked, backgroundAlbumID != id else { return }
+        lastPreviewID = id
+        lastPreviewAt = Date()
+        // 只更新预览颜色层，backgroundAlbumID 不变（仍是已 Commit 背景）
+        let cover = albums.first { $0.id == id }?.cover
+            ?? MusicStore.shared.album(id)?.cover
+        guard let source = ArtworkSource.fromCover(cover) else {
+            coordinator.clearPreview()
+            return
+        }
+        Task { await coordinator.previewCenterArtwork(source: source) }
+    }
+
+    // MARK: Commit 吸附完成 / 确定选中：背景封面正式切换交叉淡入
+    func selectAlbum(_ id: String, force: Bool = false) {
+        pendingPreviewTask?.cancel()
+        lastPreviewID = id
+        if selectedAlbumID != id { selectedAlbumID = id }
+        guard !isBackgroundLocked else { return }
+        backgroundAlbumID = id
+        Task { await feed(id: id, duration: 0.8, force: force) }
+    }
+
+    // MARK: 点击播放：背景锁定到正在播放专辑
+    func playAlbum(_ id: String, cover: String?) {
+        playingAlbumID = id
+        backgroundAlbumID = id
+        isPlaying = true
+        isBackgroundLocked = true
+        coordinator.clearPreview() // Playing 锁定：浏览预览色立即退出
+        Task { await feed(id: id, cover: cover, duration: 0.65) }
+    }
+
+    // MARK: 停止播放：恢复动态背景跟随选中专辑
+    func stopPlayback() {
+        isPlaying = false
+        isBackgroundLocked = false
+        playingAlbumID = nil
+        if let selectedAlbumID {
+            backgroundAlbumID = selectedAlbumID
+            Task { await feed(id: selectedAlbumID, duration: 0.8) }
+        }
+    }
+
+    // MARK: 没播放时随机专辑作背景
+    /// 入口：首页首次出现且 Cover Flow 无中心专辑时随机一次，
+    /// 不打扰现有 UI；也可由后续入口直接调用。
+    func randomBackgroundOnce() {
+        guard !didRandomBackground, !isPlaying else { return }
+        didRandomBackground = true
+        randomBackground()
+    }
+
+    func randomBackground() {
+        guard !isBackgroundLocked else { return }
+        let pool = albums.isEmpty ? MusicStore.shared.albums : albums
+        let candidates = pool.filter { $0.id != backgroundAlbumID && $0.cover != nil }
+        guard let album = candidates.randomElement() else { return }
+        backgroundAlbumID = album.id
+        Task { await feed(id: album.id, cover: album.cover, duration: 0.8) }
+    }
+
+    /// 返回首页 / 播放器收起：恢复当前背景专辑（锁定中是播放专辑，
+    /// 否则中心选中专辑），引擎内同封面不重播。
+    func restoreBackground() {
+        let id = isBackgroundLocked ? (playingAlbumID ?? backgroundAlbumID)
+                                    : (selectedAlbumID ?? backgroundAlbumID)
+        guard let id else { return }
+        backgroundAlbumID = id
+        Task { await feed(id: id, duration: 0.8, force: true) }
+    }
+
+    private func feed(id: String, cover: String? = nil,
+                      duration: Double, force: Bool = false) async {
+        let resolved = cover ?? albums.first { $0.id == id }?.cover
+            ?? MusicStore.shared.album(id)?.cover
+        if let source = ArtworkSource.fromCover(resolved) {
+            await coordinator.updateCenterArtwork(
+                id: id, source: source, force: force, duration: duration)
+        } else {
+            coordinator.clearCenterArtwork()
+        }
+    }
+}

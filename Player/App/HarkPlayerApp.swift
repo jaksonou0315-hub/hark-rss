@@ -51,6 +51,8 @@ struct RootView: View {
     @ObservedObject private var favNav = FavoritesNav.shared
     @State private var favSearch = false     // follows favNav.inFolder only while 文件源 is the visible tab
     @ObservedObject private var music = MusicPresence.shared
+    /// 歌手页 / 专辑页 / 播放器共用的背景引擎，只在根部创建一次
+    @StateObject private var artworkEngine = CinematicArtworkBackgroundEngine()
     /// 在媒体库里停在音乐页面时，右下角搜索换成只搜音乐
     @State private var searchMusic = false
     /// 1.23.399 停在电台通道时，右下角搜索只搜电台（收藏 + 全部电台，不显示其他）
@@ -82,6 +84,7 @@ struct RootView: View {
                 Tab(value: 4, role: .search) { LibrarySearchView() }
             }
         }
+        .environmentObject(artworkEngine)
         // 1.23.490 电子书/漫画全屏页底部菜单点根项：切到对应根 tab（cover 那边随后 dismiss）
         .onReceive(NotificationCenter.default.publisher(for: .harkSwitchRootTab490)) { n in
             if let t = n.object as? Int { tab = t; if t != 4 { lastTab = t } }
@@ -134,7 +137,7 @@ struct RootView: View {
         .minimizingTabBar()
         .modifier(MusicAccessory(active: music.active))
         // 1.23.252 第四阶段：音乐播放页 = 同层覆盖层，从迷你条展开（不再是 sheet）；底部标签栏不动，展开后被盖住
-        .overlay { MusicExpandHost() }
+        .overlay { MusicExpandHost().environmentObject(artworkEngine) } // 496 播放器覆盖层在 TabView 注入范围外，单独注入同一引擎防 EnvironmentObject 缺失崩溃
         .background { RadioPlayerPresenter() }     // 1.23.279 电台在放时迷你条打开电台播放页
         .background { PodcastPlayerPresenter() }   // 播客在放时迷你条打开奶油播客播放页（与播客主页 / 详情同一页）
         .modifier(MusicDeleteHost())

@@ -275,6 +275,7 @@ struct MusicAlbumView: View {
     @State private var likeCache = MusicDerivedCache<[MusicAlbum]>()
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
+    @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
     private var aid: String { job.moved[albumId] ?? albumId }
     private func sel(_ t: MusicTrack) -> MusicSelect {
         MusicSelect(on: selecting, picked: picked.contains(t.id),
@@ -297,8 +298,24 @@ struct MusicAlbumView: View {
         let top: CGFloat = MusicLG.safeTop + 52
         let heroH: CGFloat = top + side + side * 0.08 + 3   // 1.23.383 专辑名与海报距离减半（倒影区 0.16→0.08）
         ZStack(alignment: .top) {
-            // 1.23.449 专辑详情背景：海报模糊+黑遮罩+取色光影
-            BackgroundCrossfade(key: store.album(aid)?.cover ?? "").ignoresSafeArea()
+            // 专辑详情背景：CinematicArtworkBackgroundEngine（加载/取色/模糊/切换全在引擎）
+            CinematicArtworkBackground(engine: artworkEngine)
+                .task(id: store.album(aid)?.cover ?? "") {
+                    if let source = ArtworkSource.fromCover(store.album(aid)?.cover) {
+                        await artworkEngine.setArtwork(source)
+                    } else {
+                        artworkEngine.clear() // 496 无封面不留上一张专辑的共享背景
+                    }
+                }
+                // 496 播放器覆盖层里切到别的专辑后收起，共享背景要回到本专辑封面（task id 没变不会自己重跑）
+                .onChange(of: MusicExpand.shared.presented) { _, presented in
+                    guard !presented else { return }
+                    Task {
+                        if let source = ArtworkSource.fromCover(store.album(aid)?.cover) {
+                            await artworkEngine.setArtwork(source)
+                        } else { artworkEngine.clear() }
+                    }
+                }
         if wideAlbum, let a = store.album(aid) {
             albumWide(a)
         } else {
@@ -906,6 +923,7 @@ struct MusicArtistView: View {
     @State private var photoPick = false
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
+    @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
 
     /// 1.23.252 补 推入时就用已缓存的照片地址（第一帧就是歌手照，不从专辑封面换过去），并预取模糊背景 + 主色
     init(name: String) {
@@ -940,7 +958,26 @@ struct MusicArtistView: View {
             // 纯黑底+封面+50+blur42+opacity0.48+黑渐变0.35→0.72→底纯黑（492 组件）。
             // 喂图按 Cinematic 歌手页规则：第一张专辑封面，无专辑时歌手图兜底；顶部大图保留。
             ZStack {
-                BackgroundCrossfade(key: albums.first?.cover ?? photo ?? "", fallback: photo)
+                // 歌手页背景：引擎统一处理，喂图第一张专辑封面、歌手照兜底；顶部大图保留
+                CinematicArtworkBackground(engine: artworkEngine)
+                    .task(id: (albums.first?.cover ?? "") + "|" + (photo ?? "")) {
+                        if let source = ArtworkSource.fromCover(albums.first?.cover ?? photo) {
+                            await artworkEngine.setArtwork(
+                                source, fallback: ArtworkSource.fromCover(photo))
+                        } else {
+                            artworkEngine.clear() // 496 无专辑封面也无歌手照时不留上一页背景
+                        }
+                    }
+                    // 496 播放器收起后共享背景回到歌手页喂图（同专辑页）
+                    .onChange(of: MusicExpand.shared.presented) { _, presented in
+                        guard !presented else { return }
+                        Task {
+                            if let source = ArtworkSource.fromCover(albums.first?.cover ?? photo) {
+                                await artworkEngine.setArtwork(
+                                    source, fallback: ArtworkSource.fromCover(photo))
+                            } else { artworkEngine.clear() }
+                        }
+                    }
                 // 顶部轻压一层暗，状态栏/返回与 ⋯ 圆钮在亮照片上仍看得清
                 LinearGradient(stops: [.init(color: .black.opacity(0.22), location: 0),
                                        .init(color: .clear, location: 0.16)],

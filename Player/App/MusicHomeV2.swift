@@ -159,13 +159,13 @@ struct MusicFrostedVeil: View {
     }
 }
 
-/// 1.23.449 音乐主页背景：当前播放封面海报模糊+黑遮罩+取色光影（没在放用主页随机封面，再没有石墨底）
+/// 1.23.497 音乐主页背景：CinematicArtworkBackgroundEngine，只跟 Cover Flow
+/// 中心专辑（MusicHomeV2 防抖后喂图）；继续听/收藏/排行榜共用当前首页背景，
+/// 不各自触发切换。顶部柔和渐变与上下遮罩在引擎视图内。
 struct MusicHomeBackdrop: View {
-    @ObservedObject private var player = MusicPlayer.shared
-    @ObservedObject private var shuffle = MusicHomeBackdropShuffle.shared
+    @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
     var body: some View {
-        BackgroundCrossfade(key: player.current?.cover ?? shuffle.currentCover ?? "")
-            .ignoresSafeArea()
+        CinematicArtworkBackground(engine: artworkEngine)
     }
 }
 
@@ -302,11 +302,18 @@ extension View {
 /// 减弱动态效果时只轻微缩放。NavigationLink / Button 都能用，不影响长按菜单。
 struct MusicHomeAlbumPressStyle: ButtonStyle {
     var border = false
+    /// 按下缩放（Cover Flow 高级交互规格 0.96；其余专辑卡沿用 0.94）
+    var pressedScale: CGFloat = 0.94
+    /// 按下透明度（Cover Flow AlbumPressStyle 规格 0.88；其余专辑卡不降）
+    var pressedOpacity: Double = 1
+    /// 按压弹簧阻尼（Cover Flow 规格 0.65；其余专辑卡沿用 0.68）
+    var pressedDamping: Double = 0.68
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         configuration.label
-            .scaleEffect(pressed ? (reduceMotion ? 0.98 : 0.94) : 1)
+            .scaleEffect(pressed ? (reduceMotion ? max(pressedScale, 0.98) : pressedScale) : 1)
+            .opacity(pressed ? pressedOpacity : 1)
             .offset(y: pressed && !reduceMotion ? 2 : 0)   // 1.23.315 压入玻璃：变小加下沉加影收缩
             .brightness(pressed ? 0.03 : 0)
             .overlay {
@@ -317,7 +324,7 @@ struct MusicHomeAlbumPressStyle: ButtonStyle {
             }
             .shadow(color: Color.white.opacity(pressed ? 0.24 : 0.08),
                     radius: pressed ? 5 : 15)
-            .animation(.spring(response: 0.28, dampingFraction: 0.68), value: pressed)
+            .animation(.spring(response: 0.28, dampingFraction: pressedDamping), value: pressed)
     }
 }
 
@@ -378,6 +385,10 @@ struct MusicHomeV2: View {
     @State private var artistCache = MusicDerivedCache<[ArtistStat]>()
     @State private var recentCache = MusicDerivedCache<[MusicAlbum]>()
     @State private var flowId: String?
+    @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
+    // 1.23.499 统一首页状态：Store 管选中/播放/背景/锁定，
+    // 协调器管去重调用，图片全走统一引擎
+    @State private var homeStore: MusicHomeStore?
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
     private var wide: Bool { MusicLayout.wide(mWidth, hSize) }
@@ -405,7 +416,23 @@ struct MusicHomeV2: View {
             // 1.23.344 滚动收缩走 MusicHomeShrink 隔离订阅，数值与旧版一致
             if !flow.isEmpty {
                 MusicHomeShrink(hero: true) {
-                    MusicHomeFlowHero(albums: flow, current: $flowId, width: contentW + 32, wide: wide)
+                    MusicHomeFlowHero(albums: flow, current: $flowId, width: contentW + 32, wide: wide,
+                                      onPreviewAlbum: { id in homeStore?.previewAlbum(id) },
+                                      // 1.23.508 点击中央专辑真正播放（复用 MusicPlayer，
+                                      // 与专辑页 player.play(album.tracks) 同一入口）；
+                                      // 正在播这张时点按暂停/继续，不重开队列。
+                                      onPlayAlbum: { album in
+                                          if player.current?.albumKey == album.id {
+                                              player.toggle()
+                                          } else {
+                                              player.play(album.tracks)
+                                          }
+                                      },
+                                      // 播放过程中 Cover Flow 显示当前播放专辑
+                                      // （只音乐类；电台/有声书不抢首页中心）
+                                      playingAlbumID: (player.playing && player.current.map {
+                                          store.kind(of: $0) == .music
+                                      } == true) ? player.current?.albumKey : nil)
                         .padding(.horizontal, -16)
                 }
             }
@@ -430,8 +457,28 @@ struct MusicHomeV2: View {
             MusicRegionRow()
         }
         .foregroundStyle(Color.white)
-        // 每次重新进入主页背景重新随机（首次进入不额外换，见 MusicHomeBackdropShuffle）
-        .onAppear { MusicHomeBackdropShuffle.shared.enter() }
+        // 1.23.499 统一状态：滑动中 previewAlbum 只更新已缓存预览颜色不切图，
+        // 停稳（flowId 变化防抖 350ms）selectAlbum 正式切封面；
+        // 播放中背景锁定正在播放专辑，首页滑动不改背景。
+        .task(id: flowId) {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, let flowId else { return }
+            ensureHomeStore().selectAlbum(flowId)
+        }
+        .onChange(of: player.playing) { _, _ in syncPlaybackLock() }
+        .onChange(of: player.current?.id) { _, _ in syncPlaybackLock() }
+        .onChange(of: MusicExpand.shared.presented) { _, presented in
+            guard !presented else { return }
+            syncPlaybackLock()
+            ensureHomeStore().restoreBackground() // 播放器收起后恢复背景
+        }
+        .onAppear {
+            let store = ensureHomeStore()
+            store.syncAlbums(flowAlbums())
+            syncPlaybackLock()
+            if flowId == nil { store.randomBackgroundOnce() } // 没播放且无中心时随机背景一次
+            store.restoreBackground() // 返回首页恢复背景（引擎可能已被专辑页换过）
+        }
     }
 
     /// 轮播：每次打开随机 20 张（同一次运行内顺序不变，与旧版一致）
@@ -441,6 +488,27 @@ struct MusicHomeV2: View {
                                    store.albums.first?.id.hashValue ?? 0, store.albums.last?.id.hashValue ?? 0])
         return flowCache.get(key) {
             Array(LaunchShuffle.shuffled(store.albums.sorted { $0.id < $1.id }, salt: 2).prefix(20))
+        }
+    }
+
+    private func ensureHomeStore() -> MusicHomeStore {
+        if let homeStore { return homeStore }
+        let created = MusicHomeStore(engine: artworkEngine)
+        created.syncAlbums(flowAlbums())
+        homeStore = created
+        return created
+    }
+
+    /// 播放状态 → 背景锁定：音乐播放中锁正在播放专辑，
+    /// 暂停/停止恢复跟随选中；电台/有声书不锁首页背景。
+    private func syncPlaybackLock() {
+        let store = ensureHomeStore()
+        if player.playing, let track = player.current,
+           self.store.kind(of: track) == .music {
+            store.playAlbum(track.albumKey, cover: track.cover)
+        } else if store.isBackgroundLocked, !MusicExpand.shared.presented {
+            // 播放器展开时暂停不解锁抢背景，收起时再同步
+            store.stopPlayback()
         }
     }
 
@@ -882,116 +950,229 @@ struct MusicHomeArtistAvatar: View {
 // 1.23.295 按用户 Motion 规格定版几何：中间缩放 1.0、左右 0.80、透视旋转 32°、
 // Spring response 0.45 / damping 0.82（滑动约 450ms），倒影跟随封面同步变化。
 
+/// Cinematic 3D Cover Flow Pro 核心算法：三参数控制卡片空间位置
+/// rotationY 左右旋转、scale 越远越小、zIndex 中央最上。
+struct CoverFlowTransform {
+    let rotationY: Double
+    let scale: CGFloat
+    let opacity: Double
+    let offsetY: CGFloat
+    let zIndex: Double
+    let brightness: Double
+
+    static func calculate(distance: CGFloat, cardWidth: CGFloat) -> CoverFlowTransform {
+        let progress = min(abs(distance) / max(cardWidth, 1), 2.0)
+        let direction = distance < 0 ? 1.0 : -1.0
+        return CoverFlowTransform(
+            rotationY: direction * min(Double(progress * 34), 68),
+            scale: max(0.72, 1.0 - progress * 0.14),
+            opacity: max(0.35, 1.0 - Double(progress) * 0.28),
+            offsetY: progress * 12,
+            zIndex: 10 - Double(progress),
+            brightness: -0.08 * Double(progress))
+    }
+}
+
+/// Cover Flow 位置监听：每卡 midX 汇到父容器统一算最近中心。
+private struct CoverFlowPositionKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat],
+                       nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
+
+/// CinematicCoverFlowPro 横向滚动容器（1.23.505）：
+/// ScrollView + LazyHStack 负间距重叠排布，viewAligned 中央吸附，
+/// GeometryReader distance 实时透视，位置监听最近中心预览，
+/// preview（浏览中）与 selected（吸附定版 current）分离。
+/// 尺寸收敛：规格卡 238x268、容器高 268*1.32=354，在 440 屏会把
+/// 下面内容挤下去约 160pt；专辑封面是方图，卡面取方（238x238，
+/// 440 屏占 54%），倒影可见段收进 28pt，容器高 266（393 屏卡
+/// 212、容器 240），比旧版 192 高约 74，不超屏。
 struct MusicHomeFlowHero: View {
     let albums: [MusicAlbum]
     @Binding var current: String?
+    /// 滑动中最近中心专辑预览（拖动只更新预览颜色，吸附才正式切封面）。
+    var onPreviewAlbum: ((String) -> Void)? = nil
+    /// 点击中央专辑播放（父层复用 MusicPlayer 真实播放逻辑）。
+    var onPlayAlbum: ((MusicAlbum) -> Void)? = nil
+    /// 正在播放的专辑 id：播放中中心同步到它（拖动浏览时不抢，
+    /// 松手吸附停稳后再同步）。
+    var playingAlbumID: String? = nil
     /// 全宽（内容宽 + 两边 16）
     var width: CGFloat
     var wide: Bool
 
-    @State private var pos: Int = 2
-    @State private var dragX: CGFloat = 0
-    @State private var horizontal = false
-    @GestureState private var touching = false
+    @State private var scrollID: String?
+    @State private var previewID: String?
+    /// 吸附定版触觉计数：只在中心专辑真正切换并停稳时 +1，
+    /// 拖动预览不震、首次出现不震（初始 0 不触发）。
+    @State private var centerHapticTrigger = 0
+    /// 用户正在拖动浏览：播放专辑变化先记下，不抢中心。
+    @State private var isBrowsing = false
+    @State private var pendingPlayingID: String?
 
-    private var card: CGFloat { wide ? 214 : min(164, max(124, width * 0.41)) }   // 1.23.329 中间卡稍大：屏宽 46%（393 宽约 181），侧卡 first/step 按卡宽比例同步放大
-    private var first: CGFloat { card * 0.84 }   // 1.23.295 旋转收至 32° 后侧卡变宽，间距略放避免压住中间卡
-    private var step: CGFloat { card * 0.36 }
-    private var selected: MusicAlbum? { albums.indices.contains(pos) ? albums[pos] : albums.first }
+    private var cardWidth: CGFloat { wide ? 238 : min(238, width * 0.54) }
+    private var cardHeight: CGFloat { cardWidth }   // 方封面（规格 268 收敛，见上）
+    private var containerHeight: CGFloat { cardHeight + 28 }
+    private var spacing: CGFloat { -34 * cardWidth / 238 }
+    private var pos: Int {
+        albums.firstIndex { $0.id == (previewID ?? scrollID ?? current) } ?? 0
+    }
+    private var selected: MusicAlbum? {
+        albums.first { $0.id == (previewID ?? scrollID ?? current) } ?? albums.first
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             flow
             dots
             if let a = selected {
-                VStack(spacing: 1) {
-                    Text(a.title.isEmpty ? "未知专辑" : a.title)
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.75)
-                    Text(ArtistAlias.display(a.artist))
-                        .font(.system(size: 12))
-                        .foregroundStyle(MusicHomePalette.textSecondary)
-                        .lineLimit(1).truncationMode(.tail)
+                // 1.23.508 中央卡点按改播放后，进专辑入口移到下方标题
+                // （zoom 来源仍登记在中央卡上，转场不变）
+                NavigationLink(value: MusicZoom.route(a.id, "flow")) {
+                    VStack(spacing: 1) {
+                        Text(a.title.isEmpty ? "未知专辑" : a.title)
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.75)
+                        Text(ArtistAlias.display(a.artist))
+                            .font(.system(size: 12))
+                            .foregroundStyle(MusicHomePalette.textSecondary)
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                 }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+                .buttonStyle(.plain)
+                .accessibilityLabel("查看专辑 \(a.title)")
                 .padding(.horizontal, 32)
                 .padding(.top, 4)
                 .animation(.easeInOut(duration: 0.25), value: pos)
             }
         }
         .foregroundStyle(Color.white)
-        .onAppear { sync(animated: false) }
-        .onChange(of: current) { _, _ in sync(animated: true) }
-        .onChange(of: albums.map(\.id)) { _, _ in sync(animated: false) }
-    }
-
-    /// 拖动时手指与第一张侧卡 1:1 跟随（除数 = first），不再比手指跑得快
-    private var center: CGFloat { CGFloat(pos) - dragX / max(first, 1) }
-    /// 当前最接近居中的卡（触觉反馈触发用）
-    private var nearest: Int { min(max(0, Int(center.rounded())), max(0, albums.count - 1)) }
-
-    private var flow: some View {
-        let c = center
-        return ZStack(alignment: .top) {
-            ForEach(window(c), id: \.self) { i in
-                let d: CGFloat = CGFloat(i) - c
-                if abs(d) <= 4.5 {
-                    flowCard(i, d: d)
-                }
+        .onAppear {
+            sync(animated: false)
+            if let playingAlbumID { syncToPlaying(playingAlbumID) }
+        }
+        .onChange(of: current) { _, newID in
+            guard let newID, newID != scrollID else { return }
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
+                scrollID = newID
             }
         }
-        .frame(width: width, height: card + 28, alignment: .top)
-        .clipped()
-        .contentShape(Rectangle())
-        .gesture(dragGesture)
-        .sensoryFeedback(.selection, trigger: nearest)
-        .onChange(of: touching) { _, t in if !t { endTouch() } }
+        .onChange(of: albums.map(\.id)) { _, _ in sync(animated: false) }
+        .onChange(of: playingAlbumID) { _, newID in
+            guard let newID, albums.contains(where: { $0.id == newID }) else { return }
+            if isBrowsing {
+                pendingPlayingID = newID   // 拖动浏览中不抢，停稳再同步
+            } else {
+                syncToPlaying(newID)
+            }
+        }
         .onDisappear { MusicPagerGate.shared.set(false) }
     }
 
-    private func window(_ c: CGFloat) -> [Int] {
-        guard !albums.isEmpty else { return [] }
-        let mid = Int(c.rounded())
-        let lo = max(0, mid - 5), hi = min(albums.count - 1, mid + 5)
-        guard lo <= hi else { return [] }
-        return Array(lo...hi)
+    private var flow: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: spacing) {
+                ForEach(albums) { album in
+                    GeometryReader { proxy in
+                        let frame = proxy.frame(in: .named("CoverFlowSpace"))
+                        let distance = frame.midX - width / 2
+                        flowCard(album, distance: distance)
+                            .frame(width: cardWidth, height: containerHeight)
+                            .position(x: proxy.size.width / 2,
+                                      y: proxy.size.height / 2)
+                            .preference(key: CoverFlowPositionKey.self,
+                                        value: [album.id: frame.midX])
+                    }
+                    .frame(width: cardWidth, height: containerHeight)
+                    .id(album.id)
+                }
+            }
+            .scrollTargetLayout()
+            .padding(.horizontal, max(0, (width - cardWidth) / 2))
+        }
+        .frame(width: width, height: containerHeight)
+        .scrollIndicators(.hidden)
+        // Inertial Scrolling：原生惯性减速 + viewAligned 中央吸附，不另加手势打断
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: $scrollID, anchor: .center)
+        .coordinateSpace(name: "CoverFlowSpace")
+        .onPreferenceChange(CoverFlowPositionKey.self) { positions in
+            guard let nearest = positions.min(by: {
+                abs($0.value - width / 2) < abs($1.value - width / 2)
+            }) else { return }
+            guard previewID != nearest.key else { return }
+            previewID = nearest.key
+            onPreviewAlbum?(nearest.key)
+        }
+        .onScrollPhaseChange { _, phase in
+            // 横拖暂停外层通道翻页；吸附停稳才定版 selected（Commit），
+            // 拖动中只有 preview，不反复切背景封面。
+            MusicPagerGate.shared.set(phase != .idle)
+            isBrowsing = phase != .idle
+            if phase == .idle, let scrollID, current != scrollID {
+                current = scrollID
+                // Haptic Feedback：吸附定版且中心确实变化才轻震一次；
+                // previewID 拖动变化不走这里，首次 sync 同值也不走这里。
+                centerHapticTrigger += 1
+            }
+            // 停止浏览后同步到播放专辑（拖动期间记下的 pending，
+            // 或播放锁定中浏览到了别张，停稳回到正在播放的专辑；
+            // 背景本来就锁定播放专辑，中心与背景保持一致）
+            if phase == .idle {
+                let target = pendingPlayingID ?? playingAlbumID
+                pendingPlayingID = nil
+                if let target, target != scrollID,
+                   albums.contains(where: { $0.id == target }) {
+                    syncToPlaying(target)
+                }
+            }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: centerHapticTrigger)
     }
 
-    @ViewBuilder private func flowCard(_ i: Int, d: CGFloat) -> some View {
-        let a = albums[i]
-        // 1.23.295 用户参数：中间 1.0、左右 0.80，之后每张再小一点
-        let scale: CGFloat = abs(d) <= 1 ? 1 - abs(d) * 0.20 : max(0.62, 0.80 - (abs(d) - 1) * 0.06)
-        let off: CGFloat = {
-            let ad = abs(d)
-            let r = ad <= 1 ? ad * first : first + (ad - 1) * step
-            return d < 0 ? -r : r
-        }()
-        let face = MusicHomeFlowCard(album: a, width: card, zoom: i == pos,
-                                     rim: Double(max(0, 1 - abs(d) * 1.4)),
-                                     reflection: abs(d) <= 2.5)   // 倒影只建可见的（中间+两侧），远卡不重复加载封面
+    @ViewBuilder private func flowCard(_ a: MusicAlbum, distance: CGFloat) -> some View {
+        let transform = CoverFlowTransform.calculate(distance: distance, cardWidth: cardWidth)
+        let isCenter = a.id == (scrollID ?? current)
+        let face = MusicHomeFlowCard(album: a, width: cardWidth, zoom: isCenter,
+                                     rim: Double(max(0, 1 - abs(distance) / cardWidth * 1.4)),
+                                     reflection: abs(distance) <= cardWidth * 2.5,
+                                     // Focus Highlight：中央封面边缘高光 0.55 + 立体阴影 28（卡内）
+                                     focused: abs(distance) < 25)
         Group {
-            if i == pos {
-                NavigationLink(value: MusicZoom.route(a.id, "flow")) { face }
-                    .buttonStyle(MusicHomeAlbumPressStyle())
+            // Pressed State：按下缩小 0.96、透明度 0.88，spring(0.28, 0.65) 弹性恢复；
+            // ButtonStyle 不拦截横滚拖动，长按菜单 / 侧边点击切换保持原样。
+            // 1.23.508 点击中央专辑开始播放（进专辑走下方标题链接）。
+            if isCenter {
+                Button { onPlayAlbum?(a) } label: { face }
+                    .buttonStyle(MusicHomeAlbumPressStyle(pressedScale: 0.96, pressedOpacity: 0.88, pressedDamping: 0.65))
+                    .disabled(a.tracks.isEmpty)
                     .lockedContextMenu { MusicAlbumMenu(album: a) }
                     .accessibilityAddTraits(.isSelected)
+                    .accessibilityHint("点按播放这张专辑")
             } else {
-                Button { go(to: i) } label: { face }
-                    .buttonStyle(.plain)
+                Button {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
+                        scrollID = a.id
+                    }
+                } label: { face }
+                    .buttonStyle(MusicHomeAlbumPressStyle(pressedScale: 0.96, pressedOpacity: 0.88, pressedDamping: 0.65))
             }
         }
         .accessibilityLabel("\(a.title)，\(a.artist)")
-        .scaleEffect(scale, anchor: .top)
-        // 1.23.295 用户参数：透视旋转 32°（旧 46°），侧卡更正、空间感更真实；倒影在卡内跟随
-        .rotation3DEffect(.degrees(Double(min(max(d, -1), 1)) * -32),
-                          axis: (x: 0, y: 1, z: 0), perspective: 0.45)
-        .offset(x: off, y: card * (1 - scale) * 0.35)
-        // 1.23.315 光学衰减：侧卡变暗降饱和做大气透视，opacity 不再降到幽灵感
-        .brightness(-0.05 * Double(min(abs(d), 2)))
-        .saturation(1 - 0.10 * Double(min(abs(d), 2)))
-        .opacity(max(0.70, 1 - Double(abs(d)) * 0.07))
-        .zIndex(100 - Double(abs(d)))
+        .scaleEffect(transform.scale, anchor: .top)
+        .rotation3DEffect(.degrees(transform.rotationY),
+                          axis: (x: 0, y: 1, z: 0), perspective: 0.42)
+        .offset(y: transform.offsetY)
+        .brightness(transform.brightness)
+        .saturation(1 - 0.10 * Double(min(abs(distance) / cardWidth, 2)))
+        .opacity(transform.opacity)
+        .zIndex(transform.zIndex)
     }
 
     private var dots: some View {
@@ -1014,73 +1195,28 @@ struct MusicHomeFlowHero: View {
         .accessibilityHidden(true)
     }
 
-    // 手势：横拖暂停外层翻页；1.23.292 吸附借鉴 v3 viewAligned 的落点感——
-    // 用 predictedEndTranslation 做速度投影估算松手后会滑到哪，投影落点决定吸附到哪张：
-    // 小拖动回弹原位，正常拖动换 1 张，快速甩动最多 3 张。首尾橡皮筋阻尼。
-    private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .updating($touching) { _, state, _ in state = true }
-            .onChanged { v in
-                if !horizontal {
-                    guard abs(v.translation.width) > abs(v.translation.height) else { return }
-                    horizontal = true
-                    MusicPagerGate.shared.set(true)
-                }
-                let t = v.translation.width
-                let atEdge = (pos == 0 && t > 0) || (pos == albums.count - 1 && t < 0)
-                // 橡皮筋：越拉越紧（导数从 0.6 衰减），比固定 0.35 倍更像系统滚动
-                dragX = atEdge ? (t < 0 ? -1 : 1) * 140 * (1 - exp(-abs(t) / 140)) * 0.6 : t
-            }
-            .onEnded { v in
-                MusicPagerGate.shared.set(false)
-                guard horizontal else { return }
-                horizontal = false
-                // 速度投影：实际位移 + 预测惯性位移的一部分（全用 predicted 会过冲）
-                let inertia = v.predictedEndTranslation.width - v.translation.width
-                let projected = v.translation.width + inertia * 0.55
-                let stepWidth = max(first * 0.9, 1)
-                var steps = Int((abs(projected) / stepWidth).rounded())
-                // 拖够小半张就换一张（不用拖满整张才吸附），但纯轻触/微拖回弹
-                if steps == 0, abs(v.translation.width) > card * 0.22 { steps = 1 }
-                steps = min(steps, 3)
-                go(to: pos + (projected < 0 ? steps : -steps))
-            }
-    }
-
-    private func endTouch() {
-        MusicPagerGate.shared.set(false)
-        if horizontal || dragX != 0 {
-            horizontal = false
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { dragX = 0 }
+    /// 中心同步到正在播放专辑（不在轮播 20 张里则不动中心，
+    /// 背景仍由播放锁定跟随播放专辑）。
+    private func syncToPlaying(_ id: String) {
+        guard albums.contains(where: { $0.id == id }), scrollID != id else { return }
+        previewID = id
+        current = id
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
+            scrollID = id
         }
     }
 
-    private func go(to i: Int) {
-        guard !albums.isEmpty else { return }
-        let k = min(max(0, i), albums.count - 1)
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
-            pos = k
-            dragX = 0
-        }
-        if current != albums[k].id { current = albums[k].id }
-    }
-
-    /// 首次 / 列表变化：current 没定就从第 3 张起步，保证左右两侧都有封面露出
+    /// 首次 / 列表变化：current 没定就从第 3 张起步，定位到选中专辑
     private func sync(animated: Bool) {
         guard !albums.isEmpty else { return }
         if current == nil || !albums.contains(where: { $0.id == current }) {
             let start = min(2, albums.count - 1)
             current = albums[start].id
-            pos = start
+            scrollID = albums[start].id
+            previewID = albums[start].id
             return
         }
-        let i = albums.firstIndex { $0.id == current } ?? 0
-        guard i != pos, dragX == 0 else { return }
-        if animated {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { pos = i }
-        } else {
-            pos = i
-        }
+        if scrollID != current { scrollID = current }
     }
 }
 
@@ -1091,6 +1227,7 @@ private struct MusicHomeFlowCard: View {
     let zoom: Bool
     var rim: Double = 0
     var reflection = true
+    var focused = false   // |distance| < 25pt，边缘高光/阴影聚焦档
 
     private var inset: CGFloat { (width * 0.045).rounded() }
     private var outerR: CGFloat { width * 0.1 }
@@ -1099,7 +1236,7 @@ private struct MusicHomeFlowCard: View {
     var body: some View {
         VStack(spacing: 0) {
             face
-            if reflection { reflectionView } else { Color.clear.frame(height: 28) }
+            if reflection { reflectionView.padding(.top, 3) } else { Color.clear.frame(height: 28) }
         }
         .frame(width: width, height: width + 28, alignment: .top)
         .contentShape(Rectangle())
@@ -1121,7 +1258,16 @@ private struct MusicHomeFlowCard: View {
         .padding(inset)
         .frame(width: width, height: width)
         .background { if rim > 0.01 { glassRim.opacity(rim) } }   // 远卡不建玻璃层
-        .shadow(color: .black.opacity(0.45), radius: 16, y: 12)
+        .overlay {
+            // 边缘高光描边：聚焦 0.55 / 非聚焦 0.2 → 0.02 → 0.25，线宽 1
+            // （只做高光边，不在封面上加 glassEffect；玻璃在封面后方）
+            RoundedRectangle(cornerRadius: outerR, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [Color.white.opacity(focused ? 0.55 : 0.2),
+                                                       Color.white.opacity(0.02),
+                                                       Color.white.opacity(0.25)],
+                                              startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.45), radius: focused ? 28 : 14, y: 16)   // 立体阴影：聚焦 28 / 非聚焦 14
     }
 
     private var glassRim: some View {
@@ -1130,27 +1276,24 @@ private struct MusicHomeFlowCard: View {
             // 1.23.304 Cover Flow 厚玻璃边也走真 Liquid Glass（clear + 淡紫 tint），
             // 只保留白→灰高光描边；3D 旋转下折射稳定性需真机确认
             MusicHomeGlass(shape: shape, tint: MusicHomePalette.glassTint.opacity(0.30))
-            // 参考图玻璃边框：荧光白→灰→电光蓝高光，亮度克制
-            shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.55),
-                                                       Color.white.opacity(0.22),
-                                                       Color.white.opacity(0.40)],
-                                              startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2)
         }
-        .shadow(color: Color.black.opacity(0.40), radius: 12)
     }
 
     private var reflectionView: some View {
+        // 镜面倒影：图高 0.32 倍卡高、y 翻转、遮罩 0.30→0.08→透明；
+        // 可见占位仍收进现有 28pt（间距 3 + 可见 25），不撑高布局挤下面内容
         MusicCover(cover: album.cover, size: width - inset * 2, corner: innerR, gen: (album.title, album.artist))
             .scaleEffect(x: 1, y: -1, anchor: .center)
-            .frame(width: width - inset * 2, height: 28, alignment: .top)
+            .frame(width: width - inset * 2, height: (width - inset * 2) * 0.32, alignment: .top)
             .clipped()
             .mask {
-                // 镜面倒影：顶部有效 alpha 约 0.30 渐隐（alpha 全在 mask，不再叠 opacity 双重压暗）
-                LinearGradient(stops: [.init(color: .white.opacity(0.30), location: 0),
-                                       .init(color: .white.opacity(0.10), location: 0.55),
-                                       .init(color: .clear, location: 1)],
+                LinearGradient(colors: [.white.opacity(0.30),
+                                        .white.opacity(0.08),
+                                        .clear],
                                startPoint: .top, endPoint: .bottom)
             }
+            .frame(width: width - inset * 2, height: 25, alignment: .top)
+            .clipped()
             .blur(radius: 1.2)
             .overlay(alignment: .top) {
                 // 接触影：压扁椭圆 + blur 羽化（旧版径向渐变被椭圆裁出硬边），卡站在地面上不飘
