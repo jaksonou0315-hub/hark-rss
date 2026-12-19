@@ -17,6 +17,12 @@ final class MusicHomeStore: ObservableObject {
 
     private let coordinator: HomeArtworkCoordinator
     private var didRandomBackground = false
+    // 1.23.516 随机海报初始氛围：进首页未播放随机抽真实专辑封面喂同一引擎，
+    // 用户开始滑动浏览（preview）后才允许吸附 Commit 跟随中心专辑，
+    // 初始 task 的 selectAlbum 不抢随机背景；播放锁定不随机。
+    private var randomInitialActive = false
+    private var userBrowsedSinceRandom = false
+    private static let lastRandomKey = "musicHomeLastRandomPosterAlbumID"
     // 1.23.500 预览节流：最近中心 id 去重 + 120ms 时间节流（尾随补发），
     // 避免滑动时高频状态更新触发 SwiftUI 重绘。
     private var lastPreviewID: String?
@@ -47,6 +53,7 @@ final class MusicHomeStore: ObservableObject {
     /// 未缓存不下载不切图；backgroundAlbumID 仍是已 Commit 的背景专辑，
     /// 吸附后 selectAlbum 才正式切封面。播放锁定中浏览不影响背景。
     func previewAlbum(_ id: String) {
+        if randomInitialActive { userBrowsedSinceRandom = true }
         // 三状态分开：selected=正在浏览，playing=正在播放，
         // background=背景使用；预览只动 selected，不动 background/playing。
         if selectedAlbumID != id { selectedAlbumID = id }
@@ -90,12 +97,18 @@ final class MusicHomeStore: ObservableObject {
         lastPreviewID = id
         if selectedAlbumID != id { selectedAlbumID = id }
         guard !isBackgroundLocked else { return }
+        // 随机初始氛围期间、用户还没滑动浏览时，初始吸附不覆盖随机海报
+        if randomInitialActive, !userBrowsedSinceRandom, !force { return }
+        randomInitialActive = false
+        userBrowsedSinceRandom = false
         backgroundAlbumID = id
         Task { await feed(id: id, duration: 0.8, force: force) }
     }
 
     // MARK: 点击播放：背景锁定到正在播放专辑
     func playAlbum(_ id: String, cover: String?) {
+        randomInitialActive = false
+        userBrowsedSinceRandom = false
         playingAlbumID = id
         backgroundAlbumID = id
         isPlaying = true
@@ -125,17 +138,36 @@ final class MusicHomeStore: ObservableObject {
     }
 
     func randomBackground() {
-        guard !isBackgroundLocked else { return }
-        let pool = albums.isEmpty ? MusicStore.shared.albums : albums
-        let candidates = pool.filter { $0.id != backgroundAlbumID && $0.cover != nil }
+        guard !isBackgroundLocked, !isPlaying else { return }
+        // 随机海报来源：全专辑库真实封面（不只轮播 20 张），
+        // 避开上次随机与当前背景，保证每次进首页换一张。
+        let lastRandom = UserDefaults.standard.string(forKey: Self.lastRandomKey)
+        let pool = MusicStore.shared.albums.isEmpty ? albums : MusicStore.shared.albums
+        var candidates = pool.filter {
+            $0.cover != nil && $0.id != backgroundAlbumID && $0.id != lastRandom
+        }
+        if candidates.isEmpty {
+            candidates = pool.filter { $0.cover != nil && $0.id != backgroundAlbumID }
+        }
         guard let album = candidates.randomElement() else { return }
+        UserDefaults.standard.set(album.id, forKey: Self.lastRandomKey)
+        randomInitialActive = true
+        userBrowsedSinceRandom = false
         backgroundAlbumID = album.id
         Task { await feed(id: album.id, cover: album.cover, duration: 0.8) }
+    }
+
+    /// 每次进首页调用：未播放才随机海报换背景，播放中保持锁定不随机。
+    func randomPosterOnEntry() {
+        guard !isPlaying, !isBackgroundLocked else { return }
+        randomBackground()
     }
 
     /// 返回首页 / 播放器收起：恢复当前背景专辑（锁定中是播放专辑，
     /// 否则中心选中专辑），引擎内同封面不重播。
     func restoreBackground() {
+        randomInitialActive = false
+        userBrowsedSinceRandom = false
         let id = isBackgroundLocked ? (playingAlbumID ?? backgroundAlbumID)
                                     : (selectedAlbumID ?? backgroundAlbumID)
         guard let id else { return }

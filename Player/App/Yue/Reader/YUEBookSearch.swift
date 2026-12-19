@@ -88,9 +88,10 @@ struct YUEBookSearchSheet: View {
             .onSubmit(of: .search) { run() }
             .navigationTitle("搜索")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
+            .navigationBarBackButtonHidden(true)   // 518 取消上方返回/完成键，右滑返回，搜索框整宽
             .onDisappear { task?.cancel() }
         }
+        .searchSwipeBack518 { dismiss() }
         .presentationDetents([.medium, .large])
     }
 

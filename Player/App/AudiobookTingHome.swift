@@ -217,16 +217,25 @@ struct AudiobookBar: View {
     }
 }
 
-/// 今日已听 / 连续天数两枚卡片（单独观察统计，分钟变了只重绘这里）
+/// 今日已听 / 连续天数 / 收藏三枚胶囊（1.23.529 收藏加在连续后面，三枚等宽一排）
 struct AudiobookStatChips: View {
     var accent: Color
+    /// 1.23.520 首页一屏缩放（440x956 为 1）
+    var compactK: CGFloat = 1
+    /// 收藏计数与入口用的书单（主页传入；收藏 = 全章已收藏，同 BookMenu 口径）
+    var books: [MusicAlbum] = []
     @ObservedObject private var log = AudiobookListenLog.shared
+    @ObservedObject private var user = MusicUserData.shared
+
+    private var favoriteCount: Int {
+        books.filter { !$0.tracks.isEmpty && $0.tracks.allSatisfy { user.isFavorite($0.id) } }.count
+    }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             todayChip
             streakChip
-            Spacer(minLength: 0)
+            favoriteChip
         }
     }
 
@@ -234,37 +243,69 @@ struct AudiobookStatChips: View {
         let m: Int = log.todayMinutes
         let goal: Int = AudiobookListenLog.goalMinutes
         let v: Double = min(Double(m) / Double(goal), 1)
-        return HStack(spacing: 10) {
-            AudiobookRing(value: v, color: accent)
+        return HStack(spacing: 7) {
+            AudiobookRing(value: v, color: accent, size: 22 * compactK)
             VStack(alignment: .leading, spacing: 2) {
-                Text("今日已听 \(m) 分钟").font(.system(size: 12, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
-                Text("目标 \(goal) 分钟").font(.system(size: 12)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
+                Text("今日已听 \(m) 分").font(.system(size: 11.5, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
+                Text("目标 \(goal) 分").font(.system(size: 11)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .padding(.horizontal, 11).padding(.vertical, 8)
+        .padding(.horizontal, 8).padding(.vertical, 6 * compactK)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: max(38, 40 * compactK))
         .musicGlass(16)
     }
 
     private var streakChip: some View {
         let n: Int = log.streak
-        return HStack(spacing: 10) {
+        return HStack(spacing: 7) {
             Text("🔥").font(.subheadline)
-                .frame(width: 28, height: 28)
+                .frame(width: 22 * compactK, height: 22 * compactK)
                 .background { MusicGlassSurface(shape: Circle(), tint: Color.white.opacity(0.08), clear: true) }
             VStack(alignment: .leading, spacing: 2) {
-                Text("连续 \(n) 天").font(.system(size: 12, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
-                Text("保持住").font(.system(size: 12)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
+                Text("连续 \(n) 天").font(.system(size: 11.5, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
+                Text("保持住").font(.system(size: 11)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .padding(.horizontal, 11).padding(.vertical, 8)
+        .padding(.horizontal, 8).padding(.vertical, 6 * compactK)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: max(38, 40 * compactK))
         .musicGlass(16)
+    }
+
+    /// 收藏胶囊：爱心 + 收藏本数，点进全部书库页的收藏筛选（真实入口）
+    private var favoriteChip: some View {
+        NavigationLink {
+            AudiobookHome(books: books, fullLibrary: true, initialFilter: .favorite)
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(AudiobookTheme.pink)
+                    .frame(width: 22 * compactK, height: 22 * compactK)
+                    .background { MusicGlassSurface(shape: Circle(), tint: Color.white.opacity(0.08), clear: true) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("收藏 \(favoriteCount) 本").font(.system(size: 11.5, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
+                    Text("我的收藏").font(.system(size: 11)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 8).padding(.vertical, 6 * compactK)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: max(38, 40 * compactK))
+            .contentShape(RoundedRectangle(cornerRadius: 16))
+            .musicGlass(16)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("我的收藏，共 \(favoriteCount) 本")
     }
 }
 
 // MARK: 书库筛选
 
 enum AudiobookFilter: Int, CaseIterable, Identifiable {
-    case all, listening, notStarted, finished
+    case all, listening, notStarted, finished, favorite
     var id: Int { rawValue }
     var title: String {
         switch self {
@@ -272,6 +313,7 @@ enum AudiobookFilter: Int, CaseIterable, Identifiable {
         case .listening: return "在听"
         case .notStarted: return "未开始"
         case .finished: return "已听完"
+        case .favorite: return "收藏"
         }
     }
 }

@@ -536,6 +536,7 @@ struct FavoriteFilesSearchView: View {
                 Button("取消", role: .cancel) { delHit = nil }
             } message: { Text(SourceDelete.message) }
             .navigationTitle("搜索收藏")
+            .navigationBarBackButtonHidden(true)   // 518 无返回键，右滑返回
             .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0, path487: $path487) }
             .searchable(text: $q, prompt: "收藏文件夹里的文件名")
             .onChange(of: q) { _, _ in refresh() }
@@ -549,6 +550,7 @@ struct FavoriteFilesSearchView: View {
                         .accessibilityLabel("更新索引")
                 }
             }
+            .searchSwipeBackRoot518()
         }
     }
 

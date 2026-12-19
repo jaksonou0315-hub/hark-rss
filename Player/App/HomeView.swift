@@ -2310,6 +2310,7 @@ struct LibrarySearchView: View {
                 .scrollDismissesKeyboard(.immediately)
             }
             .navigationTitle("搜索")
+            .navigationBarBackButtonHidden(true)   // 518 无返回键，右滑返回
             .searchable(text: $q, prompt: "影片、剧集、类型、文件名")
             .onChange(of: q) { _, _ in runSearch() }
             .onSubmit(of: .search) { remember(q) }
@@ -2333,6 +2334,7 @@ struct LibrarySearchView: View {
                 case .brand(let b): BrandPageView(studio: b)
                 }
             }
+            .searchSwipeBackRoot518()
         }
         .environment(\.detailZoomNS, detailNS)
     }

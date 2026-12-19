@@ -35,7 +35,13 @@ public final class CinematicArtworkBackgroundEngine: ObservableObject {
     private var pendingSourceKey: String? // 496 同封面加载中重复请求（专辑页→播放器）不取消重来
     private var previewToken = UUID() // 502 预览 latest-wins，旧预览不覆盖新预览/Commit
 
-    public init() {}
+    /// 1.23.511 根视图创建的共享引擎弱引用：首页只取引用喂图，
+    /// 不用 @EnvironmentObject 订阅引擎发布（预览色/切换状态每变
+    /// 一次整页玻璃胶囊就重绘抖动）。背景视图仍正常观察引擎。
+    public static weak var shared: CinematicArtworkBackgroundEngine?
+
+    // 524 shared 只认根视图先建的共享引擎；播客专辑页等自有实例不劫持首页喂图
+    public init() { if Self.shared == nil { Self.shared = self } }
 
     /// Preview：拖动中只更新预览颜色层。从已缓存取色结果拿主辅色，
     /// 未缓存不下载、不处理、不切背景图片（保留当前背景图）。
@@ -85,7 +91,7 @@ public final class CinematicArtworkBackgroundEngine: ObservableObject {
                 do {
                     processed = try await processor.process(source, assetData: assetData)
                 } catch {
-                    // 主图失败退回兜底图（歌手页：第一张专辑封面失败 → 歌手照）
+                    // 主图失败退回兜底图（歌手页：大歌手图片失败 → 专辑封面）
                     guard let fallback, fallback.cacheKey != source.cacheKey else { throw error }
                     processed = try await processor.process(fallback, assetData: nil)
                 }

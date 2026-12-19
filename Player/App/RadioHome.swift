@@ -29,7 +29,7 @@ struct MusicRadioSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: 10) {   // 1.23.521 电台首页收一屏
             header   // 460 全 UI 收一档（393 屏宽基准）
             if radio.stations.isEmpty {
                 emptyState
@@ -93,11 +93,11 @@ struct MusicRadioSection: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(greeting)
-                    .font(.system(size: 23, weight: .heavy))
+                    .font(.system(size: 21, weight: .heavy))
                     .foregroundStyle(RadioVintage.cream)
                     .shadow(color: Color.black.opacity(0.35), radius: 6, y: 1)
                 Text("正在收听好声音 · 为你精选 · 实时广播")
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .foregroundStyle(RadioVintage.cream.opacity(0.72))
             }
             Spacer()   // 1.23.408 ⋯ 移到导航栏右上，问候语旁不再放
@@ -165,9 +165,9 @@ struct MusicRadioSection: View {
         if !cats.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    RadioChip(title: "全部", on: cat == "全部") { cat = "全部" }
+                    RadioChip(title: "全部", on: cat == "全部", compact: true) { cat = "全部" }
                     ForEach(cats, id: \.self) { c in
-                        RadioChip(title: c, on: cat == c) { cat = c }
+                        RadioChip(title: c, on: cat == c, compact: true) { cat = c }
                     }
                 }
                 .padding(.vertical, 2)
@@ -178,7 +178,7 @@ struct MusicRadioSection: View {
     // MARK: 热门电台（一行两个宽卡，照定版图；宽屏一行三个）
 
     private var hotSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             RadioSectionHeader(title: "热门电台", link: "查看全部", route: .more, chevron: true)
             hotGrid
         }
@@ -187,7 +187,7 @@ struct MusicRadioSection: View {
     private var hotGrid: some View {
         // 1.23.442 iPad 横屏热门卡不再三列巨卡：按实测宽多列（卡宽约 250），手机两列 / 竖屏三列原样
         let cols: Int = wide ? max(3, Int((width + 12) / 222)) : 3   // 1.23.451 热门卡缩小统一：手机三列
-        let items: [RadioStation] = Array(filtered.prefix(cols * 3))
+        let items: [RadioStation] = Array(filtered.prefix(cols))   // 1.23.521 热门只一行，余下查看全部
         let pid: UUID? = playingId
         let gap: CGFloat = 10
         let cardW: CGFloat = width > 0 ? (width - gap * CGFloat(cols - 1)) / CGFloat(cols) : 170
@@ -219,7 +219,7 @@ struct RadioSectionHeader: View {
     var chevron: Bool = false
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(size: 16.5, weight: .bold)).foregroundStyle(RadioVintage.cream)
+            Text(title).font(.system(size: 15.5, weight: .bold)).foregroundStyle(RadioVintage.cream)
                 .shadow(color: Color.black.opacity(0.35), radius: 6, y: 1)
             Spacer()
             NavigationLink(value: MusicRoute.radio(route)) {
@@ -231,10 +231,11 @@ struct RadioSectionHeader: View {
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(RadioVintage.cream.opacity(0.78))
-                .frame(minHeight: 44)
+                .frame(minHeight: 32)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .hit44(6)
         }
     }
 }
@@ -302,26 +303,26 @@ struct RadioNowCard: View {
     }
 
     private func card(_ s: RadioStation) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .center, spacing: 12) {
-                Button(action: openPlayer) { RadioLogo(station: s, size: 66) }
+                Button(action: openPlayer) { RadioLogo(station: s, size: 78) }   // 1.23.521 logo 加大 66→78
                     .buttonStyle(.plain)
                     .accessibilityLabel("打开播放器")
                 info(s)
                 Spacer(minLength: 4)
                 playButton(s)
             }
-            RadioDialScale(freq: RadioFreq.value(s.name))
+            RadioDialScale(freq: RadioFreq.value(s.name), scale: 0.82)   // 1.23.521 刻度收紧 38→31
             controls(s)
         }
-        .padding(14)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .radioGlass(24, tint: RadioVintage.glassTint)
         .shadow(color: Color.black.opacity(0.30), radius: 20, y: 8)
     }
 
     private func info(_ s: RadioStation) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 if live {
                     Text("直播中")
@@ -336,7 +337,7 @@ struct RadioNowCard: View {
             }
             Button(action: openPlayer) {
                 Text(s.name)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(RadioVintage.cream)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -348,7 +349,7 @@ struct RadioNowCard: View {
                 .foregroundStyle(RadioVintage.cream.opacity(0.78))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            RadioLevel(color: RadioVintage.amberLight, on: live && player.playing, bars: 5, height: 8)
+            RadioLevel(color: RadioVintage.amberLight, on: live && player.playing, bars: 5, height: 6)
         }
     }
 
@@ -371,12 +372,12 @@ struct RadioNowCard: View {
                     ProgressView().tint(RadioVintage.ink)
                 } else {
                     Image(systemName: on ? "pause.fill" : "play.fill")
-                        .font(.system(size: 21, weight: .bold))
+                        .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(RadioVintage.ink)
                         .offset(x: on ? 0 : 2)
                 }
             }
-            .frame(width: 54, height: 54)
+            .frame(width: 48, height: 48)
             .shadow(color: RadioVintage.amber.opacity(0.55), radius: 14, y: 4)
             .contentShape(Circle())
         }
@@ -396,7 +397,7 @@ struct RadioNowCard: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(RadioVintage.cream.opacity(0.8))
             SystemVolumeSlider(tint: UIColor(RadioVintage.amberLight))
-                .frame(width: 76, height: 28)
+                .frame(width: 72, height: 26)
         }
     }
 
@@ -410,7 +411,7 @@ struct RadioNowCard: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(fav ? RadioVintage.amberLight : RadioVintage.cream)
                 .symbolEffect(.bounce, value: fav)
-                .frame(width: 38, height: 38)
+                .frame(width: 34, height: 34)
                 .radioGlassCircle(tint: RadioVintage.glassTint)
                 .contentShape(Circle())
         }
@@ -425,7 +426,7 @@ struct RadioNowCard: View {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(RadioVintage.cream)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 34, height: 34)
                     .radioGlassCircle(tint: RadioVintage.glassTint)
                     .contentShape(Circle())
             }
@@ -440,7 +441,7 @@ struct RadioNowCard: View {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(RadioVintage.cream)
-                .frame(width: 38, height: 38)
+                .frame(width: 34, height: 34)
                 .radioGlassCircle(tint: RadioVintage.glassTint)
                 .contentShape(Circle())
         }
@@ -479,7 +480,7 @@ struct RadioHotCard: View {
     var onRename: (() -> Void)? = nil
     @ObservedObject private var player = MusicPlayer.shared
 
-    private var imgH: CGFloat { width * 0.40 }
+    private var imgH: CGFloat { width * 0.55 }   // 1.23.521 logo 图区加大（440 屏卡宽129：52→71）
 
     var body: some View {
         Button {
@@ -495,7 +496,7 @@ struct RadioHotCard: View {
                 }
                 .frame(width: width, height: imgH)
                 .clipped()
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(station.name)
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(RadioVintage.cream)
@@ -512,11 +513,11 @@ struct RadioHotCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, 8)
-                        .frame(height: 22)
+                        .frame(height: 20)
                         .radioGlassCapsule(tint: RadioVintage.glassTint)
                         .padding(.top, 2)
                 }
-                .padding(10)
+                .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(width: width, alignment: .leading)
@@ -576,7 +577,7 @@ struct RadioHotCard: View {
 // MARK: - 添加电台胶囊 + 收藏圆（暖棕玻璃）
 
 enum RadioHomeMetrics {
-    static let actionHeight: CGFloat = 40   // 460 视觉 44→40，hit44 补触控
+    static let actionHeight: CGFloat = 36   // 460 视觉 44→40，hit44 补触控
 }
 
 struct RadioAddCapsule: View {

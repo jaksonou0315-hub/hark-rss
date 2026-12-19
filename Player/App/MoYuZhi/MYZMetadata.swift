@@ -1005,6 +1005,8 @@ struct PagePickerView: View {
 
 struct SummaryBlock: View {
     let book: Book
+    var matte533 = false      // 533 详情简介卡只磨砂不折射
+    var hideTags533 = false   // 533 标签移到详情顶部
     var onMatch: () -> Void
     @State private var expanded = false
     @State private var width: CGFloat = 0
@@ -1024,14 +1026,21 @@ struct SummaryBlock: View {
                 }
                 .buttonStyle(.plain)
             }
-            if let tags = book.tags, !tags.isEmpty {
+            if !hideTags533, let tags = book.tags, !tags.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) { ForEach(tags, id: \.self) { TagChip(text: $0) } }
                 }
             }
         }
         .padding(13)
-        .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 15, style: .continuous)) }   // 1.23.427 真 Glass.clear
+        .background {
+            if matte533 {
+                RoundedRectangle(cornerRadius: 15, style: .continuous).fill(.white.opacity(0.72))
+                    .overlay { RoundedRectangle(cornerRadius: 15, style: .continuous).fill(.ultraThinMaterial) }
+            } else {
+                Color.clear.glass(in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            }
+        }
     }
 
     @ViewBuilder private func summary(_ s: String) -> some View {

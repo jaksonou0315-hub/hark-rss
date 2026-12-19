@@ -86,6 +86,10 @@ struct RootView: View {
         }
         .environmentObject(artworkEngine)
         // 1.23.490 电子书/漫画全屏页底部菜单点根项：切到对应根 tab（cover 那边随后 dismiss）
+        // 1.23.518 搜索页右滑返回上一页（搜索页已取消上方返回键）
+        .onReceive(NotificationCenter.default.publisher(for: .harkSearchSwipeBack518)) { _ in
+            if tab == 4 { tab = lastTab }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .harkSwitchRootTab490)) { n in
             if let t = n.object as? Int { tab = t; if t != 4 { lastTab = t } }
         }

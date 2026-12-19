@@ -2435,7 +2435,9 @@ struct RadioSearchView: View {
             .environment(\.colorScheme, .dark)
             .navigationTitle("搜索电台")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(true)   // 518 无返回键，右滑返回
             .radioToastHost()
+            .searchSwipeBackRoot518()
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }

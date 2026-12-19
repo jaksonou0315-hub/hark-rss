@@ -109,7 +109,7 @@ enum RadioVintage {
     /// 暖棕页玻璃染色（1.23.454 撤销 452 石墨染色，恢复暖琥珀清玻璃）
     static let glassTint: Color = Color(red: 0.98, green: 0.72, blue: 0.38).opacity(0.16)
     /// 奶油页玻璃染色（奶油白清玻璃，深棕字压得住）
-    static let creamGlassTint: Color = Color(red: 0.99, green: 0.95, blue: 0.87).opacity(0.38)
+    static let creamGlassTint: Color = Color.white.opacity(0.06)   // 523 预览全清玻璃：染色近无，暖色照片背景透出
 
     static var amberGradient: LinearGradient {
         LinearGradient(colors: [amberLight, amber], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -203,16 +203,31 @@ struct RadioVintageBackground: View {
 /// 1.23.394 播放页奶油底分早 / 中 / 晚（无问候语）：晨光奶油偏玫瑰 / 明亮金奶油 / 蜜桃奶油渐深，
 /// 下半渐入暖棕收音机氛围（playerWarmth），深棕字（RadioVintage.ink）。1.23.454 撤销 452 海报背景恢复。
 struct RadioCreamBackground: View {
+    // 523 逐项对齐批准预览：整屏暖色复古照片氛围（用户原图 BgImages467.radio 原比例铺满），
+    // 上半奶油雾面保深棕字可读（顶0.78→中0.52→下0.16），下半照片纹理透过清玻璃控件。
     var body: some View {
         let part: RadioDaypart = RadioDaypart.current
-        return ZStack {
-            LinearGradient(colors: part.playerStops, startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [RadioVintage.amberLight.opacity(part.glow * 0.55), Color.clear],
-                           center: UnitPoint(x: 0.92, y: 0.02), startRadius: 0, endRadius: 420)
-            RadialGradient(colors: [part.softGlow, Color.clear],
-                           center: UnitPoint(x: 0.05, y: 0.95), startRadius: 0, endRadius: 460)
-            LinearGradient(colors: [Color.clear, RadioVintage.brown.opacity(part.playerWarmth)],
-                           startPoint: UnitPoint(x: 0.5, y: 0.55), endPoint: .bottom)
+        return GeometryReader { g in
+            ZStack {
+                LinearGradient(colors: part.playerStops, startPoint: .top, endPoint: .bottom)
+                if let ui = BgImages467.radio {
+                    Image(uiImage: ui)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height)
+                        .clipped()
+                        .opacity(0.92)
+                }
+                LinearGradient(stops: [.init(color: RadioVintage.cream.opacity(0.78), location: 0),
+                                       .init(color: RadioVintage.cream.opacity(0.52), location: 0.42),
+                                       .init(color: RadioVintage.amberLight.opacity(0.18), location: 0.72),
+                                       .init(color: RadioVintage.brown.opacity(0.10), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [RadioVintage.amberLight.opacity(part.glow * 0.65), Color.clear],
+                               center: UnitPoint(x: 0.88, y: 0.04), startRadius: 0, endRadius: 460)
+                RadialGradient(colors: [Color.white.opacity(0.28), Color.clear],
+                               center: UnitPoint(x: 0.18, y: 0.30), startRadius: 0, endRadius: 360)
+            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

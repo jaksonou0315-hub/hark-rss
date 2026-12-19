@@ -32,6 +32,19 @@ struct RadioCreamCover: View {
                 Circle()
                     .stroke(Color.white.opacity(0.35), lineWidth: 1)
                     .padding(size * 0.075)
+                // 523 泡环双层玻璃高光：外环内侧第二道亮边 + 左上弧光
+                Circle()
+                    .stroke(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.10),
+                                                    RadioVintage.amberLight.opacity(0.55)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                            lineWidth: size * 0.008)
+                    .padding(size * 0.035)
+                Circle()
+                    .trim(from: 0.58, to: 0.92)
+                    .stroke(Color.white.opacity(0.75), style: StrokeStyle(lineWidth: size * 0.010, lineCap: .round))
+                    .rotationEffect(.degrees(-38))
+                    .padding(size * 0.018)
+                    .allowsHitTesting(false)
                 Ellipse()
                     .fill(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0)],
                                          startPoint: .top, endPoint: .bottom))
@@ -48,21 +61,34 @@ struct RadioCreamCover: View {
     }
 
     @ViewBuilder private var coverFace: some View {
-        let face: CGFloat = size * 0.86
-        if station.logo != nil {
-            MusicCover(cover: station.logo, size: face, corner: face / 2)
-                .clipShape(Circle())
-        } else {
-            ZStack {
-                RadioSceneFill(name: station.name, width: face, height: face)
-                Text(RadioArt.initial(station.name))
-                    .font(.system(size: face * 0.36, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Color.white.opacity(0.94))
-                    .shadow(color: Color.black.opacity(0.30), radius: face * 0.03, y: face * 0.01)
+        // 523 照预览：玻璃泡内是复古收音机图（现有资产 BgImages467.radio），
+        // 图宽约泡径72%、高约泡径52%居中（预览量测收音机约62%泡宽，资产含场景故略放大裁切），
+        // 不再电台 logo 填圆；台标只作右下小徽标保留识别。
+        let faceW: CGFloat = size * 0.72
+        let faceH: CGFloat = size * 0.52
+        ZStack(alignment: .bottomTrailing) {
+            if let ui = BgImages467.radio {
+                Image(uiImage: ui)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: faceW, height: faceH)
+                    .clipped()
+            } else {
+                RadioSceneFill(name: station.name, width: faceW, height: faceH)
             }
-            .frame(width: face, height: face)
-            .clipShape(Circle())
+            if station.logo != nil {
+                MusicCover(cover: station.logo, size: size * 0.16, corner: size * 0.045)
+                    .overlay { RoundedRectangle(cornerRadius: size * 0.045, style: .continuous)
+                        .stroke(Color.white.opacity(0.85), lineWidth: 1) }
+                    .shadow(color: RadioVintage.brown.opacity(0.35), radius: size * 0.02, y: size * 0.01)
+                    .offset(x: size * 0.03, y: size * 0.03)
+            }
         }
+        .frame(width: faceW, height: faceH)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.07, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: size * 0.07, style: .continuous)
+            .stroke(Color.white.opacity(0.35), lineWidth: 1) }
+        .shadow(color: RadioVintage.brown.opacity(0.38), radius: size * 0.05, y: size * 0.025)
     }
 
     private var fmCapsule: some View {
@@ -77,8 +103,8 @@ struct RadioCreamCover: View {
         .padding(.horizontal, 16 * fit)
         .frame(height: 36 * fit)
         .background {
-            Capsule().fill(RadioVintage.brown.opacity(0.55))
-            RadioGlassSurface(shape: Capsule(), tint: RadioVintage.brown.opacity(0.18), interactive: true)
+            Capsule().fill(RadioVintage.brown.opacity(0.62))
+            RadioGlassSurface(shape: Capsule(), tint: RadioVintage.brown.opacity(0.25), interactive: true)
         }
     }
 
@@ -128,7 +154,7 @@ struct RadioCreamTitle: View {
                     }
                     .padding(.horizontal, 9 * fit)
                     .padding(.vertical, 4 * fit)
-                    .background { Capsule().stroke(RadioVintage.ink.opacity(0.35), lineWidth: 1) }
+                    .background { Capsule().fill(Color.white.opacity(0.38)); Capsule().stroke(RadioVintage.ink.opacity(0.30), lineWidth: 1) }
                     .fixedSize()
                 }
             }
@@ -243,6 +269,7 @@ struct RadioCreamTransport: View {
                 .foregroundStyle(RadioVintage.ink)
                 .frame(width: 72 * fit, height: 72 * fit)
                 .radioGlassCircle(tint: RadioVintage.creamGlassTint)
+                .overlay { Circle().stroke(Color.white.opacity(0.55), lineWidth: 1).padding(5 * fit) }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -266,6 +293,8 @@ struct RadioCreamTransport: View {
             }
             .frame(width: 104 * fit, height: 104 * fit)
             .radioGlassCircle(tint: RadioVintage.creamGlassTint)
+            .overlay { Circle().stroke(Color.white.opacity(0.65), lineWidth: 1.2).padding(6 * fit) }
+            .overlay { Circle().stroke(RadioVintage.amberLight.opacity(0.45), lineWidth: 1).padding(11 * fit) }
             .shadow(color: RadioVintage.brown.opacity(0.28), radius: 18 * fit, y: 6 * fit)
             .contentShape(Circle())
         }

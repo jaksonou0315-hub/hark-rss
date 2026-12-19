@@ -356,15 +356,20 @@ struct YUEListenView: View {
             GeometryReader { geo in
                 // 内容宽：屏宽留左右各 16，iPad 封顶 560 居中
                 let contentW = min(max(geo.size.width - 32, 240), 560)
-                let coverW = min(contentW * 0.34, 132)   // 1.23.460 收一档          // 封面约内容宽 34%，封顶 132，2:3
+                let coverW = min(contentW * 0.34, 132, geo.size.height * 0.19)   // 封面约内容宽 34%，封顶 132，矮屏按高收，2:3
                 let coverH = coverW * 1.5
-                let effFont = min(listenFontSize, max(contentW * 0.045, 14))   // 朗读有效字号封顶防撑卡
+                let effFont = listenFontSize   // 514 字号只作用于固定高文字框内部，不再封顶、不撑布局
                 let mainD = min(contentW * 0.175, 68)            // 主播放键约内容宽 17.5%，封顶 68
                 let sideD = min((contentW - mainD - 40) / 4, 56)   // 四侧键均分剩余（间距 10×4），iPad 封顶 56
                 let ctrlSpacing = (contentW - mainD - sideD * 4) / 4   // 手机 = 10；iPad 多余宽分到间距，总宽仍严格 = 内容宽
                 let pillW = (contentW - 30) / 4                 // 四胶囊均分内容宽，间距 10×3
-                ScrollView {
-                    VStack(spacing: 12) {
+                // 514 所有控件固定：各区块定高，文字卡高度由屏高减固定区得出（与字号/句长无关），
+                // 放大字号只让框内文字滚动，标题/进度/控制/胶囊位置纹丝不动。外层不再滚动。
+                let titleH: CGFloat = 97
+                let extraH: CGFloat = narrator.engine == .kokoro ? 40 : 18   // 错误提示/Kokoro 固定槽位，出现消失不挤控件
+                let fixedH = 11 + (coverH + 13) + titleH + 46 + mainD + extraH + 46 + 70 + 16
+                let textCardH = min(max(geo.size.height - fixedH, 120), 210)
+                VStack(spacing: 10) {
                         Capsule().fill(ink.opacity(0.25)).frame(width: 36, height: 5).padding(.top, 6)
 
                         // 封面 2:3，略大玻璃框在封面之下（真 Glass.clear via .glass，不折射糊图）
@@ -384,19 +389,25 @@ struct YUEListenView: View {
                                 .font(.system(size: min(19, contentW * 0.054), weight: .semibold, design: .serif))
                                 .foregroundStyle(ink).multilineTextAlignment(.center)
                                 .lineLimit(2).minimumScaleFactor(0.75)
-                            if !book.author.isEmpty {
-                                Text(book.author).font(.system(size: 13)).foregroundStyle(subInk)
-                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                .frame(height: 44, alignment: .center)
+                            Text(book.author.isEmpty ? " " : book.author)
+                                .font(.system(size: 13)).foregroundStyle(subInk)
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                                .frame(height: 16)
+                            Group {
+                                if chapterTitle.isEmpty {
+                                    Color.clear
+                                } else {
+                                    Label(chapterTitle, systemImage: "book.fill")
+                                        .font(.system(size: 13, weight: .medium)).foregroundStyle(ink)
+                                        .lineLimit(1).minimumScaleFactor(0.8)
+                                        .padding(.horizontal, 11).frame(maxWidth: contentW, height: 27)
+                                        .glass(in: Capsule())
+                                }
                             }
-                            if !chapterTitle.isEmpty {
-                                Label(chapterTitle, systemImage: "book.fill")
-                                    .font(.system(size: 13, weight: .medium)).foregroundStyle(ink)
-                                    .lineLimit(1).minimumScaleFactor(0.8)
-                                    .padding(.horizontal, 11).frame(maxWidth: contentW, minHeight: 27)
-                                    .glass(in: Capsule())
-                            }
+                            .frame(height: 27)
                         }
-                        .frame(width: contentW)
+                        .frame(width: contentW, height: titleH)
 
                         // 朗读文字玻璃卡：正在朗读 + 当前句高亮 + 后两句
                         VStack(alignment: .leading, spacing: 8) {
@@ -409,24 +420,26 @@ struct YUEListenView: View {
                                     .font(.system(size: 13).monospacedDigit()).foregroundStyle(subInk)
                                     .lineLimit(1)
                             }
-                            Text(clean(narrator.current))
-                                .font(.system(size: effFont, design: .serif)).foregroundStyle(ink)
-                                .lineSpacing(3).minimumScaleFactor(0.6)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(peach.opacity(0.38), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            ForEach(Array(nextSentences.enumerated()), id: \.offset) { _, t in
-                                Text(t).font(.system(size: max(effFont - 2, 12), design: .serif))
-                                    .foregroundStyle(ink.opacity(0.85)).lineSpacing(3)
-                                    .lineLimit(2).minimumScaleFactor(0.7)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            ScrollView(.vertical, showsIndicators: false) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(clean(narrator.current))
+                                        .font(.system(size: effFont, design: .serif)).foregroundStyle(ink)
+                                        .lineSpacing(3)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 8).padding(.vertical, 4)
+                                        .background(peach.opacity(0.38), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    ForEach(Array(nextSentences.enumerated()), id: \.offset) { _, t in
+                                        Text(t).font(.system(size: max(effFont - 2, 12), design: .serif))
+                                            .foregroundStyle(ink.opacity(0.85)).lineSpacing(3)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
                             }
+                            .frame(maxHeight: .infinity)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
-                        .frame(width: contentW)
+                        .frame(width: contentW, height: textCardH)
                         .glass(in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-                        .animation(.easeOut, value: narrator.index)
 
                         // 进度句数（可拖动跳句），宽严格 = 内容宽
                         VStack(spacing: 6) {
@@ -457,8 +470,9 @@ struct YUEListenView: View {
                                 Text("共 \(narrator.sentences.count) 句").lineLimit(1)
                             }
                             .font(.system(size: 11).monospacedDigit()).foregroundStyle(subInk)
+                            .frame(height: 14)
                         }
-                        .frame(width: contentW)
+                        .frame(width: contentW, height: 46)
 
                         // 播放控制玻璃圆钮：总宽严格 = 内容宽，图标按钮径缩放
                         HStack(spacing: ctrlSpacing) {
@@ -479,13 +493,7 @@ struct YUEListenView: View {
                             control("goforward.15", sideD, sideD * 0.42) { narrator.skipParagraph(true) }
                             control("forward.end.fill", sideD, sideD * 0.36) { narrator.skip(1) }
                         }
-                        .frame(width: contentW)
-
-                        if let err = narrator.lastError {
-                            Label("\(err)，本句已改用系统语音", systemImage: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11)).foregroundStyle(.orange).multilineTextAlignment(.center)
-                                .frame(width: contentW)
-                        }
+                        .frame(width: contentW, height: mainD)
 
                         // 语速 / 字号 / 定时 / 声音（声音图标：人在说话），四胶囊均分内容宽
                         HStack(spacing: 10) {
@@ -502,24 +510,33 @@ struct YUEListenView: View {
                             }
                             voicePill(pillW)
                         }
-                        .frame(width: contentW)
+                        .frame(width: contentW, height: 46)
 
-                        if narrator.engine == .kokoro {
-                            HStack(spacing: 8) {
-                                Image(systemName: "server.rack").foregroundStyle(subInk)
-                                TextField("Kokoro 服务器 http://IP:8880", text: $narrator.kokoroServer)
-                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                    .keyboardType(.URL)
+                        // 固定槽位：Kokoro 服务器框 / 错误提示 / 空，三者同高切换不挤控件
+                        Group {
+                            if narrator.engine == .kokoro {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "server.rack").foregroundStyle(subInk)
+                                    TextField("Kokoro 服务器 http://IP:8880", text: $narrator.kokoroServer)
+                                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                        .keyboardType(.URL)
+                                }
+                                .font(.system(size: 13)).foregroundStyle(ink)
+                                .padding(.horizontal, 14).frame(width: contentW, height: 40)
+                                .glass(in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            } else if let err = narrator.lastError {
+                                Label("\(err)，本句已改用系统语音", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11)).foregroundStyle(.orange)
+                                    .lineLimit(1).minimumScaleFactor(0.7)
+                                    .frame(width: contentW, height: extraH)
+                            } else {
+                                Color.clear.frame(width: contentW, height: extraH)
                             }
-                            .font(.system(size: 13)).foregroundStyle(ink)
-                            .padding(.horizontal, 14).frame(width: contentW, height: 40)
-                            .glass(in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                         }
-                    }
-                    .frame(width: contentW)
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 20)
+                        .frame(width: contentW, height: extraH)
                 }
+                .frame(width: contentW, height: geo.size.height - 16, alignment: .top)
+                .frame(maxWidth: .infinity)
             }
         }
         .environment(\.colorScheme, .light)
@@ -562,7 +579,7 @@ struct YUEListenView: View {
 
     private func fontStep(_ width: CGFloat, enabled: Bool, label: String, _ change: @escaping () -> Void) -> some View {
         Button {
-            withAnimation(.easeOut(duration: 0.2)) { change() }
+            change()   // 514 不带布局动画：字号变化只重排文字框内部，控件不上下动
         } label: {
             Color.clear.frame(width: width, height: 46).contentShape(Rectangle())
         }

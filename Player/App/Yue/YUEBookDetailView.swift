@@ -9,6 +9,7 @@ import SwiftUI
 // 已读进度线，目录默认从正在读章列 5 章、可查看全部，当前章蜜桃高亮、章节旁播放圆钮。
 // 液态玻璃 2.0：.glass（Glass.clear）在内容之下，封面盖在略大玻璃框之上不被折射。
 // 491 章节名显示清理（§ 等首尾装饰符号剥掉，YUEChapterTitle491）；顶栏加奶油玻璃底衬防滚动重叠。
+// 532 详情清单：简介13无衬线2行、平面封面112×168、按钮/爱心52等高、删重复时长、目录统一、底栏遮罩。
 struct YUEBookDetailView: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -26,6 +27,7 @@ struct YUEBookDetailView: View {
     // 1.23.444 奶油定版配色（与电子书主页 YUEPhoneHome 一致）
     private static let ink = Color(red: 0.23, green: 0.16, blue: 0.11)
     private static let sub = Color(red: 0.45, green: 0.36, blue: 0.28)
+    private static let introInk = Color(red: 0.54, green: 0.50, blue: 0.45) // #8a7f74
     private static let amber = ReadingHomeView.amber
     private static let peach = Color(red: 0.98, green: 0.83, blue: 0.64)
     private static let creamTint = Color(red: 1.0, green: 0.85, blue: 0.72)
@@ -41,7 +43,7 @@ struct YUEBookDetailView: View {
                 page(book, width: max(0, min(g.size.width - 32, 640)))
                     .frame(maxWidth: .infinity)
                     .padding(.top, isPhone ? 6 : 16)
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 100) // 532 列表底部留 Tab 栏+安全区，末行不被压住
             }
             .scrollIndicators(.hidden)
         }
@@ -73,19 +75,19 @@ struct YUEBookDetailView: View {
     // MARK: 头部玻璃大卡：左封面，右胶囊 / 书名 / 作者 / 简介，底部真实统计
 
     private func headerCard(_ book: YUEBook, width: CGFloat) -> some View {
-        let coverW: CGFloat = min(width * 0.28, 118) // 1.23.459 封面缩小（原 0.34/150）
+        let coverW: CGFloat = isPhone ? min(112, width * 0.313) : 118 // 532 平面封面约112×168（390屏）
         return VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .top, spacing: 13) {
                 cover(book, width: coverW)
                 VStack(alignment: .leading, spacing: 6) {
-                    metaChip(book)
                     Text(book.title)
-                        .font(YUEInk.serif(23, .semibold))
+                        .font(YUEInk.serif(27, .bold))
                         .lineLimit(3)
                         .minimumScaleFactor(0.7)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     authorLine(book)
+                    metaChip(book).padding(.top, 2) // 作者行与 EPUB 标签间距合计8
                     introBlock(book)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,24 +101,14 @@ struct YUEBookDetailView: View {
         .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: Self.creamTint.opacity(0.20))
     }
 
-    /// 2:3 封面盖在略大一圈的透明玻璃框之上（玻璃在封面之下，不折射封面），书脊侧阴影 + 页边高光
+    /// 532 平面封面 2:3 填满（约112×168、圆角10），不再套略大玻璃框/立体书脊留白
     private func cover(_ book: YUEBook, width: CGFloat) -> some View {
-        let height: CGFloat = width * 1.5
-        return ZStack {
-            Color.clear
-                .frame(width: width + 10, height: height + 10)
-                .background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white.opacity(0.35)) }
-                .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Self.creamTint.opacity(0.20))
-            YUECover(book: book)
-                .frame(width: width, height: height)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.18)).frame(width: 5) }
-                .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.35)).frame(width: 1.5) }
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 6)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(book.title)封面")
+        YUECover(book: book)
+            .frame(width: width, height: width * 1.5)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 5)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(book.title)封面")
     }
 
     /// 分类胶囊：只写真实的格式与出版社（有才显示），不编流派
@@ -184,7 +176,7 @@ struct YUEBookDetailView: View {
 
     @ViewBuilder private func introBlock(_ book: YUEBook) -> some View {
         if let intro = introText(book) {
-            let long = intro.text.count > 56 || intro.text.filter { $0 == "\n" }.count >= 4
+            let long = intro.text.count > 36 || intro.text.contains("\n")
             VStack(alignment: .leading, spacing: 2) {
                 if intro.title == "开篇" {
                     Text("开篇")
@@ -192,10 +184,10 @@ struct YUEBookDetailView: View {
                         .foregroundStyle(Self.amber)
                 }
                 Text(intro.text)
-                    .font(YUEInk.serif(13.5))
-                    .lineSpacing(3)
-                    .foregroundStyle(Self.ink.opacity(0.82))
-                    .lineLimit(summaryExpanded ? nil : 4)
+                    .font(.system(size: 13))
+                    .lineSpacing(2)
+                    .foregroundStyle(Self.introInk)
+                    .lineLimit(summaryExpanded ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if long {
@@ -207,9 +199,9 @@ struct YUEBookDetailView: View {
                             Image(systemName: summaryExpanded ? "chevron.up" : "chevron.down")
                                 .font(.caption2.weight(.semibold))
                         }
-                        .font(.subheadline.weight(.medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Self.sub)
-                        .frame(minHeight: 30)
+                        .frame(minHeight: 28)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -304,9 +296,11 @@ struct YUEBookDetailView: View {
     private func readSection(_ book: YUEBook) -> some View {
         let p = library.progress(of: book)
         let pct = min(1, max(0, library.percent(of: book)))
-        let loc = library.locationTitle(of: book)
+        let rawLoc = library.locationTitle(of: book)
+        let chapterNo = (currentChapterPos(book, p) ?? 0) + 1
+        let loc = book.format == .pdf || rawLoc.isEmpty ? rawLoc : "第 \(chapterNo) 章 · \(rawLoc)"
         let title = p.lastRead == nil ? "开始阅读" : "继续阅读"
-        return VStack(spacing: 9) {
+        return VStack(spacing: 16) {
             HStack(spacing: 10) {
             Button { onRead(book) } label: {
                 ZStack {
@@ -332,7 +326,7 @@ struct YUEBookDetailView: View {
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
-                .frame(minHeight: loc.isEmpty ? 48 : 56)
+                .frame(height: 52)
                 .background {
                     Capsule().fill(LinearGradient(colors: [Self.peach, Self.amber],
                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -357,11 +351,6 @@ struct YUEBookDetailView: View {
                                 .frame(width: pct > 0 ? max(4, g.size.width * pct) : 0)
                         }
                     }
-                if pct >= 0.999 {
-                    Text("已读完")
-                } else if library.minutesLeft(of: book) > 0 {
-                    Text("还剩约\(durationText(library.minutesLeft(of: book)))")
-                }
             }
             .font(.caption)
             .foregroundStyle(Self.sub)
@@ -372,17 +361,17 @@ struct YUEBookDetailView: View {
         }
     }
 
-    /// 482 心形收藏圆钮：奶油玻璃圆，实心琥珀=已收藏 / 空心深棕=未收藏，点按即时切换并持久化
+    /// 482 心形收藏钮（532 与继续阅读同高52圆角方块）：奶油玻璃圆，实心琥珀=已收藏 / 空心深棕=未收藏，点按即时切换并持久化
     private func favoriteButton(_ book: YUEBook) -> some View {
         let fav = library.books.first { $0.id == book.id }?.isFavorite ?? book.isFavorite
         return Button { library.toggleFavorite(book) } label: {
             Image(systemName: fav ? "heart.fill" : "heart")
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(fav ? Self.amber : Self.sub)
-                .frame(width: 48, height: 48)
-                .background { Circle().fill(.white.opacity(0.45)) }
-                .glass(in: Circle(), tint: Self.creamTint.opacity(0.25), interactive: true)
-                .contentShape(Circle())
+                .frame(width: 52, height: 52)
+                .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.45)) }
+                .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: Self.creamTint.opacity(0.25), interactive: true)
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(fav ? "取消收藏" : "收藏")
@@ -398,11 +387,8 @@ struct YUEBookDetailView: View {
         return VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("目录")
-                    .font(YUEInk.serif(20, .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
-                Circle().fill(Self.amber).frame(width: 6, height: 6)
-                    .offset(y: -7)
-                    .accessibilityHidden(true)
                 Spacer(minLength: 8)
                 Text("共 \(book.chapters.count) 章")
                     .font(.subheadline)
@@ -422,7 +408,7 @@ struct YUEBookDetailView: View {
                             tocRow(book, item.chapter, pos: item.pos, currentPos: currentPos, started: p.lastRead != nil)
                             if i != visible.count - 1 {
                                 Rectangle().fill(Self.sub.opacity(0.14)).frame(height: 0.6)
-                                    .padding(.leading, 52)
+                                    .padding(.leading, 46)
                             }
                         }
                     }
@@ -487,7 +473,7 @@ struct YUEBookDetailView: View {
                         .foregroundStyle(here ? .white : Self.sub.opacity(done ? 0.65 : 1))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 28, height: 28)
                         .background {
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .fill(here
@@ -498,7 +484,7 @@ struct YUEBookDetailView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
                             Text(c.displayTitle491)
-                                .font(YUEInk.serif(14, here ? .semibold : .regular))
+                                .font(.system(size: 14, weight: here ? .semibold : .regular))
                                 .foregroundStyle(done ? Self.sub.opacity(0.75) : Self.ink)
                                 .lineLimit(2)
                                 .minimumScaleFactor(0.85)
@@ -529,7 +515,7 @@ struct YUEBookDetailView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: here ? 54 : 48)
+                .frame(minHeight: 56)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -539,9 +525,9 @@ struct YUEBookDetailView: View {
                 Image(systemName: "play.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(here ? .white : Self.amber)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 32, height: 32)
                     .background {
-                        Circle().fill(here ? AnyShapeStyle(Self.amber) : AnyShapeStyle(.white.opacity(0.55)))
+                        Circle().fill(here ? AnyShapeStyle(Self.amber) : AnyShapeStyle(Self.peach.opacity(0.45)))
                     }
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
@@ -625,12 +611,8 @@ private struct DetailChrome: ViewModifier {
                 .navigationBarBackButtonHidden(true)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     ZStack {
-                        HStack(spacing: 5) {
-                            Text("书籍详情")
-                                .font(.headline.weight(.medium))
-                            Circle().fill(ReadingHomeView.amber).frame(width: 6, height: 6)
-                                .offset(y: -7)
-                        }
+                        Text("书籍详情")
+                            .font(.headline.weight(.medium))
                         .foregroundStyle(Self.ink)
                         .accessibilityAddTraits(.isHeader)
                         HStack {

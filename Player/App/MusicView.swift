@@ -390,7 +390,7 @@ struct MusicHomeView: View {
         }
         // 1.23.288 音乐主页整页固定深蓝紫极光背景，顶部不再压封面色渐隐
         .posterTopFade(player.current?.cover ?? RandomBG.albumCover(), blur: tab == 6 && !radio && !podcast && kind == .music,
-                       hidden: bookPage || radio || kind == .music)   // 1.23.310 音乐页背景统一深蓝紫，顶部不再叠当前封面色压暗（红/绿封面会染顶栏）
+                       hidden: bookPage || radio || podcast || kind == .music)   // 1.23.525 播客奶油背景延到屏幕顶：顶部海军蓝渐隐罩对播客也隐藏（原漏 podcast，顶栏后露深色色块）；1.23.310 音乐页同理
         // 1.23.348 根背景：音乐通道内由通道统一背景铺（这里只垫静态底防双层镜面）；
         // 加载/空库时直接统一背景；电台/播客/有声书通道垫静态底（各自背景在上层）
         .background { if kind == .music && !radio && !podcast && !channelOn { MusicUnifiedBackdrop() } else { MusicBackdrop() } }
@@ -399,10 +399,11 @@ struct MusicHomeView: View {
         .navigationTitle(radio ? "电台" : podcast ? "播客" : (channelKinds.contains(kind) ? kind.title : "音乐"))
         .navigationBarTitleDisplayMode(channelOn || bookPage ? .inline : .automatic)     // 1.23.272 有声书首页顶部是「晚上好」大标题，导航栏标题改小
         .toolbar(.visible, for: .navigationBar)
+        .tint(podcast ? PodAddTheme.ink : Color.white)   // 1.23.525 播客奶油底上顶栏返回/⋯ 改深棕可读，其他通道白不变
         .modifier(MusicPageMark())
         .toolbar {
             // 1.23.282 通道胶囊放到导航栏中间（返回键和右上 ⋯ 之间），按可用宽度整体缩小
-            if channelOn {
+            if channelOn && isChannelHome && !isSearchPage {
                 ToolbarItem(placement: .principal) {
                     // 1.23.295 主页滚动收缩时胶囊连续淡出（结构/功能不动，滚回顶部恢复）
                     MusicHomeScrollFade(active: kind == .music && tab == 5 && q.isEmpty && !radio && !podcast && !libraryEmpty) {
@@ -410,7 +411,15 @@ struct MusicHomeView: View {
                     }
                 }
             }
+            // 1.23.530 子页左上返回（回音乐主页）；搜索页不显示
+            if !isChannelHome && !isSearchPage {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { withAnimation { tab = 5 } } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("返回")
+                }
+            }
             // 1.23.390 歌手列表页右上三点菜单恢复（345 曾取消，用户要求加回；页内「选择」合并入口保留）
+            if !isSearchPage {
             ToolbarItem(placement: .topBarTrailing) {
                 if radio {
                     // 1.23.408 电台主页：取消右上设置齿轮，问候语旁的菜单移到这里（只这个页面，其他界面不变）
@@ -438,7 +447,9 @@ struct MusicHomeView: View {
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
                 }
             }
+            }
         }
+        .navigationBarBackButtonHidden(!isChannelHome)   // 1.23.530 子页用左上返回回主页、搜索页无返回键(右滑返回)；主页保留系统返回
         .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
         .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
     }
@@ -493,6 +504,13 @@ struct MusicHomeView: View {
     private var channelOn: Bool {
         store.loaded && bookStore.loaded
     }
+
+    /// 1.23.530 顶部一排频道菜单只在每个频道主页显示：音乐主页(tab5)/电台/播客/有声书主页；
+    /// 音乐子页(专辑/歌手/歌曲/歌单/文件夹/MV)只显示左上返回+右上按钮；搜索(q非空)都不显示
+    private var isChannelHome: Bool {
+        radio || podcast || bookPage || (kind == .music && tab == 5 && q.isEmpty)
+    }
+    private var isSearchPage: Bool { !q.isEmpty }
 
     /// 当前选中的通道 key（和胶囊的 key 一样："music" / "audiobook" / "radio" / "podcast"）
     private var selectedKey: String {
@@ -573,7 +591,9 @@ struct MusicHomeView: View {
 
     /// 一个通道一页，各自竖向滚动
     private func channelPage(_ k: String) -> some View {
-        let bottom: CGFloat = player.current == nil ? 30 : 100
+        // 1.23.520 有声书首页已收成一屏（内容约624pt），底部只留20，不再用100把整页撑成可上下滑；
+        // 其他通道页照旧留迷你播放器 clearance
+        let bottom: CGFloat = (k == MusicKind.audiobook.rawValue || k == "radio" || k == "podcast") && q.isEmpty ? 20 : (player.current == nil ? 30 : 100)   // 1.23.528 播客主页一屏同电台/有声书
         // 1.23.282 电台页顶部 22pt 渐隐现在紧贴导航栏：静止时 NOW PLAYING 留在渐隐下面
         let top: CGFloat = k == "radio" ? RadioTopFade.height : 8
         let home: Bool = k == MusicKind.music.rawValue && tab == 5 && q.isEmpty
@@ -1925,8 +1945,14 @@ struct LyricsPane: View {
                                 let isCur = l.id == cur
                                 let dist = curPos.flatMap { c in order[l.id].map { abs($0 - c) } } ?? 0
                                 VStack(alignment: .leading, spacing: 4) {
-                                    if isCur, let w = l.words {
-                                        KaraokeLine(words: w)
+                                    if isCur, l.time != nil {
+                                        // 1.23.517 当前行永远逐字：有逐字数据按字级时间，
+                                        // 只有逐行 LRC 时按本行时长均分到每个字兜底。
+                                        KaraokeLine(line: l,
+                                                    end: order[l.id].flatMap { i in
+                                                        player.lyrics.indices.contains(i + 1) ? player.lyrics[i + 1].time : nil
+                                                    },
+                                                    playing: player.playing)
                                     } else {
                                         Text(l.text)
                                     }
@@ -1983,14 +2009,52 @@ struct LyricsPane: View {
     }
 }
 
-/// 逐字歌词：唱到的字亮起来
+/// 逐字歌词：一个字一个字亮起来（1.23.517 重做）
+/// 旧版三宗罪：TimelineView 每 0.1 秒才刷新一次（10fps，肉眼卡）、
+/// 颜色二值跳变没有过渡、多字一段整段一起亮；只有逐行 LRC 时干脆不逐字。
+/// 新版：每帧 TimelineView 只重绘当前这一行（不整页重绘），
+/// 每段再拆到单字均分该段时长，每字在自己的时长内平滑渐亮；
+/// 无逐字数据按整行时长（到下一行）均分到每个字兜底。暂停时停表不耗电。
 struct KaraokeLine: View {
-    var words: [LyricWord]
+    var line: LyricLine
+    /// 下一行开始时间（本行结束），最后一行 nil
+    var end: Double?
+    var playing: Bool
+
+    /// 单字时间片：(开始, 结束, 字)
+    private var chars: [(Double, Double, String)] {
+        let start = line.time ?? 0
+        let lineEnd = max(start + 0.6, min(end ?? (start + 6), start + 12))
+        var segs: [(Double, Double, String)] = []
+        if let ws = line.words, !ws.isEmpty {
+            for (i, w) in ws.enumerated() {
+                let segEnd = i + 1 < ws.count ? ws[i + 1].time : lineEnd
+                segs.append((w.time, max(w.time + 0.05, segEnd), w.text))
+            }
+        } else {
+            segs = [(start, lineEnd, line.text)]
+        }
+        var out: [(Double, Double, String)] = []
+        for (a, b, text) in segs {
+            let cs = Array(text)
+            guard !cs.isEmpty else { continue }
+            let step = (b - a) / Double(cs.count)
+            for (i, c) in cs.enumerated() {
+                out.append((a + step * Double(i), a + step * Double(i + 1), String(c)))
+            }
+        }
+        return out
+    }
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
+        let cs = chars
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !playing)) { ctx in
             let t = MusicPlayer.shared.liveTime(ctx.date)
-            words.reduce(Text("")) { acc, w in
-                acc + Text(w.text).foregroundColor(w.time <= t ? Color.primary : Color.primary.opacity(0.45))
+            cs.reduce(Text("")) { acc, c in
+                // 每字在自己时长内 smoothstep 渐亮，唱完保持全亮，未唱 0.32
+                let p = min(1, max(0, (t - c.0) / max(0.05, c.1 - c.0)))
+                let eased = p * p * (3 - 2 * p)
+                return acc + Text(c.2).foregroundColor(Color.primary.opacity(0.32 + 0.68 * eased))
             }
         }
     }

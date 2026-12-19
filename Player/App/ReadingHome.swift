@@ -1021,16 +1021,16 @@ struct ReadingRecentGrid: View {
 
 // MARK: - 1.23.229 电子书首页亮色
 
-/// 1.23.462 电子书背景用用户找到的原图（奶油底+右上淡绿/左下淡桃光晕，去玻璃版）；
-/// 取代 413 代码渐变奶油暖底。不要扩大变小：不拉伸、不加额外缩放倍率，
-/// 按原比例 scaledToFill 居中铺满（原图 1125×2438 与 iPhone 屏比几乎一致基本不裁，
-/// 宽屏只裁边不压扁），图下奶油色兜底。全部调用点（主页/书架/详情/听书/声音/
+/// 1.23.535 电子书背景换用户代码包奶油风背景图（704×1520，替换 462 奶油图）；
+/// 不要扩大变小：不拉伸、不加额外缩放倍率，按原比例 scaledToFill 居中铺满
+/// （图比约 0.463，440×956 屏比 0.460 基本不裁，宽屏只裁边不压扁），
+/// 图下代码包底色 #f1e9dc 兜底。全部调用点（主页/书架/详情/听书/声音/
 /// 目录/笔记/编辑/联网/网页/书内搜索）同步，深棕字与透明清玻璃在内容之下不变。
 struct EbookCreamBackground: View {
     var body: some View {
         GeometryReader { g in
             ZStack {
-                Color(red: 0.97, green: 0.94, blue: 0.90)
+                Color(red: 0.945, green: 0.914, blue: 0.863)
                 if let ui = BgImages467.ebook {
                     Image(uiImage: ui)
                         .resizable()

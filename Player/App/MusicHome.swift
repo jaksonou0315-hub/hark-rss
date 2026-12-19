@@ -112,7 +112,7 @@ struct MusicKindChips: View {
             if on { Text(title).font(.subheadline.weight(.semibold)).lineLimit(1) }
         }
         .padding(.horizontal, on ? 16 : 14).frame(height: 44)
-        .foregroundStyle(on ? Color.black : Color.primary)
+        .foregroundStyle(on ? Color.black : (podcast ? PodAddTheme.ink : Color.primary))   // 1.23.525 播客奶油底未选中胶囊图标改深棕（原 primary 在深色环境=白，奶油上看不清）
         .background { chipBackground(on) }
     }
 

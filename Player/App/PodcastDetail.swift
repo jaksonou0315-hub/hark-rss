@@ -91,13 +91,35 @@ struct PodDetailSecondaryStyle: ButtonStyle {
     }
 }
 
-/// 背景：1.23.447 中性深海军蓝整屏渐变（同有声书 AudiobookNavyBackdrop），
-/// 不再取封面色 / 极光光晕；cover 参数保留兼容旧调用（专辑页 / 更多弹窗 / 专辑更多弹窗共用）
+/// 背景：1.23.524 封面颜色（用户指定，不再藏青）。与歌手/专辑/播放器同一套
+/// CinematicArtworkBackgroundEngine：封面模糊扩散 + 主辅色渐变 + 自适应暗度；
+/// 本页自有引擎实例，不污染音乐首页共享背景；无封面/加载中退回藏青不闪黑。
+/// 引擎自带暗度之上再叠一层上下遮罩，白字在亮封面上也可读；玻璃仍液态玻璃 2.0。
 struct PodDetailBackdrop: View {
     var cover: String?
+    @StateObject private var engine = CinematicArtworkBackgroundEngine()
 
     var body: some View {
-        AudiobookNavyBackdrop()
+        ZStack {
+            AudiobookNavyBackdrop()
+            if engine.current != nil {
+                CinematicArtworkBackground(engine: engine)
+                    .transition(.opacity)
+            }
+            // 文字可读遮罩：顶部压暗衬顶栏，底部渐暗衬单集列表，中部透封面色
+            LinearGradient(colors: [.black.opacity(0.22), .clear, .black.opacity(0.42)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+        .animation(.easeInOut(duration: 0.8), value: engine.current?.id)
+        .task(id: cover ?? "") {
+            if let source = ArtworkSource.fromCover(cover) {
+                await engine.setArtwork(source)
+            } else {
+                engine.clear() // 无封面清背景，露出藏青兜底，不留上一节目封面
+            }
+        }
     }
 }
 

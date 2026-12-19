@@ -189,9 +189,11 @@ struct MusicSearchView: View {
             .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一
             .environment(\.colorScheme, .dark)
             .navigationTitle("搜索")
+            .navigationBarBackButtonHidden(true)   // 518 搜索页无返回键，左缘右滑回上一页
             .onChange(of: q) { _, _ in run() }
             .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
             .modifier(MusicNavMark())
+            .searchSwipeBackRoot518()
         }
         .environment(\.detailZoomNS, zoomNS)
         .modifier(MusicStackRoot(id: "search", path: $navPath))      // 1.23.252 补 播放页「前往」推到这个栈

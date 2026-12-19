@@ -26,11 +26,26 @@ struct HarkBottomMenu490: View {
     let items: [HarkBottomMenuItem490]
     var dark: Bool = false
     var onSearch: (() -> Void)? = nil
+    /// 532 浅色页可选底衬：底色约70%不透明+上方24渐隐，列表字不再透过玻璃成噪点
+    var backing: Color? = nil
 
     private var fg: Color { dark ? .white : Color(red: 0.16, green: 0.13, blue: 0.11) }
     private var fgDim: Color { fg.opacity(0.62) }
 
     var body: some View {
+        menuRow
+            .overlay(alignment: .top) {
+                if let backing {
+                    LinearGradient(colors: [backing.opacity(0), backing.opacity(0.55)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 24)
+                        .offset(y: -24)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    private var menuRow: some View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
                 ForEach(items) { item in
@@ -58,6 +73,7 @@ struct HarkBottomMenu490: View {
                 }
             }
             .padding(4)
+            .background { if let backing { Capsule().fill(backing.opacity(0.70)) } }
             .glass(in: Capsule(), interactive: true)
 
             if let onSearch {
@@ -69,6 +85,7 @@ struct HarkBottomMenu490: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .background { if let backing { Circle().fill(backing.opacity(0.70)) } }
                 .glass(in: Circle(), interactive: true)
                 .accessibilityLabel("搜索")
             }
@@ -82,9 +99,9 @@ struct HarkBottomMenu490: View {
 extension View {
     /// 1.23.490 全屏频道页套影视同款底部菜单（safeAreaInset 占高，内容自动让位，一页式页面预算随可用高走）
     func harkBottomMenu490(items: [HarkBottomMenuItem490], dark: Bool = false,
-                           onSearch: (() -> Void)? = nil) -> some View {
+                           onSearch: (() -> Void)? = nil, backing: Color? = nil) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            HarkBottomMenu490(items: items, dark: dark, onSearch: onSearch)
+            HarkBottomMenu490(items: items, dark: dark, onSearch: onSearch, backing: backing)
         }
     }
 }

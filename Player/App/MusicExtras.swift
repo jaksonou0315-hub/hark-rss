@@ -210,8 +210,7 @@ enum Lyrics {
         var offset = 0.0
         if let m = offsetRe.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
            let r = Range(m.range(at: 1), in: text), let v = Double(text[r]) { offset = v / 1000 }
-        var timed: [(Double, String)] = []
-        var wordsFor: [String: [LyricWord]] = [:]
+        var timed: [(Double, String, [LyricWord]?)] = []
         var plain: [String] = []
         for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
@@ -225,9 +224,13 @@ enum Lyrics {
             }
             let lastEnd = ms.last!.range.location + ms.last!.range.length
             var body = (line as NSString).substring(from: lastEnd).trimmed
+            // 1.23.517 逐字时间跟每一行走，不再按歌词文本做字典 key：
+            // 副歌重复行文本相同、逐字时间不同，旧写法后一行覆盖前一行，
+            // 前面几遍副歌拿的是最后一遍的时间，逐字高亮根本对不上。
+            var lineWords: [LyricWord]? = nil
             if let w = words(body, offset: offset) {
                 body = w.map(\.text).joined().trimmed
-                wordsFor[body] = w
+                lineWords = w
             }
             for m in ms {
                 func n(_ i: Int) -> Double {
@@ -239,7 +242,7 @@ enum Lyrics {
                     let f = String(line[r])
                     frac = (Double(f) ?? 0) / pow(10, Double(f.count))
                 }
-                timed.append((max(0, n(1) * 60 + n(2) + frac - offset), body))
+                timed.append((max(0, n(1) * 60 + n(2) + frac - offset), body, lineWords))
             }
         }
         if !timed.isEmpty {
@@ -247,11 +250,11 @@ enum Lyrics {
             let sorted = timed.enumerated().sorted { $0.element.0 != $1.element.0 ? $0.element.0 < $1.element.0 : $0.offset < $1.offset }
                 .map { $0.element }.filter { !$0.1.isEmpty }
             var out: [LyricLine] = []
-            for (t, text) in sorted {
+            for (t, text, w) in sorted {
                 if let last = out.last, let lt = last.time, abs(lt - t) < 0.01, last.translation == nil, last.text != text {
                     out[out.count - 1].translation = text
                 } else {
-                    out.append(LyricLine(id: out.count, time: t, text: text, words: wordsFor[text]))
+                    out.append(LyricLine(id: out.count, time: t, text: text, words: w))
                 }
             }
             return out

@@ -567,15 +567,10 @@ struct DanmakuSearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Text("弹幕").font(.headline)
-                HStack {
-                    Button { dismiss() } label: { Image(systemName: "xmark").font(.title3).frame(width: 44, height: 44) }
-                        .glass(in: Circle(), interactive: true).accessibilityLabel("关闭")
-                    Spacer()
-                }
-            }
-            .padding(.horizontal, 20).padding(.top, 12)
+            // 518 取消上方关闭/返回键，左缘右滑返回；标题居中、搜索框整宽补齐不留空位
+            Text("弹幕").font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20).padding(.top, 16)
             HStack(spacing: 12) {
                 TextField("片名 S01E01", text: $q)
                     .textFieldStyle(.plain).padding(.horizontal, 14).frame(height: 44)
@@ -632,6 +627,7 @@ struct DanmakuSearchView: View {
         .foregroundStyle(.white)
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .searchSwipeBack518 { dismiss() }
         .onAppear { if q.isEmpty { q = store.defaultQuery(); run() } }
     }
 

@@ -1,5 +1,7 @@
 import SwiftUI
 
+// MARK: - 1.23.528 播客主页整理成基本一屏：订阅只一行+查看全部、分类单行横滑、
+// 节目/专辑名单行截断、继续听卡/分类胶囊/封面框换 527 同款强清玻璃。
 // MARK: - 1.23.377 播客主页照参考图改版：奶油白杂志风（我的播客 / 继续听大卡 / 最近更新横滑 /
 // 我的书架分类胶囊 / 订阅播客网格），液态玻璃 2.0 透明清玻璃，字号按手机屏宽收小自动缩字。
 // 功能不变：搜索、⋯（订阅源 / 导入记录 / OPML 导入导出 / 刷新全部）、继续听、最近收听展开、
@@ -34,7 +36,7 @@ struct MusicPodcastSection: View {
 
     var body: some View {
         let m = PodMetrics(width: width, regular: hSize == .regular)
-        VStack(alignment: .leading, spacing: m.f(22)) {
+        VStack(alignment: .leading, spacing: m.f(16)) {
             PodHomeTopBar(m: m, alert: store.failedCount > 0, onMore: toggleMenu)
             continueBlock(m)
             PodRecentUpdates(m: m, openPlayer: { showPlayer = true })
@@ -61,7 +63,7 @@ struct MusicPodcastSection: View {
     }
 
     @ViewBuilder private func continueBlock(_ m: PodMetrics) -> some View {
-        VStack(alignment: .leading, spacing: m.f(12)) {
+        VStack(alignment: .leading, spacing: m.f(10)) {
             HStack(alignment: .firstTextBaseline) {
                 Text("继续听").font(.system(size: m.f(20), weight: .bold, design: .serif))
                 Spacer()
@@ -128,7 +130,7 @@ struct PodHomeTopBar: View {
             NavigationLink(value: MusicRoute.podcastPage(.search(""))) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 15, weight: .medium)).foregroundStyle(PodAddTheme.ink)
-                    .frame(width: 38, height: 38).podAddGlassCircle()
+                    .frame(width: 38, height: 38).podPlayerGlassCircle()
             }
             .buttonStyle(PodPressStyle())
             .hit44(3)
@@ -136,7 +138,7 @@ struct PodHomeTopBar: View {
             Button(action: onMore) {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .semibold)).foregroundStyle(PodAddTheme.ink)
-                    .frame(width: 38, height: 38).podAddGlassCircle()
+                    .frame(width: 38, height: 38).podPlayerGlassCircle()
                     .overlay(alignment: .topTrailing) {
                         if alert {
                             Circle().fill(PodAddTheme.bad).frame(width: 9, height: 9)
@@ -252,17 +254,17 @@ struct PodContinueCard: View {
                     MusicCover(cover: x.episode.image ?? x.show.artwork, size: m.f(68), corner: m.f(13),
                                gen: (x.show.title, x.show.author))
                         .padding(4)
-                        .background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: m.f(17), style: .continuous), lite: true) }
+                        .background { PodPlayerGlassBG(shape: RoundedRectangle(cornerRadius: m.f(17), style: .continuous)) }
                     VStack(alignment: .leading, spacing: 5) {
                         Text("播客 · " + x.show.title)
                             .font(.system(size: m.f(11), weight: .medium)).foregroundStyle(PodAddTheme.ink2)
                             .lineLimit(1).minimumScaleFactor(0.8)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .podAddGlassCapsule(lite: true)
+                            .podPlayerGlassCapsule()
                         Text(x.episode.title)
                             .font(.system(size: m.f(16), weight: .bold, design: .serif))
-                            .lineLimit(2).minimumScaleFactor(0.85)
-                            .multilineTextAlignment(.leading)
+                            .lineLimit(1).truncationMode(.tail)
+                            .frame(height: m.f(20), alignment: .leading)
                         Text(meta(x)).font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
                         PodBar(frac: frac, cream: true)
                         HStack {
@@ -283,7 +285,7 @@ struct PodContinueCard: View {
                     .font(.system(size: m.f(18), weight: .bold)).foregroundStyle(PodAddTheme.ink)
                     .offset(x: now && player.playing ? 0 : 2)
                     .frame(width: m.f(44), height: m.f(44))
-                    .podAddGlassCircle()
+                    .podPlayerGlassCircle()
                     .contentShape(Circle())
             }
             .buttonStyle(PodPressStyle())
@@ -291,7 +293,7 @@ struct PodContinueCard: View {
             .accessibilityLabel(now && player.playing ? "暂停" : "继续收听")
         }
         .padding(m.f(14))
-        .podAddGlass(m.f(24))
+        .podPlayerGlass(m.f(24))
     }
 
     private var emptyCard: some View {
@@ -310,7 +312,7 @@ struct PodContinueCard: View {
         }
         .padding(m.f(16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .podAddGlass(m.f(24))
+        .podPlayerGlass(m.f(24))
     }
 
     private func meta(_ x: PodcastStore.Latest) -> String {
@@ -351,7 +353,7 @@ struct PodRecentUpdates: View {
 
     var body: some View {
         let list: [PodcastStore.Latest] = store.latest(12)
-        VStack(alignment: .leading, spacing: m.f(12)) {
+        VStack(alignment: .leading, spacing: m.f(10)) {
             PodSectionHeader(title: "最近更新", trailing: "本周 \(store.weekCount()) 期", m: m)
             if list.isEmpty {
                 Text("添加播客后，新出的单集会出现在这里。")
@@ -388,11 +390,11 @@ struct PodUpdateCard: View {
                 MusicCover(cover: item.episode.image ?? item.show.artwork, size: side, corner: m.f(14),
                            gen: (item.show.title, item.show.author))
                     .padding(3)
-                    .background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: m.f(16), style: .continuous), lite: true) }
+                    .background { PodPlayerGlassBG(shape: RoundedRectangle(cornerRadius: m.f(16), style: .continuous)) }
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: now && player.playing ? "pause.fill" : "play.fill")
                             .font(.system(size: 11, weight: .bold)).foregroundStyle(PodAddTheme.ink)
-                            .frame(width: 31, height: 31).podAddGlassCircle()
+                            .frame(width: 31, height: 31).podPlayerGlassCircle()
                             .padding(7)
                     }
             }
@@ -402,10 +404,10 @@ struct PodUpdateCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.episode.title)
                         .font(.system(size: m.f(12), weight: .medium)).foregroundStyle(PodAddTheme.ink)
-                        .lineLimit(2).minimumScaleFactor(0.85)
-                        .frame(height: m.f(30), alignment: .top)
+                        .lineLimit(1).truncationMode(.tail)
+                        .frame(height: m.f(16), alignment: .leading)
                         .multilineTextAlignment(.leading)
-                    Text(item.show.title).font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
+                    Text(item.show.title).font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink2).lineLimit(1).truncationMode(.tail)
                     Text(meta).font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink3).lineLimit(1)
                 }
                 .frame(width: side + 6, alignment: .leading)
@@ -530,46 +532,6 @@ struct PodListenRow: View {
     }
 }
 
-/// 分类胶囊换行布局：按自身文字宽度排，满一行换下一行，最多 maxRows 行；
-/// 超出行数的胶囊不占位不显示（选中项已由调用方排到前面，不会被挤掉）。
-struct PodCapsuleFlow: Layout {
-    var spacing: CGFloat = 8
-    var maxRows: Int = 2
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxW = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, row = 1, widest: CGFloat = 0
-        for v in subviews {
-            let sz = v.sizeThatFits(.init(width: maxW, height: nil))
-            if x > 0 && x + sz.width > maxW {
-                if row >= maxRows { break }
-                row += 1; x = 0; y += rowH + spacing; rowH = 0
-            }
-            x += sz.width + spacing
-            rowH = max(rowH, sz.height)
-            widest = max(widest, x - spacing)
-        }
-        return CGSize(width: proposal.width ?? widest, height: y + rowH)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0, row = 1
-        for v in subviews {
-            let sz = v.sizeThatFits(.init(width: bounds.width, height: nil))
-            if x > bounds.minX && x + sz.width > bounds.maxX {
-                if row >= maxRows {
-                    v.place(at: CGPoint(x: bounds.minX, y: bounds.minY), proposal: .init(width: 0, height: 0))
-                    continue
-                }
-                row += 1; x = bounds.minX; y += rowH + spacing; rowH = 0
-            }
-            v.place(at: CGPoint(x: x, y: y), proposal: .init(sz))
-            x += sz.width + spacing
-            rowH = max(rowH, sz.height)
-        }
-    }
-}
-
 // MARK: - 我的书架（分类胶囊筛选 + 订阅播客网格）
 
 struct PodShelf: View {
@@ -603,7 +565,7 @@ struct PodShelf: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: m.f(14)) {
+        VStack(alignment: .leading, spacing: m.f(12)) {
             HStack(alignment: .firstTextBaseline) {
                 Text("我的书架").font(.system(size: m.f(20), weight: .bold, design: .serif))
                 Spacer()
@@ -617,52 +579,40 @@ struct PodShelf: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("订阅播客").font(.system(size: m.f(17), weight: .bold, design: .serif))
                 Spacer()
-                Text("\(filtered.count) 个 ›").font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
+                NavigationLink(value: MusicRoute.podcastPage(.shelf(sel))) {
+                    Text("查看全部 \(filtered.count) 个 ›").font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
+                        .frame(minHeight: 30)
+                }
+                .buttonStyle(.plain)
             }
             if filtered.isEmpty && sel == "收藏" {
                 Text("还没有收藏的节目，在节目页点收藏即可")
                     .font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
                     .frame(maxWidth: .infinity).padding(.vertical, m.f(18))
             }
-            PodShelfGrid(shows: filtered, row: "pshelf-" + sel, m: m, addTile: true)
+            PodShelfGrid(shows: filtered, row: "pshelf-" + sel, m: m, addTile: true, oneRow: true)
         }
     }
 
-    /// 分类胶囊换行排布，最多两行，不横滚、不超出屏幕。
-    /// 选中的分类排到分类最前，保证两行内一定看得见、点得到。
+    /// 1.23.528 分类胶囊单行左右滑动（不再两行换行）；选中分类排到分类最前，
+    /// 横滑时也一眼看得到当前筛选。末尾保留「显示更多」全部分类页入口。
     private var capsuleRow: some View {
         let cats: [String] = categories.sorted { a, b in
             if a == sel { return true }
             if b == sel { return false }
             return false
         }
-        return PodCapsuleFlow(spacing: 8, maxRows: 2) {
-            capsule("全部", icon: nil)
-            capsule("收藏", icon: "heart")
-            capsule("最近更新", icon: "clock")
-            if overflows(cats) { moreCapsule }
-            ForEach(cats, id: \.self) { c in capsule(c, icon: nil) }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 8) {
+                capsule("全部", icon: nil)
+                capsule("收藏", icon: "heart")
+                capsule("最近更新", icon: "clock")
+                ForEach(cats, id: \.self) { c in capsule(c, icon: nil) }
+                moreCapsule
+            }
+            .padding(.vertical, 2)
         }
-        .padding(.vertical, 2)
-    }
-
-    /// 估算胶囊总宽是否超过两行（超出才出「显示更多」入口，入口排在分类前保证看得见）
-    private func overflows(_ cats: [String]) -> Bool {
-        let maxW: CGFloat = (m.width > 0 ? m.width : 390) * 0.98
-        func w(_ t: String, icon: Bool) -> CGFloat {
-            var text: CGFloat = 0
-            for ch in t { text += ch.isASCII ? m.f(7) : m.f(12) }
-            return text + 26 + (icon ? 16 : 0)
-        }
-        var widths: [CGFloat] = [w("全部", icon: false), w("收藏", icon: true), w("最近更新", icon: true)]
-        widths += cats.map { w($0, icon: false) }
-        var x: CGFloat = 0, row = 1
-        for wd in widths {
-            if x > 0 && x + wd > maxW { row += 1; x = 0 }
-            if row > 2 { return true }
-            x += wd + 8
-        }
-        return false
+        .scrollClipDisabled()
     }
 
     private var moreCapsule: some View {
@@ -673,7 +623,7 @@ struct PodShelf: View {
             }
             .foregroundStyle(PodAddTheme.ink)
             .padding(.horizontal, 11).frame(minHeight: 34)
-            .background { PodAddGlassBG(shape: Capsule(), lite: true) }
+            .background { PodPlayerGlassBG(shape: Capsule()) }
             .contentShape(Capsule())
         }
         .buttonStyle(PodPressStyle())
@@ -691,9 +641,11 @@ struct PodShelf: View {
             .padding(.horizontal, 11).frame(minHeight: 34)
             .background {
                 if on {
-                    Capsule().fill(PodAddTheme.ink)   // 1.23.454 奶油风选中黑胶囊白字（回退 452 橙）
+                    Capsule().fill(PodAddTheme.ink)   // 选中黑胶囊白字；加高光边与强玻璃同层次
+                        .overlay { Capsule().stroke(Color.white.opacity(0.55), lineWidth: 1) }
+                        .shadow(color: PodAddTheme.ink.opacity(0.28), radius: 8, y: 4)
                 } else {
-                    PodAddGlassBG(shape: Capsule(), lite: true)
+                    PodPlayerGlassBG(shape: Capsule())
                 }
             }
             .contentShape(Capsule())
@@ -835,13 +787,51 @@ struct PodShelfGrid: View {
     var row: String
     var m: PodMetrics
     var addTile: Bool
+    var oneRow = false
 
     var body: some View {
         let layout: (cols: [GridItem], side: CGFloat) = m.shelfColumns()
+        // 1.23.528 主页只显示一行：按当前列数截取，添加格只在不满一行时占最后一格；
+        // 其余走「查看全部」页（PodcastShelfAllPage 全量网格）。
+        let cap: Int = oneRow ? max(1, layout.cols.count - (addTile && shows.count < layout.cols.count ? 1 : 0)) : shows.count
         LazyVGrid(columns: layout.cols, alignment: .leading, spacing: m.f(18)) {
-            ForEach(shows) { s in PodShelfTile(show: s, row: row, side: layout.side, m: m) }
-            if addTile { PodAddTile(side: layout.side, m: m) }
+            ForEach(Array(shows.prefix(cap))) { s in PodShelfTile(show: s, row: row, side: layout.side, m: m) }
+            if addTile && (!oneRow || shows.count < layout.cols.count) { PodAddTile(side: layout.side, m: m) }
         }
+    }
+}
+
+/// 1.23.528 订阅播客「查看全部」页：承接主页一行之外的全部节目（带当前分类筛选），
+/// 背景同播客主页奶油，网格/封面玻璃与主页同款。
+struct PodcastShelfAllPage: View {
+    var sel: String
+    @ObservedObject private var store = PodcastStore.shared
+
+    private var filtered: [PodcastShow] {
+        switch sel {
+        case "全部": return store.shelf
+        case "收藏": return store.shelf.filter(\.isFav)
+        case "最近更新": return store.shelf.sorted { ($0.latestDate ?? .distantPast) > ($1.latestDate ?? .distantPast) }
+        default: return store.shelf.filter { $0.categoryLabel == sel }
+        }
+    }
+
+    var body: some View {
+        PodMeasure { m in
+            ScrollView {
+                VStack(alignment: .leading, spacing: m.f(14)) {
+                    Text(sel == "全部" ? "订阅播客" : sel).font(.system(size: m.f(24), weight: .bold, design: .serif))
+                    Text("\(filtered.count) 个节目").font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink2)
+                    PodShelfGrid(shows: filtered, row: "pshelf-all-" + sel, m: m, addTile: true)
+                }
+                .frame(maxWidth: m.regular ? 900 : .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, m.f(20))
+                .padding(.top, m.f(10))
+                .padding(.bottom, 120)
+            }
+        }
+        .podPage("查看全部")
     }
 }
 
@@ -857,7 +847,7 @@ struct PodShelfTile: View {
                 MusicCover(cover: show.artwork, size: side - 16, corner: m.f(14), gen: (show.title, show.author))
                     .bookZoomSource(BookZoom.podSrc(show.id, row), corner: m.f(14))
                     .padding(8)
-                    .background { PodAddGlassBG(shape: RoundedRectangle(cornerRadius: m.f(17), style: .continuous), lite: true) }
+                    .background { PodPlayerGlassBG(shape: RoundedRectangle(cornerRadius: m.f(17), style: .continuous)) }
                     .overlay {
                         RoundedRectangle(cornerRadius: m.f(17), style: .continuous)
                             .stroke(LinearGradient(colors: [Color.white.opacity(0.9), Color.white.opacity(0.25)],
@@ -867,8 +857,8 @@ struct PodShelfTile: View {
                     .padding(.bottom, 3)
                 Text(show.title + (show.isFav ? " ★" : ""))
                     .font(.system(size: m.f(13), weight: .medium)).foregroundStyle(PodAddTheme.ink)
-                    .lineLimit(2).minimumScaleFactor(0.85)
-                    .frame(height: m.f(32), alignment: .top)
+                    .lineLimit(1).truncationMode(.tail)
+                    .frame(height: m.f(17), alignment: .leading)
                     .multilineTextAlignment(.leading)
                 Text("\(show.episodes.count) 期 · " + PodcastStore.cadence(show))
                     .font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
@@ -908,12 +898,12 @@ struct PodAddTile: View {
             VStack(spacing: m.f(8)) {
                 Image(systemName: "plus")
                     .font(.system(size: m.f(18), weight: .light)).foregroundStyle(PodAddTheme.ink)
-                    .frame(width: m.f(44), height: m.f(44)).podAddGlassCircle()
+                    .frame(width: m.f(44), height: m.f(44)).podPlayerGlassCircle()
                 Text("添加播客").font(.system(size: m.f(13), weight: .medium))
                 Text("从发现中订阅").font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink2)
             }
             .foregroundStyle(PodAddTheme.ink)
-            .frame(width: side, height: side)
+            .frame(width: side, height: side + m.f(35))
             .background {
                 RoundedRectangle(cornerRadius: m.f(17), style: .continuous)
                     .stroke(PodAddTheme.ink2.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))

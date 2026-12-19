@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 enum PodcastPage: Hashable {
     case add, addRSS, sources, history, opml, export, categories
+    case shelf(String)
     case search(String)
 }
 
@@ -21,6 +22,7 @@ struct PodcastPageView: View {
         case .opml: PodcastOPMLPage()
         case .export: PodcastExportOPMLPage()
         case .categories: PodcastCategoriesPage()
+        case .shelf(let sel): PodcastShelfAllPage(sel: sel)
         case .search(let q): PodcastSearchPage(initial: q)
         }
     }
@@ -452,6 +454,7 @@ struct PodShowRow: View {
 // MARK: - 搜索（30 / 31）
 
 struct PodcastSearchPage: View {
+    @Environment(\.dismiss) private var dismiss518
     var initial: String
     @ObservedObject private var store = PodcastStore.shared
     @ObservedObject private var player = MusicPlayer.shared
@@ -479,6 +482,8 @@ struct PodcastSearchPage: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .podPage("搜索", lake: false)
+        .navigationBarBackButtonHidden(true)   // 518 搜索页取消上方返回键，搜索框本就整宽不留空位
+        .searchSwipeBack518 { dismiss518() }
         .onAppear {
             if q.isEmpty && !initial.isEmpty { q = initial; online() } else if initial.isEmpty { focused = true }
         }
@@ -776,9 +781,11 @@ struct PodcastSearchView: View {
             .tint(PodTheme.acc)
             .navigationTitle("搜索播客")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(true)   // 518 无返回键，右滑返回
             .toolbarBackground(.hidden, for: .navigationBar)
             .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
             .podToastHost()
+            .searchSwipeBackRoot518()
         }
         .task(id: store.shows.map { $0.title + "|" + $0.author }.joined(separator: "\n")) {
             var names: [String] = []

@@ -168,15 +168,14 @@ struct RadioPlayerView: View {
         // 顶栏固定 54（44 触控 + 上下垫）；size 为安全区尺寸（393x852 时约 393x759）。
         let colW: CGFloat = min(size.width * 0.88, size.width >= 700 ? 560 : 520)
         let availH: CGFloat = max(size.height - 54, 320)
-        let coverCap: CGFloat = min(size.width * 0.60, availH * 0.335, 340)
+        let coverCap: CGFloat = min(size.width * 0.64, availH * 0.36, 340)   // 522 预览玻璃泡约 64% 屏宽
         var fit: CGFloat = min(max((availH - coverCap) / 572, 0.72), 1.15, colW / 300)
         var cover: CGFloat = min(coverCap, availH - 572 * fit)
         if cover < 120 {
             cover = 120
             fit = max((availH - cover) / 572, 0.5)
         }
-        fit *= 0.88   // 460 收一档：一屏预算不变，只缩视觉，余量进上下 Spacer
-        cover *= 0.88
+        fit = min(fit, 0.92)   // 522 撤 460 收一档，比例回预览；一屏预算仍由上面公式保
         let gap: CGFloat = 11 * fit
         return VStack(spacing: 0) {
             Spacer(minLength: 0)

@@ -66,6 +66,7 @@ struct YUEReaderView: View {
     @State private var area: CGSize = .zero
     @State private var scrollTarget: Double = 0
     @State private var showListen = false
+    @State private var lastListenSync519 = Date.distantPast   // 519 听书进度同步节流
     @FocusState private var focused: Bool
     @StateObject private var narrator = YUENarrator()
 
@@ -184,7 +185,7 @@ struct YUEReaderView: View {
             YUEListenView(narrator: narrator, book: book, chapterTitle: current.displayTitle491)
                 .presentationDetents([.large])
         }
-        .onChange(of: narrator.index) { _, _ in followNarrator() }
+        .onChange(of: narrator.index) { _, _ in followNarrator(); syncListenProgress519() }
         .onReceive(tick) { _ in
             if scenePhase == .active || narrator.isPlaying { stats.add(seconds: 15) }
         }
@@ -193,7 +194,7 @@ struct YUEReaderView: View {
             if narrator.index + 1 >= narrator.sentences.count { checkFinished() }
         }
         .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) } // 491 锁屏章节名同样清理
-        .onDisappear { narrator.stop() }
+        .onDisappear { if narrator.isActive { library.update(book, chapter: chapter, offset: narrator.progress) }; narrator.stop(); ReadingStore.shared.touch() }
         .animation(.easeOut(duration: 0.25), value: narrator.isActive)
     }
 
@@ -480,6 +481,10 @@ struct YUEReaderView: View {
         let firstLine = mode == .page ? (pages.indices.contains(page) ? pages[page] : "") : ""
         let seed = YUENarrator.split(firstLine).first?.replacingOccurrences(of: "\u{2029}", with: "")
         narrator.start(text: chapterText, from: seed.map { String($0.prefix(12)) })
+        // 519 切书开始收听立即写进度/lastRead，首页继续收听马上换这本，不等翻页
+        lastListenSync519 = .now
+        library.update(book, chapter: chapter, offset: narrator.progress)
+        ReadingStore.shared.touch()
         showListen = true
     }
 
@@ -498,6 +503,13 @@ struct YUEReaderView: View {
         case .underline: a[r].underlineStyle = Text.LineStyle(pattern: .solid, color: Color.accentColor)
         }
         return a
+    }
+
+    /// 519 听书推进时同步进度（5 秒节流写盘）：继续收听的书/进度实时跟，不等翻页或关阅读器
+    private func syncListenProgress519() {
+        guard narrator.isActive, Date.now.timeIntervalSince(lastListenSync519) >= 5 else { return }
+        lastListenSync519 = .now
+        library.update(book, chapter: chapter, offset: narrator.progress)
     }
 
     /// 读到下一页时自动翻页

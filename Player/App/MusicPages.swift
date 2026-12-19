@@ -952,29 +952,31 @@ struct MusicArtistView: View {
         let heroCover = photo ?? latest?.cover
         // 1.23.252 补 歌手照用能拿到的最高清版本（Deezer 1800px，拿不到退回原地址）；先显示已缓存的普通版
         let heroHi = ArtistPhotoStore.hiRes(heroCover)
+        // 1.23.510 歌手页背景沿用引擎，但取色/模糊来源改页面上方大歌手图片（photo 的高清版，
+        // 与顶部大图同一张）；歌手照缺失或加载失败才兜底第一张专辑封面。
+        let bgCover = photo != nil ? heroHi : albums.first?.cover
+        let bgFallback = photo != nil ? albums.first?.cover : nil
         let spellings = alias.spellings(of: name)
         ZStack(alignment: .top) {
-            // 1.23.493 歌手页背景换 Cinematic 参数（用户更正误选）：DynamicAlbumBackground
-            // 纯黑底+封面+50+blur42+opacity0.48+黑渐变0.35→0.72→底纯黑（492 组件）。
-            // 喂图按 Cinematic 歌手页规则：第一张专辑封面，无专辑时歌手图兜底；顶部大图保留。
+            // 1.23.510 歌手页背景沿用引擎代码，喂图改上方大歌手图片取色（不再用第一张专辑封面），
+            // 歌手照缺失/失败才兜底专辑封面；顶部大图保留。
             ZStack {
-                // 歌手页背景：引擎统一处理，喂图第一张专辑封面、歌手照兜底；顶部大图保留
                 CinematicArtworkBackground(engine: artworkEngine)
-                    .task(id: (albums.first?.cover ?? "") + "|" + (photo ?? "")) {
-                        if let source = ArtworkSource.fromCover(albums.first?.cover ?? photo) {
+                    .task(id: (bgCover ?? "") + "|" + (bgFallback ?? "")) {
+                        if let source = ArtworkSource.fromCover(bgCover) {
                             await artworkEngine.setArtwork(
-                                source, fallback: ArtworkSource.fromCover(photo))
+                                source, fallback: ArtworkSource.fromCover(bgFallback))
                         } else {
-                            artworkEngine.clear() // 496 无专辑封面也无歌手照时不留上一页背景
+                            artworkEngine.clear() // 496 无歌手照也无专辑封面时不留上一页背景
                         }
                     }
                     // 496 播放器收起后共享背景回到歌手页喂图（同专辑页）
                     .onChange(of: MusicExpand.shared.presented) { _, presented in
                         guard !presented else { return }
                         Task {
-                            if let source = ArtworkSource.fromCover(albums.first?.cover ?? photo) {
+                            if let source = ArtworkSource.fromCover(bgCover) {
                                 await artworkEngine.setArtwork(
-                                    source, fallback: ArtworkSource.fromCover(photo))
+                                    source, fallback: ArtworkSource.fromCover(bgFallback))
                             } else { artworkEngine.clear() }
                         }
                     }
@@ -1490,8 +1492,14 @@ enum NowPlayingChrome {
     static let top: CGFloat = 56
     /// 大封面圆角（原 12）
     static let corner: CGFloat = 16
-    /// 手机大封面边长：屏宽 56%（393 宽约 220），夹在 170…232
-    static func cover(_ width: CGFloat) -> CGFloat { min(max(width * 0.50, 152), 206) }
+    /// 1.23.509 手机大封面边长加大：屏宽约 74%（440 屏约 326、393 屏约 291），
+    /// 玻璃框再 +16；矮屏按屏高 36% 封顶防挤标题/进度/控制（667 高约 240）。
+    /// 上下 Spacer 吸收增高，上方留白自然收掉。iPad regular 仍走 300 分支不变。
+    @MainActor static func cover(_ width: CGFloat) -> CGFloat {
+        let byWidth = width * 0.74
+        let byHeight = Device.windowSize.height * 0.36
+        return min(max(min(byWidth, byHeight), 220), 340)
+    }
 }
 
 struct NowPlayingView: View {
@@ -1581,7 +1589,7 @@ struct NowPlayingView: View {
                 } else {
                     Spacer(minLength: 12)
                     // 占位：真正的封面画在 overlay 里，按这里的位置摆放，切换时平滑放大/缩回
-                    // 1.23.442 iPad 竖屏封面放大（手机仍 56% 屏宽封顶 232，原样）
+                    // 1.23.442 iPad 竖屏封面放大；1.23.509 手机海报加大到约 74% 屏宽
                     coverSlot(hSize == .regular && Device.windowSize.width >= 700
                               ? 300 : NowPlayingChrome.cover(Device.windowSize.width))
                     Spacer(minLength: 12)

@@ -64,6 +64,13 @@ import SwiftUI
 // 晋江VIP/完结/收藏数垃圾简介（无干净简介不显示那行）；本周柱按固定刻度
 // max(60,每日目标) 分钟满格，不再按最高一天归一化。文案我的书架/我的收藏→更多保留，
 // 不加图里底部菜单。
+// 1.23.535 运用用户代码包（阅读首页 HTML）排版改首页 + 代码包奶油背景图换电子书背景：
+// 继续阅读卡按包（左右边距20、卡圆角22内边距16、封面88×118、正在读纯文字12、书名18、
+// 作者13、引文12、已读/还剩在橙进度条上方、右下深色圆播放钮44）；阅读目标/本周按包
+// （间距12、本周宽124、环60、连续胶囊移右上、目标字13/日期11、本周柱34高星期在柱下）；
+// 书架书本保持531尺寸（440约66×115，与包76×114协调不超屏）、胡桃木层板保留，
+// 我的收藏右下摆件换代码包香薰花瓶图（高约112、不遮书）。既定规则不带回：无问候/日期/加号、
+// 更多/我的收藏文案、一页不滚动、影视款底栏、真实数据、Glass.clear。背景图见 EbookCreamBackground。
 // 本版把定版图（奶油暖底、继续阅读大玻璃卡、阅读目标+本周、我的书架/我的收藏木质层板）
 // 落到真入口本页，数据走阅自己的真实进度与阅读分钟（不写假分钟）；无搜索标识、不加图中底部菜单，
 // 点书进详情（zoom 照旧），继续阅读直达阅读器。
@@ -87,7 +94,7 @@ struct YUEPhoneHome: View {
         // 可用高 < 700（小屏/Dynamic Type 放大）整页等比缩小锚定顶部，最近上架不出屏。
         GeometryReader { g in
             let contentW = min(g.size.width, 640)
-            let scale = min(1, g.size.height / 700)
+            let scale = min(1, g.size.height / 660) // 535 自然高约685(440)/634(393)，小屏等比收
             VStack(alignment: .leading, spacing: 0) {
                 if library.books.isEmpty {
                     Spacer(minLength: 0)
@@ -118,6 +125,7 @@ struct YUEPhoneHome: View {
         .environment(\.colorScheme, .light)
         .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
         .sheet(isPresented: $editingGoal) { YUEGoalSettings().presentationDetents([.height(300)]) }
+        .onAppear { library.objectWillChange.send() }   // 519 返回书架立即按最新 lastRead 刷新继续收听
     }
 
     /// 480 区块间弹性间距：吸收一页多余高度，单段 10…48，不把内容顶出屏
@@ -159,7 +167,7 @@ struct YUEPhoneHome: View {
 
     private func sectionHeader(_ title: String, sub: String? = nil, trailing: String,
                                route: YUEShelfRoute = .shelf, big: Bool = false,
-                               titleSize489: CGFloat = 17) -> some View {
+                               titleSize489: CGFloat = 17, horizontal535: CGFloat = 16) -> some View {
         NavigationLink(value: route) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -191,7 +199,7 @@ struct YUEPhoneHome: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, horizontal535)
         .accessibilityLabel("\(title)，\(trailing)")
     }
 
@@ -199,7 +207,7 @@ struct YUEPhoneHome: View {
 
     @ViewBuilder private func continueSection(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionHeader("继续阅读", trailing: "全部")
+            sectionHeader("继续阅读", trailing: "全部", horizontal535: 20)
             if let b = library.currentlyReading {
                 Button { onRead(b) } label: { continueCard(b, started: true, width: width) }
                     .buttonStyle(.plain)
@@ -216,74 +224,74 @@ struct YUEPhoneHome: View {
         let pct = min(1, max(0, library.percent(of: b)))
         let loc = Self.cleanLoc489(library.locationTitle(of: b))
         // 480 封面约屏宽 23.5%（设计图 24.7%）：393→92×138，440→103×155，iPad 封顶 106
-        let coverW = min(106, max(84, width * 0.235))
-        return HStack(alignment: .top, spacing: 12) {
+        let coverW = min(88, max(72, width * 0.20)) // 535 代码包封面 88×118（440）
+        return HStack(alignment: .top, spacing: 16) {
             cover(b, width: coverW)
                 .bookZoomSource(YUEZoom.src(b.id, "yhome"), corner: 8)
             VStack(alignment: .leading, spacing: 6) {
                 Text(started ? (loc.isEmpty ? "正在读" : "正在读 · \(loc)") : "最近上架 · 还未开始")
-                    .font(.caption.weight(.medium))
+                    .font(.system(size: 12))
                     .foregroundStyle(Self.sub)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .padding(.horizontal, 9)
-                    .frame(height: 22)
-                    .background(Capsule().fill(.white.opacity(0.18)))
                 Text(b.title)
-                    .font(.system(size: 19, weight: .semibold, design: .serif))
+                    .font(.system(size: 18, weight: .semibold, design: .serif))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 let byline = [b.author, b.publisher ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                 if !byline.isEmpty {
-                    Text(byline).font(.footnote).foregroundStyle(Self.sub)
+                    Text(byline).font(.system(size: 13)).foregroundStyle(Self.sub)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
                 if let s = Self.cleanSummary489(b.summary) {
-                    Text("“\(s)”").font(.system(size: 13, design: .serif)).foregroundStyle(Self.sub)
+                    Text("“\(s)”").font(.system(size: 12, design: .serif)).foregroundStyle(Self.sub)
                         .lineLimit(2).minimumScaleFactor(0.85)
                 }
                 Spacer(minLength: 4)
-                Capsule().fill(Color.black.opacity(0.10)).frame(height: 4)
-                    .overlay(alignment: .leading) {
-                        GeometryReader { g in
-                            Capsule().fill(LinearGradient(colors: ([Self.amber.opacity(0.55), Self.amber] as [Color]), startPoint: .leading, endPoint: .trailing)).frame(width: max(4, g.size.width * pct))
-                        }
-                    }
                 HStack {
                     Text("已读 \(Int((pct * 100).rounded()))%")
                     Spacer()
                     Text(pct >= 0.999 ? "已读完" : "还剩 \(Self.leftText474(library.minutesLeft(of: b)))")
                 }
-                .font(.caption)
+                .font(.system(size: 11))
                 .foregroundStyle(Self.sub)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            }
-            VStack(spacing: 4) {
-                Spacer()
-                Image(systemName: "play.fill").font(.body)
-                    .foregroundStyle(Color(white: 0.12))
-                    .frame(width: 40, height: 40)
-                    .glass(in: Circle(), interactive: true)
-                Text("继续 →").font(.caption2).foregroundStyle(Self.sub)
+                .padding(.trailing, 52)
+                Capsule().fill(Color.black.opacity(0.10)).frame(height: 6)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { g in
+                            Capsule().fill(LinearGradient(colors: ([Color(red: 0.98, green: 0.60, blue: 0.20), Color(red: 0.96, green: 0.72, blue: 0.28)] as [Color]), startPoint: .leading, endPoint: .trailing)).frame(width: max(6, g.size.width * pct))
+                        }
+                    }
+                    .padding(.trailing, 52)
             }
         }
-        .padding(12)
-        .frame(minHeight: coverW * 1.5 + 24)
-        .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.white.opacity(0.07)) }
-        .glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .padding(.horizontal, 16)
+        .padding(16)
+        .frame(minHeight: coverW * 118 / 88 + 32)
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "play.fill").font(.system(size: 17))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Color(red: 0.16, green: 0.14, blue: 0.13).opacity(0.95)))
+                .shadow(color: .black.opacity(0.25), radius: 8, x: 0, y: 4)
+                .padding(16)
+                .allowsHitTesting(false)
+        }
+        .background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.07)) }
+        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 20)
         .contentShape(Rectangle())
     }
 
     /// 2:3 封面 + 书脊侧阴影 + 页边高光
     private func cover(_ b: YUEBook, width: CGFloat) -> some View {
         YUECover(book: b)
-            .frame(width: width, height: width * 1.5)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: width, height: width * 118 / 88)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.18)).frame(width: 5) }
             .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.35)).frame(width: 1.5) }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 6)
     }
 
@@ -315,13 +323,13 @@ struct YUEPhoneHome: View {
         // 478 按裁图实测：左卡约占整行 66%、右卡约 32%、间距约 2.5%；
         // 393 屏内容宽 361 时左 236 / 间距 9 / 右 116，同高 150，不超屏。
         GeometryReader { g in
-            HStack(alignment: .top, spacing: 9) {
-                goalCard.frame(width: (g.size.width - 9) * 0.67)
-                weekCard
+            HStack(alignment: .top, spacing: 12) {
+                goalCard
+                weekCard.frame(width: min(124, g.size.width * 0.31)) // 535 代码包本周宽124
             }
         }
-        .frame(height: 150)
-        .padding(.horizontal, 16)
+        .frame(height: 120) // 535 代码包目标行约110-120，531的128收至120
+        .padding(.horizontal, 20)
     }
 
     private var goalDateLine: String {
@@ -333,14 +341,12 @@ struct YUEPhoneHome: View {
         Button { editingGoal = true } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
-                    Image(systemName: "target").font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Self.ink)
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(.white.opacity(0.24)))
-                        .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1))
-                        .overlay(Circle().stroke(Self.ink.opacity(0.16), lineWidth: 0.7).padding(3))
+                    Image(systemName: "target").font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Self.sub)
+                        .frame(width: 18, height: 18)
+                        .overlay(Circle().stroke(Self.sub.opacity(0.55), lineWidth: 1.5))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("阅读目标").font(.system(size: 16, weight: .semibold))
+                        Text("阅读目标").font(.system(size: 13, weight: .medium))
                         Text(goalDateLine)
                             .font(.system(size: 11)).foregroundStyle(Self.sub)
                             .lineLimit(1).minimumScaleFactor(0.8)
@@ -357,16 +363,19 @@ struct YUEPhoneHome: View {
                             .rotationEffect(.degrees(-90))
                         VStack(spacing: 1) {
                             Text("\(Int((stats.todayProgress * 100).rounded()))%")
-                                .font(.system(size: 22, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                             Text("\(stats.todayMinutes) / \(stats.dailyGoal) 分钟")
-                                .font(.system(size: 10)).foregroundStyle(Self.sub)
+                                .font(.system(size: 7.5)).foregroundStyle(Self.sub)
                                 .lineLimit(1).minimumScaleFactor(0.65)
                         }
                     }
-                    .frame(width: 78, height: 78)
+                    .frame(width: 60, height: 60) // 535 代码包环60
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(stats.todayProgress >= 1 ? "目标达成" : "再读 \(max(0, stats.dailyGoal - stats.todayMinutes)) 分钟")
-                            .font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                        (Text(stats.todayProgress >= 1 ? "目标达成" : "再读 ")
+                            + Text(stats.todayProgress >= 1 ? "" : "\(max(0, stats.dailyGoal - stats.todayMinutes))")
+                                .foregroundStyle(Color(red: 0.92, green: 0.45, blue: 0.10))
+                            + Text(stats.todayProgress >= 1 ? "" : " 分钟"))
+                            .font(.system(size: 14, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
                         Text(stats.todayProgress >= 1 ? "今天读得很棒" : "即可完成今日目标")
                             .font(.system(size: 11)).foregroundStyle(Self.sub)
                             .lineLimit(1).minimumScaleFactor(0.75)
@@ -375,29 +384,25 @@ struct YUEPhoneHome: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 30)
+            .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .overlay(alignment: .bottomLeading) {
-                HStack(spacing: 4) {
+            .overlay(alignment: .topTrailing) {
+                HStack(spacing: 3) {
                     Image(systemName: "flame.fill")
-                        .foregroundStyle(Color(red: 0.93, green: 0.52, blue: 0.20))
                     Text(stats.streak > 0 ? "连续阅读 \(stats.streak) 天" : "开始连续阅读")
-                        .foregroundStyle(Self.ink)
                 }
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Color(red: 0.92, green: 0.45, blue: 0.10))
                     .lineLimit(1).minimumScaleFactor(0.8)
-                    .padding(.horizontal, 9)
-                    .frame(height: 21)
-                    .background(Capsule().fill(.white.opacity(0.28)))
-                    .overlay(Capsule().stroke(.white.opacity(0.75), lineWidth: 0.8))
-                    .padding(.leading, 12)
-                    .padding(.bottom, 9)
+                    .padding(.horizontal, 8)
+                    .frame(height: 20)
+                    .background(Capsule().fill(.white.opacity(0.65)))
+                    .overlay(Capsule().stroke(.white.opacity(0.55), lineWidth: 0.8))
+                    .padding(12)
                     .allowsHitTesting(false)
             }
             .background { YUEGoalThickGlass478() }
-            .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -410,41 +415,42 @@ struct YUEPhoneHome: View {
         let peak = max(60, stats.dailyGoal) // 489 固定刻度满格，不按最高一天归一化
         let total = mins.reduce(0, +)
         return VStack(alignment: .leading, spacing: 7) {
-            Text("本周").font(.system(size: 15, weight: .semibold))
+            Text("本周").font(.system(size: 13, weight: .medium))
             // 480 星期标签固定行高整齐一排同基线，柱轨道 52 高底边齐平，零分钟留轨道不飘标签
             HStack(alignment: .top, spacing: 0) {
                 ForEach(0..<7, id: \.self) { i in
                     let today = Calendar.current.isDateInToday(days[i])
                     VStack(spacing: 4) {
-                        Text(["一", "二", "三", "四", "五", "六", "日"][i])
-                            .font(.system(size: 10, weight: today ? .semibold : .regular))
-                            .foregroundStyle(i == 6 || today ? Self.amber : Self.sub)
-                            .frame(height: 14)
                         ZStack(alignment: .bottom) {
-                            Capsule().fill(Color(red: 0.72, green: 0.62, blue: 0.52).opacity(0.22))
-                                .frame(width: 9, height: 52)
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color(red: 0.72, green: 0.62, blue: 0.52).opacity(0.22))
+                                .frame(width: 11, height: 34)
                             if mins[i] > 0 {
-                                Capsule()
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
                                     .fill(LinearGradient(colors: ([Color(red: 0.94, green: 0.70, blue: 0.46),
                                                                   Color(red: 0.88, green: 0.53, blue: 0.26)] as [Color]),
                                                          startPoint: .top, endPoint: .bottom))
-                                    .frame(width: 9, height: max(6, 52 * min(1, CGFloat(mins[i]) / CGFloat(peak))))
+                                    .frame(width: 11, height: max(6, 34 * min(1, CGFloat(mins[i]) / CGFloat(peak))))
                             }
                         }
+                        Text(["一", "二", "三", "四", "五", "六", "日"][i])
+                            .font(.system(size: 10, weight: today ? .semibold : .regular))
+                            .foregroundStyle(today ? Color(red: 0.92, green: 0.45, blue: 0.10) : Self.sub)
+                            .frame(height: 14)
                     }
                     .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: 70, alignment: .top)
+            .frame(height: 52, alignment: .top)
             Label(total >= 60 ? "共 \(total / 60) 小时 \(total % 60) 分" : "共 \(total) 分钟",
                   systemImage: "chart.line.uptrend.xyaxis")
-                .font(.system(size: 11)).foregroundStyle(Self.sub)
+                .font(.system(size: 10)).foregroundStyle(Self.sub)
                 .lineLimit(1).minimumScaleFactor(0.75)
         }
-        .padding(11)
+        .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { YUEWeekThinGlass478() }
-        .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("本周阅读共 \(total) 分钟")
     }
@@ -482,16 +488,16 @@ struct YUEPhoneHome: View {
         let faces = Array(books.prefix(faceCount))
         let spines = Array(books.dropFirst(faceCount).prefix(spineCount))
         let last = books.dropFirst(faceCount + spineCount).first
-        let spineBudget: CGFloat = leaning ? 56 : 50 // 489 书脊约15pt宽(440)总预算
+        let spineBudget: CGFloat = leaning ? 36 : 44 // 531 封面增大后书脊预算收窄保总宽 // 489 书脊约15pt宽(440)总预算
         let widths = spineWidths475(spines, budget: spineBudget)
-        let heightU489: CGFloat = emptyHint != nil ? 72 : 95.5 // 489 空收藏层收高，不一大片空白
+        let heightU489: CGFloat = emptyHint != nil ? 84 : 112 // 531 层高加大给大书 // 489 空收藏层收高，不一大片空白
         return GeometryReader { g in
             let u = g.size.width / 361
             ZStack(alignment: .bottomLeading) {
                 plankBar(width: g.size.width + 32, u: u)
                     .offset(x: -16)
                 HStack(alignment: .bottom, spacing: 0) {
-                    HStack(alignment: .bottom, spacing: 3 * u) {
+                    HStack(alignment: .bottom, spacing: 2 * u) {
                         ForEach(faces) { b in
                             plankLink(b, source: source) { plankFace(b, source: source, u: u) }
                         }
@@ -512,7 +518,7 @@ struct YUEPhoneHome: View {
                             plankLink(last, source: source) {
                                 plankFace(last, source: source, u: u)
                                     .rotationEffect(.degrees(12), anchor: .bottomLeading)
-                                    .frame(width: 62 * u, height: 88 * u, alignment: .bottomLeading)
+                                    .frame(width: 64 * u, height: 104 * u, alignment: .bottomLeading)
                             }
                         } else {
                             Color.clear.frame(width: 12 * u, height: 1)
@@ -543,9 +549,13 @@ struct YUEPhoneHome: View {
                     if leaning {
                         plant475(u: u).scaleEffect(0.76, anchor: .bottomTrailing)
                             .frame(width: 26 * u, height: 38 * u, alignment: .bottomTrailing)
-                    } else if emptyHint != nil {
-                        vase475(u: u).scaleEffect(0.8, anchor: .bottomTrailing)
-                            .frame(width: 43 * u, height: 70 * u, alignment: .bottomTrailing)
+                    } else if let vase = BgImages467.ebookVase535 {
+                        // 535 代码包香薰花瓶图，右下层板上高约112(440)，不遮书
+                        Image(uiImage: vase)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 53 * u, height: (emptyHint != nil ? 84 : 100) * u, alignment: .bottomTrailing)
+                            .shadow(color: Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.30), radius: 4 * u, x: -2 * u, y: 3 * u)
                     } else { vase475(u: u) }
                 }
                 .padding(.bottom, 10.5 * u)
@@ -596,9 +606,9 @@ struct YUEPhoneHome: View {
                                    Color(red: 0.94, green: 0.89, blue: 0.80).opacity(0.85)]
         let softShadow: Color = Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.34)
         let base = YUECover(book: b)
-            .frame(width: 97.4 * u, height: 170 * u)
+            .frame(width: 116 * u, height: 204 * u)
             .scaleEffect(0.5)
-            .frame(width: 48.7 * u, height: 85 * u) // 489 按图 55×96pt(440)，图裁切填充不拉伸
+            .frame(width: 58 * u, height: 102 * u) // 531 增大：440屏约66×115，393屏58×102
             .overlay(alignment: .leading) {
                 LinearGradient(colors: spineShade, startPoint: .leading, endPoint: .trailing)
                     .frame(width: 5 * u)
@@ -663,7 +673,7 @@ struct YUEPhoneHome: View {
             .padding(.vertical, 4 * u)
             .padding(.horizontal, 1.2 * u)
         }
-        .frame(width: w * u, height: 85 * u)
+        .frame(width: w * u, height: 102 * u)
         .shadow(color: Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.30), radius: 4 * u, x: -2 * u, y: 3.5 * u)
         .shadow(color: .black.opacity(0.22), radius: 1.4 * u, x: -0.8 * u, y: 1 * u)
         .contentShape(Rectangle())
