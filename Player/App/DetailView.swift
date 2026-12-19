@@ -177,7 +177,6 @@ struct DetailView: View {
     @State private var confirmRemove = false
     @State private var deleteVersion: LibraryFile?
     @State private var deleteError: String?
-    @State private var openRelated: LibraryItem?
     @ObservedObject private var dl = DownloadStore.shared
     // 1.23.252 Cinematic Transition：各区块渐次出现（一次性），顶部大图随滚动收缩（只动这一层，不重排整页）
     @State private var shown = false
@@ -306,7 +305,8 @@ struct DetailView: View {
             Button("移除", role: .destructive) { library.removeItem(library.resolve(itemId)); dismiss() }
         } message: { Text("网盘里的文件不会被删除，可在 设置 › 媒体库 里恢复。") }
         .overlay(alignment: .bottom) { downloadBadge }
-        .navigationDestination(item: $openRelated) { DetailView(itemId: $0.id).detailZoomDestination("rel|\(itemId)|\($0.id)") }
+        // 1.23.487 相关推荐改 value 链接走栈根 detailRouteDestination() 单份注册（HomeView 影视/搜索两栈根），
+        // 详情页递归推详情页时本页不再每层挂 item 推送；zoom 来源串不变
         .sheet(isPresented: $showVersions) {
             if let item { SeasonVersionSheet(item: item, season: season ?? item.seasons.first).environmentObject(sources) }
         }
@@ -885,7 +885,7 @@ struct DetailView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(list) { it in
-                            Button { openRelated = it } label: {
+                            NavigationLink(value: DetailRoute(it, "rel|\(itemId)")) {
                                 VStack(alignment: .leading, spacing: 5) {
                                     PosterImage(url: it.poster, title: it.title)
                                         .frame(width: 124, height: 180)

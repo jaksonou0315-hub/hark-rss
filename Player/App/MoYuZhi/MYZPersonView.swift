@@ -15,6 +15,12 @@ struct MYZBookRoute: Hashable {
     let src: String
 }
 
+/// 1.23.487 作者页路由：详情↔作者页互推递归时靠栈根（ShelfView home 实例，MangaBookRoute486）单份注册，
+/// 详情页不再每层挂 item 推送
+struct MYZPersonRoute: Hashable {
+    let name: String
+}
+
 enum MYZZoom {
     static func src(_ id: UUID, _ row: String) -> String { "c|" + row + "|" + id.uuidString }
     static func route(_ id: UUID, _ row: String) -> MYZBookRoute { MYZBookRoute(id: id, src: src(id, row)) }

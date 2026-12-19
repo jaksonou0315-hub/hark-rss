@@ -19,8 +19,6 @@ struct YUEBookDetailView: View {
     @State private var summaryExpanded = false
     @State private var tocExpanded = false
     @State private var editing = false
-    /// 点作者 → 作者页（值 = 点的那一个人名）
-    @State private var person: String?
     /// 标题区淡入（减弱动态效果时只淡入不位移）
     @State private var shown = false
 
@@ -53,7 +51,7 @@ struct YUEBookDetailView: View {
         .sheet(isPresented: $editing) {
             YUEEditBookInfoView(book: current).environmentObject(library)
         }
-        .navigationDestination(item: $person) { YUEAuthorView(name: $0) }
+        // 1.23.487 作者页走 value 链接 + 栈根 YUEAuthorRoute 单份注册，本页不注册 destination
         .onAppear { if !shown { shown = true } }
         .tint(Self.amber)
         .environment(\.colorScheme, .light)
@@ -148,14 +146,14 @@ struct YUEBookDetailView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
             } else if names.count == 1 {
-                Button { person = names[0] } label: { authorLabel(author, chevron: "chevron.right") }
+                NavigationLink(value: YUEAuthorRoute(name: names[0])) { authorLabel(author, chevron: "chevron.right") }
                     .buttonStyle(.plain)
                     .accessibilityLabel("作者 \(author)，查看作者页")
             } else {
                 // 作者 + 译者等多人：点了先选是哪一位
                 Menu {
                     ForEach(names, id: \.self) { n in
-                        Button(n) { person = n }
+                        NavigationLink(n, value: YUEAuthorRoute(name: n))
                     }
                 } label: { authorLabel(author, chevron: "chevron.down") }
                 .menuStyle(.button)

@@ -14,6 +14,12 @@ struct YUEBookRoute: Hashable {
     func hash(into h: inout Hasher) { h.combine(book.id); h.combine(src) }
 }
 
+/// 1.23.487 作者页路由：详情↔作者页互推递归时靠栈根（YUELibraryView iPhone/iPad 两分支各一份）注册，
+/// 详情页不再每层挂 item 推送
+struct YUEAuthorRoute: Hashable {
+    let name: String
+}
+
 enum YUEZoom {
     static func src(_ id: UUID, _ row: String) -> String { "y|" + row + "|" + id.uuidString }
     static func route(_ b: YUEBook, _ row: String) -> YUEBookRoute { YUEBookRoute(book: b, src: src(b.id, row)) }

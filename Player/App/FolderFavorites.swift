@@ -274,8 +274,9 @@ struct FavoriteSourcesView: View {
                 ForEach(pickList.prefix(15)) { it in Button(it.year.map { "\(it.title) (\($0))" } ?? it.title) { editItem = it } }
             }
             .navigationTitle("文件源")
+            // 1.23.487 本栈 BrowseTarget 只在栈根注册这一份，子文件夹递归靠它（path 传给 FolderView 供智能文件夹 append）
             .navigationDestination(for: BrowseTarget.self) {
-                FolderView(target: $0)
+                FolderView(target: $0, path487: $path)
                     .onAppear { FavoritesNav.shared.enter() }
                     .onDisappear { FavoritesNav.shared.leave() }
             }
@@ -479,6 +480,7 @@ extension ScanCenter {
 struct FavoriteFilesSearchView: View {
     @EnvironmentObject var router: PlaybackRouter
     @ObservedObject private var favs = FolderFavorites.shared
+    @State private var path487 = NavigationPath()   // 1.23.487 栈根单份注册（同 SourcesView）
     @State private var q = ""
     @State private var hits: [FavoriteFileHit] = []
     @State private var indexing: String?
@@ -486,7 +488,7 @@ struct FavoriteFilesSearchView: View {
     @State private var delHit: FavoriteFileHit?     // 1.23.182
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path487) {
             ZStack {
                 AuroraBackground()
                 List { Group {
@@ -534,7 +536,7 @@ struct FavoriteFilesSearchView: View {
                 Button("取消", role: .cancel) { delHit = nil }
             } message: { Text(SourceDelete.message) }
             .navigationTitle("搜索收藏")
-            .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0) }
+            .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0, path487: $path487) }
             .searchable(text: $q, prompt: "收藏文件夹里的文件名")
             .onChange(of: q) { _, _ in refresh() }
             // search only what is already indexed: crawling every starred folder on open listed hundreds of

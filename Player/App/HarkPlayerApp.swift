@@ -82,6 +82,10 @@ struct RootView: View {
                 Tab(value: 4, role: .search) { LibrarySearchView() }
             }
         }
+        // 1.23.490 电子书/漫画全屏页底部菜单点根项：切到对应根 tab（cover 那边随后 dismiss）
+        .onReceive(NotificationCenter.default.publisher(for: .harkSwitchRootTab490)) { n in
+            if let t = n.object as? Int { tab = t; if t != 4 { lastTab = t } }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .readingAddSource)) { _ in
             // 1.23.218 阅读「添加文件夹来源」：去文件源，打开添加来源
             tab = 1; lastTab = 1

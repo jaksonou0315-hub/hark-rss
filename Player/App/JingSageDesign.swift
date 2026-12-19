@@ -107,29 +107,14 @@ struct SageDesign: View {
         .onChange(of: alarm.ringing) { _, r in if r && !showPlayer { wakeCover = true } }
     }
 
+    // 1.23.490 底部菜单统一影视同款玻璃胶囊（原自绘实底 tabBar 删除），声音/混音/我的功能项保留
     private var tabBar: some View {
-        HStack {
-            tabItem("声音", "square.grid.2x2", .sounds)
-            tabItem("混音", "slider.horizontal.3", .mixes)
-            tabItem("我的", "person", .me)
-        }
+        HarkBottomMenu490(items: [
+            HarkBottomMenuItem490(id: "sounds", title: "声音", icon: "square.grid.2x2", selected: tab == .sounds) { tab = .sounds },
+            HarkBottomMenuItem490(id: "mixes", title: "混音", icon: "slider.horizontal.3", selected: tab == .mixes) { tab = .mixes },
+            HarkBottomMenuItem490(id: "me", title: "我的", icon: "person", selected: tab == .me) { tab = .me },
+        ], dark: true)
         .frame(maxWidth: 520)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 8)
-        .background(JingSage.bg.opacity(0.96).ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 0.5) }
-    }
-
-    private func tabItem(_ title: String, _ icon: String, _ t: Tab) -> some View {
-        Button { tab = t } label: {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 18))
-                Text(title).font(.system(size: 11))
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(tab == t ? JingSage.accent : JingSage.sub)
-        }
-        .buttonStyle(.plain)
     }
 }
 

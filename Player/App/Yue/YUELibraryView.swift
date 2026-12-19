@@ -131,6 +131,8 @@ struct YUELibraryView: View {
             .navigationDestination(for: YUEBookRoute.self) { r in
                 YUEBookDetailView(book: r.book, onRead: { reading = $0 }).readingZoomDestination(r.src)
             }
+            // 1.23.487 iPad 栈根单份注册作者页（详情↔作者互推递归靠这份）
+            .navigationDestination(for: YUEAuthorRoute.self) { YUEAuthorView(name: $0.name) }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .epub, .pdf], allowsMultipleSelection: true) { r in
                 do { library.importBooks(try r.get()) }
                 catch { importError = error.localizedDescription }
@@ -224,6 +226,8 @@ struct YUELibraryView: View {
                 .navigationDestination(for: YUEBookRoute.self) { r in
                     YUEBookDetailView(book: r.book, onRead: { homeReading = $0 }).readingZoomDestination(r.src)
                 }
+                // 1.23.487 iPhone 栈根单份注册作者页（详情↔作者互推递归靠这份）
+                .navigationDestination(for: YUEAuthorRoute.self) { YUEAuthorView(name: $0.name) }
                 .navigationDestination(for: YUEShelfRoute.self) { route in
                     YUEPhoneShelf(grid: $grid, query: $query, mode: route)
                 }

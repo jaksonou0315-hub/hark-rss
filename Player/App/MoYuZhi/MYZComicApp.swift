@@ -118,24 +118,31 @@ enum ReadMode: String, CaseIterable, Identifiable {
 struct MYZRootView: View {
     /// 1.23.270 封面 → 详情页 zoom 转场的 Namespace（书架栈根，经环境值 detailZoomNS 传下去）
     @Namespace private var zoomNS
-    init() {
-        // iOS 26 不再覆盖 tab 栏外观：系统自带液态玻璃 2.0 真清玻璃；UIBlurEffect 毛玻璃只作旧系统回退
-        if #unavailable(iOS 26.0) {
-            let a = UITabBarAppearance()
-            a.configureWithTransparentBackground()
-            a.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialLight)
-            a.backgroundColor = UIColor(Ink.surface).withAlphaComponent(0.35)
-            a.shadowColor = UIColor.white.withAlphaComponent(0.6)
-            UITabBar.appearance().standardAppearance = a
-            UITabBar.appearance().scrollEdgeAppearance = a
-        }
-    }
+    /// 1.23.490 底部菜单统一影视同款：原书架/我的系统 TabView 换共享玻璃胶囊菜单，
+    /// 书架/我的功能项保留，另加媒体库/文件源/搜索根项（点按退出全屏切根 tab；服务器/设置经媒体库进根菜单）
+    @State private var tab490 = 0
+    @Environment(\.dismiss) private var dismiss490
+    // 1.23.490 原 TabView 的 UITabBarAppearance 设置随 TabView 一并删除（底部菜单已换共享玻璃胶囊）
     var body: some View {
-        TabView {
-            NavigationStack { ShelfView() }.environment(\.detailZoomNS, zoomNS).tabItem { Label("书架", systemImage: "books.vertical") }
-            NavigationStack { MeView() }.tabItem { Label("我的", systemImage: "person") }
+        Group {
+            if tab490 == 0 {
+                NavigationStack { ShelfView() }.environment(\.detailZoomNS, zoomNS)
+            } else {
+                NavigationStack { MeView() }
+            }
         }
         .tint(Ink.seal)
+        // 阅读器是 fullScreenCover 盖在上面，沉浸页无菜单不变；详情页推入后菜单保留（同根 tab 栏行为）
+        .harkBottomMenu490(items: [
+            HarkBottomMenuItem490(id: "shelf", title: "书架", icon: "books.vertical", selected: tab490 == 0) { tab490 = 0 },
+            HarkBottomMenuItem490(id: "me", title: "我的", icon: "person", selected: tab490 == 1) { tab490 = 1 },
+            HarkBottomMenuItem490(id: "library", title: "媒体库", icon: "play.rectangle.fill", selected: false) {
+                HarkRootMenu490.switchTab(0); dismiss490()
+            },
+            HarkBottomMenuItem490(id: "files", title: "文件源", icon: "folder", selected: false) {
+                HarkRootMenu490.switchTab(1); dismiss490()
+            },
+        ], onSearch: { HarkRootMenu490.switchTab(4); dismiss490() })
     }
 }
 
@@ -316,14 +323,35 @@ private struct MangaReadDelete470: ViewModifier {
 /// 两实例各注册一份 .navigationDestination(for: MYZBookRoute.self)，同栈重复注册行为未定义，
 /// 点封面 NavigationLink(value:) 时推错页。收藏页不自注册、只靠主页那份，所以一直正常。
 /// 修：详情 destination 只挂 home 实例一份，更多页靠栈根那份进详情，zoom 转场不变。
+/// 1.23.488 真机证伪：486 装机后更多页点封面仍无限重复本页，与修前一模一样——
+/// 重复注册不是（或不只是）根源。488 换机制：更多页封面改直接 NavigationLink
+/// 推 BookDetailView（不走 value 路由查表、不登记 zoom 源），见 continueRow471 /
+/// mangaGridCell(direct488) / list470。本 modifier 保留：主页/收藏/作者页的 value
+/// 链接与 487 的 MYZPersonRoute 仍靠它在栈根单份注册。
 private struct MangaBookRoute486: ViewModifier {
     let enabled: Bool
     func body(content: Content) -> some View {
         if enabled {
-            content.navigationDestination(for: MYZBookRoute.self) { r in
-                BookDetailView(bookID: r.id).readingZoomDestination(r.src)
-            }
+            content
+                .navigationDestination(for: MYZBookRoute.self) { r in
+                    BookDetailView(bookID: r.id).readingZoomDestination(r.src)
+                }
+                // 1.23.487 作者页同样只在 home 栈根注册一份，详情↔作者互推递归靠这份
+                .navigationDestination(for: MYZPersonRoute.self) { r in
+                    MYZPersonView(name: r.name)
+                }
         } else { content }
+    }
+}
+
+/// 1.23.488 网格/竖排封面 zoom 源开关：主页格子登记（zoom 转场），更多页直接推页不登记，
+/// 避免同栈多处 matchedTransitionSource 与 value 路由一起参与推页判定。
+private struct MangaGridZoom488: ViewModifier {
+    let enabled: Bool
+    let src: String
+    var corner: CGFloat = 10
+    func body(content: Content) -> some View {
+        if enabled { content.bookZoomSource(src, corner: corner) } else { content }
     }
 }
 
@@ -660,10 +688,10 @@ struct ShelfView: View {
     }
 
     private func continueRow471(_ b: Book) -> some View {
-        NavigationLink(value: MYZZoom.route(b.id, "mcontpage")) {
+        // 1.23.488 继续阅读更多页行卡改直接推详情（486 value 路由真机证伪，见 MangaBookRoute486 注释）
+        NavigationLink { BookDetailView(bookID: b.id) } label: {
             HStack(alignment: .top, spacing: 11) {
                 Cover(book: b, radius: 9).frame(width: 54)
-                    .bookZoomSource(MYZZoom.src(b.id, "mcontpage"), corner: 9)
                     .padding(3)
                     .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
                     .overlay(alignment: .topLeading) {
@@ -890,7 +918,7 @@ struct ShelfView: View {
                 let cols470 = MangaGridLayout.count(width: shelfWidth442, regular: hSize442 == .regular, phone: 4, target: 118, spacing: 10)
                 LazyVGrid(columns: MangaGridLayout.columns(width: shelfWidth442, regular: hSize442 == .regular, phone: 4, target: 118, spacing: 10), spacing: 15) {
                     ForEach(full470 ? shown485 : Array(shown485.prefix(cols470))) { b in
-                        mangaGridCell(b, srcTag470: full470 ? "mshelfpage" : "mshelf")
+                        mangaGridCell(b, srcTag470: full470 ? "mshelfpage" : "mshelf", direct488: full470)
                     }
                 }
             }
@@ -937,12 +965,28 @@ struct ShelfView: View {
         .accessibilityLabel("排序")
     }
 
-    private func mangaGridCell(_ b: Book, srcTag470: String = "mshelf") -> some View {
-        NavigationLink(value: MYZZoom.route(b.id, srcTag470)) {
+    /// 1.23.488 更多页网格格子 direct488=true：直接 NavigationLink 推详情、不走 value
+    /// 路由、不登记 zoom 源。主页格子（栈根实例、destination 就注册在本层）真机正常，
+    /// 保留 value+zoom；更多页是同类型 ShelfView 递归推入的第二实例，value 查表在
+    /// 486 单份注册下仍推错页（真机证伪），直接推页不查表、确定性最高。长按菜单两边保留。
+    @ViewBuilder
+    private func mangaGridCell(_ b: Book, srcTag470: String = "mshelf", direct488: Bool = false) -> some View {
+        if direct488 {
+            NavigationLink { BookDetailView(bookID: b.id) } label: { mangaGridLabel488(b, srcTag470: srcTag470, zoom488: false) }
+                .buttonStyle(.plain)
+                .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
+        } else {
+            NavigationLink(value: MYZZoom.route(b.id, srcTag470)) { mangaGridLabel488(b, srcTag470: srcTag470, zoom488: true) }
+                .buttonStyle(.plain)
+                .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
+        }
+    }
+
+    private func mangaGridLabel488(_ b: Book, srcTag470: String, zoom488: Bool) -> some View {
             VStack(alignment: .leading, spacing: 5) {
                 // 封面盖略大一圈透明玻璃框：真 Glass.clear 在封面之下，不折射糊图
                 Cover(book: b, radius: 10, progress: library.fraction(b))
-                    .bookZoomSource(MYZZoom.src(b.id, srcTag470), corner: 10)
+                    .modifier(MangaGridZoom488(enabled: zoom488, src: MYZZoom.src(b.id, srcTag470)))
                     .padding(5)
                     .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
                     .overlay(alignment: .topTrailing) { MangaCountBadge473(book: b) }
@@ -964,9 +1008,6 @@ struct ShelfView: View {
                 }
                 .frame(height: 16)
             }
-        }
-        .buttonStyle(.plain)
-        .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
     }
 
     private var moreMenu: some View {
@@ -1029,10 +1070,24 @@ struct ShelfView: View {
     private func list470(full470: Bool) -> some View {
         VStack(spacing: 10) {
             ForEach(full470 ? items : Array(items.prefix(1))) { b in
-                NavigationLink(value: MYZZoom.route(b.id, full470 ? "mlistpage" : "mlist")) {
+                // 1.23.488 更多页竖排同网格：直接推详情；主页竖排保留 value+zoom（见 mangaGridCell 注释）
+                if full470 {
+                    NavigationLink { BookDetailView(bookID: b.id) } label: { listLabel488(b, full470: true) }
+                        .buttonStyle(.plain)
+                        .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
+                } else {
+                    NavigationLink(value: MYZZoom.route(b.id, "mlist")) { listLabel488(b, full470: false) }
+                        .buttonStyle(.plain)
+                        .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
+                }
+            }
+        }
+    }
+
+    private func listLabel488(_ b: Book, full470: Bool) -> some View {
                     HStack(spacing: 12) {
                         Cover(book: b, radius: 8).frame(width: 46)
-                            .bookZoomSource(MYZZoom.src(b.id, full470 ? "mlistpage" : "mlist"), corner: 8)      // 1.23.270 封面 → 详情页 zoom
+                            .modifier(MangaGridZoom488(enabled: !full470, src: MYZZoom.src(b.id, "mlist"), corner: 8))
                             .padding(3)
                             .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 11, style: .continuous)) }
                         VStack(alignment: .leading, spacing: 6) {
@@ -1071,11 +1126,6 @@ struct ShelfView: View {
                     }
                     .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
                     .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onLongPressGesture(minimumDuration: 0.45) { openLongMenu(b) }
-            }
-        }
     }
 
     // 1.23.439 主页 / 我的漫画书架长按自绘菜单（定版图）：黑圆图标 + 标题/小字，
@@ -1710,8 +1760,6 @@ struct BookDetailView: View {
     @State private var coverExpanded = false
     @State private var showPhotos = false
     @State private var photo: PhotosPickerItem?
-    /// 1.23.270 点作者 → 作者页（值 = 点的那一个人名）
-    @State private var person: String?
     /// 1.23.270 标题区淡入（减弱动态效果时只淡入不位移）
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1956,7 +2004,7 @@ struct BookDetailView: View {
         .fullScreenCover(item: $reading) { t in
             ReaderView(book: book, chapterIndex: t.chapter, startPage: t.page)
         }
-        .navigationDestination(item: $person) { MYZPersonView(name: $0) }
+        // 1.23.487 作者页走 value 链接 + 栈根 MYZPersonRoute 单份注册，本页不注册 destination
         .onAppear { if !shown { shown = true } }
     }
 
@@ -2104,12 +2152,12 @@ struct BookDetailView: View {
         if names.isEmpty {
             Text(a).font(Ink.sub).foregroundStyle(Ink.muted).lineLimit(1)
         } else if names.count == 1 {
-            Button { person = names[0] } label: { authorLabel(a) }
+            NavigationLink(value: MYZPersonRoute(name: names[0])) { authorLabel(a) }
                 .buttonStyle(.plain)
         } else {
             Menu {
                 ForEach(names, id: \.self) { n in
-                    Button(n) { person = n }
+                    NavigationLink(n, value: MYZPersonRoute(name: n))
                 }
             } label: { authorLabel(a) }
             .menuStyle(.button)

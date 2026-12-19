@@ -24,9 +24,12 @@ struct SourcesView: View {
     @EnvironmentObject var store: SourceStore
     @State private var editing: MediaSource?
     @State private var showAdd = false
+    /// 1.23.487 栈根单份注册：子文件夹递归全靠栈根 BrowseTarget 一份 destination，
+    /// 智能文件夹的程序化推入也 append 到这条 path，不再每层 FolderView 各挂 item 推送
+    @State private var path487 = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path487) {
             ZStack {
                 AuroraBackground()
                 ScrollView {
@@ -64,7 +67,7 @@ struct SourcesView: View {
                 }
             }
             .navigationTitle(mode.title)
-            .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0) }
+            .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0, path487: $path487) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     LockedMenu {
@@ -81,6 +84,9 @@ struct SourcesView: View {
 
 struct FolderView: View {
     let target: BrowseTarget
+    /// 1.23.487 所在栈的 path（栈根传入，递归子文件夹共用同一条）：智能文件夹点开时 append BrowseTarget，
+    /// 由栈根那份 navigationDestination(for: BrowseTarget.self) 建页，本页不再注册任何 destination
+    @Binding var path487: NavigationPath
     @EnvironmentObject var store: SourceStore
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var router: PlaybackRouter
@@ -92,7 +98,6 @@ struct FolderView: View {
     @State private var editItem: LibraryItem?
     @State private var pickList: [LibraryItem] = []
     @State private var showPick = false
-    @State private var pushDir: RemoteFile?
     @State private var opening: String?
     @State private var delTarget: RemoteFile?      // 1.23.182 删除源文件确认
     @Environment(\.dismiss) private var dismissView
@@ -236,7 +241,6 @@ struct FolderView: View {
         .task { await load() }
         .task(id: files.count) { await rebuildSmartMap() }
         .onReceive(library.$items.debounce(for: .seconds(3), scheduler: RunLoop.main)) { _ in Task { await rebuildSmartMap() } }
-        .navigationDestination(item: $pushDir) { d in FolderView(target: BrowseTarget(source: target.source, dir: d, music: target.music || MusicDirs.contains(target.source.id, d.id))) }
         .sheet(item: $editItem) { EditInfoView(item: $0).environmentObject(library) }
         .confirmationDialog("选择要编辑匹配的影片", isPresented: $showPick, titleVisibility: .visible) {
             ForEach(pickList.prefix(15)) { it in Button(it.year.map { "\(it.title) (\($0))" } ?? it.title) { editItem = it } }
@@ -320,7 +324,7 @@ struct FolderView: View {
                     return
                 }
             }
-            pushDir = f
+            path487.append(BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id)))
         }
     }
 
@@ -401,7 +405,7 @@ struct FolderView: View {
                 .buttonStyle(.plain)
                 .lockedContextMenu {
                     // 1.23.50 菜单统一顺序：打开 → 收藏 / 加入库 → 扫描 → 编辑匹配
-                    Section { Button { pushDir = f } label: { Label("打开文件夹", systemImage: "folder") } }
+                    Section { Button { path487.append(BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id))) } label: { Label("打开文件夹", systemImage: "folder") } }
                     folderLibraryActions(f)
                     folderActions(f)
                     deleteSection(f)
