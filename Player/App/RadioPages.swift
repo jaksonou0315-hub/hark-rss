@@ -2528,8 +2528,7 @@ struct RadioImportSheet: View {
                 .padding(10)
                 .overlay(alignment: .topLeading) {
                     if batchText.isEmpty {
-                        Text("每行一个：台名,地址
-或直接粘贴 M3U 内容")
+                        Text("每行一个：台名,地址\n或直接粘贴 M3U 内容")
                             .font(.footnote).foregroundStyle(.white.opacity(0.45))
                             .padding(.horizontal, 15).padding(.top, 18).allowsHitTesting(false)
                     }
