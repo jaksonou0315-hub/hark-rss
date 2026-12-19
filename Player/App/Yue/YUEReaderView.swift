@@ -104,7 +104,7 @@ struct YUEReaderView: View {
                 // 页眉页脚（常驻，很淡）
                 VStack {
                     HStack {
-                        Text(current.title).font(.caption2).foregroundStyle(theme.fg.opacity(0.45))
+                        Text(current.displayTitle491).font(.caption2).foregroundStyle(theme.fg.opacity(0.45))
                         Spacer()
                         if isBookmarked {
                             Image(systemName: "bookmark.fill").font(.system(size: 14))
@@ -128,7 +128,7 @@ struct YUEReaderView: View {
                 if chrome { chromeOverlay.transition(.opacity) }
 
                 if narrator.isActive && !chrome {
-                    VStack { Spacer(); YUEMiniPlayer(narrator: narrator, chapterTitle: current.title) { showListen = true } }
+                    VStack { Spacer(); YUEMiniPlayer(narrator: narrator, chapterTitle: current.displayTitle491) { showListen = true } }
                         .padding(.bottom, 28)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -181,7 +181,7 @@ struct YUEReaderView: View {
         }
         .animation(.spring(duration: 0.25), value: isBookmarked)
         .sheet(isPresented: $showListen) {
-            YUEListenView(narrator: narrator, book: book, chapterTitle: current.title)
+            YUEListenView(narrator: narrator, book: book, chapterTitle: current.displayTitle491)
                 .presentationDetents([.large])
         }
         .onChange(of: narrator.index) { _, _ in followNarrator() }
@@ -192,7 +192,7 @@ struct YUEReaderView: View {
         .onChange(of: narrator.index) { _, _ in
             if narrator.index + 1 >= narrator.sentences.count { checkFinished() }
         }
-        .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.title) }
+        .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) // 491 锁屏章节名同样清理 }
         .onDisappear { narrator.stop() }
         .animation(.easeOut(duration: 0.25), value: narrator.isActive)
     }
@@ -256,7 +256,7 @@ struct YUEReaderView: View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(current.title).font(font.font(fontSize + 6).weight(.semibold))
+                    Text(current.displayTitle491).font(font.font(fontSize + 6).weight(.semibold))
                         .foregroundStyle(theme.fg).padding(.bottom, 8).id("top")
                     ForEach(Array(paragraphs.enumerated()), id: \.offset) { i, para in
                         Text(highlighted("\u{3000}\u{3000}" + para))
@@ -264,7 +264,7 @@ struct YUEReaderView: View {
                             .foregroundStyle(theme.fg)
                             .id(i)
                             .onLongPressGesture(minimumDuration: 0.45) {
-                                selecting = YUEPassageSelection(chapter: chapter, chapterTitle: current.title,
+                                selecting = YUEPassageSelection(chapter: chapter, chapterTitle: current.displayTitle491,
                                                              text: "\u{3000}\u{3000}" + para)
                             }
                             .onAppear {
@@ -274,7 +274,7 @@ struct YUEReaderView: View {
                     }
                     if chapter + 1 < book.chapters.count {
                         Button { go(to: chapter + 1, page: 0); proxy.scrollTo("top") } label: {
-                            Text("下一章 · \(book.chapters[chapter + 1].title)")
+                            Text("下一章 · \(book.chapters[chapter + 1].displayTitle491)")
                         }
                         .buttonStyle(YUECapsuleButtonStyle(fill: .clear, foreground: theme.fg, width: .fill,
                                                            stroke: theme.fg.opacity(0.25)))
@@ -308,7 +308,7 @@ struct YUEReaderView: View {
             ZStack {
                 VStack(spacing: 2) {
                     Text(book.title).font(.system(.subheadline, design: .serif).weight(.semibold))
-                    Text(current.title).font(.caption).foregroundStyle(.secondary)
+                    Text(current.displayTitle491).font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 100)
                 HStack {
@@ -412,7 +412,7 @@ struct YUEReaderView: View {
         if spread, pages.indices.contains(basePage + 1) { text += "\n" + pages[basePage + 1] }
         guard !text.isEmpty else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        selecting = YUEPassageSelection(chapter: chapter, chapterTitle: current.title, text: text)
+        selecting = YUEPassageSelection(chapter: chapter, chapterTitle: current.displayTitle491, text: text)
     }
 
     /// 跳到某章含有 snippet 的那一页（翻页）或那一段（滚动）
@@ -449,7 +449,7 @@ struct YUEReaderView: View {
     }
 
     private func toggleBookmark() {
-        library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.title, page: currentPageText)
+        library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.displayTitle491, page: currentPageText)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -466,7 +466,7 @@ struct YUEReaderView: View {
 
     private func startListening() {
         chrome = false
-        narrator.nowPlaying = (book.title, current.title)
+        narrator.nowPlaying = (book.title, current.displayTitle491) // 491 锁屏章节名同样清理
         narrator.onChapterEnd = {
             guard chapter + 1 < book.chapters.count else { return nil }
             go(to: chapter + 1, page: 0)
@@ -833,7 +833,7 @@ struct YUETOCSheet: View {
                                     RoundedRectangle(cornerRadius: 2).fill(peach).frame(width: 4, height: 38)
                                 }
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(c.title).font(.subheadline.weight(c.id == current ? .semibold : .regular))
+                                    Text(c.displayTitle491).font(.subheadline.weight(c.id == current ? .semibold : .regular))
                                         .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
                                     if c.id == current {
                                         Text("正在读 · \(Int(library.percent(of: book) * 100))%")
@@ -889,7 +889,7 @@ struct YUETOCSheet: View {
                         Button { open(m); dismiss() } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 HStack {
-                                    Text(m.chapterTitle).font(.subheadline.weight(.semibold)).foregroundStyle(ink)
+                                    Text(YUEChapterTitle491.clean(m.chapterTitle)).font(.subheadline.weight(.semibold)).foregroundStyle(ink)
                                     Spacer()
                                     Text(m.createdAt, format: .relative(presentation: .named))
                                         .font(.caption2).foregroundStyle(subInk)

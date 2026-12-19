@@ -35,7 +35,7 @@ extension YUELibrary {
     /// 导出 Markdown：# 书名 / ## 章节 / > 原文 / 笔记：…
     func notesMarkdown(for b: YUEBook) -> String {
         func title(_ c: Int) -> String {
-            b.chapters.indices.contains(c) ? b.chapters[c].title : "第 \(c + 1) 章"
+            b.chapters.indices.contains(c) ? b.chapters[c].displayTitle491 : "第 \(c + 1) 章"
         }
         var out = "# \(b.title)\n"
         if !b.author.isEmpty { out += "\n作者：\(b.author)\n" }
@@ -116,7 +116,7 @@ struct YUEPassageSelectSheet: View {
                     .padding(.vertical, 12)
             }
             .background(theme.bg.ignoresSafeArea())
-            .navigationTitle(selection.chapterTitle)
+            .navigationTitle(YUEChapterTitle491.clean(selection.chapterTitle))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
@@ -477,7 +477,7 @@ struct YUENotesSheet: View {
     }
 
     private func chapterTitle(_ c: Int) -> String {
-        book.chapters.indices.contains(c) ? book.chapters[c].title : "第 \(c + 1) 章"
+        book.chapters.indices.contains(c) ? book.chapters[c].displayTitle491 : "第 \(c + 1) 章"
     }
 
     private func row(_ h: YUEHighlight) -> some View {
@@ -541,7 +541,7 @@ struct YUEHighlightEditorSheet: View {
 
     private var chapterTitle: String {
         book.chapters.indices.contains(highlight.chapter)
-            ? book.chapters[highlight.chapter].title : "第 \(highlight.chapter + 1) 章"
+            ? book.chapters[highlight.chapter].displayTitle491 : "第 \(highlight.chapter + 1) 章"
     }
 
     var body: some View {

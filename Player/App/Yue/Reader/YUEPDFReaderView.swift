@@ -142,7 +142,7 @@ struct YUEPDFReaderView: View {
                     showTOC = false
                 } label: {
                     HStack {
-                        Text(c.title).foregroundStyle(Color.primary)
+                        Text(c.displayTitle491).foregroundStyle(Color.primary)
                         Spacer()
                         Text("\((c.pageIndex ?? 0) + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }

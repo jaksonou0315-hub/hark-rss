@@ -10,6 +10,24 @@ struct YUEChapter: Identifiable, Hashable, Codable {
     var pageIndex: Int? = nil     // PDF：大纲项所在页（0 起）
 }
 
+/// 491 章节名显示清理：导入数据章节标题常带 §/※/★ 等装饰符号（用户截图「§ 第2章」），
+/// 显示层统一剥掉首尾装饰符号串，只留干净标题；原始章节数据不改。
+/// 只剥首尾：标题中间的《》/：/— 等有意义标点保留；《》「」『』等成对书名号不剥。
+enum YUEChapterTitle491 {
+    private static let deco = CharacterSet.whitespacesAndNewlines
+        .union(CharacterSet(charactersIn: "§※★☆✿✪✦✧❀❁◆◇■□▲△●○◎·•・-—–_~～#＃*＊|｜/\\:：;；,，.。!！?？'\"“”‘’()（）[]【】<>"))
+    static func clean(_ raw: String) -> String {
+        let t = raw.trimmingCharacters(in: deco)
+        // 全是装饰符号时退回原标题去空白，避免显示空白
+        return t.isEmpty ? raw.trimmingCharacters(in: .whitespacesAndNewlines) : t
+    }
+}
+
+extension YUEChapter {
+    /// 491 显示用干净章节名（原始 title 不动）
+    var displayTitle491: String { YUEChapterTitle491.clean(title) }
+}
+
 /// 书籍格式（合并书斋，2026-12-13）
 enum YUEBookFormat: String, Codable, CaseIterable, Sendable {
     case txt, epub, pdf
@@ -247,7 +265,7 @@ final class YUELibrary: ObservableObject {
         let p = progress(of: b)
         if b.format == .pdf { return "第 \(p.chapter + 1) / \(b.pageCount ?? 0) 页" }
         guard !b.chapters.isEmpty else { return "" }
-        return b.chapters[min(p.chapter, b.chapters.count - 1)].title
+        return b.chapters[min(p.chapter, b.chapters.count - 1)].displayTitle491 // 491 显示清理
     }
 
     // MARK: 书签

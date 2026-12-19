@@ -111,7 +111,7 @@ struct YUEEPUBReaderView: View {
             if chrome { chromeOverlay.transition(.opacity) }
 
             if narrator.isActive && !chrome {
-                VStack { Spacer(); YUEMiniPlayer(narrator: narrator, chapterTitle: current.title) { showListen = true } }
+                VStack { Spacer(); YUEMiniPlayer(narrator: narrator, chapterTitle: current.displayTitle491) { showListen = true } }
                     .padding(.bottom, 28)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -135,7 +135,7 @@ struct YUEEPUBReaderView: View {
             .opacity(0).allowsHitTesting(false)
         }
         .sheet(isPresented: $showListen) {
-            YUEListenView(narrator: narrator, book: book, chapterTitle: current.title)
+            YUEListenView(narrator: narrator, book: book, chapterTitle: current.displayTitle491)
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $showSearch) {
@@ -157,7 +157,7 @@ struct YUEEPUBReaderView: View {
         .onReceive(tick) { _ in
             if scenePhase == .active || narrator.isPlaying { stats.add(seconds: 15) }
         }
-        .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.title) }
+        .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) // 491 锁屏章节名同样清理 }
         .onDisappear { narrator.stop() }
     }
 
@@ -168,7 +168,7 @@ struct YUEEPUBReaderView: View {
             ZStack {
                 VStack(spacing: 2) {
                     Text(book.title).font(.system(.subheadline, design: .serif).weight(.semibold))
-                    Text(current.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(current.displayTitle491).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .padding(.horizontal, 100)
                 HStack {
@@ -252,7 +252,7 @@ struct YUEEPUBReaderView: View {
     }
 
     private func toggleBookmark() {
-        library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.title, page: current.text)
+        library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.displayTitle491, page: current.text)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -287,7 +287,7 @@ struct YUEEPUBReaderView: View {
 
     private func startListening() {
         chrome = false
-        narrator.nowPlaying = (book.title, current.title)
+        narrator.nowPlaying = (book.title, current.displayTitle491) // 491 锁屏章节名同样清理
         narrator.onChapterEnd = {
             guard chapter + 1 < book.chapters.count else { return nil }
             go(to: chapter + 1)

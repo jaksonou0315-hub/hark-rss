@@ -8,6 +8,7 @@ import SwiftUI
 // 收藏后进主页「我的收藏」层与收藏页；实心琥珀=已收藏，空心=未收藏）。
 // 已读进度线，目录默认从正在读章列 5 章、可查看全部，当前章蜜桃高亮、章节旁播放圆钮。
 // 液态玻璃 2.0：.glass（Glass.clear）在内容之下，封面盖在略大玻璃框之上不被折射。
+// 491 章节名显示清理（§ 等首尾装饰符号剥掉，YUEChapterTitle491）；顶栏加奶油玻璃底衬防滚动重叠。
 struct YUEBookDetailView: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -496,7 +497,7 @@ struct YUEBookDetailView: View {
                         }
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
-                            Text(c.title)
+                            Text(c.displayTitle491)
                                 .font(YUEInk.serif(14, here ? .semibold : .regular))
                                 .foregroundStyle(done ? Self.sub.opacity(0.75) : Self.ink)
                                 .lineLimit(2)
@@ -546,7 +547,7 @@ struct YUEBookDetailView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("从\(c.title)开始读")
+            .accessibilityLabel("从\(c.displayTitle491)开始读")
         }
         .padding(.horizontal, 6)
         .background {
@@ -577,7 +578,7 @@ struct YUEBookDetailView: View {
     }
 
     private func chapterLabel(_ c: YUEChapter, pos: Int, here: Bool, done: Bool, meta: String) -> String {
-        var parts = ["第\(pos + 1)章", c.title]
+        var parts = ["第\(pos + 1)章", c.displayTitle491]
         if here { parts.append("正在读") }
         if done { parts.append("已读") }
         if !meta.isEmpty { parts.append(meta) }
@@ -664,6 +665,16 @@ private struct DetailChrome: ViewModifier {
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
                     .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity)
+                    // 491 顶栏奶油玻璃底衬：滚动时章节行不再透到「书籍详情」标题下面重叠
+                    .background {
+                        ZStack(alignment: .bottom) {
+                            Color(red: 0.98, green: 0.94, blue: 0.88).opacity(0.94)
+                            Rectangle().fill(Self.ink.opacity(0.08)).frame(height: 0.6)
+                        }
+                        .glass(in: Rectangle(), tint: Self.creamTint.opacity(0.20))
+                        .ignoresSafeArea(.container, edges: .top)
+                    }
                 }
         } else {
             content

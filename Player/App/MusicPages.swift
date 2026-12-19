@@ -914,7 +914,7 @@ struct MusicArtistView: View {
         let p = ArtistPhotoStore.cachedPhoto(canon)
         _photo = State(initialValue: p)
         let hero = ArtistPhotoStore.hiRes(p ?? MusicArtistData.albums(canon).first?.cover)
-        ArtworkPrefetch.hero(hero)       // 歌手照片本体预取（背景已改海军蓝，不再取色）
+        ArtworkPrefetch.hero(hero)       // 歌手照片本体预取（493 背景走 BackgroundCrossfade 自行加载封面）
     }
 
     var body: some View {
@@ -929,16 +929,18 @@ struct MusicArtistView: View {
         let collabs = MusicArtistData.collabs(name)
         let latest = albums.first
         let w = Device.windowSize.width
-        // 1.23.339 Apple Music 式：顶部单独歌手大图占约屏高 52%，图下方背景延续图片主色（不再整页海军蓝）
+        // 1.23.339 Apple Music 式顶部歌手大图；493 图下方背景为 Cinematic 封面模糊底
         let heroH = min(max(Device.windowSize.height * 0.46, 350), 490)
         let heroCover = photo ?? latest?.cover
         // 1.23.252 补 歌手照用能拿到的最高清版本（Deezer 1800px，拿不到退回原地址）；先显示已缓存的普通版
         let heroHi = ArtistPhotoStore.hiRes(heroCover)
         let spellings = alias.spellings(of: name)
         ZStack(alignment: .top) {
-            // 1.23.447 歌手页背景：中性深海军蓝（照片本体保留，照片下方不再主色延续）
+            // 1.23.493 歌手页背景换 Cinematic 参数（用户更正误选）：DynamicAlbumBackground
+            // 纯黑底+封面+50+blur42+opacity0.48+黑渐变0.35→0.72→底纯黑（492 组件）。
+            // 喂图按 Cinematic 歌手页规则：第一张专辑封面，无专辑时歌手图兜底；顶部大图保留。
             ZStack {
-                MusicNavyBackdrop()
+                BackgroundCrossfade(key: albums.first?.cover ?? photo ?? "", fallback: photo)
                 // 顶部轻压一层暗，状态栏/返回与 ⋯ 圆钮在亮照片上仍看得清
                 LinearGradient(stops: [.init(color: .black.opacity(0.22), location: 0),
                                        .init(color: .clear, location: 0.16)],
@@ -972,12 +974,12 @@ struct MusicArtistView: View {
                 MusicCoverFill(cover: heroHi, fallback: heroCover, hiRes: true)
                     .frame(width: w, height: heroH)
                     .clipped()
-                    // 1.23.339 大图底部融进背景主色：图本身独立完整，只在最下段渐变到 pageTop，
-                    // 与整页背景同色无缝衔接，下滑时颜色跟随延续、无横带分界
+                    // 1.23.493 大图底部融进 Cinematic 背景：图本身独立完整，只在最下段渐变到黑，
+                    // 与封面模糊底的黑渐变衔接，无 navy 横带分界
                     .overlay(alignment: .bottom) {
                         LinearGradient(stops: [.init(color: .clear, location: 0),
-                                               .init(color: MusicHomePalette.base.opacity(0.55), location: 0.62),
-                                               .init(color: MusicHomePalette.base, location: 1)],
+                                               .init(color: Color.black.opacity(0.55), location: 0.62),
+                                               .init(color: Color.black, location: 1)],
                                        startPoint: .top, endPoint: .bottom)
                         .frame(height: heroH * 0.34)
                         .allowsHitTesting(false)

@@ -95,7 +95,7 @@ struct YUEBookSearchSheet: View {
     }
 
     private func title(_ c: Int) -> String {
-        book.chapters.indices.contains(c) ? book.chapters[c].title : "第 \(c + 1) 章"
+        book.chapters.indices.contains(c) ? book.chapters[c].displayTitle491 : "第 \(c + 1) 章"
     }
 
     private func run() {

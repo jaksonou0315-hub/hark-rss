@@ -163,8 +163,14 @@ extension AlbumLook {
     }
 }
 
-/// 1.23.449 海报背景：海报放大模糊 40（35–45 档）+ 黑遮罩 55%→75% + 取色光影 + 颗粒 + 石墨玻璃光泽。
-/// 有声书主页 / 音乐背景 / 详情 / 播放器（有声书播放器除外）共用；封面本体在内容层原样保留。
+/// 1.23.495 海报背景两种样式：cinematic494 为 492-494 新参数（音乐各页/歌手页/有声书首页详情作者页）；
+/// legacy449 为 449-450 原海报背景，只给有声书播放页（用户指令：有声书播放界面不可以改动，恢复原样）。
+enum PosterBgStyle495 {
+    case cinematic494
+    case legacy449
+}
+
+/// 1.23.449 海报颗粒（492 曾删除，495 随有声书播放页恢复原背景一并恢复原实现）
 struct PosterGrain449: View {
     var body: some View {
         Canvas { ctx, size in
@@ -185,16 +191,34 @@ struct PosterGrain449: View {
     }
 }
 
+/// 1.23.494 海报背景调到用户参考图感觉（492 Cinematic 原参数 opacity0.48+黑35/72/纯黑渲染太黑，
+/// 用户要封面模糊色明显透出、整页有色彩氛围、越往下越暗但不大面积纯黑）：
+/// 纯黑底兜底 + 封面放大超出屏幕 50pt scaledToFill + blur 42 + saturation 1.15 提封面自身色
+/// + opacity 0.92 + 黑渐变顶 0.22 → 中 0.42 → 底 0.82（底部暗但封面色仍透）。
+/// 音乐首页/搜索/专辑详情/歌手页/播放页、有声书首页/详情/作者页共用一处生效；喂图规则不变。
+/// 1.23.495 有声书播放页例外走 legacy449 原背景（见下），其余页面不变。
 struct DynamicAlbumBackground: View {
     let image: UIImage?
-    let accentColor: Color?
-    var navy = false   // 兼容旧调用：449 起 navy 页也走海报背景
+    let accentColor: Color?   // cinematic494 不再取色光影；legacy449 取色光影用
+    var navy = false          // 兼容旧调用
+    var style: PosterBgStyle495 = .cinematic494
 
     var body: some View {
+        if style == .legacy449 {
+            legacy449Body
+        } else {
+            cinematic494Body
+        }
+    }
+
+    /// 1.23.449-450 原海报背景（495 逐字恢复，只给有声书播放页）：
+    /// 石墨渐变底 + 海报 scale1.18 blur40 saturation1.05 + 取色光影双 Radial
+    /// + 黑遮罩 55%→65%→75% + 石墨玻璃斜光 + PosterGrain449 颗粒
+    private var legacy449Body: some View {
         ZStack {
             // 石墨底（无海报时也是石墨玻璃质感，不露纯黑）
             LinearGradient(colors: [Color(red: 0.145, green: 0.153, blue: 0.173),
-                                    Color(red: 0.075, green: 0.080, blue: 0.094)],
+                                    Color(red: 0.075, green: 0.080, blue: 0.094)] as [Color],
                            startPoint: .top, endPoint: .bottom)
             if let image {
                 Color.clear.overlay {
@@ -207,22 +231,49 @@ struct DynamicAlbumBackground: View {
             }
             // 取色光影：主色上光 + 下影
             if let accentColor {
-                RadialGradient(colors: [accentColor.opacity(0.30), Color.clear],
+                RadialGradient(colors: [accentColor.opacity(0.30), Color.clear] as [Color],
                                center: UnitPoint(x: 0.5, y: 0.12), startRadius: 0, endRadius: 480)
-                RadialGradient(colors: [accentColor.opacity(0.16), Color.clear],
+                RadialGradient(colors: [accentColor.opacity(0.16), Color.clear] as [Color],
                                center: UnitPoint(x: 0.85, y: 0.92), startRadius: 0, endRadius: 420)
             }
             // 黑遮罩 55% → 65% → 75%
             LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
                                    .init(color: .black.opacity(0.65), location: 0.5),
-                                   .init(color: .black.opacity(0.75), location: 1)],
+                                   .init(color: .black.opacity(0.75), location: 1)] as [Gradient.Stop],
                            startPoint: .top, endPoint: .bottom)
             // 石墨玻璃斜光
-            LinearGradient(colors: [Color.white.opacity(0.06), Color.clear, Color.black.opacity(0.18)],
+            LinearGradient(colors: [Color.white.opacity(0.06), Color.clear, Color.black.opacity(0.18)] as [Color],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
             PosterGrain449()
         }
         .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var cinematic494Body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color.black
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: proxy.size.width + 50, height: proxy.size.height + 50)
+                        .clipped()
+                        .blur(radius: 42)
+                        .saturation(1.15)
+                        .opacity(0.92)
+                }
+                LinearGradient(colors: [Color.black.opacity(0.22),
+                                        Color.black.opacity(0.42),
+                                        Color.black.opacity(0.82)] as [Color],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+            .ignoresSafeArea()
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -241,6 +292,8 @@ struct BackgroundCrossfade: View {
     var fade: Double = 0.65   // 1.23.449 切换 0.65 秒
     /// 1.23.310 音乐页（专辑/歌手/播放）传 true：深蓝紫统一背景，封面只透氛围
     var navy = false
+    /// 1.23.495 背景样式：默认 494 新参数；有声书播放页传 legacy449 恢复原背景
+    var style: PosterBgStyle495 = .cinematic494
     var onLook: ((AlbumLook.Look) -> Void)? = nil
 
     @State private var current: AlbumLook.Look?
@@ -249,9 +302,9 @@ struct BackgroundCrossfade: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // 1.23.449 海报背景（navy 旧参数兼容保留，音乐页也走海报模糊+黑遮罩+取色）
+        // 1.23.494 海报背景参考图感觉（纯黑底+blur42+saturation1.15+0.92+黑渐变22/42/82）
         ZStack {
-            DynamicAlbumBackground(image: nil, accentColor: nil)
+            DynamicAlbumBackground(image: nil, accentColor: nil, style: style)
             if let c = current { layer(c) }
             if let n = incoming { layer(n).id(n.key).transition(.opacity) }
         }
@@ -263,7 +316,7 @@ struct BackgroundCrossfade: View {
     }
 
     private func layer(_ l: AlbumLook.Look) -> some View {
-        DynamicAlbumBackground(image: l.img, accentColor: l.pal?.main, navy: navy)
+        DynamicAlbumBackground(image: l.img, accentColor: l.pal?.main, navy: navy, style: style)
     }
 
     private func load() async {
