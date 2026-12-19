@@ -157,7 +157,7 @@ struct YUEEPUBReaderView: View {
         .onReceive(tick) { _ in
             if scenePhase == .active || narrator.isPlaying { stats.add(seconds: 15) }
         }
-        .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) // 491 锁屏章节名同样清理 }
+        .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) } // 491 锁屏章节名同样清理
         .onDisappear { narrator.stop() }
     }
 

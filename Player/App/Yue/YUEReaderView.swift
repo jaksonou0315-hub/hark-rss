@@ -192,7 +192,7 @@ struct YUEReaderView: View {
         .onChange(of: narrator.index) { _, _ in
             if narrator.index + 1 >= narrator.sentences.count { checkFinished() }
         }
-        .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) // 491 锁屏章节名同样清理 }
+        .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) } // 491 锁屏章节名同样清理
         .onDisappear { narrator.stop() }
         .animation(.easeOut(duration: 0.25), value: narrator.isActive)
     }
