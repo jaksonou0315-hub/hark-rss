@@ -401,7 +401,7 @@ struct YUEListenView: View {
                                     Label(chapterTitle, systemImage: "book.fill")
                                         .font(.system(size: 13, weight: .medium)).foregroundStyle(ink)
                                         .lineLimit(1).minimumScaleFactor(0.8)
-                                        .padding(.horizontal, 11).frame(maxWidth: contentW, height: 27)
+                                        .padding(.horizontal, 11).frame(maxWidth: contentW).frame(height: 27)
                                         .glass(in: Capsule())
                                 }
                             }

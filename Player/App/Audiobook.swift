@@ -903,7 +903,6 @@ struct AudiobookNowPlayingView: View {
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var store = MusicStore.books      // 1.23.188 有声书库（扫描 / 读标签提示）
     @ObservedObject private var musicStore = MusicStore.shared      // 标记为有声书的专辑还在音乐库，变了也要刷新
-    @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var prefs = BookPrefs.shared
     @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double?
