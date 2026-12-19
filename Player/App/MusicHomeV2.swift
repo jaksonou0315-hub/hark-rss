@@ -993,6 +993,9 @@ private struct CoverFlowPositionKey: PreferenceKey {
 struct MusicHomeFlowHero: View {
     let albums: [MusicAlbum]
     @Binding var current: String?
+    /// 全宽（内容宽 + 两边 16）
+    var width: CGFloat
+    var wide: Bool
     /// 滑动中最近中心专辑预览（拖动只更新预览颜色，吸附才正式切封面）。
     var onPreviewAlbum: ((String) -> Void)? = nil
     /// 点击中央专辑播放（父层复用 MusicPlayer 真实播放逻辑）。
@@ -1000,9 +1003,6 @@ struct MusicHomeFlowHero: View {
     /// 正在播放的专辑 id：播放中中心同步到它（拖动浏览时不抢，
     /// 松手吸附停稳后再同步）。
     var playingAlbumID: String? = nil
-    /// 全宽（内容宽 + 两边 16）
-    var width: CGFloat
-    var wide: Bool
 
     @State private var scrollID: String?
     @State private var previewID: String?

@@ -76,7 +76,7 @@ public final class CinematicArtworkBackgroundEngine: ObservableObject {
         activeTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let assetData: Data? = await MainActor.run {
+                let assetData: Data? = await MainActor.run { () -> Data? in
                     if case let .asset(name, _) = source, let image = UIImage(named: name),
                        let data = image.jpegData(compressionQuality: 0.95) { return data }
                     return nil

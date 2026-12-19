@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import ImageIO
