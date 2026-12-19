@@ -1068,3 +1068,4 @@
 - 1.23.569 compile fix 5: HarkPlayerApp RootView 修饰链拆 RootHandlers569/RootTabChange569/RootOverlays569 独立 ViewModifier + searchTab569 TabContentBuilder，消 type-check 超时。
 - 1.23.569 compile fix 3: HeroBackdrop VideoSharedBackdrop565 默认参数引用 @MainActor 单例改 @MainActor init 可选参数；MusicLG2 四处注释吞 lineLimit/minimumScaleFactor 捞回。
 - 1.23.569 compile fix 4: BookSheet555/EpisodeSheet555 run 参数改 (@escaping () -> Void) -> Void；RootView body 拆 tabView569 解 type-check 超时；MusicLGSongRow 残留 height 引用改固定 13.5。
+- 1.23.569 compile fix 6: HarkPlayerApp searchTab569 改单个 Tab + AnyView 统一搜索内容类型，解 TabContentBuilder 泛型冲突，搜索 tab 行为不变。

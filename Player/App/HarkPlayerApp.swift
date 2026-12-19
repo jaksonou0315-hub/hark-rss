@@ -81,22 +81,29 @@ struct RootView: View {
         .environmentObject(artworkEngine)
     }
 
-    @TabContentBuilder
+    /// 569 compile fix 6：单个 Tab + AnyView 统一内容类型，
+    /// 多分支不同 Tab 泛型在 TabContentBuilder 下冲突。
     private var searchTab569: some TabContent<Int> {
+        Tab(lastTab == 1 && !favSearch ? "添加" : "搜索",
+            systemImage: lastTab == 1 && !favSearch ? "plus" : "magnifyingglass",
+            value: 4, role: .search) { searchContent569 }
+    }
+
+    private var searchContent569: AnyView {
         if lastTab == 1 && favSearch {
-            Tab(value: 4, role: .search) { FavoriteFilesSearchView() }
+            return AnyView(FavoriteFilesSearchView())
         } else if lastTab == 1 {
-            Tab("添加", systemImage: "plus", value: 4, role: .search) { Color.clear }
+            return AnyView(Color.clear)
         } else if searchRadio {
-            Tab(value: 4, role: .search) { RadioSearchView() }
+            return AnyView(RadioSearchView())
         } else if searchPodcast {
-            Tab(value: 4, role: .search) { PodcastSearchView() }
+            return AnyView(PodcastSearchView())
         } else if searchAudiobook {
-            Tab(value: 4, role: .search) { AudiobookSearchView() }
+            return AnyView(AudiobookSearchView())
         } else if searchMusic {
-            Tab(value: 4, role: .search) { MusicSearchView() }
+            return AnyView(MusicSearchView())
         } else {
-            Tab(value: 4, role: .search) { LibrarySearchView() }
+            return AnyView(LibrarySearchView())
         }
     }
 }
