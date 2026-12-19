@@ -1066,3 +1066,4 @@
 - 1.23.569 compile fix: Audiobook.swift 行注释吞闭合括号、MusicPages TrackMenu550Button 参数顺序、AudiobookSheet555 存储属性 @escaping 去除。
 - 1.23.569 compile fix 2: RadioPages.swift 单行字符串真实换行改转义。
 - 1.23.569 compile fix 3: HeroBackdrop VideoSharedBackdrop565 默认参数引用 @MainActor 单例改 @MainActor init 可选参数；MusicLG2 四处注释吞 lineLimit/minimumScaleFactor 捞回。
+- 1.23.569 compile fix 4: BookSheet555/EpisodeSheet555 run 参数改 (@escaping () -> Void) -> Void；RootView body 拆 tabView569 解 type-check 超时；MusicLGSongRow 残留 height 引用改固定 13.5。

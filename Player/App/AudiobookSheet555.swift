@@ -118,7 +118,7 @@ struct BookSheet555: View {
     var onCover: () -> Void
     var onOnlineCover: (() -> Void)? = nil
     /// 关弹窗后执行（本地弹窗传 close+延迟，宿主传 center.run）
-    var run: (() -> Void) -> Void
+    var run: (@escaping () -> Void) -> Void
 
     @ObservedObject private var prefs = BookPrefs.shared
     @ObservedObject private var user = MusicUserData.shared
@@ -390,7 +390,7 @@ struct EpisodeSheet555: View {
     var track: MusicTrack
     var bookTitle: String
     var onEdit: (() -> Void)? = nil
-    var run: (() -> Void) -> Void
+    var run: (@escaping () -> Void) -> Void
 
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var fav = FavoriteManager.shared

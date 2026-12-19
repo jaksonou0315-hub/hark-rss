@@ -63,6 +63,10 @@ struct RootView: View {
     @State private var searchAudiobook = false
 
     var body: some View {
+        tabView569
+    }
+
+    private var tabView569: some View {
         TabView(selection: $tab) {
             Tab("媒体库", systemImage: "play.rectangle.fill", value: 0) { HomeView() }
             Tab("文件源", systemImage: "folder", value: 1) { FavoriteSourcesView() }
