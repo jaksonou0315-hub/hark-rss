@@ -9,6 +9,9 @@ enum BgImages467 {
     static let manga: UIImage? = load("manga_paper_bg.b64")
     static let ebook: UIImage? = load("ebook_cream_bg.b64")
     static let radio: UIImage? = load("radio_vintage_bg.b64")
+    /// 1.23.481 电子书书架层板胡桃木纹理条（用户上传 PBR color 图裁山纹带、横向，
+    /// 1200×88）；normal/roughness/displacement SwiftUI 用不上，只用 color 图。
+    static let walnutShelf: UIImage? = load("walnut_shelf.b64")
 
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "txt"),

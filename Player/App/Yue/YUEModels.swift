@@ -56,10 +56,14 @@ struct YUEBook: Identifiable, Hashable, Codable {
     var publisher: String? = nil
     /// 是否已自动联网补全过（每本书只自动查一次）
     var metadataFetched: Bool = false
+    /// 收藏（482 我的收藏真功能）：旧 library.json 无此字段，缺省未收藏
+    var isFavorite: Bool = false
+    /// 收藏时间（482）：收藏层/收藏页按此倒序；旧数据为 nil
+    var favoritedAt: Date? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, title, author, coverHex, chapters, addedAt, format, fileName, coverFile, pageCount, sourceKey
-        case summary, publisher, metadataFetched
+        case summary, publisher, metadataFetched, isFavorite, favoritedAt
     }
 
     var wordCount: Int { chapters.reduce(0) { $0 + $1.text.count } }
@@ -91,6 +95,8 @@ extension YUEBook {
         summary = try c.decodeIfPresent(String.self, forKey: .summary)
         publisher = try c.decodeIfPresent(String.self, forKey: .publisher)
         metadataFetched = try c.decodeIfPresent(Bool.self, forKey: .metadataFetched) ?? false
+        isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        favoritedAt = try c.decodeIfPresent(Date.self, forKey: .favoritedAt)
     }
 }
 
@@ -205,6 +211,22 @@ final class YUELibrary: ObservableObject {
     var currentlyReading: YUEBook? {
         books.filter { progress[$0.id]?.lastRead != nil }
             .max { (progress[$0.id]?.lastRead ?? .distantPast) < (progress[$1.id]?.lastRead ?? .distantPast) }
+    }
+
+    /// 收藏的书（482 我的收藏）：按收藏时间倒序，旧数据无收藏时间按上架时间
+    var favoriteBooks: [YUEBook] {
+        books.filter { $0.isFavorite }
+            .sorted { ($0.favoritedAt ?? $0.addedAt) > ($1.favoritedAt ?? $1.addedAt) }
+    }
+
+    /// 收藏 / 取消收藏（482）：改书库内副本并持久化；网盘书同步写 drive.json 缓存，
+    /// 否则 resync 用缓存/占位书重建时会把收藏冲掉
+    func toggleFavorite(_ b: YUEBook) {
+        guard let i = books.firstIndex(where: { $0.id == b.id }) else { return }
+        books[i].isFavorite.toggle()
+        books[i].favoritedAt = books[i].isFavorite ? .now : nil
+        save()
+        YUEBridge.didUpdate(books[i])
     }
 
     func remove(_ b: YUEBook) {

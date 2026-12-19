@@ -217,6 +217,8 @@ enum YUEBridge {
         }
         if b.coverFile == nil { b.coverHex = base.coverHex }
         b.metadataFetched = base.metadataFetched
+        b.isFavorite = base.isFavorite          // 482 收藏状态不被解析重建冲掉
+        b.favoritedAt = base.favoritedAt
         cache[r] = b
         saveCache()
         if let i = library.books.firstIndex(where: { $0.id == id }) { library.books[i] = b } else { library.books.append(b) }

@@ -311,6 +311,22 @@ private struct MangaReadDelete470: ViewModifier {
     }
 }
 
+/// 1.23.486 修大 bug（用户真机视频：更多→我的漫画页点封面无限重复推本页）：
+/// 根源是 ShelfView 在同一导航栈出现两次（主页 home + 更多页 myMangaMore/continueMore），
+/// 两实例各注册一份 .navigationDestination(for: MYZBookRoute.self)，同栈重复注册行为未定义，
+/// 点封面 NavigationLink(value:) 时推错页。收藏页不自注册、只靠主页那份，所以一直正常。
+/// 修：详情 destination 只挂 home 实例一份，更多页靠栈根那份进详情，zoom 转场不变。
+private struct MangaBookRoute486: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled {
+            content.navigationDestination(for: MYZBookRoute.self) { r in
+                BookDetailView(bookID: r.id).readingZoomDestination(r.src)
+            }
+        } else { content }
+    }
+}
+
 struct ShelfView: View {
     let mode470: MangaShelfMode470
     @Environment(Library.self) private var library
@@ -319,7 +335,6 @@ struct ShelfView: View {
     @AppStorage("shelfSort") private var sort: ShelfSort = .recent
     @State private var query = ""
     @State private var picker: ImportPicker?
-    @State private var showDAV = false
     @State private var menuBook: Book?          // 1.23.439 长按自绘菜单
     @State private var menuDeleteOpen = false   // 长按菜单里「删除」展开两种删法
     @State private var removeAsk: Book?         // 只在漫画页面移除确认
@@ -327,7 +342,6 @@ struct ShelfView: View {
     @State private var dropTargeted = false
     @State private var showSearch = false   // 1.23.426 主页无搜索框，更多菜单里打开
     @AppStorage("shelfList") private var listLayout = false
-    @Namespace private var zoom
     @Environment(\.horizontalSizeClass) private var hSize442
     @State private var shelfWidth442: CGFloat = 0
     @State private var contFilter471 = 0   // 1.23.471 继续阅读页筛选：0全部 1在读 2已读完（真实进度）
@@ -350,6 +364,9 @@ struct ShelfView: View {
     // 1.23.426 漫画主页照定版图：分镜网点速度线白纸底，漫格大标题中间偏下，
     // 大封面开始阅读、继续阅读双卡、我的漫画全部书架（434 三列网格/竖排切换）；无搜索/分类/图中底部菜单，
     // 导入/排序/筛选/搜索收进「更多」菜单，功能不变。玻璃真 Glass.clear 在内容之下。
+    /// 1.23.485 修 bug：主页我的漫画不再吃更多页的筛选/搜索/竖排状态——483 去掉主页工具行后，
+    /// 若在更多页选了在读/收藏筛选或竖排，主页会被悄悄过滤/只剩一条且无处改回。主页恒全部书、恒网格一行。
+    private var homeMangaItems485: [Book] { library.sorted(library.books, by: sort) }
     private var featured: Book? { library.lastRead ?? library.sorted(library.books, by: sort).first }
     private var readingItems: [Book] { library.sorted(library.reading, by: .recent) }
     private var favoriteItems: [Book] { library.sorted(library.favorited, by: sort) }
@@ -371,7 +388,7 @@ struct ShelfView: View {
                     }
                 } else {
                     moreTopBar470
-                    if mode470 == .myMangaMore { mangaHeader }   // 1.23.471 设计图：页顶漫格+用漫画装下整个世界
+                    // 1.23.484 我的漫画页和收藏页一样：去掉「我的漫画」上面的漫格/MANGA/用漫画装下整个世界/共N本页头文字，直接从我的漫画区头开始；漫画主页页头不动
                     if mode470 == .myMangaMore, showSearch, !library.books.isEmpty { searchBar }
                     if !library.jobs.isEmpty { ImportJobsCard() }
                     if mode470 == .continueMore {
@@ -397,13 +414,10 @@ struct ShelfView: View {
             library.importItems(files.map(\.url), source: "拖放", deleteSource: true); return true
         } isTargeted: { dropTargeted = $0 }
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(for: Book.self) {
-            BookDetailView(bookID: $0.id).navigationTransition(.zoom(sourceID: $0.id, in: zoom))
-        }
-        .navigationDestination(for: MYZBookRoute.self) { r in
-            BookDetailView(bookID: r.id).readingZoomDestination(r.src)
-        }
-        .navigationDestination(isPresented: $showDAV) { WebDAVServersView() }
+        // 1.23.486 详情 destination 同栈只注册一份（home）；原 Book.self 那份无任何
+        // NavigationLink(value: Book) 调用、zoom Namespace 无 matchedTransitionSource，一并删死代码。
+        // WebDAV 不再用 isPresented destination（同样会同栈重复），入口改直接 NavigationLink 推页。
+        .modifier(MangaBookRoute486(enabled: mode470 == .home))
         .fileImporter(isPresented: Binding(get: { picker != nil }, set: { if !$0 { picker = nil } }),
                       allowedContentTypes: picker == .folder ? [.folder] : Importer.fileTypes,
                       allowsMultipleSelection: true) { result in
@@ -835,7 +849,8 @@ struct ShelfView: View {
     /// 1.23.470 主页只显示一排（网格一排 / 竖排一行），右上「更多」进我的漫画新页面看全部；
     /// 新页面 full470=true 显示全部，网格/竖排、排序、筛选、搜索、导入同主页。
     private func myMangaSection(full470: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let shown485 = full470 ? items : homeMangaItems485
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: "bolt.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(Ink.ink)
                     .frame(width: 35, height: 35)
@@ -853,23 +868,28 @@ struct ShelfView: View {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("MY MANGA").font(.system(size: 10, weight: .bold)).tracking(1.5).foregroundStyle(Ink.ink)
-                    Text("共 \(items.count) 本 · \(tab == 0 ? "全部收录" : tabs[tab])")
+                    // 1.23.485 计数说真话：搜索/筛选时不再写全部收录
+                    Text("共 \(shown485.count) 本 · \(!full470 ? "全部收录" : (!query.trimmingCharacters(in: .whitespaces).isEmpty ? "搜索结果" : (tab == 0 ? "全部收录" : tabs[tab])))")
                         .font(Ink.caption).foregroundStyle(Ink.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                layoutToggle
-                sortMenu
-                moreMenu
+                // 1.23.483 主页我的漫画去掉网格/竖排切换、排序、更多三点（用户指截图这几个）；
+                // 更多页（full470）保留，导入/搜索/筛选/排序/排列功能不丢
+                if full470 {
+                    layoutToggle
+                    sortMenu
+                    moreMenu
+                }
             }
-            if items.isEmpty {
-                Text(query.isEmpty ? "这里还没有书" : "没有找到「\(query)」").foregroundStyle(Ink.muted)
+            if shown485.isEmpty {
+                Text(full470 && !query.isEmpty ? "没有找到「\(query)」" : "这里还没有书").foregroundStyle(Ink.muted)
                     .frame(maxWidth: .infinity).padding(.top, 30)
-            } else if listLayout {
+            } else if full470 && listLayout {
                 list470(full470: full470)
             } else {
                 let cols470 = MangaGridLayout.count(width: shelfWidth442, regular: hSize442 == .regular, phone: 4, target: 118, spacing: 10)
                 LazyVGrid(columns: MangaGridLayout.columns(width: shelfWidth442, regular: hSize442 == .regular, phone: 4, target: 118, spacing: 10), spacing: 15) {
-                    ForEach(full470 ? items : Array(items.prefix(cols470))) { b in
+                    ForEach(full470 ? shown485 : Array(shown485.prefix(cols470))) { b in
                         mangaGridCell(b, srcTag470: full470 ? "mshelfpage" : "mshelf")
                     }
                 }
@@ -960,7 +980,7 @@ struct ShelfView: View {
             Divider()
             Button { picker = .files } label: { Label("从「文件」导入", systemImage: "doc") }
             Button { picker = .folder } label: { Label("导入图片文件夹", systemImage: "folder") }
-            Button { showDAV = true } label: { Label("从 WebDAV 导入", systemImage: "externaldrive.connected.to.line.below") }
+            NavigationLink { WebDAVServersView() } label: { Label("从 WebDAV 导入", systemImage: "externaldrive.connected.to.line.below") }
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink)
                 .frame(width: 34, height: 34)
@@ -978,7 +998,13 @@ struct ShelfView: View {
             VStack(spacing: 10) {
                 importButton("从「文件」导入", "doc", filled: true) { picker = .files }
                 importButton("导入图片文件夹", "folder") { picker = .folder }
-                importButton("从 WebDAV 导入", "externaldrive.connected.to.line.below") { showDAV = true }
+                NavigationLink { WebDAVServersView() } label: {
+                    Label("从 WebDAV 导入", systemImage: "externaldrive.connected.to.line.below").font(Ink.headline)
+                        .foregroundStyle(Ink.ink)
+                        .frame(maxWidth: 252, minHeight: 44)
+                        .glass(14, tint: 0.38)
+                }
+                .buttonStyle(.plain)
             }
             .padding(.top, 6)
             Text("也可以在其他 App 里分享到本 App，或把文件放进「文件 › 我的 iPhone › 漫画」，打开时自动导入。")

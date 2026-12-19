@@ -2,8 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // 1.23.444 电子书书架真入口按 414 定版图改（本地叠加，暂不出包）：
-// 主页「继续阅读·全部 / 我的书架·管理」→ .shelf 管理模式（多选 / 筛选 / 排序 / 底部已选操作条），
-// 「最近上架·查看全部」→ .recent 最近模式（按上架时间筛选，点书 zoom 进详情）。
+// 主页「继续阅读·全部 / 我的书架·更多」→ .shelf 管理模式（多选 / 筛选 / 排序 / 底部已选操作条），
+// 「我的收藏·更多」→ .favorites 收藏模式（482：只列真收藏的书，按收藏时间倒序+时间筛选，
+// 点书 zoom 进详情，长按取消收藏/移除；原 .recent 最近上架模式已删）。
 // 奶油暖底 + 浅色 + 深棕字 + 液态玻璃 2.0 真 Glass.clear（.glass，玻璃在内容之下）；
 // 无搜索标识（query 绑定保留兼容，进页清空、不使用），不加定版图底部菜单，
 // 图中加入书单 / 移动 / 标签无真实功能，不做假按钮。
@@ -22,7 +23,7 @@ struct YUEPhoneShelf: View {
     @State private var showWiFi = false
     @State private var selected: Set<UUID> = []
     @State private var shelfFilter = 0
-    @State private var recentFilter = 0
+    @State private var favFilter = 0
     @State private var sort = 0
     @State private var confirmDelete = false
     @AppStorage("autoFetchMetadata") private var autoFetchMetadata = true
@@ -32,7 +33,7 @@ struct YUEPhoneShelf: View {
     private static let amber = ReadingHomeView.amber
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 4)
     private let shelfFilters = ["全部", "在读", "已读完", "想读"]
-    private let recentFilters = ["全部", "本周上架", "本月上架", "更早"]
+    private let favFilters = ["全部", "本周收藏", "本月收藏", "更早"]
     private let sorts = ["按书名排序", "按上架时间", "按作者排序"]
 
     private var isManage: Bool { mode == .shelf }
@@ -41,7 +42,7 @@ struct YUEPhoneShelf: View {
     private var selectedBooks: [YUEBook] { library.books.filter { selected.contains($0.id) } }
 
     private var shown: [YUEBook] {
-        isManage ? manageShown : recentShown
+        isManage ? manageShown : favoritesShown
     }
 
     /// 管理：想读 = 进度 0，在读 0<p<0.99，已读完 p>=0.99；排序真实生效
@@ -69,17 +70,18 @@ struct YUEPhoneShelf: View {
         }
     }
 
-    /// 最近：按 addedAt 降序；本周 / 本月按当前周、月区间，更早 = 本月之前
-    private var recentShown: [YUEBook] {
+    /// 收藏：真收藏的书按收藏时间降序（favoriteBooks）；本周 / 本月按收藏时间区间，更早 = 本月之前
+    private var favoritesShown: [YUEBook] {
         let cal = Calendar.current
         let now = Date()
         let week = cal.dateInterval(of: .weekOfYear, for: now)
         let month = cal.dateInterval(of: .month, for: now)
-        return library.books.sorted { $0.addedAt > $1.addedAt }.filter { b in
-            switch recentFilter {
-            case 1: return week?.contains(b.addedAt) ?? false
-            case 2: return month?.contains(b.addedAt) ?? false
-            case 3: return month.map { b.addedAt < $0.start } ?? false
+        return library.favoriteBooks.filter { b in
+            let d = b.favoritedAt ?? b.addedAt
+            switch favFilter {
+            case 1: return week?.contains(d) ?? false
+            case 2: return month?.contains(d) ?? false
+            case 3: return month.map { d < $0.start } ?? false
             default: return true
             }
         }
@@ -143,7 +145,7 @@ struct YUEPhoneShelf: View {
             }
             HStack(alignment: .center, spacing: 8) {
                 HStack(alignment: .top, spacing: 6) {
-                    Text(isManage ? "我的书架" : "最近上架")
+                    Text(isManage ? "我的书架" : "我的收藏")
                         .font(.system(size: 29, weight: .semibold, design: .serif))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -155,7 +157,7 @@ struct YUEPhoneShelf: View {
             }
             Text(isManage
                  ? "共 \(library.books.count) 本 · 已选 \(selectedBooks.count) 本"
-                 : "共 \(library.books.count) 本 · 按上架时间排序")
+                 : "共 \(library.favoriteBooks.count) 本 · 按收藏时间排序")
                 .font(.footnote)
                 .foregroundStyle(Self.sub)
                 .lineLimit(1)
@@ -223,8 +225,8 @@ struct YUEPhoneShelf: View {
                 Spacer(minLength: 2)
                 sortMenu
             } else {
-                ForEach(recentFilters.indices, id: \.self) { i in
-                    filterCapsule(recentFilters[i], on: recentFilter == i) { recentFilter = i }
+                ForEach(favFilters.indices, id: \.self) { i in
+                    filterCapsule(favFilters[i], on: favFilter == i) { favFilter = i }
                 }
                 Spacer(minLength: 0)
             }
@@ -296,14 +298,18 @@ struct YUEPhoneShelf: View {
 
     private var emptyTitle: String {
         if library.books.isEmpty { return "还没有电子书" }
-        return isManage ? "这个分类下还没有书" : "这个时间段还没有上架的书"
+        if !isManage && library.favoriteBooks.isEmpty { return "还没有收藏" }
+        return isManage ? "这个分类下还没有书" : "这个时间段还没有收藏的书"
     }
 
     private var emptyHint: String {
         if library.books.isEmpty {
             return "点右上角加号从「文件」导入，或用 Wi‑Fi 传书。支持 EPUB、PDF 和 TXT。"
         }
-        return isManage ? "换个筛选看看，或点右上角加号导入新书。" : "换个时间段看看，或点右上角加号导入新书。"
+        if !isManage && library.favoriteBooks.isEmpty {
+            return "在书架长按一本书点「收藏」，或进书籍详情点心形，这里就会出现。"
+        }
+        return isManage ? "换个筛选看看，或点右上角加号导入新书。" : "换个时间段看看，或在书架长按一本书收藏。"
     }
 
     // MARK: 网格：3 列 2:3 封面 + 书脊阴影，书名作者居中缩字
@@ -314,13 +320,13 @@ struct YUEPhoneShelf: View {
                 if isManage {
                     Button { toggle(b) } label: { gridCell(b) }
                         .buttonStyle(.plain)
-                        .lockedContextMenu { removeMenuItem(b) }
+                        .lockedContextMenu { bookMenuItems(b) }
                         .accessibilityLabel("\(b.title)，\(selected.contains(b.id) ? "已选" : "未选")")
                         .accessibilityAddTraits(selected.contains(b.id) ? AccessibilityTraits.isSelected : AccessibilityTraits())
                 } else {
-                    NavigationLink(value: YUEZoom.route(b, "yrecentgrid")) { gridCell(b) }
+                    NavigationLink(value: YUEZoom.route(b, "yfavgrid")) { gridCell(b) }
                         .buttonStyle(.plain)
-                        .lockedContextMenu { removeMenuItem(b) }
+                        .lockedContextMenu { bookMenuItems(b) }
                         .accessibilityLabel(b.title)
                 }
             }
@@ -349,7 +355,7 @@ struct YUEPhoneShelf: View {
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
             if !isManage {
-                Text(addedLine(b.addedAt))
+                Text(favLine(b))
                     .font(.system(size: 10))
                     .foregroundStyle(Self.sub.opacity(0.85))
                     .lineLimit(1)
@@ -360,7 +366,7 @@ struct YUEPhoneShelf: View {
         .contentShape(Rectangle())
     }
 
-    /// 2:3 封面 + 书脊侧阴影 + 页边高光；最近模式带 zoom 来源
+    /// 2:3 封面 + 书脊侧阴影 + 页边高光；收藏模式带 zoom 来源
     private func cover(_ b: YUEBook) -> some View {
         let base = Color.clear
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
@@ -373,7 +379,7 @@ struct YUEPhoneShelf: View {
             if isManage {
                 base
             } else {
-                base.bookZoomSource(YUEZoom.src(b.id, "yrecentgrid"), corner: 6)
+                base.bookZoomSource(YUEZoom.src(b.id, "yfavgrid"), corner: 6)
             }
         }
     }
@@ -388,7 +394,7 @@ struct YUEPhoneShelf: View {
             .accessibilityHidden(true)
     }
 
-    // MARK: 列表：玻璃行；管理行左选中圈多选，最近点进详情 zoom
+    // MARK: 列表：玻璃行；管理行左选中圈多选，收藏点进详情 zoom
 
     private var listBody: some View {
         LazyVStack(spacing: 8) {
@@ -396,13 +402,13 @@ struct YUEPhoneShelf: View {
                 if isManage {
                     Button { toggle(b) } label: { listRow(b) }
                         .buttonStyle(.plain)
-                        .lockedContextMenu { removeMenuItem(b) }
+                        .lockedContextMenu { bookMenuItems(b) }
                         .accessibilityLabel("\(b.title)，\(selected.contains(b.id) ? "已选" : "未选")")
                         .accessibilityAddTraits(selected.contains(b.id) ? AccessibilityTraits.isSelected : AccessibilityTraits())
                 } else {
-                    NavigationLink(value: YUEZoom.route(b, "yrecentlist")) { listRow(b) }
+                    NavigationLink(value: YUEZoom.route(b, "yfavlist")) { listRow(b) }
                         .buttonStyle(.plain)
-                        .lockedContextMenu { removeMenuItem(b) }
+                        .lockedContextMenu { bookMenuItems(b) }
                         .accessibilityLabel(b.title)
                 }
             }
@@ -455,7 +461,7 @@ struct YUEPhoneShelf: View {
         if isManage {
             base
         } else {
-            base.bookZoomSource(YUEZoom.src(b.id, "yrecentlist"), corner: 5)
+            base.bookZoomSource(YUEZoom.src(b.id, "yfavlist"), corner: 5)
         }
     }
 
@@ -466,16 +472,16 @@ struct YUEPhoneShelf: View {
             return b.format == .txt ? size : size + " · " + b.format.displayName
         }
         let author = b.author.isEmpty ? "" : b.author + " · "
-        return author + addedLine(b.addedAt)
+        return author + favLine(b)
     }
 
     private func authorLine(_ b: YUEBook) -> String {
         b.author.isEmpty ? library.percentLabel(of: b) : b.author
     }
 
-    private func addedLine(_ d: Date) -> String {
-        let c = Calendar.current.dateComponents([.month, .day], from: d)
-        return "\(c.month ?? 1)月\(c.day ?? 1)日 上架"
+    private func favLine(_ b: YUEBook) -> String {
+        let c = Calendar.current.dateComponents([.month, .day], from: b.favoritedAt ?? b.addedAt)
+        return "\(c.month ?? 1)月\(c.day ?? 1)日 收藏"
     }
 
     private func toggle(_ b: YUEBook) {
@@ -484,7 +490,12 @@ struct YUEPhoneShelf: View {
         }
     }
 
-    @ViewBuilder private func removeMenuItem(_ b: YUEBook) -> some View {
+    /// 长按菜单（482）：收藏/取消收藏 + 从阅读库移除；收藏页取消收藏后该书即时离开列表
+    @ViewBuilder private func bookMenuItems(_ b: YUEBook) -> some View {
+        let fav = library.books.first { $0.id == b.id }?.isFavorite ?? b.isFavorite
+        Button { library.toggleFavorite(b) } label: {
+            Label(fav ? "取消收藏" : "收藏", systemImage: fav ? "heart.slash" : "heart")
+        }
         Button(role: .destructive) {
             selected.remove(b.id)
             library.remove(b)

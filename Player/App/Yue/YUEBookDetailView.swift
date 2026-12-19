@@ -3,7 +3,9 @@ import SwiftUI
 // 页面 2：书籍详情 —— 封面、出版社、简介、进度、目录，点任意章节直接读
 // 1.23.444 书籍主页真入口按定版图改：奶油暖底 + 深棕字，返回 /「书籍详情」/ 编辑，
 // 头部玻璃大卡（左 2:3 封面盖略大玻璃框、右格式/出版社胶囊、衬线书名、作者、简介、真实统计），
-// 琥珀「继续阅读」大胶囊（无播放钮，心形收藏无功能不做，评分/人数无数据不写），
+// 琥珀「继续阅读」大胶囊（无播放钮，评分/人数无数据不写）；
+// 1.23.482 继续阅读胶囊右侧加心形收藏圆钮（真功能：toggleFavorite 持久化，
+// 收藏后进主页「我的收藏」层与收藏页；实心琥珀=已收藏，空心=未收藏）。
 // 已读进度线，目录默认从正在读章列 5 章、可查看全部，当前章蜜桃高亮、章节旁播放圆钮。
 // 液态玻璃 2.0：.glass（Glass.clear）在内容之下，封面盖在略大玻璃框之上不被折射。
 struct YUEBookDetailView: View {
@@ -298,7 +300,7 @@ struct YUEBookDetailView: View {
         .accessibilityLabel("\(label) \(value)")
     }
 
-    // MARK: 继续阅读 / 开始阅读琥珀大胶囊（无播放图标）+ 已读进度线
+    // MARK: 继续阅读 / 开始阅读琥珀大胶囊（无播放图标）+ 心形收藏 + 已读进度线
 
     private func readSection(_ book: YUEBook) -> some View {
         let p = library.progress(of: book)
@@ -306,6 +308,7 @@ struct YUEBookDetailView: View {
         let loc = library.locationTitle(of: book)
         let title = p.lastRead == nil ? "开始阅读" : "继续阅读"
         return VStack(spacing: 9) {
+            HStack(spacing: 10) {
             Button { onRead(book) } label: {
                 ZStack {
                     VStack(spacing: 2) {
@@ -341,6 +344,8 @@ struct YUEBookDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(loc.isEmpty ? title : "\(title)，\(loc)")
+            favoriteButton(book)
+            }
 
             HStack(spacing: 10) {
                 Text("已读 \(percentText(pct))%")
@@ -366,6 +371,23 @@ struct YUEBookDetailView: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel(pct >= 0.999 ? "已读完" : "已读 \(percentText(pct))%")
         }
+    }
+
+    /// 482 心形收藏圆钮：奶油玻璃圆，实心琥珀=已收藏 / 空心深棕=未收藏，点按即时切换并持久化
+    private func favoriteButton(_ book: YUEBook) -> some View {
+        let fav = library.books.first { $0.id == book.id }?.isFavorite ?? book.isFavorite
+        return Button { library.toggleFavorite(book) } label: {
+            Image(systemName: fav ? "heart.fill" : "heart")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(fav ? Self.amber : Self.sub)
+                .frame(width: 48, height: 48)
+                .background { Circle().fill(.white.opacity(0.45)) }
+                .glass(in: Circle(), tint: Self.creamTint.opacity(0.25), interactive: true)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(fav ? "取消收藏" : "收藏")
+        .accessibilityAddTraits(fav ? AccessibilityTraits.isSelected : AccessibilityTraits())
     }
 
     // MARK: 目录：默认从正在读章列 5 章，查看全部展开 / 收起

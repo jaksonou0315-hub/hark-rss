@@ -351,10 +351,11 @@ struct YUEVerticalText: View {
 
 // MARK: - 书库数据小工具（iPhone 主页 / 书架共用）
 
-/// iPhone 主页推入的书架页：shelf = 我的书架管理，recent = 最近上架查看全部（1.23.444）
+/// iPhone 主页推入的书架页：shelf = 我的书架更多（管理页），
+/// favorites = 我的收藏更多（482，原最近上架查看全部已取消）
 enum YUEShelfRoute: Hashable {
     case shelf
-    case recent
+    case favorites
 }
 
 /// 书架网格的一行（3 本）
