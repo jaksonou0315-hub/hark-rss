@@ -246,7 +246,7 @@ struct YUEPhoneHome: View {
                 Capsule().fill(Color.black.opacity(0.10)).frame(height: 4)
                     .overlay(alignment: .leading) {
                         GeometryReader { g in
-                            Capsule().fill(LinearGradient(colors: [Self.amber.opacity(0.55), Self.amber], startPoint: .leading, endPoint: .trailing)).frame(width: max(4, g.size.width * pct))
+                            Capsule().fill(LinearGradient(colors: ([Self.amber.opacity(0.55), Self.amber] as [Color]), startPoint: .leading, endPoint: .trailing)).frame(width: max(4, g.size.width * pct))
                         }
                     }
                 HStack {
@@ -350,8 +350,8 @@ struct YUEPhoneHome: View {
                     ZStack {
                         Circle().stroke(Color(red: 0.72, green: 0.58, blue: 0.44).opacity(0.16), lineWidth: 9)
                         Circle().trim(from: 0, to: max(0.02, stats.todayProgress))
-                            .stroke(LinearGradient(colors: [Color(red: 0.98, green: 0.76, blue: 0.48),
-                                                           Color(red: 0.92, green: 0.55, blue: 0.22)],
+                            .stroke(LinearGradient(colors: ([Color(red: 0.98, green: 0.76, blue: 0.48),
+                                                           Color(red: 0.92, green: 0.55, blue: 0.22)] as [Color]),
                                                    startPoint: .top, endPoint: .bottom),
                                     style: StrokeStyle(lineWidth: 9, lineCap: .round))
                             .rotationEffect(.degrees(-90))
@@ -425,8 +425,8 @@ struct YUEPhoneHome: View {
                                 .frame(width: 9, height: 52)
                             if mins[i] > 0 {
                                 Capsule()
-                                    .fill(LinearGradient(colors: [Color(red: 0.94, green: 0.70, blue: 0.46),
-                                                                  Color(red: 0.88, green: 0.53, blue: 0.26)],
+                                    .fill(LinearGradient(colors: ([Color(red: 0.94, green: 0.70, blue: 0.46),
+                                                                  Color(red: 0.88, green: 0.53, blue: 0.26)] as [Color]),
                                                          startPoint: .top, endPoint: .bottom))
                                     .frame(width: 9, height: max(6, 52 * min(1, CGFloat(mins[i]) / CGFloat(peak))))
                             }
@@ -588,34 +588,37 @@ struct YUEPhoneHome: View {
 
     /// 封面朝外：近直角书角、左侧书脊压痕+铰链线、右侧/底部页边（奶油页块），无封面纯色封面缩字
     private func plankFace(_ b: YUEBook, source: String, u: CGFloat) -> some View {
-        YUECover(book: b)
+        // 490 编译修复：颜色数组显式 [Color] + 拆子表达式，防类型推断超时（数值不变）
+        let spineShade: [Color] = [.black.opacity(0.22), .black.opacity(0.06), .clear]
+        let pageEdge: [Color] = [.white.opacity(0.10),
+                                 Color(red: 0.96, green: 0.92, blue: 0.84).opacity(0.90)]
+        let pageBottom: [Color] = [.clear,
+                                   Color(red: 0.94, green: 0.89, blue: 0.80).opacity(0.85)]
+        let softShadow: Color = Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.34)
+        let base = YUECover(book: b)
             .frame(width: 97.4 * u, height: 170 * u)
             .scaleEffect(0.5)
             .frame(width: 48.7 * u, height: 85 * u) // 489 按图 55×96pt(440)，图裁切填充不拉伸
             .overlay(alignment: .leading) {
-                LinearGradient(colors: [.black.opacity(0.22), .black.opacity(0.06), .clear],
-                               startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: spineShade, startPoint: .leading, endPoint: .trailing)
                     .frame(width: 5 * u)
             }
             .overlay(alignment: .leading) {
-                Rectangle().fill(.black.opacity(0.16)).frame(width: max(0.6, 0.8 * u))
+                Rectangle().fill(Color.black.opacity(0.16)).frame(width: max(0.6, 0.8 * u))
                     .padding(.leading, 3.4 * u)
             }
             .overlay(alignment: .trailing) {
-                LinearGradient(colors: [.white.opacity(0.10),
-                                        Color(red: 0.96, green: 0.92, blue: 0.84).opacity(0.90)],
-                               startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: pageEdge, startPoint: .leading, endPoint: .trailing)
                     .frame(width: 1.8 * u)
             }
             .overlay(alignment: .bottom) {
-                LinearGradient(colors: [.clear,
-                                        Color(red: 0.94, green: 0.89, blue: 0.80).opacity(0.85)],
-                               startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: pageBottom, startPoint: .top, endPoint: .bottom)
                     .frame(height: 1.6 * u)
             }
+        return base
             .clipShape(RoundedRectangle(cornerRadius: 2.2 * u, style: .continuous))
-            .shadow(color: Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.34), radius: 5 * u, x: -3 * u, y: 4 * u) // 489 光从右上，左下柔影
-            .shadow(color: .black.opacity(0.25), radius: 1.6 * u, x: -1 * u, y: 1 * u) // 接触影
+            .shadow(color: softShadow, radius: 5 * u, x: -3 * u, y: 4 * u) // 489 光从右上，左下柔影
+            .shadow(color: Color.black.opacity(0.25), radius: 1.6 * u, x: -1 * u, y: 1 * u) // 接触影
             .bookZoomSource(YUEZoom.src(b.id, source), corner: 2)
             .contentShape(Rectangle())
     }
@@ -630,7 +633,7 @@ struct YUEPhoneHome: View {
         return ZStack {
             RoundedRectangle(cornerRadius: 1.6 * u, style: .continuous)
                 .fill(Color(hex: hex))
-            LinearGradient(colors: [.black.opacity(0.30), .clear, .white.opacity(0.18), .black.opacity(0.24)],
+            LinearGradient(colors: ([.black.opacity(0.30), .clear, .white.opacity(0.18), .black.opacity(0.24)] as [Color]),
                            startPoint: .leading, endPoint: .trailing)
                 .clipShape(RoundedRectangle(cornerRadius: 1.6 * u, style: .continuous))
             VStack(spacing: 2 * u) {
@@ -670,15 +673,15 @@ struct YUEPhoneHome: View {
     private func bookend475(u: CGFloat) -> some View {
         ZStack(alignment: .bottomTrailing) {
             RoundedRectangle(cornerRadius: 1 * u)
-                .fill(LinearGradient(colors: [Color(red: 0.62, green: 0.44, blue: 0.20),
+                .fill(LinearGradient(colors: ([Color(red: 0.62, green: 0.44, blue: 0.20),
                                               Color(red: 0.82, green: 0.63, blue: 0.34),
-                                              Color(red: 0.52, green: 0.36, blue: 0.16)],
+                                              Color(red: 0.52, green: 0.36, blue: 0.16)] as [Color]),
                                      startPoint: .leading, endPoint: .trailing))
                 .frame(width: 10 * u, height: 2.6 * u)
             RoundedRectangle(cornerRadius: 1.4 * u)
-                .fill(LinearGradient(colors: [Color(red: 0.86, green: 0.68, blue: 0.38),
+                .fill(LinearGradient(colors: ([Color(red: 0.86, green: 0.68, blue: 0.38),
                                               Color(red: 0.66, green: 0.47, blue: 0.22),
-                                              Color(red: 0.46, green: 0.31, blue: 0.14)],
+                                              Color(red: 0.46, green: 0.31, blue: 0.14)] as [Color]),
                                      startPoint: .leading, endPoint: .trailing))
                 .frame(width: 5.5 * u, height: 34 * u)
                 .overlay(alignment: .leading) {
@@ -712,8 +715,8 @@ struct YUEPhoneHome: View {
                 p.addLine(to: CGPoint(x: 5.5 * u, y: 21 * u))
                 p.closeSubpath()
             }
-            .fill(LinearGradient(colors: [Color(red: 0.62, green: 0.55, blue: 0.48),
-                                          Color(red: 0.44, green: 0.38, blue: 0.32)],
+            .fill(LinearGradient(colors: ([Color(red: 0.62, green: 0.55, blue: 0.48),
+                                          Color(red: 0.44, green: 0.38, blue: 0.32)] as [Color]),
                                  startPoint: .leading, endPoint: .trailing))
             .frame(width: 30 * u, height: 21 * u)
             .overlay(alignment: .top) {
@@ -764,8 +767,8 @@ struct YUEPhoneHome: View {
                            control2: CGPoint(x: 8.5 * u, y: 7 * u))
                 p.closeSubpath()
             }
-            .fill(LinearGradient(colors: [.white.opacity(0.34), .white.opacity(0.10),
-                                          Color(red: 0.78, green: 0.66, blue: 0.50).opacity(0.28)],
+            .fill(LinearGradient(colors: ([.white.opacity(0.34), .white.opacity(0.10),
+                                          Color(red: 0.78, green: 0.66, blue: 0.50).opacity(0.28)] as [Color]),
                                  startPoint: .leading, endPoint: .trailing))
             .frame(width: 26 * u, height: 33 * u)
             .overlay(alignment: .leading) {
@@ -786,9 +789,9 @@ struct YUEPhoneHome: View {
     private func plankBar(width: CGFloat, u: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             // 下方墙面挡光影（板下近深远淡）
-            LinearGradient(stops: [.init(color: Color(red: 0.32, green: 0.20, blue: 0.11).opacity(0.40), location: 0),
+            LinearGradient(stops: ([.init(color: Color(red: 0.32, green: 0.20, blue: 0.11).opacity(0.40), location: 0),
                                    .init(color: Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.18), location: 0.35),
-                                   .init(color: .clear, location: 1)],
+                                   .init(color: .clear, location: 1)] as [Gradient.Stop]),
                            startPoint: .top, endPoint: .bottom)
                 .frame(width: width, height: 22 * u) // 489 挡光影带近深远羽化
                 .offset(y: 10.5 * u)
@@ -803,19 +806,19 @@ struct YUEPhoneHome: View {
                     .clipped()
             } else {
                 // 回退：原暖棕渐变层板（纹理资源缺失/解码失败时不白板）
-                LinearGradient(colors: [Color(red: 0.66, green: 0.46, blue: 0.29),
+                LinearGradient(colors: ([Color(red: 0.66, green: 0.46, blue: 0.29),
                                         Color(red: 0.56, green: 0.37, blue: 0.22),
-                                        Color(red: 0.42, green: 0.26, blue: 0.15)],
+                                        Color(red: 0.42, green: 0.26, blue: 0.15)] as [Color]),
                                startPoint: .top, endPoint: .bottom)
                     .frame(width: width, height: 10.5 * u)
             }
             // 顶面提亮一档（浅色渐变叠纹理上，不盖住木纹）
-            LinearGradient(colors: [Color(red: 1.0, green: 0.92, blue: 0.78).opacity(0.20),
-                                    Color(red: 1.0, green: 0.90, blue: 0.74).opacity(0.07)],
+            LinearGradient(colors: ([Color(red: 1.0, green: 0.92, blue: 0.78).opacity(0.20),
+                                    Color(red: 1.0, green: 0.90, blue: 0.74).opacity(0.07)] as [Color]),
                            startPoint: .top, endPoint: .bottom)
                 .frame(width: width, height: 2.5 * u)
             // 正面下半渐深，托出厚度感
-            LinearGradient(colors: [.clear, Color.black.opacity(0.20)],
+            LinearGradient(colors: ([.clear, Color.black.opacity(0.20)] as [Color]),
                            startPoint: .top, endPoint: .bottom)
                 .frame(width: width, height: 8 * u)
                 .offset(y: 2.5 * u)
@@ -841,31 +844,31 @@ private struct YUEGoalThickGlass478: View {
             let w = g.size.width, h = g.size.height
             let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
             ZStack {
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.07),
+                shape.fill(LinearGradient(colors: ([Color.white.opacity(0.07),
                                                    Color(red: 0.99, green: 0.94, blue: 0.86).opacity(0.04),
-                                                   Color(red: 0.96, green: 0.85, blue: 0.70).opacity(0.05)],
+                                                   Color(red: 0.96, green: 0.85, blue: 0.70).opacity(0.05)] as [Color]),
                                           startPoint: .topLeading, endPoint: .bottomTrailing))
                 // 右下暖橙反光（先画，压在气泡弧之下）
                 Circle()
-                    .fill(RadialGradient(colors: [Color(red: 0.96, green: 0.66, blue: 0.34).opacity(0.20),
-                                                  Color(red: 0.96, green: 0.66, blue: 0.34).opacity(0)],
+                    .fill(RadialGradient(colors: ([Color(red: 0.96, green: 0.66, blue: 0.34).opacity(0.20),
+                                                  Color(red: 0.96, green: 0.66, blue: 0.34).opacity(0)] as [Color]),
                                          center: .center, startRadius: 2, endRadius: w * 0.20))
                     .frame(width: w * 0.42, height: w * 0.42)
                     .position(x: w * 0.93, y: h * 0.98) // 489 局部反光不整片橙晕
                     .blur(radius: 6)
                 // 右上水滴气泡：大椭圆弧面从卡顶垂到右侧中段
                 Ellipse()
-                    .fill(RadialGradient(colors: [Color.white.opacity(0.32),
+                    .fill(RadialGradient(colors: ([Color.white.opacity(0.32),
                                                   Color.white.opacity(0.10),
-                                                  Color.white.opacity(0.02)],
+                                                  Color.white.opacity(0.02)] as [Color]),
                                          center: UnitPoint(x: 0.32, y: 0.22),
                                          startRadius: 4, endRadius: w * 0.52))
                     .frame(width: w * 0.92, height: h * 1.28)
                     .position(x: w * 0.86, y: h * 0.16)
                 Ellipse()
-                    .stroke(LinearGradient(colors: [Color.white.opacity(0.95),
+                    .stroke(LinearGradient(colors: ([Color.white.opacity(0.95),
                                                     Color.white.opacity(0.55),
-                                                    Color(red: 0.92, green: 0.76, blue: 0.58).opacity(0.35)],
+                                                    Color(red: 0.92, green: 0.76, blue: 0.58).opacity(0.35)] as [Color]),
                                            startPoint: .top, endPoint: .bottom),
                             lineWidth: 1.9) // 489 气泡弧描边看得见
                     .frame(width: w * 0.92, height: h * 1.28)
@@ -877,15 +880,15 @@ private struct YUEGoalThickGlass478: View {
                     .position(x: w * 0.86, y: h * 0.16)
                 // 顶部横向高光带
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0)],
+                    .fill(LinearGradient(colors: ([Color.white.opacity(0.55), Color.white.opacity(0)] as [Color]),
                                          startPoint: .top, endPoint: .bottom))
                     .frame(height: h * 0.30)
                     .position(x: w / 2, y: h * 0.15)
                     .blur(radius: 5)
                 // 厚玻璃边：外圈亮边 + 内圈暖棕内阴影
-                shape.stroke(LinearGradient(colors: [Color.white.opacity(0.95),
+                shape.stroke(LinearGradient(colors: ([Color.white.opacity(0.95),
                                                      Color.white.opacity(0.35),
-                                                     Color(red: 0.88, green: 0.72, blue: 0.54).opacity(0.55)],
+                                                     Color(red: 0.88, green: 0.72, blue: 0.54).opacity(0.55)] as [Color]),
                                             startPoint: .topLeading, endPoint: .bottomTrailing),
                              lineWidth: 1.4)
                 shape.inset(by: 2.2)
@@ -907,11 +910,11 @@ private struct YUEWeekThinGlass478: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         ZStack {
-            shape.fill(LinearGradient(colors: [Color.white.opacity(0.06),
-                                               Color(red: 0.98, green: 0.93, blue: 0.85).opacity(0.03)],
+            shape.fill(LinearGradient(colors: ([Color.white.opacity(0.06),
+                                               Color(red: 0.98, green: 0.93, blue: 0.85).opacity(0.03)] as [Color]),
                                       startPoint: .top, endPoint: .bottom))
-            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.85),
-                                                 Color(red: 0.88, green: 0.74, blue: 0.58).opacity(0.45)],
+            shape.stroke(LinearGradient(colors: ([Color.white.opacity(0.85),
+                                                 Color(red: 0.88, green: 0.74, blue: 0.58).opacity(0.45)] as [Color]),
                                         startPoint: .topLeading, endPoint: .bottomTrailing),
                          lineWidth: 1)
         }
