@@ -2347,7 +2347,7 @@ struct BookDetailView: View {
                 // 作品简介
                 VStack(alignment: .leading, spacing: 12) {
                     detailHead("作品简介", "SYNOPSIS")
-                    SummaryBlock(book: book, matte533: true, hideTags533: true) { showMatch = true }
+                    SummaryBlock(book: book, matte533: true, hideTags533: true) { withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { showMatch = true } }
                 }
 
                 // 目录
@@ -2475,7 +2475,15 @@ struct BookDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showMatch) { MatchView(book: book) }
+        // 619 自绘底部弹窗 overlay（原系统 sheet 大灰底占满屏），贴底滑入只暗幕+卡
+        .overlay {
+            if showMatch {
+                MatchView(book: book) {
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { showMatch = false }
+                }
+            }
+        }
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: showMatch)
         .sheet(isPresented: $showEdit) { MYZEditInfoView(book: book) }
         .sheet(isPresented: $showPagePicker) { PagePickerView(book: book).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
         .sheet(isPresented: $showVolumes) {
@@ -2508,7 +2516,7 @@ struct BookDetailView: View {
         // 1.23.487 作者页走 value 链接 + 栈根 MYZPersonRoute 单份注册，本页不注册 destination
         .onAppear { if !shown { shown = true } }
         // 579 详情三点自绘菜单同理：打开藏根底栏，暗幕盖满；关/离页恢复
-        // （联网匹配/编辑走系统 sheet，本就盖过底栏，不用藏）
+        // （联网匹配 619 自绘 overlay 贴底栏上方、编辑走系统 sheet，不用藏）
         .onChange(of: showMenu) { _, open in MangaPopup579.shared.bottomBarHidden = open }
         .onDisappear { MangaPopup579.shared.bottomBarHidden = false }
     }
@@ -2518,7 +2526,7 @@ struct BookDetailView: View {
     private func detailMenu(_ book: Book) -> some View {
         VStack(spacing: 0) {
             detailMenuRow("sparkle.magnifyingglass", book.bangumiID == nil ? "联网匹配" : "重新匹配",
-                          "智能识别作品信息") { closeThen { showMatch = true } }
+                          "智能识别作品信息") { closeThen { withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { showMatch = true } } }
             menuDivider
             detailMenuRow("square.and.pencil", "编辑", "修改书名、作者、简介与标签") { closeThen { showEdit = true } }
             menuDivider

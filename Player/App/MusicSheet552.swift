@@ -166,10 +166,22 @@ struct MusicSheet552<Content: View>: View {
             let pad600 = SheetH599.bottomPad610(geo: geo)
             ZStack(alignment: .bottom) {
                 // 592 暗幕单独淡入淡出，卡只滑入不叠 opacity（双动画文字发虚）
-                (cream614 ? Color(red: 48/255, green: 32/255, blue: 20/255).opacity(0.35) : Color(red: 8 / 255, green: 12 / 255, blue: 10 / 255).opacity(0.42))
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-                    .onTapGesture { if !closing608 { onClose() } }   // 608 滑出中不重复关
+                // 621 cream 背后包 backdrop blur+sepia：共用外壳拿不到背后图层做真
+                // backdrop-filter，仅 cream 用 ultraThinMaterial 背景模糊+棕 sepia 罩近似，
+                // 其它弹窗暗幕口径不变
+                Group {
+                    if cream614 {
+                        ZStack {
+                            Rectangle().fill(.ultraThinMaterial)
+                            Color(red: 96/255, green: 64/255, blue: 32/255).opacity(0.30)
+                        }
+                    } else {
+                        Color(red: 8 / 255, green: 12 / 255, blue: 10 / 255).opacity(0.42)
+                    }
+                }
+                .ignoresSafeArea()
+                .transition(.opacity)
+                .onTapGesture { if !closing608 { onClose() } }   // 608 滑出中不重复关
                 // 610 卡底贴底/贴底栏上方（见 bottomPad610），availH 扣掉
                 // 多出的底距，展开封顶不超顶、最后一项完整露在底栏上方
                 card(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
@@ -202,7 +214,7 @@ struct MusicSheet552<Content: View>: View {
             Capsule().fill(cream614 ? Color(red: 48/255, green: 40/255, blue: 32/255).opacity(0.18) : Color.white.opacity(0.45))
                 .frame(width: 38, height: 5)
                 .frame(maxWidth: .infinity)
-                .frame(height: 25)
+                .frame(height: cream614 ? 27 : 25)   // 621 cream 抓手区头部始于 27，其它弹窗仍 25
                 .contentShape(Rectangle())
                 .modifier(SheetDrag608(expanded: $expanded584, drag: $drag584,
                                        dragging: $dragging592, closing: $closing608,
@@ -216,8 +228,9 @@ struct MusicSheet552<Content: View>: View {
                     // 量得越高、卡越撑，空玻璃收不回来
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                        // 内容高含抓手 25，与原量高口径一致
-                        if abs(h + 25 - contentH584) > 0.5 { contentH584 = h + 25 }
+                        // 内容高含抓手区（cream 621 为 27、其它 25），与量高口径一致
+                        let grab621: CGFloat = cream614 ? 27 : 25
+                        if abs(h + grab621 - contentH584) > 0.5 { contentH584 = h + grab621 }
                     }
             }
             .scrollDisabled(dragging592)
@@ -240,11 +253,12 @@ struct MusicSheet552<Content: View>: View {
                 // 加黑 52% 底 + tint 42% 保留封面色相，clear 玻璃仍在
                 // 最上层（玻璃规则不变），透出只剩暗影不抢字。
                 if cream614 {
-                    // 614 包 .sheet 奶油 #F4EBDD 实底圆角 30，清玻璃垫底
+                    // 621 包 .sheet 奶油 #F4EBDD 实底圆角 30+噪点平铺，平面底去清玻璃
                     RoundedRectangle(cornerRadius: 30, style: .continuous)
                         .fill(Color(red: 244/255, green: 235/255, blue: 221/255))
-                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 30, style: .continuous),
-                                      tint: Color.white.opacity(0.10), clear: true)
+                    Image(uiImage: YUEPkg621.noiseTile621).resizable(resizingMode: .tile)
+                        .opacity(0.5)
+                        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
                 } else {
                     RoundedRectangle(cornerRadius: 38, style: .continuous)
                         .fill(Color.black.opacity(0.52))
@@ -263,7 +277,10 @@ struct MusicSheet552<Content: View>: View {
         // 内容溢出圆角外与卡框错位成双层；offset 整卡一层平移
         .clipShape(RoundedRectangle(cornerRadius: cream614 ? 30 : 38, style: .continuous))
         .allowsHitTesting(!closing608)   // 615 下滑关闭滑出期间内容行钮失效，防误点/双推
-        .shadow(color: Color.black.opacity(0.3), radius: 20, y: -5)
+        // 621 cream sheet 影 0 -10 40 rgba(40,25,10,.3)（blur40→radius20）；其它弹窗原影不变
+        .shadow(color: cream614 ? Color(red: 40/255, green: 25/255, blue: 10/255).opacity(0.3)
+                                : Color.black.opacity(0.3),
+                radius: 20, y: cream614 ? -10 : -5)
         .offset(y: cardLayout607(screenH: screenH, availH: availH).offsetY)
         .foregroundStyle(cream614 ? Color(red: 48/255, green: 40/255, blue: 32/255) : Color.white)
     }

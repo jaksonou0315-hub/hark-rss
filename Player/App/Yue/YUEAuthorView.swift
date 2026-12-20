@@ -121,7 +121,7 @@ struct YUEAuthorView: View {
                 NavigationLink(value: YUEZoom.route(b, row)) {
                     VStack(alignment: .leading, spacing: isPad ? 8 : 6) {
                         YUECover(book: b).aspectRatio(0.69, contentMode: .fit)
-                            .bookZoomSource(YUEZoom.src(b.id, row), corner: 4)
+                            .bookZoomSource(YUEZoom.src(b.id, row), corner: 8)
                         Text(b.title).font(isPad ? .subheadline.weight(.medium) : .footnote.weight(.medium))
                             .lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, alignment: .leading)

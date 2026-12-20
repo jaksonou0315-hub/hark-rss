@@ -275,7 +275,7 @@ struct YUELibraryView: View {
                 NavigationLink(value: YUEZoom.route(b, "ygrid")) {
                     VStack(alignment: .leading, spacing: isPad ? 8 : 6) {
                         YUECover(book: b).aspectRatio(0.69, contentMode: .fit)
-                            .bookZoomSource(YUEZoom.src(b.id, "ygrid"), corner: 4)      // 1.23.269 封面 → 详情页 zoom
+                            .bookZoomSource(YUEZoom.src(b.id, "ygrid"), corner: 8)      // 1.23.269 封面 → 详情页 zoom
                         Text(b.title).font(isPad ? .subheadline.weight(.medium) : .footnote.weight(.medium))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,7 +298,7 @@ struct YUELibraryView: View {
                 NavigationLink(value: YUEZoom.route(b, "ylist")) {
                     HStack(spacing: 14) {
                         YUECover(book: b).frame(width: 40, height: 58)
-                            .bookZoomSource(YUEZoom.src(b.id, "ylist"), corner: 4)      // 1.23.269 封面 → 详情页 zoom
+                            .bookZoomSource(YUEZoom.src(b.id, "ylist"), corner: 8)      // 1.23.269 封面 → 详情页 zoom
                         VStack(alignment: .leading, spacing: 4) {
                             Text(b.title).font(.subheadline.weight(.medium))
                             Text(metaText(b)).font(.caption).foregroundStyle(.secondary)
@@ -328,10 +328,12 @@ struct YUELibraryView: View {
     }
 }
 
-/// 封面（仿 Apple 图书）：小圆角、书脊高光、上浅下深光泽、双层投影。
-/// 有封面图（EPUB 内置封面 / PDF 首页）时显示图片，否则为纯色封面 + 书名作者。
+/// 封面（621 包 .cv）：纯图、圆角左 4 右 8、顶部内高光 inset 0 1px 0 白 .4、
+/// 影 0 8 16 rgba(60,40,20,.22) 由组件统一一层；无光泽渐变、无左侧书脊压痕、无双重黑影。
+/// 有封面图（EPUB 内置封面 / PDF 首页）时显示图片，裁切 object-position center bottom
+/// （非 2:3 封面保底部）；无封面（或读不出来）为 160° 渐变 #B58A55→#98613B
+/// + 居中衬线 17 #FFF8EE 书名。
 /// 1.23.274：body 里只查缓存，不再同步解码；没缓存时 .task 后台读（YUECoverArt.loadImage），读到后显示。
-/// 图片 scaledToFill + 裁切，任何外框比例都不变形。
 struct YUECover: View {
     let book: YUEBook
     @State private var loaded: UIImage?
@@ -346,55 +348,51 @@ struct YUECover: View {
         return nil
     }
 
-    /// 没有封面文件，或封面文件读不出来时，在纯色封面上写书名作者
+    /// 没有封面文件，或封面文件读不出来时，显示渐变占位 + 书名
     private var showsText: Bool {
         guard let k = key else { return true }
         return failedKey == k
     }
 
+    /// 包 .cv 圆角：左 4 右 8
+    private var coverShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 4,
+                               bottomTrailingRadius: 8, topTrailingRadius: 8, style: .continuous)
+    }
+
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            base
-            // 光泽：上浅下深
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(LinearGradient(colors: [.white.opacity(0.14), .clear, .black.opacity(0.12)],
-                                     startPoint: .top, endPoint: .bottom))
-            spine
-            if showsText { titleBlock }
-        }
-        .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 6)
-        .task(id: key) { await load() }
+        base
+            .overlay(alignment: .top) {   // 包 .cv inset 0 1px 0 rgba(255,255,255,.4)
+                Rectangle().fill(Color.white.opacity(0.4)).frame(height: 1)
+            }
+            .clipShape(coverShape)
+            // 包 .cv 影 0 8 16 rgba(60,40,20,.22)：组件统一一层（CSS blur 16 → SwiftUI radius 8）
+            .shadow(color: Color(red: 60/255, green: 40/255, blue: 20/255).opacity(0.22),
+                    radius: 8, x: 0, y: 8)
+            .task(id: key) { await load() }
     }
 
     @ViewBuilder private var base: some View {
         if let img = shownImage {
-            RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: book.coverHex))
-                .overlay(Image(uiImage: img).resizable().scaledToFill())
-                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            // 纯图；object-position center bottom：底对齐 scaledToFill，非 2:3 保底部
+            coverShape.fill(Color(hex: book.coverHex))
+                .overlay(alignment: .bottom) { Image(uiImage: img).resizable().scaledToFill() }
+        } else if showsText {
+            // 无封面占位：160° 渐变 #B58A55→#98613B + 居中衬线 17 #FFF8EE 书名
+            coverShape.fill(LinearGradient(colors: [YUEPkg621.light, YUEPkg621.amber],
+                                           startPoint: UnitPoint(x: 0.33, y: 0.03),
+                                           endPoint: UnitPoint(x: 0.67, y: 0.97)))
+                .overlay {
+                    Text(book.title).font(YUEPkg621.serif(17))
+                        .foregroundStyle(Color(red: 255/255, green: 248/255, blue: 238/255))   // #FFF8EE
+                        .multilineTextAlignment(.center)
+                        .lineLimit(4).minimumScaleFactor(0.5)   // 小封面（40pt 列表）自动缩字，大封面保持 17
+                        .padding(8)
+                }
         } else {
-            RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: book.coverHex))
+            // 有封面文件但还没读到：先 coverHex 纯色垫底，读到换图、读不出换占位，不闪书名
+            coverShape.fill(Color(hex: book.coverHex))
         }
-    }
-
-    // 书脊：左侧压痕高光
-    private var spine: some View {
-        HStack(spacing: 0) {
-            LinearGradient(colors: [.black.opacity(0.22), .white.opacity(0.18), .clear],
-                           startPoint: .leading, endPoint: .trailing).frame(width: 10)
-            Spacer()
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-    }
-
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(book.title).font(.system(size: 15, weight: .semibold, design: .serif))
-                .foregroundStyle(.white).lineLimit(3).minimumScaleFactor(0.6)
-            Spacer()
-            Text(book.author).font(.system(size: 10)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-        }
-        .padding(.leading, 16).padding([.top, .bottom, .trailing], 10)
     }
 
     private func load() async {

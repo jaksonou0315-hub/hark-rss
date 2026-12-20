@@ -26,7 +26,9 @@ struct YUEContinue612: View {
     }
 
     private var shown612: [YUEBook] {
-        let cal = Calendar.current
+        // 621 本周周一首日，同 YUEReadingGoals.week 口径（gregorian+firstWeekday=2），
+        // 不随系统 locale 周日首日漂移
+        var cal = Calendar(identifier: .gregorian); cal.firstWeekday = 2
         let now = Date()
         let week = cal.dateInterval(of: .weekOfYear, for: now)
         let month = cal.dateInterval(of: .month, for: now)
@@ -60,14 +62,14 @@ struct YUEContinue612: View {
                 .accessibilityLabel("返回")
                 HStack(alignment: .top, spacing: 5) {
                     Text("继续阅读")
-                        .font(.system(size: 30, weight: .bold, design: .serif))
+                        .font(YUEPkg621.serif(30))
                     Circle().fill(YUEPhoneHome.light612)
                         .frame(width: 7, height: 7)
                         .padding(.top, 6)
                 }
                 .padding(.top, 18)
                 .accessibilityAddTraits(.isHeader)
-                Text("共 \(readBooks612.count) 本 · 按最近阅读排序")
+                Text("共 \(shown612.count) 本 · 按最近阅读排序")   // 621 副题计数随筛选（全部/本周/本月/更早）
                     .font(.system(size: 13))
                     .foregroundStyle(YUEPhoneHome.sub612)
                     .padding(.top, 6)
@@ -112,12 +114,14 @@ struct YUEContinue612: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 50)   // 615 包 main 上距50 贴物理顶（原安全区内8，返回钮下移约17）
-            .padding(.bottom, 40)
+            // 621 底距与首页一致 26：底栏占高约 104（菜单 70+Home 区 34），
+            // 末卡距屏底 130、距底栏胶囊顶约 30 不被压
+            .padding(.bottom, 26)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
         .ignoresSafeArea(edges: .top)
-        .background(YUEPhoneHome.bg612)
+        .background { YUEPkg621.pageBackground }   // 621 包底+噪点
         .foregroundStyle(YUEPhoneHome.ink612)
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
@@ -133,23 +137,19 @@ struct YUEContinue612: View {
             : "已读 \(Int((pct * 100).rounded()))% · \(loc)"
         return Button { onRead(b) } label: {
             HStack(alignment: .center, spacing: 14) {
+                // 621 YUECover 已自带左4右8圆角+内高光+影，不叠外层 clip/影
                 YUECover(book: b)
                     .frame(width: big ? 76 : 58, height: big ? 110 : 84)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 4,
-                                                      bottomTrailingRadius: 8, topTrailingRadius: 8,
-                                                      style: .continuous))
-                    .shadow(color: Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.22),
-                            radius: 8, x: 0, y: 8)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(b.title)
-                        .font(.system(size: big ? 20 : 16.5, weight: .bold, design: .serif))
+                        .font(YUEPkg621.serif(big ? 20 : 16.5))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .truncationMode(.tail)   // 621 标题不缩字、只省略
                     Text("\(b.author.isEmpty ? "未知作者" : b.author) · \(Self.readDate612(library.progress[b.id]?.lastRead))")
                         .font(.system(size: 12.5))
                         .foregroundStyle(YUEPhoneHome.sub612)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .truncationMode(.tail)   // 621 作者行不缩字、只省略
                         .padding(.top, 3)
                     Capsule().fill(YUEPhoneHome.accent612.opacity(0.15)).frame(height: 3)
                         .overlay(alignment: .leading) {
@@ -179,10 +179,7 @@ struct YUEContinue612: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(YUEPhoneHome.card612) }
-            .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(color: Color(red: 0.314, green: 0.216, blue: 0.118).opacity(0.10),
-                    radius: 10, x: 0, y: 8)
+            .yuePkgCard621()   // 621 平面行卡+内高光双影，去玻璃
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)

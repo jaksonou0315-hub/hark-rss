@@ -304,8 +304,10 @@ struct MangaWhite609<S: Shape>: View {
 
 struct MatchView: View {
     @Environment(Library.self) private var library
-    @Environment(\.dismiss) private var dismiss
     let book: Book
+    // 619 自绘底部弹窗：调用方 overlay 呈现、onClose619 关，不再走
+    // 系统 sheet large 全屏承载（大灰底占满屏、卡只占底部，用户截图）
+    var onClose619: () -> Void = {}
     @State private var query = ""
     @State private var results: [BGMSubject] = []
     @State private var loading = false
@@ -343,7 +345,8 @@ struct MatchView: View {
         GeometryReader { geo in
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.28).ignoresSafeArea()
-                .onTapGesture { if !closing608 { dismiss() } }   // 608 滑出中不重复关
+                .transition(.opacity)   // 619 暗幕淡入、卡只滑入
+                .onTapGesture { if !closing608 { onClose619() } }   // 608 滑出中不重复关
             VStack(alignment: .leading, spacing: 0) {
                 Capsule().fill(Color(red: 0.78, green: 0.78, blue: 0.78))
                     .frame(width: 38, height: 5)
@@ -351,12 +354,12 @@ struct MatchView: View {
                     .contentShape(Rectangle())
                     .modifier(SheetDrag608(expanded: $expanded584, drag: $drag569,
                                            dragging: $dragging592, closing: $closing608,
-                                           natural: listH599 + hintH599 + 210, screenH: geo.size.height,
-                                           onClose: { dismiss() }))
+                                           natural: listH599 + hintH599 + 210, screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
+                                           onClose: { onClose619() }))
                 HStack {
                     Text("联网匹配").font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink)
                     Spacer(minLength: 0)
-                    Button { if !closing608 { dismiss() } } label: {   // 608 滑出中不重复关
+                    Button { if !closing608 { onClose619() } } label: {   // 608 滑出中不重复关
                         Image(systemName: "xmark").font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Color(red: 0.33, green: 0.33, blue: 0.33))
                             .frame(width: 28, height: 28)
@@ -396,9 +399,9 @@ struct MatchView: View {
                     action: { _, y in atTop608 = y <= 1 }
                 .modifier(SheetDrag608(expanded: $expanded584, drag: $drag569,
                                        dragging: $dragging592, closing: $closing608,
-                                       natural: listH599 + hintH599 + 210, screenH: geo.size.height,
+                                       natural: listH599 + hintH599 + 210, screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
                                        contentMode: true, scrollAtTop: atTop608,
-                                       onClose: { dismiss() }))
+                                       onClose: { onClose619() }))
                 .scrollDismissesKeyboard(.interactively)
                 Text("应用后会填入封面、简介和标签，可再修改")
                     .font(.system(size: 13)).foregroundStyle(Ink.muted)
@@ -407,7 +410,7 @@ struct MatchView: View {
             .padding(.horizontal, 14).padding(.bottom, 20)   // 600 内容底距 20（头尾 206→210）
             .frame(maxWidth: 560)
             // 1.23.584 未展开屏高/3，展开屏高-110（原封顶 640 取消），拖动跟手
-            .frame(height: matchLayout607(screenH: geo.size.height).height, alignment: .top)
+            .frame(height: matchLayout607(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom, availH: geo.size.height).height, alignment: .top)
             .background {
                 let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
                 MangaFlat570(shape: shape)
@@ -418,27 +421,27 @@ struct MatchView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))   // 607 内容裁进卡框
             .shadow(color: Color.black.opacity(0.2), radius: 15, y: -4)
-            .offset(y: matchLayout607(screenH: geo.size.height).offsetY)
+            .offset(y: matchLayout607(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom, availH: geo.size.height).offsetY)
             .padding(.horizontal, 8).padding(.bottom, 8)
+            .transition(.move(edge: .bottom))   // 619 从底部滑入
         }
         .frame(width: geo.size.width, height: geo.size.height)
         }
-        .presentationBackground(.clear)
-        // 584 卡片自己做三分之一档位，系统 sheet 保持 large 全屏承载
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
         .tint(Ink.ink)
+        // 619 重开重置拖动状态，不残留上次展开/位移
+        .onAppear { expanded584 = false; drag569 = 0; dragging592 = false; closing608 = false; atTop608 = true }
         .task { query = Metadata.searchTitle(book.title); await search() }
     }
 
-    private func matchLayout607(screenH: CGFloat) -> (height: CGFloat, offsetY: CGFloat) {
+    private func matchLayout607(screenH: CGFloat, availH: CGFloat) -> (height: CGFloat, offsetY: CGFloat) {
         // 599 内容高=固定头尾 206（抓手23+题40+搜索54+筛选44+脚注29
         // +底距16）+提示行+结果列表理想高；短结果卡随内容收不留空。
-        // 系统 sheet 全屏承载，availH 传 screenH，底距 8 贴屏底上方
+        // 619 自绘 overlay：availH=安全区可用高，卡底距 geo 底边 8
+        // 贴底栏上方/屏底上方，不再系统 sheet 大灰底
         let hintShown599 = !loading && error == nil && !results.isEmpty && !hasExact569 && !(book.author ?? "").isEmpty
         let natural = listH599 > 0 ? listH599 + (hintShown599 ? hintH599 : 0) + 210 : 0
         return SheetH599.layout607(natural: natural, expanded: expanded584,
-                                   drag: drag569, screenH: screenH, availH: screenH)
+                                   drag: drag569, screenH: screenH, availH: availH)
     }
 
     private var searchRow569: some View {
@@ -559,7 +562,7 @@ struct MatchView: View {
                 ProgressView().tint(Ink.ink).frame(width: 52, height: 28)
             } else {
                 Button {
-                    Task { applying = s.id; await library.apply(s, to: book.id); dismiss() }
+                    Task { applying = s.id; await library.apply(s, to: book.id); onClose619() }
                 } label: {
                     Text("应用").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.ink)
                         .padding(.horizontal, 12).frame(height: 28)
@@ -628,9 +631,16 @@ struct MYZEditInfoView: View {
         }
         .tint(Ink.ink)
         .onAppear { load569() }
-        .sheet(isPresented: $showMatch569, onDismiss: { load569(); coverTick569 += 1 }) {
-            MatchView(book: library.book(book.id) ?? book)
+        // 619 自绘底部弹窗 overlay（原系统 sheet 大灰底），关后同 onDismiss 刷新
+        .overlay {
+            if showMatch569 {
+                MatchView(book: library.book(book.id) ?? book) {
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { showMatch569 = false }
+                    load569(); coverTick569 += 1
+                }
+            }
         }
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: showMatch569)
         .photosPicker(isPresented: $showPhotos569, selection: $photo569, matching: .images)
         .onChange(of: photo569) { _, item in
             guard let item else { return }
@@ -693,7 +703,7 @@ struct MYZEditInfoView: View {
                         mini569(icon: "photo", label: "相册", dark: false)
                     }
                     .buttonStyle(.plain)
-                    Button { showMatch569 = true } label: {
+                    Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { showMatch569 = true } } label: {
                         mini569(icon: "globe", label: "联网匹配", dark: true)
                     }
                     .buttonStyle(.plain)

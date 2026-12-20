@@ -2,6 +2,8 @@
 // 「联网查找」（Google Books / Open Library）完全搜不到的书：内置浏览器按书名搜豆瓣或百度，
 // 用户自己点进书页 →「从此页读取」注入 JS 抓封面/书名/作者/译者/出版社/出版年/ISBN/简介 →
 // 确认面板逐项勾选 →「填入」写回编辑信息草稿（仍需在编辑信息里点「完成」保存）。只在阅，不动其它通道。
+// 621 包小差异：噪点底、平面化去 Glass.clear（seg/搜索/读取钮/读取条）、网页卡高 540 小屏封顶、
+// 图标后退22/刷新18/搜索18、读取条图标20副题 mt3、影网页卡 y8/读取条 0/10/30、确认面板包底+噪点平面卡、衬线包字体。
 import SwiftUI
 import WebKit
 import UIKit
@@ -201,29 +203,33 @@ struct YUEWebLookupView: View {
     private static let gray = Color(red: 141/255, green: 122/255, blue: 102/255)
     private static let peach = Color(red: 152/255, green: 97/255, blue: 59/255)
     private static let card617 = Color(red: 233/255, green: 220/255, blue: 200/255)
-    private static let bg617 = Color(red: 244/255, green: 235/255, blue: 221/255)
 
     // 617 网页查找整页（包 5.html）：底 #F4EBDD、取消/题18衬线/后退刷新、
     // 豆瓣百度 seg、搜索胶囊42、网页卡圆角16、底部悬浮读取条68；抓取确认功能不变。
     var body: some View {
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                topBar
-                siteSeg617.padding(.top, 8)
-                searchBar.padding(.top, 10)
-                webCard.padding(.top, 12)
-                Spacer(minLength: 0)
+        GeometryReader { geo in
+            // 621 网页卡高 540，小屏封顶可用高（固定头尾+内距共 266）
+            let cardH621 = min(540, max(0, geo.size.height - 266))
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    topBar
+                    siteSeg617.padding(.top, 8)
+                    searchBar.padding(.top, 10)
+                    webCard.frame(height: cardH621).padding(.top, 12)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
+                .padding(.bottom, 104)
+                .frame(maxWidth: 640, maxHeight: .infinity)
+                readButton
+                    .padding(.horizontal, 14).padding(.bottom, 24)
+                    .frame(maxWidth: 640)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 6)
-            .padding(.bottom, 104)
-            .frame(maxWidth: 640, maxHeight: .infinity)
-            readButton
-                .padding(.horizontal, 14).padding(.bottom, 24)
-                .frame(maxWidth: 640)
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { Self.bg617.ignoresSafeArea() }
+        .background { YUEPkg621.pageBackground }   // 621 包底 + 噪点
         .environment(\.colorScheme, .light)
         .tint(Self.peach)
         .onChange(of: site) { _, _ in load() }
@@ -251,19 +257,19 @@ struct YUEWebLookupView: View {
             .buttonStyle(.plain)
             Spacer(minLength: 0)
             Text("网页查找")
-                .font(YUEInk.serif(18, .bold))
+                .font(YUEPkg621.serif(18))
                 .foregroundStyle(Self.ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             HStack(spacing: 16) {
                 Button { model.webView?.goBack() } label: {
-                    Image(systemName: "chevron.backward").font(.system(size: 20, weight: .medium))
+                    Image(systemName: "chevron.backward").font(.system(size: 22, weight: .medium))   // 621 后退22
                         .frame(width: 24, height: 44).contentShape(Rectangle())
                 }
                 .disabled(!model.canGoBack)
                 .opacity(model.canGoBack ? 1 : 0.35)
                 .accessibilityLabel("网页后退")
                 Button { model.webView?.reload() } label: {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 17, weight: .medium))
+                    Image(systemName: "arrow.clockwise").font(.system(size: 18, weight: .medium))   // 621 刷新18
                         .frame(width: 24, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("刷新网页")
@@ -298,14 +304,13 @@ struct YUEWebLookupView: View {
             }
         }
         .padding(3)
-        .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Self.peach.opacity(0.08)) }
-        .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Self.peach.opacity(0.08)) }   // 621 平面 seg
     }
 
     // 搜索胶囊42（617 包 .srch）
     private var searchBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 16)).foregroundStyle(Self.gray)
+            Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(Self.gray)   // 621 搜索18
             TextField("书名", text: $query)
                 .font(.system(size: 15))
                 .foregroundStyle(Self.ink)
@@ -324,11 +329,10 @@ struct YUEWebLookupView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 42)
-        .background { Capsule().fill(Self.peach.opacity(0.08)) }
-        .glass(in: Capsule(), interactive: true)
+        .background { Capsule().fill(Self.peach.opacity(0.08)) }   // 621 平面搜索胶囊
     }
 
-    // 网页装进圆角玻璃卡（网页本身不染色，玻璃只在框上）
+    // 网页装进圆角平面卡（网页本身不染色）
     private var webCard: some View {
         ZStack(alignment: .top) {
             YUEWebLookupWebView(model: model)
@@ -344,19 +348,19 @@ struct YUEWebLookupView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Self.peach.opacity(0.12), lineWidth: 1)
         }
-        .shadow(color: Color(red: 80/255, green: 55/255, blue: 30/255).opacity(0.12), radius: 10, x: 0, y: 4)
+        .shadow(color: Color(red: 80/255, green: 55/255, blue: 30/255).opacity(0.12), radius: 10, x: 0, y: 8)   // 621 网页卡影 y8
     }
 
     // 底部悬浮读取条68（617 包 .rd）：图标44圆角14 + 说明 + 读取钮38
     private var readButton: some View {
         HStack(spacing: 12) {
             Image(systemName: "waveform")
-                .font(.system(size: 19))
+                .font(.system(size: 20))   // 621 读取条图标20
                 .foregroundStyle(Self.peach)
                 .frame(width: 44, height: 44)
                 .background { RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Self.peach.opacity(0.12)) }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {   // 621 副题 mt3
                 Text("从此页读取")
                     .font(.system(size: 15.5, weight: .semibold))
                     .foregroundStyle(Self.ink).lineLimit(1)
@@ -376,17 +380,15 @@ struct YUEWebLookupView: View {
                 }
             }
             .buttonStyle(.plain)
-            .background { Capsule().fill(Self.peach) }
-            .glass(in: Capsule(), interactive: true)
+            .background { Capsule().fill(Self.peach) }   // 621 平面读取钮
             .contentShape(Capsule())
             .disabled(reading)
             .accessibilityLabel("从此页读取封面和简介")
         }
         .padding(.horizontal, 12)
         .frame(height: 68)
-        .background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Self.card617) }
-        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: Color(red: 80/255, green: 55/255, blue: 30/255).opacity(0.20), radius: 15, y: 5)
+        .background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Self.card617) }   // 621 平面读取条
+        .shadow(color: Color(red: 80/255, green: 55/255, blue: 30/255).opacity(0.20), radius: 15, y: 10)   // 621 影 0/10/30
     }
 
     private func searchURL() -> URL? {
@@ -529,7 +531,7 @@ struct YUEWebLookupConfirmView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                EbookCreamBackground()
+                YUEPkg621.pageBackground   // 621 确认面板包底 + 噪点
                 List {
                 if let url = info.coverURL {
                     row(.cover, "封面") {
@@ -550,9 +552,11 @@ struct YUEWebLookupConfirmView: View {
                 }
                 .scrollContentBackground(.hidden)
             }
-            .navigationTitle("从此页读取")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("从此页读取").font(YUEPkg621.serif(18)).foregroundStyle(YUEPkg621.ink)
+                }
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if applying {
@@ -578,7 +582,7 @@ struct YUEWebLookupConfirmView: View {
             row(item, label) {
                 Text(value)
                     .font(.system(size: 14))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(YUEPkg621.ink)
                     .lineLimit(item == .summary ? 8 : 3)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -592,18 +596,18 @@ struct YUEWebLookupConfirmView: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: pick.contains(item) ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 18))
-                    .foregroundStyle(pick.contains(item) ? accent : Color.secondary)
+                    .foregroundStyle(pick.contains(item) ? accent : YUEPkg621.sub)
                     .frame(width: 24)
                 Text(label)
                     .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YUEPkg621.sub)
                     .frame(width: 48, alignment: .leading)
                 content()
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(Color.white.opacity(0.45))
+        .listRowBackground(YUEPkg621.card)   // 621 平面卡行底 #E9DCC8，无玻璃
     }
 
     private func apply() async {

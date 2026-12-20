@@ -976,25 +976,28 @@ struct MusicArtistView: View {
         } else {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // 606 .hero 高 400 全宽，图 object-position 50% 20%（MusicCoverFill 居中裁）；
-                // .hg 渐变 transparent 45% → 黑 50% 75% → 底色（引擎背景上以黑衔接）；
-                // .hn 名字 34/800 左 16 下 14。动态海报优先叠静态大图（596），渐变与名字在它上面
+                // 622 恢复旧背景（606 的 .hg 渐变到纯黑与引擎取色背景断层成黑带、名字左下，
+                // 用户真机指出）：hero 高 400 全宽不变，图底部 alpha 渐隐融入引擎全页背景，
+                // 无黑带；名字 34/800 居中（旧版）。动态海报优先叠静态大图（596），
+                // 与静态图一起渐隐，名字在它上面（只加文字阴影保可读，不铺黑渐变）
                 MusicCoverFill(cover: heroHi, fallback: heroCover, hiRes: true)
                     .frame(width: w, height: heroH)
                     .overlay { ArtistMotionOverlay596(name: name, albums: albums) }
                     .clipped()
-                    .overlay {
-                        LinearGradient(stops: [.init(color: .clear, location: 0.45),
-                                               .init(color: Color.black.opacity(0.5), location: 0.75),
-                                               .init(color: Color.black, location: 1)],
+                    .mask {
+                        LinearGradient(stops: [.init(color: .white, location: 0),
+                                               .init(color: .white, location: 0.55),
+                                               .init(color: .clear, location: 1)],
                                        startPoint: .top, endPoint: .bottom)
-                        .allowsHitTesting(false)
                     }
-                    .overlay(alignment: .bottomLeading) {
+                    .overlay(alignment: .bottom) {
                         Text(ArtistAlias.display(name))
                             .font(.system(size: 34, weight: .heavy))
+                            .multilineTextAlignment(.center)
                             .lineLimit(2).minimumScaleFactor(0.6)
-                            .padding(.leading, 16).padding(.bottom, 14).padding(.trailing, 16)
+                            .shadow(color: .black.opacity(0.45), radius: 12, y: 2)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 16).padding(.bottom, 14)
                             .modifier(MusicHeaderTitle())
                             .musicStagger(shown, 0, reduceMotion)
                             .allowsHitTesting(false)
@@ -1354,13 +1357,15 @@ struct MusicArtistView: View {
 
     // MARK: 606 歌手详情（用户代码包 歌手详情.html；包内无 !important/zoom，单层 CSS 即最终级联）
 
-    /// 手机名字在 hero 左下（.hn），这里只剩 .btns；宽屏左栏名字 34/800 + 同款按钮行。
+    /// 手机名字在 hero 底部居中（622 恢复旧版），这里只剩 .btns；宽屏左栏名字 34/800 居中 + 同款按钮行。
     /// 随机播放白底左 / 播放全部清玻璃右（597 共用件）+ .btn.h 心形 44（收藏歌手）
     private func artistHead(name: String, all: [MusicTrack], showName606: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if showName606 {
                 Text(ArtistAlias.display(name)).font(.system(size: 34, weight: .heavy))
+                    .multilineTextAlignment(.center)
                     .lineLimit(2).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity)
                     .modifier(MusicHeaderTitle())
                     .musicStagger(shown, 0, reduceMotion)
                     .padding(.bottom, 18)

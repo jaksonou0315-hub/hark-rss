@@ -35,72 +35,66 @@ struct YUEPhoneHome: View {
     static let bg612 = Color(red: 0.957, green: 0.922, blue: 0.867)       // #F4EBDD
 
     var body: some View {
+        // 618 比例修复：615 用 scaleEffect 把 931 自然高塞进可用高，
+        // 等比缩放连宽度一起缩（440 屏 hero 两侧留奶油窄条、卡片
+        // 内缩），且 overlay 在 ignoresSafeArea 之内量到安全区 0，
+        // 返回/三点压状态栏。代码包本身是滚动页（main 底距 110、
+        // 总高约 1041 > 设计高 844）：改 ScrollView 照包数值全宽排，
+        // 440 屏 hero 440×300、卡宽 404、总高 931+底距 18，可用高
+        // 约 852（956-底栏占高 104），下滚约 97 收藏排完整露出
+        // 底栏上方，不再缩放。顶钮用未忽略安全区的 GeometryReader
+        // 定位（安全区顶+6，440 屏约 65 起、钮底 109 不压状态栏）。
         GeometryReader { g in
             let contentW = min(g.size.width, 640)
-            // 615 复查修正自然高：hero300 + 继续(112-64) + 统计(12+81) + 连续28
-            // + (区头59+横排163)×2 + 底距18 = 931（612 写 819 漏算继续卡，
-            // 收藏横排恒溢出约13.7%压进底栏）；空收藏横排换64占位=832。
-            // hero 贴屏顶后可用高含顶安全区，440×956 约886，scale≈0.952
-            // 一页全显不被底栏挡；iPad 封顶 640 居中
-            let natural: CGFloat = library.books.isEmpty ? 420
-                : (library.favoriteBooks.isEmpty ? 832 : 931)
-            let scale = min(1, g.size.height / natural)
-            VStack(alignment: .leading, spacing: 0) {
-                if library.books.isEmpty {
-                    Spacer(minLength: 0)
-                    emptyCard
-                    Spacer(minLength: 0)
-                } else {
-                    hero612(width: contentW)
-                    continueCard612
-                        .padding(.horizontal, 18)
-                        .padding(.top, -64)
-                    statCard612
-                        .padding(.horizontal, 18)
-                        .padding(.top, 12)
-                    streak612
-                    section612("我的书架", trailing: "全部", route: .shelf)
-                    rail612(shelfBooks612, source: "yshelf612")
-                    section612("我的收藏", trailing: "更多", route: .favorites)
-                    if library.favoriteBooks.isEmpty {
-                        Text("还没有收藏，长按书架上的书点「收藏」")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Self.sub612)
-                            .padding(.horizontal, 20)
-                            .frame(height: 64, alignment: .topLeading)
-                    } else {
-                        rail612(library.favoriteBooks, source: "yfav612")
+            ZStack(alignment: .top) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if library.books.isEmpty {
+                            emptyCard.padding(.top, g.safeAreaInsets.top + 120)
+                        } else {
+                            hero612(width: contentW)
+                            continueCard612
+                                .padding(.horizontal, 18)
+                                .padding(.top, -64)
+                            statCard612
+                                .padding(.horizontal, 18)
+                                .padding(.top, 12)
+                            streak612
+                            section612("我的书架", trailing: "全部", route: .shelf)
+                            rail612(shelfBooks612, source: "yshelf612")
+                            section612("我的收藏", trailing: "更多", route: .favorites)
+                            if library.favoriteBooks.isEmpty {
+                                Text("还没有收藏，长按书架上的书点「收藏」")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Self.sub612)
+                                    .padding(.horizontal, 20)
+                                    .frame(height: 64, alignment: .topLeading)
+                            } else {
+                                rail612(library.favoriteBooks, source: "yfav612")
+                            }
+                        }
                     }
-                    Spacer(minLength: 0)
+                    // 621 底距 26：底栏 safeAreaInset 占高约 104（菜单 70+Home 区 34），
+                    // 末排距屏底 130、距底栏胶囊顶约 30，不被压（包 main 底距 110 含假底栏口径）
+                    .padding(.bottom, 26)
+                    .frame(width: contentW, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .top)
                 }
+                .ignoresSafeArea(edges: .top)
+                topBar613.padding(.top, g.safeAreaInsets.top)
             }
-            .padding(.bottom, 18)
-            .frame(width: contentW, height: g.size.height / scale, alignment: .top)
-            .scaleEffect(scale, anchor: .top)
-            .frame(width: g.size.width, height: g.size.height, alignment: .top)
         }
-        .background(Self.bg612)
+        .background { YUEPkg621.pageBackground }   // 621 包底 #F4EBDD+噪点（hero 图盖上段，hero 下底面露噪点）
         .foregroundStyle(Self.ink612)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .toolbar(.hidden, for: .navigationBar)
         .environment(\.colorScheme, .light)
-        // 613 顶角钮：左返回回媒体库、右三点底部弹窗；44 玻璃圆钮同电子书统一皮肤
-        // （YUECircleIcon）。615 hero 按 1.html 贴屏顶（原在安全区内下移约59、
-        // 顶留奶油带），顶钮按安全区上距+6 定位不进状态栏，标语上距随之
-        // 70→122（缩放后约116，钮底约109 不被挡）
-        .overlay(alignment: .top) {
-            GeometryReader { g in
-                topBar613.padding(.top, g.safeAreaInsets.top)
-                    .frame(width: g.size.width, alignment: .top)
-            }
-        }
         .overlay {
             if showMenu613 {
                 MusicSheet552(tint: Self.accent612, cream614: true, onClose: { closeMenu613() }) { menu613 }
                     .allowsHitTesting(showMenu613)   // 615 滑出动画期间行钮失效，防双推同页
             }
         }
-        .ignoresSafeArea(edges: .top)
         .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
         .sheet(isPresented: $editingGoal) { YUEGoalSettings().presentationDetents([.height(250), .large]) }
         .onAppear { library.objectWillChange.send() }
@@ -151,14 +145,14 @@ struct YUEPhoneHome: View {
                 .frame(width: 48, height: 48)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Self.card612))
             VStack(alignment: .leading, spacing: 3) {
-                Text("电子书").font(.system(size: 20, weight: .bold, design: .serif))
+                Text("电子书").font(YUEPkg621.serif(20))
                 Text("共 \(library.books.count) 本 · 收藏 \(library.favoriteBooks.count) 本")
                     .font(.system(size: 12.5)).foregroundStyle(Self.sub612)
             }
             Spacer(minLength: 0)
             Button { closeMenu613() } label: {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Self.sub612)
+                    .foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))   // 621 包关闭图标 #7D6A57
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(Self.ink612.opacity(0.08)))
                     .contentShape(Circle())
@@ -188,8 +182,7 @@ struct YUEPhoneHome: View {
                 autoFetchMetadata.toggle()
             }
         }
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Self.card612))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .yuePkgGroup621()   // 621 平面组卡+双影，去玻璃
     }
 
     private func quick614(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
@@ -200,6 +193,8 @@ struct YUEPhoneHome: View {
             }
             .frame(maxWidth: .infinity).frame(height: 84)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Self.card612))
+            // 621 包快捷卡影 0 6 16 rgba(80,55,30,.08)（CSS blur16→radius8）
+            .shadow(color: YUEPkg621.shadowBrown.opacity(0.08), radius: 8, x: 0, y: 6)
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -225,7 +220,7 @@ struct YUEPhoneHome: View {
                     Text(value).font(.system(size: 13)).foregroundStyle(Self.sub612).lineLimit(1)
                 }
                 if chevron {
-                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                    Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold))   // 621 包行尾箭头 15
                         .foregroundStyle(Self.sub612).padding(.leading, 6)
                 }
             }
@@ -244,10 +239,15 @@ struct YUEPhoneHome: View {
     private func hero612(width: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             if let img = BgImages467.ebookHero612 {
+                // 621 包 object-position 60% 40%：按 cover 缩放后溢出量 60%/40% 处对齐裁切
+                // （900×704 图在 440×300 框横向无溢出、纵向溢出约 44，上移约 17.6 而非居中 22）
+                let scale621 = max(width / img.size.width, 300 / img.size.height)
+                let iw621 = img.size.width * scale621, ih621 = img.size.height * scale621
                 Image(uiImage: img)
                     .resizable()
-                    .scaledToFill()
-                    .frame(width: width, height: 300)
+                    .frame(width: iw621, height: ih621)
+                    .offset(x: -(iw621 - width) * 0.6, y: -(ih621 - 300) * 0.4)
+                    .frame(width: width, height: 300, alignment: .topLeading)
                     .clipped()
             } else {
                 Self.card612.frame(width: width, height: 300)
@@ -258,9 +258,11 @@ struct YUEPhoneHome: View {
                 .frame(maxHeight: .infinity, alignment: .bottom)
             VStack(alignment: .leading, spacing: 0) {
                 Text("一页一页")
-                    .font(.system(size: 40, weight: .bold, design: .serif))
+                    .font(YUEPkg621.brush(40))   // 621 包 Brush 书法体 40
+                    .frame(height: 44, alignment: .leading)
                 Text("走进更远的地方")
-                    .font(.system(size: 40, weight: .bold, design: .serif))
+                    .font(YUEPkg621.brush(40))
+                    .frame(height: 44, alignment: .leading)
                     .padding(.leading, 22)
                 Text("今天也读一点吧 —")
                     .font(.system(size: 13))
@@ -272,7 +274,7 @@ struct YUEPhoneHome: View {
             .foregroundStyle(Color(red: 0.165, green: 0.125, blue: 0.094))
             .shadow(color: Color(red: 1, green: 0.941, blue: 0.843).opacity(0.7), radius: 5)
             .padding(.leading, 22)
-            .padding(.top, 122)   // 615 hero 贴顶后让开顶角钮（见 body overlay 注）
+            .padding(.top, 112)   // 618 钮底约109，标语112起、两行88+副句23=223，继续卡顶236不挡副句
         }
         .frame(width: width, height: 300)
         .clipped()
@@ -321,7 +323,7 @@ struct YUEPhoneHome: View {
                     .accessibilityLabel("继续阅读，全部")
                 }
                 Text(b.title)
-                    .font(.system(size: 20, weight: .bold, design: .serif))
+                    .font(YUEPkg621.serif(20))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .padding(.top, 4)
@@ -363,9 +365,8 @@ struct YUEPhoneHome: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(height: 112)
-        .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Self.card612.opacity(0.92)) }
-        .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: Color(red: 0.314, green: 0.216, blue: 0.118).opacity(0.10), radius: 10, x: 0, y: 8)
+        // 621 平面卡去玻璃：包 rgba 卡底 .92+backdrop blur，平面 fill .92 保留半透明感+内高光双影
+        .yuePkgCard621(fill: Self.card612.opacity(0.92))
     }
 
     // MARK: 目标 + 本周合并卡（包 .stat：环 44、分隔线、本周柱宽 6）
@@ -379,14 +380,15 @@ struct YUEPhoneHome: View {
             Button { editingGoal = true } label: {
                 HStack(spacing: 10) {
                     ZStack {
-                        Circle().stroke(Self.accent612.opacity(0.15), lineWidth: 3.4)
+                        // 621 包目标环外径约 40.4、描边约 4.2：路径径 36.2+描边 4.2=外径 40.4
+                        Circle().stroke(Self.accent612.opacity(0.15), lineWidth: 4.2)
                         Circle().trim(from: 0, to: max(0.01, stats.todayProgress))
-                            .stroke(Self.accent612, style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
+                            .stroke(Self.accent612, style: StrokeStyle(lineWidth: 4.2, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Text("\(Int((stats.todayProgress * 100).rounded()))%")
                             .font(.system(size: 12, weight: .bold))
                     }
-                    .frame(width: 44, height: 44)
+                    .frame(width: 36.2, height: 36.2)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(stats.todayProgress >= 1 ? "目标达成" : "再读 \(max(0, stats.dailyGoal - stats.todayMinutes)) 分钟")
                             .font(.system(size: 15, weight: .bold))
@@ -414,9 +416,7 @@ struct YUEPhoneHome: View {
         .frame(width: g.size.width, height: 81)
         }
         .frame(height: 81)
-        .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Self.card612) }
-        .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: Color(red: 0.314, green: 0.216, blue: 0.118).opacity(0.10), radius: 10, x: 0, y: 8)
+        .yuePkgCard621()   // 621 平面卡+内高光双影，去玻璃
     }
 
     private static var todayText612: String {
@@ -435,8 +435,10 @@ struct YUEPhoneHome: View {
                 Spacer()
                 Text("\(total) 分钟").font(.system(size: 12.5, weight: .bold))
             }
+            // 621 包周柱 justify-content:space-between：首柱贴左、末柱贴右、中间等距
             HStack(alignment: .bottom, spacing: 0) {
                 ForEach(0..<7, id: \.self) { i in
+                    if i > 0 { Spacer(minLength: 0) }
                     VStack(spacing: 3) {
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .fill(mins[i] > 0 ? Self.light612 : Self.accent612.opacity(0.15))
@@ -445,7 +447,6 @@ struct YUEPhoneHome: View {
                             .font(.system(size: 10))
                             .foregroundStyle(Color(red: 0.639, green: 0.565, blue: 0.486))
                     }
-                    .frame(maxWidth: .infinity)
                     .frame(height: 36, alignment: .bottom)
                 }
             }
@@ -474,7 +475,7 @@ struct YUEPhoneHome: View {
         NavigationLink(value: route) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
-                    .font(.system(size: 19, weight: .bold, design: .serif))
+                    .font(YUEPkg621.serif(19))
                 Spacer()
                 Text("\(trailing) ›")
                     .font(.system(size: 13))
@@ -499,7 +500,7 @@ struct YUEPhoneHome: View {
                             cover612(b, width: 96, height: 136)
                                 .bookZoomSource(YUEZoom.src(b.id, source), corner: 8)
                             Text(b.title)
-                                .font(.system(size: 13))
+                                .font(YUEPkg621.serif(13))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                                 .frame(width: 96, alignment: .leading)
@@ -522,18 +523,13 @@ struct YUEPhoneHome: View {
             }
             .padding(.horizontal, 18)
         }
-        .frame(height: 163)
+        .frame(height: 159)   // 621 包横排高 159（原 163）
     }
 
-    /// 包 .cv：圆角 4/8/8/4 + 柔影
+    /// 621 YUECover 已自带包 .cv 左4右8圆角+内高光+影，此处只定尺寸不叠 clip/影
     func cover612(_ b: YUEBook, width: CGFloat, height: CGFloat) -> some View {
         YUECover(book: b)
             .frame(width: width, height: height)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 4,
-                                              bottomTrailingRadius: 8, topTrailingRadius: 8,
-                                              style: .continuous))
-            .shadow(color: Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.22),
-                    radius: 8, x: 0, y: 8)
     }
 
     static func leftText612(_ m: Int) -> String {
@@ -565,8 +561,7 @@ struct YUEPhoneHome: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Self.card612) }
-        .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .yuePkgCard621()   // 621 平面卡去玻璃（空态钮的交互玻璃保留）
         .padding(.horizontal, 18)
     }
 }
