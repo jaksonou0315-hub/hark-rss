@@ -210,9 +210,9 @@ final class MusicStore: ObservableObject {
     /// 任一库的文件夹 / 曲目变了：两个库的分组缓存都失效（文件夹套文件夹、单本标记互移要跨库判断）
     static func libraryChanged(_ who: MusicStore) {
         owners = nil
-        who.cache = [:]
+        who.invalidateDerived593()
         let other = who.isBooks ? shared : books
-        if other !== who { other.cache = [:] }
+        if other !== who { other.invalidateDerived593() }
     }
     private static func depth(_ f: MusicFolder) -> Int {
         guard let d = f.dir else { return 0 }
@@ -256,7 +256,7 @@ final class MusicStore: ObservableObject {
     /// 文件夹本身的类型（不算单本 / 单张的标记）
     func folderKind(of t: MusicTrack) -> MusicKind { MusicStore.books.kindMap[t.folderId] ?? MusicStore.shared.kindMap[t.folderId] ?? .music }
     /// 书的设置变了（标记为音乐 / 从 App 移除）：重新分组（标记会让一本书在两个库之间显示，两边都刷新）
-    func regroup() { for s in MusicStore.stores { s.cache = [:]; s.objectWillChange.send() } }
+    func regroup() { for s in MusicStore.stores { s.invalidateDerived593(); s.objectWillChange.send() } }
     /// 改了书名 / 作者后旧 id → 新 id（打开着的页面跟过去）
     @Published var renamedBooks: [String: String] = [:]
     /// 音乐库里出现过的类型（音乐总在第一个）
@@ -324,6 +324,12 @@ final class MusicStore: ObservableObject {
     @Published var mvs: [MusicTrack] = []
 
     private var cache: [MusicKind: (tracks: [MusicTrack], albums: [MusicAlbum], artists: [String: [MusicAlbum]])] = [:]
+    /// 593 派生列表缓存：artists/OST/最近添加原每次访问全量分组排序+正则判定，
+    /// 主页 body/切页帧里反复跑是点击切换卡顿主因；曲库变了随 cache 一起失效
+    private var artistsCache593: [MusicArtist]?
+    private var ostCache593: [MusicAlbum]?
+    private var recentCache593: [MusicAlbum]?
+    func invalidateDerived593() { cache = [:]; artistsCache593 = nil; ostCache593 = nil; recentCache593 = nil }
     private var saveTask: Task<Void, Never>?
 
     /// 音乐库的目录（歌词缓存、收藏 / 歌单、离线缓存等音乐自己的数据也在这里）
@@ -509,7 +515,10 @@ final class MusicStore: ObservableObject {
     }
     var albums: [MusicAlbum] { build().albums }
     /// 1.23.585 全部音乐专辑里的 OST 专辑（主页收藏行 OST 入口只显示这些）
-    var ostAlbums585: [MusicAlbum] { albums.filter(\.isOST585) }
+    var ostAlbums585: [MusicAlbum] {
+        if let c = ostCache593 { return c }
+        let c = albums.filter(\.isOST585); ostCache593 = c; return c
+    }
     /// 只算音乐类型文件夹里的歌（有声书、播客、环境音不进专辑 / 歌手 / 歌曲）
     var musicTracks: [MusicTrack] { build().tracks }
     /// 有声书 / 播客 / 环境音：每个子文件夹（专辑名）一本
@@ -518,20 +527,24 @@ final class MusicStore: ObservableObject {
         return s === self ? build(k).albums : s.books(k)
     }
     var artists: [MusicArtist] {
+        if let c = artistsCache593 { return c }
         let all = build().artists
         // 1.23.222 合唱名（成员都是库里已有的歌手）不单独列出，歌在成员的歌手页里
         let known = ArtistAlias.knownNames(Array(all.keys))
-        return all.filter { !ArtistAlias.isTrueCollab($0.key, known: known) }
+        let c = all.filter { !ArtistAlias.isTrueCollab($0.key, known: known) }
             .map { MusicArtist(name: $0.key, albums: $0.value) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        artistsCache593 = c; return c
     }
     /// 最近添加的专辑在前（旧数据没有时间，按扫描顺序）
     func recentAlbums() -> [MusicAlbum] {
+        if let c = recentCache593 { return c }
         var pos: [String: Int] = [:]
         for (i, t) in tracks.enumerated() { pos[t.id] = i }
         func key(_ a: MusicAlbum) -> (Double, Int) {
             (a.tracks.compactMap { $0.added?.timeIntervalSince1970 }.max() ?? 0, a.tracks.compactMap { pos[$0.id] }.max() ?? 0)
         }
-        return albums.map { ($0, key($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
+        let c = albums.map { ($0, key($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
+        recentCache593 = c; return c
     }
 
     func album(_ id: String) -> MusicAlbum? {

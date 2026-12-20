@@ -368,7 +368,13 @@ struct MusicHomeView: View {
             if presence556.radioMenuOpen { radioHomeSheet556 }
             if let folder554 = folderMenu554 { folderMenuSheet554(folder554) }
         }
-        .onAppear { MusicArtworkQueueWatch.shared.start(); AlbumPaletteStore.warm() }     // 1.23.252 补 换歌时预取当前 / 下一首封面（只读播放队列）；主色缓存后台预读
+        .onAppear { MusicArtworkQueueWatch.shared.start(); AlbumPaletteStore.warm()
+            // 593 空闲预热派生列表缓存，切页/点胶囊帧不再同步全量分组排序
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                _ = MusicStore.shared.artists; _ = MusicStore.shared.ostAlbums585; _ = MusicStore.shared.recentAlbums()
+            }
+        }     // 1.23.252 补 换歌时预取当前 / 下一首封面（只读播放队列）；主色缓存后台预读
         // 选到哪个分类，顶部标题就是哪个
         .safeAreaInset(edge: .bottom) {
             if selecting {
@@ -426,7 +432,17 @@ struct MusicHomeView: View {
                        hidden: bookPage || radio || podcast || kind == .music)   // 1.23.525 播客奶油背景延到屏幕顶：顶部海军蓝渐隐罩对播客也隐藏（原漏 podcast，顶栏后露深色色块）；1.23.310 音乐页同理
         // 1.23.348 根背景：音乐通道内由通道统一背景铺（这里只垫静态底防双层镜面）；
         // 加载/空库时直接统一背景；电台/播客/有声书通道垫静态底（各自背景在上层）
-        .background { if kind == .music && !radio && !podcast && !channelOn { MusicUnifiedBackdrop() } else { MusicBackdrop() } }
+        .background {
+            // 592 频道切换背景交叉淡化，不再瞬时跳色闪烁
+            ZStack {
+                if kind == .music && !radio && !podcast && !channelOn {
+                    MusicUnifiedBackdrop().transition(.opacity)
+                } else {
+                    MusicBackdrop().transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.3), value: "\(kind)-\(radio)-\(podcast)-\(channelOn)")
+        }
         .environment(\.colorScheme, .dark)
         // 1.23.282 通道页：标题不再显示（导航栏中间换成通道胶囊；标题字仍留给推入页的返回键用），一律小标题栏
         .navigationTitle(radio ? "电台" : podcast ? "播客" : (channelKinds.contains(kind) ? kind.title : "音乐"))
@@ -1010,12 +1026,10 @@ struct MusicHomeView: View {
         // 586 音乐主页顶栏/底栏渐隐：深色渐变到透明+模糊，滚动文字不透到按钮下；底栏同理
         .overlay(alignment: .top) {
             if home {
-                ZStack {
-                    Rectangle().fill(.ultraThinMaterial)
-                        .mask { LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom) }
-                    LinearGradient(colors: [Color.black.opacity(0.72), Color.black.opacity(0.45), .clear],
-                                   startPoint: .top, endPoint: .bottom)
-                }
+                // 593 去 ultraThinMaterial 模糊层：滚动时它把下方内容模糊复制一层，
+                // 与原内容错位成整页双影；只留深色渐隐（586 渐隐效果保留）
+                LinearGradient(colors: [Color.black.opacity(0.82), Color.black.opacity(0.55), .clear],
+                               startPoint: .top, endPoint: .bottom)
                 .frame(height: 120).ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
             }

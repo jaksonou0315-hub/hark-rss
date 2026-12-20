@@ -32,6 +32,7 @@ struct YUEEditBookInfoView: View {
     // 1.23.584 联网查找弹窗先弹三分之一、抓手上拖展开
     @State private var onlineExpanded584 = false
     @State private var onlineDrag584: CGFloat = 0
+    @State private var onlineDragging592 = false   // 592 拖抓手时锁列表滚动
     @State private var showWebLookup = false
     @FocusState private var focus: Field?
     enum Field: Hashable { case title, author, publisher, summary }
@@ -438,8 +439,10 @@ struct YUEEditBookInfoView: View {
             ZStack(alignment: .bottom) {
                 Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.22)
                     .ignoresSafeArea()
+                    .transition(.opacity)   // 592 暗幕单独淡，卡只滑
                     .onTapGesture { closeOnline() }
-                onlineSheet(screenH: geo.size.height)
+                onlineSheet(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
+                            availH: geo.size.height)
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
                     .frame(maxWidth: 640)
@@ -447,17 +450,17 @@ struct YUEEditBookInfoView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .ignoresSafeArea(.container, edges: .bottom)
+        // 592 不 ignoresSafeArea 底边：安全区含电子书底栏占高，卡底在底栏上方
     }
 
     /// 1.23.584 联网查找卡高：未展开屏高/3，展开屏高-110，拖动跟手
-    private func onlineH584(screenH: CGFloat) -> CGFloat {
-        let maxH = max(screenH - 110, 240)
+    private func onlineH584(screenH: CGFloat, availH: CGFloat) -> CGFloat {
+        let maxH = max(min(screenH - 110, availH - 16), 240)   // 592 封顶不超安全区
         let base = onlineExpanded584 ? maxH : screenH / 3
         return min(max(base - onlineDrag584, 160), maxH)
     }
 
-    private func onlineSheet(screenH: CGFloat) -> some View {
+    private func onlineSheet(screenH: CGFloat, availH: CGFloat) -> some View {
         VStack(spacing: 0) {
             Capsule()
                 .fill(Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.2))
@@ -466,8 +469,9 @@ struct YUEEditBookInfoView: View {
                 .padding(.top, 8).padding(.bottom, 12)
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 4)
-                    .onChanged { v in onlineDrag584 = v.translation.height }
+                    .onChanged { v in onlineDragging592 = true; onlineDrag584 = v.translation.height }
                     .onEnded { v in
+                        onlineDragging592 = false
                         let dy = v.translation.height
                         let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
                         if dy < -60 || v.predictedEndTranslation.height < -140 {
@@ -512,6 +516,7 @@ struct YUEEditBookInfoView: View {
                 }
             }
             .scrollIndicators(.hidden)
+            .scrollDisabled(onlineDragging592)
             .frame(maxHeight: .infinity)
 
             Button {
@@ -534,12 +539,16 @@ struct YUEEditBookInfoView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
-        .frame(height: onlineH584(screenH: screenH))
+        .frame(height: onlineH584(screenH: screenH, availH: availH))
         .background {
-            RoundedRectangle(cornerRadius: 36, style: .continuous)
-                .fill(Color(red: 0.980, green: 0.957, blue: 0.925).opacity(0.94))
+            // 592 玻璃只垫在背景形状上，不再 glassEffect 整卡盖文字（拖动缩放折射糊字）
+            ZStack {
+                RoundedRectangle(cornerRadius: 36, style: .continuous)
+                    .fill(Color(red: 0.980, green: 0.957, blue: 0.925).opacity(0.94))
+                Color.clear.glass(in: RoundedRectangle(cornerRadius: 36, style: .continuous),
+                                  tint: Self.creamTint.opacity(0.25))
+            }
         }
-        .glass(in: RoundedRectangle(cornerRadius: 36, style: .continuous), tint: Self.creamTint.opacity(0.25))
         .shadow(color: Color(red: 0.314, green: 0.196, blue: 0.078).opacity(0.18), radius: 20, y: -5)
         .contentShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
     }

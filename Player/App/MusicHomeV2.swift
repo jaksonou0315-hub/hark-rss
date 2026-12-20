@@ -480,9 +480,12 @@ struct MusicHomeV2: View {
         // 停稳（flowId 变化防抖 350ms）selectAlbum 正式切封面；
         // 播放中背景锁定正在播放专辑，首页滑动不改背景。
         .task(id: flowId) {
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: .milliseconds(150))   // 591 停稳150ms即Commit（原350背景滞后跳变）
             guard !Task.isCancelled, let flowId else { return }
             ensureHomeStore().selectAlbum(flowId)
+        }
+        .task(id: flow.map(\.id).joined(separator: ",")) {
+            await ensureHomeStore().warmFlow591(flow)   // 591 轮播封面预解码+背景取色预热
         }
         .onChange(of: player.playing) { _, _ in syncPlaybackLock() }
         .onChange(of: player.current?.id) { _, _ in syncPlaybackLock() }
@@ -1051,10 +1054,12 @@ struct MusicHomeFlowHero: View {
                         // 511 固定字号/行高：长标题截断不缩字，高度不随长短变，
                         // 下面胶囊不被挤压抖动；无切换动画防新旧标题重叠残影。
                         Text(a.title.isEmpty ? "未知专辑" : a.title)
+                            .contentTransition(.identity)   // 591 换标题瞬时替换，不与旧标题交叉重叠
                             .font(.system(size: 17, weight: .semibold))
                             .lineLimit(1).truncationMode(.tail)
                             .frame(height: 22)
                         Text(ArtistAlias.display(a.artist))
+                            .contentTransition(.identity)
                             .font(.system(size: 13))
                             .foregroundStyle(MusicHomePalette.textSecondary)
                             .lineLimit(1).truncationMode(.tail)
@@ -1065,6 +1070,7 @@ struct MusicHomeFlowHero: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .transaction { $0.animation = nil }   // 591 标题/歌手切换不带任何隐式动画
                 .accessibilityLabel("查看专辑 \(a.title)")
                 .padding(.horizontal, 32)
                 .padding(.top, 4)
@@ -1168,7 +1174,8 @@ struct MusicHomeFlowHero: View {
         let face = MusicHomeFlowCard(album: a, width: cardWidth, zoom: true,
                                      rim: Double(max(0, 1 - abs(distance) / (cardWidth * 0.55))),   // 543 玻璃边随距离快速淡到0，侧卡不露白竖条
                                      reflectionOpacity: Double(max(0, min(1, 1 - (abs(distance) / cardWidth - 1.5)))),
-                                     focus: focus)
+                                     focus: focus,
+                                     dim591: Double(min(0.16, abs(distance) / cardWidth * 0.08)))
         // 511 中央/侧边同一 Button 结构：isCenter 变化不换视图身份，
         // 不重建卡片造成跳变。
         // 515 取消点击侧边切换，只支持滑动切换：侧边卡点按不动作且无按压反馈，
@@ -1188,8 +1195,8 @@ struct MusicHomeFlowHero: View {
         .rotation3DEffect(.degrees(transform.rotationY),
                           axis: (x: 0, y: 1, z: 0), perspective: 0.28)   // 543 透视0.42→0.28，侧卡投影不再被拉宽穿插
         .offset(y: transform.offsetY)
-        .brightness(transform.brightness)
-        .saturation(1 - 0.10 * Double(min(abs(distance) / cardWidth, 2)))
+        // 591 去 brightness/saturation 逐帧滤镜（每卡每帧离屏合成掉帧），
+        // 侧卡压暗改卡面黑遮罩 dim591，观感等价
         .opacity(transform.opacity)
     }
 
@@ -1209,6 +1216,7 @@ struct MusicHomeFlowHero: View {
             }
         }
         .frame(height: 5)
+        .transaction { $0.animation = nil }   // 591 圆点跟随中心瞬时切换
         .accessibilityHidden(true)
     }
 
@@ -1247,6 +1255,7 @@ private struct MusicHomeFlowCard: View {
     var rim: Double = 0
     var reflectionOpacity: Double = 1
     var focus: Double = 0   // 511 连续聚焦量 0...1，高光/阴影插值不跳变
+    var dim591: Double = 0  // 591 侧卡压暗遮罩（替代 brightness 滤镜）
 
     private var inset: CGFloat { max(6, (width * 0.028).rounded()) }   // 543 玻璃框inset约10.7→6.7pt，旋转后不拉成白竖条
     private var outerR: CGFloat { width * 0.1 }
@@ -1255,7 +1264,12 @@ private struct MusicHomeFlowCard: View {
     var body: some View {
         VStack(spacing: 0) {
             face
-            reflectionView.padding(.top, 3).opacity(reflectionOpacity)
+            // 591 倒影只在可见时渲染（原 opacity 0 仍每帧合成模糊倒影），占位高不变不跳
+            if reflectionOpacity > 0.02 {
+                reflectionView.padding(.top, 3).opacity(reflectionOpacity)
+            } else {
+                Color.clear.frame(height: 28)
+            }
         }
         .frame(width: width, height: width + 28, alignment: .top)
         .contentShape(Rectangle())
@@ -1276,7 +1290,15 @@ private struct MusicHomeFlowCard: View {
         }
         .padding(inset)
         .frame(width: width, height: width)
-        .background { glassRim.opacity(rim) }   // 511 常驻淡出，增删玻璃层会跳
+        .overlay {
+            if dim591 > 0.005 {
+                RoundedRectangle(cornerRadius: outerR, style: .continuous)
+                    .fill(Color.black.opacity(dim591))
+            }
+        }
+        // 591 玻璃边只在 rim 可见时渲染（侧卡不跑 Liquid Glass 折射），
+        // 阈值处 rim≈0 增删无跳变（511 常驻是为防阈值跳变，现阈值贴零）
+        .background { if rim > 0.02 { glassRim.opacity(rim) } }
         .overlay {
             // 边缘高光描边：聚焦 0.55 / 非聚焦 0.2 → 0.02 → 0.25，线宽 1
             // （只做高光边，不在封面上加 glassEffect；玻璃在封面后方）

@@ -25,6 +25,12 @@ final class HomeArtworkCoordinator: ObservableObject {
 
     func clearPreview() { engine.clearPreview() }
 
+    /// 591 预热取色+模糊进引擎缓存（不切背景）：滑动 Preview 才有色可叠，
+    /// Commit 也不用现处理现等，背景跟随中心卡不滞后跳变。
+    func warm591(source: ArtworkSource) async {
+        await engine.warmArtwork(source)
+    }
+
     /// Commit：吸附完成后才正式更新背景封面交叉淡入。
     func updateCenterArtwork(id: String, source: ArtworkSource,
                              force: Bool = false,

@@ -141,17 +141,17 @@ struct MYZRootView: View {
         Group {
             if tab490 == 0 {
                 // 1.23.575 首页左上返回钮：退出漫画全屏回媒体库（同底栏媒体库项）
-                NavigationStack { ShelfView(onExit575: { HarkRootMenu490.switchTab(0); dismiss490() }) }
+                NavigationStack { ShelfView(onExit575: { HarkRootMenu490.switchTab(0); dismiss490() },
+                                            onOpenMe589: { tab490 = 1 }) }
                     .environment(\.detailZoomNS, zoomNS)
             } else {
-                NavigationStack { MeView(onExit575: { HarkRootMenu490.switchTab(0); dismiss490() }) }
+                NavigationStack { MeView(onBack589: { tab490 = 0 }) }
             }
         }
         .tint(Ink.seal)
         // 阅读器是 fullScreenCover 盖在上面，沉浸页无菜单不变；详情页推入后菜单保留（同根 tab 栏行为）
         .harkBottomMenu490(items: [
-            HarkBottomMenuItem490(id: "shelf", title: "书架", icon: "books.vertical", selected: tab490 == 0) { tab490 = 0 },
-            HarkBottomMenuItem490(id: "me", title: "我的", icon: "person", selected: tab490 == 1) { tab490 = 1 },
+            // 1.23.589 底栏去掉书架/我的：书架即漫画主页本身，「我的」收进主页三点弹窗
             HarkBottomMenuItem490(id: "library", title: "媒体库", icon: "play.rectangle.fill", selected: false) {
                 HarkRootMenu490.switchTab(0); dismiss490()
             },
@@ -179,13 +179,16 @@ struct Cover: View {
     var radius: CGFloat = 8
     var progress: Double? = nil      // 0…1，书架上在封面底部画一条朱红进度
     var badge = false                // 右上角格式角标
+    /// 593 封面内存缓存+后台解码：原 body 每帧同步 UIImage(contentsOfFile) 读盘解码，滚动/切页卡
+    private static let cache593 = NSCache<NSString, UIImage>()
+    @State private var loaded593: UIImage?
     var body: some View {
         // 1.23.254 修：原来 scaledToFill 的图直接套 aspectRatio，封面不是 2:3 时会报出比格子大的尺寸，
         // 书架被撑宽、整页内容被推到左边；详情页封面也超出 120pt。改为 2:3 的透明底定尺寸、图片放 overlay 裁切
         Color.clear
         .aspectRatio(2/3, contentMode: .fit)
         .overlay {
-            if let img = UIImage(contentsOfFile: Store.cover(book.id).path) {
+            if let img = loaded593 ?? Self.cache593.object(forKey: book.id as NSString) {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
                 ZStack {
@@ -223,6 +226,12 @@ struct Cover: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .shadow(color: Color.black.opacity(0.18), radius: 12, y: 8)
+        .task(id: book.id) {
+            if Self.cache593.object(forKey: book.id as NSString) != nil { return }
+            let path = Store.cover(book.id).path
+            let img = await Task.detached(priority: .utility) { UIImage(contentsOfFile: path) }.value
+            if let img { Self.cache593.setObject(img, forKey: book.id as NSString); loaded593 = img }
+        }
     }
 }
 
@@ -498,6 +507,8 @@ struct ShelfView: View {
     let mode470: MangaShelfMode470
     /// 1.23.575 仅主页（根页）左上返回钮用：退出漫画回媒体库；更多页推入不用，走 dismiss470
     var onExit575: (() -> Void)? = nil
+    /// 1.23.589 主页三点弹窗「我的」入口：切根页到我的页（底栏已去掉书架/我的）
+    var onOpenMe589: (() -> Void)? = nil
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss470
     @State private var tab = 0
@@ -520,6 +531,7 @@ struct ShelfView: View {
     @State private var menuExpanded584 = false
     @State private var menuContentH584: CGFloat = 0
     @State private var menuDrag584: CGFloat = 0
+    @State private var menuDragging592 = false   // 592 拖抓手时锁内容滚动
     @State private var importOpen576 = false
     @State private var sortOpen576 = false
     @State private var layoutOpen576 = false
@@ -531,9 +543,11 @@ struct ShelfView: View {
 
     init(mode470: MangaShelfMode470 = .home, initialTab470: Int = 0,
          initialQuery470: String = "", initialShowSearch470: Bool = false,
-         onExit575: (() -> Void)? = nil, initialManaging576: Bool = false) {
+         onExit575: (() -> Void)? = nil, initialManaging576: Bool = false,
+         onOpenMe589: (() -> Void)? = nil) {
         self.mode470 = mode470
         self.onExit575 = onExit575
+        self.onOpenMe589 = onOpenMe589
         _tab = State(initialValue: initialTab470)
         _query = State(initialValue: initialQuery470)
         _showSearch = State(initialValue: initialShowSearch470)
@@ -664,7 +678,7 @@ struct ShelfView: View {
     }
 
     private func syncPopup579() {
-        MangaPopup579.shared.bottomBarHidden = showTopMenu576 || menuBook != nil
+        MangaPopup579.shared.bottomBarHidden = menuBook != nil   // 592 三点弹窗底边在底栏上方，底栏不藏
     }
 
     /// 1.23.576 首页顶栏照代码包、580 抽共用 MangaTopCircle580：左返回 + 右三点，40 圆钮白 95% 底、
@@ -705,16 +719,18 @@ struct ShelfView: View {
         GeometryReader { geo in
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.32).ignoresSafeArea()
+                .transition(.opacity)   // 592 暗幕单独淡，卡只滑
                 .onTapGesture { withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false } }
-            ScrollView(showsIndicators: false) {
+            // 592 抓手移出 ScrollView + 拖时锁滚动，上拖不再双手势糊字
             VStack(spacing: 0) {
                 Capsule().fill(Color(red: 0.78, green: 0.78, blue: 0.78)).frame(width: 38, height: 5)
                     .padding(.top, 8).padding(.bottom, 10)
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 4)
-                        .onChanged { v in menuDrag584 = v.translation.height }
+                        .onChanged { v in menuDragging592 = true; menuDrag584 = v.translation.height }
                         .onEnded { v in
+                            menuDragging592 = false
                             let dy = v.translation.height
                             let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
                             if dy < -60 || v.predictedEndTranslation.height < -140 {
@@ -729,6 +745,8 @@ struct ShelfView: View {
                                 withAnimation(spring) { menuDrag584 = 0 }
                             }
                         })
+            ScrollView(showsIndicators: false) {
+            VStack(spacing: 0) {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("书架").font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink)
@@ -771,6 +789,11 @@ struct ShelfView: View {
                     .background(sheetCard576).padding(.top, 10)
                 }
                 VStack(spacing: 0) {
+                    // 1.23.589 「我的」从底栏收进三点弹窗，点按关弹窗切我的页
+                    sheetRow576("person", "我的", value: "") {
+                        showTopMenu576 = false; onOpenMe589?()
+                    }
+                    sheetSep576
                     sheetRow576("arrow.up.arrow.down", "排序", value: sort.rawValue) {
                         withAnimation(.snappy(duration: 0.2)) { sortOpen576.toggle(); layoutOpen576 = false }
                     }
@@ -812,28 +835,31 @@ struct ShelfView: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 18)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                if abs(h - menuContentH584) > 0.5 { menuContentH584 = h }
+                // 内容高含抓手区 23，与原量高口径一致
+                if abs(h + 23 - menuContentH584) > 0.5 { menuContentH584 = h + 23 }
             }
+            }
+            .scrollDisabled(menuDragging592)
             }
             .frame(width: min(geo.size.width - 16, 560),
-                   height: menuH584(screenH: geo.size.height))
+                   height: menuH584(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom, availH: geo.size.height))
             .background(RoundedRectangle(cornerRadius: 34, style: .continuous)
                 .fill(Color(red: 0.98, green: 0.98, blue: 0.98)))
             .overlay { RoundedRectangle(cornerRadius: 34, style: .continuous)
                 .strokeBorder(Color(red: 0.10, green: 0.10, blue: 0.10), lineWidth: 1.2) }
             .shadow(color: .black.opacity(0.2), radius: 15, y: -4)
             .padding(.horizontal, 8).padding(.bottom, 8)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .transition(.move(edge: .bottom))   // 592 只滑不淡
         }
         .frame(width: geo.size.width, height: geo.size.height)
         }
-        .ignoresSafeArea()
+        // 592 不 ignoresSafeArea：安全区底边含底栏占高，卡底距 8 在底栏上方
         .onAppear { menuExpanded584 = false; menuDrag584 = 0 }
     }
 
     /// 1.23.584 三点弹窗卡高：未展开 min(内容, 屏高/3)，展开至少屏高 62%
-    private func menuH584(screenH: CGFloat) -> CGFloat {
-        let maxH = max(screenH - 110, 240)
+    private func menuH584(screenH: CGFloat, availH: CGFloat) -> CGFloat {
+        let maxH = max(min(screenH - 110, availH - 16), 240)   // 592 封顶不超安全区
         let natural = menuContentH584 > 0 ? menuContentH584 : screenH / 3
         let grown = natural > screenH / 3 ? max(natural, screenH * 0.62) : natural
         let base = menuExpanded584 ? min(grown, maxH) : min(natural, screenH / 3)
@@ -2915,6 +2941,11 @@ struct ReaderView: View {
     @State private var showCruise = false
     @State private var confirmApplyAll = false
     @State private var cruising = false
+    // 1.23.588 预上色：看着当前页时后台提前上色后面 2 页
+    @State private var prefetchTask588: Task<Void, Never>?
+    @State private var prefetchTargets588: [String] = []
+    @State private var prefetchKey588 = ""
+    @State private var prefetchGen588 = 0
 
     @AppStorage("readMode") private var mode: ReadMode = .manga
     @AppStorage("cruiseSeconds") private var cruiseSeconds = 5
@@ -2942,6 +2973,58 @@ struct ReaderView: View {
     var options: PageOptions {
         PageOptions(enhance: cfg.enhance, autoCrop: cfg.autoCrop, colorize: cfg.colorize,
                     translate: cfg.translate, targetLang: cfg.targetLang, sourceLang: cfg.sourceLang)
+    }
+
+    struct PrefetchID588: Equatable { let chapter: Int; let page: Int; let key: String }
+
+    /// 当前可见页之后 2 页（双页从下一跨页起算；本话不够就接下一话开头）
+    private func nextItems588(count: Int = 2) -> [PageItem] {
+        var out: [PageItem] = []
+        var c = chapterIndex
+        var p = (mode.isPaged ? (spreads[spreadIndex.wrappedValue].max() ?? page) : page) + 1
+        while out.count < count, c < book.chapters.count {
+            let pages = book.chapters[c].pages
+            while out.count < count, p < pages.count {
+                out.append(item(pages[p])); p += 1
+            }
+            c += 1; p = 0
+        }
+        return out
+    }
+
+    /// 1.23.588 预上色调度：开着上色/增强才跑；翻到正被预上色的那页时不取消它（让它跑完写缓存，
+    /// 当前页等缓存直接显示），翻远了/改开关才取消旧任务，免得白跑费电发热。
+    private func schedulePrefetch588() {
+        let opts = options
+        guard opts.colorize || opts.enhance else {
+            prefetchTask588?.cancel(); prefetchTask588 = nil; prefetchTargets588 = []
+            return
+        }
+        guard !chapter.pages.isEmpty else { return }
+        let targets = nextItems588()
+        guard !targets.isEmpty else { return }
+        let currentKey = item(chapter.pages[min(max(page, 0), chapter.pages.count - 1)]).key
+        prefetchGen588 += 1
+        let gen588 = prefetchGen588
+        if let old = prefetchTask588, !old.isCancelled {
+            if prefetchKey588 == opts.processKey, prefetchTargets588.contains(currentKey) {
+                // 刚翻到的这页正在预上色：等它跑完再接着预上色后面 2 页
+                prefetchTargets588 = targets.map(\.key)
+                prefetchTask588 = Task { @MainActor in
+                    await old.value
+                    // 连翻时中间的排队任务直接跳过，只跑最后一次调度，免得逐个等 600ms
+                    guard !Task.isCancelled, gen588 == prefetchGen588 else { return }
+                    await MYZAIPipeline588.prefetch588(items: targets, opts: opts)
+                }
+                return
+            }
+            old.cancel()
+        }
+        prefetchKey588 = opts.processKey
+        prefetchTargets588 = targets.map(\.key)
+        prefetchTask588 = Task { @MainActor in
+            await MYZAIPipeline588.prefetch588(items: targets, opts: opts)
+        }
     }
 
     // 双页：第 1 页单独作封面，之后两两成对
@@ -2978,7 +3061,7 @@ struct ReaderView: View {
                 VStack(spacing: 0) {
                     topBar.transition(.move(edge: .top).combined(with: .opacity))
                     Spacer()
-                    bottomBar.transition(.move(edge: .bottom).combined(with: .opacity))
+                    bottomBar.transition(.move(edge: .bottom))   // 592 只滑不淡
                 }
             }
         }
@@ -3006,7 +3089,11 @@ struct ReaderView: View {
                 cruiseStep()
             }
         }
-        .onDisappear { cruising = false }
+        .onDisappear { cruising = false; prefetchTask588?.cancel(); prefetchTask588 = nil }
+        // 1.23.588：停在当前页（或翻页/换话/改上色开关）后，预上色后面 2 页，翻过去直接显示已上色
+        .task(id: PrefetchID588(chapter: chapterIndex, page: page, key: options.processKey)) {
+            schedulePrefetch588()
+        }
         .sheet(isPresented: $showChapters) { chapterSheet.presentationBackground { MYZSheetGlassBackground(tint: Ink.surface.opacity(0.35)) } }
         .sheet(isPresented: $showTranslate) { translateSheet.presentationBackground { MYZSheetGlassBackground(tint: Color.black.opacity(0.30)) } }
         .sheet(isPresented: $showCruise) { cruiseSheet.presentationBackground { MYZSheetGlassBackground(tint: Color.black.opacity(0.30)) } }
@@ -3148,7 +3235,7 @@ struct ReaderView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 10) {
-            if showStrip { thumbStrip.transition(.move(edge: .bottom).combined(with: .opacity)) }
+            if showStrip { thumbStrip.transition(.move(edge: .bottom))   // 592 只滑不淡 }
             if scrubbing, !showStrip, let p = chapter.pages[safe: page] {
                 PageThumb(page: item(p)).frame(width: 96, height: 136)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -3157,10 +3244,10 @@ struct ReaderView: View {
             }
             if let bar = optionBar {
                 // 二级选项条：替换掉进度条和工具面板，只留一排选项 + ✕
-                optionStrip(bar).transition(.move(edge: .bottom).combined(with: .opacity))
+                optionStrip(bar).transition(.move(edge: .bottom))   // 592 只滑不淡
             } else {
                 progressCapsule
-                if showTools { toolPanel.transition(.move(edge: .bottom).combined(with: .opacity)) }
+                if showTools { toolPanel.transition(.move(edge: .bottom))   // 592 只滑不淡 }
             }
         }
         .padding(.horizontal, 12).padding(.bottom, 4)
@@ -3536,8 +3623,8 @@ struct PageThumb: View {
 // MARK: - 我的
 
 struct MeView: View {
-    /// 1.23.575 根页左上返回钮用：退出漫画回媒体库
-    var onExit575: (() -> Void)? = nil
+    /// 1.23.589 我的页从主页三点弹窗进，左上返回回漫画主页（退出走底栏媒体库）
+    var onBack589: (() -> Void)? = nil
     @Environment(Library.self) private var library
     @AppStorage("readMode") private var mode: ReadMode = .manga
     @AppStorage("autoMatch") private var autoMatch = true
@@ -3546,13 +3633,13 @@ struct MeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // 1.23.575 左上返回圆钮退出漫画回媒体库；580 换全页顶角统一设计（白圆黑箭头，深底上同样清楚）
+                // 1.23.589 左上返回圆钮回漫画主页；580 顶角统一设计（白圆黑箭头，深底上同样清楚）
                 HStack {
-                    Button { onExit575?() } label: {
+                    Button { onBack589?() } label: {
                         MangaTopCircle580 { MangaTopBack580() }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("返回媒体库")
+                    .accessibilityLabel("返回漫画主页")
                     .hit44(2)
                     Spacer(minLength: 0)
                 }

@@ -478,6 +478,7 @@ extension ScanCenter {
 }
 
 struct FavoriteFilesSearchView: View {
+    @Environment(\.searchActive593) private var searchActive593
     @EnvironmentObject var router: PlaybackRouter
     @ObservedObject private var favs = FolderFavorites.shared
     @State private var path487 = NavigationPath()   // 1.23.487 栈根单份注册（同 SourcesView）
@@ -543,6 +544,7 @@ struct FavoriteFilesSearchView: View {
             // search only what is already indexed: crawling every starred folder on open listed hundreds of
             // folders in a row and risked the drives' rate limits (风控). Re-indexing is a deliberate tap.
             .onAppear { refresh() }
+            .onChange(of: searchActive593) { _, on in if on { refresh() } }   // 593 保活页重新激活刷新索引
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { Task { await buildIndex() } } label: { Image(systemName: "arrow.clockwise") }

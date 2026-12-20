@@ -61,12 +61,19 @@ struct RootView: View {
     @State private var searchPodcast = false
     /// 1.23.409 停在有声书通道时，下方搜索只搜有声书（书 / 章节，不显示其他）
     @State private var searchAudiobook = false
+    /// 593 搜索页保活：访问过的频道搜索页常驻不销毁，切频道回来状态/滚动不重置
+    @State private var visitedSearch593: Set<String> = []
+    /// 593 漫画/电子书底栏点搜索是明确进搜索，不被文件源「添加」拦截
+    @State private var forceSearch593 = false
 
     var body: some View {
         tabView569
             .modifier(RootHandlers569(tab: $tab, lastTab: $lastTab, favSearch: $favSearch,
                                       searchMusic: $searchMusic, searchRadio: $searchRadio,
-                                      searchPodcast: $searchPodcast, searchAudiobook: $searchAudiobook))
+                                      searchPodcast: $searchPodcast, searchAudiobook: $searchAudiobook,
+                                      forceSearch593: $forceSearch593))
+            .onChange(of: tab) { _, t in if t == 4 { visitedSearch593.insert(searchMode593) } }
+            .onChange(of: searchMode593) { _, m in if tab == 4 { visitedSearch593.insert(m) } }
             .modifier(RootOverlays569(engine: artworkEngine, request: $router.request))
     }
 
@@ -83,28 +90,47 @@ struct RootView: View {
 
     /// 569 compile fix 6：单个 Tab + AnyView 统一内容类型，
     /// 多分支不同 Tab 泛型在 TabContentBuilder 下冲突。
+    private var addSourceTab593: Bool { lastTab == 1 && !favSearch && !forceSearch593 }
     private var searchTab569: some TabContent<Int> {
-        Tab(lastTab == 1 && !favSearch ? "添加" : "搜索",
-            systemImage: lastTab == 1 && !favSearch ? "plus" : "magnifyingglass",
-            value: 4, role: .search) { searchContent569 }
+        Tab(addSourceTab593 ? "添加" : "搜索",
+            systemImage: addSourceTab593 ? "plus" : "magnifyingglass",
+            value: 4, role: .search) { searchContent593 }
     }
 
-    private var searchContent569: AnyView {
-        if lastTab == 1 && favSearch {
-            return AnyView(FavoriteFilesSearchView())
-        } else if lastTab == 1 {
-            return AnyView(Color.clear)
-        } else if searchRadio {
-            return AnyView(RadioSearchView())
-        } else if searchPodcast {
-            return AnyView(PodcastSearchView())
-        } else if searchAudiobook {
-            return AnyView(AudiobookSearchView())
-        } else if searchMusic {
-            return AnyView(MusicSearchView())
-        } else {
-            return AnyView(LibrarySearchView())
+    /// 593 当前搜索归属（明确点搜索=媒体库搜索；文件源文件夹内=收藏文件搜索）
+    private var searchMode593: String {
+        if forceSearch593 { return "library" }
+        if lastTab == 1 && favSearch { return "favfiles" }
+        if lastTab == 1 { return "clear" }
+        if searchRadio { return "radio" }
+        if searchPodcast { return "podcast" }
+        if searchAudiobook { return "audiobook" }
+        if searchMusic { return "music" }
+        return "library"
+    }
+
+    /// 593 保活：访问过的搜索页全部常驻 ZStack，只显示当前归属那页，
+    /// 切频道不再 AnyView 身份替换销毁状态/滚动；未访问的不建（懒建）。
+    private var searchContent593: some View {
+        let mode = searchMode593
+        let modes = visitedSearch593.union(tab == 4 ? [mode] : [])
+        return ZStack {
+            if modes.contains("favfiles") { searchPage593("favfiles", mode) { FavoriteFilesSearchView() } }
+            if modes.contains("radio") { searchPage593("radio", mode) { RadioSearchView() } }
+            if modes.contains("podcast") { searchPage593("podcast", mode) { PodcastSearchView() } }
+            if modes.contains("audiobook") { searchPage593("audiobook", mode) { AudiobookSearchView() } }
+            if modes.contains("music") { searchPage593("music", mode) { MusicSearchView() } }
+            if modes.contains("library") { searchPage593("library", mode) { LibrarySearchView() } }
+            if mode == "clear" { Color.clear }
         }
+    }
+
+    private func searchPage593<V: View>(_ id: String, _ mode: String, @ViewBuilder _ content: () -> V) -> some View {
+        content()
+            .opacity(id == mode ? 1 : 0)
+            .allowsHitTesting(id == mode)
+            .accessibilityHidden(id != mode)
+            .environment(\.searchActive593, id == mode)
     }
 }
 
@@ -117,6 +143,7 @@ private struct RootHandlers569: ViewModifier {
     @Binding var searchRadio: Bool
     @Binding var searchPodcast: Bool
     @Binding var searchAudiobook: Bool
+    @Binding var forceSearch593: Bool
     @ObservedObject private var favNav = FavoritesNav.shared
     @ObservedObject private var music = MusicPresence.shared
     @ObservedObject private var router = PlaybackRouter.shared
@@ -127,7 +154,7 @@ private struct RootHandlers569: ViewModifier {
                 if tab == 4 { tab = lastTab }
             }
             .onReceive(NotificationCenter.default.publisher(for: .harkSwitchRootTab490)) { n in
-                if let t = n.object as? Int { tab = t; if t != 4 { lastTab = t } }
+                if let t = n.object as? Int { forceSearch593 = (t == 4); tab = t; if t != 4 { lastTab = t } }   // 593 底栏点搜索必进搜索
             }
             .onReceive(NotificationCenter.default.publisher(for: .readingAddSource)) { _ in
                 tab = 1; lastTab = 1
@@ -135,7 +162,8 @@ private struct RootHandlers569: ViewModifier {
             }
             .modifier(RootTabChange569(tab: $tab, lastTab: $lastTab, favSearch: $favSearch,
                                        searchMusic: $searchMusic, searchRadio: $searchRadio,
-                                       searchPodcast: $searchPodcast, searchAudiobook: $searchAudiobook))
+                                       searchPodcast: $searchPodcast, searchAudiobook: $searchAudiobook,
+                                       forceSearch593: $forceSearch593))
     }
 }
 
@@ -147,6 +175,7 @@ private struct RootTabChange569: ViewModifier {
     @Binding var searchRadio: Bool
     @Binding var searchPodcast: Bool
     @Binding var searchAudiobook: Bool
+    @Binding var forceSearch593: Bool
     @ObservedObject private var favNav = FavoritesNav.shared
     @ObservedObject private var music = MusicPresence.shared
     @ObservedObject private var router = PlaybackRouter.shared
@@ -154,13 +183,15 @@ private struct RootTabChange569: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: tab) { _, new in
-                if new == 4 && lastTab == 1 && !favSearch {
+                if new == 4 && lastTab == 1 && !favSearch && !forceSearch593 {
                     tab = 1
                     NotificationCenter.default.post(name: .openSourceManager, object: nil)
                     return
                 }
                 if new != 4 {
+                    forceSearch593 = false
                     lastTab = new
+                    if new != 0 { music.clearChannels593() }   // 593 离开媒体库清频道标志，回媒体库由 MusicView onAppear 重设，不误伤子页
                     searchRadio = new == 0 && music.radioOn
                     searchPodcast = new == 0 && music.podcastOn
                     searchAudiobook = new == 0 && music.audiobookOn
@@ -215,6 +246,15 @@ private struct RootOverlays569: ViewModifier {
     }
 }
 
+
+/// 593 搜索页是否当前归属（保活页重新激活时刷新历史/索引）
+private struct SearchActive593Key: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var searchActive593: Bool {
+        get { self[SearchActive593Key.self] }
+        set { self[SearchActive593Key.self] = newValue }
+    }
+}
 
 enum Device {
     static let isPad = UIDevice.current.userInterfaceIdiom == .pad

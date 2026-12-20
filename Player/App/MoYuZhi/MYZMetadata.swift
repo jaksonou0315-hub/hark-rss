@@ -310,6 +310,7 @@ struct MatchView: View {
     @State private var drag569: CGFloat = 0
     // 1.23.584 先弹三分之一、抓手上拖展开
     @State private var expanded584 = false
+    @State private var dragging592 = false   // 592 拖抓手时锁结果列表滚动
 
     private var shown569: [BGMSubject] {
         switch filter569 {
@@ -341,8 +342,9 @@ struct MatchView: View {
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 4)
-                            .onChanged { v in drag569 = v.translation.height }
+                            .onChanged { v in dragging592 = true; drag569 = v.translation.height }
                             .onEnded { v in
+                                dragging592 = false
                                 let dy = v.translation.height
                                 let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
                                 if dy < -60 || v.predictedEndTranslation.height < -140 {
@@ -386,6 +388,7 @@ struct MatchView: View {
                 ScrollView {
                     content569
                 }
+                .scrollDisabled(dragging592)
                 .scrollDismissesKeyboard(.interactively)
                 Text("应用后会填入封面、简介和标签，可再修改")
                     .font(.system(size: 13)).foregroundStyle(Ink.muted)

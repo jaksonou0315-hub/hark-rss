@@ -43,6 +43,7 @@ struct SearchSwipeBack518: ViewModifier {
     func body(content: Content) -> some View {
         content
             .offset(x: dragX)
+            .onDisappear { dragX = 0 }   // 592 手势被打断/切页时位移不残留，下次进来不偏
             .simultaneousGesture(
                 DragGesture(minimumDistance: 14, coordinateSpace: .global)
                     .onChanged { v in

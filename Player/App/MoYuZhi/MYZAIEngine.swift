@@ -393,8 +393,23 @@ final class MYZAI: @unchecked Sendable {
 
     func releaseSessions() { queue.async { self.colorSession = nil; self.esrSession = nil } }
 
+    // 1.23.588 预上色：统计串行队列上排队/正在跑的推理，预上色等当前页跑完再开始，不抢当前页
+    private let pendingLock588 = NSLock()
+    private var pending588 = 0
+    private func bumpPending588(_ d: Int) { pendingLock588.lock(); pending588 += d; pendingLock588.unlock() }
+    /// 等推理队列空闲（当前页上色/增强跑完）；等待中被取消就返回，调用方自己查 Task.isCancelled
+    func waitIdle588() async {
+        while !Task.isCancelled {
+            pendingLock588.lock(); let n = pending588; pendingLock588.unlock()
+            if n <= 0 { return }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
     /// 在串行队列上跑；页面离开（Task 取消）时中止。取消返回 nil
     func perform<T>(_ work: @escaping @Sendable (MYZCancel) throws -> T) async -> Result<T, Error>? {
+        bumpPending588(1)
+        defer { bumpPending588(-1) }
         let cancel = MYZCancel()
         let r: Result<T, Error> = await withTaskCancellationHandler {
             await withCheckedContinuation { (c: CheckedContinuation<Result<T, Error>, Never>) in
@@ -633,6 +648,26 @@ enum MYZAICache {
         return SHA256.hash(data: Data(raw.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
     static func file(_ key: String) -> URL { dir.appendingPathComponent(key + ".jpg") }
+
+    // 1.23.588 预上色：同一页只许一个任务在处理（当前页 / 预上色不重复跑同一页推理）
+    nonisolated(unsafe) private static var claimed588: Set<String> = []
+    private static let claimLock588 = NSLock()
+    static func claim588(_ key: String) -> Bool {
+        claimLock588.lock(); defer { claimLock588.unlock() }
+        if claimed588.contains(key) { return false }
+        claimed588.insert(key); return true
+    }
+    static func release588(_ key: String) {
+        claimLock588.lock(); claimed588.remove(key); claimLock588.unlock()
+    }
+    static func isClaimed588(_ key: String) -> Bool {
+        claimLock588.lock(); defer { claimLock588.unlock() }
+        return claimed588.contains(key)
+    }
+    /// 缓存里已有结果（内存或磁盘），预上色跳过
+    static func has588(_ key: String) -> Bool {
+        memory.object(forKey: key as NSString) != nil || FileManager.default.fileExists(atPath: file(key).path)
+    }
 
     static func read(_ key: String) async -> UIImage? {
         if let m = memory.object(forKey: key as NSString) { return m }

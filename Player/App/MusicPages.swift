@@ -298,6 +298,7 @@ struct MusicAlbumView: View {
         let top: CGFloat = MusicLG.safeTop + 52
         let heroH: CGFloat = top + side + 24 + side * 0.08 + 3   // 1.23.383 专辑名与海报距离减半（倒影区 0.16→0.08）；1.23.544 玻璃框 inset 3→15，hero 高同步 +24
         ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()   // 593 不透明底：push/zoom 过渡不透出主页双层叠
             // 专辑详情背景：CinematicArtworkBackgroundEngine（加载/取色/模糊/切换全在引擎）
             CinematicArtworkBackground(engine: artworkEngine)
                 .task(id: store.album(aid)?.cover ?? "") {
@@ -954,6 +955,7 @@ struct MusicArtistView: View {
         let bgFallback = photo != nil ? albums.first?.cover : nil
         let spellings = alias.spellings(of: name)
         ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()   // 593 不透明底：push 过渡不透出主页双层叠
             // 1.23.510 歌手页背景沿用引擎代码，喂图改上方大歌手图片取色（不再用第一张专辑封面），
             // 歌手照缺失/失败才兜底专辑封面；顶部大图保留。
             ZStack {

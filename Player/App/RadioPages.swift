@@ -3054,6 +3054,7 @@ struct RadioDupCard: View {
 // 点行播放、长按菜单收藏等）+ 相关分类。搜台名 / 分类 / 频率 / 格式 / 分组（支持拼音）。
 
 struct RadioSearchView: View {
+    @Environment(\.searchActive593) private var searchActive593
     @ObservedObject private var radio = RadioStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @State private var q = ""
@@ -3119,6 +3120,9 @@ struct RadioSearchView: View {
         }
         .onAppear {
             history = UserDefaults.standard.stringArray(forKey: Self.historyKey) ?? []
+        }
+        .onChange(of: searchActive593) { _, on in
+            if on { history = UserDefaults.standard.stringArray(forKey: Self.historyKey) ?? [] }
         }
         .task(id: radio.stations.map(\.name).joined(separator: "\n")) {
             let names: [String] = Array(Set(radio.stations.map(\.name)))

@@ -64,11 +64,11 @@ final class MusicHomeStore: ObservableObject {
         }
         let now = Date()
         let elapsed = now.timeIntervalSince(lastPreviewAt)
-        if elapsed < 0.12 {
+        if elapsed < 0.05 {   // 591 节流120→50ms：预览色跟手不滞后一张
             // 节流窗口内只保留最新一张，窗口结束尾随补发
             pendingPreviewTask?.cancel()
             pendingPreviewTask = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(Int((0.12 - elapsed) * 1000)))
+                try? await Task.sleep(for: .milliseconds(Int((0.05 - elapsed) * 1000)))
                 guard !Task.isCancelled else { return }
                 self?.applyPreview(id)
             }
@@ -173,6 +173,26 @@ final class MusicHomeStore: ObservableObject {
         guard let id else { return }
         backgroundAlbumID = id
         Task { await feed(id: id, duration: 0.8, force: true) }
+    }
+
+    /// 591 Cover Flow 预热：轮播 20 张封面提前解码（hero 档）+ 取色模糊进
+    /// 引擎缓存，滑动中卡片不现解码、Preview 有缓存色、Commit 不现处理。
+    /// 从当前中心向两边扩散顺序预热，串行，不抢当前帧。
+    func warmFlow591(_ flow: [MusicAlbum]) async {
+        let center = flow.firstIndex { $0.id == selectedAlbumID } ?? 0
+        let ordered = flow.enumerated().sorted {
+            abs($0.offset - center) < abs($1.offset - center)
+        }.map(\.element)
+        for album in ordered {
+            if Task.isCancelled { return }
+            if let cover = album.cover, !cover.isEmpty {
+                _ = await ArtworkManager.shared.image(cover, .hero)
+            }
+            if Task.isCancelled { return }
+            if let source = ArtworkSource.fromCover(album.cover) {
+                await coordinator.warm591(source: source)
+            }
+        }
     }
 
     private func feed(id: String, cover: String? = nil,

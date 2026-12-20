@@ -179,17 +179,65 @@ struct PageView: View {
         }
     }
 
-    /// 本机 AI：上色（ColorUNet）→ 增强（Real-ESRGAN，原图分辨率）；模型第一次用时下载。页面离开 / 开关变了即中止。
-    /// 管线只看这次加载拍下的 opts：只开增强 = 原稿（黑白）直接增强，绝不经过上色；两个都开才 上色→增强。
+    /// 本机 AI：上色（ColorUNet）→ 增强（Real-ESRGAN）。1.23.588 起管线抽到 MYZAIPipeline588，
+    /// 当前页和「看着这页时预上色下一页」共用同一条；这一页正被预上色时不重复跑，等它写进缓存直接读。
     private func runAI(base: UIImage, opts: PageOptions, gen: Int) async -> UIImage? {
         let item = page
         guard opts.colorize || opts.enhance else { return nil }
+        func live() -> Bool { gen == generation && !Task.isCancelled }
+        func runOnce() async -> MYZAIPipeline588.Outcome {
+            await MYZAIPipeline588.run(item: item, base: base, opts: opts,
+                onPhase: { ph in if live() { phase = ph } },
+                onIntermediate: { img, col, enh in
+                    if live() { show(img, gen: gen, colorize: col, enhance: enh, final: false) }
+                })
+        }
+        var outcome = await runOnce()
+        if outcome.busy {
+            // 预上色正在处理这一页：等它完成写缓存，翻过来直接显示已上色，不再排队重跑一遍
+            let key = MYZAICache.key(item, opts)
+            while live(), MYZAICache.isClaimed588(key) {
+                if let hit = await MYZAICache.read(key) { return live() ? hit : nil }
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            if !live() { return nil }
+            if let hit = await MYZAICache.read(key) { return hit }
+            // 预上色失败/被取消没写缓存：自己跑一次（失败回退原图，照旧角标报错）
+            outcome = await runOnce()
+            if outcome.busy { return nil }
+        }
+        if live(), let e = outcome.error { aiError = e }
+        return live() ? outcome.image : nil
+    }
+}
+
+// MARK: - AI 处理管线（当前页 / 预上色共用，1.23.588）
+
+/// 上色（ColorUNet）→ 增强（Real-ESRGAN，原图分辨率）；模型第一次用时下载。
+/// 管线只看拍下的 opts：只开增强 = 原稿（黑白）直接增强，绝不经过上色；两个都开才 上色→增强。
+/// 同一页同一组选项只许一个任务跑（MYZAICache.claim588），另一个拿到 busy。
+/// 结果写 MYZAICache（内存 8 张上限 + 磁盘 JPEG），翻到这页 PageView.load 命中缓存直接显示。
+/// 失败不写缓存、返回原图 + error，调用方回退原图；取消返回 image=nil、不写缓存。
+@MainActor
+enum MYZAIPipeline588 {
+    struct Outcome {
+        var image: UIImage?
+        var error: String?
+        var busy = false
+    }
+
+    static func run(item: PageItem, base: UIImage, opts: PageOptions,
+                    onPhase: @escaping (PageView.AIPhase?) -> Void = { _ in },
+                    onIntermediate: @escaping (UIImage, Bool, Bool) -> Void = { _, _, _ in }) async -> Outcome {
+        guard opts.colorize || opts.enhance else { return Outcome() }
         let key = MYZAICache.key(item, opts)
-        guard let baseCG = base.cgImage else { return nil }
+        guard MYZAICache.claim588(key) else { return Outcome(busy: true) }
+        defer { MYZAICache.release588(key) }
+        guard let baseCG = base.cgImage else { return Outcome() }
         let orientation = base.imageOrientation
         let models = MYZModels.shared
         var cacheable = true
-        func live() -> Bool { gen == generation && !Task.isCancelled }
+        var errText: String?
 
         // 增强要原图分辨率（网盘页阅读时按 2600px 降采样过）；只上色时模型本身限 1600px，用显示图即可
         var work = baseCG
@@ -200,74 +248,95 @@ struct PageView: View {
             let cg = await Task.detached(priority: .userInitiated) { crop ? (SmartCrop.crop(full) ?? full) : full }.value
             work = cg; sourceLong = max(cg.width, cg.height)
         }
-        if !live() { return nil }
+        if Task.isCancelled { return Outcome() }
 
         // 1. 上色（只有开了上色才跑）
         if opts.colorize {
-            phase = .preparing(.colorize)
+            onPhase(.preparing(.colorize))
             do {
                 let url = try await models.ensure(.colorize)
-                if !live() { return nil }
-                phase = .coloring
+                if Task.isCancelled { return Outcome() }
+                onPhase(.coloring)
                 let input = work, enhanceNext = opts.enhance
                 guard let r = await MYZAI.shared.perform({ c -> CGImage in
                     let col = try MYZAI.shared.colorize(input, model: url, cancel: c)
                     // 只上色：套回原稿亮度保持线条清晰；接着要增强的话直接用上色图
                     return enhanceNext ? col : (MYZAI.shared.lumaMerge(base: input, color: col) ?? col)
-                }) else { return nil }
-                if !live() { return nil }
+                }) else { return Outcome() }
+                if Task.isCancelled { return Outcome() }
                 switch r {
                 case .success(let cg):
                     work = cg
-                    // 两个都开：先把上色结果给用户看着，等增强
+                    // 两个都开：先把上色结果给用户看着，等增强（预上色时回调为空操作）
                     if opts.enhance {
-                        show(UIImage(cgImage: cg, scale: 1, orientation: orientation), gen: gen, colorize: true, enhance: false, final: false)
+                        onIntermediate(UIImage(cgImage: cg, scale: 1, orientation: orientation), true, false)
                     }
                 case .failure(let e):
-                    aiError = "上色失败：\(e.localizedDescription)"; cacheable = false
+                    errText = "上色失败：\(e.localizedDescription)"; cacheable = false
                 }
             } catch {
-                if !live() { return nil }
-                aiError = error.localizedDescription; cacheable = false
+                if Task.isCancelled { return Outcome() }
+                errText = error.localizedDescription; cacheable = false
             }
         }
-        if !live() { return nil }
+        if Task.isCancelled { return Outcome() }
 
         // 2. 画质增强（只开增强时 work 就是原稿）
         if opts.enhance {
-            phase = .preparing(.enhance)
+            onPhase(.preparing(.enhance))
             var done = false
             if !MYZModels.isInstalled(.enhance) {
                 // 模型还没下好：先给 Core Image 基础增强看着
-                if let ci = await PageProcessor.shared.ciEnhance(work), live() {
-                    show(UIImage(cgImage: ci, scale: 1, orientation: orientation), gen: gen, colorize: opts.colorize && cacheable, enhance: true, final: false)
+                if let ci = await PageProcessor.shared.ciEnhance(work), !Task.isCancelled {
+                    onIntermediate(UIImage(cgImage: ci, scale: 1, orientation: orientation), opts.colorize && cacheable, true)
                 }
             }
             do {
                 let url = try await models.ensure(.enhance)
-                if !live() { return nil }
-                phase = .enhancing
+                if Task.isCancelled { return Outcome() }
+                onPhase(.enhancing)
                 let input = work, long = sourceLong
-                guard let r = await MYZAI.shared.perform({ c in try MYZAI.shared.enhance(input, model: url, sourceLong: long, cancel: c) }) else { return nil }
-                if !live() { return nil }
+                guard let r = await MYZAI.shared.perform({ c in try MYZAI.shared.enhance(input, model: url, sourceLong: long, cancel: c) }) else { return Outcome() }
+                if Task.isCancelled { return Outcome() }
                 switch r {
                 case .success(let cg): work = cg; done = true
-                case .failure(let e): if aiError == nil { aiError = "AI 增强失败，已用基础增强：\(e.localizedDescription)" }
+                case .failure(let e): if errText == nil { errText = "AI 增强失败，已用基础增强：\(e.localizedDescription)" }
                 }
             } catch {
-                if !live() { return nil }
-                if aiError == nil { aiError = "\(error.localizedDescription)，已用基础增强" }
+                if Task.isCancelled { return Outcome() }
+                if errText == nil { errText = "\(error.localizedDescription)，已用基础增强" }
             }
             if !done {
                 cacheable = false
                 if let ci = await PageProcessor.shared.ciEnhance(work) { work = ci }
             }
         }
-        if !live() { return nil }
+        if Task.isCancelled { return Outcome() }
 
         let out = UIImage(cgImage: work, scale: 1, orientation: orientation)
         if cacheable { MYZAICache.write(out, key: key) }
-        return out
+        return Outcome(image: out, error: errText)
+    }
+
+    /// 1.23.588 预上色：看着当前页时，后台把后面几页提前上色/增强写进缓存，翻页直接显示。
+    /// 只在推理队列空闲时开始（不抢当前页）；已缓存/正被处理的页跳过；失败静默（翻到时当前页管线重试、回退原图）。
+    /// 任务被取消（翻远了/关开关/离开阅读器）即停，正在跑的推理经 MYZAI.perform 的取消中止。
+    static func prefetch588(items: [PageItem], opts: PageOptions) async {
+        guard opts.colorize || opts.enhance else { return }
+        // 给当前页留一点时间先把自己的推理排进串行队列，免得预上色抢在当前页前面
+        try? await Task.sleep(for: .milliseconds(600))
+        for item in items {
+            if Task.isCancelled { return }
+            let key = MYZAICache.key(item, opts)
+            if MYZAICache.has588(key) || MYZAICache.isClaimed588(key) { continue }
+            await MYZAI.shared.waitIdle588()
+            if Task.isCancelled { return }
+            if MYZAICache.has588(key) { continue }
+            guard let src = await MYZDrive.load(item) else { continue }
+            if Task.isCancelled { return }
+            let base = await PageProcessor.shared.process(src, key: item.key, options: opts)
+            _ = await run(item: item, base: base, opts: opts)
+        }
     }
 }
 

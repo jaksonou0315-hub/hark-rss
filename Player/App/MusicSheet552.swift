@@ -25,22 +25,27 @@ struct MusicSheet552<Content: View>: View {
     @State private var expanded584 = false
     @State private var contentH584: CGFloat = 0
     @State private var drag584: CGFloat = 0   // 正=往下拖，负=往上拖
+    @State private var dragging592 = false    // 592 拖抓手时锁内容滚动
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
+                // 592 暗幕单独淡入淡出，卡只滑入不叠 opacity（双动画文字发虚）
                 Color(red: 8 / 255, green: 12 / 255, blue: 10 / 255).opacity(0.42)
                     .ignoresSafeArea()
+                    .transition(.opacity)
                     .onTapGesture { onClose() }
-                card(screenH: geo.size.height)
+                // 592 不再 ignoresSafeArea：GeometryReader 落在安全区内，
+                // 安全区底边已含系统底栏/自绘底栏占高，卡底距 8 即在底栏上方
+                card(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
+                     availH: geo.size.height)
                     .frame(maxWidth: min(geo.size.width - 16, 560))
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.move(edge: .bottom))   // 592 只滑不淡，文字不发虚
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
         // 开着锁后台刷新（同 LockedMenu），弹窗背后列表不重排、弹窗不跳
         .onAppear { MenuGate.opened() }
@@ -49,8 +54,9 @@ struct MusicSheet552<Content: View>: View {
 
     /// 当前卡高：未展开 = min(内容高, 屏高/3)，展开 = min(内容高, 屏高-110)；
     /// 拖动中跟手增减（往下拖变矮即下滑观感，往上拖变高）
-    private func cardH584(screenH: CGFloat) -> CGFloat {
-        let maxH = max(screenH - 110, 240)
+    private func cardH584(screenH: CGFloat, availH: CGFloat) -> CGFloat {
+        // 592 展开封顶不超安全区可用高（底边在底栏上方、顶不顶状态栏）
+        let maxH = max(min(screenH - 110, availH - 16), 240)
         let natural = contentH584 > 0 ? contentH584 : screenH / 3
         // 展开至少到屏高 62%（目录那种懒加载长列表量高会偏小，靠内部滚动补）
         let grown = natural > screenH / 3 ? max(natural, screenH * 0.62) : natural
@@ -58,41 +64,45 @@ struct MusicSheet552<Content: View>: View {
         return min(max(base - drag584, 120), maxH)
     }
 
-    private func card(screenH: CGFloat) -> some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 0) {
-                // 抓手区：往上拖展开、往下拖收起/关闭（内容滚动不打架）
-                Capsule().fill(Color.white.opacity(0.45))
-                    .frame(width: 38, height: 5)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 25)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 4)
-                            .onChanged { v in drag584 = v.translation.height }
-                            .onEnded { v in
-                                let dy = v.translation.height
-                                let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
-                                if dy < -60 || v.predictedEndTranslation.height < -140 {
-                                    withAnimation(spring) { expanded584 = true; drag584 = 0 }
-                                } else if expanded584 && contentH584 > screenH / 3 && dy > 60 {
-                                    withAnimation(spring) { expanded584 = false; drag584 = 0 }
-                                } else if !expanded584
-                                            && (dy > 80 || v.predictedEndTranslation.height > 160) {
-                                    onClose()
-                                } else {
-                                    withAnimation(spring) { drag584 = 0 }
-                                }
+    private func card(screenH: CGFloat, availH: CGFloat) -> some View {
+        // 592 抓手移出 ScrollView：原先抓手在滚动区内，上拖时内容滚动与
+        // 卡高增长双手势同时跑，文字被双重位移成模糊双影；拖抓手时锁滚动
+        VStack(spacing: 0) {
+            Capsule().fill(Color.white.opacity(0.45))
+                .frame(width: 38, height: 5)
+                .frame(maxWidth: .infinity)
+                .frame(height: 25)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { v in dragging592 = true; drag584 = v.translation.height }
+                        .onEnded { v in
+                            dragging592 = false
+                            let dy = v.translation.height
+                            let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
+                            if dy < -60 || v.predictedEndTranslation.height < -140 {
+                                withAnimation(spring) { expanded584 = true; drag584 = 0 }
+                            } else if expanded584 && contentH584 > screenH / 3 && dy > 60 {
+                                withAnimation(spring) { expanded584 = false; drag584 = 0 }
+                            } else if !expanded584
+                                        && (dy > 80 || v.predictedEndTranslation.height > 160) {
+                                onClose()
+                            } else {
+                                withAnimation(spring) { drag584 = 0 }
                             }
-                    )
-                content()
+                        }
+                )
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) { content() }
+                    .padding(.horizontal, 14).padding(.bottom, 16)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                        // 内容高含抓手 25，与原量高口径一致
+                        if abs(h + 25 - contentH584) > 0.5 { contentH584 = h + 25 }
+                    }
             }
-            .padding(.horizontal, 14).padding(.bottom, 16)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                if abs(h - contentH584) > 0.5 { contentH584 = h }
-            }
+            .scrollDisabled(dragging592)
         }
-        .frame(height: cardH584(screenH: screenH))
+        .frame(height: cardH584(screenH: screenH, availH: availH))
         .background {
             ZStack {
                 RoundedRectangle(cornerRadius: 38, style: .continuous)

@@ -2174,6 +2174,7 @@ struct PodcastNotesView: View {
 // 点书进详情、点行尾播放钮续播、点章节播放 / 暂停。518 右滑返回保留（根搜索标签跟随）。
 
 struct AudiobookSearchView: View {
+    @Environment(\.searchActive593) private var searchActive593
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
@@ -2302,6 +2303,9 @@ struct AudiobookSearchView: View {
         }
         .onAppear {
             history560 = UserDefaults.standard.stringArray(forKey: Self.historyKey560) ?? []
+        }
+        .onChange(of: searchActive593) { _, on in   // 593 保活页重新激活刷新历史
+            if on { history560 = UserDefaults.standard.stringArray(forKey: Self.historyKey560) ?? [] }
         }
         .task(id: books.map { $0.title + "|" + $0.artist }.joined(separator: "\n")) {
             var names: [String] = []
