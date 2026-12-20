@@ -273,12 +273,12 @@ private extension View {
         .overlay { shape.strokeBorder(Ink.ink.opacity(0.10), lineWidth: 0.8) }
         .shadow(color: Color.black.opacity(0.06), radius: 14, y: 8)
     }
-    /// 570 卡：黑描边 1.2 + 硬阴影 3,3，实色浅底（去玻璃折射防文字重影）
+    /// 609 内层卡：纯白填充与卡底/页底浅灰拉开一档，去硬阴影
+    /// （570 同色填充+描边+3,3 硬影像在卡上又铺一层背景板、文字双影）
     func mangaCard569(_ radius: CGFloat = 18) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background { MangaFlat570(shape: shape) }
+        return background { MangaWhite609(shape: shape) }
             .overlay { shape.strokeBorder(Ink.ink, lineWidth: 1.2) }
-            .shadow(color: Color.black.opacity(0.85), radius: 0, x: 3, y: 3)
     }
 }
 
@@ -288,6 +288,11 @@ enum MangaBg570 { static let color = Color(red: 0.965, green: 0.965, blue: 0.96)
 struct MangaFlat570<S: Shape>: View {
     let shape: S
     var body: some View { shape.fill(MangaBg570.color) }
+}
+/// 609 内层纯白底：叠在浅灰卡底/页底上拉开一档，不再同色板叠同色板
+struct MangaWhite609<S: Shape>: View {
+    let shape: S
+    var body: some View { shape.fill(Color.white) }
 }
 
 // MARK: - 联网匹配（1.23.569 代码包：底部浮动弹窗）
@@ -453,7 +458,7 @@ struct MatchView: View {
                 }
             }
             .padding(.horizontal, 12).frame(height: 44)
-            .background { MangaFlat570(shape: Capsule()) }
+            .background { MangaWhite609(shape: Capsule()) }   // 609 内层纯白
             .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1.2) }
             Button { Task { await search() } } label: {
                 Text("匹配").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
@@ -480,7 +485,7 @@ struct MatchView: View {
                 .padding(.horizontal, 11).frame(height: 32)
                 .background {
                     if filter569 == value { Capsule().fill(Ink.ink) }
-                    else { MangaFlat570(shape: Capsule()) }
+                    else { MangaWhite609(shape: Capsule()) }   // 609 内层纯白
                 }
                 .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1) }
         }
@@ -558,7 +563,7 @@ struct MatchView: View {
                 } label: {
                     Text("应用").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.ink)
                         .padding(.horizontal, 12).frame(height: 28)
-                        .background { MangaFlat570(shape: Capsule()) }
+                        .background { MangaFlat570(shape: Capsule()) }   // 609 白结果卡上浅灰拉开
                         .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1) }
                 }
                 .buttonStyle(.plain).disabled(applying != nil)
@@ -709,7 +714,7 @@ struct MYZEditInfoView: View {
         .padding(.horizontal, 11).frame(height: 32)
         .background {
             if dark { Capsule().fill(Ink.ink) }
-            else { MangaFlat570(shape: Capsule()) }
+            else { MangaFlat570(shape: Capsule()) }   // 609 白封面卡上浅灰拉开
         }
         .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1) }
     }

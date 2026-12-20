@@ -22,14 +22,17 @@ import SwiftUI
 /// 先按屏高/3，量到即收。599 前展开有屏高 62% 下限，短菜单上拖
 /// 必空出一截，且量高在 ScrollView 内会被视口高污染形成反馈。
 enum SheetH599 {
-    /// 1.23.600 底边显式预留底栏：592 靠安全区让位，但挂在
-    /// ignoresSafeArea 祖先下的弹窗安全区只剩 Home 指示条（约 34），
-    /// 卡底距 8 会落进底部菜单区，上拉后最后一项被底栏盖住。
-    /// 改卡底距屏底恒定预留 112（底栏胶囊高约 60~70+底边距/Home 区
-    /// 约 34+间距 8）：安全区已含底栏时只补差额、不重复抬高；
-    /// 全屏播放页无底栏时同样抬到控件上方，最后一项不被盖。
-    static func bottomPad600(safeBottom: CGFloat) -> CGFloat {
-        max(8, 112 - safeBottom)
+    /// 1.23.610 弹窗贴底弹出：600 卡底距屏底恒定预留 112，全屏
+    /// 播放页/专辑页无底栏也抬高 78~112，弹窗浮在中间不像底部
+    /// 弹出（用户截图）。改按实际占位：GeometryReader 底边已在
+    /// 底栏上方（安全区含底栏占高）时卡底只距其底边 8，贴底栏
+    /// 上方；铺满屏底时只让 Home 安全区（封顶 34）+8 贴屏底。
+    /// 内容底距 20 保留，最后一项不贴卡底。
+    static func bottomPad610(geo: GeometryProxy) -> CGFloat {
+        let screenH = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+        let gapBelow610 = screenH - geo.frame(in: .global).maxY
+        if gapBelow610 > 44 { return 8 }
+        return min(geo.safeAreaInsets.bottom, 34) + 8
     }
     /// 1.23.607 拖动单层跟手：旧实现拖动直接改卡高（frame height），
     /// 下拖时底边钉死、卡被压缩，ScrollView 视口缩小还会自动钉底
@@ -159,14 +162,14 @@ struct MusicSheet552<Content: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            let pad600 = SheetH599.bottomPad600(safeBottom: geo.safeAreaInsets.bottom)
+            let pad600 = SheetH599.bottomPad610(geo: geo)
             ZStack(alignment: .bottom) {
                 // 592 暗幕单独淡入淡出，卡只滑入不叠 opacity（双动画文字发虚）
                 Color(red: 8 / 255, green: 12 / 255, blue: 10 / 255).opacity(0.42)
                     .ignoresSafeArea()
                     .transition(.opacity)
                     .onTapGesture { if !closing608 { onClose() } }   // 608 滑出中不重复关
-                // 600 卡底显式预留底栏（见 bottomPad600），availH 扣掉
+                // 610 卡底贴底/贴底栏上方（见 bottomPad610），availH 扣掉
                 // 多出的底距，展开封顶不超顶、最后一项完整露在底栏上方
                 card(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
                      availH: geo.size.height - max(0, pad600 - 8))
@@ -230,10 +233,17 @@ struct MusicSheet552<Content: View>: View {
         .frame(height: cardLayout607(screenH: screenH, availH: availH).height, alignment: .top)
         .background {
             ZStack {
+                // 611 弹窗底衬压暗：610 只修贴底，截图里另一半问题没动——
+                // 底衬只有 tint 34% + clear 玻璃，浅色封面 tint 时整卡近
+                // 透明，底下播放钮/标题透进来与菜单字叠成一团、白字发虚。
+                // 加黑 52% 底 + tint 42% 保留封面色相，clear 玻璃仍在
+                // 最上层（玻璃规则不变），透出只剩暗影不抢字。
                 RoundedRectangle(cornerRadius: 38, style: .continuous)
-                    .fill(tint.opacity(0.34))
+                    .fill(Color.black.opacity(0.52))
+                RoundedRectangle(cornerRadius: 38, style: .continuous)
+                    .fill(tint.opacity(0.42))
                 MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 38, style: .continuous),
-                                  tint: tint.opacity(0.35), clear: true)
+                                  tint: tint.opacity(0.30), clear: true)
             }
         }
         .overlay {

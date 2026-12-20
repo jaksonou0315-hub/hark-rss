@@ -842,7 +842,7 @@ struct ShelfView: View {
             }
             .frame(width: min(geo.size.width - 16, 560),
                    height: menuLayout607(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                                    availH: geo.size.height - max(0, SheetH599.bottomPad600(safeBottom: geo.safeAreaInsets.bottom) - 8)).height,
+                                    availH: geo.size.height - max(0, SheetH599.bottomPad610(geo: geo) - 8)).height,
                    alignment: .top)
             .background(RoundedRectangle(cornerRadius: 34, style: .continuous)
                 .fill(Color(red: 0.98, green: 0.98, blue: 0.98)))
@@ -851,10 +851,10 @@ struct ShelfView: View {
             .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))   // 607 内容裁进卡框防溢出双层
             .shadow(color: .black.opacity(0.2), radius: 15, y: -4)
             .offset(y: menuLayout607(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                                    availH: geo.size.height - max(0, SheetH599.bottomPad600(safeBottom: geo.safeAreaInsets.bottom) - 8)).offsetY)
-            // 600 卡底显式预留底栏，最后一项不被底栏盖（同 MusicSheet）
+                                    availH: geo.size.height - max(0, SheetH599.bottomPad610(geo: geo) - 8)).offsetY)
+            // 610 卡底贴底/贴底栏上方（同 MusicSheet）
             .padding(.horizontal, 8)
-            .padding(.bottom, SheetH599.bottomPad600(safeBottom: geo.safeAreaInsets.bottom))
+            .padding(.bottom, SheetH599.bottomPad610(geo: geo))
             .transition(.move(edge: .bottom))   // 592 只滑不淡
         }
         .frame(width: geo.size.width, height: geo.size.height)

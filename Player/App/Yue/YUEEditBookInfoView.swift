@@ -268,7 +268,7 @@ struct YUEEditBookInfoView: View {
         .foregroundStyle(Self.ink)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity).frame(height: 34)
-        .background { Capsule().fill(Color.white.opacity(0.55)) }
+        .background { Capsule().fill(Color.white.opacity(0.92)) }   // 609 内层近纯白，与组卡白55拉开
         .glass(in: Capsule(), tint: Self.creamTint.opacity(0.22), interactive: true)
         .contentShape(Capsule())
     }
@@ -440,13 +440,13 @@ struct YUEEditBookInfoView: View {
 
     private var onlineLayer: some View {
         GeometryReader { geo in
-            let pad600 = SheetH599.bottomPad600(safeBottom: geo.safeAreaInsets.bottom)
+            let pad600 = SheetH599.bottomPad610(geo: geo)
             ZStack(alignment: .bottom) {
                 Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.22)
                     .ignoresSafeArea()
                     .transition(.opacity)   // 592 暗幕单独淡，卡只滑
                     .onTapGesture { closeOnline() }
-                // 600 卡底显式预留底栏，availH 扣差额（同 MusicSheet）
+                // 610 卡底贴底/贴底栏上方，availH 扣差额（同 MusicSheet）
                 onlineSheet(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
                             availH: geo.size.height - max(0, pad600 - 8))
                     .padding(.horizontal, 8)
