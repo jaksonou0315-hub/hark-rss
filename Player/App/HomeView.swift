@@ -1009,10 +1009,10 @@ struct HomeView: View {
                 if !path.isEmpty { path.removeLast() }
                 path.append(ShelfRoute.music)
             }
-            .sheet(isPresented: $showFolders) { LibraryFoldersView().presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
+            .sheet(isPresented: $showFolders) { LibraryFoldersView().presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
             .fullScreenCover(isPresented: $showMYZComic) { MYZComicChannel() }
             .fullScreenCover(isPresented: $showYue) { YUEEbookChannel() }
-            .sheet(isPresented: $showPending) { PendingMatchView().environmentObject(library).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
+            .sheet(isPresented: $showPending) { PendingMatchView().environmentObject(library).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
             // progress only feeds the 继续观看 row: refresh that row alone, and not at all while the player is up
             .onReceive(NotificationCenter.default.publisher(for: .resumeChanged).throttle(for: .seconds(3), scheduler: RunLoop.main, latest: true)) { _ in
                 resumeTick += 1

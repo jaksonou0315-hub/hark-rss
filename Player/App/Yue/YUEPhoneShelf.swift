@@ -562,7 +562,7 @@ struct YUEImportHandling: ViewModifier {
         alerts(intake(content))
             .overlay(alignment: .bottom) { progressBadge }
             .animation(.easeOut(duration: 0.2), value: library.importingCount)
-            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
+            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
     }
 
     /// 从「文件」或其他 App 拖 TXT / EPUB / PDF 进来即可导入；＋ 菜单「从「文件」导入」

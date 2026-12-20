@@ -311,7 +311,7 @@ struct DetailView: View {
             if let item { SeasonVersionSheet(item: item, season: season ?? item.seasons.first).environmentObject(sources) }
         }
         .sheet(isPresented: $showAllEpisodes) {
-            if let item { AllEpisodesSheet(item: item, season: $season, play: { play($0, item) }).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
+            if let item { AllEpisodesSheet(item: item, season: $season, play: { play($0, item) }).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
         }
     }
 

@@ -965,9 +965,9 @@ struct AudiobookNowPlayingView: View {
             }
         }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto555, bookId: book?.id ?? ""))
-        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 } }
+        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t).presentationDetents([.fraction(1/3), .large]) } } // 608 无档位短列表补三分之一可上拉
         .task(id: jobKey) { savedLines = t.flatMap { TranscriptJob.saved($0.id) } ?? [] }
-        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 } }
+        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book).presentationDetents([.fraction(1/3), .large]) } } // 608 无档位短列表补三分之一可上拉
         .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
         .sheet(item: $goto) { g in
             NavigationStack {

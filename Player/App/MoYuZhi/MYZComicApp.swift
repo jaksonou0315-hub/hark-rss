@@ -2477,7 +2477,7 @@ struct BookDetailView: View {
         }
         .sheet(isPresented: $showMatch) { MatchView(book: book) }
         .sheet(isPresented: $showEdit) { MYZEditInfoView(book: book) }
-        .sheet(isPresented: $showPagePicker) { PagePickerView(book: book).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
+        .sheet(isPresented: $showPagePicker) { PagePickerView(book: book).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
         .sheet(isPresented: $showVolumes) {
             MangaVolumePickerView(book: book) { ch in
                 showVolumes = false

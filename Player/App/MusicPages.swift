@@ -322,7 +322,7 @@ struct MusicAlbumView: View {
             Button("好", role: .cancel) {}
         } message: { Text(job.result ?? "") }
         .sheet(isPresented: $pickCover) {
-            if let a = store.album(aid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
+            if let a = store.album(aid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
         }
         .overlay {
             // 1.23.552 专辑页 ⋯ 统一底部弹窗（原系统 sheet）
@@ -1043,7 +1043,7 @@ struct MusicArtistView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .hideTopEdge()
         .task(id: name) { photo = await ArtistPhotoStore.photo(ArtistAlias.canon(name)) }
-        .sheet(isPresented: $merging) { ArtistMergeSheet(name: name).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
+        .sheet(isPresented: $merging) { ArtistMergeSheet(name: name).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
         .sheet(isPresented: $photoPick) { ArtistPhotoSheet(name: ArtistAlias.display(name)) { u in ArtistPhotoStore.set(ArtistAlias.canon(name), u); photo = u } }
         // 1.23.548 取消合并确认：名字串放弹窗正文（菜单行只写「取消合并…」白字，不删文件）
         .confirmationDialog("取消合并？", isPresented: $confirmUnmerge548, titleVisibility: .visible) {
@@ -2120,7 +2120,7 @@ struct NowPlayingView: View {
             .modifier(MusicDeleteHost())
             .modifier(MusicEditHost())
         }
-        .sheet(item: $scrape) { MusicScrapeSheet(track: $0).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
+        .sheet(item: $scrape) { MusicScrapeSheet(track: $0).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
         .sheet(isPresented: $showQueue) {
             NavigationStack {
                 List { Group {

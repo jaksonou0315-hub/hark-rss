@@ -323,7 +323,7 @@ struct EditInfoView: View {
                 ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭") }
                 ToolbarItem(placement: .primaryAction) { Button("命名规则") { showRules = true } }
             }
-            .sheet(isPresented: $showRules) { NamingRulesView().presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
+            .sheet(isPresented: $showRules) { NamingRulesView().presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
             .sheet(item: $pickerFor) { p in
                 switch p {
                 case .season(let id, let n):   // 1.23.175 只有 TMDB 真有特别篇（第 0 季有集）才列出
