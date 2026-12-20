@@ -356,6 +356,7 @@ struct YUEVerticalText: View {
 enum YUEShelfRoute: Hashable {
     case shelf
     case favorites
+    case continueReading // 612 继续阅读页（8.html）
 }
 
 /// 书架网格的一行（3 本）

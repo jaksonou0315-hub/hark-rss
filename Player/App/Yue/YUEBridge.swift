@@ -386,7 +386,7 @@ struct YUEEbookChannel: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        YUELibraryView()
+        YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
             // 1.23.490 底部菜单统一影视同款（原先电子书全屏无底部菜单、左缘右滑退出，滑动退出保留）：
             // 电子书为当前项，媒体库/文件源/服务器/设置/搜索点按退出全屏并切根 tab。
             // safeAreaInset 占高约 70，主页一页预算按可用高走（弹性间距吸收/小屏等比缩放），仍一页不滚动；

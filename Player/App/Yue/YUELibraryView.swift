@@ -18,6 +18,8 @@ enum YUEShelf: String, CaseIterable, Identifiable {
 // 页面 1：书架 —— 继续阅读卡片 + 两种布局（网格 / 列表）+ 导入 TXT
 // iPhone：单栏 NavigationStack；iPad（regular 宽度）：侧边栏分类 + 右侧书架
 struct YUELibraryView: View {
+    /// 613 电子书首页左上返回（频道层注入回媒体库）；iPad 侧边栏不用
+    var onExit613: () -> Void = {}
     @EnvironmentObject var library: YUELibrary
     @EnvironmentObject var stats: YUEReadingStats
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -27,6 +29,7 @@ struct YUELibraryView: View {
     @State private var query = ""
     @State private var reading: YUEBook?
     @State private var homeReading: YUEBook?   // 主页标签单独的阅读器状态，避免两个 fullScreenCover 抢同一状态
+    @State private var phonePath613 = NavigationPath()   // 613 首页三点弹窗推页（书架管理/收藏/继续阅读）
     @State private var importError: String?
     @State private var showWiFi = false
     /// 导入后自动联网补全封面与简介（与 Library.autoFetchMetadata 同一个 UserDefaults 键）
@@ -219,8 +222,10 @@ struct YUELibraryView: View {
     // MARK: iPhone（1.23.274 液态玻璃 2.0：只有主页；书架页从主页推入）
 
     private var phoneStack: some View {
-        NavigationStack {
-            YUEPhoneHome(onRead: { homeReading = $0 })
+        NavigationStack(path: $phonePath613) {
+            YUEPhoneHome(onRead: { homeReading = $0 },
+                         onExit613: onExit613,
+                         onOpenRoute613: { phonePath613.append($0) })
                 .navigationDestination(for: YUEBook.self) { YUEBookDetailView(book: $0, onRead: { homeReading = $0 }) }
                 .navigationDestination(for: YUEBookRoute.self) { r in
                     YUEBookDetailView(book: r.book, onRead: { homeReading = $0 }).readingZoomDestination(r.src)
@@ -228,7 +233,11 @@ struct YUELibraryView: View {
                 // 1.23.487 iPhone 栈根单份注册作者页（详情↔作者互推递归靠这份）
                 .navigationDestination(for: YUEAuthorRoute.self) { YUEAuthorView(name: $0.name) }
                 .navigationDestination(for: YUEShelfRoute.self) { route in
-                    YUEPhoneShelf(grid: $grid, query: $query, mode: route)
+                    if route == .continueReading {
+                        YUEContinue612(onRead: { homeReading = $0 })
+                    } else {
+                        YUEPhoneShelf(grid: $grid, query: $query, mode: route)
+                    }
                 }
         }
         .environment(\.detailZoomNS, zoomNS)

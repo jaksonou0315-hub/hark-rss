@@ -151,6 +151,7 @@ struct SheetDrag608: ViewModifier {
 /// 内容比三分之一还矮时按内容高弹出（不留空玻璃）。内容可滚动。
 struct MusicSheet552<Content: View>: View {
     var tint: Color
+    var cream614: Bool = false   // 614 电子书三点菜单奶油实底（2.html），默认深色不变
     var onClose: () -> Void
     @ViewBuilder var content: () -> Content
     @State private var expanded584 = false
@@ -165,7 +166,7 @@ struct MusicSheet552<Content: View>: View {
             let pad600 = SheetH599.bottomPad610(geo: geo)
             ZStack(alignment: .bottom) {
                 // 592 暗幕单独淡入淡出，卡只滑入不叠 opacity（双动画文字发虚）
-                Color(red: 8 / 255, green: 12 / 255, blue: 10 / 255).opacity(0.42)
+                cream614 ? Color(red: 48/255, green: 32/255, blue: 20/255).opacity(0.35) : Color(red: 8 / 255, green: 12 / 255, blue: 10 / 255).opacity(0.42)
                     .ignoresSafeArea()
                     .transition(.opacity)
                     .onTapGesture { if !closing608 { onClose() } }   // 608 滑出中不重复关
@@ -180,7 +181,7 @@ struct MusicSheet552<Content: View>: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, cream614 ? .light : .dark)
         // 开着锁后台刷新（同 LockedMenu），弹窗背后列表不重排、弹窗不跳
         .onAppear { expanded584 = false; drag584 = 0; contentH584 = 0; dragging592 = false; closing608 = false; scrollAtTop608 = true; MenuGate.opened() }   // 608 重开不残留展开/位移/量高/锁滚动
         .onDisappear { MenuGate.closed() }
@@ -198,7 +199,7 @@ struct MusicSheet552<Content: View>: View {
         // 592 抓手移出 ScrollView：原先抓手在滚动区内，上拖时内容滚动与
         // 卡高增长双手势同时跑，文字被双重位移成模糊双影；拖抓手时锁滚动
         VStack(spacing: 0) {
-            Capsule().fill(Color.white.opacity(0.45))
+            Capsule().fill(cream614 ? Color(red: 48/255, green: 40/255, blue: 32/255).opacity(0.18) : Color.white.opacity(0.45))
                 .frame(width: 38, height: 5)
                 .frame(maxWidth: .infinity)
                 .frame(height: 25)
@@ -238,24 +239,33 @@ struct MusicSheet552<Content: View>: View {
                 // 透明，底下播放钮/标题透进来与菜单字叠成一团、白字发虚。
                 // 加黑 52% 底 + tint 42% 保留封面色相，clear 玻璃仍在
                 // 最上层（玻璃规则不变），透出只剩暗影不抢字。
-                RoundedRectangle(cornerRadius: 38, style: .continuous)
-                    .fill(Color.black.opacity(0.52))
-                RoundedRectangle(cornerRadius: 38, style: .continuous)
-                    .fill(tint.opacity(0.42))
-                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 38, style: .continuous),
-                                  tint: tint.opacity(0.30), clear: true)
+                if cream614 {
+                    // 614 包 .sheet 奶油 #F4EBDD 实底圆角 30，清玻璃垫底
+                    RoundedRectangle(cornerRadius: 30, style: .continuous)
+                        .fill(Color(red: 244/255, green: 235/255, blue: 221/255))
+                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 30, style: .continuous),
+                                      tint: Color.white.opacity(0.10), clear: true)
+                } else {
+                    RoundedRectangle(cornerRadius: 38, style: .continuous)
+                        .fill(Color.black.opacity(0.52))
+                    RoundedRectangle(cornerRadius: 38, style: .continuous)
+                        .fill(tint.opacity(0.42))
+                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 38, style: .continuous),
+                                      tint: tint.opacity(0.30), clear: true)
+                }
             }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 38, style: .continuous)
-                .stroke(Color.white.opacity(0.35), lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: cream614 ? 30 : 38, style: .continuous)
+                .stroke(cream614 ? Color.clear : Color.white.opacity(0.35), lineWidth: 0.5)
         }
         // 607 内容裁进圆角卡框：原先无 clip，改高/吸附时 ScrollView
         // 内容溢出圆角外与卡框错位成双层；offset 整卡一层平移
-        .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cream614 ? 30 : 38, style: .continuous))
+        .allowsHitTesting(!closing608)   // 615 下滑关闭滑出期间内容行钮失效，防误点/双推
         .shadow(color: Color.black.opacity(0.3), radius: 20, y: -5)
         .offset(y: cardLayout607(screenH: screenH, availH: availH).offsetY)
-        .foregroundStyle(Color.white)
+        .foregroundStyle(cream614 ? Color(red: 48/255, green: 40/255, blue: 32/255) : Color.white)
     }
 }
 

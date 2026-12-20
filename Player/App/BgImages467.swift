@@ -16,6 +16,8 @@ enum BgImages467 {
     static let walnutShelf: UIImage? = load("walnut_shelf.b64")
     /// 1.23.535 代码包香薰花瓶图（透明底，电子书首页我的收藏层右下摆件）。
     static let ebookVase535: UIImage? = load("ebook_vase535.b64")
+    /// 1.23.612 电子书首页 hero 山水图（用户 1.html 内嵌原图 900×704，不压缩改尺寸）。
+    static let ebookHero612: UIImage? = load("ebook_hero612.b64")
     /// 1.23.562 播客背景换用户麦克风耳机咖啡杯奶油暖图（704×1520，JPEG q88，
     /// 原比例 scaledToFill，PodAddBackground 全部调用点同步）。
     static let podcast562: UIImage? = load("podcast_cream_bg.b64")
