@@ -3235,7 +3235,7 @@ struct ReaderView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 10) {
-            if showStrip { thumbStrip.transition(.move(edge: .bottom))   // 592 只滑不淡 }
+            if showStrip { thumbStrip.transition(.move(edge: .bottom)) }   // 592 只滑不淡
             if scrubbing, !showStrip, let p = chapter.pages[safe: page] {
                 PageThumb(page: item(p)).frame(width: 96, height: 136)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -3247,7 +3247,7 @@ struct ReaderView: View {
                 optionStrip(bar).transition(.move(edge: .bottom))   // 592 只滑不淡
             } else {
                 progressCapsule
-                if showTools { toolPanel.transition(.move(edge: .bottom))   // 592 只滑不淡 }
+                if showTools { toolPanel.transition(.move(edge: .bottom)) }   // 592 只滑不淡
             }
         }
         .padding(.horizontal, 12).padding(.bottom, 4)
