@@ -166,7 +166,7 @@ struct MusicSheet552<Content: View>: View {
             let pad600 = SheetH599.bottomPad610(geo: geo)
             ZStack(alignment: .bottom) {
                 // 592 暗幕单独淡入淡出，卡只滑入不叠 opacity（双动画文字发虚）
-                cream614 ? Color(red: 48/255, green: 32/255, blue: 20/255).opacity(0.35) : Color(red: 8 / 255, green: 12 / 255, blue: 10 / 255).opacity(0.42)
+                (cream614 ? Color(red: 48/255, green: 32/255, blue: 20/255).opacity(0.35) : Color(red: 8 / 255, green: 12 / 255, blue: 10 / 255).opacity(0.42))
                     .ignoresSafeArea()
                     .transition(.opacity)
                     .onTapGesture { if !closing608 { onClose() } }   // 608 滑出中不重复关
