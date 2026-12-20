@@ -188,7 +188,7 @@ struct Cover: View {
         Color.clear
         .aspectRatio(2/3, contentMode: .fit)
         .overlay {
-            if let img = loaded593 ?? Self.cache593.object(forKey: book.id as NSString) {
+            if let img = loaded593 ?? Self.cache593.object(forKey: book.id.uuidString as NSString) {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
                 ZStack {
@@ -227,10 +227,10 @@ struct Cover: View {
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .shadow(color: Color.black.opacity(0.18), radius: 12, y: 8)
         .task(id: book.id) {
-            if Self.cache593.object(forKey: book.id as NSString) != nil { return }
+            if Self.cache593.object(forKey: book.id.uuidString as NSString) != nil { return }
             let path = Store.cover(book.id).path
             let img = await Task.detached(priority: .utility) { UIImage(contentsOfFile: path) }.value
-            if let img { Self.cache593.setObject(img, forKey: book.id as NSString); loaded593 = img }
+            if let img { Self.cache593.setObject(img, forKey: book.id.uuidString as NSString); loaded593 = img }
         }
     }
 }
