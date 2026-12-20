@@ -230,6 +230,7 @@ private struct BioFullSheet: View {
     var text: String
     var source: String?
     @Environment(\.dismiss) private var dismiss
+    @State private var contentH605: CGFloat = 0   // 605 简介自然高(量内层, 不量外层防自锁)
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -239,13 +240,22 @@ private struct BioFullSheet: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20)
+                // 605 量 ScrollView 内层 VStack 自然高(含20边距), 打开后文本不变只量一次定档
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentH605 = $0 }
             }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一
         }
         .environment(\.colorScheme, .dark)
-        .presentationDetents([.fraction(1/3), .large])
+        // 605 短简介初始档贴合内容(内层高+导航栏44+底部20, 封顶屏高/3), 长简介先1/3上拉 large;
+        // 未量到先屏高/3, 量到后系统动画收紧
+        .presentationDetents([.height(detentH605), .large])
+    }
+
+    private var detentH605: CGFloat {
+        let cap = Device.windowSize.height / 3
+        return contentH605 > 0 ? min(contentH605 + 44 + 20, cap) : cap
     }
 }
 
@@ -259,7 +269,7 @@ struct ArtistAboutCard: View {
             if let t = r?.text {
                 let f = MusicBio.facts(name)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("关于").font(.title2.bold()).padding(.horizontal, 20).padding(.top, 30).padding(.bottom, 12)
+                    Text("关于").musicSubSection597().padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 12)   // 606 .sec
                     VStack(alignment: .leading, spacing: 12) {
                         Button { full = true } label: {
                             Text(t).font(.subheadline).lineSpacing(4).lineLimit(4).multilineTextAlignment(.leading)
@@ -280,7 +290,7 @@ struct ArtistAboutCard: View {
                         }
                     }
                     .padding(16)
-                    .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), clear: true) }
+                    .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Color.white.opacity(0.06), clear: true, rim: false) }   // 606 .list 同款
                     .padding(.horizontal, 16)
                     Text("来源：" + ([r?.source].compactMap { $0 } + (f.born != nil || f.genres != nil ? ["MusicBrainz"] : [])).joined(separator: " · "))
                         .font(.caption2).foregroundStyle(.white.opacity(0.45)).padding(.horizontal, 20).padding(.top, 8)
@@ -321,32 +331,5 @@ struct AlbumBlurb: View {
             }
         }
         .task(id: title + "|" + artist) { r = await MusicBio.album(title, artist: artist) }
-    }
-}
-
-/// 1.23.252 补 歌手页名字下面的两行简介摘要（点开看全文）；没有简介就不显示。数据和底部「关于」卡同一份缓存
-struct ArtistBlurb: View {
-    var name: String
-    @State private var r: MusicBioResult?
-    @State private var full = false
-    var body: some View {
-        Group {
-            if let t = r?.text {
-                Button { full = true } label: {
-                    Text(t.replacingOccurrences(of: "\n", with: " "))
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(2).lineSpacing(2).multilineTextAlignment(.center)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 12)
-                .transition(.opacity)
-                .sheet(isPresented: $full) { BioFullSheet(title: ArtistAlias.display(name), text: t, source: r?.source) }
-            }
-        }
-        .task(id: name) {
-            let v = await MusicBio.artist(name)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: MusicMotion.fade)) { r = v }
-        }
     }
 }

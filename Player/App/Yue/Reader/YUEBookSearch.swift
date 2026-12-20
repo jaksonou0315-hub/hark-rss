@@ -92,7 +92,9 @@ struct YUEBookSearchSheet: View {
             .onDisappear { task?.cancel() }
         }
         .searchSwipeBack518 { dismiss() }
-        .presentationDetents([.fraction(1/3), .large])
+        // 605 初始空态约180(导航栏44+搜索框+繁简开关行), 固定200档不空; 结果出来不自动长高
+        // (防键盘顶起时跳动), 用户上拉 large 看结果。档位集合恒定, 无状态切换跳变。
+        .presentationDetents([.height(200), .large])
     }
 
     private func title(_ c: Int) -> String {

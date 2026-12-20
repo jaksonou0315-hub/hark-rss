@@ -323,7 +323,7 @@ struct EditInfoView: View {
                 ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭") }
                 ToolbarItem(placement: .primaryAction) { Button("命名规则") { showRules = true } }
             }
-            .sheet(isPresented: $showRules) { NamingRulesView() }
+            .sheet(isPresented: $showRules) { NamingRulesView().presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
             .sheet(item: $pickerFor) { p in
                 switch p {
                 case .season(let id, let n):   // 1.23.175 只有 TMDB 真有特别篇（第 0 季有集）才列出
@@ -452,6 +452,15 @@ struct NumberGridPicker: View {
     let onPick: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
     private let cols = [GridItem(.adaptive(minimum: 58), spacing: 8)]
+    /// 605 初始档按行数解析算高: 列数随屏宽(440宽6列/393宽5列, iPad 表单宽不准但网格可滚动兜底),
+    /// 高=导航栏44+上下边距32+行高44/行距8+底部20, 封顶屏高/3, 保留 large 上拉
+    private var detentH605: CGFloat {
+        let items = max(count, 1) - from + 1
+        let colCount = max(1, Int((Device.windowSize.width - 32 + 8) / 66))
+        let rows = (items + colCount - 1) / colCount
+        let h = 44 + 32 + CGFloat(rows) * 44 + CGFloat(max(rows - 1, 0)) * 8 + 20
+        return min(h, Device.windowSize.height / 3)
+    }
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
@@ -475,7 +484,7 @@ struct NumberGridPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
         }
-        .presentationDetents([.fraction(1/3), .large])
+        .presentationDetents([.height(detentH605), .large])   // 605 选季1行约140不再空190
     }
 }
 

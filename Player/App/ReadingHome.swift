@@ -1390,7 +1390,7 @@ struct EbookBookDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
         .sheet(isPresented: $showMatch) {
-            if let b = store.book(bookId) { ReadingMatchSheet(book: b) }
+            if let b = store.book(bookId) { ReadingMatchSheet(book: b).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
         }
     }
 

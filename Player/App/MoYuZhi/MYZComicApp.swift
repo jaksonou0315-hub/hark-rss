@@ -532,6 +532,8 @@ struct ShelfView: View {
     @State private var menuContentH584: CGFloat = 0
     @State private var menuDrag584: CGFloat = 0
     @State private var menuDragging592 = false   // 592 拖抓手时锁内容滚动
+    @State private var menuClosing608 = false    // 608 关闭滑出中锁暗幕/再拖
+    @State private var menuAtTop608 = true       // 608 内容区下拖交接判定
     @State private var importOpen576 = false
     @State private var sortOpen576 = false
     @State private var layoutOpen576 = false
@@ -720,31 +722,18 @@ struct ShelfView: View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.32).ignoresSafeArea()
                 .transition(.opacity)   // 592 暗幕单独淡，卡只滑
-                .onTapGesture { withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false } }
+                .onTapGesture { if !menuClosing608 { withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false } } }   // 608 滑出中不重复关
             // 592 抓手移出 ScrollView + 拖时锁滚动，上拖不再双手势糊字
             VStack(spacing: 0) {
                 Capsule().fill(Color(red: 0.78, green: 0.78, blue: 0.78)).frame(width: 38, height: 5)
                     .padding(.top, 8).padding(.bottom, 10)
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 4)
-                        .onChanged { v in menuDragging592 = true; menuDrag584 = v.translation.height }
-                        .onEnded { v in
-                            menuDragging592 = false
-                            let dy = v.translation.height
-                            let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
-                            if dy < -60 || v.predictedEndTranslation.height < -140 {
-                                withAnimation(spring) { menuExpanded584 = true; menuDrag584 = 0 }
-                            } else if menuExpanded584 && menuContentH584 > geo.size.height / 3 && dy > 60 {
-                                withAnimation(spring) { menuExpanded584 = false; menuDrag584 = 0 }
-                            } else if !menuExpanded584
-                                        && (dy > 80 || v.predictedEndTranslation.height > 160) {
-                                menuDrag584 = 0
-                                withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false }
-                            } else {
-                                withAnimation(spring) { menuDrag584 = 0 }
-                            }
-                        })
+                    .modifier(SheetDrag608(expanded: $menuExpanded584, drag: $menuDrag584,
+                                           dragging: $menuDragging592, closing: $menuClosing608,
+                                           natural: menuContentH584,
+                                           screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
+                                           onClose: { showTopMenu576 = false }))
             ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
                 HStack(alignment: .center) {
@@ -753,7 +742,7 @@ struct ShelfView: View {
                         Text("共 \(library.books.count) 本").font(.system(size: 12.5)).foregroundStyle(Color(red: 0.47, green: 0.47, blue: 0.47))
                     }
                     Spacer(minLength: 0)
-                    Button { withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false } } label: {
+                    Button { if !menuClosing608 { withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false } } } label: {   // 608 滑出中不重复关
                         Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Color(red: 0.33, green: 0.33, blue: 0.33))
                             .frame(width: 28, height: 28)
@@ -833,37 +822,52 @@ struct ShelfView: View {
                 }
                 .background(sheetCard576).padding(.top, 10)
             }
-            .padding(.horizontal, 14).padding(.bottom, 18)
+            .padding(.horizontal, 14).padding(.bottom, 20)   // 600 内容底距 20
+            .fixedSize(horizontal: false, vertical: true)   // 599 量理想高断视口反馈
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
                 // 内容高含抓手区 23，与原量高口径一致
                 if abs(h + 23 - menuContentH584) > 0.5 { menuContentH584 = h + 23 }
             }
             }
             .scrollDisabled(menuDragging592)
+            // 608 内容区拖动交接同 MusicSheet：到顶下拖整卡、未展开上拖展开
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top }
+                action: { _, y in menuAtTop608 = y <= 1 }
+            .modifier(SheetDrag608(expanded: $menuExpanded584, drag: $menuDrag584,
+                                   dragging: $menuDragging592, closing: $menuClosing608,
+                                   natural: menuContentH584,
+                                   screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
+                                   contentMode: true, scrollAtTop: menuAtTop608,
+                                   onClose: { showTopMenu576 = false }))
             }
             .frame(width: min(geo.size.width - 16, 560),
-                   height: menuH584(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom, availH: geo.size.height))
+                   height: menuLayout607(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
+                                    availH: geo.size.height - max(0, SheetH599.bottomPad600(safeBottom: geo.safeAreaInsets.bottom) - 8)).height,
+                   alignment: .top)
             .background(RoundedRectangle(cornerRadius: 34, style: .continuous)
                 .fill(Color(red: 0.98, green: 0.98, blue: 0.98)))
             .overlay { RoundedRectangle(cornerRadius: 34, style: .continuous)
                 .strokeBorder(Color(red: 0.10, green: 0.10, blue: 0.10), lineWidth: 1.2) }
+            .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))   // 607 内容裁进卡框防溢出双层
             .shadow(color: .black.opacity(0.2), radius: 15, y: -4)
-            .padding(.horizontal, 8).padding(.bottom, 8)
+            .offset(y: menuLayout607(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
+                                    availH: geo.size.height - max(0, SheetH599.bottomPad600(safeBottom: geo.safeAreaInsets.bottom) - 8)).offsetY)
+            // 600 卡底显式预留底栏，最后一项不被底栏盖（同 MusicSheet）
+            .padding(.horizontal, 8)
+            .padding(.bottom, SheetH599.bottomPad600(safeBottom: geo.safeAreaInsets.bottom))
             .transition(.move(edge: .bottom))   // 592 只滑不淡
         }
         .frame(width: geo.size.width, height: geo.size.height)
         }
         // 592 不 ignoresSafeArea：安全区底边含底栏占高，卡底距 8 在底栏上方
-        .onAppear { menuExpanded584 = false; menuDrag584 = 0 }
+        .onAppear { menuExpanded584 = false; menuDrag584 = 0; menuContentH584 = 0; menuDragging592 = false; menuClosing608 = false; menuAtTop608 = true }   // 608 重开不残留
     }
 
     /// 1.23.584 三点弹窗卡高：未展开 min(内容, 屏高/3)，展开至少屏高 62%
-    private func menuH584(screenH: CGFloat, availH: CGFloat) -> CGFloat {
-        let maxH = max(min(screenH - 110, availH - 16), 240)   // 592 封顶不超安全区
-        let natural = menuContentH584 > 0 ? menuContentH584 : screenH / 3
-        let grown = natural > screenH / 3 ? max(natural, screenH * 0.62) : natural
-        let base = menuExpanded584 ? min(grown, maxH) : min(natural, screenH / 3)
-        return min(max(base - menuDrag584, 120), maxH)
+    private func menuLayout607(screenH: CGFloat, availH: CGFloat) -> (height: CGFloat, offsetY: CGFloat) {
+        // 607 同 MusicSheet：下拖整卡平移、上拖长高/橡皮筋
+        SheetH599.layout607(natural: menuContentH584, expanded: menuExpanded584,
+                            drag: menuDrag584, screenH: screenH, availH: availH)
     }
     private var sheetCard576: some View {
         RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white)
@@ -2473,7 +2477,7 @@ struct BookDetailView: View {
         }
         .sheet(isPresented: $showMatch) { MatchView(book: book) }
         .sheet(isPresented: $showEdit) { MYZEditInfoView(book: book) }
-        .sheet(isPresented: $showPagePicker) { PagePickerView(book: book) }
+        .sheet(isPresented: $showPagePicker) { PagePickerView(book: book).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
         .sheet(isPresented: $showVolumes) {
             MangaVolumePickerView(book: book) { ch in
                 showVolumes = false
@@ -2481,7 +2485,7 @@ struct BookDetailView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     reading = ReaderTarget(chapter: ch, page: progress?.chapter == ch ? (progress?.page ?? 0) : 0)
                 }
-            }
+            }.presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉
         }
         .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in

@@ -33,6 +33,9 @@ struct YUEEditBookInfoView: View {
     @State private var onlineExpanded584 = false
     @State private var onlineDrag584: CGFloat = 0
     @State private var onlineDragging592 = false   // 592 拖抓手时锁列表滚动
+    @State private var onlineListH599: CGFloat = 0   // 599 结果列表理想高（量高收卡）
+    @State private var onlineClosing608 = false      // 608 关闭滑出中锁暗幕/再拖
+    @State private var onlineAtTop608 = true         // 608 内容区下拖交接判定
     @State private var showWebLookup = false
     @FocusState private var focus: Field?
     enum Field: Hashable { case title, author, publisher, summary }
@@ -418,12 +421,13 @@ struct YUEEditBookInfoView: View {
 
     private func openOnline() {
         focus = nil
-        onlineExpanded584 = false; onlineDrag584 = 0
+        onlineExpanded584 = false; onlineDrag584 = 0; onlineListH599 = 0; onlineDragging592 = false; onlineClosing608 = false; onlineAtTop608 = true   // 608 重开不残留
         withAnimation(.easeOut(duration: 0.28)) { showOnline = true }
         Task { await search() }
     }
 
     private func closeOnline() {
+        guard !onlineClosing608 else { return }   // 608 滑出中不重复关，防延迟回调误关重开
         withAnimation(.easeOut(duration: 0.25)) { showOnline = false }
     }
 
@@ -436,15 +440,17 @@ struct YUEEditBookInfoView: View {
 
     private var onlineLayer: some View {
         GeometryReader { geo in
+            let pad600 = SheetH599.bottomPad600(safeBottom: geo.safeAreaInsets.bottom)
             ZStack(alignment: .bottom) {
                 Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.22)
                     .ignoresSafeArea()
                     .transition(.opacity)   // 592 暗幕单独淡，卡只滑
                     .onTapGesture { closeOnline() }
+                // 600 卡底显式预留底栏，availH 扣差额（同 MusicSheet）
                 onlineSheet(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                            availH: geo.size.height)
+                            availH: geo.size.height - max(0, pad600 - 8))
                     .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, pad600)
                     .frame(maxWidth: 640)
                     .transition(.move(edge: .bottom))
             }
@@ -454,10 +460,11 @@ struct YUEEditBookInfoView: View {
     }
 
     /// 1.23.584 联网查找卡高：未展开屏高/3，展开屏高-110，拖动跟手
-    private func onlineH584(screenH: CGFloat, availH: CGFloat) -> CGFloat {
-        let maxH = max(min(screenH - 110, availH - 16), 240)   // 592 封顶不超安全区
-        let base = onlineExpanded584 ? maxH : screenH / 3
-        return min(max(base - onlineDrag584, 160), maxH)
+    private func onlineLayout607(screenH: CGFloat, availH: CGFloat) -> (height: CGFloat, offsetY: CGFloat) {
+        // 599 内容高=固定头尾 152+结果列表理想高；607 下拖整卡平移
+        let natural = onlineListH599 > 0 ? onlineListH599 + 152 : 0
+        return SheetH599.layout607(natural: natural, expanded: onlineExpanded584,
+                                   drag: onlineDrag584, screenH: screenH, availH: availH)
     }
 
     private func onlineSheet(screenH: CGFloat, availH: CGFloat) -> some View {
@@ -468,23 +475,10 @@ struct YUEEditBookInfoView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8).padding(.bottom, 12)
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 4)
-                    .onChanged { v in onlineDragging592 = true; onlineDrag584 = v.translation.height }
-                    .onEnded { v in
-                        onlineDragging592 = false
-                        let dy = v.translation.height
-                        let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
-                        if dy < -60 || v.predictedEndTranslation.height < -140 {
-                            withAnimation(spring) { onlineExpanded584 = true; onlineDrag584 = 0 }
-                        } else if onlineExpanded584 && dy > 60 {
-                            withAnimation(spring) { onlineExpanded584 = false; onlineDrag584 = 0 }
-                        } else if !onlineExpanded584
-                                    && (dy > 80 || v.predictedEndTranslation.height > 160) {
-                            onlineDrag584 = 0; closeOnline()
-                        } else {
-                            withAnimation(spring) { onlineDrag584 = 0 }
-                        }
-                    })
+                .modifier(SheetDrag608(expanded: $onlineExpanded584, drag: $onlineDrag584,
+                                       dragging: $onlineDragging592, closing: $onlineClosing608,
+                                       natural: onlineListH599 + 152, screenH: screenH,
+                                       onClose: { showOnline = false }))
             HStack(spacing: 10) {
                 Text("联网查找").font(.system(size: 18, weight: .bold)).foregroundStyle(Self.ink)
                 Spacer(minLength: 0)
@@ -514,9 +508,21 @@ struct YUEEditBookInfoView: View {
                         ForEach(candidates) { c in candidateCard(c) }
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)   // 599 量理想高
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                    if abs(h - onlineListH599) > 0.5 { onlineListH599 = h }
+                }
             }
             .scrollIndicators(.hidden)
             .scrollDisabled(onlineDragging592)
+            // 608 内容区拖动交接同 MusicSheet
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top }
+                action: { _, y in onlineAtTop608 = y <= 1 }
+            .modifier(SheetDrag608(expanded: $onlineExpanded584, drag: $onlineDrag584,
+                                   dragging: $onlineDragging592, closing: $onlineClosing608,
+                                   natural: onlineListH599 + 152, screenH: screenH,
+                                   contentMode: true, scrollAtTop: onlineAtTop608,
+                                   onClose: { showOnline = false }))
             .frame(maxHeight: .infinity)
 
             Button {
@@ -538,8 +544,8 @@ struct YUEEditBookInfoView: View {
             .padding(.top, 6)
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, 10)
-        .frame(height: onlineH584(screenH: screenH, availH: availH))
+        .padding(.bottom, 20)   // 600 内容底距 20（头尾 142→152）
+        .frame(height: onlineLayout607(screenH: screenH, availH: availH).height, alignment: .top)
         .background {
             // 592 玻璃只垫在背景形状上，不再 glassEffect 整卡盖文字（拖动缩放折射糊字）
             ZStack {
@@ -549,7 +555,9 @@ struct YUEEditBookInfoView: View {
                                   tint: Self.creamTint.opacity(0.25))
             }
         }
+        .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))   // 607 内容裁进卡框
         .shadow(color: Color(red: 0.314, green: 0.196, blue: 0.078).opacity(0.18), radius: 20, y: -5)
+        .offset(y: onlineLayout607(screenH: screenH, availH: availH).offsetY)
         .contentShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
     }
 

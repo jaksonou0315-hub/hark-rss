@@ -311,6 +311,10 @@ struct MatchView: View {
     // 1.23.584 先弹三分之一、抓手上拖展开
     @State private var expanded584 = false
     @State private var dragging592 = false   // 592 拖抓手时锁结果列表滚动
+    @State private var listH599: CGFloat = 0   // 599 结果列表理想高
+    @State private var hintH599: CGFloat = 0   // 599 只搜作者提示行高
+    @State private var closing608 = false      // 608 关闭滑出中锁暗幕/再拖
+    @State private var atTop608 = true         // 608 内容区下拖交接判定
 
     private var shown569: [BGMSubject] {
         switch filter569 {
@@ -334,35 +338,20 @@ struct MatchView: View {
         GeometryReader { geo in
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.28).ignoresSafeArea()
-                .onTapGesture { dismiss() }
+                .onTapGesture { if !closing608 { dismiss() } }   // 608 滑出中不重复关
             VStack(alignment: .leading, spacing: 0) {
                 Capsule().fill(Color(red: 0.78, green: 0.78, blue: 0.78))
                     .frame(width: 38, height: 5)
                     .frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 10)
                     .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 4)
-                            .onChanged { v in dragging592 = true; drag569 = v.translation.height }
-                            .onEnded { v in
-                                dragging592 = false
-                                let dy = v.translation.height
-                                let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
-                                if dy < -60 || v.predictedEndTranslation.height < -140 {
-                                    withAnimation(spring) { expanded584 = true; drag569 = 0 }
-                                } else if expanded584 && dy > 60 {
-                                    withAnimation(spring) { expanded584 = false; drag569 = 0 }
-                                } else if !expanded584
-                                            && (dy > 80 || v.predictedEndTranslation.height > 160) {
-                                    drag569 = 0; dismiss()
-                                } else {
-                                    withAnimation(spring) { drag569 = 0 }
-                                }
-                            }
-                    )
+                    .modifier(SheetDrag608(expanded: $expanded584, drag: $drag569,
+                                           dragging: $dragging592, closing: $closing608,
+                                           natural: listH599 + hintH599 + 210, screenH: geo.size.height,
+                                           onClose: { dismiss() }))
                 HStack {
                     Text("联网匹配").font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink)
                     Spacer(minLength: 0)
-                    Button { dismiss() } label: {
+                    Button { if !closing608 { dismiss() } } label: {   // 608 滑出中不重复关
                         Image(systemName: "xmark").font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Color(red: 0.33, green: 0.33, blue: 0.33))
                             .frame(width: 28, height: 28)
@@ -384,20 +373,36 @@ struct MatchView: View {
                             .multilineTextAlignment(.leading)
                     }
                     .buttonStyle(.plain).padding(.horizontal, 6).padding(.bottom, 6)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                        if abs(h - hintH599) > 0.5 { hintH599 = h }
+                    }
                 }
                 ScrollView {
                     content569
+                        .fixedSize(horizontal: false, vertical: true)   // 599 量理想高
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                            if abs(h - listH599) > 0.5 { listH599 = h }
+                        }
                 }
                 .scrollDisabled(dragging592)
+                // 608 内容区拖动交接同 MusicSheet
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top }
+                    action: { _, y in atTop608 = y <= 1 }
+                .modifier(SheetDrag608(expanded: $expanded584, drag: $drag569,
+                                       dragging: $dragging592, closing: $closing608,
+                                       natural: listH599 + hintH599 + 210, screenH: geo.size.height,
+                                       contentMode: true, scrollAtTop: atTop608,
+                                       onClose: { dismiss() }))
                 .scrollDismissesKeyboard(.interactively)
                 Text("应用后会填入封面、简介和标签，可再修改")
                     .font(.system(size: 13)).foregroundStyle(Ink.muted)
                     .frame(maxWidth: .infinity).padding(.top, 12)
             }
-            .padding(.horizontal, 14).padding(.bottom, 16)
+            .padding(.horizontal, 14).padding(.bottom, 20)   // 600 内容底距 20（头尾 206→210）
             .frame(maxWidth: 560)
             // 1.23.584 未展开屏高/3，展开屏高-110（原封顶 640 取消），拖动跟手
-            .frame(height: matchH584(screenH: geo.size.height))
+            .frame(height: matchLayout607(screenH: geo.size.height).height, alignment: .top)
             .background {
                 let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
                 MangaFlat570(shape: shape)
@@ -406,7 +411,9 @@ struct MatchView: View {
                 RoundedRectangle(cornerRadius: 34, style: .continuous)
                     .strokeBorder(Ink.ink, lineWidth: 1.2)
             }
+            .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))   // 607 内容裁进卡框
             .shadow(color: Color.black.opacity(0.2), radius: 15, y: -4)
+            .offset(y: matchLayout607(screenH: geo.size.height).offsetY)
             .padding(.horizontal, 8).padding(.bottom, 8)
         }
         .frame(width: geo.size.width, height: geo.size.height)
@@ -419,10 +426,14 @@ struct MatchView: View {
         .task { query = Metadata.searchTitle(book.title); await search() }
     }
 
-    private func matchH584(screenH: CGFloat) -> CGFloat {
-        let maxH = max(screenH - 110, 240)
-        let base = expanded584 ? maxH : screenH / 3
-        return min(max(base - drag569, 160), maxH)
+    private func matchLayout607(screenH: CGFloat) -> (height: CGFloat, offsetY: CGFloat) {
+        // 599 内容高=固定头尾 206（抓手23+题40+搜索54+筛选44+脚注29
+        // +底距16）+提示行+结果列表理想高；短结果卡随内容收不留空。
+        // 系统 sheet 全屏承载，availH 传 screenH，底距 8 贴屏底上方
+        let hintShown599 = !loading && error == nil && !results.isEmpty && !hasExact569 && !(book.author ?? "").isEmpty
+        let natural = listH599 > 0 ? listH599 + (hintShown599 ? hintH599 : 0) + 210 : 0
+        return SheetH599.layout607(natural: natural, expanded: expanded584,
+                                   drag: drag569, screenH: screenH, availH: screenH)
     }
 
     private var searchRow569: some View {

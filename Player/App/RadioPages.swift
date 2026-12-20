@@ -2030,6 +2030,7 @@ struct RadioSleepSheet: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var radio = RadioStore.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var contentH605: CGFloat = 0   // 605 内容自然高(量到后初始档贴合)
     private let options: [Int] = [15, 30, 45, 60]
 
     var body: some View {
@@ -2041,7 +2042,7 @@ struct RadioSleepSheet: View {
                 }
                 RadioChip(title: "关闭", on: current == 0) { pick(0) }
             }
-            Spacer(minLength: 0)
+            // 605 去 Spacer: 原靠它把取消钮顶到底, 短内容中间空一截; 改内容自然高定档
             Button { dismiss() } label: {
                 Text("取消").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 47)
@@ -2052,7 +2053,18 @@ struct RadioSleepSheet: View {
         .padding(.horizontal, 20)
         .padding(.top, 22)
         .padding(.bottom, 14)
-        .radioSheet([.fraction(1/3), .large])
+        // 605 量内层 VStack 自然高(无 Spacer 不自锁): 440宽胶囊一行约200、393宽两行约246,
+        // 固定档小屏会裁取消钮故量高; +20 让取消钮在 Home 指示条上方, 封顶屏高/3, 保留 large 上拉。
+        // radioSheet 本就收 detents 参数, 排序页调用点不动。
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentH605 = $0 }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .radioSheet([.height(detentH605), .large])
+    }
+
+    /// 605 初始档: 未量到先屏高/3, 量到贴合内容高(封顶屏高/3)
+    private var detentH605: CGFloat {
+        let cap = Device.windowSize.height / 3
+        return contentH605 > 0 ? min(contentH605 + 20, cap) : cap
     }
 
     /// 当前选中：开着定时 = 上次选的分钟数，关着 = 0

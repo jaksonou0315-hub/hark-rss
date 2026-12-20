@@ -195,7 +195,7 @@ struct MusicBookView: View {
         .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
         .sheet(item: $editTrack) { t in TrackEditSheet(track: t) }
         .sheet(isPresented: $onlineCover) {
-            if let a = store.album(bid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist) }
+            if let a = store.album(bid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
         }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: bid))
         .ignoresSafeArea(edges: .top)

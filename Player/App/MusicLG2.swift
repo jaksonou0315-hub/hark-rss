@@ -391,7 +391,8 @@ struct AlbumTrackRow: View {
     var track: MusicTrack
     var number: Int?
     var select: MusicSelect? = nil
-    var height: CGFloat? = nil   // 1.23.320 歌手页右栏定高行（与左卡平齐均分）
+    var height: CGFloat? = nil
+    var albumArtist606: String? = nil   // 606 次行只在曲目歌手与专辑歌手不同时显示（Feat. 等）
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var offline = MusicOffline.shared
@@ -399,19 +400,19 @@ struct AlbumTrackRow: View {
     var body: some View {
         let now: Bool = player.current?.id == track.id
         let sel: Bool = select?.on == true
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Button { if sel { select?.toggle() } else { action() } } label: { main(now: now, sel: sel) }
                 .buttonStyle(.plain)
             if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
             if !sel {
                 TrackMenu550Button(track: track) {
-                    Image(systemName: "ellipsis").font(.system(size: 13.5, weight: .bold)).foregroundStyle(.white.opacity(0.8))
-                        .frame(width: 32, height: 40).contentShape(Rectangle())
+                    Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
+                        .frame(width: 32, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("更多").hit44(4)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 2)   // 1.23.333 行高统一 48
+        .padding(.horizontal, 12).padding(.vertical, 13)   // 606 .row.tr 内边距 13/12
         .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 
@@ -422,13 +423,16 @@ struct AlbumTrackRow: View {
                 if now {
                     MusicLGBars(playing: player.playing)
                 } else {
-                    Text(number.map(String.init) ?? "").font(.system(size: 13)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
+                    Text(number.map(String.init) ?? "").font(.system(size: 15)).monospacedDigit().foregroundStyle(.white.opacity(0.45))
                 }
             }
-            .frame(width: 24)
+            .frame(width: 22)   // 606 .tr .no 宽 22 居中 15 白 45%
             VStack(alignment: .leading, spacing: 2) {
-                Text(track.title).font(.system(size: 13.5, weight: .medium))  .lineLimit(1).minimumScaleFactor(0.75) // 1.23.545 定高行收一号字保垂直居中不贴边
-                Text(track.artist).font(.system(size: height == nil ? 11.5 : 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(track.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                if let aa = albumArtist606,
+                   ArtistAlias.canon(track.artist) != ArtistAlias.canon(aa) {
+                    Text(ArtistAlias.display(track.artist)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).truncationMode(.tail)
+                }
                 if now {
                     MusicClockView { e in MusicHairline(frac: e / max(player.duration, 1)) }
                         .padding(.top, 2)
@@ -439,60 +443,9 @@ struct AlbumTrackRow: View {
                 Image(systemName: "arrow.down.circle.fill").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
             }
             if let d = track.duration {
-                Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit().foregroundStyle(.white.opacity(0.6))
+                Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
             }
-            if now { MusicLGBars(playing: player.playing) }   // 1.23.300 参考图正在播放行右侧均衡器
         }
-        .frame(minHeight: 44)
         .contentShape(Rectangle())
-    }
-}
-
-/// 歌手页右栏「常听歌曲」的一张小玻璃卡（参考图 15）：封面 / 歌名 / 歌手 / 白色细线 + 次数 / ▶
-struct ArtistSongMini: View {
-    var track: MusicTrack
-    var plays: Int
-    var top: Double
-    var select: MusicSelect? = nil
-    var height: CGFloat? = nil   // 1.23.320 歌手页右栏定高行（与左卡平齐均分）
-    var action: () -> Void
-    @ObservedObject private var player = MusicPlayer.shared
-
-    var body: some View {
-        let now: Bool = player.current?.id == track.id
-        let sel: Bool = select?.on == true
-        Button { if sel { select?.toggle() } else { action() } } label: {
-            // 1.23.340 常听歌曲小字体照图1：歌名 15 / 歌手 12 / 次数 11，窄右栏自动缩字完整显示不截断；
-            // 封面/播放钮收小、细线与次数同行，行卡压扁（定高行仍与左卡平齐）
-            HStack(spacing: 6) {
-                if sel { MusicCheck(on: select?.picked == true) }
-                MusicCover(cover: track.cover, size: height.map { min(32, max(28, $0 - 14)) } ?? 34, corner: 8).musicCoverRim(8)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(track.title).font(.system(size: 13.5, weight: .medium))  .lineLimit(1).minimumScaleFactor(0.75) // 1.23.545 定高行收一号字保垂直居中不贴边
-                        .minimumScaleFactor(0.6).allowsTightening(true)
-                        .foregroundStyle(now ? MusicGlassTone.accent : Color.white)
-                    Text(track.artist).font(.system(size: height == nil ? 11.5 : 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
-                        .minimumScaleFactor(0.7).allowsTightening(true)
-                    if plays > 0 {
-                        HStack(spacing: 6) {
-                            MusicHairline(frac: Double(plays) / max(top, 1))
-                            Text("\(plays) 次").font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.5))
-                                .fixedSize()
-                        }
-                        .padding(.top, 1)
-                    }
-                }
-                Spacer(minLength: 0)
-                if now { MusicLGBars(playing: player.playing) } else { MusicLGCircle(icon: "play.fill", size: 24) }
-            }
-            .padding(.horizontal, 6)
-            // 1.23.545 常听小卡内容垂直居中，歌名不贴上边缘
-            .frame(height: height, alignment: .center)
-            .frame(minHeight: height == nil ? 44 : 0)
-            .contentShape(Rectangle())
-            .musicLGRowCard(now, r: 16)
-        }
-        .buttonStyle(.plain)
-        .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 }

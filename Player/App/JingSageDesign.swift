@@ -449,6 +449,7 @@ struct SagePlayer: View {
             }
             .environmentObject(mixer)
             .preferredColorScheme(.dark)
+            .presentationDetents([.fraction(1/3), .large])   // 608 无档位网格补三分之一可上拉
         }
         .onChange(of: mixer.active.map(\.id)) { _, _ in saved = false }
         .fullScreenCover(isPresented: $sleepMode) {

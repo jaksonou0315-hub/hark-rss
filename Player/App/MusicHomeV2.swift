@@ -254,6 +254,7 @@ struct MusicHomeGlass<S: Shape>: View {
     var interactive: Bool = false
     /// 1.23.391 领奖台透明光滑玻璃不要任何线段：rim=false 时不画高光描边
     var rim: Bool = true
+    var shadow604: Bool = true   // 604 Cover Flow 玻璃框关自带影，防与卡面影双层黑框
 
     private var glassTint: Color {
         // 默认深紫+电光蓝混合 tint（色板 token），与子页 MusicGlassSurface 同一档
@@ -272,7 +273,7 @@ struct MusicHomeGlass<S: Shape>: View {
                                                 startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
                 }
             }
-            .shadow(color: Color.black.opacity(0.28), radius: 10, y: 5)
+            .shadow(color: Color.black.opacity(shadow604 ? 0.28 : 0), radius: shadow604 ? 10 : 0, y: shadow604 ? 5 : 0)
     }
 
     @ViewBuilder private var base: some View {
@@ -1136,7 +1137,8 @@ struct MusicHomeFlowHero: View {
             }) else { return }
             guard previewBox.id != nearest.key else { return }
             previewBox.id = nearest.key
-            titlePreviewID = nearest.key   // 543 标题拖动中跟随最近中心，不等停稳
+            var tx604 = Transaction(); tx604.disablesAnimations = true
+            withTransaction(tx604) { titlePreviewID = nearest.key }   // 604 标题瞬时换，不被滚动弹簧带出双影
             onPreviewAlbum?(nearest.key)
         }
         .onScrollPhaseChange { _, phase in
@@ -1310,7 +1312,7 @@ private struct MusicHomeFlowCard: View {
                                                        Color.white.opacity(0.25 * (0.2 + 0.8 * focus))] as [Color],
                                               startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.22 + 0.10 * focus), radius: 10 + 10 * focus, y: 10)   // 511 阴影收小防滑动露黑矩形
+        .shadow(color: .black.opacity(0.14 + 0.06 * focus), radius: 7 + 5 * focus, y: 6)   // 604 单层柔影跟卡，滑动不露黑框残影
     }
 
     private var glassRim: some View {
@@ -1318,7 +1320,7 @@ private struct MusicHomeFlowCard: View {
         return ZStack {
             // 1.23.304 Cover Flow 厚玻璃边也走真 Liquid Glass（clear + 淡紫 tint），
             // 只保留白→灰高光描边；3D 旋转下折射稳定性需真机确认
-            MusicHomeGlass(shape: shape, tint: MusicHomePalette.glassTint.opacity(0.30))
+            MusicHomeGlass(shape: shape, tint: Color.white.opacity(0.08), shadow604: false)   // 604 石墨tint0.30在亮封面外成黑描边框，改白淡tint清玻璃
         }
     }
 
@@ -1341,7 +1343,7 @@ private struct MusicHomeFlowCard: View {
             .overlay(alignment: .top) {
                 // 接触影：压扁椭圆 + blur 羽化（旧版径向渐变被椭圆裁出硬边），卡站在地面上不飘
                 Ellipse()
-                    .fill(RadialGradient(colors: [Color.black.opacity(0.18), .clear],
+                    .fill(RadialGradient(colors: [Color.black.opacity(0.10), .clear],
                                          center: .center, startRadius: 0, endRadius: width * 0.43))
                     .frame(width: width * 0.86, height: 12)
                     // 1.23.344 径向渐变代替 blur 6 羽化（5 张卡同屏少 5 次模糊合成）
@@ -1455,10 +1457,12 @@ struct MusicHomeChart: View {
     /// 1.23.467 封面上方去掉 1/2/3 数字和 2/3 名皇冠，只留第一名的皇冠。
     private func podium(_ top: [ChartEntry]) -> some View {
         let order: [Int] = [1, 0, 2].filter { $0 < top.count }
+        // 601 三列共用标题行数：全是一行歌名只留一行高，有两行才留两行
+        let titleLines601: Int = top.contains { $0.title.count > 9 } ? 2 : 1
         return VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 8) {
                 ForEach(order, id: \.self) { i in
-                    podiumColumn(top[i], rank: i + 1)
+                    podiumColumn(top[i], rank: i + 1, titleLines: titleLines601)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -1469,7 +1473,7 @@ struct MusicHomeChart: View {
         .padding(.horizontal, 2)
     }
 
-    private func podiumColumn(_ e: ChartEntry, rank: Int) -> some View {
+    private func podiumColumn(_ e: ChartEntry, rank: Int, titleLines: Int = 1) -> some View {
         let first: Bool = rank == 1
         let side: CGFloat = first ? 84 : 70
         let round: Bool = kind == .artists
@@ -1477,7 +1481,7 @@ struct MusicHomeChart: View {
         // 1.23.466 海报玻璃贴合：玻璃框只比封面每边多 7，不再整列宽厚灰边
         let frameSide: CGFloat = side + 14
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        return VStack(spacing: 6) {
+        return VStack(spacing: 4) {
             // 1.23.467 封面上方只留第一名的皇冠，1/2/3 数字和 2/3 名皇冠去掉；
             // 占位高度保留，三列封面位置与原来一致不跳动
             Group {
@@ -1502,27 +1506,27 @@ struct MusicHomeChart: View {
             .frame(width: frameSide, height: frameSide)
             // 歌名白，歌手/次数浅灰
             VStack(spacing: 1) {
-                // 1.23.513 领奖台歌名允许两排，太长第二排尾部省略；字号统一不缩字，
-                // 固定两行高 36，三列歌手名/次数对齐不跳
+                // 1.23.513 领奖台歌名允许两排，太长第二排尾部省略；字号统一不缩字。
+                // 601 不再恒定预留两行：一行歌名只占一行高，歌名歌手紧凑
                 Text(e.title).font(.system(size: MusicHomeSongTitle.size, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2).truncationMode(.tail)
-                    .frame(height: MusicHomeSongTitle.height * 2, alignment: .top)
+                    .frame(height: MusicHomeSongTitle.height * CGFloat(titleLines), alignment: .top)
                 Text(e.sub.isEmpty ? " " : e.sub).font(.system(size: 10))
                     .foregroundStyle(MusicHomePalette.textSecondary)
                     .lineLimit(1).truncationMode(.tail)
-                    .frame(height: 13) // 511 排行榜歌手名小一档固定行高
+                    .frame(height: 12) // 511 排行榜歌手名小一档固定行高
                 Text("\(e.count) 次").font(.system(size: 11, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(Color.white.opacity(0.88))
-                    .frame(height: 14)
+                    .frame(height: 13)
             }
             .padding(.horizontal, 4)
             // 下方平面台阶：1 最高、2 次之、3 最低，底边与基线齐平
             MusicFlatPodiumStep466(rank: rank,
                                    height: rank == 1 ? 52 : (rank == 2 ? 42 : 34),
                                    cover: e.cover)
-                .padding(.top, 2)
+                .padding(.top, 0) // 601 台阶贴近次数
         }
     }
 

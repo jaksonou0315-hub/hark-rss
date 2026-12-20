@@ -14,6 +14,134 @@ import SwiftUI
 // 高封顶屏高-110 内容内部滚动。底换 Liquid Glass 2.0 Glass.clear +
 // 各页主色派生 tint/底衬（HTML 渐变磨砂不照搬、不写死颜色）。
 
+/// 1.23.599 自绘底部弹窗卡高统一口径（音乐/有声书/电台共用外壳、
+/// 漫画三点、电子书联网查找、漫画联网匹配同走）：内容短于屏高/3 时
+/// 卡高=内容高不留空玻璃；内容长时先弹屏高/3、上拖展开到内容高
+/// （封顶屏高-110 且不超安全区，底边在底栏上方 8）；拖动中卡高
+/// 永不超过内容高（上拖短菜单不撑出空玻璃）。natural<=0 未量到时
+/// 先按屏高/3，量到即收。599 前展开有屏高 62% 下限，短菜单上拖
+/// 必空出一截，且量高在 ScrollView 内会被视口高污染形成反馈。
+enum SheetH599 {
+    /// 1.23.600 底边显式预留底栏：592 靠安全区让位，但挂在
+    /// ignoresSafeArea 祖先下的弹窗安全区只剩 Home 指示条（约 34），
+    /// 卡底距 8 会落进底部菜单区，上拉后最后一项被底栏盖住。
+    /// 改卡底距屏底恒定预留 112（底栏胶囊高约 60~70+底边距/Home 区
+    /// 约 34+间距 8）：安全区已含底栏时只补差额、不重复抬高；
+    /// 全屏播放页无底栏时同样抬到控件上方，最后一项不被盖。
+    static func bottomPad600(safeBottom: CGFloat) -> CGFloat {
+        max(8, 112 - safeBottom)
+    }
+    /// 1.23.607 拖动单层跟手：旧实现拖动直接改卡高（frame height），
+    /// 下拖时底边钉死、卡被压缩，ScrollView 视口缩小还会自动钉底
+    /// 调整滚动偏移，内容与卡框双层错位、文字双影；上拖短菜单卡高
+    /// 封顶内容高纹丝不动像卡死。改：下拖整卡 offset 平移（高不变、
+    /// 视口不 resize、滚动偏移不动，背景/内容/阴影一层跟手）；
+    /// 上拖长菜单底边钉死长高展开（同系统 detent），长到顶或短菜单
+    /// 超出部分橡皮筋阻尼。松手吸附才动画改高/回位。
+    static func layout607(natural: CGFloat, expanded: Bool, drag: CGFloat,
+                          screenH: CGFloat, availH: CGFloat) -> (height: CGFloat, offsetY: CGFloat) {
+        let maxH = max(min(screenH - 110, availH - 16), 240)
+        let cap = natural > 0 ? min(natural, maxH) : min(screenH / 3, maxH)
+        let base = expanded ? cap : min(cap, screenH / 3)
+        if drag >= 0 { return (base, drag) }
+        let grow = min(-drag, cap - base)
+        let excess = -drag - grow
+        return (base + grow, -min(excess * 0.25, 28))
+    }
+    /// 内容是否长于三分之一（才谈得上展开/收回两档）
+    static func canExpand(natural: CGFloat, screenH: CGFloat) -> Bool {
+        natural > screenH / 3 + 1
+    }
+}
+
+/// 1.23.608 全仓自绘底部弹窗拖动统一口径（607 只修了抓手，四处
+/// 各复制一份阈值逻辑且内容区拖动没交接）：①内容区上/下拉与抓手
+/// 同走整卡拖动——未展开上拖先展开、滚到顶下拖整卡下移收回/关闭，
+/// 不再只有 25pt 抓手能拖、内容区橡皮筋与卡框双层错位；②松手
+/// 判定四处共用一份；③关闭滑出期间 closing 锁住暗幕/关闭钮/再拖，
+/// 延迟关闭不会误关刚重开的弹窗；④重开重置展开/位移/量高/锁滚动，
+/// 不残留上次状态。系统 sheet 走 presentationDetents 本就是此行为。
+enum SheetEnd608 { case expand, collapse, close, stay }
+
+extension SheetH599 {
+    static func end608(dy: CGFloat, predicted: CGFloat, expanded: Bool, canExpand: Bool) -> SheetEnd608 {
+        if (dy < -60 || predicted < -140) && canExpand && !expanded { return .expand }
+        if expanded && canExpand && dy > 60 { return .collapse }
+        if !(expanded && canExpand) && (dy > 80 || predicted > 160) { return .close }
+        return .stay
+    }
+}
+
+/// 自绘弹窗拖动手势：抓手区 contentMode=false 直接拖卡；内容区
+/// contentMode=true 与 ScrollView simultaneous，方向/滚动位置对了
+/// 才接管（下拖须已滚到顶、上拖须未展开且可展开），接管即锁滚动，
+/// 整卡一层跟手；不对就放行给内容滚动/点按，不打架。
+struct SheetDrag608: ViewModifier {
+    @Binding var expanded: Bool
+    @Binding var drag: CGFloat
+    @Binding var dragging: Bool
+    @Binding var closing: Bool
+    var natural: CGFloat
+    var screenH: CGFloat
+    var contentMode = false
+    var scrollAtTop = true
+    var onClose: () -> Void
+    @State private var engaged608 = false
+    @State private var decided608 = false
+
+    func body(content: Content) -> some View {
+        if contentMode {
+            content.simultaneousGesture(gesture608)
+        } else {
+            content.gesture(gesture608)
+        }
+    }
+
+    private var gesture608: some Gesture {
+        DragGesture(minimumDistance: contentMode ? 10 : 4)
+            .onChanged { v in
+                guard !closing else { return }
+                let dy = v.translation.height
+                if contentMode && !decided608 {
+                    decided608 = true
+                    let canGrow = SheetH599.canExpand(natural: natural, screenH: screenH)
+                    engaged608 = abs(dy) > abs(v.translation.width)
+                        && ((dy > 0 && scrollAtTop) || (dy < 0 && !expanded && canGrow))
+                } else if !contentMode {
+                    engaged608 = true
+                }
+                guard engaged608 else { return }
+                dragging = true
+                // 内容区接管阈值 10 先扣掉，卡不跳一截
+                drag = contentMode ? dy - (dy > 0 ? min(dy, 10) : max(dy, -10)) : dy
+            }
+            .onEnded { v in
+                decided608 = false
+                guard engaged608, !closing else { engaged608 = false; return }
+                engaged608 = false
+                dragging = false
+                let dy = v.translation.height
+                let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
+                switch SheetH599.end608(dy: dy, predicted: v.predictedEndTranslation.height,
+                                         expanded: expanded,
+                                         canExpand: SheetH599.canExpand(natural: natural, screenH: screenH)) {
+                case .expand:
+                    withAnimation(spring) { expanded = true; drag = 0 }
+                case .collapse:
+                    withAnimation(spring) { expanded = false; drag = 0 }
+                case .close:
+                    // 先整卡滑出再关；closing 锁住期间的暗幕/关闭钮/再拖，
+                    // 延迟回调不会误关重开的弹窗
+                    closing = true
+                    withAnimation(.easeIn(duration: 0.22)) { drag = 900 }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { onClose() }
+                case .stay:
+                    withAnimation(spring) { drag = 0 }
+                }
+            }
+    }
+}
+
 /// 底部弹窗外壳：暗幕 + 底部滑入卡。
 /// 1.23.584 先只弹出到屏幕三分之一，抓手往上拖展开到内容全高
 /// （封顶屏高-110），展开态往下拖先收回三分之一、再拖关闭；
@@ -26,42 +154,41 @@ struct MusicSheet552<Content: View>: View {
     @State private var contentH584: CGFloat = 0
     @State private var drag584: CGFloat = 0   // 正=往下拖，负=往上拖
     @State private var dragging592 = false    // 592 拖抓手时锁内容滚动
+    @State private var closing608 = false     // 608 关闭滑出中锁暗幕/再拖
+    @State private var scrollAtTop608 = true  // 608 内容区下拖交接判定
 
     var body: some View {
         GeometryReader { geo in
+            let pad600 = SheetH599.bottomPad600(safeBottom: geo.safeAreaInsets.bottom)
             ZStack(alignment: .bottom) {
                 // 592 暗幕单独淡入淡出，卡只滑入不叠 opacity（双动画文字发虚）
                 Color(red: 8 / 255, green: 12 / 255, blue: 10 / 255).opacity(0.42)
                     .ignoresSafeArea()
                     .transition(.opacity)
-                    .onTapGesture { onClose() }
-                // 592 不再 ignoresSafeArea：GeometryReader 落在安全区内，
-                // 安全区底边已含系统底栏/自绘底栏占高，卡底距 8 即在底栏上方
+                    .onTapGesture { if !closing608 { onClose() } }   // 608 滑出中不重复关
+                // 600 卡底显式预留底栏（见 bottomPad600），availH 扣掉
+                // 多出的底距，展开封顶不超顶、最后一项完整露在底栏上方
                 card(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                     availH: geo.size.height)
+                     availH: geo.size.height - max(0, pad600 - 8))
                     .frame(maxWidth: min(geo.size.width - 16, 560))
                     .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, pad600)
                     .transition(.move(edge: .bottom))   // 592 只滑不淡，文字不发虚
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .environment(\.colorScheme, .dark)
         // 开着锁后台刷新（同 LockedMenu），弹窗背后列表不重排、弹窗不跳
-        .onAppear { MenuGate.opened() }
+        .onAppear { expanded584 = false; drag584 = 0; contentH584 = 0; dragging592 = false; closing608 = false; scrollAtTop608 = true; MenuGate.opened() }   // 608 重开不残留展开/位移/量高/锁滚动
         .onDisappear { MenuGate.closed() }
     }
 
     /// 当前卡高：未展开 = min(内容高, 屏高/3)，展开 = min(内容高, 屏高-110)；
     /// 拖动中跟手增减（往下拖变矮即下滑观感，往上拖变高）
-    private func cardH584(screenH: CGFloat, availH: CGFloat) -> CGFloat {
-        // 592 展开封顶不超安全区可用高（底边在底栏上方、顶不顶状态栏）
-        let maxH = max(min(screenH - 110, availH - 16), 240)
-        let natural = contentH584 > 0 ? contentH584 : screenH / 3
-        // 展开至少到屏高 62%（目录那种懒加载长列表量高会偏小，靠内部滚动补）
-        let grown = natural > screenH / 3 ? max(natural, screenH * 0.62) : natural
-        let base = expanded584 ? min(grown, maxH) : min(natural, screenH / 3)
-        return min(max(base - drag584, 120), maxH)
+    private func cardLayout607(screenH: CGFloat, availH: CGFloat) -> (height: CGFloat, offsetY: CGFloat) {
+        // 607 下拖整卡平移、上拖长高/橡皮筋，见 SheetH599.layout607
+        SheetH599.layout607(natural: contentH584, expanded: expanded584,
+                            drag: drag584, screenH: screenH, availH: availH)
     }
 
     private func card(screenH: CGFloat, availH: CGFloat) -> some View {
@@ -73,36 +200,34 @@ struct MusicSheet552<Content: View>: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 25)
                 .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 4)
-                        .onChanged { v in dragging592 = true; drag584 = v.translation.height }
-                        .onEnded { v in
-                            dragging592 = false
-                            let dy = v.translation.height
-                            let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
-                            if dy < -60 || v.predictedEndTranslation.height < -140 {
-                                withAnimation(spring) { expanded584 = true; drag584 = 0 }
-                            } else if expanded584 && contentH584 > screenH / 3 && dy > 60 {
-                                withAnimation(spring) { expanded584 = false; drag584 = 0 }
-                            } else if !expanded584
-                                        && (dy > 80 || v.predictedEndTranslation.height > 160) {
-                                onClose()
-                            } else {
-                                withAnimation(spring) { drag584 = 0 }
-                            }
-                        }
-                )
+                .modifier(SheetDrag608(expanded: $expanded584, drag: $drag584,
+                                       dragging: $dragging592, closing: $closing608,
+                                       natural: contentH584, screenH: screenH,
+                                       onClose: onClose))
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 0) { content() }
-                    .padding(.horizontal, 14).padding(.bottom, 16)
+                    .padding(.horizontal, 14).padding(.bottom, 20)   // 600 内容底距 20，最后一项不贴卡底
+                    // 599 fixedSize 纵向量理想高：原量高随 ScrollView 视口
+                    // 长高而长高（内容短于视口时量到的是视口高），上拖越拖
+                    // 量得越高、卡越撑，空玻璃收不回来
+                    .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
                         // 内容高含抓手 25，与原量高口径一致
                         if abs(h + 25 - contentH584) > 0.5 { contentH584 = h + 25 }
                     }
             }
             .scrollDisabled(dragging592)
+            // 608 内容区拖动交接：滚到顶下拖整卡下移、未展开上拖展开，
+            // 与抓手同口径，不再内容橡皮筋与卡框双层错位
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top }
+                action: { _, y in scrollAtTop608 = y <= 1 }
+            .modifier(SheetDrag608(expanded: $expanded584, drag: $drag584,
+                                   dragging: $dragging592, closing: $closing608,
+                                   natural: contentH584, screenH: screenH,
+                                   contentMode: true, scrollAtTop: scrollAtTop608,
+                                   onClose: onClose))
         }
-        .frame(height: cardH584(screenH: screenH, availH: availH))
+        .frame(height: cardLayout607(screenH: screenH, availH: availH).height, alignment: .top)
         .background {
             ZStack {
                 RoundedRectangle(cornerRadius: 38, style: .continuous)
@@ -115,7 +240,11 @@ struct MusicSheet552<Content: View>: View {
             RoundedRectangle(cornerRadius: 38, style: .continuous)
                 .stroke(Color.white.opacity(0.35), lineWidth: 0.5)
         }
+        // 607 内容裁进圆角卡框：原先无 clip，改高/吸附时 ScrollView
+        // 内容溢出圆角外与卡框错位成双层；offset 整卡一层平移
+        .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
         .shadow(color: Color.black.opacity(0.3), radius: 20, y: -5)
+        .offset(y: cardLayout607(screenH: screenH, availH: availH).offsetY)
         .foregroundStyle(Color.white)
     }
 }

@@ -64,6 +64,7 @@ struct SeasonVersionSheet: View {
     @EnvironmentObject var sources: SourceStore
     @ObservedObject private var store = SeasonVersions.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var contentH605: CGFloat = 0   // 605 版本卡自然高(量内层, 不量外层防自锁)
 
     var body: some View {
         let vs = item.versions(season: season)
@@ -96,13 +97,22 @@ struct SeasonVersionSheet: View {
                     }
                 }
                 .padding(16)
+                // 605 量 ScrollView 内层 VStack 自然高(含16边距, 路径换行也算准)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentH605 = $0 }
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("选择第 \(season ?? 1) 季的版本")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭") } }
         }
-        .presentationDetents([.fraction(1/3), .large])
+        // 605 1个版本约306贴合不再临界空(内层高+导航栏44+底部20, 封顶屏高/3), 多版本先1/3上拉 large;
+        // 未量到先屏高/3, 量到后系统动画收紧
+        .presentationDetents([.height(detentH605), .large])
+    }
+
+    private var detentH605: CGFloat {
+        let cap = Device.windowSize.height / 3
+        return contentH605 > 0 ? min(contentH605 + 44 + 20, cap) : cap
     }
 
     private func row(_ k: String, _ v: String) -> some View {

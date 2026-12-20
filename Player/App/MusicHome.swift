@@ -440,11 +440,12 @@ struct MusicChartSection: View {
     /// 1.23.467 封面上方去掉 1/2/3 数字和 2/3 名皇冠，只留第一名的皇冠。
     private func podium(_ top: [ChartEntry]) -> some View {
         let order: [Int] = [1, 0, 2].filter { $0 < top.count }
+        let titleLines601: Int = top.contains { $0.title.count > 9 } ? 2 : 1 // 601 同主页
         let k: CGFloat = MusicLG.k(min(w, 520))
         return VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 8 * k) {
                 ForEach(order, id: \.self) { i in
-                    podiumColumn(top[i], rank: i + 1, k: k)
+                    podiumColumn(top[i], rank: i + 1, k: k, titleLines: titleLines601)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -457,7 +458,7 @@ struct MusicChartSection: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func podiumColumn(_ e: ChartEntry, rank: Int, k: CGFloat) -> some View {
+    private func podiumColumn(_ e: ChartEntry, rank: Int, k: CGFloat, titleLines: Int = 1) -> some View {
         let first: Bool = rank == 1
         let side: CGFloat = (first ? 95 : 79) * k
         let round: Bool = kind == .artists
@@ -466,7 +467,7 @@ struct MusicChartSection: View {
         let frameSide: CGFloat = side + 14 * k
         let shape = RoundedRectangle(cornerRadius: 18 * k, style: .continuous)
         let gray = Color(red: 0.70, green: 0.70, blue: 0.70)
-        return VStack(spacing: 6 * k) {
+        return VStack(spacing: 4 * k) {
             // 1.23.467 封面上方只留第一名的皇冠，1/2/3 数字和 2/3 名皇冠去掉；
             // 占位高度保留，三列封面位置与原来一致不跳动
             Group {
@@ -493,21 +494,21 @@ struct MusicChartSection: View {
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2).minimumScaleFactor(0.75).allowsTightening(true)
-                    .frame(height: 35 * k, alignment: .top)
+                    .frame(height: (titleLines == 2 ? 34 : 17) * k, alignment: .top) // 601 一行歌名不预留第二行
                 Text(e.sub.isEmpty ? " " : e.sub).font(.system(size: 12))
                     .foregroundStyle(gray)
                     .lineLimit(1).minimumScaleFactor(0.75).allowsTightening(true)
-                    .frame(height: 15 * k)
+                    .frame(height: 14 * k)
                 Text("\(e.count) 次").font(.system(size: 12)).monospacedDigit()
                     .foregroundStyle(gray)
-                    .frame(height: 15 * k)
+                    .frame(height: 14 * k)
             }
             .padding(.horizontal, 4 * k)
             // 下方平面台阶：1 最高、2 次之、3 最低，底边与基线齐平
             MusicFlatPodiumStep466(rank: rank,
                                    height: (rank == 1 ? 58 : (rank == 2 ? 47 : 38)) * k,
                                    scale: k, cover: e.cover)
-                .padding(.top, 2 * k)
+                .padding(.top, 0) // 601 台阶贴近
         }
     }
 
@@ -604,48 +605,52 @@ struct MusicRecentAlbumsView: View {
             sort.apply(store.recentAlbums())
         }
         return ScrollView {
-            // 1.23.392 一行三个（手机；宽屏沿用 MusicLayout 列数），列宽按屏宽均分不超屏
-            LazyVGrid(columns: cols, spacing: 12) {
-                ForEach(list) { a in
-                    NavigationLink(value: MusicZoom.route(a.id, "recentAll")) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            // 1.23.392 这页和收藏页不一样，不用长方形玻璃底：
-                            // 正方形封面，上面盖略大一点透明玻璃框（两边长出一点，
-                            // 玻璃在封面之下不折射糊图，液态玻璃 2.0 透明光滑）
-                            GeometryReader { geo in
-                                let w = geo.size.width
-                                let inset = w * 0.09
-                                ZStack {
-                                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: w * 0.14, style: .continuous),
-                                                      tint: Color.white.opacity(0.10), clear: true)
-                                        .frame(width: w, height: w)
-                                    MusicCover(cover: a.cover, corner: w * 0.09, gen: (a.title, a.artist))
-                                        .frame(width: w - inset * 2, height: w - inset * 2)
-                                        .musicZoomSource(a.id, row: "recentAll", corner: w * 0.09)
-                                }
+            // 603 按代码包 最近添加专辑.html：大标题「最近添加」32/800 + 副题「专辑」14
+            // 下距 16 → 三列网格列距 10 行距 18，封面圆角 12 阴影，EP 牌右下
+            // （专辑名带独立 EP 才标，不造假），名 13 上距 7、歌手 11.5 上距 2。
+            VStack(alignment: .leading, spacing: 0) {
+                MusicSubHead597(title: "最近添加", sub: "专辑")
+                    .padding(.bottom, 16)
+                LazyVGrid(columns: cols, spacing: 18) {
+                    ForEach(list) { a in
+                        NavigationLink(value: MusicZoom.route(a.id, "recentAll")) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                MusicCover(cover: a.cover, corner: 12, gen: (a.title, a.artist))
+                                    .musicZoomSource(a.id, row: "recentAll", corner: 12)
+                                    .musicCoverRim(12)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        if Self.isEP603(a.title) {
+                                            Text("EP").font(.system(size: 10, weight: .bold))
+                                                .foregroundStyle(Color.white)
+                                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                    .fill(Color.black.opacity(0.55)))
+                                                .padding(6)
+                                        }
+                                    }
+                                    .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+                                Text(a.title.isEmpty ? "未知专辑" : a.title)
+                                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.white)
+                                    .lineLimit(1).truncationMode(.tail).padding(.top, 7)
+                                Text(ArtistAlias.display(a.artist))
+                                    .font(.system(size: 11.5)).foregroundStyle(MusicSub597.sub)
+                                    .lineLimit(1).truncationMode(.tail).padding(.top, 2)
                             }
-                            .aspectRatio(1, contentMode: .fit)
-                            .shadow(color: .black.opacity(0.35), radius: 9, y: 5)
-                            // 1.23.392 专辑名白、完整自动缩字不截断；歌手浅灰
-                            Text(a.title.isEmpty ? "未知专辑" : a.title)
-                                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.white)
-                                .lineLimit(1).minimumScaleFactor(0.6).allowsTightening(true)
-                            Text(ArtistAlias.display(a.artist))
-                                .font(.system(size: 11.5)).foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
-                                .lineLimit(1).minimumScaleFactor(0.6).allowsTightening(true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        .buttonStyle(.plain)
+                        .lockedContextMenu { MusicAlbumMenu(album: a) }
                     }
-                    .buttonStyle(.plain)
                 }
             }
-            .padding(14)
-            .padding(.bottom, 90)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 140)
         }
         // 1.23.392 背景用播放页那一套（放大封面中度模糊 blur15 + 晕开 blur36 + 深压），
         // 背景图片用最近添加专辑的封面（首张）；无封面时中性深底，极光不加回
         .background { MusicCoverBackdrop(cover: list.first(where: { $0.cover?.isEmpty == false })?.cover,
                                          playerStyle: true) }
-        .navigationTitle("最近添加专辑")
+        .navigationTitle("")  // 603 页内大标题，导航栏不重复
         .overlay {
             if showMenu554 {
                 MusicSheet552(tint: artworkEngine554.current?.primary
@@ -679,6 +684,12 @@ struct MusicRecentAlbumsView: View {
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("排序")
             }
         }
+    }
+
+    /// 603 EP 牌：专辑名带独立词 EP（前后非英文字母）才标
+    private static func isEP603(_ t: String) -> Bool {
+        t.range(of: "(?<![A-Za-z])EP(?![A-Za-z])",
+                options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private func closeMenu554() {

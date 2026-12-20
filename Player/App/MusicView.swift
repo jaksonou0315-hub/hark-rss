@@ -1088,10 +1088,10 @@ struct MusicHomeView: View {
 
     /// 597 子页面头部按代码包（歌手/歌曲/专辑/MV/歌单五页）：左大标题 32/800
     /// + 数量副题 14 白 55%（下行），右下操作胶囊（歌手「选择」、歌单「＋ 新建」）；
-    /// 文件夹/OST 不在七页内，保持原标题。顶部返回+右上三点走统一 chrome（530）。
+    /// 文件夹保持原标题；OST 603 按代码包同专辑页头。顶部返回+右上三点走统一 chrome（530）。
     private var musicTabHeader: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if [0, 1, 2, 4, 6].contains(tab) {
+            if [0, 1, 2, 4, 6, 7].contains(tab) {  // 603 OST 同专辑页头
                 MusicSubHead597(title: Self.tabTitles[tab] ?? "", sub: tabCount) {
                     if tab == 1 {
                         artistPickButtons
@@ -1243,7 +1243,13 @@ struct MusicHomeView: View {
 
     @ViewBuilder private var albumPage: some View {
         // 597 按代码包 4_专辑：排序胶囊下距 16 → 两列封面网格
-        VStack(alignment: .leading, spacing: 0) {
+        // 603 按代码包 专辑.html：播放对下距 14 → 排序胶囊下距 16 → 两列网格
+        let tracks603 = cachedAlbums.list.flatMap(\.tracks)
+        return VStack(alignment: .leading, spacing: 0) {
+            MusicSubPlayPair597(disabled: tracks603.isEmpty,
+                                onPlay: { player.play(tracks603) },
+                                onShuffle: { player.play(tracks603, shuffled: true) })
+                .padding(.bottom, 14)
             albumSortChips597.padding(.bottom, 16)
             albumGrid(cachedAlbums.items, sub597: true)
         }
@@ -1262,7 +1268,13 @@ struct MusicHomeView: View {
     @ViewBuilder private var ostPage585: some View {
         let list = filtered(store.ostAlbums585)
         let sorted: [MusicAlbum] = albumSort?.apply(list) ?? list
-        albumSortChips
+        // 603 按代码包 OST.html：与专辑页同款播放对 + 排序胶囊 + 两列网格
+        let tracks603 = sorted.flatMap(\.tracks)
+        MusicSubPlayPair597(disabled: tracks603.isEmpty,
+                            onPlay: { player.play(tracks603) },
+                            onShuffle: { player.play(tracks603, shuffled: true) })
+            .padding(.bottom, 14)
+        albumSortChips597.padding(.bottom, 16)
         if sorted.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "film.fill").font(.system(size: 30))
@@ -1276,7 +1288,7 @@ struct MusicHomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 60).padding(.horizontal, 32)
         } else {
-            albumGrid(sorted.map { .album($0) }, sub597: false)   // OST 不在七页内，保持原样
+            albumGrid(sorted.map { .album($0) }, sub597: true)   // 603 OST 两列封面网格同专辑页
         }
     }
 
@@ -1290,36 +1302,6 @@ struct MusicHomeView: View {
             // 1.23.53：Pt./Vol./第N期 这种分期专辑合成「系列」卡；搜索和多选时不合并
             let items: [MusicGridItem] = (selecting || !q.isEmpty || !seriesOn) ? sorted.map { .album($0) } : MusicSeriesIndex.items(sorted)
             return (sorted, items)
-        }
-    }
-
-    /// 1.23.342 名称 / 歌手 / 年份 / 最近添加照图1：四颗等宽撑满、高 38 压扁，
-    /// 选中白灰渐变辉光；再点一次选中的回到原来的顺序
-    private var albumSortChips: some View {
-        HStack(spacing: 10) {
-            ForEach(MusicLGAlbumSort.allCases) { o in
-                let on: Bool = albumSort == o
-                Button { albumSortRaw = on ? "" : o.rawValue } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: o.icon).font(.system(size: 13, weight: .semibold))
-                        Text(o.rawValue).font(.system(size: 13, weight: on ? .semibold : .regular))
-                            .lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle(on ? Color.black : Color.white.opacity(0.8))
-                    .frame(maxWidth: .infinity).frame(height: 34)
-                    .contentShape(Capsule())
-                    .background {
-                        if on {
-                            Capsule().fill(Color.white.opacity(0.92))
-                        }
-                    }
-                    .musicGlassCapsule(false)
-                    .shadow(color: on ? Color.white.opacity(0.25) : Color.clear, radius: on ? 10 : 0)
-                    .frame(height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
         }
     }
 

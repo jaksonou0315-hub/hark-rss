@@ -507,6 +507,7 @@ struct PodIntroCard: View {
 struct PodQueueSheet: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var store = PodcastStore.shared
+    @State private var frozenCount605: Int?   // 605 打开时冻结集数, 队列变化不让弹窗跳高
 
     var body: some View {
         let q: [MusicTrack] = player.queue
@@ -530,11 +531,20 @@ struct PodQueueSheet: View {
             }
         }
         .foregroundStyle(PodAddTheme.ink)
-        .presentationDetents([.fraction(1/3), .large])
+        // 605 初始档按集数算: 头部77(顶24+题22+距4+副15+底距12)+每行56(封面44+上下6)行距4
+        // +底边距26+底部20, 封顶屏高/3, 保留 large 上拉; 集数少不再空一截
+        .presentationDetents([.height(detentH605(q.count)), .large])
+        .onAppear { if frozenCount605 == nil { frozenCount605 = q.count } }
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .presentationBackground { PodAddBackground() }
         .environment(\.colorScheme, .light)
+    }
+
+    private func detentH605(_ count: Int) -> CGFloat {
+        let n = frozenCount605 ?? count
+        let h = 77 + CGFloat(n) * 56 + CGFloat(max(n - 1, 0)) * 4 + 26 + 20
+        return min(h, Device.windowSize.height / 3)
     }
 
     private func subtitle(_ q: [MusicTrack]) -> String {

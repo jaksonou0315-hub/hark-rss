@@ -179,7 +179,7 @@ struct MusicSubDivider597: View {
 /// 右侧按页：收藏心（白心，无粉）/ 格式牌+三点 / 时长+三点。
 /// 长按菜单与三点底部弹窗走既有 TrackMenu / TrackMenu550Button，不变。
 struct MusicSubTrackRow597: View {
-    enum Trailing { case heart, formatMenu, durationMenu }
+    enum Trailing { case heart, formatMenu, durationMenu, menuOnly }   // 606 歌手详情行右侧只有三点
     var track: MusicTrack
     var subtitle: String
     var trailing: Trailing
@@ -245,6 +245,8 @@ struct MusicSubTrackRow597: View {
             .accessibilityLabel(fav.isTrackFavorite(track.id) ? "取消收藏" : "收藏")
         case .formatMenu:
             MusicSubFormatTag597(track: track)
+            if !sel { menuButton }
+        case .menuOnly:
             if !sel { menuButton }
         case .durationMenu:
             if let d = track.duration {

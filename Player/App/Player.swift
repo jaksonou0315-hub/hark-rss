@@ -915,7 +915,7 @@ struct PlayerView: View {
             let d = c.engine.videoDims
             if followVideo, d.height > d.width * 1.05, d.width > 0 { landscape = false; setOrientation(portrait: true) }
         }
-        .sheet(isPresented: $showOnline) { OnlineSubtitleSheet(controller: c) }
+        .sheet(isPresented: $showOnline) { OnlineSubtitleSheet(controller: c).presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉 }
         .fullScreenCover(isPresented: $dmSearch) { DanmakuSearchView(store: dm) { dmOn = true } }
         .animation(.easeInOut(duration: 0.2), value: showControls)
         .animation(.spring(response: 0.42, dampingFraction: 0.78), value: trackSheet)

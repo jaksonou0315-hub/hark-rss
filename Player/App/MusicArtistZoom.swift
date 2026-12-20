@@ -210,8 +210,8 @@ struct RelatedArtistsRow: View {
         Group {
             if !list.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("相关艺人").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20).padding(.top, 30).padding(.bottom, 12)
+                    Text("相关艺人").musicSubSection597().frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 12)   // 606 .sec
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 16) {
                             ForEach(list, id: \.self) { n in
@@ -249,14 +249,14 @@ struct RelatedArtistsRow: View {
 struct ArtistSpellingsBlock: View {
     let names: [String]
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("名字写法").font(.headline)
-            Text(names.joined(separator: "  ·  "))
-                .font(.subheadline).foregroundStyle(.white.opacity(0.7))
+        // 606 名字写法：题 16/700 上距 26 下距 12，正文 13 行高 1.6 白 55%
+        VStack(alignment: .leading, spacing: 0) {
+            Text("名字写法").font(.system(size: 16, weight: .bold)).padding(.bottom, 12)
+            Text(names.joined(separator: " · ") + "\n曲库里这些写法都归到这位歌手。")
+                .font(.system(size: 13)).lineSpacing(8).foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
-            Text("曲库里这些写法都归到这位歌手。").font(.caption).foregroundStyle(.white.opacity(0.45))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20).padding(.top, 30)
+        .padding(.horizontal, 16).padding(.top, 26)
     }
 }
