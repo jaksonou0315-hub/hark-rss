@@ -2494,11 +2494,15 @@ struct LyricsPane: View {
                                         Text(tr).font(big ? .title3.weight(.semibold) : .subheadline.weight(.medium))
                                     }
                                 }
-                                .font(big ? .system(size: 26, weight: .bold) : .title3.weight(isCur ? .bold : .semibold))
+                                // 1.23.587 换行不重叠：字重恒定（原当前行变粗→换行数/行高跳变）、
+                                // 去 scaleEffect（不占布局、视觉压邻行）、行高下限固定，
+                                // 当前/非当前只差透明度与模糊，布局尺寸全程不变。
+                                .font(big ? .system(size: 26, weight: .bold) : .title3.weight(.bold))
+                                .lineSpacing(big ? 6 : 4)
                                 .foregroundStyle(Color.primary.opacity(alpha(isCur: isCur, dist: dist, synced: cur != nil || l.time != nil)))
                                 .blur(radius: blurRadius(isCur: isCur, dist: dist, synced: cur != nil))
-                                .scaleEffect(big && isCur ? 1.02 : 1, anchor: .leading)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(maxWidth: .infinity, minHeight: big ? 34 : 26, alignment: .topLeading)
+                                .animation(.easeInOut(duration: 0.3), value: cur)
                                 .contentShape(Rectangle())
                                 .onTapGesture { if let t = l.time { player.seek(t) } else { onBlank?() }; onActivity?() }
                                 .id(l.id)
@@ -2521,7 +2525,9 @@ struct LyricsPane: View {
                         try? await Task.sleep(nanoseconds: 3_000_000_000)
                         if !Task.isCancelled { withAnimation(.easeOut(duration: 0.4)) { scrolling = false } }
                     }
-                    .animation(.easeInOut(duration: 0.35), value: cur)
+                    // 1.23.587 删整页 .animation(value: cur)：它把行高/字重/缩放等布局变化
+                    // 与 scrollTo 滚动动画叠在一起，行在滚动中改尺寸→上下行重叠残影。
+                    // 只保留 scrollTo 一条滚动动画，行内透明度/模糊各自过渡。
                     .onChange(of: cur) { _, v in
                         guard let v, Date().timeIntervalSince(touchedAt) > 3 else { return }
                         withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(v, anchor: big ? UnitPoint(x: 0.5, y: 0.42) : .center) }
