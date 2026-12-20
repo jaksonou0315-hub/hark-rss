@@ -106,9 +106,9 @@ struct YUEPhoneHome: View {
             let contentW = min(g.size.width, 640)
             // 538 自然高按定高块实算：顶6+继续(29+6+150)+目标120+书架层(46+95.5u)
             // +收藏层(46+95.5u，空收藏72u)+间距3×14+底10（层板底距底栏顶10）
-            let plankH538 = 95.5 * (contentW - 32) / 361
-            let favPlankH538 = (library.favoriteBooks.isEmpty ? 72 : 95.5) * (contentW - 32) / 361
-            let natural538 = 6 + 185 + 14 + 120 + 14 + (46 + plankH538) + 14 + (46 + favPlankH538) + 10
+            let plankH538 = 106 * (contentW - 8) / 361 // 577修正 代码包最终覆盖书114×zoom.96≈109+层板23-重叠6≈127(440)=106u
+            let favPlankH538 = (library.favoriteBooks.isEmpty ? 86 : 106) * (contentW - 8) / 361
+            let natural538 = 6 + 103 + 182 + 14 + 120 + 14 + (34 + plankH538) + 14 + (30 + favPlankH538) + 10 // 577修正 问候103(含隐藏日期占位)+继续182
             let scale = min(1, g.size.height / natural538)
             VStack(alignment: .leading, spacing: 0) {
                 if library.books.isEmpty {
@@ -116,6 +116,7 @@ struct YUEPhoneHome: View {
                     emptyCard
                     Spacer(minLength: 0)
                 } else {
+                    greeting577
                     continueSection(width: contentW)
                     sectionGap
                     goalRow
@@ -143,6 +144,21 @@ struct YUEPhoneHome: View {
         .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
         .sheet(isPresented: $editingGoal) { YUEGoalSettings().presentationDetents([.height(300)]) }
         .onAppear { library.objectWillChange.send() }   // 519 返回书架立即按最新 lastRead 刷新继续收听
+    }
+
+    /// 577 代码包问候头：日期13/标题28/副题14，px20 pt8 pb20（动态时段+真实日期）
+    private var greeting577: some View {
+        let now = Date()
+        let hour = Calendar.current.component(.hour, from: now)
+        let hello = hour < 12 ? "上午好" : (hour < 18 ? "下午好" : "晚上好")
+        let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日 EEEE"
+        return VStack(alignment: .leading, spacing: 0) {
+            // 577修正 代码包最终覆盖 #currentDate{visibility:hidden}：日期不显示、占位保留
+            Text(f.string(from: now)).font(.system(size: 13)).opacity(0).padding(.bottom, 4).accessibilityHidden(true)
+            Text("\(hello)，阅读者").font(.system(size: 28, weight: .semibold)).foregroundStyle(Self.ink)
+            Text("今天也留一点时间给自己。").font(.system(size: 14)).foregroundStyle(Self.sub).padding(.top, 4)
+        }
+        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
     }
 
     /// 480 区块间弹性间距：吸收一页多余高度，不把内容顶出屏
@@ -199,14 +215,14 @@ struct YUEPhoneHome: View {
                     }
                     if let sub {
                         Text(sub)
-                            .font(.system(size: big ? 11 : 12))
+                            .font(.system(size: big ? (titleSize489 > 11 ? 8 : 7) : 12)) // 577 代码副题8/7
                             .tracking(big ? 0.6 : 0)
                             .foregroundStyle(Self.sub.opacity(big ? 0.92 : 1))
                     }
                 }
                 Spacer()
                 Text(trailing)
-                    .font(.system(size: big ? 12 : 13))
+                    .font(.system(size: big ? (titleSize489 > 11 ? 9 : 8) : 13)) // 577 代码管理9/查看全部8
                     .tracking(big ? 0.4 : 0)
                     .foregroundStyle(Self.sub.opacity(big ? 0.92 : 1))
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold))
@@ -225,7 +241,7 @@ struct YUEPhoneHome: View {
     // MARK: 继续阅读大玻璃卡
 
     @ViewBuilder private func continueSection(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 12) { // 577 代码 mb-3
             sectionHeader("继续阅读", trailing: "全部", horizontal535: 20)
             if let b = library.currentlyReading {
                 Button { onRead(b) } label: { continueCard(b, started: true, width: width) }
@@ -276,14 +292,14 @@ struct YUEPhoneHome: View {
                 .foregroundStyle(Self.sub)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .padding(.trailing, 46)
+                .padding(.trailing, 56) // 577 播放钮44+间距
                 Capsule().fill(Color.black.opacity(0.10)).frame(height: 6)
                     .overlay(alignment: .leading) {
                         GeometryReader { g in
                             Capsule().fill(LinearGradient(colors: ([Color(red: 0.98, green: 0.60, blue: 0.20), Color(red: 0.96, green: 0.72, blue: 0.28)] as [Color]), startPoint: .leading, endPoint: .trailing)).frame(width: max(6, g.size.width * pct))
                         }
                     }
-                    .padding(.trailing, 46)
+                    .padding(.trailing, 56) // 577 播放钮44+间距
             }
         }
         .padding(16)
@@ -291,7 +307,7 @@ struct YUEPhoneHome: View {
         .overlay(alignment: .bottomTrailing) {
             Image(systemName: "play.fill").font(.system(size: 15))
                 .foregroundStyle(.white)
-                .frame(width: 38, height: 38) // 537 预览播放钮约38
+                .frame(width: 44, height: 44) // 577 代码 w-11 h-11
                 .background(Circle().fill(Color(red: 0.16, green: 0.14, blue: 0.13).opacity(0.95)))
                 .shadow(color: .black.opacity(0.25), radius: 8, x: 0, y: 4)
                 .padding(16)
@@ -479,8 +495,8 @@ struct YUEPhoneHome: View {
         let sorted = library.books.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         return VStack(alignment: .leading, spacing: 6) {
             // 482 入口改名「更多」，仍进原书架管理页（.shelf）
-            sectionHeader("我的书架", sub: "木质层板 · 正在收藏", trailing: "更多", big: true, titleSize489: 18)
-            plank(sorted, source: "yshelf444", faceCount: 4, spineCount: 5, leaning: true)
+            sectionHeader("我的书架", sub: "木质层板 · 正在收藏", trailing: "管理", big: true, titleSize489: 13, horizontal535: 16) // 577修正 代码13/8/管理9，区头左右距16(px-1+最终padding12)
+            plank(sorted, source: "yshelf444", faceCount: 5, spineCount: 4, leaning: false, showVase577: false) // 577修正 代码5封面+4书脊，上排无花瓶
         }
     }
 
@@ -488,8 +504,8 @@ struct YUEPhoneHome: View {
     private var favoritesSection: some View {
         let favs = library.favoriteBooks
         return VStack(alignment: .leading, spacing: 6) {
-            sectionHeader("我的收藏", sub: "2:3 封面 · 立放陈列", trailing: "更多", route: .favorites, big: true, titleSize489: 14)
-            plank(favs, source: "yfav482", faceCount: 3, spineCount: 4, leaning: false,
+            sectionHeader("我的收藏", sub: "2:3 封面 · 立放陈列", trailing: "查看全部", route: .favorites, big: true, titleSize489: 10, horizontal535: 16) // 577修正 代码第二层10/7/查看全部8，区头左右距16，数据保留真收藏
+            plank(favs, source: "yfav482", faceCount: 4, spineCount: 3, leaning: false, showVase577: true, // 577修正 代码4封面+3书脊，花瓶只在下排
                   emptyHint: favs.isEmpty ? "还没有收藏，长按书架上的书点「收藏」" : nil)
         }
     }
@@ -502,33 +518,34 @@ struct YUEPhoneHome: View {
     /// 超出陈列本数的进「管理 / 查看全部」。摆件纯装饰不挡点按。
     private func plank(_ books: [YUEBook], source: String,
                        faceCount: Int, spineCount: Int, leaning: Bool,
+                       showVase577: Bool = false,
                        emptyHint: String? = nil) -> some View {
         let faces = Array(books.prefix(faceCount))
         let spines = Array(books.dropFirst(faceCount).prefix(spineCount))
         let last = books.dropFirst(faceCount + spineCount).first
-        let spineBudget: CGFloat = leaning ? 36 : 44 // 531 封面增大后书脊预算收窄保总宽 // 489 书脊约15pt宽(440)总预算
+        let spineBudget: CGFloat = 37 // 577修正 代码包最终覆盖书脊11×zoom.96≈10.6(440)=8.8u，4本预算37u
         let widths = spineWidths475(spines, budget: spineBudget)
-        let heightU489: CGFloat = emptyHint != nil ? 72 : 95.5 // 537 回489层高，一页装下两层
+        let heightU489: CGFloat = emptyHint != nil ? 86 : 106 // 577修正 最终覆盖书高114×.96≈109(440)=91u+层板23-重叠6
         return GeometryReader { g in
             let u = g.size.width / 361
             ZStack(alignment: .bottomLeading) {
                 plankBar(width: g.size.width + 32, u: u)
                     .offset(x: -16)
                 HStack(alignment: .bottom, spacing: 0) {
-                    HStack(alignment: .bottom, spacing: 2 * u) {
+                    HStack(alignment: .bottom, spacing: 1 * u) { // 577修正 最终覆盖封面 margin-right1px
                         ForEach(faces) { b in
                             plankLink(b, source: source) { plankFace(b, source: source, u: u) }
                         }
                     }
                     if !spines.isEmpty {
-                        Color.clear.frame(width: 4 * u, height: 1)
-                        HStack(alignment: .bottom, spacing: 1 * u) {
+                        Color.clear.frame(width: 5 * u, height: 1) // 577修正 末封面 margin6 与书脊组间隔
+                        HStack(alignment: .bottom, spacing: 1 * u) { // 577 代码书脊 mr-[1px]
                             ForEach(Array(spines.enumerated()), id: \.element.id) { i, b in
                                 plankLink(b, source: source) { plankSpine(b, width: widths[i], u: u) }
                             }
                         }
                     }
-                    if let last {
+                    if let last, leaning { // 577 代码本数 exact，无额外一本
                         if leaning {
                             Color.clear.frame(width: 2 * u, height: 1)
                             bookend475(u: u)
@@ -545,7 +562,7 @@ struct YUEPhoneHome: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.bottom, 10.5 * u)
+                .padding(.bottom, 14.5 * u) // 577修正 书底落在台面，层板23-重叠6(440)
             }
             .frame(width: g.size.width, height: heightU489 * u, alignment: .bottomLeading)
             .overlay(alignment: .bottomLeading) {
@@ -564,26 +581,26 @@ struct YUEPhoneHome: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 Group {
-                    if leaning {
-                        plant475(u: u).scaleEffect(0.76, anchor: .bottomTrailing)
-                            .frame(width: 26 * u, height: 38 * u, alignment: .bottomTrailing)
-                    } else if let vase = BgImages467.ebookVase535 {
-                        // 535 代码包香薰花瓶图，右下层板上高约112(440)，不遮书
+                    if showVase577, let vase = BgImages467.ebookVase535 {
+                        // 577修正 花瓶只在下排（原 leaning=false 两排都画、重复一瓶压上排书脊）；
+                        // 最终覆盖 height112×zoom.96≈108(440)=90u，right14 bottom16
                         Image(uiImage: vase)
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 42 * u, height: (emptyHint != nil ? 62 : 78) * u, alignment: .bottomTrailing) // 537 花瓶约层高82%
+                            .frame(width: 48 * u, height: (emptyHint != nil ? 72 : 90) * u, alignment: .bottomTrailing)
                             .shadow(color: Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.30), radius: 4 * u, x: -2 * u, y: 3 * u)
-                    } else { vase475(u: u) }
+                    } else if showVase577 { vase475(u: u) }
                 }
-                .padding(.bottom, 10.5 * u)
+                .padding(.bottom, 13 * u)
+                .padding(.trailing, 12 * u)
                 .offset(x: 0) // 480 摆件完整在屏内，不再半出画被切
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
         }
+        .brightness(-0.2).saturation(0.93) // 577修正 代码包最终覆盖两排 filter:brightness(.8) saturate(.93)
         .aspectRatio(CGSize(width: 361, height: heightU489), contentMode: .fit)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 4) // 577 代码 px-1
     }
 
     /// 书脊粗细按真实书厚（页数/章数）不一，总宽守预算不超屏，单本封顶 14
@@ -594,7 +611,7 @@ struct YUEPhoneHome: View {
             return min(1.25, 0.75 + 0.18 * log10(Double(max(10, n))))
         }
         let sum = weights.reduce(0, +)
-        return weights.map { min(14, budget * CGFloat($0 / sum)) }
+        return weights.map { min(10, budget * CGFloat($0 / sum)) } // 577修正 书脊约8.8u(440约10.6)
     }
 
     /// 层板上单本书的点按/长按：点进详情（zoom 照旧），长按收藏/取消收藏 + 从阅读库移除
@@ -624,9 +641,9 @@ struct YUEPhoneHome: View {
                                    Color(red: 0.94, green: 0.89, blue: 0.80).opacity(0.85)]
         let softShadow: Color = Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.34)
         let base = YUECover(book: b)
-            .frame(width: 97.4 * u, height: 170 * u)
+            .frame(width: 122 * u, height: 182.8 * u) // 577修正 最终覆盖封面76×114×zoom.96≈73×109(440)
             .scaleEffect(0.5)
-            .frame(width: 48.7 * u, height: 85 * u) // 537 回489：440屏55×96
+            .frame(width: 61 * u, height: 91.4 * u) // 577修正 440屏约73×109
             .overlay(alignment: .leading) {
                 LinearGradient(colors: spineShade, startPoint: .leading, endPoint: .trailing)
                     .frame(width: 5 * u)
@@ -691,7 +708,7 @@ struct YUEPhoneHome: View {
             .padding(.vertical, 4 * u)
             .padding(.horizontal, 1.2 * u)
         }
-        .frame(width: w * u, height: 85 * u)
+        .frame(width: w * u, height: 91.4 * u) // 577修正 书脊高同封面109(440)
         .shadow(color: Color(red: 0.35, green: 0.22, blue: 0.12).opacity(0.30), radius: 4 * u, x: -2 * u, y: 3.5 * u)
         .shadow(color: .black.opacity(0.22), radius: 1.4 * u, x: -0.8 * u, y: 1 * u)
         .contentShape(Rectangle())
@@ -822,15 +839,15 @@ struct YUEPhoneHome: View {
                                    .init(color: .clear, location: 1)] as [Gradient.Stop]),
                            startPoint: .top, endPoint: .bottom)
                 .frame(width: width, height: 22 * u) // 489 挡光影带近深远羽化
-                .offset(y: 10.5 * u)
+                .offset(y: 22.5 * u) // 577 台面10+正脸14
             if let img = BgImages467.walnutShelf {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
                     .contrast(1.38).saturation(1.18).brightness(-0.03) // 489 木纹看得清
-                    .frame(width: width * 1.7, height: 10.5 * u) // 放大裁切山纹带
+                    .frame(width: width * 1.7, height: 22.5 * u) // 577 台面+正脸
                     .offset(x: -width * 0.35)
-                    .frame(width: width, height: 10.5 * u, alignment: .leading)
+                    .frame(width: width, height: 22.5 * u, alignment: .leading)
                     .clipped()
             } else {
                 // 回退：原暖棕渐变层板（纹理资源缺失/解码失败时不白板）
@@ -838,7 +855,7 @@ struct YUEPhoneHome: View {
                                         Color(red: 0.56, green: 0.37, blue: 0.22),
                                         Color(red: 0.42, green: 0.26, blue: 0.15)] as [Color]),
                                startPoint: .top, endPoint: .bottom)
-                    .frame(width: width, height: 10.5 * u)
+                    .frame(width: width, height: 22.5 * u)
             }
             // 顶面提亮一档（浅色渐变叠纹理上，不盖住木纹）
             LinearGradient(colors: ([Color(red: 1.0, green: 0.92, blue: 0.78).opacity(0.20),
@@ -855,9 +872,9 @@ struct YUEPhoneHome: View {
             Rectangle().fill(.black.opacity(0.28)).frame(width: width, height: max(0.6, 0.9 * u))
                 .offset(y: 2.5 * u)
             Rectangle().fill(.black.opacity(0.36)).frame(width: width, height: max(0.8, 1.1 * u))
-                .offset(y: 9.4 * u)
+                .offset(y: 21.4 * u)
         }
-        .frame(width: width, height: 10.5 * u, alignment: .topLeading)
+        .frame(width: width, height: 22.5 * u, alignment: .topLeading)
         .allowsHitTesting(false)
     }
 }

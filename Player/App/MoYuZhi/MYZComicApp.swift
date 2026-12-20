@@ -113,6 +113,19 @@ enum ReadMode: String, CaseIterable, Identifiable {
 
 // MARK: - App 入口
 
+/// 1.23.579 漫画自绘底部弹窗（首页三点/长按菜单/详情菜单）打开时隐藏根底栏。
+/// 根因：底栏是 MYZRootView 的 safeAreaInset，弹窗 overlay 在子页
+/// （ShelfView/BookDetailView）内，层级上底栏压在弹窗+暗幕之上，
+/// 真机三点弹窗下半截被底栏盖住。子页开/关弹窗时同步此状态，
+/// 根视图把底栏淡出（占高不变）；关弹窗/离页恢复。
+/// 联网匹配/编辑是系统 sheet、收藏长按是系统 contextMenu，
+/// 本就在呈现层之上盖过底栏，不走这里。
+@MainActor
+final class MangaPopup579: ObservableObject {
+    static let shared = MangaPopup579()
+    @Published var bottomBarHidden = false
+}
+
 // 1.23.250 Hark 影音：App 入口去掉，MYZRootView 作为漫画频道根视图（MYZBridge.swift 里的 MYZComicChannel 挂载）
 
 struct MYZRootView: View {
@@ -121,6 +134,7 @@ struct MYZRootView: View {
     /// 1.23.490 底部菜单统一影视同款：原书架/我的系统 TabView 换共享玻璃胶囊菜单，
     /// 书架/我的功能项保留，另加媒体库/文件源/搜索根项（点按退出全屏切根 tab；服务器/设置经媒体库进根菜单）
     @State private var tab490 = 0
+    @ObservedObject private var popup579 = MangaPopup579.shared   // 579 弹窗开时藏底栏
     @Environment(\.dismiss) private var dismiss490
     // 1.23.490 原 TabView 的 UITabBarAppearance 设置随 TabView 一并删除（底部菜单已换共享玻璃胶囊）
     var body: some View {
@@ -150,7 +164,8 @@ struct MYZRootView: View {
             HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {
                 HarkRootMenu490.switchTab(3); dismiss490()
             },
-        ], onSearch: { HarkRootMenu490.switchTab(4); dismiss490() })
+        ], onSearch: { HarkRootMenu490.switchTab(4); dismiss490() },
+           hidden: popup579.bottomBarHidden)   // 579 弹窗+暗幕盖过底栏
         // 574 漫画底栏改影视同款透明清玻璃：去掉 533 纸色70%底衬+上方渐隐（backing 不传），
         // 主胶囊/搜索圆钮只剩 Glass.clear，纸面透过玻璃；浅色纸面保留深字（dark=false）保证可读。
         // 电子书底栏 532 奶油底衬不动。
@@ -331,6 +346,68 @@ struct MangaSoftGlass533<S: Shape>: View {
     }
 }
 
+/// 1.23.580 漫画全页顶角钮统一设计（576 首页顶栏 + 579 双层重影修正，抽共用组件）：
+/// 40 正圆、白 95% 底、1.2 黑描边、#1a1a1a 实心圆垫底偏移 2,2 硬阴影只露右下月牙
+/// （不用 .shadow，免描边环整圈复制成双层按钮观感）、图标 20 框居中。
+/// 首页/更多/收藏/详情/选卷/作者/我的/换封面各页左上返回与右上图标钮全走此组件；
+/// 文字胶囊钮（取消/保存/排序/网格竖排切换）走同皮肤 mangaTopCapsule580。
+/// 阅读器顶栏深色清玻璃不动（阅读器设计不变），弹窗头关闭钮照各自代码包不动。
+struct MangaTopCircle580<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        let ink580 = Color(red: 0.102, green: 0.102, blue: 0.102)   // #1a1a1a
+        return ZStack {
+            Circle().fill(ink580).offset(x: 2, y: 2)                  // 硬阴影剪影
+            Circle().fill(Color.white.opacity(0.95))
+            content()
+        }
+        .frame(width: 40, height: 40)
+        .overlay { Circle().strokeBorder(ink580, lineWidth: 1.2) }
+        .contentShape(Circle())
+        .fixedSize()
+    }
+}
+
+/// 顶角返回箭头（20 框居中，照 576 代码包）
+struct MangaTopBack580: View {
+    var body: some View {
+        Image(systemName: "chevron.left")
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(Color(red: 0.078, green: 0.078, blue: 0.078))
+            .frame(width: 20, height: 20)
+    }
+}
+
+/// 顶角三点（照代码包 SVG 自绘三圆：直径 3.2、圆心距 5.8、20 框居中）
+struct MangaTopDots580: View {
+    var body: some View {
+        HStack(spacing: 2.6) {
+            ForEach(0..<3, id: \.self) { _ in
+                Circle().fill(Color(red: 0.078, green: 0.078, blue: 0.078))
+                    .frame(width: 3.2, height: 3.2)
+            }
+        }
+        .frame(width: 20, height: 20)
+    }
+}
+
+extension View {
+    /// 1.23.580 顶栏文字胶囊同皮肤：白 95%（filled 黑底）+ 1.2 黑描边 +
+    /// 实心胶囊垫底偏移 2,2 硬阴影只露右下月牙，同 MangaTopCircle580 一套
+    func mangaTopCapsule580(filled: Bool = false) -> some View {
+        let ink580 = Color(red: 0.102, green: 0.102, blue: 0.102)   // #1a1a1a
+        return self
+            .background {
+                ZStack {
+                    Capsule().fill(ink580).offset(x: 2, y: 2)
+                    Capsule().fill(filled ? ink580 : Color.white.opacity(0.95))
+                }
+            }
+            .overlay { Capsule().strokeBorder(ink580, lineWidth: 1.2) }
+            .contentShape(Capsule())
+    }
+}
+
 /// 1.23.442 iPad 适配：漫画网格按实测内容宽算列数（regular 且宽 ≥560 才多列，
 /// 封面不再被三列拉到 400pt+）；手机 / 分屏窄窗口回手机列数，原样不变
 enum MangaGridLayout {
@@ -395,15 +472,18 @@ private struct MangaGridZoom488: ViewModifier {
 }
 
 /// 1.23.572 长按菜单手势：原 .onLongPressGesture 挂在 NavigationLink（Button）外层，
-/// 被按钮自身按压手势吞掉，真机长按无反应。改 simultaneousGesture 与按钮并行识别，
-/// onChanged 在按满 0.45s 当下（手指未松）触发开菜单；maximumDistance 12 让滚动
-/// 滑动取消长按不误触。菜单打开后卡片 .disabled(menuBook != nil)，松手不再误跳详情。
+/// 被按钮自身按压手势吞掉，真机长按无反应。改 simultaneousGesture 与按钮并行识别；
+/// maximumDistance 12 让滚动滑动取消长按不误触。菜单打开后卡片
+/// .disabled(menuBook != nil)，松手不再误跳详情。
+/// 1.23.578 修正：LongPressGesture.onChanged 在手指刚按下时就回调（不是按满时），
+/// 572 用 onChanged 导致点一下就弹菜单。改 onEnded：按满 0.45s 手势成功才触发，
+/// 短点按只进详情不弹菜单。
 private struct MangaLongPress572: ViewModifier {
     let action: () -> Void
     func body(content: Content) -> some View {
         content.simultaneousGesture(
             LongPressGesture(minimumDuration: 0.45, maximumDistance: 12)
-                .onChanged { _ in action() }
+                .onEnded { _ in action() }
         )
     }
 }
@@ -572,31 +652,43 @@ struct ShelfView: View {
             }
             Button("取消", role: .cancel) {}
         } message: { Text("源文件保留，只是漫画页面不再显示这几部。") }
+        // 579 三点弹窗/长按菜单打开时藏根底栏，弹窗+暗幕盖满底部；关/离页恢复
+        .onChange(of: showTopMenu576) { _, _ in syncPopup579() }
+        .onChange(of: menuBook?.id) { _, _ in syncPopup579() }
+        .onAppear { syncPopup579() }
+        .onDisappear { MangaPopup579.shared.bottomBarHidden = false }
     }
 
-    /// 1.23.576 首页顶栏照代码包：左返回 + 右三点，40 圆钮白 95% 底、
-    /// 1.2 黑描边、2,2 硬阴影（575 玻璃圆钮对齐此设计）；子页原有返回钮不重复加
-    private func topCircle576(_ icon: String) -> some View {
-        Image(systemName: icon).font(.system(size: 16, weight: .bold)).foregroundStyle(Color(red: 0.08, green: 0.08, blue: 0.08))
-            .frame(width: 40, height: 40)
-            .background(Circle().fill(Color.white.opacity(0.95)))
-            .overlay { Circle().strokeBorder(Color(red: 0.10, green: 0.10, blue: 0.10), lineWidth: 1.2) }
-            .shadow(color: Color(red: 0.10, green: 0.10, blue: 0.10), radius: 0, x: 2, y: 2)
+    private func syncPopup579() {
+        MangaPopup579.shared.bottomBarHidden = showTopMenu576 || menuBook != nil
     }
+
+    /// 1.23.576 首页顶栏照代码包、580 抽共用 MangaTopCircle580：左返回 + 右三点，40 圆钮白 95% 底、
+    /// 1.2 黑描边、2,2 硬阴影（575 玻璃圆钮对齐此设计）；子页原有返回钮不重复加。
+    /// 1.23.579 修双层重影：原 .shadow(radius:0, x:2, y:2) 把描边环整圈
+    /// 复制偏移，看着像两个按钮叠在一起、圆被压成椭圆。改照 CSS box-shadow
+    /// 的实心剪影：一枚 #1a1a1a 实心圆垫底偏移 2,2，只露右下月牙，
+    /// 上面单层白圆 + 单圈描边；容器定死 40x40 正圆 + fixedSize 不被
+    /// HStack/Spacer 压变形。每角只此一个按钮（全仓核过：漫画各页顶栏
+    /// 均为单个自绘钮、系统 navigationBar 已 hidden，无 toolbar 钮叠加）。
     private var homeTopBar575: some View {
         HStack {
-            Button { onExit575?() } label: { topCircle576("chevron.left") }
-                .buttonStyle(.plain)
-                .accessibilityLabel("返回媒体库")
-                .hit44(2)
+            Button { onExit575?() } label: {
+                MangaTopCircle580 { MangaTopBack580() }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("返回媒体库")
+            .hit44(2)
             Spacer(minLength: 0)
             Button {
                 importOpen576 = false; sortOpen576 = false; layoutOpen576 = false
                 withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = true }
-            } label: { topCircle576("ellipsis") }
-                .buttonStyle(.plain)
-                .accessibilityLabel("书架菜单")
-                .hit44(2)
+            } label: {
+                MangaTopCircle580 { MangaTopDots580() }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("书架菜单")
+            .hit44(2)
         }
         .padding(.top, 8)
     }
@@ -908,19 +1000,17 @@ struct ShelfView: View {
         .buttonStyle(.plain)
     }
 
-    /// 1.23.470 更多新页面顶栏：返回玻璃圆钮（同收藏页），标题在下方区头
+    /// 1.23.470 更多新页面顶栏：返回圆钮（580 同全页顶角设计），标题在下方区头
     /// 1.23.536 我的漫画页三点菜单从工具行上移到顶栏右上，与返回键同行平齐
-    /// （同 34 圆钮同 MangaSoftGlass533，菜单内容不变）；继续阅读页无三点，不加
+    /// （580 同 40 圆钮设计，菜单内容不变）；继续阅读页无三点，不加
     private var moreTopBar470: some View {
         HStack {
             Button { dismiss470() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink)
-                    .frame(width: 34, height: 34)
-                    .background { MangaSoftGlass533(shape: Circle()) }
+                MangaTopCircle580 { MangaTopBack580() }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("返回")
-            .hit44(5)
+            .hit44(2)
             Spacer(minLength: 0)
             if mode470 == .myMangaMore { moreMenu }
         }
@@ -1260,21 +1350,21 @@ struct ShelfView: View {
         }
     }
 
-    /// 右上网格 / 竖排双标识：点哪个切哪个，选中黑胶囊白图标，玻璃胶囊托底
+    /// 右上网格 / 竖排双标识：点哪个切哪个，选中黑胶囊白图标；583 与顶角钮同高40、同皮肤
     private var layoutToggle: some View {
         HStack(spacing: 2) {
             layoutButton(icon: "square.grid.2x2.fill", label: "网格排列", active: !listLayout) { listLayout = false }
             layoutButton(icon: "list.bullet", label: "竖排排列", active: listLayout) { listLayout = true }
         }
         .padding(3)
-        .background { MangaSoftGlass533(shape: Capsule()) }
+        .mangaTopCapsule580()
     }
 
     private func layoutButton(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button { withAnimation(.snappy) { action() } } label: {
             Image(systemName: icon).font(.system(size: 14, weight: .bold))
                 .foregroundStyle(active ? .white : Ink.ink)
-                .frame(width: 34, height: 28)
+                .frame(width: 36, height: 34)
                 .background { if active { Capsule().fill(Ink.ink) } }
         }
         .buttonStyle(.plain)
@@ -1290,8 +1380,8 @@ struct ShelfView: View {
                 Text(sort.rawValue).font(Ink.caption.bold()).foregroundStyle(Ink.ink).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Ink.muted)
             }
-            .padding(.horizontal, 12).frame(height: 34)
-            .background { MangaSoftGlass533(shape: Capsule()) }
+            .padding(.horizontal, 14).frame(height: 40)
+            .mangaTopCapsule580()
         }
         .accessibilityLabel("排序")
     }
@@ -1351,17 +1441,12 @@ struct ShelfView: View {
             Picker("筛选", selection: $tab) {
                 ForEach(tabs.indices, id: \.self) { i in Text(tabs[i]).tag(i) }
             }
-            Divider()
-            Button { picker = .files } label: { Label("从「文件」导入", systemImage: "doc") }
-            Button { picker = .folder } label: { Label("导入图片文件夹", systemImage: "folder") }
-            NavigationLink { WebDAVServersView() } label: { Label("从 WebDAV 导入", systemImage: "externaldrive.connected.to.line.below") }
+            // 1.23.581 我的漫画三点菜单取消文件导入三项，导入走首页三点弹窗
         } label: {
-            Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink)
-                .frame(width: 34, height: 34)
-                .background { MangaSoftGlass533(shape: Circle()) }
+            MangaTopCircle580 { MangaTopDots580() }
         }
         .accessibilityLabel("更多")
-        .hit44(4)
+        .hit44(2)
     }
 
     private var emptyState: some View {
@@ -1516,12 +1601,9 @@ struct ShelfView: View {
             }
         }
         .padding(.vertical, 6)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.88))
-                MangaSoftGlass533(shape: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            }
-        }
+        // 582 菜单底衬去玻璃折射：原 88% 白 + MangaSoftGlass533 双层叠加，
+        // interactive 清玻璃折射出文字重影；改 570 实色浅底一层，文字清晰
+        .background { MangaFlat570(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
         .overlay {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(.white.opacity(0.7), lineWidth: 0.8)
@@ -1778,13 +1860,11 @@ struct MangaFavoritesView: View {
     private var topBar: some View {
         HStack {
             Button { dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink)
-                    .frame(width: 34, height: 34)
-                    .background { MangaSoftGlass533(shape: Circle()) }
+                MangaTopCircle580 { MangaTopBack580() }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("返回")
-            .hit44(5)
+            .hit44(2)
             Spacer(minLength: 0)
             layoutToggle
         }
@@ -1798,14 +1878,14 @@ struct MangaFavoritesView: View {
             layoutButton(icon: "list.bullet", label: "竖排排列", active: listLayout) { listLayout = true }
         }
         .padding(3)
-        .background { MangaSoftGlass533(shape: Capsule()) }
+        .mangaTopCapsule580()
     }
 
     private func layoutButton(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button { withAnimation(.snappy) { action() } } label: {
             Image(systemName: icon).font(.system(size: 14, weight: .bold))
                 .foregroundStyle(active ? .white : Ink.ink)
-                .frame(width: 34, height: 28)
+                .frame(width: 36, height: 34)
                 .background { if active { Capsule().fill(Ink.ink) } }
         }
         .buttonStyle(.plain)
@@ -2288,29 +2368,25 @@ struct BookDetailView: View {
         }
         .navigationBarBackButtonHidden()
         // 1.23.262：返回 / ⋯ 不再放系统 toolbar（iOS 26 会给 toolbar 按钮自动套一层玻璃，再加自绘圆底就成了双层圈），
-        // 改成浮在页面顶部的单层玻璃圆按钮，安全区内；1.23.427 改真 Glass.clear
+        // 改成浮在页面顶部的单层圆按钮，安全区内；580 换全页顶角统一设计 MangaTopCircle580
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .top) {
             HStack {
                 Button { dismiss() } label: {
-                    Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(Ink.ink)
-                        .frame(width: 38, height: 38)
-                        .background { MangaSoftGlass533(shape: Circle()) }
+                    MangaTopCircle580 { MangaTopBack580() }
                 }
                 .buttonStyle(.plain)
-                .hit44(3)
+                .hit44(2)
                 .accessibilityLabel("返回")
                 Spacer()
-                // 1.23.430 右上 ⋯ 改自绘玻璃面板（定版图，同详情分镜纸风格），不再用系统 Menu
+                // 1.23.430 右上 ⋯ 改自绘面板（定版图，同详情分镜纸风格），不再用系统 Menu；580 钮面换顶角统一设计
                 Button {
                     withAnimation(.snappy(duration: 0.22)) { showMenu.toggle(); if !showMenu { coverExpanded = false } }
                 } label: {
-                    Image(systemName: "ellipsis").font(Ink.headline).foregroundStyle(Ink.ink)
-                        .frame(width: 38, height: 38)
-                        .background { MangaSoftGlass533(shape: Circle()) }
+                    MangaTopCircle580 { MangaTopDots580() }
                 }
                 .buttonStyle(.plain)
-                .hit44(3)
+                .hit44(2)
                 .accessibilityLabel("更多操作")
             }
             .padding(.horizontal, 16).padding(.top, 4)
@@ -2362,6 +2438,10 @@ struct BookDetailView: View {
         }
         // 1.23.487 作者页走 value 链接 + 栈根 MYZPersonRoute 单份注册，本页不注册 destination
         .onAppear { if !shown { shown = true } }
+        // 579 详情三点自绘菜单同理：打开藏根底栏，暗幕盖满；关/离页恢复
+        // （联网匹配/编辑走系统 sheet，本就盖过底栏，不用藏）
+        .onChange(of: showMenu) { _, open in MangaPopup579.shared.bottomBarHidden = open }
+        .onDisappear { MangaPopup579.shared.bottomBarHidden = false }
     }
 
     // 1.23.430 右上菜单面板（定版图）：玻璃圆角面板，图标玻璃小方块 + 标题/小字 + 箭头，
@@ -2387,12 +2467,9 @@ struct BookDetailView: View {
             }
         }
         .padding(.vertical, 6)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.88))
-                MangaSoftGlass533(shape: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            }
-        }
+        // 582 菜单底衬去玻璃折射：原 88% 白 + MangaSoftGlass533 双层叠加，
+        // interactive 清玻璃折射出文字重影；改 570 实色浅底一层，文字清晰
+        .background { MangaFlat570(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
         .overlay {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(.white.opacity(0.7), lineWidth: 0.8)
@@ -2418,7 +2495,8 @@ struct BookDetailView: View {
                         if destructive {
                             RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Ink.seal.opacity(0.12))
                         } else {
-                            MangaSoftGlass533(shape: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            // 582 图标小方块同去折射：实色浅底
+                            RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.white.opacity(0.88))
                         }
                     }
                 VStack(alignment: .leading, spacing: 1) {
@@ -2582,12 +2660,10 @@ struct MangaVolumePickerView: View {
                 }
                 HStack {
                     Button { dismiss() } label: {
-                        Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(Ink.ink)
-                            .frame(width: 38, height: 38)
-                            .background { MangaSoftGlass533(shape: Circle()) }
+                        MangaTopCircle580 { MangaTopBack580() }
                     }
                     .buttonStyle(.plain)
-                    .hit44(3)
+                    .hit44(2)
                     .accessibilityLabel("返回")
                     Spacer()
                 }
@@ -3431,16 +3507,14 @@ struct MeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // 1.23.575 左上返回玻璃圆钮（深底白箭头，34 同主页规格），退出漫画回媒体库
+                // 1.23.575 左上返回圆钮退出漫画回媒体库；580 换全页顶角统一设计（白圆黑箭头，深底上同样清楚）
                 HStack {
                     Button { onExit575?() } label: {
-                        Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .background { Color.clear.glass(in: Circle()) }
+                        MangaTopCircle580 { MangaTopBack580() }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("返回媒体库")
-                    .hit44(5)
+                    .hit44(2)
                     Spacer(minLength: 0)
                 }
                 .padding(.top, 8)

@@ -614,9 +614,8 @@ struct MYZEditInfoView: View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
                 Text("取消").font(.system(size: 15, weight: .medium)).foregroundStyle(Ink.ink)
-                    .padding(.horizontal, 16).frame(height: 36)
-                    .background { MangaFlat570(shape: Capsule()) }
-                    .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1.2) }
+                    .padding(.horizontal, 16).frame(height: 40)
+                    .mangaTopCapsule580()
             }
             .buttonStyle(.plain)
             Spacer(minLength: 0)
@@ -627,8 +626,8 @@ struct MYZEditInfoView: View {
                 dismiss()
             } label: {
                 Text("保存").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 16).frame(height: 36)
-                    .background(Ink.ink, in: Capsule())
+                    .padding(.horizontal, 16).frame(height: 40)
+                    .mangaTopCapsule580(filled: true)
             }
             .buttonStyle(.plain)
         }
@@ -919,18 +918,16 @@ struct PagePickerView: View {
         VStack(spacing: 5) {
             HStack {
                 Button { dismiss() } label: {
-                    Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(Ink.ink)
-                        .frame(width: 36, height: 36)
-                        .background { MangaSoftGlass533(shape: Circle()) }
+                    MangaTopCircle580 { MangaTopBack580() }
                 }
                 .buttonStyle(.plain)
-                .hit44(1)
+                .hit44(2)
                 .accessibilityLabel("返回")
                 Spacer(minLength: 0)
                 Button { dismiss() } label: {
                     Text("取消").font(Ink.headline).foregroundStyle(Ink.ink)
-                        .padding(.horizontal, 14).frame(height: 36)
-                        .background { MangaSoftGlass533(shape: Capsule()) }
+                        .padding(.horizontal, 16).frame(height: 40)
+                        .mangaTopCapsule580()
                 }
                 .buttonStyle(.plain)
             }

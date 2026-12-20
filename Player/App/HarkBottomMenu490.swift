@@ -28,6 +28,10 @@ struct HarkBottomMenu490: View {
     var onSearch: (() -> Void)? = nil
     /// 532 浅色页可选底衬：底色约70%不透明+上方24渐隐，列表字不再透过玻璃成噪点
     var backing: Color? = nil
+    /// 579 底部弹窗打开时隐藏底栏：弹窗 overlay 在子页内、底栏是根视图
+    /// safeAreaInset，层级上底栏压在弹窗+暗幕之上。隐藏只淡出+停触摸，
+    /// safeAreaInset 占高不变，内容不跳；关弹窗恢复。
+    var hidden: Bool = false
 
     private var fg: Color { dark ? .white : Color(red: 0.16, green: 0.13, blue: 0.11) }
     private var fgDim: Color { fg.opacity(0.62) }
@@ -43,6 +47,10 @@ struct HarkBottomMenu490: View {
                         .allowsHitTesting(false)
                 }
             }
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .accessibilityHidden(hidden)
+            .animation(.snappy(duration: 0.25), value: hidden)
     }
 
     private var menuRow: some View {
@@ -99,9 +107,10 @@ struct HarkBottomMenu490: View {
 extension View {
     /// 1.23.490 全屏频道页套影视同款底部菜单（safeAreaInset 占高，内容自动让位，一页式页面预算随可用高走）
     func harkBottomMenu490(items: [HarkBottomMenuItem490], dark: Bool = false,
-                           onSearch: (() -> Void)? = nil, backing: Color? = nil) -> some View {
+                           onSearch: (() -> Void)? = nil, backing: Color? = nil,
+                           hidden: Bool = false) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            HarkBottomMenu490(items: items, dark: dark, onSearch: onSearch, backing: backing)
+            HarkBottomMenu490(items: items, dark: dark, onSearch: onSearch, backing: backing, hidden: hidden)
         }
     }
 }

@@ -150,7 +150,7 @@ struct MYZPersonView: View {
             ArtistTopGlass(scroll: scroll)
         }
         .hideTopEdge()
-        // 同详情页：不用系统导航栏，浮一个 44×44 玻璃圆返回（墨与纸原有做法），中间是随滚动淡入的小标题
+        // 同详情页：不用系统导航栏，浮一个顶角圆钮返回（580 统一设计），中间是随滚动淡入的小标题
         .navigationBarBackButtonHidden()
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .top) {
@@ -158,13 +158,11 @@ struct MYZPersonView: View {
                 ReadingPersonTitle(scroll: scroll, name: title, color: .white)
                 HStack {
                     Button { dismiss() } label: {
-                        Image(systemName: "chevron.left").font(Ink.headline).foregroundStyle(.white)
-                            .frame(width: 38, height: 38)
-                            .background { Color.clear.glass(in: Circle()) } // 1.23.447 海军蓝底透明清玻璃圆钮
+                        MangaTopCircle580 { MangaTopBack580() } // 580 全页顶角统一设计（白圆黑箭头，引擎背景上同样清楚）
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("返回")
-                    .hit44(3)
+                    .hit44(2)
                     Spacer()
                 }
             }
