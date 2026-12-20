@@ -290,38 +290,55 @@ struct MyFavoritesView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("My Favorites").font(.system(size: 23, weight: .heavy))   // 1.23.303 页标题约屏宽 6.6%
-                    Text("我的收藏 · 共 \(fav.totalCount) 项")
-                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+        // 597 按代码包 1_我的收藏：大标题 32 + 共 N 项 → 随机/播放全部高 44
+        // → 三分类卡（左对齐图标 20/名 15/数 12、内边距 12、圆角 16、间距 8，
+        // 歌曲卡白灰渐变高亮，包内粉渐变按无粉规则改白灰）→ 最近收藏的歌曲
+        // 分区题 20 + 查看全部 → 列表容器行（封面 44、歌名 15、歌手 12、白心 18）。
+        let all = resolvedTracks
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                MusicSubHead597(title: "我的收藏",
+                                sub: "共 \(MusicLG.count(fav.totalCount)) 项")
+                    .padding(.bottom, 16)
+                MusicSubPlayPair597(disabled: all.isEmpty,
+                                    onPlay: { player.play(all) },
+                                    onShuffle: { player.play(all, shuffled: true) })
+                    .padding(.bottom, 14)
+                HStack(spacing: 8) {
+                    card(route: .favoriteTracks, icon: "music.note", title: "歌曲",
+                         count: "\(MusicLG.count(fav.resolvedTrackCount)) 首", on: true)
+                    card(route: .favoriteAlbums, icon: "opticaldisc", title: "专辑",
+                         count: "\(MusicLG.count(fav.resolvedAlbumCount)) 张", on: false)
+                    card(route: .favoriteArtists, icon: "mic", title: "歌手",
+                         count: "\(MusicLG.count(fav.resolvedArtistCount)) 位", on: false)
                 }
-                HStack(spacing: 12) {
-                    card(route: .favoriteTracks, icon: "music.note", title: "歌曲", en: "Songs",
-                         count: "\(fav.resolvedTrackCount) 首")
-                    card(route: .favoriteAlbums, icon: "opticaldisc", title: "专辑", en: "Albums",
-                         count: "\(fav.resolvedAlbumCount) 张")
-                    card(route: .favoriteArtists, icon: "mic.fill", title: "歌手", en: "Artists",
-                         count: "\(fav.resolvedArtistCount) 位")
-                }
-                let all = resolvedTracks
-                let recent = Array(all.prefix(8))
+                let recent = Array(all.prefix(10))
                 if !recent.isEmpty {
                     HStack(alignment: .firstTextBaseline) {
-                        Text("最近收藏的歌曲").font(.system(size: 16.5, weight: .bold))
+                        Text("最近收藏的歌曲").musicSubSection597()
                         Spacer()
-                        NavigationLink(value: MusicRoute.favoriteTracks) { MusicLGSeeAll() }
-                            .buttonStyle(.plain)
+                        NavigationLink(value: MusicRoute.favoriteTracks) {
+                            HStack(spacing: 2) {
+                                Text("查看全部").font(.system(size: 14))
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(Color.white.opacity(0.5))
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .padding(.top, 6)
-                    VStack(spacing: 8) {
+                    .padding(.top, 26).padding(.bottom, 12)
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(recent.enumerated()), id: \.element.id) { i, t in
-                            MusicLGTrackCard(track: t, heart: true) {
+                            MusicSubTrackRow597(track: t, subtitle: t.artist,
+                                                trailing: .heart) {
                                 player.play(all, start: i)
                             }
+                            if i < recent.count - 1 { MusicSubDivider597() }
                         }
                     }
+                    .musicSubList597()
                 } else if fav.totalCount == 0 {
                     VStack(spacing: 10) {
                         Image(systemName: "heart").font(.system(size: 34))
@@ -344,22 +361,34 @@ struct MyFavoritesView: View {
         .navigationTitle("")
     }
 
-    private func card(route: MusicRoute, icon: String, title: String, en: String, count: String) -> some View {
+    private func card(route: MusicRoute, icon: String, title: String,
+                      count: String, on: Bool) -> some View {
         NavigationLink(value: route) {
-            VStack(spacing: 6) {
-                // 1.23.342 收藏标志图标与字体调小：图标 24→19、名 15→13、英文/数量 12→11
-                Image(systemName: icon).font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(MusicGlassTone.accent)
-                    .frame(height: 21)
-                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.white)
-                Text(en).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
-                Text(count).font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.75)).monospacedDigit()
+            VStack(alignment: .leading, spacing: 3) {
+                Image(systemName: icon).font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .padding(.bottom, 3)
+                Text(title).font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.white).lineLimit(1)
+                Text(count).font(.system(size: 12))
+                    .foregroundStyle(MusicSub597.sub).monospacedDigit().lineLimit(1)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .musicGlass(22, tint: MusicGlassTone.accent.opacity(0.10))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background {
+                // 清玻璃垫底；歌曲卡再叠白灰渐变（包内粉渐变改白灰，无粉）
+                ZStack {
+                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                                      tint: Color.white.opacity(0.07), clear: true, rim: false)
+                    if on {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(LinearGradient(colors: [Color.white.opacity(0.22),
+                                                          Color.white.opacity(0.02)],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+                    }
+                }
+            }
         }
         .buttonStyle(.plain)
     }
@@ -460,10 +489,8 @@ struct FavoriteAlbumsView: View {
 struct FavoriteArtistsView: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var store = MusicStore.shared
-    /// 1.23.390 按国家/地区分组：分类后台算完刷新
-    @ObservedObject private var regions = MusicRegions.shared
+    // 595 取消国家/地区分类，平铺列表（收藏顺序）
     @State private var artistCache = MusicDerivedCache<[MusicArtist]>()
-    @State private var groupCache = MusicDerivedCache<[(region: MusicRegion, artists: [MusicArtist])]>()
 
     /// store.artists 每次访问都分组排序；按收藏顺序+曲库指纹缓存
     private var artists: [MusicArtist] {
@@ -479,20 +506,6 @@ struct FavoriteArtistsView: View {
         }
     }
 
-    /// 1.23.390 收藏歌手按国家/地区分类分组（既有严格判定，空组不显示，组内收藏顺序）
-    private var groups: [(region: MusicRegion, artists: [MusicArtist])] {
-        let key = MusicLibKey.mix([MusicLibKey.ids(fav.favoriteArtistOrder),
-                                   MusicLibKey.tracks(store.musicTracks), regions.regionRevision])
-        return groupCache.get(key) {
-            let list = artists
-            let regOf = regions.regions(for: list)
-            return MusicRegion.allCases.compactMap { r in
-                let inRegion = list.filter { (regOf[$0.name] ?? .other) == r }
-                return inRegion.isEmpty ? nil : (region: r, artists: inRegion)
-            }
-        }
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -500,19 +513,9 @@ struct FavoriteArtistsView: View {
                 if artists.isEmpty {
                     empty("还没有收藏歌手", "在歌手页点爱心，喜欢的歌手会收进这里。")
                 } else {
-                    ForEach(groups, id: \.region) { group in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(group.region.title).font(.system(size: 16.5, weight: .bold)).lineLimit(1)
-                                Text("\(group.artists.count) 位").font(.system(size: 12))
-                                    .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
-                                    .monospacedDigit().lineLimit(1)
-                                Spacer(minLength: 0)
-                            }
-                            LazyVStack(spacing: 8) {
-                                ForEach(group.artists) { a in row(a) }
-                            }
-                        }
+                    // 595 平铺：不再按国家/地区分组分节
+                    LazyVStack(spacing: 8) {
+                        ForEach(artists) { a in row(a) }
                     }
                 }
             }

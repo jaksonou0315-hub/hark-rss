@@ -654,19 +654,22 @@ struct MusicRegionRow: View {
     @ObservedObject private var regions = MusicRegions.shared
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var user = MusicUserData.shared
-    @State private var statsCache = MusicDerivedCache<([MusicRegion: Int], [MusicRegion: [String]])>()
+    @State private var statsCache = MusicDerivedCache<([MusicRegion: Int], [MusicRegion: Int], [MusicRegion: [String]])>()
 
     var body: some View {
-        let (cnt, covers) = regionStats()
+        let (cnt, artists, covers) = regionStats()
         let list = MusicRegion.allCases.filter { (cnt[$0] ?? 0) > 0 }
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Text("地区").font(.system(size: 17, weight: .bold)).padding(.top, 10).padding(.bottom, 4)   // 586 节标题统一   // 1.23.351 主页间距收紧
+                // 598 按华语分类代码包 .sec：分区题 20/700、上距 26 下距 12（只此节，覆盖 586 节标题 17）
+                Text("地区").font(.system(size: 20, weight: .bold)).padding(.top, 26).padding(.bottom, 12)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 8) {
+                    LazyHStack(spacing: 14) {   // 598 .hs 横滑间距 14
                         ForEach(list, id: \.self) { r in
-                            NavigationLink(value: MusicRoute.region(r.rawValue)) { card(r, count: cnt[r] ?? 0, covers: covers[r] ?? []) }
-                                .buttonStyle(.plain)
+                            NavigationLink(value: MusicRoute.region(r.rawValue)) {
+                                card(r, count: cnt[r] ?? 0, artists: artists[r] ?? 0, covers: covers[r] ?? [])
+                            }
+                            .buttonStyle(MusicHomeCardPressStyle())
                         }
                     }
                     .padding(.horizontal, 16)
@@ -677,7 +680,7 @@ struct MusicRegionRow: View {
     }
 
     /// 每个地区：歌数 + 最常听 / 歌最多的 3 张专辑封面（1.23.69 卡片上叠几张海报）
-    private func regionStats() -> ([MusicRegion: Int], [MusicRegion: [String]]) {
+    private func regionStats() -> ([MusicRegion: Int], [MusicRegion: Int], [MusicRegion: [String]]) {
         // 全曲库分组统计原来每次 body 都跑；按曲库+地区表+播放次数指纹缓存
         var ph = Hasher(); ph.combine(user.plays.count)
         for (k, v) in user.plays { ph.combine(k); ph.combine(v) }
@@ -687,10 +690,18 @@ struct MusicRegionRow: View {
         return statsCache.get(key) { computeRegionStats() }
     }
 
-    private func computeRegionStats() -> ([MusicRegion: Int], [MusicRegion: [String]]) {
+    private func computeRegionStats() -> ([MusicRegion: Int], [MusicRegion: Int], [MusicRegion: [String]]) {
         var c: [MusicRegion: Int] = [:]
+        var artistSets: [MusicRegion: Set<String>] = [:]
         var regOf: [String: MusicRegion] = [:]
-        for t in store.musicTracks { if let r = regions.byTrack[t.id].flatMap(RegionTag.init(code:)) { c[r.region, default: 0] += 1; regOf[t.id] = r.region } }
+        for t in store.musicTracks {
+            guard let r = regions.byTrack[t.id].flatMap(RegionTag.init(code:)) else { continue }
+            c[r.region, default: 0] += 1; regOf[t.id] = r.region
+            // 598 真实歌手数：专辑歌手优先、去空白小写去重，空名不计
+            let raw = [t.albumArtist, Optional(t.artist)].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
+            let name = raw
+            if !name.isEmpty { artistSets[r.region, default: []].insert(name.lowercased()) }
+        }
         let plays = MusicUserData.shared.plays
         var best: [MusicRegion: [(String, Int)]] = [:]
         for a in store.albums {
@@ -702,32 +713,43 @@ struct MusicRegionRow: View {
             let score = a.tracks.reduce(0) { $0 + (plays[$1.id] ?? 0) } * 100 + a.tracks.count
             best[r, default: []].append((cover, score))
         }
-        return (c, best.mapValues { Array($0.sorted { $0.1 > $1.1 }.map(\.0).prefix(3)) })
+        return (c, artistSets.mapValues(\.count), best.mapValues { Array($0.sorted { $0.1 > $1.1 }.map(\.0).prefix(3)) })
     }
 
-    /// 1.23.94 用户：越来越丑，要小——小胶囊卡：左边一张小封面，右边名字 + 首数，玻璃底
-    /// 1.23.275 液态玻璃小胶囊：方形小封面 + 名字 / 首数，仍是一排横滑
-    private func card(_ r: MusicRegion, count: Int, covers: [String]) -> some View {
-        // 1.23.288 参考图：固定 112 × 48 蓝紫玻璃胶囊卡，左边方形小封面 36，右边 地区名 13 / 「3,210 首」11
-        HStack(spacing: 8) {
+    /// 598 音乐主页底部地区分类按华语分类代码包改（包内无 !important/zoom，单层 CSS 即最终级联）：
+    /// .glass 白 12% → 真 Liquid Glass 2.0 Glass.clear 白 tint 垫内容之下；.list 圆角 18；
+    /// .row 内边距 9/12 间距 12、封面 44 圆角 9、.t1 15/600、.t2 12 白 55% 上距 2。
+    /// 包内 .ar0「3,668 首 · 336 位歌手」两数拆两行防截断，卡高 62→70；卡宽 156 = 12+44+12+76+12，
+    /// 76 容「动漫歌曲」15/600 与五位完整千分位数字。真实地区数据、空地区不显示，假项不加，无粉色。
+    /// 地区分类页（MusicRegionView 华语详情）本身不动。
+    private func card(_ r: MusicRegion, count: Int, artists: Int, covers: [String]) -> some View {
+        HStack(spacing: 12) {
             if let c = covers.first {
-                MusicCover(cover: c, size: 32, corner: 8).musicCoverRim(9)
+                MusicCover(cover: c, size: 44, corner: 9).musicCoverRim(9)
             } else {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
             }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(r.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
-                Text("\(MusicLG.count(count)) 首").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.88)).monospacedDigit()   // 586 完整千分位+调亮
-                    .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.title).font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.tail)
+                Text("\(MusicLG.count(count)) 首").font(.system(size: 12))
+                    .foregroundStyle(Color.white.opacity(0.55)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Text("\(MusicLG.count(artists)) 位歌手").font(.system(size: 12))
+                    .foregroundStyle(Color.white.opacity(0.55)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }
             Spacer(minLength: 0)
         }
-        .padding(.leading, 7).padding(.trailing, 10)
-        .frame(width: 112, height: 48)   // 586 容完整数字
-        .contentShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
-        .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)) }   // 586 淡底无描边
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(width: 156, height: 70)
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background {
+            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
+                              tint: Color.white.opacity(0.12), clear: true, interactive: true)
+        }
     }
 }
 

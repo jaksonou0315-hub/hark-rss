@@ -109,6 +109,8 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     var coverFolder: Bool?
     /// 1.23.71：文件夹里的 cover.mp4 动态封面（Covers 目录里的本地文件名）
     var motionCover: String?
+    /// 1.23.596：歌手文件夹（专辑上级目录）里的动态海报文件，扫描时存进 Covers（本地文件名）
+    var artistMotionCover: String?
     /// 第一次扫到的时间（最近添加专辑）
     var added: Date?
     /// 手动刮削过：之后读标签不再覆盖歌名 / 歌手 / 专辑 / 年份 / 曲序
@@ -606,7 +608,7 @@ final class MusicStore: ObservableObject {
         let ts = tracks.filter { $0.folderId == f.id }
         let ms = mvs.filter { $0.folderId == f.id }
         let fm = FileManager.default
-        for c in Set((ts + ms).flatMap { [$0.cover, $0.motionCover] }.compactMap { $0 }) where !c.hasPrefix("http") {
+        for c in Set((ts + ms).flatMap { [$0.cover, $0.motionCover, $0.artistMotionCover] }.compactMap { $0 }) where !c.hasPrefix("http") {
             let src = coversDir.appendingPathComponent(c), dst = target.coversDir.appendingPathComponent(c)
             if fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dst.path) { try? fm.copyItem(at: src, to: dst) }
         }
@@ -776,6 +778,8 @@ final class MusicStore: ObservableObject {
             var foundMV: [MusicTrack] = []
             var newStamps: [String: String]? = nil
             var skipped: Set<String> = []
+            var artistMotionByDir596: [String: String] = [:]   // 596 歌手文件夹动态海报：目录键 → Covers 文件名
+            var artistTallDirs596: Set<String> = []            // 596 目录里放的是 tall 版动态文件（歌曲直接在歌手文件夹时算歌手海报）
             if let e = p as? EmbyProvider {
                 found = try await e.allAudio(under: folder.dir).map { Self.track(emby: $0, source: s, folder: folder) }
             } else {
@@ -785,6 +789,8 @@ final class MusicStore: ObservableObject {
                 foundMV = r.1
                 newStamps = r.2
                 skipped = r.3
+                artistMotionByDir596 = r.4
+                artistTallDirs596 = r.5
             }
             guard !stopped(folder.id) else { lastResult = "「\(folder.title)」已移除，扫描已停止"; return nil }
             // 没变的末级文件夹没重列：里面的歌原样保留
@@ -797,6 +803,15 @@ final class MusicStore: ObservableObject {
                 let have = Set(found.map(\.id)), haveMV = Set(foundMV.map(\.id))
                 found += tracks.filter { $0.folderId == folder.id && kept($0.dir) && !have.contains($0.id) }
                 foundMV += mvs.filter { $0.folderId == folder.id && kept($0.dir) && !haveMV.contains($0.id) }
+            }
+            // 596 歌手文件夹动态海报：按曲目所在目录的祖先目录就近匹配
+            // （含增量扫描保留的未重列专辑，歌手文件夹新放的动态文件也能补上）
+            if !artistMotionByDir596.isEmpty {
+                for i in found.indices {
+                    if let m = Self.artistMotion596(dir: found[i].dir, byDir: artistMotionByDir596, tallDirs: artistTallDirs596) {
+                        found[i].artistMotionCover = m
+                    }
+                }
             }
             // keep tags this device already read from the files
             let old = Dictionary(tracks.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -864,9 +879,19 @@ final class MusicStore: ObservableObject {
                 if m.cover == nil { m.cover = t.cover }
                 return m
             }
+            // 594/596 文件夹动态封面/歌手动态海报以本次扫描为准同步
+            // （已读标签的旧曲目上面保留旧字段，新放进文件夹的动态文件靠这里补上；
+            // 扫描没取到时不清空，避免 115 慢扫/增量保留把已有动态文件抹掉）
+            var merged596 = merged
+            let foundById596 = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for i in merged596.indices {
+                guard let t = foundById596[merged596[i].id] else { continue }
+                if let m = t.motionCover { merged596[i].motionCover = m }
+                if let m = t.artistMotionCover { merged596[i].artistMotionCover = m }
+            }
             tally.removed = gone.count
             tracks.removeAll { $0.folderId == folder.id }
-            tracks.append(contentsOf: merged)
+            tracks.append(contentsOf: merged596)
             applyGrouping()
             if !remap.isEmpty {
                 MusicUserData.shared.remap(remap)
@@ -917,12 +942,14 @@ final class MusicStore: ObservableObject {
 
     /// stamps 非空 = 增量：修改时间没变的末级文件夹不重列（返回在 skipped 里，调用方保留里面原来的歌）
     private func crawl(_ p: SourceProvider, source s: MediaSource, folder: MusicFolder,
-                       stamps: [String: String]? = nil) async throws -> ([MusicTrack], [MusicTrack], [String: String], Set<String>) {
+                       stamps: [String: String]? = nil) async throws -> ([MusicTrack], [MusicTrack], [String: String], Set<String>, [String: String], Set<String>) {
         let slow = s.kind == .pan115
         var out: [MusicTrack] = []
         var mvOut: [MusicTrack] = []
         var newStamps: [String: String] = [:]
         var skipped: Set<String> = []
+        var artistMotionByDir596: [String: String] = [:]   // 596 每层目录的动态海报（歌手文件夹层用）
+        var artistTallDirs596: Set<String> = []
         // (dir, folder names below the music folder)
         var queue: [(RemoteFile?, [String])] = [(folder.dir, [])]
         var listed = 0
@@ -952,6 +979,16 @@ final class MusicStore: ObservableObject {
                     skipped.insert(key); newStamps[key] = st; continue
                 }
                 queue.append((f, sub))
+            }
+            // 596 歌手文件夹动态海报：每层目录都认（歌手层通常没有音频、只有专辑子文件夹，
+            // 不能等到有音频才记）；tall 版优先，存进 Covers，曲目按祖先目录就近取
+            if folder.k == .music, !slow, let mf = Self.motionCoverFile596(files, artist: true),
+               let saved = await saveMotion(p, mf) {
+                artistMotionByDir596[Self.dirKey(names)] = saved
+                let b = mf.baseName.lowercased()
+                if b == "tall_animated_artwork" || b.hasPrefix("tall_animated_artwork_") || b.hasPrefix("tall_animated_artwork-") {
+                    artistTallDirs596.insert(Self.dirKey(names))
+                }
             }
             // MV：只在「音乐」类型的文件夹里收视频（单独的 MV 文件夹、和歌混放的都算）
             if folder.k == .music {
@@ -1017,7 +1054,7 @@ final class MusicStore: ObservableObject {
             var cover: String?
             if let c = Self.coverFile(files) { cover = await saveCover(p, c) }
             var motion: String?
-            if !slow, let m = files.first(where: { Self.isMotionCoverFile($0) }) { motion = await saveMotion(p, m) }
+            if !slow, let m = Self.motionCoverFile596(files, artist: false) { motion = await saveMotion(p, m) }
             // 和歌曲同名的图片（「01 歌名.jpg」）优先当这首的封面；115 不额外取图
             let sameName: [String: RemoteFile] = slow ? [:] : Dictionary(files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }
                 .map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
@@ -1030,6 +1067,7 @@ final class MusicStore: ObservableObject {
                 t.cover = cover
                 t.coverFolder = cover != nil ? true : nil
                 t.motionCover = motion
+                t.artistMotionCover = Self.artistMotion596(dir: t.dir, byDir: artistMotionByDir596, tallDirs: artistTallDirs596)
                 if let img = sameName[a.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c; t.coverFolder = nil }
                 t.lyrics = Self.lyric(for: a, in: lrcs)
                 if folder.k.spoken { Self.bookify(&t, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name) }
@@ -1037,6 +1075,7 @@ final class MusicStore: ObservableObject {
             }
             for var t in cueTracks {
                 t.motionCover = motion
+                t.artistMotionCover = Self.artistMotion596(dir: t.dir, byDir: artistMotionByDir596, tallDirs: artistTallDirs596)
                 t.cover = cover
                 t.coverFolder = cover != nil ? true : nil
                 out.append(t)
@@ -1044,7 +1083,7 @@ final class MusicStore: ObservableObject {
         }
         // A4 到了 20000 个文件夹上限还没列完的：保留原来的歌，不删
         for (_, n) in queue { skipped.insert(Self.dirKey(n)) }
-        return (out, mvOut, newStamps, skipped)
+        return (out, mvOut, newStamps, skipped, artistMotionByDir596, artistTallDirs596)
     }
 
     /// 1.23.147：同名 .lrc 先精确匹配，不行再按「去掉曲序号、空格、标点、大小写」后的名字匹配
@@ -1073,9 +1112,45 @@ final class MusicStore: ObservableObject {
         return imgs.count == 1 ? imgs[0] : nil
     }
 
-    /// cover.mp4 / folder.mov 之类：专辑动态封面，不当 MV
+    /// cover.mp4 / folder.mov 之类：专辑动态封面，不当 MV。
+    /// 594 加 Apple 动态封面导出名 tall_animated_artwork / animated_artwork
+    /// （含 .mp4/.mov/.m4v 扩展名变体、大小写、_/- 后缀变体如 tall_animated_artwork_1.mp4）
     static func isMotionCoverFile(_ f: RemoteFile) -> Bool {
-        !f.isDir && ["mp4", "mov", "m4v"].contains(f.ext) && ["cover", "folder", "front", "albumart", "封面", "动态封面"].contains(f.baseName.lowercased())
+        guard !f.isDir, ["mp4", "mov", "m4v"].contains(f.ext) else { return false }
+        let b = f.baseName.lowercased()
+        if ["cover", "folder", "front", "albumart", "封面", "动态封面"].contains(b) { return true }
+        return ["tall_animated_artwork", "animated_artwork"].contains {
+            b == $0 || b.hasPrefix($0 + "_") || b.hasPrefix($0 + "-")
+        }
+    }
+
+    /// 594/596 同一文件夹有多个动态文件时挑一个：专辑封面方版优先
+    /// （cover > animated_artwork > tall_animated_artwork），歌手海报竖版优先（反过来）
+    static func motionCoverFile596(_ files: [RemoteFile], artist: Bool) -> RemoteFile? {
+        func rank(_ f: RemoteFile) -> Int {
+            let b = f.baseName.lowercased()
+            let tall = b == "tall_animated_artwork" || b.hasPrefix("tall_animated_artwork_") || b.hasPrefix("tall_animated_artwork-")
+            let square = b == "animated_artwork" || b.hasPrefix("animated_artwork_") || b.hasPrefix("animated_artwork-")
+            if artist { return tall ? 0 : square ? 1 : 2 }
+            return tall ? 2 : square ? 1 : 0
+        }
+        return files.filter { isMotionCoverFile($0) }
+            .sorted { rank($0) < rank($1) }.first
+    }
+
+    /// 596 曲目目录的祖先目录（不含专辑目录本身）里就近找歌手动态海报；
+    /// 音乐库根目录也算（整个文件夹就是一位歌手时动态文件放在根层）
+    static func artistMotion596(dir: String?, byDir: [String: String], tallDirs: Set<String> = []) -> String? {
+        guard let dir, !byDir.isEmpty else { return nil }
+        var parts = dir.split(separator: "/").map(String.init)
+        while parts.count > 1 {
+            parts.removeLast()
+            if let m = byDir["/" + parts.joined(separator: "/")] { return m }
+        }
+        // 歌曲直接放在歌手文件夹里（没有专辑子层）：本层 tall 版动态文件就是歌手海报；
+        // 专辑层普通的 cover.mp4 不冒充歌手海报。根层最后兜底（整个文件夹就是一位歌手时）
+        if tallDirs.contains(dir), let m = byDir[dir] { return m }
+        return byDir["/"]
     }
 
     private func saveMotion(_ p: SourceProvider, _ f: RemoteFile) async -> String? {

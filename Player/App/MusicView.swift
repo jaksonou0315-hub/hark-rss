@@ -337,12 +337,11 @@ struct MusicHomeView: View {
     /// 1.23.279 歌单页右上 ＋（参考图 11）：新建歌单的输入框在 MusicPlaylistsSection 里
     @State private var newPlaylist = false
     @ObservedObject private var user = MusicUserData.shared
-    /// 1.23.390 歌手页按国家/地区分组：分类后台算完要刷新分组
-    @ObservedObject private var regions = MusicRegions.shared
+    // 595 歌手列表取消国家/地区分类平铺，不再观察地区分类
     // 派生结果缓存（歌曲页 filter+sort+字母索引 / 专辑页 / 歌手列表 / MV / 文件夹计数 / 标题计数）
     @State private var songCache = MusicDerivedCache<(list: [MusicTrack], first: [String: String])>()
     @State private var albumCache = MusicDerivedCache<(list: [MusicAlbum], items: [MusicGridItem])>()
-    @State private var artistCache = MusicDerivedCache<[(region: MusicRegion, artists: [MusicArtist])]>()
+    @State private var artistCache = MusicDerivedCache<[MusicArtist]>()
     /// 1.23.390 歌手页背景歌手图（曲目最多歌手的候选图首张，人物照优先）
     @State private var artistBgCache = MusicDerivedCache<String?>()
     @State private var mvCache = MusicDerivedCache<[MusicTrack]>()
@@ -1087,30 +1086,23 @@ struct MusicHomeView: View {
         musicTabBody
     }
 
-    /// 1.23.279 子页面头部（参考图 08 / 09 / 10 / 11 / 12）：大标题（1.23.345 返回胶囊取消，顶部已有返回） + 灰色数量；
-    /// 歌单 / MV 标题居中（右上 ＋ 新建歌单），其余左对齐大标题。顶部通道胶囊不动
+    /// 597 子页面头部按代码包（歌手/歌曲/专辑/MV/歌单五页）：左大标题 32/800
+    /// + 数量副题 14 白 55%（下行），右下操作胶囊（歌手「选择」、歌单「＋ 新建」）；
+    /// 文件夹/OST 不在七页内，保持原标题。顶部返回+右上三点走统一 chrome（530）。
     private var musicTabHeader: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if tab == 4 || tab == 6 {
-                centeredTabHeader
-            } else {
-                if tab == 1 {
-                    // 1.23.390 「歌手」标题上提与右上「选择」同一行平行（原选择在上一行、标题在下一行）；
-                    // 数量跟标题同行，文字数字浅灰
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text("歌手").font(.system(size: 23, weight: .heavy)).lineLimit(1)
-                        if let c = tabCount {
-                            Text(c).font(.system(size: 13))
-                                .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
-                                .monospacedDigit().lineLimit(1)
-                        }
-                        Spacer(minLength: 8)
+            if [0, 1, 2, 4, 6].contains(tab) {
+                MusicSubHead597(title: Self.tabTitles[tab] ?? "", sub: tabCount) {
+                    if tab == 1 {
                         artistPickButtons
+                    } else if tab == 4 {
+                        MusicSubAct597(title: "＋ 新建") { newPlaylist = true }
+                            .accessibilityLabel("新建歌单")
                     }
-                } else {
-                    MusicLGPageTitle(title: Self.tabTitles[tab] ?? "", count: tabCount, width: contentW,
-                                     inlineCount: tab == 0 || tab == 7)
                 }
+            } else {
+                MusicLGPageTitle(title: Self.tabTitles[tab] ?? "", count: tabCount, width: contentW,
+                                 inlineCount: tab == 7)
             }
         }
         .buttonStyle(.plain)
@@ -1123,27 +1115,6 @@ struct MusicHomeView: View {
             }
             Button("取消", role: .cancel) {}
         } message: { Text("只改归类，不改歌曲标签；歌曲、专辑、MV 都归到这位歌手。可在歌手页 ⋯ 里取消合并。") }
-    }
-
-    private var centeredTabHeader: some View {
-        HStack(alignment: .center, spacing: 8) {
-            // 1.23.345 返回圆钮取消（顶部已有返回），留等宽占位保标题居中
-            Color.clear.frame(width: 44, height: 44)
-            Spacer(minLength: 4)
-            VStack(spacing: 2) {
-                Text(Self.tabTitles[tab] ?? "").font(.system(size: MusicLG.centerTitle * MusicLG.k(contentW), weight: .heavy)).lineLimit(1)
-                if let c = tabCount { Text(c).font(.system(size: 15)).foregroundStyle(.white.opacity(0.5)).monospacedDigit() }
-            }
-            Spacer(minLength: 4)
-            if tab == 4 {
-                Button { newPlaylist = true } label: { MusicLGCircle(icon: "plus") }
-                    .hit44(3)
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("新建歌单")
-            } else {
-                Color.clear.frame(width: 44, height: 44)
-            }
-        }
     }
 
     /// 标题下的数量（真实数）；artists/albums 每次访问都要分组排序，缓存到曲库变化为止
@@ -1170,11 +1141,14 @@ struct MusicHomeView: View {
 
     @ViewBuilder private var artistPickButtons: some View {
         if let sel = artistPick {
-            Button("合并（\(sel.count)）") { askMerge = true }
-                .font(.system(size: 15, weight: .semibold)).disabled(sel.count < 2)
-            Button("取消") { artistPick = nil }.font(.system(size: 15))
+            HStack(spacing: 8) {
+                MusicSubAct597(title: "合并（\(sel.count)）", disabled: sel.count < 2) {
+                    askMerge = true
+                }
+                MusicSubAct597(title: "取消") { artistPick = nil }
+            }
         } else {
-            Button("选择") { artistPick = [] }.font(.system(size: 15, weight: .semibold))
+            MusicSubAct597(title: "选择") { artistPick = [] }
         }
     }
 
@@ -1268,8 +1242,19 @@ struct MusicHomeView: View {
     private var albumSort: MusicLGAlbumSort? { MusicLGAlbumSort(rawValue: albumSortRaw) }
 
     @ViewBuilder private var albumPage: some View {
-        albumSortChips
-        albumGrid(cachedAlbums.items)
+        // 597 按代码包 4_专辑：排序胶囊下距 16 → 两列封面网格
+        VStack(alignment: .leading, spacing: 0) {
+            albumSortChips597.padding(.bottom, 16)
+            albumGrid(cachedAlbums.items, sub597: true)
+        }
+    }
+
+    /// 597 专辑排序胶囊：自然宽左对齐、无图标（包内四颗）；再点选中的回到原顺序，功能不变
+    private var albumSortChips597: some View {
+        MusicSubChips597(items: MusicLGAlbumSort.allCases.map(\.rawValue),
+                         selected: albumSort?.rawValue) { raw in
+            albumSortRaw = albumSortRaw == raw ? "" : raw
+        }
     }
 
     /// 1.23.585 OST 页：全部音乐专辑里只显示 OST（判定见 MusicAlbum.isOST585），
@@ -1291,7 +1276,7 @@ struct MusicHomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 60).padding(.horizontal, 32)
         } else {
-            albumGrid(sorted.map { .album($0) })
+            albumGrid(sorted.map { .album($0) }, sub597: false)   // OST 不在七页内，保持原样
         }
     }
 
@@ -1339,26 +1324,52 @@ struct MusicHomeView: View {
     }
 
     /// 手机两列（参考图 09）；iPad regular 宽 ≥ 560 自适应（每张 ≥ 170）
-    private var albumCols: [GridItem] {
-        if hSize == .regular && contentW >= 560 { return [GridItem(.adaptive(minimum: 150), spacing: 14, alignment: .top)] }
-        return [GridItem(.flexible(), spacing: 13, alignment: .top), GridItem(.flexible(), spacing: 13, alignment: .top)]
+    private func albumCols(sub597: Bool) -> [GridItem] {
+        // 597 列距 14；OST 原 13。iPad 自适应列不变
+        let gap: CGFloat = sub597 ? 14 : 13
+        if hSize == .regular && contentW >= 560 { return [GridItem(.adaptive(minimum: 150), spacing: gap, alignment: .top)] }
+        return [GridItem(.flexible(), spacing: gap, alignment: .top), GridItem(.flexible(), spacing: gap, alignment: .top)]
     }
 
-    @ViewBuilder private func albumGrid(_ items: [MusicGridItem]) -> some View {
-        LazyVGrid(columns: albumCols, spacing: 13) {
+    @ViewBuilder private func albumGrid(_ items: [MusicGridItem], sub597: Bool) -> some View {
+        // 597 行距 20；OST 原 13
+        LazyVGrid(columns: albumCols(sub597: sub597), spacing: sub597 ? 20 : 13) {
             ForEach(items) { item in
                 switch item {
                 case .series(let s):
-                    NavigationLink(value: MusicRoute.series(s.id)) { MusicSeriesTile(series: s) }.buttonStyle(.plain)
+                    NavigationLink(value: MusicRoute.series(s.id)) {
+                        MusicSeriesTile(series: s, sub597: sub597)
+                    }.buttonStyle(.plain)
                         .lockedContextMenu { MusicSeriesMenu(series: s) }
                 case .album(let a):
-                    albumTile(a)
+                    albumTile(a, sub597: sub597)
                 }
             }
         }
     }
 
-    @ViewBuilder private func albumTile(_ a: MusicAlbum) -> some View {
+    @ViewBuilder private func albumTile(_ a: MusicAlbum, sub597: Bool) -> some View {
+        // 597 按代码包 4_专辑：方封面圆角 14 + 高光边（封面只高光边、不盖玻璃）、
+        // 阴影黑 35% 半径 20 下移 8、专辑名 15/600 左对齐上距 9、
+        // 次行「歌手 · 年份」12 白 55% 上距 2（无年份只歌手，不写假年份）。
+        // OST（sub597=false）保持原玻璃叠层居中卡。
+        let tile597 = VStack(alignment: .leading, spacing: 0) {
+            MusicCover(cover: a.cover, corner: 14, gen: (a.title, a.artist))
+                .musicZoomSource(a.id, row: "grid", corner: 14)
+                .musicCoverRim(14)
+                .overlay(alignment: .topTrailing) {
+                    if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
+                }
+                .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
+            Text(a.title.isEmpty ? "未知专辑" : a.title)
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.white)
+                .lineLimit(1).truncationMode(.tail).padding(.top, 9)
+            Text([ArtistAlias.display(a.artist), a.year.map(String.init)]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.system(size: 12)).foregroundStyle(MusicSub597.sub)
+                .lineLimit(1).truncationMode(.tail).padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         let tile = VStack(spacing: 3) {
             // 1.23.362 玻璃叠层照参考图：底长方形玻璃近满列宽，字体大小统一 13
             MusicAlbumGlassStack {
@@ -1379,9 +1390,11 @@ struct MusicHomeView: View {
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
         if selecting {
-            Button { toggle(a.id) } label: { tile }.buttonStyle(.plain)
+            Button { toggle(a.id) } label: { if sub597 { tile597 } else { tile } }.buttonStyle(.plain)
         } else {
-            NavigationLink(value: MusicZoom.route(a.id, "grid")) { tile }.buttonStyle(.plain)
+            NavigationLink(value: MusicZoom.route(a.id, "grid")) {
+                if sub597 { tile597 } else { tile }
+            }.buttonStyle(.plain)
                 .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil) }
         }
     }
@@ -1403,52 +1416,42 @@ struct MusicHomeView: View {
         }
     }
 
-    /// 1.23.390 歌手按国家/地区分类分组（既有严格判定：华语/K-Pop/J-Pop/T-Pop/V-Pop/
-    /// 欧美/拉丁/东南亚/动漫歌曲/其他，空组不显示，组内原顺序）；分类后台算完靠 revision 刷新
+    /// 595 歌手列表取消国家/地区分类，平铺网格（原顺序）；
+    /// 选择/长按合并（artistTile 长按菜单）/右上三点功能保留不变
     private var artistList: some View {
         let g = MusicLayout.artistGrid(contentW, hSize, phoneInset: 40 + 28)
         let side: CGFloat = g.side
-        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), q.hashValue, regions.regionRevision])
-        let groups: [(region: MusicRegion, artists: [MusicArtist])] = artistCache.get(key) {
-            let list = store.artists.filter { match($0.name) }
-            let regOf = regions.regions(for: list)
-            return MusicRegion.allCases.compactMap { r in
-                let inRegion = list.filter { (regOf[$0.name] ?? .other) == r }
-                return inRegion.isEmpty ? nil : (region: r, artists: inRegion)
-            }
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), q.hashValue])
+        let list: [MusicArtist] = artistCache.get(key) {
+            store.artists.filter { match($0.name) }
         }
-        return VStack(alignment: .leading, spacing: 16) {
-            ForEach(groups, id: \.region) { group in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(group.region.title).font(.system(size: 16.5, weight: .bold)).lineLimit(1)
-                        Text("\(group.artists.count) 位").font(.system(size: 12))
-                            .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
-                            .monospacedDigit().lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    LazyVGrid(columns: g.cols, spacing: 13) {
-                        ForEach(group.artists) { a in artistTile(a, side: side) }
-                    }
-                }
-            }
+        // 597 按代码包 2_歌手：4 列、列距 10、行距 18、圆头像外径 76
+        // （side 上限 68 + 环 8 = 76，440/393 屏都满格）；595 平铺不回退，
+        // 包内华语/欧美等地区胶囊与 595 冲突，不加（地区分类页不动）。
+        let cols597 = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
+                            count: g.cols.count)
+        return LazyVGrid(columns: cols597, spacing: 18) {
+            ForEach(list) { a in artistTile(a, side: side) }
         }
     }
 
     @ViewBuilder
     private func artistTile(_ a: MusicArtist, side: CGFloat) -> some View {
-        let tile = VStack(spacing: 4) {
+        // 597 名 12.5/600 上距 7、专辑数 11 白 55% 上距 2，居中截断；
+        // 头像保留厚清玻璃环（既有规则），包内细环+图放大 1.22 不换组件
+        let tile = VStack(spacing: 0) {
             MusicHomeArtistAvatar(name: a.name,
                                   candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
                                   side: side)
                 .overlay(alignment: .topTrailing) {
                     if let sel = artistPick { MusicCheck(on: sel.contains(a.name)).background(Circle().fill(.black.opacity(0.35))) }
                 }
-            Text(ArtistAlias.display(a.name)).font(.system(size: 12, weight: .medium))
-                .lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
+            Text(ArtistAlias.display(a.name)).font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Color.white)
+                .lineLimit(1).truncationMode(.tail).padding(.top, 7)
             Text("\(a.albums.count) 张专辑").font(.system(size: 11))
-                .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70)).lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .foregroundStyle(MusicSub597.sub).lineLimit(1)
+                .padding(.top, 2)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
@@ -1525,10 +1528,18 @@ struct MusicHomeView: View {
     }
 
     private var songPage: some View {
+        // 597 按代码包 3_歌曲：随机/播放全部高 44 下距 14 → 排序胶囊下距 16
+        // → 列表容器（行封面 44、歌名 15、歌手 · 专辑 12、格式牌、三点）。
+        // 排序选中态是用户真实偏好（包内「年份」只是示例态，不改默认）。
         let list: [MusicTrack] = cachedSongs.list
-        return VStack(alignment: .leading, spacing: 14) {
-            MusicLGPlayPair(disabled: list.isEmpty, onPlay: { player.play(list) }, onShuffle: { player.play(list, shuffled: true) })
-            MusicLGChipRow(items: MusicLGSongSort.allCases.map(\.rawValue), selected: songSort.rawValue, stretch: contentW < 700) { songSortRaw = $0 }
+        return VStack(alignment: .leading, spacing: 0) {
+            MusicSubPlayPair597(disabled: list.isEmpty,
+                                onPlay: { player.play(list) },
+                                onShuffle: { player.play(list, shuffled: true) })
+                .padding(.bottom, 14)
+            MusicSubChips597(items: MusicLGSongSort.allCases.map(\.rawValue),
+                             selected: songSort.rawValue) { songSortRaw = $0 }
+                .padding(.bottom, 16)
             songList(list)
         }
     }
@@ -1537,17 +1548,20 @@ struct MusicHomeView: View {
         let shown: [MusicTrack] = Array(list.prefix(3000))
         return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, t in
-                MusicLGSongRow(track: t,
-                               select: MusicSelect(on: selecting, picked: picked.contains(t.id), toggle: { toggle(t.id) },
-                                                   begin: { picked = [t.id]; selecting = true })) { player.play(list, start: i) }
-                    .id(t.id)   // 1.23.305 右侧字母索引跳转锚点
-                if i < shown.count - 1 {
-                    Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 60).padding(.trailing, 12)
+                MusicSubTrackRow597(track: t,
+                                    subtitle: [t.artist, t.album].filter { !$0.isEmpty }
+                                        .joined(separator: " · "),
+                                    trailing: .formatMenu,
+                                    select: MusicSelect(on: selecting, picked: picked.contains(t.id),
+                                                        toggle: { toggle(t.id) },
+                                                        begin: { picked = [t.id]; selecting = true })) {
+                    player.play(list, start: i)
                 }
+                .id(t.id)   // 1.23.305 右侧字母索引跳转锚点
+                if i < shown.count - 1 { MusicSubDivider597() }
             }
         }
-        .padding(.vertical, 8).padding(.horizontal, 4)
-        .musicRowStatic(26)   // 整表大背景真清玻璃（465）
+        .musicSubList597()   // 597 列表容器清玻璃圆角 18
     }
 
     /// 1.23.305 歌曲页字母索引：只在名称排序时显示（调用处已挡非名称排序），
@@ -1608,11 +1622,14 @@ struct MusicHomeView: View {
         let key = MusicLibKey.mix([MusicLibKey.tracks(store.mvs), mvSort.hashValue])
         let list: [MusicTrack] = mvCache.get(key) { computeMVList() }
         let all: [MusicTrack] = store.mvs
-        return VStack(alignment: .leading, spacing: 14) {
+        // 597 按代码包 5_MV：胶囊下距 16 → 两列 16:9 网格（行距 18 列距 12）
+        return VStack(alignment: .leading, spacing: 0) {
             if !all.isEmpty {
-                MusicLGChipRow(items: ["全部", "按歌手", "最近添加", "其他"], selected: mvSort) { mvSort = $0 }   // 1.23.305 参考图四颗胶囊
+                MusicSubChips597(items: ["全部", "按歌手", "最近添加", "其他"],
+                                 selected: mvSort) { mvSort = $0 }
+                    .padding(.bottom, 16)
             }
-            MusicMVGrid(list: list)
+            MusicMVGrid(list: list, sub597: true)
         }
     }
 
@@ -2010,28 +2027,44 @@ struct MusicPlaylistsSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            row(.favorites, "我的收藏", "heart.fill", MusicGlassTone.accent, fav.totalCount)
-            row(.recent, "最近播放", "clock.fill", .orange, user.recent.count)
-            row(.offline, "已缓存到本机", "arrow.down.circle.fill", .green, offline.musicCachedIds.count)
-            Text("歌单").font(.system(size: 16.5, weight: .bold)).padding(.top, 12)
+        // 597 按代码包 6_歌单：三入口进一个列表容器（图标方块 36 圆角 10
+        // 白 9%、题 15/600、数 12 白 55%、分隔线左 60）→「我的歌单」分区题
+        // 20 上距 26 下距 12 → 空状态卡（白 5% 清玻璃圆角 18、内边距 26/20、
+        // 图标 26、题 15/600、说明 12 居中）或歌单列表容器 → 底部说明 12
+        // 白 40% 居中上距 16。新建走页头「＋ 新建」（包内位置），
+        // 原底部新建胶囊与之重复，去掉；输入框功能不变。
+        // 心形图标包内粉色按无粉规则改白，时钟橙/缓存绿保留。
+        VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                row(.favorites, "我的收藏", "heart.fill", Color.white, fav.totalCount)
+                MusicSubDivider597(leading: 60)
+                row(.recent, "最近播放", "clock", Color(red: 1, green: 162 / 255, blue: 74 / 255),
+                    user.recent.count)
+                MusicSubDivider597(leading: 60)
+                row(.offline, "已缓存到本机", "arrow.down",
+                    Color(red: 76 / 255, green: 211 / 255, blue: 138 / 255),
+                    offline.musicCachedIds.count)
+            }
+            .musicSubList597()
+            Text("我的歌单").musicSubSection597()
+                .padding(.top, 26).padding(.bottom, 12)
             if user.playlists.isEmpty {
                 emptyState
+            } else {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(user.playlists.enumerated()), id: \.element.id) { i, pl in
+                        row(.playlist(pl.id), pl.name, "music.note.list",
+                            Color.white.opacity(0.75), pl.tracks.count)
+                        if i < user.playlists.count - 1 { MusicSubDivider597(leading: 60) }
+                    }
+                }
+                .musicSubList597()
             }
-            ForEach(user.playlists) { p in
-                row(.playlist(p.id), p.name, "music.note.list", Color.white.opacity(0.75), p.tracks.count)
-            }
-            Button { name = ""; naming = true } label: {
-                Label("新建歌单", systemImage: "plus").font(.system(size: 13.5, weight: .bold)).foregroundStyle(Color.black)   // 1.23.464 白胶囊配黑字
-                    .frame(maxWidth: 268).frame(height: 40)
-                    .contentShape(Capsule())
-                    .musicGlassCapsule(true, tint: MusicGlassTone.accent)
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 18)
             Text("收藏、最近播放和歌单跟着「多设备同步」存到主盘；Emby / Jellyfin 的歌只存在本机。")
-                .font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 8)
+                .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.4))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 16)
         }
         .onChange(of: naming) { _, v in if v { name = "" } }
         .alert("新建歌单", isPresented: $naming) {
@@ -2042,37 +2075,43 @@ struct MusicPlaylistsSection: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 6) {
             Image(systemName: "music.note.list")
-                .font(.system(size: 46, weight: .semibold))
-                .foregroundStyle(LinearGradient(colors: [Color.white, Color.white.opacity(0.55)], startPoint: .top, endPoint: .bottom))
-                .frame(width: 132, height: 132)
-                .background {
-                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 34, style: .continuous),
-                                      tint: Color.white.opacity(0.22), clear: true, glow: true)
-                }
-                .padding(.bottom, 6)
-            Text("还没有歌单").font(.system(size: 16.5, weight: .bold))
-            Text("点右上角 + 新建一个，或长按歌曲 / 专辑 ›「加入歌单」").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                .font(.system(size: 26, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.6))
+            Text("还没有歌单").font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.white).padding(.top, 4)
+            Text("点右上角「新建」，或长按歌曲、专辑选「加入歌单」")
+                .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.6))
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 26)
+        .padding(.vertical, 26).padding(.horizontal, 20)
+        .background {
+            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
+                              tint: Color.white.opacity(0.05), clear: true, rim: false)
+        }
     }
 
     private func row(_ r: MusicRoute, _ title: String, _ icon: String, _ color: Color, _ n: Int) -> some View {
         NavigationLink(value: r) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(color).frame(width: 38, height: 38)
-                    .musicRowStatic(12)
-                Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                Spacer()
-                Text("\(n)").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).monospacedDigit()
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
+                Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(color).frame(width: 36, height: 36)
+                    .background {
+                        MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous),
+                                          tint: Color.white.opacity(0.09), clear: true, rim: false)
+                    }
+                Text(title).font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.white).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 8)
+                Text("\(MusicLG.count(n))").font(.system(size: 12))
+                    .foregroundStyle(MusicSub597.sub).monospacedDigit()
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.55))
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, 12).padding(.vertical, 9)
             .contentShape(Rectangle())
-            .musicRowStatic()
         }
         .buttonStyle(.plain)
     }
@@ -2090,6 +2129,7 @@ struct MusicListView: View {
     @ObservedObject private var player = MusicPlayer.shared
     @State private var listCache = MusicDerivedCache<[MusicTrack]>()
     @State private var favSortRecent = true   // 1.23.305 我喜欢的排序胶囊：最近添加 / 名称
+    @State private var recentRange597 = "今天"   // 597 最近播放 今天/本周/更早筛选
     @State private var renaming = false
     @State private var name = ""
     @State private var confirmDelete = false
@@ -2141,8 +2181,13 @@ struct MusicListView: View {
         let mov: ((IndexSet, Int) -> Void)? = (pid != nil && list.count == (playlist?.tracks.count ?? -1)) ? { from, to in
             if let pid { user.move(from: from, to: to, in: pid) }
         } : nil
-        // 1.23.279 参考图 06：大玻璃图块 + 标题 + 「N 首 · 时长」→ 播放 / 随机 → 每首一张行卡（收藏页右边白色心）；
-        // 仍是 List：左滑删除、编辑排序照旧
+        // 597 最近播放按代码包 7_最近播放单独走 ScrollView（本页原不可左滑删除，
+        // 无功能损失）；收藏/缓存/歌单详情不在七页内，保持 1.23.279 List 原样：
+        // 大玻璃图块 + 标题 + 「N 首 · 时长」→ 播放 / 随机 → 行卡，左滑删除、编辑排序照旧
+        Group {
+        if route == .recent {
+            recentBody597(list)
+        } else {
         List { Group {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
@@ -2181,7 +2226,9 @@ struct MusicListView: View {
                     Text("有 \(p.tracks.count - list.count) 首在这台设备没添加的文件源里。")
                 }
             }
-        }.glassRows() }.glassPage(unified: true)   // 1.23.348 与主页统一（收藏/最近/缓存/歌单详情）
+        }.glassRows() }
+        }
+        }.glassPage(unified: true)   // 1.23.348 与主页统一（收藏/最近/缓存/歌单详情）
         .overlay {
             if showMenu554 { listMenuSheet554(list) }
         }
@@ -2207,6 +2254,67 @@ struct MusicListView: View {
         }
         .confirmationDialog("清空最近播放？播放次数不受影响。", isPresented: $confirmClear554, titleVisibility: .visible) {
             Button("清空", role: .destructive) { user.clearRecent() }
+        }
+    }
+
+    // MARK: 597 最近播放（代码包 7_最近播放）
+    // 大标题 32 +「N 首 · 总时长」→ 随机/播放全部高 44 下距 14 →
+    // 今天/本周/更早胶囊下距 16 → 列表容器行（封面 44、歌名 15、歌手 12、
+    // 时长 12、三点）。筛选按本机 playLog 每首最近一次播放时间真实分档：
+    // 今天 = 今日 0 点后，本周 = 本周（系统周历）内，更早 = 其余
+    // （含多设备同步过来、本机无播放记录的）。播放按钮播当前筛选列表。
+    // 右上三点底部弹窗（清空最近播放等）走既有 listMenuSheet554，不变。
+    private func recentFiltered597(_ list: [MusicTrack]) -> [MusicTrack] {
+        var last: [String: Date] = [:]
+        for m in user.playLog { if (last[m.id] ?? .distantPast) < m.at { last[m.id] = m.at } }
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
+        let weekStart = cal.dateInterval(of: .weekOfYear, for: Date())?.start ?? todayStart
+        return list.filter { t in
+            let at = last[t.id]
+            switch recentRange597 {
+            case "今天": return (at ?? .distantPast) >= todayStart
+            case "本周": return (at ?? .distantPast) >= weekStart
+            default: return (at ?? .distantPast) < weekStart
+            }
+        }
+    }
+
+    private func recentBody597(_ list: [MusicTrack]) -> some View {
+        let shown = recentFiltered597(list)
+        let secs: Double = list.compactMap(\.duration).reduce(0, +)
+        let meta: String = ["\(MusicLG.count(list.count)) 首", MusicLG.total(secs)]
+            .compactMap { $0 }.joined(separator: " · ")
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                MusicSubHead597(title: "最近播放", sub: meta)
+                    .padding(.bottom, 16)
+                MusicSubPlayPair597(disabled: shown.isEmpty,
+                                    onPlay: { player.play(shown) },
+                                    onShuffle: { player.play(shown, shuffled: true) })
+                    .padding(.bottom, 14)
+                MusicSubChips597(items: ["今天", "本周", "更早"],
+                                 selected: recentRange597) { recentRange597 = $0 }
+                    .padding(.bottom, 16)
+                if shown.isEmpty {
+                    Text(list.isEmpty ? "还没有播放记录" : "\(recentRange597)还没有播放记录")
+                        .font(.system(size: 13)).foregroundStyle(MusicSub597.sub)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 36)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { i, t in
+                            MusicSubTrackRow597(track: t, subtitle: t.artist,
+                                                trailing: .durationMenu) {
+                                player.play(shown, start: i)
+                            }
+                            if i < shown.count - 1 { MusicSubDivider597() }
+                        }
+                    }
+                    .musicSubList597()
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
         }
     }
 

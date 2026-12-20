@@ -289,22 +289,6 @@ struct MusicLGBars: View {
     }
 }
 
-/// 文件格式小牌（FLAC / MP3 …，参考图 08）；不认识的扩展名不显示。长列表每行一枚：静态深紫面 + 高光描边，不真玻璃
-struct MusicLGFormatBadge: View {
-    var track: MusicTrack
-    private static let known: Set<String> = ["flac", "alac", "m4a", "mp3", "aac", "wav", "aiff", "aif", "ape", "wv", "dsf", "dff", "ogg", "opus"]
-    var body: some View {
-        let e: String = track.file.ext
-        if Self.known.contains(e) {
-            Text(e == "m4a" ? "M4A" : e.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.75))
-                .padding(.horizontal, 6).frame(height: 20)
-                .background { MusicRowStaticSurface(shape: RoundedRectangle(cornerRadius: 5, style: .continuous)) }
-        }
-    }
-}
-
 /// 专辑排序（专辑列表页的胶囊；nil = 原来的顺序）
 enum MusicLGAlbumSort: String, CaseIterable, Identifiable {
     case name = "名称", artist = "歌手", year = "年份", added = "最近添加"
@@ -348,65 +332,6 @@ enum MusicLGSongSort: String, CaseIterable, Identifiable {
         case .year: return list.sorted { ($0.year ?? 0) > ($1.year ?? 0) }
         case .added: return list.sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
         }
-    }
-}
-
-/// 歌曲页的一行（参考图 08）：封面（正在放 = 白色小柱）/ 歌名 / 歌手 · 专辑 / 格式小牌 / ⋯；整表静态深紫大卡里一行一行，细分隔线，正在播放行底静态白灰面
-struct MusicLGSongRow: View {
-    var track: MusicTrack
-    var select: MusicSelect? = nil
-    var cover: CGFloat = MusicLG.rowCover
-    var action: () -> Void
-    @ObservedObject private var player = MusicPlayer.shared
-    @ObservedObject private var offline = MusicOffline.shared
-
-    var body: some View {
-        let now: Bool = player.current?.id == track.id
-        let sel: Bool = select?.on == true
-        HStack(spacing: 10) {
-            Button { if sel { select?.toggle() } else { action() } } label: { main(now: now, sel: sel) }
-                .buttonStyle(.plain)
-            if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
-            MusicLGFormatBadge(track: track)
-            if !sel {
-                TrackMenu550Button(track: track) {
-                    Image(systemName: "ellipsis").font(.system(size: 13.5, weight: .bold)).foregroundStyle(.white.opacity(0.85))
-                        .frame(width: 36, height: 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("更多").hit44(2)
-            }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 2)
-        .background {
-            if now {
-                MusicRowStaticSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), on: true, glow: true)
-            }
-        }
-        .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
-    }
-
-    private func main(now: Bool, sel: Bool) -> some View {
-        HStack(spacing: 12) {
-            if sel { MusicCheck(on: select?.picked == true) }
-            ZStack {
-                MusicCover(cover: track.cover, size: cover, corner: 9)
-                if now {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.black.opacity(0.45))
-                        .frame(width: cover, height: cover)
-                    MusicLGBars(playing: player.playing)
-                }
-            }
-            .musicCoverRim(9)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(track.title).font(.system(size: 13.5, weight: .medium))  .lineLimit(1).minimumScaleFactor(0.75) // 1.23.545 定高行收一号字保垂直居中不贴边
-                    .foregroundStyle(Color.white)
-                Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
     }
 }
 

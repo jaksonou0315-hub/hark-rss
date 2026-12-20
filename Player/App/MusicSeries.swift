@@ -186,7 +186,36 @@ enum MusicSeriesIndex {
 
 struct MusicSeriesTile: View {
     var series: MusicSeries
+    /// 597 专辑页系列卡与专辑卡同款（方封面圆角 14、题 15/600 左对齐上距 9、
+    /// 次行 12 白 55% 上距 2，集数牌保留）；OST 页保持原玻璃叠层居中卡
+    var sub597 = false
     var body: some View {
+        if sub597 {
+            VStack(alignment: .leading, spacing: 0) {
+                MusicCover(cover: series.cover, corner: 14)
+                    .musicCoverRim(14)
+                    .overlay(alignment: .bottomTrailing) {
+                        Text("\(series.albums.count)")
+                            .font(.caption.bold()).foregroundStyle(.white)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.30)) }
+                            .padding(6)
+                    }
+                    .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
+                Text(series.title).font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.white).lineLimit(1).truncationMode(.tail)
+                    .padding(.top, 9)
+                Text(MusicSeriesView.summary(series)).font(.system(size: 12))
+                    .foregroundStyle(MusicSub597.sub).lineLimit(1).truncationMode(.tail)
+                    .padding(.top, 2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            legacyTile
+        }
+    }
+
+    private var legacyTile: some View {
         // 1.23.279 和专辑列表同款（1.23.362 玻璃叠层）+ 居中两行字
         VStack(spacing: 3) {
             // 1.23.362 与专辑同款玻璃叠层，字体大小统一 13

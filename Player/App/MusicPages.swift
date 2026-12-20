@@ -989,7 +989,7 @@ struct MusicArtistView: View {
             HStack(alignment: .top, spacing: 8) {
                 ScrollView {
                     VStack(spacing: 0) {
-                        artistPhoto(heroHi, heroCover, side: artistLeftW - 56).padding(.top, 16)
+                        artistPhoto(heroHi, heroCover, side: artistLeftW - 56, name: name, albums: albums).padding(.top, 16)
                         artistHead(name: name, all: all).padding(.top, 18)
                         if let a = latest { artistLatest(a) }
                     }
@@ -1010,6 +1010,9 @@ struct MusicArtistView: View {
                 // 1.23.111 仿 Apple Music 歌手页：大头图 → 最新发行 → 歌曲排行 → 专辑 / 单曲与 EP / 参与作品 / MV
                 MusicCoverFill(cover: heroHi, fallback: heroCover, hiRes: true)
                     .frame(width: w, height: heroH)
+                    // 596 动态海报优先叠静态大图（本地歌手文件夹 > Apple editorialVideo；
+                    // 静音循环、淡入、不吃点击，下面的渐变融底和名字文字都在它上面，不挡字）
+                    .overlay { ArtistMotionOverlay596(name: name, albums: albums) }
                     .clipped()
                     // 1.23.493 大图底部融进 Cinematic 背景：图本身独立完整，只在最下段渐变到黑，
                     // 与封面模糊底的黑渐变衔接，无 navy 横带分界
@@ -1578,9 +1581,12 @@ struct MusicArtistView: View {
         return mWidth > 0 ? mWidth : Device.windowSize.width
     }
 
-    private func artistPhoto(_ hi: String?, _ fallback: String?, side: CGFloat) -> some View {
+    private func artistPhoto(_ hi: String?, _ fallback: String?, side: CGFloat,
+                             name: String, albums: [MusicAlbum]) -> some View {
         MusicCoverFill(cover: hi, fallback: fallback, hiRes: true)
             .frame(width: side, height: side)
+            // 596 动态海报叠在静态大图上（静音循环、不挡文字），没有就只剩静态图
+            .overlay { ArtistMotionOverlay596(name: name, albums: albums) }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .musicCoverRim(22)
             .shadow(color: .black.opacity(0.4), radius: 18, y: 10)

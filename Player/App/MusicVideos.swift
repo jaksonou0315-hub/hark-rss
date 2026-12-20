@@ -82,37 +82,57 @@ extension MusicStore {
 struct MusicMVTile: View {
     var mv: MusicTrack
     var showArtist = true
+    /// 597 MV 页按代码包 5_MV：缩略图圆角 12 无相框、时长牌右下 6/6
+    /// 黑 60% 圆角 8 字 11/600 内边距 2/7（无播放图标）、题 14/600 上距 8、
+    /// 歌手 12 白 55% 上距 2、文字不内缩。歌手 MV/搜索等其他入口保持原样。
+    var sub597 = false
 
     var body: some View {
         Button { MusicStore.shared.playMV(mv) } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
                 // 1.23.113：真实画面缩略图、大圆角轻阴影、右下时长胶囊
                 Color.clear
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .overlay { MVThumbView(mv: mv) }
                     .overlay(alignment: .bottomTrailing) {
                         if let d = mv.duration, d > 0 {
-                            // 1.23.279 参考图 10：时长 + ▶ 的小胶囊（网格长列表：静态深紫面+黑染色，不逐格真玻璃）
-                            HStack(spacing: 5) {
-                                Text(MusicTime.text(d)).font(.system(size: 12, weight: .semibold).monospacedDigit())
-                                Image(systemName: "play.circle.fill").font(.system(size: 12))
+                            if sub597 {
+                                Text(MusicTime.text(d))
+                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(Color.black.opacity(0.6))
+                                    }
+                                    .padding(6)
+                            } else {
+                                // 1.23.279 参考图 10：时长 + ▶ 的小胶囊（网格长列表：静态深紫面+黑染色，不逐格真玻璃）
+                                HStack(spacing: 5) {
+                                    Text(MusicTime.text(d)).font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                    Image(systemName: "play.circle.fill").font(.system(size: 12))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background { MusicRowStaticSurface(shape: Capsule(), tint: Color.black.opacity(0.25)) }
+                                .padding(8)
                             }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background { MusicRowStaticSurface(shape: Capsule(), tint: Color.black.opacity(0.25)) }
-                            .padding(8)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .musicCoverRim(14)
-                    .musicRowStaticFrame(14, inset: 5)   // 1.23.279 相框（静态面，画面仍是 16:9）
+                    .clipShape(RoundedRectangle(cornerRadius: sub597 ? 12 : 14, style: .continuous))
+                    .musicCoverRim(sub597 ? 12 : 14)
+                    .modifier(MusicMVFrame597(on: !sub597))
                     .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-                    .padding(.bottom, 2)
-                Text(mv.title).font(.system(size: 13.5, weight: .medium)).foregroundStyle(.white).lineLimit(1)
-                    .padding(.horizontal, 6)
+                Text(mv.title)
+                    .font(.system(size: sub597 ? 14 : 13.5, weight: sub597 ? .semibold : .medium))
+                    .foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
+                    .padding(.horizontal, sub597 ? 0 : 6)
+                    .padding(.top, sub597 ? 8 : 6)
                 if showArtist {
                     Text(mv.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
-                        .padding(.horizontal, 6)
+                        .truncationMode(.tail)
+                        .padding(.horizontal, sub597 ? 0 : 6)
+                        .padding(.top, 2)
                 }
             }
             .contentShape(Rectangle())
@@ -122,9 +142,18 @@ struct MusicMVTile: View {
 }
 
 /// 两列 MV 网格
+/// 597 MV 页去掉相框内缩（包内缩略图满列宽）；其他入口保留 1.23.279 相框
+private struct MusicMVFrame597: ViewModifier {
+    var on: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if on { content.musicRowStaticFrame(14, inset: 5) } else { content }
+    }
+}
+
 struct MusicMVGrid: View {
     var list: [MusicTrack]
     var showArtist = true
+    var sub597 = false
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
 
@@ -133,8 +162,10 @@ struct MusicMVGrid: View {
             Text("还没有 MV。把放 MV 的文件夹按「音乐」加进音乐库，或重新扫描已经加过的音乐文件夹，里面的视频文件就会出现在这里。")
                 .font(.system(size: 12)).foregroundStyle(.secondary).padding(.vertical, 20)
         } else {
-            LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading, spacing: 12) {   // 1.23.305 MV 2 列 16:9 卡间距 14；iPad 自适应列
-                ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist) }
+            // 597 行距 18（列距 12 在 mvColumns）；其他入口原 12
+            LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading,
+                      spacing: sub597 ? 18 : 12) {
+                ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist, sub597: sub597) }
             }
         }
     }
