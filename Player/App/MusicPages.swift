@@ -2214,7 +2214,7 @@ struct NowPlayingView: View {
             }
             .modifier(MusicDeleteHost())
             .modifier(MusicEditHost())
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.fraction(1/3), .large])
         }
     }
 

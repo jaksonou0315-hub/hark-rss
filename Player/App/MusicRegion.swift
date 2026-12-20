@@ -661,7 +661,7 @@ struct MusicRegionRow: View {
         let list = MusicRegion.allCases.filter { (cnt[$0] ?? 0) > 0 }
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Text("地区").font(.system(size: 16.5, weight: .bold)).padding(.top, 12).padding(.bottom, 5)   // 1.23.351 主页间距收紧
+                Text("地区").font(.system(size: 17, weight: .bold)).padding(.top, 10).padding(.bottom, 4)   // 586 节标题统一   // 1.23.351 主页间距收紧
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 8) {
                         ForEach(list, id: \.self) { r in
@@ -719,15 +719,15 @@ struct MusicRegionRow: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(r.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
-                Text("\(MusicLG.count(count)) 首").font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                Text("\(MusicLG.count(count)) 首").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.88)).monospacedDigit()   // 586 完整千分位+调亮
                     .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.8)
             }
             Spacer(minLength: 0)
         }
         .padding(.leading, 7).padding(.trailing, 10)
-        .frame(width: 100, height: 44)
+        .frame(width: 112, height: 48)   // 586 容完整数字
         .contentShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
-        .background { MusicHomeGlass(shape: RoundedRectangle(cornerRadius: 25, style: .continuous)) }
+        .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)) }   // 586 淡底无描边
     }
 }
 

@@ -182,7 +182,7 @@ struct YUEReadingGoalsCard: View {
         }
         .padding(18)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .sheet(isPresented: $editing) { YUEGoalSettings().presentationDetents([.height(300)]) }
+        .sheet(isPresented: $editing) { YUEGoalSettings().presentationDetents([.fraction(1/3), .large]) }
     }
 }
 

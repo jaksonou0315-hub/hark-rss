@@ -245,7 +245,7 @@ private struct BioFullSheet: View {
             .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一
         }
         .environment(\.colorScheme, .dark)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(1/3), .large])
     }
 }
 

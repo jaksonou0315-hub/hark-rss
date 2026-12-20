@@ -142,7 +142,7 @@ struct YUEPhoneHome: View {
         .toolbar(.hidden, for: .navigationBar)
         .environment(\.colorScheme, .light)
         .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
-        .sheet(isPresented: $editingGoal) { YUEGoalSettings().presentationDetents([.height(300)]) }
+        .sheet(isPresented: $editingGoal) { YUEGoalSettings().presentationDetents([.fraction(1/3), .large]) }
         .onAppear { library.objectWillChange.send() }   // 519 返回书架立即按最新 lastRead 刷新继续收听
     }
 

@@ -982,7 +982,8 @@ struct MusicHomeView: View {
     private func channelPage(_ k: String) -> some View {
         // 1.23.520 有声书首页已收成一屏（内容约624pt），底部只留20，不再用100把整页撑成可上下滑；
         // 其他通道页照旧留迷你播放器 clearance
-        let bottom: CGFloat = (k == MusicKind.audiobook.rawValue || k == "radio" || k == "podcast") && q.isEmpty ? 20 : (player.current == nil ? 30 : 100)   // 1.23.528 播客主页一屏同电台/有声书
+        let home586: Bool = k == MusicKind.music.rawValue && tab == 5 && q.isEmpty
+        let bottom: CGFloat = (k == MusicKind.audiobook.rawValue || k == "radio" || k == "podcast") && q.isEmpty ? 20 : (player.current == nil ? 30 : 100) + (home586 ? 50 : 0)   // 586 主页内容底部多留白不被底栏挡
         // 1.23.282 电台页顶部 22pt 渐隐现在紧贴导航栏：静止时 NOW PLAYING 留在渐隐下面
         let top: CGFloat = k == "radio" ? RadioTopFade.height : 8
         let home: Bool = k == MusicKind.music.rawValue && tab == 5 && q.isEmpty
@@ -1006,6 +1007,27 @@ struct MusicHomeView: View {
         .modifier(MusicHomeRefresh(on: home))
         .modifier(BookTagRefresh(on: k == MusicKind.audiobook.rawValue))
         .modifier(RadioTopFade(on: k == "radio"))     // 1.23.279 电台页滚到胶囊下面顶部柔和淡出
+        // 586 音乐主页顶栏/底栏渐隐：深色渐变到透明+模糊，滚动文字不透到按钮下；底栏同理
+        .overlay(alignment: .top) {
+            if home {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                        .mask { LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom) }
+                    LinearGradient(colors: [Color.black.opacity(0.72), Color.black.opacity(0.45), .clear],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                .frame(height: 120).ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if home {
+                LinearGradient(colors: [.clear, Color.black.opacity(0.55), Color.black.opacity(0.88)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 130).ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+            }
+        }
         // 1.23.305 歌曲页右侧字母索引 A–Z（参考图）：点字母滚到该字母第一首
         .overlay(alignment: .trailing) {
             // 非名称排序（歌手/年份/最近添加）顺序和字母无关，索引隐藏
@@ -1073,7 +1095,7 @@ struct MusicHomeView: View {
                     }
                 } else {
                     MusicLGPageTitle(title: Self.tabTitles[tab] ?? "", count: tabCount, width: contentW,
-                                     inlineCount: tab == 0)
+                                     inlineCount: tab == 0 || tab == 7)
                 }
             }
         }
@@ -1124,12 +1146,13 @@ struct MusicHomeView: View {
         case 2: return "\(MusicLG.count(store.musicTracks.count)) 首"
         case 4: return "\(user.playlists.count) 个"
         case 6: return "\(MusicLG.count(store.mvs.count)) 个"
+        case 7: return "\(MusicLG.count(store.ostAlbums585.count)) 张"
         case 3: return "\(MusicStore.allFolders.count) 个"
         default: return nil
         }
     }
 
-    private static let tabTitles: [Int: String] = [0: "专辑", 1: "歌手", 2: "歌曲", 4: "歌单", 3: "文件夹", 6: "MV"]
+    private static let tabTitles: [Int: String] = [0: "专辑", 1: "歌手", 2: "歌曲", 4: "歌单", 3: "文件夹", 6: "MV", 7: "OST"]
 
     @ViewBuilder private var artistPickButtons: some View {
         if let sel = artistPick {
@@ -1157,6 +1180,7 @@ struct MusicHomeView: View {
         case 2: songPage
         case 4: MusicPlaylistsSection(naming: $newPlaylist)
         case 6: mvPage
+        case 7: ostPage585
         default: folderList
         }
     }
@@ -1182,10 +1206,11 @@ struct MusicHomeView: View {
     // MARK: 多选删除源文件
 
     /// 只在「音乐」类型的 专辑 / 歌曲 / 文件夹 视图里能多选
-    private var canSelect: Bool { !radio && !podcast && (kind == .music || !store.kindsPresent.contains(kind)) && [0, 2, 3].contains(tab) && q.isEmpty }
+    private var canSelect: Bool { !radio && !podcast && (kind == .music || !store.kindsPresent.contains(kind)) && [0, 2, 3, 7].contains(tab) && q.isEmpty }
     private var selectableKeys: [String] {
         switch tab {
         case 0: return store.albums.map(\.id)
+        case 7: return store.ostAlbums585.map(\.id)
         case 3: return MusicStore.allFolders.map(\.id.uuidString)
         default: return store.musicTracks.prefix(3000).map(\.id)
         }
@@ -1193,7 +1218,7 @@ struct MusicHomeView: View {
     private var pickedTracks: [MusicTrack] {
         guard !picked.isEmpty else { return [] }
         switch tab {
-        case 0: return store.albums.filter { picked.contains($0.id) }.flatMap(\.tracks)
+        case 0, 7: return store.albums.filter { picked.contains($0.id) }.flatMap(\.tracks)
         case 3:
             let ids = Set(picked.compactMap(UUID.init(uuidString:)))
             return MusicStore.allTracks.filter { ids.contains($0.folderId) }
@@ -1231,6 +1256,29 @@ struct MusicHomeView: View {
     @ViewBuilder private var albumPage: some View {
         albumSortChips
         albumGrid(cachedAlbums.items)
+    }
+
+    /// 1.23.585 OST 页：全部音乐专辑里只显示 OST（判定见 MusicAlbum.isOST585），
+    /// 排序胶囊/网格/点按进专辑/长按菜单与专辑页同一套
+    @ViewBuilder private var ostPage585: some View {
+        let list = filtered(store.ostAlbums585)
+        let sorted: [MusicAlbum] = albumSort?.apply(list) ?? list
+        albumSortChips
+        if sorted.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "film.fill").font(.system(size: 30))
+                    .foregroundStyle(.white.opacity(0.35))
+                Text(q.isEmpty ? "还没有 OST 专辑" : "没有搜到 OST 专辑")
+                    .font(.system(size: 15, weight: .semibold))
+                Text("专辑名、歌手、流派或文件夹名带 OST / 原声 / Soundtrack 的专辑会自动归到这里")
+                    .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.55))
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 60).padding(.horizontal, 32)
+        } else {
+            albumGrid(sorted.map { .album($0) })
+        }
     }
 
     /// 专辑页派生：filter + 排序 + 系列合并，曲库/搜索词/排序/系列开关/多选任一变化才重算

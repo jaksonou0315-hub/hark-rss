@@ -530,7 +530,7 @@ struct PodQueueSheet: View {
             }
         }
         .foregroundStyle(PodAddTheme.ink)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(1/3), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .presentationBackground { PodAddBackground() }

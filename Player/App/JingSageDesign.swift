@@ -430,7 +430,7 @@ struct SagePlayer: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showTimer) {
             SageTimerSheet().environmentObject(mixer).environmentObject(alarm)
-                .presentationDetents([.height(440)])
+                .presentationDetents([.fraction(1/3), .large])
                 .presentationBackground(JingSage.card)
                 .presentationCornerRadius(28)
         }

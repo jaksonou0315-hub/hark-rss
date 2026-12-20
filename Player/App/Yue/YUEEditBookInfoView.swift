@@ -29,6 +29,9 @@ struct YUEEditBookInfoView: View {
     @State private var message: String?
 
     @State private var showOnline = false
+    // 1.23.584 联网查找弹窗先弹三分之一、抓手上拖展开
+    @State private var onlineExpanded584 = false
+    @State private var onlineDrag584: CGFloat = 0
     @State private var showWebLookup = false
     @FocusState private var focus: Field?
     enum Field: Hashable { case title, author, publisher, summary }
@@ -104,7 +107,7 @@ struct YUEEditBookInfoView: View {
                              current: YUEWebLookupFill(title: title, author: author, publisher: publisher, summary: summary),
                              accent: YUEInk.darkGold) { fill in applyWeb(fill) }
                 .environment(\.colorScheme, .light)
-                .presentationDetents([.large])
+                .presentationDetents([.fraction(1/3), .large])
                 .presentationBackground(.clear)
                 .presentationDragIndicator(.hidden)
         }
@@ -414,6 +417,7 @@ struct YUEEditBookInfoView: View {
 
     private func openOnline() {
         focus = nil
+        onlineExpanded584 = false; onlineDrag584 = 0
         withAnimation(.easeOut(duration: 0.28)) { showOnline = true }
         Task { await search() }
     }
@@ -430,28 +434,53 @@ struct YUEEditBookInfoView: View {
     }
 
     private var onlineLayer: some View {
-        ZStack(alignment: .bottom) {
-            Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.22)
-                .ignoresSafeArea()
-                .onTapGesture { closeOnline() }
-            onlineSheet
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
-                .frame(maxWidth: 640)
-                .transition(.move(edge: .bottom))
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.22)
+                    .ignoresSafeArea()
+                    .onTapGesture { closeOnline() }
+                onlineSheet(screenH: geo.size.height)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: 640)
+                    .transition(.move(edge: .bottom))
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea(.container, edges: .bottom)
     }
 
-    private var onlineSheet: some View {
+    /// 1.23.584 联网查找卡高：未展开屏高/3，展开屏高-110，拖动跟手
+    private func onlineH584(screenH: CGFloat) -> CGFloat {
+        let maxH = max(screenH - 110, 240)
+        let base = onlineExpanded584 ? maxH : screenH / 3
+        return min(max(base - onlineDrag584, 160), maxH)
+    }
+
+    private func onlineSheet(screenH: CGFloat) -> some View {
         VStack(spacing: 0) {
             Capsule()
                 .fill(Color(red: 0.235, green: 0.157, blue: 0.078).opacity(0.2))
                 .frame(width: 38, height: 5)
+                .frame(maxWidth: .infinity)
                 .padding(.top, 8).padding(.bottom, 12)
-                .gesture(DragGesture(minimumDistance: 12).onEnded { v in
-                    if v.translation.height > 24 { closeOnline() }
-                })
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 4)
+                    .onChanged { v in onlineDrag584 = v.translation.height }
+                    .onEnded { v in
+                        let dy = v.translation.height
+                        let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
+                        if dy < -60 || v.predictedEndTranslation.height < -140 {
+                            withAnimation(spring) { onlineExpanded584 = true; onlineDrag584 = 0 }
+                        } else if onlineExpanded584 && dy > 60 {
+                            withAnimation(spring) { onlineExpanded584 = false; onlineDrag584 = 0 }
+                        } else if !onlineExpanded584
+                                    && (dy > 80 || v.predictedEndTranslation.height > 160) {
+                            onlineDrag584 = 0; closeOnline()
+                        } else {
+                            withAnimation(spring) { onlineDrag584 = 0 }
+                        }
+                    })
             HStack(spacing: 10) {
                 Text("联网查找").font(.system(size: 18, weight: .bold)).foregroundStyle(Self.ink)
                 Spacer(minLength: 0)
@@ -483,7 +512,7 @@ struct YUEEditBookInfoView: View {
                 }
             }
             .scrollIndicators(.hidden)
-            .frame(maxHeight: 430)
+            .frame(maxHeight: .infinity)
 
             Button {
                 closeOnline()
@@ -505,6 +534,7 @@ struct YUEEditBookInfoView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
+        .frame(height: onlineH584(screenH: screenH))
         .background {
             RoundedRectangle(cornerRadius: 36, style: .continuous)
                 .fill(Color(red: 0.980, green: 0.957, blue: 0.925).opacity(0.94))

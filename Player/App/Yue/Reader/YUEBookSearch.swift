@@ -92,7 +92,7 @@ struct YUEBookSearchSheet: View {
             .onDisappear { task?.cancel() }
         }
         .searchSwipeBack518 { dismiss() }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(1/3), .large])
     }
 
     private func title(_ c: Int) -> String {

@@ -4,8 +4,11 @@ import SwiftUI
 public struct CinematicArtworkBackground: View {
     @ObservedObject private var engine: CinematicArtworkBackgroundEngine
 
-    public init(engine: CinematicArtworkBackgroundEngine) {
+    /// 586 音乐主页：主色淡淡铺一层（压暗减弱），其余页面默认不变
+    public var light586 = false
+    public init(engine: CinematicArtworkBackgroundEngine, light586: Bool = false) {
         self.engine = engine
+        self.light586 = light586
     }
 
     public var body: some View {
@@ -35,9 +38,9 @@ public struct CinematicArtworkBackground: View {
                     }
                     .transition(.opacity)
                 }
-                LinearGradient(colors: [.black.opacity(0.12), .clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.black.opacity(0.12), .clear, .black.opacity(light586 ? 0.55 : 0.72)], startPoint: .top, endPoint: .bottom)
                 RadialGradient(colors: [.white.opacity(0.10), .clear], center: .init(x: 0.5, y: 0.34), startRadius: 8, endRadius: min(proxy.size.width, proxy.size.height) * 0.72)
-                Rectangle().fill(.black.opacity(0.12)).blendMode(.multiply)
+                Rectangle().fill(.black.opacity(light586 ? 0.05 : 0.12)).blendMode(.multiply)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
@@ -57,7 +60,7 @@ public struct CinematicArtworkBackground: View {
                 .frame(width: size.width, height: size.height)
                 .clipped()
             LinearGradient(
-                colors: [frame.primary.opacity(0.30), frame.secondary.opacity(0.18), .black.opacity(frame.darkness)],
+                colors: [frame.primary.opacity(light586 ? 0.34 : 0.30), frame.secondary.opacity(light586 ? 0.20 : 0.18), .black.opacity(frame.darkness * (light586 ? 0.7 : 1))],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )

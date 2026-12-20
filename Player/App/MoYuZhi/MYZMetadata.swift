@@ -308,6 +308,8 @@ struct MatchView: View {
     @State private var applying: Int?
     @State private var filter569 = 0   // 0 全部 / 1 同名 / 2 同作者
     @State private var drag569: CGFloat = 0
+    // 1.23.584 先弹三分之一、抓手上拖展开
+    @State private var expanded584 = false
 
     private var shown569: [BGMSubject] {
         switch filter569 {
@@ -328,6 +330,7 @@ struct MatchView: View {
     }
 
     var body: some View {
+        GeometryReader { geo in
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.28).ignoresSafeArea()
                 .onTapGesture { dismiss() }
@@ -337,11 +340,21 @@ struct MatchView: View {
                     .frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 10)
                     .contentShape(Rectangle())
                     .gesture(
-                        DragGesture(minimumDistance: 8)
-                            .onChanged { v in drag569 = max(0, v.translation.height) }
+                        DragGesture(minimumDistance: 4)
+                            .onChanged { v in drag569 = v.translation.height }
                             .onEnded { v in
-                                if v.translation.height > 90 { dismiss() }
-                                else { withAnimation(.snappy(duration: 0.2)) { drag569 = 0 } }
+                                let dy = v.translation.height
+                                let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
+                                if dy < -60 || v.predictedEndTranslation.height < -140 {
+                                    withAnimation(spring) { expanded584 = true; drag569 = 0 }
+                                } else if expanded584 && dy > 60 {
+                                    withAnimation(spring) { expanded584 = false; drag569 = 0 }
+                                } else if !expanded584
+                                            && (dy > 80 || v.predictedEndTranslation.height > 160) {
+                                    drag569 = 0; dismiss()
+                                } else {
+                                    withAnimation(spring) { drag569 = 0 }
+                                }
                             }
                     )
                 HStack {
@@ -380,7 +393,8 @@ struct MatchView: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 16)
             .frame(maxWidth: 560)
-            .frame(maxHeight: 640)
+            // 1.23.584 未展开屏高/3，展开屏高-110（原封顶 640 取消），拖动跟手
+            .frame(height: matchH584(screenH: geo.size.height))
             .background {
                 let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
                 MangaFlat570(shape: shape)
@@ -391,13 +405,21 @@ struct MatchView: View {
             }
             .shadow(color: Color.black.opacity(0.2), radius: 15, y: -4)
             .padding(.horizontal, 8).padding(.bottom, 8)
-            .offset(y: drag569)
+        }
+        .frame(width: geo.size.width, height: geo.size.height)
         }
         .presentationBackground(.clear)
+        // 584 卡片自己做三分之一档位，系统 sheet 保持 large 全屏承载
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .tint(Ink.ink)
         .task { query = Metadata.searchTitle(book.title); await search() }
+    }
+
+    private func matchH584(screenH: CGFloat) -> CGFloat {
+        let maxH = max(screenH - 110, 240)
+        let base = expanded584 ? maxH : screenH / 3
+        return min(max(base - drag569, 160), maxH)
     }
 
     private var searchRow569: some View {

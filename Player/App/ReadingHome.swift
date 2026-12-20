@@ -125,7 +125,7 @@ struct ReadingHomeView: View {
             .scrollIndicators(.hidden)
             }
             .refreshable { store.rescanAll(kind) }      // 1.23.190 下拉 = 重新扫描阅读库（右上角菜单去掉了）
-            .sheet(isPresented: $showImport) { ReadingImportSheet().presentationDetents([.medium, .large]) }
+            .sheet(isPresented: $showImport) { ReadingImportSheet().presentationDetents([.fraction(1/3), .large]) }
             .sheet(isPresented: $showAdd) { ReadingAddSheet(kind: kind) }
             .hideTopEdge()
         }

@@ -516,6 +516,10 @@ struct ShelfView: View {
     @State private var contFilter471 = 0   // 1.23.471 继续阅读页筛选：0全部 1在读 2已读完（真实进度）
     // 1.23.576 首页右上三点底部弹窗 + 批量管理（更多页多选）
     @State private var showTopMenu576 = false
+    // 1.23.584 三点弹窗先弹三分之一、抓手上拖展开
+    @State private var menuExpanded584 = false
+    @State private var menuContentH584: CGFloat = 0
+    @State private var menuDrag584: CGFloat = 0
     @State private var importOpen576 = false
     @State private var sortOpen576 = false
     @State private var layoutOpen576 = false
@@ -697,17 +701,34 @@ struct ShelfView: View {
     /// #fbfbfb 底 1.2 黑描边、抓手 38x5 下滑关、头书架+共 N 本+关闭圆钮；
     /// 快捷排导入（黑）/批量管理/刷新书库，组卡排序/显示方式/隐藏已读完开关
     private var topMenuSheet576: some View {
+        // 1.23.584 先弹到屏高三分之一，抓手上拖展开、下拖收回/关闭，内容可滚动
+        GeometryReader { geo in
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.32).ignoresSafeArea()
                 .onTapGesture { withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false } }
+            ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
                 Capsule().fill(Color(red: 0.78, green: 0.78, blue: 0.78)).frame(width: 38, height: 5)
                     .padding(.top, 8).padding(.bottom, 10)
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 12).onEnded { v in
-                        if v.translation.height > 24 { withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false } }
-                    })
+                    .gesture(DragGesture(minimumDistance: 4)
+                        .onChanged { v in menuDrag584 = v.translation.height }
+                        .onEnded { v in
+                            let dy = v.translation.height
+                            let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
+                            if dy < -60 || v.predictedEndTranslation.height < -140 {
+                                withAnimation(spring) { menuExpanded584 = true; menuDrag584 = 0 }
+                            } else if menuExpanded584 && menuContentH584 > geo.size.height / 3 && dy > 60 {
+                                withAnimation(spring) { menuExpanded584 = false; menuDrag584 = 0 }
+                            } else if !menuExpanded584
+                                        && (dy > 80 || v.predictedEndTranslation.height > 160) {
+                                menuDrag584 = 0
+                                withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false }
+                            } else {
+                                withAnimation(spring) { menuDrag584 = 0 }
+                            }
+                        })
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("书架").font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink)
@@ -790,7 +811,12 @@ struct ShelfView: View {
                 .background(sheetCard576).padding(.top, 10)
             }
             .padding(.horizontal, 14).padding(.bottom, 18)
-            .frame(maxWidth: 560)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                if abs(h - menuContentH584) > 0.5 { menuContentH584 = h }
+            }
+            }
+            .frame(width: min(geo.size.width - 16, 560),
+                   height: menuH584(screenH: geo.size.height))
             .background(RoundedRectangle(cornerRadius: 34, style: .continuous)
                 .fill(Color(red: 0.98, green: 0.98, blue: 0.98)))
             .overlay { RoundedRectangle(cornerRadius: 34, style: .continuous)
@@ -799,6 +825,19 @@ struct ShelfView: View {
             .padding(.horizontal, 8).padding(.bottom, 8)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+        .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+        .onAppear { menuExpanded584 = false; menuDrag584 = 0 }
+    }
+
+    /// 1.23.584 三点弹窗卡高：未展开 min(内容, 屏高/3)，展开至少屏高 62%
+    private func menuH584(screenH: CGFloat) -> CGFloat {
+        let maxH = max(screenH - 110, 240)
+        let natural = menuContentH584 > 0 ? menuContentH584 : screenH / 3
+        let grown = natural > screenH / 3 ? max(natural, screenH * 0.62) : natural
+        let base = menuExpanded584 ? min(grown, maxH) : min(natural, screenH / 3)
+        return min(max(base - menuDrag584, 120), maxH)
     }
     private var sheetCard576: some View {
         RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white)
@@ -3355,7 +3394,7 @@ struct ReaderView: View {
             .navigationTitle("AI 漫画翻译").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showTranslate = false } } }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(1/3), .large])
         .preferredColorScheme(.dark)
     }
 
@@ -3428,7 +3467,7 @@ struct ReaderView: View {
             .navigationTitle("自动巡航").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showCruise = false } } }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.fraction(1/3), .large])
         .preferredColorScheme(.dark)
     }
 
@@ -3475,7 +3514,7 @@ struct ReaderView: View {
             .navigationTitle("目录 · 共\(book.chapters.count)话")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(1/3), .large])
     }
 }
 /// 小缩略图（进度条预览用），后台解码、缩到 300px

@@ -714,7 +714,7 @@ struct ReadingComicReader: View {
             .navigationTitle("自动巡航").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showCruise = false } } }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.fraction(1/3), .large])
         .preferredColorScheme(.dark)
     }
 
@@ -1070,6 +1070,6 @@ struct ReadingComicReader: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showTOC = false } } }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(1/3), .large])
     }
 }

@@ -1253,7 +1253,7 @@ struct PodLinkHelpSheet: View {
             .padding(.bottom, 20)
         }
         .foregroundStyle(PodAddTheme.ink)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(1/3), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .presentationBackground { PodAddBackground() }

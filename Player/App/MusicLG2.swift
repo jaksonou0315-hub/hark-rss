@@ -130,6 +130,7 @@ struct MusicLGPlayPair: View {
     var fontSize: CGFloat = 13.5
     var disabled = false
     var shuffleFirst = false
+    var flat586 = false   // 586 主页：玻璃只留顶/底栏/大封面，播放钮淡底/实心白
     var onPlay: () -> Void
     var onShuffle: () -> Void
 
@@ -167,7 +168,9 @@ struct MusicLGPlayPair: View {
         .frame(maxWidth: .infinity).frame(height: height)
         .contentShape(Capsule())
         .background {
-            if hot {
+            if flat586 {
+                Capsule().fill(hot ? Color.white : Color.white.opacity(0.12))
+            } else if hot {
                 // 白灰渐变打底 + 真 Liquid Glass 盖在渐变上（都在文字之下）+ 白辉光
                 ZStack {
                     Capsule().fill(MusicGlassTone.primaryGradient).opacity(0.88)

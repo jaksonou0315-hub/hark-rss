@@ -243,7 +243,7 @@ struct YUEWebLookupView: View {
                 found = nil
                 dismiss()
             }
-            .presentationDetents([.large])
+            .presentationDetents([.fraction(1/3), .large])
         }
         .alert("提示", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("好") { notice = nil }

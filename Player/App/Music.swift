@@ -161,6 +161,26 @@ struct MusicAlbum: Identifiable, Hashable {
     var year: Int? = nil
     /// 总时长（秒，只算知道时长的歌）
     var duration: Double { tracks.compactMap(\.duration).reduce(0, +) }
+
+    /// 1.23.585 OST 判定：专辑名/歌手/曲目流派/所在目录含
+    /// OST（独立词，Lost/Ghost 这类不算）/ O.S.T / Soundtrack /
+    /// 原声 / 原声带 / 影视配乐 / 电影配乐 / 电视剧配乐 / 动漫配乐
+    var isOST585: Bool {
+        let fields = [title, artist]
+            + tracks.prefix(3).flatMap { [$0.genre ?? "", $0.dir ?? "", $0.album] }
+        return fields.contains { Self.isOSTText585($0) }
+    }
+
+    private static func isOSTText585(_ s: String) -> Bool {
+        if s.isEmpty { return false }
+        let cn = ["原声", "影视配乐", "电影配乐", "电视剧配乐", "动漫配乐", "动画配乐"]
+        if cn.contains(where: { s.contains($0) }) { return true }
+        let lower = s.lowercased()
+        if lower.contains("soundtrack") || lower.contains("o.s.t") { return true }
+        // OST 必须是独立词（前后不是英文字母），防 Lost/Ghost/Cost 误判
+        return s.range(of: "(?<![A-Za-z])OST(?![A-Za-z])",
+                       options: [.regularExpression, .caseInsensitive]) != nil
+    }
 }
 
 struct MusicArtist: Identifiable {
@@ -488,6 +508,8 @@ final class MusicStore: ObservableObject {
         return c
     }
     var albums: [MusicAlbum] { build().albums }
+    /// 1.23.585 全部音乐专辑里的 OST 专辑（主页收藏行 OST 入口只显示这些）
+    var ostAlbums585: [MusicAlbum] { albums.filter(\.isOST585) }
     /// 只算音乐类型文件夹里的歌（有声书、播客、环境音不进专辑 / 歌手 / 歌曲）
     var musicTracks: [MusicTrack] { build().tracks }
     /// 有声书 / 播客 / 环境音：每个子文件夹（专辑名）一本

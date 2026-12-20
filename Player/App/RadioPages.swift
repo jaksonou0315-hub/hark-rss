@@ -2052,7 +2052,7 @@ struct RadioSleepSheet: View {
         .padding(.horizontal, 20)
         .padding(.top, 22)
         .padding(.bottom, 14)
-        .radioSheet([.height(320)])
+        .radioSheet([.fraction(1/3), .large])
     }
 
     /// 当前选中：开着定时 = 上次选的分钟数，关着 = 0
@@ -2139,7 +2139,7 @@ struct RadioSortSheet: View {
         .padding(.bottom, 14)
         .background { RadioDark557Background() }
         .onAppear(perform: load)
-        .radioSheet([.large])
+        .radioSheet([.fraction(1/3), .large])
     }
 
     private var header: some View {

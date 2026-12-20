@@ -134,7 +134,7 @@ struct YUEPassageSelectSheet: View {
         }
         .tint(accent)
         .preferredColorScheme(theme.isDark ? .dark : .light)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(1/3), .large])
     }
 
     private func add(_ text: String, note: String) {
@@ -562,7 +562,7 @@ struct YUEHighlightEditorSheet: View {
             }
         }
         .preferredColorScheme(.light)
-        .presentationDetents([.large])
+        .presentationDetents([.fraction(1/3), .large])
         .onAppear { note = highlight.note; color = highlight.colorHex }
         .confirmationDialog("删除这条高亮？", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除高亮", role: .destructive) {

@@ -136,7 +136,7 @@ struct YUEEPUBReaderView: View {
         }
         .sheet(isPresented: $showListen) {
             YUEListenView(narrator: narrator, book: book, chapterTitle: current.displayTitle491)
-                .presentationDetents([.large])
+                .presentationDetents([.fraction(1/3), .large])
         }
         .sheet(isPresented: $showSearch) {
             YUEBookSearchSheet(book: book) { hit in
@@ -206,7 +206,7 @@ struct YUEEPUBReaderView: View {
                                      go: { go(to: $0) },
                                      open: { go(to: $0.chapter) })
                                 .yueReaderPopover446(idealWidth: 400, minHeight: 520)
-                                .presentationDetents([.medium, .large])
+                                .presentationDetents([.fraction(1/3), .large])
                         }
                     bottomButton(theme.isDark ? "sun.max" : "moon", theme.isDark ? "日间" : "夜间") {
                         theme = theme.isDark ? .paper : .night
@@ -218,7 +218,7 @@ struct YUEEPUBReaderView: View {
                                            font: $font, conversion: $conversion, accent: accent)
                                 .tint(accent)
                                 .yueReaderPopover446(idealWidth: 420, minHeight: 560)
-                                .presentationDetents([.height(YUEPopoverCap446.settingsDetent), .large])
+                                .presentationDetents([.fraction(1/3), .large])
                                 .presentationDragIndicator(.visible)
                         }
                 }

@@ -756,7 +756,7 @@ struct PodDetailMoreSheet: View {
             Spacer(minLength: 0)
         }
         .foregroundStyle(PodDetailTheme.ink)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(1/3), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .presentationBackground {
@@ -830,7 +830,7 @@ struct PodEditSheet: View {
         }
         .foregroundStyle(PodAddTheme.ink)
         .tint(PodAddTheme.acc)
-        .presentationDetents([.large])
+        .presentationDetents([.fraction(1/3), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .presentationBackground { PodAddBackground() }

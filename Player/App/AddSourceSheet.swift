@@ -70,7 +70,7 @@ struct AddSourceSheet: View {
             .containerBackground(.clear, for: .navigation)
         }
         .appBackground()   // 1.23.129 统一背景
-        .presentationDetents([.large])
+        .presentationDetents([.fraction(1/3), .large])
         .presentationCornerRadius(30)
         .presentationBackground {
             // 液态玻璃 2.0：真 Glass.clear 清玻璃 + 中性海军蓝 tint，旧系统才回退 Material
