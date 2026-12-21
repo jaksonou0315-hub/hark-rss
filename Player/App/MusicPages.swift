@@ -2864,7 +2864,6 @@ struct NowPlayingView: View {
                                     .padding(2)
                             }
                             .opacity(lyr ? 0 : 1) } }
-                        }
                         .shadow(color: .black.opacity(big653 ? 0 : (lyr ? 0.2 : 0.25)), radius: lyr ? 6 : 18, y: lyr ? 3 : 8)
                         // 1.23.382 封面辉光跟海报色走（原固定色，灰海报上发色不对版）
                         .shadow(color: lyr || big653 ? .clear : Color.white.opacity(0.12),
