@@ -2780,9 +2780,10 @@ struct NowPlayingView: View {
                     : lyricsFrame.offsetBy(dx: -o.x, dy: -o.y)
                 // 1.23.275 iPad 宽屏：一直是大封面（A / B 只是横向位置不同）
                 let wide = splitWide
-                let lyr = showLyrics && !wide && !(card.width >= W - 1 && card.height < card.width)  // 654 歌词态海报不缩
+                // 714 phone654 直接判定大海报（不等 cardFrame 量到）：点海报只切下半控件/歌词，海报不缩不变
+                let big653 = phone654 || (!wide && card.width >= W - 1 && card.height < card.width)
+                let lyr = showLyrics && !wide && !big653  // 654 歌词态海报不缩
                 // 654 大封面铺满宽、区高 390：无玻璃框/高光边、圆角 0，76% 后柔和渐隐融入引擎背景
-                let big653 = !wide && card.width >= W - 1 && card.height < card.width
                 let r = wide ? wideCardRect(local: card, pageWidth: g.size.width) : (lyr ? small : card)
                 // 同一首只是信息变了（换封面）就用最新的；换歌时先显示旧的那首，下一拍再换（见 trackChanged）
                 let disp: MusicTrack = (shown?.id == t.id ? t : (shown ?? t))
@@ -2793,18 +2794,21 @@ struct NowPlayingView: View {
                     // 1.23.382 封面盖略大一圈的透明清玻璃框（照定版图）：真 Glass.clear 做 background
                     // 在封面之下，不用 glassEffect 盖封面防折射糊图；常驻只淡透明度（364 框框教训），
                     // 尺寸跟封面同一个动画长缩，歌词态小封面不露框
-                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: NowPlayingChrome.corner + 8, style: .continuous),
-                                      tint: Color.white.opacity(0.10), clear: true)
-                        .frame(width: r.width + 16, height: r.height + 16)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: NowPlayingChrome.corner + 8, style: .continuous)
-                                .stroke(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0.22), .white.opacity(0.45)],
-                                                       startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
-                        }
-                        .opacity(lyr || big653 ? 0 : 1)
-                        .position(x: r.midX, y: r.midY)
-                        .id(disp.id + "#glass")
-                        .transition(slide)
+                    // 714 大海报态整层不创建：glassEffect 不吃 opacity 0，底边仍露一圈玻璃边（截图根因）
+                    if !big653 {
+                        MusicGlassSurface(shape: RoundedRectangle(cornerRadius: NowPlayingChrome.corner + 8, style: .continuous),
+                                          tint: Color.white.opacity(0.10), clear: true)
+                            .frame(width: r.width + 16, height: r.height + 16)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: NowPlayingChrome.corner + 8, style: .continuous)
+                                    .stroke(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0.22), .white.opacity(0.45)],
+                                                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
+                            }
+                            .opacity(lyr ? 0 : 1)
+                            .position(x: r.midX, y: r.midY)
+                            .id(disp.id + "#glass")
+                            .transition(slide)
+                    }
                     // 654 模糊封面向下溢出 50 盖住接缝（blur 26，70%→84% 显形→底渐隐），引擎背景保留在下层
                     MusicCoverFill(cover: disp.cover)
                         .frame(width: r.width, height: r.width + 50)
@@ -2841,7 +2845,8 @@ struct NowPlayingView: View {
                             // 1.23.364 边框常驻只淡透明度，不再 if 条件插入/移除：插入的视图一出现就是最终大尺寸，
                             // 封面还在从小长大，于是先冒出一个大框框等封面长进去（回大海报时视频里那个框）；
                             // 常驻后边框尺寸跟封面同一个动画一起长缩，歌词态只是透明
-                            Group {
+                            // 714 大海报态高光边整层不创建（同玻璃框），上半清晰海报无边
+                            if !big653 { Group {
                                 LinearGradient(stops: [.init(color: .white.opacity(0.20), location: 0),
                                                        .init(color: .white.opacity(0.04), location: 0.38),
                                                        .init(color: .clear, location: 0.55),
@@ -2858,7 +2863,7 @@ struct NowPlayingView: View {
                                     .stroke(Color.white.opacity(0.12), lineWidth: 0.8)
                                     .padding(2)
                             }
-                            .opacity(lyr || big653 ? 0 : 1)
+                            .opacity(lyr ? 0 : 1) } }
                         }
                         .shadow(color: .black.opacity(big653 ? 0 : (lyr ? 0.2 : 0.25)), radius: lyr ? 6 : 18, y: lyr ? 3 : 8)
                         // 1.23.382 封面辉光跟海报色走（原固定色，灰海报上发色不对版）

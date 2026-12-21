@@ -443,12 +443,11 @@ struct MusicChartSection: View {
     /// 1.23.467 封面上方去掉 1/2/3 数字和 2/3 名皇冠，只留第一名的皇冠。
     private func podium(_ top: [ChartEntry]) -> some View {
         let order: [Int] = [1, 0, 2].filter { $0 < top.count }
-        let titleLines601: Int = top.contains { $0.title.count > 9 } ? 2 : 1 // 601 同主页
         let k: CGFloat = MusicLG.k(min(w, 520))
         return VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 6 * k) { // 682 三列间距6
                 ForEach(order, id: \.self) { i in
-                    podiumColumn(top[i], rank: i + 1, k: k, titleLines: titleLines601)
+                    podiumColumn(top[i], rank: i + 1, k: k)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -458,7 +457,7 @@ struct MusicChartSection: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func podiumColumn(_ e: ChartEntry, rank: Int, k: CGFloat, titleLines: Int = 1) -> some View {
+    private func podiumColumn(_ e: ChartEntry, rank: Int, k: CGFloat) -> some View {
         let first: Bool = rank == 1
         let side: CGFloat = (first ? 88 : 72) * k // 682 封面88/72
         let round: Bool = kind == .artists
@@ -477,24 +476,24 @@ struct MusicChartSection: View {
                 MusicCover(cover: e.cover, size: side, corner: corner, gen: (e.title, e.sub))
                     .shadow(color: Color.black.opacity(0.3), radius: 8, y: 6)
             }
-            VStack(spacing: 1) {
+            // 713 同主页：歌名自然高、歌手紧贴下3*k，不再共用预留行高拉开间距
+            VStack(spacing: 3 * k) {
                 Text(e.title).font(.system(size: full ? 13 : 12.5, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2).minimumScaleFactor(0.75).allowsTightening(true)
-                    .frame(height: (titleLines == 2 ? 34 : 17) * k, alignment: .top) // 601 一行歌名不预留第二行
                 Text(e.sub.isEmpty ? "\(e.count) 次" : "\(e.sub) · \(e.count) 次")
                     .font(.caption2).monospacedDigit()
                     .foregroundStyle(Color.white.opacity(0.72))
                     .lineLimit(1).minimumScaleFactor(0.75).allowsTightening(true)
             }
-            .padding(.top, 8 * k) // 682 封面到歌名8，歌名歌手间距1
+            .padding(.top, 10 * k) // 713 封面到歌名10，歌名歌手间距3
             .padding(.horizontal, 4 * k)
             // 下方平面台阶：1 最高、2 次之、3 最低，底边与基线齐平
             MusicFlatPodiumStep466(rank: rank,
                                    height: (rank == 1 ? 74 : (rank == 2 ? 56 : 44)) * k, // 682 台高74/56/44
                                    scale: k, cover: e.cover, flat644: !full, medal648: full)
-                .padding(.top, 8 * k) // 682 文字到台子固定8
+                .padding(.top, 12 * k) // 713 文字组到台子12
         }
     }
 

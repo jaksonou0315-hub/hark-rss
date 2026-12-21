@@ -689,9 +689,8 @@ struct MusicHomeV2: View {
     }
 
     private func likedTile(height: CGFloat, compact: Bool) -> some View {
-        let favs: [MusicTrack] = user.resolve(user.favorites)
-        return ZStack(alignment: .topTrailing) {   // 586 播放键右上角，不压首数
-            NavigationLink(value: MusicRoute.favorites) {
+        // 712 大格右上播放图标取消，点大格进收藏不变
+        return NavigationLink(value: MusicRoute.favorites) {
                 VStack(spacing: compact ? 2 : 4) {
                     MusicLGHeart(size: compact ? 20 : 26, pink634: true)   // 634 大格粉心 #ff6b8b、filter none
                     Text("我喜欢的").font(.system(size: compact ? 11 : 12, weight: .semibold)).lineLimit(1)
@@ -706,17 +705,7 @@ struct MusicHomeV2: View {
                         .fill(Color(red: 1, green: 107 / 255, blue: 139 / 255).opacity(0.16))
                 }
             }
-            .buttonStyle(.plain)
-            if !compact {
-                // 634 大格右上播放键 .play 30 实心小圆白 16%、无描边无玻璃（MusicHomePlayCircle 本就是实心淡底）
-                Button { player.play(favs) } label: { MusicHomePlayCircle(size: 30) }
-                    .buttonStyle(.plain)
-                    .disabled(favs.isEmpty)
-                    .hit44(4)
-                    .padding(8)
-                    .accessibilityLabel("播放我喜欢的")
-            }
-        }
+        .buttonStyle(.plain)
     }
 
     // MARK: 常听艺术家（647 主页只显示前 10，无查看全部；无播放记录整块不显示）
@@ -1498,12 +1487,10 @@ struct MusicHomeChart: View {
     /// 1.23.467 封面上方去掉 1/2/3 数字和 2/3 名皇冠，只留第一名的皇冠。
     private func podium(_ top: [ChartEntry]) -> some View {
         let order: [Int] = [1, 0, 2].filter { $0 < top.count }
-        // 601 三列共用标题行数：全是一行歌名只留一行高，有两行才留两行
-        let titleLines601: Int = top.contains { $0.title.count > 9 } ? 2 : 1
         return VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 6) { // 682 三列间距6
                 ForEach(order, id: \.self) { i in
-                    podiumColumn(top[i], rank: i + 1, titleLines: titleLines601)
+                    podiumColumn(top[i], rank: i + 1)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -1511,7 +1498,7 @@ struct MusicHomeChart: View {
         .padding(.horizontal, 2)
     }
 
-    private func podiumColumn(_ e: ChartEntry, rank: Int, titleLines: Int = 1) -> some View {
+    private func podiumColumn(_ e: ChartEntry, rank: Int) -> some View {
         let first: Bool = rank == 1
         let side: CGFloat = first ? 88 : 72 // 682 封面88/72
         let round: Bool = kind == .artists
@@ -1531,26 +1518,25 @@ struct MusicHomeChart: View {
                     .shadow(color: Color.black.opacity(0.3), radius: 8, y: 6)
             }
             // 歌名白，歌手/次数浅灰
-            VStack(spacing: 1) {
-                // 1.23.513 领奖台歌名允许两排，太长第二排尾部省略；字号统一不缩字。
-                // 601 不再恒定预留两行：一行歌名只占一行高，歌名歌手紧凑
+            // 713 封面+歌名+歌手整体：歌名自然高（两行规则保留），歌手紧贴歌名下3，
+            // 不再三列共用预留行高——一行歌名不再被两行歌名拉开与歌手的间距
+            VStack(spacing: 3) {
                 Text(e.title).font(.system(size: MusicHomeSongTitle.size, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2).truncationMode(.tail)
-                    .frame(height: MusicHomeSongTitle.height * CGFloat(titleLines), alignment: .top)
                 Text(e.sub.isEmpty ? "\(e.count) 次" : "\(e.sub) · \(e.count) 次")
                     .font(.caption2).monospacedDigit()
                     .foregroundStyle(Color.white.opacity(0.72))
                     .lineLimit(1).truncationMode(.tail)
             }
-            .padding(.top, 8) // 682 封面到歌名8，歌名歌手间距1
+            .padding(.top, 10) // 713 封面到歌名10，歌名歌手间距3
             .padding(.horizontal, 4)
             // 下方平面台阶：1 最高、2 次之、3 最低，底边与基线齐平
             MusicFlatPodiumStep466(rank: rank,
                                    height: rank == 1 ? 74 : (rank == 2 ? 56 : 44), // 682 台高74/56/44
                                    cover: e.cover, flat644: true)   // 682 金/绿实色
-                .padding(.top, 8) // 682 文字到台子固定8
+                .padding(.top, 12) // 713 文字组到台子12
         }
     }
 
