@@ -46,20 +46,6 @@ struct YUEContinue612: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(YUEPhoneHome.ink612)
-                        .frame(width: 42, height: 42)
-                        .background { Circle().fill(.white.opacity(0.45)) }
-                        .overlay(Circle().stroke(.white.opacity(0.8), lineWidth: 1))
-                        .glass(in: Circle(), interactive: true)
-                        .shadow(color: Color(red: 0.314, green: 0.216, blue: 0.118).opacity(0.10),
-                                radius: 6, x: 0, y: 4)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("返回")
                 HStack(alignment: .top, spacing: 5) {
                     Text("继续阅读")
                         .font(YUEPkg621.serif(30))
@@ -112,15 +98,31 @@ struct YUEContinue612: View {
                     }
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 50)   // 615 包 main 上距50 贴物理顶（原安全区内8，返回钮下移约17）
+            .padding(.horizontal, 16)   // 626 左右统一16
+            .padding(.top, 48)   // 626 固定顶钮底（安全区顶+48），标题上距18同原包
             // 621 底距与首页一致 26：底栏占高约 104（菜单 70+Home 区 34），
             // 末卡距屏底 130、距底栏胶囊顶约 30 不被压
             .padding(.bottom, 26)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
-        .ignoresSafeArea(edges: .top)
+        .overlay(alignment: .topLeading) {   // 626 返回钮固定安全区顶+6、左16，不随滚动
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(YUEPhoneHome.ink612)
+                    .frame(width: 42, height: 42)
+                    .background { Circle().fill(.white.opacity(0.45)) }
+                    .overlay(Circle().stroke(.white.opacity(0.8), lineWidth: 1))
+                    .glass(in: Circle(), interactive: true)
+                    .shadow(color: Color(red: 0.314, green: 0.216, blue: 0.118).opacity(0.10),
+                            radius: 6, x: 0, y: 4)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("返回")
+            .padding(.leading, 16).padding(.top, 6)
+        }
         .background { YUEPkg621.pageBackground }   // 621 包底+噪点
         .foregroundStyle(YUEPhoneHome.ink612)
         .toolbar(.hidden, for: .navigationBar)

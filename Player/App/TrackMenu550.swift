@@ -42,7 +42,7 @@ final class TrackMenu550Center: ObservableObject {
     /// 关菜单后再执行（删除确认/编辑弹窗/推入歌手页不被菜单动画盖住）
     func run(_ action: @escaping () -> Void) {
         close()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 }
 
@@ -97,10 +97,25 @@ struct TrackMenu550Host: View {
     var body: some View {
         ZStack {
             if let item = center.item {
-                MusicSheet552(tint: tint552, onClose: { center.close() }) {
-                    if item.playerSheet {
-                        playerContent552(item)
-                    } else {
+                if item.playerSheet {
+                    // 652 播放页三点菜单按新 HTML：623 fixed 62% 贴底盖底栏、底 #1c1c1f，
+                    // 内容内部滚动可上拉 large；歌曲行菜单仍走 MusicSheet552 fit 不变
+                    SystemSheet623(size: .fixed,
+                                   background: Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255),
+                                   onClose: { center.close() }) {
+                        ScrollView(showsIndicators: false) {
+                            VStack(spacing: 0) { playerContent552(item) }
+                                .padding(.horizontal, 16)
+                                .padding(.top, 24)
+                                .padding(.bottom, 20)
+                                .frame(maxWidth: 560)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .environment(\.colorScheme, .dark)
+                        .foregroundStyle(Color.white)
+                    }
+                } else {
+                    MusicSheet552(tint: tint552, onClose: { center.close() }) {
                         rowContent552(item)
                     }
                 }
@@ -136,6 +151,27 @@ struct TrackMenu550Host: View {
         ) {
             MusicCover(cover: t.cover, size: 50, corner: 10)
         }
+    }
+
+    /// 652 播放页菜单头：封面 48 圆角 10 + 歌名 16/700 + 副题歌手 · 专辑 12 白55%
+    private func head652(_ t: MusicTrack) -> some View {
+        let sub652 = [ArtistAlias.display(t.artist), t.album]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        return HStack(spacing: 12) {
+            MusicCover(cover: t.cover, size: 48, corner: 10)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.title.isEmpty ? "未知歌曲" : t.title)
+                    .font(.system(size: 16, weight: .bold)).foregroundStyle(Color.white)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                if !sub652.isEmpty {
+                    Text(sub652).font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 4).padding(.bottom, 14)
     }
 
     // MARK: 歌曲行版（HTML 6_歌曲行）
@@ -203,37 +239,38 @@ struct TrackMenu550Host: View {
 
     @ViewBuilder private func playerContent552(_ item: TrackMenu550Center.Item) -> some View {
         let t = item.track
-        head552(t)
-        // 快捷排：收藏 / 加入歌单 / 缓存 / 睡眠定时
+        head652(t)
+        // 快捷四格高64平淡底白8%圆角14（652）：收藏 / 加入歌单 / 缓存 / 睡眠定时
         HStack(spacing: 8) {
             MusicSheetQuick552(title: fav.isTrackFavorite(t.id) ? "已收藏" : "收藏",
-                               icon: fav.isTrackFavorite(t.id) ? "heart.fill" : "heart") {
+                               icon: fav.isTrackFavorite(t.id) ? "heart.fill" : "heart",
+                               flat652: true, pinkHeart652: fav.isTrackFavorite(t.id)) {
                 center.run { FavoriteManager.shared.toggleTrack(t.id) }
             }
-            MusicSheetQuick552(title: "加入歌单", icon: "text.badge.plus", open: playlistOpen) {
+            MusicSheetQuick552(title: "加入歌单", icon: "text.badge.plus", open: playlistOpen, flat652: true) {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                     playlistOpen.toggle(); sleepOpen552 = false
                 }
             }
             if offline.isCached(t) {
-                MusicSheetQuick552(title: "删缓存", icon: "arrow.down.circle.dotted") {
+                MusicSheetQuick552(title: "删缓存", icon: "arrow.down.circle.dotted", flat652: true) {
                     center.run { offline.remove(t) }
                 }
             } else {
-                MusicSheetQuick552(title: "缓存", icon: "arrow.down.circle") {
+                MusicSheetQuick552(title: "缓存", icon: "arrow.down.circle", flat652: true) {
                     center.run { offline.download([t]) }
                 }
             }
-            MusicSheetQuick552(title: sleepLabel552, icon: "moon.zzz", open: sleepOpen552) {
+            MusicSheetQuick552(title: sleepLabel552, icon: "moon.zzz", open: sleepOpen552, flat652: true) {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                     sleepOpen552.toggle(); playlistOpen = false
                 }
             }
         }
         .padding(.bottom, 12)
-        if playlistOpen { playlistGroup552(t) }
+        if playlistOpen { playlistGroup552(t, flat652: true) }
         if sleepOpen552 {
-            MusicSheetGroup552 {
+            MusicSheetGroup552(flat652: true) {
                 MusicSheetSubRow552(title: "关闭睡眠定时",
                                     icon: player552.sleepAt == nil && !player552.sleepChapterEnd ? "checkmark" : "moon") {
                     center.run { player552.setSleep(minutes: nil) }
@@ -251,30 +288,30 @@ struct TrackMenu550Host: View {
         }
         // 组 1：前往专辑 / 前往歌手
         if item.onGoto != nil || showArtist(item) {
-            MusicSheetGroup552 {
+            MusicSheetGroup552(flat652: true) {
                 if let onGoto = item.onGoto, !isRadio(t) {
-                    MusicSheetRow552(title: "前往专辑", icon: "record.circle") {
+                    MusicSheetRow552(title: "前往专辑", icon: "record.circle", flat652: true) {
                         center.run { onGoto(.album(t.albumKey)) }
                     }
-                    if showArtist(item) { MusicSheetSep552() }
+                    if showArtist(item) { MusicSheetSep552(flat652: true) }
                 }
                 if showArtist(item) {
-                    MusicSheetRow552(title: "前往歌手", icon: "person") {
+                    MusicSheetRow552(title: "前往歌手", icon: "person", flat652: true) {
                         center.run { gotoArtist(item) }
                     }
                 }
             }
         }
         // 组 2：搜索歌词 / 歌曲信息（右显真实音质）
-        MusicSheetGroup552 {
+        MusicSheetGroup552(flat652: true) {
             if let onLyrics = item.onLyrics {
-                MusicSheetRow552(title: "搜索歌词", icon: "text.magnifyingglass") {
+                MusicSheetRow552(title: "搜索歌词", icon: "text.magnifyingglass", flat652: true) {
                     center.run(onLyrics)
                 }
-                MusicSheetSep552()
+                MusicSheetSep552(flat652: true)
             }
             MusicSheetRow552(title: "歌曲信息", icon: "info.circle",
-                             value: quality552(t), chevron: true, open: infoOpen552) {
+                             value: quality552(t), chevron: true, open: infoOpen552, flat652: true) {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                     infoOpen552.toggle()
                 }
@@ -282,15 +319,15 @@ struct TrackMenu550Host: View {
             if infoOpen552 { infoRows552(t) }
         }
         if !isRadio(t) {
-            metaGroup552(item)
-            deleteGroup552(t)
+            metaGroup552(item, flat652: true)
+            deleteGroup552(t, flat652: true)
         }
     }
 
     // MARK: 共用组
 
-    private func playlistGroup552(_ t: MusicTrack) -> some View {
-        MusicSheetGroup552 {
+    private func playlistGroup552(_ t: MusicTrack, flat652: Bool = false) -> some View {
+        MusicSheetGroup552(flat652: flat652) {
             MusicSheetSubRow552(title: "新建歌单并加入", icon: "plus") {
                 center.run { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: [t.id]) }
             }
@@ -314,10 +351,10 @@ struct TrackMenu550Host: View {
     }
 
     /// 标签与元数据›（编辑/刮削/重新读取收二级）/ 移到有声书
-    private func metaGroup552(_ item: TrackMenu550Center.Item) -> some View {
+    private func metaGroup552(_ item: TrackMenu550Center.Item, flat652: Bool = false) -> some View {
         let t = item.track
-        return MusicSheetGroup552 {
-            MusicSheetRow552(title: "标签与元数据", icon: "tag", chevron: true, open: metaOpen) {
+        return MusicSheetGroup552(flat652: flat652) {
+            MusicSheetRow552(title: "标签与元数据", icon: "tag", chevron: true, open: metaOpen, flat652: flat652) {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                     metaOpen.toggle()
                 }
@@ -339,14 +376,14 @@ struct TrackMenu550Host: View {
                     }
                 }
             }
-            MusicSheetSep552()
-            kindRow552(t)
+            MusicSheetSep552(flat652: flat652)
+            kindRow552(t, flat652: flat652)
         }
     }
 
-    private func deleteGroup552(_ t: MusicTrack) -> some View {
-        MusicSheetGroup552(last: true) {
-            MusicSheetRow552(title: "删除源文件…", icon: "trash", red: true) {
+    private func deleteGroup552(_ t: MusicTrack, flat652: Bool = false) -> some View {
+        MusicSheetGroup552(last: true, flat652: flat652) {
+            MusicSheetRow552(title: "删除源文件…", icon: "trash", red: true, flat652: flat652) {
                 center.run { MusicDeleteCenter.shared.request([t]) }
             }
         }
@@ -365,16 +402,16 @@ struct TrackMenu550Host: View {
     }
 
     /// 移到有声书 / 移到音乐（整张专辑一起移，同 KindMarkButton 逻辑，一行文案）
-    @ViewBuilder private func kindRow552(_ t: MusicTrack) -> some View {
+    @ViewBuilder private func kindRow552(_ t: MusicTrack, flat652: Bool = false) -> some View {
         let store = MusicStore.shared
         let key = t.albumKey
         let folderMusic = store.folderKind(of: t) == .music
         if store.kind(of: t) == .music {
-            MusicSheetRow552(title: "移到有声书", icon: "book") {
+            MusicSheetRow552(title: "移到有声书", icon: "book", flat652: flat652) {
                 center.run { BookPrefs.shared.update(key) { $0.asMusic = false; $0.asBook = folderMusic } }
             }
         } else {
-            MusicSheetRow552(title: "移到音乐", icon: "music.note") {
+            MusicSheetRow552(title: "移到音乐", icon: "music.note", flat652: flat652) {
                 center.run { BookPrefs.shared.update(key) { $0.asBook = false; $0.asMusic = !folderMusic } }
             }
         }

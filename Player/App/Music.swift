@@ -330,8 +330,9 @@ final class MusicStore: ObservableObject {
     /// 主页 body/切页帧里反复跑是点击切换卡顿主因；曲库变了随 cache 一起失效
     private var artistsCache593: [MusicArtist]?
     private var ostCache593: [MusicAlbum]?
+    private var nonOSTCache643: [MusicAlbum]?
     private var recentCache593: [MusicAlbum]?
-    func invalidateDerived593() { cache = [:]; artistsCache593 = nil; ostCache593 = nil; recentCache593 = nil }
+    func invalidateDerived593() { cache = [:]; artistsCache593 = nil; ostCache593 = nil; nonOSTCache643 = nil; recentCache593 = nil }
     private var saveTask: Task<Void, Never>?
 
     /// 音乐库的目录（歌词缓存、收藏 / 歌单、离线缓存等音乐自己的数据也在这里）
@@ -520,6 +521,11 @@ final class MusicStore: ObservableObject {
     var ostAlbums585: [MusicAlbum] {
         if let c = ostCache593 { return c }
         let c = albums.filter(\.isOST585); ostCache593 = c; return c
+    }
+    /// 1.23.643 专辑页只显示非 OST 专辑（OST 只在 OST 页，判定同 isOST585）
+    var nonOSTAlbums643: [MusicAlbum] {
+        if let c = nonOSTCache643 { return c }
+        let c = albums.filter { !$0.isOST585 }; nonOSTCache643 = c; return c
     }
     /// 只算音乐类型文件夹里的歌（有声书、播客、环境音不进专辑 / 歌手 / 歌曲）
     var musicTracks: [MusicTrack] { build().tracks }

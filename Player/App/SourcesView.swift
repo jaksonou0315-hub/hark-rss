@@ -77,7 +77,7 @@ struct SourcesView: View {
                     } label: { Image(systemName: "plus") }.accessibilityLabel("添加来源")
                 }
             }
-            .sheet(item: $editing) { SourceEditor(source: $0) }
+            .sheet(item: $editing) { SourceEditor(source: $0).sheetSize623(.large) }
         }
     }
 }
@@ -241,7 +241,7 @@ struct FolderView: View {
         .task { await load() }
         .task(id: files.count) { await rebuildSmartMap() }
         .onReceive(library.$items.debounce(for: .seconds(3), scheduler: RunLoop.main)) { _ in Task { await rebuildSmartMap() } }
-        .sheet(item: $editItem) { EditInfoView(item: $0).environmentObject(library) }
+        .sheet(item: $editItem) { EditInfoView(item: $0).environmentObject(library).sheetSize623(.large) }
         .confirmationDialog("选择要编辑匹配的影片", isPresented: $showPick, titleVisibility: .visible) {
             ForEach(pickList.prefix(15)) { it in Button(it.year.map { "\(it.title) (\($0))" } ?? it.title) { editItem = it } }
         }
@@ -663,13 +663,13 @@ struct SourceEditor: View {
                 }
             }
             .sheet(isPresented: $showWebLogin) {
-                OAuthLoginSheet(source: source) { updated in source = updated; message = "登录成功" }
+                OAuthLoginSheet(source: source) { updated in source = updated; message = "登录成功" }.sheetSize623(.large)
             }
             .sheet(isPresented: $pickDirs, onDismiss: { dismiss() }) {
-                DriveFolderPicker(source: store.source(source.id) ?? source, defaultMusic: sourcesSection == 1)
+                DriveFolderPicker(source: store.source(source.id) ?? source, defaultMusic: sourcesSection == 1).sheetSize623(.fixed)
             }
             .sheet(isPresented: $showLogin) {
-                QRLoginView(source: source) { updated in source = updated; store.upsert(updated) }
+                QRLoginView(source: source) { updated in source = updated; store.upsert(updated) }.sheetSize623(.large)
             }
         }
     }

@@ -314,14 +314,7 @@ struct MatchView: View {
     @State private var error: String?
     @State private var applying: Int?
     @State private var filter569 = 0   // 0 全部 / 1 同名 / 2 同作者
-    @State private var drag569: CGFloat = 0
     // 1.23.584 先弹三分之一、抓手上拖展开
-    @State private var expanded584 = false
-    @State private var dragging592 = false   // 592 拖抓手时锁结果列表滚动
-    @State private var listH599: CGFloat = 0   // 599 结果列表理想高
-    @State private var hintH599: CGFloat = 0   // 599 只搜作者提示行高
-    @State private var closing608 = false      // 608 关闭滑出中锁暗幕/再拖
-    @State private var atTop608 = true         // 608 内容区下拖交接判定
 
     private var shown569: [BGMSubject] {
         switch filter569 {
@@ -342,106 +335,50 @@ struct MatchView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.28).ignoresSafeArea()
-                .transition(.opacity)   // 619 暗幕淡入、卡只滑入
-                .onTapGesture { if !closing608 { onClose619() } }   // 608 滑出中不重复关
-            VStack(alignment: .leading, spacing: 0) {
-                Capsule().fill(Color(red: 0.78, green: 0.78, blue: 0.78))
-                    .frame(width: 38, height: 5)
-                    .frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 10)
-                    .contentShape(Rectangle())
-                    .modifier(SheetDrag608(expanded: $expanded584, drag: $drag569,
-                                           dragging: $dragging592, closing: $closing608,
-                                           natural: listH599 + hintH599 + 210, screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                                           onClose: { onClose619() }))
-                HStack {
-                    Text("联网匹配").font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink)
-                    Spacer(minLength: 0)
-                    Button { if !closing608 { onClose619() } } label: {   // 608 滑出中不重复关
-                        Image(systemName: "xmark").font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Color(red: 0.33, green: 0.33, blue: 0.33))
-                            .frame(width: 28, height: 28)
-                            .background(Color(red: 0.89, green: 0.89, blue: 0.89), in: Circle())
-                    }
-                    .buttonStyle(.plain).hit44(8).accessibilityLabel("关闭")
+        // 623 联网匹配改系统 sheet .fixed（固定 62% 可上拉 large，结果
+        // 内部滚动），570 实色浅底保留；619 大灰底问题随系统 sheet 呈现
+        // 口径统一（presentationBackground 实色，不再 clear 透灰）
+        SystemSheet623(size: .fixed, background: MangaBg570.color,
+                       onClose: { onClose619() }) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("联网匹配").font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.ink)
+                Spacer(minLength: 0)
+                Button { onClose619() } label: {   // 608 滑出中不重复关
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color(red: 0.33, green: 0.33, blue: 0.33))
+                        .frame(width: 28, height: 28)
+                        .background(Color(red: 0.89, green: 0.89, blue: 0.89), in: Circle())
                 }
-                .padding(.bottom, 12)
-                searchRow569.padding(.bottom, 10)
-                filterRow569.padding(.bottom, 12)
-                if !loading, error == nil, !results.isEmpty, !hasExact569,
-                   let a = book.author, !a.isEmpty {
-                    Button {
-                        query = a; filter569 = 0
-                        Task { await search() }
-                    } label: {
-                        Text("没有完全同名的结果，可试试只搜作者「\(a)」")
-                            .font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.muted)
-                            .multilineTextAlignment(.leading)
-                    }
-                    .buttonStyle(.plain).padding(.horizontal, 6).padding(.bottom, 6)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                        if abs(h - hintH599) > 0.5 { hintH599 = h }
-                    }
+                .buttonStyle(.plain).hit44(8).accessibilityLabel("关闭")
+            }
+            .padding(.bottom, 12)
+            searchRow569.padding(.bottom, 10)
+            filterRow569.padding(.bottom, 12)
+            if !loading, error == nil, !results.isEmpty, !hasExact569,
+               let a = book.author, !a.isEmpty {
+                Button {
+                    query = a; filter569 = 0
+                    Task { await search() }
+                } label: {
+                    Text("没有完全同名的结果，可试试只搜作者「\(a)」")
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.muted)
+                        .multilineTextAlignment(.leading)
                 }
-                ScrollView {
-                    content569
-                        .fixedSize(horizontal: false, vertical: true)   // 599 量理想高
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                            if abs(h - listH599) > 0.5 { listH599 = h }
-                        }
-                }
-                .scrollDisabled(dragging592)
-                // 608 内容区拖动交接同 MusicSheet
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top }
-                    action: { _, y in atTop608 = y <= 1 }
-                .modifier(SheetDrag608(expanded: $expanded584, drag: $drag569,
-                                       dragging: $dragging592, closing: $closing608,
-                                       natural: listH599 + hintH599 + 210, screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                                       contentMode: true, scrollAtTop: atTop608,
-                                       onClose: { onClose619() }))
-                .scrollDismissesKeyboard(.interactively)
-                Text("应用后会填入封面、简介和标签，可再修改")
-                    .font(.system(size: 13)).foregroundStyle(Ink.muted)
-                    .frame(maxWidth: .infinity).padding(.top, 12)
+                .buttonStyle(.plain).padding(.horizontal, 6).padding(.bottom, 6)
             }
-            .padding(.horizontal, 14).padding(.bottom, 20)   // 600 内容底距 20（头尾 206→210）
-            .frame(maxWidth: 560)
-            // 1.23.584 未展开屏高/3，展开屏高-110（原封顶 640 取消），拖动跟手
-            .frame(height: matchLayout607(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom, availH: geo.size.height).height, alignment: .top)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
-                MangaFlat570(shape: shape)
+            ScrollView {
+                content569
             }
-            .overlay {
-                RoundedRectangle(cornerRadius: 34, style: .continuous)
-                    .strokeBorder(Ink.ink, lineWidth: 1.2)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))   // 607 内容裁进卡框
-            .shadow(color: Color.black.opacity(0.2), radius: 15, y: -4)
-            .offset(y: matchLayout607(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom, availH: geo.size.height).offsetY)
-            .padding(.horizontal, 8).padding(.bottom, 8)
-            .transition(.move(edge: .bottom))   // 619 从底部滑入
+            .scrollDismissesKeyboard(.interactively)
+            Text("应用后会填入封面、简介和标签，可再修改")
+                .font(.system(size: 13)).foregroundStyle(Ink.muted)
+                .frame(maxWidth: .infinity).padding(.top, 12)
         }
-        .frame(width: geo.size.width, height: geo.size.height)
+        .padding(.horizontal, 14).padding(.top, 20).padding(.bottom, 20)
         }
         .tint(Ink.ink)
-        // 619 重开重置拖动状态，不残留上次展开/位移
-        .onAppear { expanded584 = false; drag569 = 0; dragging592 = false; closing608 = false; atTop608 = true }
         .task { query = Metadata.searchTitle(book.title); await search() }
-    }
-
-    private func matchLayout607(screenH: CGFloat, availH: CGFloat) -> (height: CGFloat, offsetY: CGFloat) {
-        // 599 内容高=固定头尾 206（抓手23+题40+搜索54+筛选44+脚注29
-        // +底距16）+提示行+结果列表理想高；短结果卡随内容收不留空。
-        // 619 自绘 overlay：availH=安全区可用高，卡底距 geo 底边 8
-        // 贴底栏上方/屏底上方，不再系统 sheet 大灰底
-        let hintShown599 = !loading && error == nil && !results.isEmpty && !hasExact569 && !(book.author ?? "").isEmpty
-        let natural = listH599 > 0 ? listH599 + (hintShown599 ? hintH599 : 0) + 210 : 0
-        return SheetH599.layout607(natural: natural, expanded: expanded584,
-                                   drag: drag569, screenH: screenH, availH: availH)
     }
 
     private var searchRow569: some View {
@@ -624,7 +561,7 @@ struct MYZEditInfoView: View {
                     summaryCard569
                     note569
                 }
-                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 24)
+                .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 24)   // 626 sheet内顶+6、左右16
                 .frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -999,7 +936,7 @@ struct PagePickerView: View {
                 .font(Ink.caption).foregroundStyle(Ink.muted)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
-        .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 12)
+        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 12)   // 626 sheet内顶+6、左右16
     }
 
     private func pageCell(_ entry: Entry) -> some View {

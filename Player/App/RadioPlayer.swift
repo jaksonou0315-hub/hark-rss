@@ -124,8 +124,8 @@ struct RadioPlayerView: View {
                 moreMenu(s)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 5)
+        .padding(.horizontal, 16)   // 626 左右统一16
+        .padding(.top, 6)   // 626 安全区顶+6
         .padding(.bottom, 3)
     }
 

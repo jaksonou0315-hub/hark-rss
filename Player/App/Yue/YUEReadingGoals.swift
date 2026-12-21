@@ -182,7 +182,7 @@ struct YUEReadingGoalsCard: View {
         }
         .padding(18)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .sheet(isPresented: $editing) { YUEGoalSettings().presentationDetents([.height(250), .large]) }   // 605 同主页调用点
+        .sheet(isPresented: $editing) { YUEGoalSettings().sheetSize623(.fixed) }   // 605 同主页调用点
     }
 }
 

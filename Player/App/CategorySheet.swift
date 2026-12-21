@@ -89,6 +89,6 @@ struct CategorySheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
             .onAppear { MenuGate.reset() }   // 1.23.179
         }
-        .presentationDetents([.fraction(1/3), .large])
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
     }
 }

@@ -88,7 +88,7 @@ final class BookSheet555Center: ObservableObject {
     /// 关弹窗后再执行（编辑/选图/删除确认不被弹窗动画盖住）
     func run(_ action: @escaping () -> Void) {
         close()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 }
 

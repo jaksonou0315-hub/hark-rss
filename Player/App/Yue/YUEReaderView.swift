@@ -183,7 +183,7 @@ struct YUEReaderView: View {
         .animation(.spring(duration: 0.25), value: isBookmarked)
         .sheet(isPresented: $showListen) {
             YUEListenView(narrator: narrator, book: book, chapterTitle: current.displayTitle491)
-                .presentationDetents([.fraction(1/3), .large])
+                .sheetSize623(.fixed)   // 623 固定62%可上拉large
         }
         .onChange(of: narrator.index) { _, _ in followNarrator(); syncListenProgress519() }
         .onReceive(tick) { _ in
@@ -355,7 +355,7 @@ struct YUEReaderView: View {
                                      go: { go(to: $0, page: 0) },
                                      open: { open($0) })
                                 .yueReaderPopover446(idealWidth: 400, minHeight: 520)
-                                .presentationDetents([.fraction(1/3), .large])
+                                .sheetSize623(.fixed)   // 623 固定62%可上拉large
                         }
                     bottomButton(theme.isDark ? "sun.max" : "moon", theme.isDark ? "日间" : "夜间") {
                         theme = theme.isDark ? .paper : .night
@@ -367,7 +367,7 @@ struct YUEReaderView: View {
                             YUEReaderSettings(fontSize: $fontSize, lineSpacing: $lineSpacing, theme: $theme, mode: $mode, font: $font, conversion: $conversion, accent: accent)
                                 .tint(accent)
                                 .yueReaderPopover446(idealWidth: 420, minHeight: 560)
-                                .presentationDetents([.fraction(1/3), .large])
+                                .sheetSize623(.fixed)   // 623 固定62%可上拉large
                                 .presentationDragIndicator(.visible)
                         }
                 }

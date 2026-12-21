@@ -48,6 +48,28 @@ struct MusicSubHead597<Trailing: View>: View {
     }
 }
 
+/// 635 分类标题移到顶部中间（用户 HTML .nav-title）：分类名 17/700 白 +
+/// 数量 12 白60% 上距2，居中；放导航栏 principal 位，左右各留 44 按钮位，
+/// 无右上三点时标题依然居中。原左上大标题 32 + 数量块整块删掉。
+struct MusicNavTitle635: View {
+    var title: String
+    var sub: String?
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(title).font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Color.white).lineLimit(1).truncationMode(.tail)
+            if let sub {
+                Text(sub).font(.system(size: 12))
+                    .foregroundStyle(Color.white.opacity(0.6))
+                    .monospacedDigit().lineLimit(1)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(minWidth: 120)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// 头右操作胶囊（.act：15/600、内边距 7/14、圆角 16、白 10% 清玻璃）
 struct MusicSubAct597: View {
     var title: String
@@ -75,6 +97,7 @@ struct MusicSubAct597: View {
 /// 随机播放（白底黑字，左）/ 播放全部（白 12% 清玻璃，右）成对胶囊
 struct MusicSubPlayPair597: View {
     var disabled = false
+    var solidPlay630 = false   // 630 收藏页/637 歌曲页 .btn-play-all 实心白16%无描边无玻璃（其余页原清玻璃）
     var onPlay: () -> Void
     var onShuffle: () -> Void
 
@@ -101,6 +124,8 @@ struct MusicSubPlayPair597: View {
             .background {
                 if white {
                     Capsule().fill(Color.white)
+                } else if solidPlay630 {
+                    Capsule().fill(Color.white.opacity(0.16))
                 } else {
                     MusicGlassSurface(shape: Capsule(), tint: Color.white.opacity(0.12),
                                       clear: true, interactive: true)
@@ -112,9 +137,11 @@ struct MusicSubPlayPair597: View {
 }
 
 /// 一排排序/筛选胶囊（自然宽左对齐；选中白底 #111 字，未选白 7% 清玻璃、白 72% 字）
+/// 637 歌曲页 flat637：未选改平淡底白 10% 无亮边无玻璃、白 75% 字，选中白底 #111 不变
 struct MusicSubChips597: View {
     var items: [String]
     var selected: String?
+    var flat637 = false
     var tap: (String) -> Void
 
     var body: some View {
@@ -125,13 +152,17 @@ struct MusicSubChips597: View {
                     Button { tap(s) } label: {
                         Text(s).font(.system(size: 13, weight: on ? .semibold : .regular))
                             .lineLimit(1)
-                            .foregroundStyle(on ? MusicSub597.ink : Color.white.opacity(0.72))
+                            .foregroundStyle(on ? MusicSub597.ink
+                                             : Color.white.opacity(flat637 ? 0.75 : 0.72))
                             .padding(.horizontal, 13).padding(.vertical, 7)
                             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .background {
                                 if on {
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                                         .fill(Color.white)
+                                } else if flat637 {
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .fill(Color.white.opacity(0.10))
                                 } else {
                                     MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
                                                       tint: Color.white.opacity(0.07),
@@ -169,9 +200,11 @@ extension View {
 /// 行间分隔线（左 66 = 内边距 12 + 封面 44 + 间距 12 − 2，右 12，白 7%）
 struct MusicSubDivider597: View {
     var leading: CGFloat = 66
+    var trailing: CGFloat = 12
+    var opacity: Double = 0.07
     var body: some View {
-        Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
-            .padding(.leading, leading).padding(.trailing, 12)
+        Rectangle().fill(Color.white.opacity(opacity)).frame(height: 1)
+            .padding(.leading, leading).padding(.trailing, trailing)
     }
 }
 
@@ -184,6 +217,9 @@ struct MusicSubTrackRow597: View {
     var subtitle: String
     var trailing: Trailing
     var select: MusicSelect? = nil
+    var artist628 = false   // 628 歌手页 .song-row：高 56、内边距 6/14（其余页原 12/9 不变）
+    var pinkHeart630 = false   // 630 仅收藏页 .fav-heart 粉 #ff6b8b（用户确认，其他音乐页不带粉）
+    var playingTitle649 = false   // 649 最近播放正在播放行歌名提亮白/700（封面动画保留，其余页原样）
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var offline = MusicOffline.shared
@@ -207,7 +243,7 @@ struct MusicSubTrackRow597: View {
                     }
                     .musicCoverRim(9)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(track.title).font(.system(size: 15, weight: .semibold))
+                        Text(track.title).font(.system(size: 15, weight: playingTitle649 && now ? .bold : .semibold))
                             .foregroundStyle(Color.white).lineLimit(1).truncationMode(.tail)
                         Text(subtitle).font(.system(size: 12))
                             .foregroundStyle(MusicSub597.sub).lineLimit(1).truncationMode(.tail)
@@ -220,7 +256,8 @@ struct MusicSubTrackRow597: View {
             if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
             trailingView(sel: sel)
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
+        .padding(.horizontal, artist628 ? 14 : 12).padding(.vertical, artist628 ? 6 : 9)
+        .frame(minHeight: artist628 ? 56 : nil)
         .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 
@@ -237,7 +274,8 @@ struct MusicSubTrackRow597: View {
             } label: {
                 Image(systemName: fav.isTrackFavorite(track.id) ? "heart.fill" : "heart")
                     .font(.system(size: 18))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(pinkHeart630 && fav.isTrackFavorite(track.id)
+                                     ? Color(red: 1, green: 107 / 255, blue: 139 / 255) : Color.white)
                     .scaleEffect(heartPressed ? 1.35 : 1)
                     .frame(width: 36, height: 44).contentShape(Rectangle())
             }
@@ -267,7 +305,7 @@ struct MusicSubTrackRow597: View {
     }
 }
 
-/// 格式小牌（.tag：10 白 50%、白 18% 描边、圆角 5、内边距 1/5；不认识的扩展名不显示）
+/// 格式小牌（637 .fmt：10 白 45%、白 18% 描边、圆角 5、内边距 1/5、无底；不认识的扩展名不显示）
 struct MusicSubFormatTag597: View {
     var track: MusicTrack
     private static let known: Set<String> = ["flac", "alac", "m4a", "mp3", "aac", "wav",
@@ -276,7 +314,7 @@ struct MusicSubFormatTag597: View {
         let e = track.file.ext
         if Self.known.contains(e) {
             Text(e == "m4a" ? "M4A" : e.uppercased())
-                .font(.system(size: 10)).foregroundStyle(Color.white.opacity(0.5))
+                .font(.system(size: 10)).foregroundStyle(Color.white.opacity(0.45))
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .overlay {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)

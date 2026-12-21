@@ -131,6 +131,7 @@ struct MusicLGPlayPair: View {
     var disabled = false
     var shuffleFirst = false
     var flat586 = false   // 586 主页：玻璃只留顶/底栏/大封面，播放钮淡底/实心白
+    var solidPlay631 = false   // 631 我喜欢的 .btn-play 实心白16%无描边无玻璃（随机白色不变，其余页原样）
     var onPlay: () -> Void
     var onShuffle: () -> Void
 
@@ -168,7 +169,9 @@ struct MusicLGPlayPair: View {
         .frame(maxWidth: .infinity).frame(height: height)
         .contentShape(Capsule())
         .background {
-            if flat586 {
+            if solidPlay631 && !hot {
+                Capsule().fill(Color.white.opacity(0.16))
+            } else if flat586 {
                 Capsule().fill(hot ? Color.white : Color.white.opacity(0.12))
             } else if hot {
                 // 白灰渐变打底 + 真 Liquid Glass 盖在渐变上（都在文字之下）+ 白辉光
@@ -241,13 +244,14 @@ struct MusicLGChipRow: View {
 /// 「查看全部 ›」
 struct MusicLGSeeAll: View {
     var title = "查看全部"
+    var opacity: Double = 0.6   // 650 我的音乐查看全部已取消，余页白 60% 不变
     var body: some View {
         HStack(spacing: 3) {
             Text(title)
             Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
         }
         .font(.system(size: 12))
-        .foregroundStyle(.white.opacity(0.6))
+        .foregroundStyle(.white.opacity(opacity))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
@@ -407,12 +411,13 @@ struct AlbumTrackRow: View {
             if !sel {
                 TrackMenu550Button(track: track) {
                     Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
-                        .frame(width: 32, height: 44).contentShape(Rectangle())
+                        .frame(width: 32, height: 36).contentShape(Rectangle())
                 }
                 .accessibilityLabel("更多").hit44(4)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 13)   // 606 .row.tr 内边距 13/12
+        .padding(.horizontal, 14).padding(.vertical, 6)   // 627 .track-row 内边距 6/14
+        .frame(minHeight: 48)   // 627 .track-row min-height 48（原约 60）
         .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 
@@ -426,7 +431,7 @@ struct AlbumTrackRow: View {
                     Text(number.map(String.init) ?? "").font(.system(size: 15)).monospacedDigit().foregroundStyle(.white.opacity(0.45))
                 }
             }
-            .frame(width: 22)   // 606 .tr .no 宽 22 居中 15 白 45%
+            .frame(width: 20)   // 627 .track-row .no 宽 20 居中 15 白 45%
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.tail)
                 if let aa = albumArtist606,
@@ -443,7 +448,7 @@ struct AlbumTrackRow: View {
                 Image(systemName: "arrow.down.circle.fill").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
             }
             if let d = track.duration {
-                Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
+                Text(MusicTime.text(d)).font(.system(size: 13)).monospacedDigit().foregroundStyle(.white.opacity(0.5))   // 627 .dur 13 白 50%
             }
         }
         .contentShape(Rectangle())

@@ -95,7 +95,7 @@ struct YUEBookDetailView: View {
         .modifier(DetailChrome(isPhone: isPhone,
                                back: { dismiss() }, edit: { editing = true }))
         .sheet(isPresented: $editing) {
-            YUEEditBookInfoView(book: current).environmentObject(library)
+            YUEEditBookInfoView(book: current).environmentObject(library).sheetSize623(.large)
         }
         // 1.23.487 作者页走 value 链接 + 栈根 YUEAuthorRoute 单份注册，本页不注册 destination
         .onAppear { if !shown { shown = true } }
@@ -779,8 +779,8 @@ private struct DetailChrome: ViewModifier {
                             .accessibilityLabel("编辑书籍信息")
                         }
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 2)
+                    .padding(.horizontal, 16)   // 626 左右统一16
+                    .padding(.top, 6)   // 626 安全区顶+6
                     .padding(.bottom, 0)
                     .frame(maxWidth: .infinity)
                     // 564 去掉 491 顶栏整条奶油玻璃色块：背景图直接透到顶，

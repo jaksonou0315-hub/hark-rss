@@ -125,8 +125,8 @@ struct ReadingHomeView: View {
             .scrollIndicators(.hidden)
             }
             .refreshable { store.rescanAll(kind) }      // 1.23.190 下拉 = 重新扫描阅读库（右上角菜单去掉了）
-            .sheet(isPresented: $showImport) { ReadingImportSheet().presentationDetents([.fraction(1/3), .large]) }
-            .sheet(isPresented: $showAdd) { ReadingAddSheet(kind: kind) }
+            .sheet(isPresented: $showImport) { ReadingImportSheet().sheetSize623(.fixed) }
+            .sheet(isPresented: $showAdd) { ReadingAddSheet(kind: kind).sheetSize623(.large) }
             .hideTopEdge()
         }
         .foregroundStyle(fg)
@@ -1390,7 +1390,7 @@ struct EbookBookDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
         .sheet(isPresented: $showMatch) {
-            if let b = store.book(bookId) { ReadingMatchSheet(book: b).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
+            if let b = store.book(bookId) { ReadingMatchSheet(book: b).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
         }
     }
 

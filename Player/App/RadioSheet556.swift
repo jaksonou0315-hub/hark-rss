@@ -22,9 +22,20 @@ struct RadioSheetLinkRow556: View {
     var icon: String
     var route: RadioPage
     var onTap: () -> Void
+    @Environment(\.musicStackID) private var stack623
 
     var body: some View {
-        NavigationLink(value: MusicRoute.radio(route)) {
+        // 623 系统 sheet 内无导航栈，NavigationLink 会失效；改关弹窗后
+        // 经 musicOpenRoute 推入所在栈（同 TrackMenu 前往歌手口径）
+        Button {
+            onTap()
+            let stack = stack623 ?? "home"
+            let r = MusicRoute.radio(route)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                NotificationCenter.default.post(name: .musicOpenRoute, object: nil,
+                                                userInfo: ["stack": stack, "route": r])
+            }
+        } label: {
             HStack(spacing: 0) {
                 Image(systemName: icon)
                     .font(.system(size: 19))
@@ -42,7 +53,6 @@ struct RadioSheetLinkRow556: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture().onEnded { onTap() })
     }
 }
 

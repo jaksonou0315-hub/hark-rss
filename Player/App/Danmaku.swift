@@ -514,7 +514,7 @@ struct DanmakuSourcesView: View {
         }.glassRows() }.glassPage()
         .navigationTitle("来源")
         .onChange(of: servers) { _, v in DanmakuPrefs.servers = v }
-        .sheet(isPresented: $adding) { AddDanmakuServerView { servers.append($0) } }
+        .sheet(isPresented: $adding) { AddDanmakuServerView { servers.append($0) }.sheetSize623(.large) }
     }
 }
 

@@ -269,7 +269,7 @@ struct FavoriteSourcesView: View {
                         .task(id: t) { try? await Task.sleep(nanoseconds: 2_500_000_000); if toast == t { toast = nil } }
                 }
             }
-            .sheet(item: $editItem) { EditInfoView(item: $0).environmentObject(library) }
+            .sheet(item: $editItem) { EditInfoView(item: $0).environmentObject(library).sheetSize623(.large) }
             .confirmationDialog("选择要编辑匹配的影片", isPresented: $showPick, titleVisibility: .visible) {
                 ForEach(pickList.prefix(15)) { it in Button(it.year.map { "\(it.title) (\($0))" } ?? it.title) { editItem = it } }
             }
@@ -289,7 +289,7 @@ struct FavoriteSourcesView: View {
             }
             .toolbar { if section == 0 && !favs.items.isEmpty { ToolbarItem(placement: .topBarTrailing) { ZhEditButton() } } }
             .task { favs.migrateMusic(store); favs.migrateReading(store) }
-            .sheet(item: $editing) { SourceEditor(source: $0) }
+            .sheet(item: $editing) { SourceEditor(source: $0).sheetSize623(.large) }
             .onReceive(NotificationCenter.default.publisher(for: .showSourcesSection)) { n in
                 // 1.23.48：星标旁选了类型 → 回到文件源首页对应分段（影视 / 音乐）
                 if let sec = n.object as? Int { section = sec; path = NavigationPath() }
@@ -393,7 +393,7 @@ struct AddedSourcesView: View {
             }
         }.glassRows() }.glassPage()
         .navigationTitle("已添加的网盘")
-        .sheet(item: $picking) { DriveFolderPicker(source: $0, defaultMusic: section == 1) }
+        .sheet(item: $picking) { DriveFolderPicker(source: $0, defaultMusic: section == 1).sheetSize623(.fixed) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink(value: SourceRoute.addList) { Image(systemName: "plus") }.accessibilityLabel("添加来源")

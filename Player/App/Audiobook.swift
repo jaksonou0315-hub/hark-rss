@@ -394,7 +394,7 @@ struct AudiobookHome: View {
                         .musicGlassCapsule()
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 4)
+                    .padding(.top, 6)   // 626 安全区顶+6、左右16
                     .padding(.bottom, 8)
                     ScrollView {
                         fullShelfSection(accent)
@@ -434,7 +434,7 @@ struct AudiobookHome: View {
         }
         .onAppear { Task { await AudiobookTint.shared.update(hero?.cover) } }
         .onChange(of: hero?.cover) { _, c in Task { await AudiobookTint.shared.update(c) } }
-        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in }.sheetSize623(.large) }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: coverFor ?? ""))
         .task { await AudiobookImport.autoCheck() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -965,10 +965,10 @@ struct AudiobookNowPlayingView: View {
             }
         }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto555, bookId: book?.id ?? ""))
-        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t).presentationDetents([.fraction(1/3), .large]) } } // 608 无档位短列表补三分之一可上拉
+        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t).sheetSize623(.fixed) } } // 608 无档位短列表补三分之一可上拉
         .task(id: jobKey) { savedLines = t.flatMap { TranscriptJob.saved($0.id) } ?? [] }
-        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book).presentationDetents([.fraction(1/3), .large]) } } // 608 无档位短列表补三分之一可上拉
-        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
+        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book).sheetSize623(.fixed) } } // 608 无档位短列表补三分之一可上拉
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in }.sheetSize623(.large) }
         .sheet(item: $goto) { g in
             NavigationStack {
                 MusicRouteView(route: g.route)
@@ -977,6 +977,7 @@ struct AudiobookNowPlayingView: View {
             }
             .modifier(MusicDeleteHost())
             .modifier(MusicEditHost())
+            .sheetSize623(.large)   // 623 前往页大弹窗
         }
     }
 
@@ -1438,7 +1439,7 @@ struct AudiobookNowPlayingView: View {
     /// 关弹窗后再执行（前往这本书/信息/编辑不被弹窗动画盖住）
     private func runMore555(_ action: @escaping () -> Void) {
         closeMore555()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 
     private func togglePlayerExpand555(_ key: String) {

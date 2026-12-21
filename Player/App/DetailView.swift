@@ -300,7 +300,7 @@ struct DetailView: View {
             }
             Button("取消", role: .cancel) {}
         }
-        .sheet(isPresented: $showEdit, onDismiss: { editVersion = nil }) { if let item { EditInfoView(item: item, splitFileId: editVersion) } }
+        .sheet(isPresented: $showEdit, onDismiss: { editVersion = nil }) { if let item { EditInfoView(item: item, splitFileId: editVersion).sheetSize623(.large) } }
         .confirmationDialog("从媒体库中移除？", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("移除", role: .destructive) { library.removeItem(library.resolve(itemId)); dismiss() }
         } message: { Text("网盘里的文件不会被删除，可在 设置 › 媒体库 里恢复。") }
@@ -311,7 +311,7 @@ struct DetailView: View {
             if let item { SeasonVersionSheet(item: item, season: season ?? item.seasons.first).environmentObject(sources) }
         }
         .sheet(isPresented: $showAllEpisodes) {
-            if let item { AllEpisodesSheet(item: item, season: $season, play: { play($0, item) }).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
+            if let item { AllEpisodesSheet(item: item, season: $season, play: { play($0, item) }).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
         }
     }
 
@@ -980,7 +980,7 @@ struct DetailView: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
-        .padding(.top, 2)
+        .padding(.top, 6)   // 626 安全区顶+6、左右16（外层已加 windowTopInset）
     }
 
     /// Real status-bar inset of the window (ignores any hidden nav bar space).

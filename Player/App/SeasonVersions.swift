@@ -107,7 +107,7 @@ struct SeasonVersionSheet: View {
         }
         // 605 1个版本约306贴合不再临界空(内层高+导航栏44+底部20, 封顶屏高/3), 多版本先1/3上拉 large;
         // 未量到先屏高/3, 量到后系统动画收紧
-        .presentationDetents([.height(detentH605), .large])
+        .sheetSize623(.fixed)   // 623 含导航栈/列表归fixed
     }
 
     private var detentH605: CGFloat {

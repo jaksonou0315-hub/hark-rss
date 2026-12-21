@@ -84,7 +84,7 @@ struct LibraryView: View {
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
                 }
             }
-            .sheet(isPresented: $showFolders) { LibraryFoldersView().presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
+            .sheet(isPresented: $showFolders) { LibraryFoldersView().sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
         }
         .environment(\.detailZoomNS, detailNS)
     }

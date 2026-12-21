@@ -323,7 +323,7 @@ struct EditInfoView: View {
                 ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭") }
                 ToolbarItem(placement: .primaryAction) { Button("命名规则") { showRules = true } }
             }
-            .sheet(isPresented: $showRules) { NamingRulesView().presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
+            .sheet(isPresented: $showRules) { NamingRulesView().sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
             .sheet(item: $pickerFor) { p in
                 switch p {
                 case .season(let id, let n):   // 1.23.175 只有 TMDB 真有特别篇（第 0 季有集）才列出
@@ -484,7 +484,7 @@ struct NumberGridPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
         }
-        .presentationDetents([.height(detentH605), .large])   // 605 选季1行约140不再空190
+        .sheetSize623(.fixed)   // 623 含导航栈/列表归fixed   // 605 选季1行约140不再空190
     }
 }
 

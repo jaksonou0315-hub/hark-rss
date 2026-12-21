@@ -87,22 +87,32 @@ struct MusicMVTile: View {
     /// 歌手 12 白 55% 上距 2、文字不内缩。歌手 MV/搜索等其他入口保持原样。
     var sub597 = false
 
+    /// 640 标题主副分开：尾部括号副标题省略（「诗画中国 (诗画中国主题…)」→「诗画中国」），原标题数据不动
+    static func mainTitle640(_ title: String) -> String {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        guard t.hasSuffix(")") || t.hasSuffix("）"),
+              let open = t.lastIndex(where: { $0 == "(" || $0 == "（" }) else { return title }
+        let main = String(t[..<open]).trimmingCharacters(in: .whitespaces)
+        return main.isEmpty ? title : main
+    }
+
     var body: some View {
         Button { MusicStore.shared.playMV(mv) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 // 1.23.113：真实画面缩略图、大圆角轻阴影、右下时长胶囊
                 Color.clear
                     .aspectRatio(16 / 9, contentMode: .fit)
-                    .overlay { MVThumbView(mv: mv) }
+                    .overlay { MVThumbView(mv: mv, flat640: sub597) }
                     .overlay(alignment: .bottomTrailing) {
                         if let d = mv.duration, d > 0 {
                             if sub597 {
+                                // 640 时长牌 .dur 右下6、字11/700、内边距2/6、圆角6、黑60%
                                 Text(MusicTime.text(d))
-                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    .font(.system(size: 11, weight: .bold).monospacedDigit())
                                     .foregroundStyle(.white)
-                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
                                     .background {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                                             .fill(Color.black.opacity(0.6))
                                     }
                                     .padding(6)
@@ -120,10 +130,12 @@ struct MusicMVTile: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: sub597 ? 12 : 14, style: .continuous))
-                    .musicCoverRim(sub597 ? 12 : 14)
+                    // 640 缩略图去白细边（MV 页关 rim，同专辑页 638 口径），只留圆角12与影0/8/20黑35%
+                    .musicCoverRim(sub597 ? 12 : 14, enabled: !sub597)
                     .modifier(MusicMVFrame597(on: !sub597))
-                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-                Text(mv.title)
+                    .shadow(color: .black.opacity(sub597 ? 0.35 : 0.3),
+                            radius: sub597 ? 20 : 8, y: sub597 ? 8 : 4)
+                Text(sub597 ? Self.mainTitle640(mv.title) : mv.title)
                     .font(.system(size: sub597 ? 14 : 13.5, weight: sub597 ? .semibold : .medium))
                     .foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
                     .padding(.horizontal, sub597 ? 0 : 6)

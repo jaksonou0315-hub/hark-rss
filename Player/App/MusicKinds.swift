@@ -192,10 +192,10 @@ struct MusicBookView: View {
                 .id(t.id)
             }
         }
-        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in } }
-        .sheet(item: $editTrack) { t in TrackEditSheet(track: t) }
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in }.sheetSize623(.large) }
+        .sheet(item: $editTrack) { t in TrackEditSheet(track: t).sheetSize623(.large) }
         .sheet(isPresented: $onlineCover) {
-            if let a = store.album(bid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
+            if let a = store.album(bid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
         }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: bid))
         .ignoresSafeArea(edges: .top)
@@ -210,7 +210,7 @@ struct MusicBookView: View {
 
     private func runMenu555(_ action: @escaping () -> Void) {
         closeMenu555()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 
     private func closeEpisode555() {
@@ -219,7 +219,7 @@ struct MusicBookView: View {
 
     private func runEpisode555(_ action: @escaping () -> Void) {
         closeEpisode555()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 
     private func row(_ t: MusicTrack, i: Int, spoken: Bool, play: @escaping () -> Void) -> some View {

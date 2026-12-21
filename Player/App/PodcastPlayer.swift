@@ -144,8 +144,8 @@ struct PodcastPlayerView: View {
             .hit44(3)
             .accessibilityLabel("播放列表")
         }
-        .padding(.horizontal, m.f(20))
-        .padding(.top, 8)
+        .padding(.horizontal, 16)   // 626 左右统一16（原随屏宽缩放约20）
+        .padding(.top, 6)   // 626 安全区顶+6
     }
 
     // 1.23.526 播客播放页固定一屏（440x956 预算，含安全区约 93）：
@@ -533,10 +533,9 @@ struct PodQueueSheet: View {
         .foregroundStyle(PodAddTheme.ink)
         // 605 初始档按集数算: 头部77(顶24+题22+距4+副15+底距12)+每行56(封面44+上下6)行距4
         // +底边距26+底部20, 封顶屏高/3, 保留 large 上拉; 集数少不再空一截
-        .presentationDetents([.height(detentH605(q.count)), .large])
+        .sheetSize623(.fixed)   // 623 含导航栈/列表归fixed
         .onAppear { if frozenCount605 == nil { frozenCount605 = q.count } }
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(32)
         .presentationBackground { PodAddBackground() }
         .environment(\.colorScheme, .light)
     }

@@ -171,6 +171,8 @@ final class VLCSnap: NSObject, VLCMediaThumbnailerDelegate {
 /// MV 卡片画面：同名图片 → 缓存截图 → 后台截图 → 占位
 struct MVThumbView: View {
     var mv: MusicTrack
+    /// 640 MV 页没封面占位 .mv-thumb.empty：平的白8%深底 + 小播放图标白35%，不用渐变/玻璃；其他入口原样
+    var flat640 = false
     @State private var img: UIImage?
 
     var body: some View {
@@ -179,6 +181,9 @@ struct MVThumbView: View {
                 MusicCoverFill(cover: mv.cover)
             } else if let img {
                 Image(uiImage: img).resizable().scaledToFill()
+            } else if flat640 {
+                Color.white.opacity(0.08)
+                Image(systemName: "play.fill").font(.system(size: 22)).foregroundStyle(.white.opacity(0.35))
             } else {
                 LinearGradient(colors: [Color(white: 0.28), Color(white: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 Image(systemName: "music.note.tv").font(.system(size: 30)).foregroundStyle(.white.opacity(0.35))

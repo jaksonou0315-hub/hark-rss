@@ -109,7 +109,7 @@ struct ReadingAddSheet: View {
             Spacer(minLength: 0)
         }
         .padding(20)
-        .presentationDetents([.fraction(1/3), .large])
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
         .presentationBackground { ReadImportSheetGlassBackground() }
         .fileImporter(isPresented: $picking, allowedContentTypes: ReadImported.types, allowsMultipleSelection: true) { r in
             if case .success(let urls) = r, !urls.isEmpty {

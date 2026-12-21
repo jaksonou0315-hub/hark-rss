@@ -220,7 +220,7 @@ struct WebDAVServersView: View {
             Button { editing = DAVServer(name: "", url: "https://", user: "") } label: { Image(systemName: "plus") }
                 .accessibilityLabel("添加服务器")
         }
-        .sheet(item: $editing) { DAVServerEditor(server: $0) }
+        .sheet(item: $editing) { DAVServerEditor(server: $0).sheetSize623(.large) }
     }
 }
 

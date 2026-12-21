@@ -116,7 +116,7 @@ struct YUEPDFReaderView: View {
                             .popover(isPresented: $showTOC, arrowEdge: .bottom) {
                                 outline
                                     .yueReaderPopover446(idealWidth: 400, minHeight: 520)
-                                    .presentationDetents([.fraction(1/3), .large])
+                                    .sheetSize623(.fixed)   // 623 固定62%可上拉large
                             }
                         bottomButton(theme.isDark ? "sun.max" : "moon", theme.isDark ? "日间" : "夜间") {
                             theme = theme.isDark ? .paper : .night

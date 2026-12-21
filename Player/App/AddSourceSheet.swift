@@ -70,8 +70,7 @@ struct AddSourceSheet: View {
             .containerBackground(.clear, for: .navigation)
         }
         .appBackground()   // 1.23.129 统一背景
-        .presentationDetents([.fraction(1/3), .large])
-        .presentationCornerRadius(30)
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
         .presentationBackground {
             // 液态玻璃 2.0：真 Glass.clear 清玻璃 + 中性海军蓝 tint，旧系统才回退 Material
             if #available(iOS 26.0, *) {

@@ -8,7 +8,15 @@ import UniformTypeIdentifiers
 // 奶油暖底 + 浅色 + 深棕字（621 起平面卡/胶囊，见下）；
 // 无搜索标识（query 绑定保留兼容，进页清空、不使用），不加定版图底部菜单，
 // 图中加入书单 / 移动 / 标签无真实功能，不做假按钮。
-// 保留：导入 / Wi‑Fi 传书 / 自动补全菜单、拖放导入、网格 ↔ 列表切换、长按从阅读库移除。
+// 保留：Wi‑Fi 传书 / 自动补全、拖放导入、网格 ↔ 列表切换、长按从阅读库移除。
+// 624 右上角整合：原网格/列表钮 + 加号菜单（文件导入/Wi‑Fi/自动补全）
+// 改为单个三点钮 → 底部弹窗 fit（623 机制奶油主题）；加号与文件导入
+// 入口取消（导入保留电子书首页三点），其余三功能进三点菜单不丢。
+// 收藏模式同视图同顶栏，一并整合。
+// 625 书架默认浏览模式：原 isManage（mode==.shelf）兼作选择模式，一进书架
+// 就全选/已选/圆圈且点封面只勾选打不开书。拆 selecting625 独立状态默认关：
+// 浏览点封面 zoom 进详情；选择只经三点菜单「选择书籍」/长按菜单进入，
+// 底部条「完成」或三点菜单退出。收藏页原已默认浏览，同拆同入口。
 // 1.23.458 书架里按钮/胶囊/封面都缩小：圆钮 44→36（hit44 保点击区）、全选胶囊 38→32、筛选胶囊 36→30、
 // 网格 3 列→4 列（封面约 110×164→81×122）、列表封面 48×72→40×60、标题/字号/间距同步收一档。
 // 621 批次对包（6/7.html）：噪点底 + 平面卡/胶囊（去玻璃折射）+ 包衬线字体；
@@ -21,9 +29,11 @@ struct YUEPhoneShelf: View {
     @Binding var query: String
     var mode: YUEShelfRoute = .shelf
 
-    @State private var importing = false
+    @State private var importing = false   // 624 本页无文件导入入口，仅 YUEImportHandling 拖放/进度共用
     @State private var showWiFi = false
+    @State private var showMenu624 = false
     @State private var selected: Set<UUID> = []
+    @State private var selecting625 = false   // 625 选择模式独立状态，默认浏览
     @State private var shelfFilter = 0
     @State private var favFilter = 0
     @State private var sort = 0
@@ -108,17 +118,35 @@ struct YUEPhoneShelf: View {
                     listBody
                 }
             }
-            .padding(.top, 50)   // 615 包 main 上距50 贴物理顶（原安全区内8，顶钮下移约17）
+            .padding(.top, 66)   // 626 固定顶钮底（安全区顶+48）下18，标题间距同原包
             .padding(.bottom, 130)   // 621 末行不被底栏压：底栏胶囊 60+上下距 10+安全区，含已选条一并让位约 130
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
-        .ignoresSafeArea(edges: .top)
+        .overlay(alignment: .top) {   // 626 返回/三点固定安全区顶+6、左右16，不随滚动
+            HStack(spacing: 12) {
+                Button { dismiss() } label: { topCircle("chevron.left", iconSize: 22) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回")
+                Spacer(minLength: 0)
+                Button { showMenu624 = true } label: { topCircle("ellipsis", iconSize: 20) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("更多")
+            }
+            .padding(.horizontal, 16).padding(.top, 6)
+        }
         .background { YUEPkg621.pageBackground }   // 621 包底 #F4EBDD + 噪点
         .foregroundStyle(Self.ink)
         .overlay(alignment: .bottom) { selectionBar }
+        .overlay {
+            if showMenu624 {
+                MusicSheet552(tint: Self.amber, cream614: true,
+                              onClose: { showMenu624 = false }) { menu624 }
+            }
+        }
         .animation(.snappy(duration: 0.25), value: selected)
+        .animation(.snappy(duration: 0.25), value: selecting625)
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .environment(\.colorScheme, .light)
@@ -134,25 +162,10 @@ struct YUEPhoneShelf: View {
         }
     }
 
-    // MARK: 页头：返回平面圆钮 + 衬线大标题 + 琥珀点 + 副题；右上网格/列表 + 添加菜单
+    // MARK: 页头：返回平面圆钮 + 衬线大标题 + 琥珀点 + 副题；右上单个三点钮（624）
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Button { dismiss() } label: { topCircle("chevron.left", iconSize: 22) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("返回")
-                Spacer(minLength: 0)
-                HStack(spacing: 10) {   // 621 右两钮间距 10
-                    Button { grid.toggle() } label: {
-                        topCircle(grid ? "list.bullet" : "square.grid.2x2", iconSize: 20)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(grid ? "列表" : "网格")
-                    Menu { addMenuItems } label: { topCircle("plus", iconSize: 20) }
-                        .accessibilityLabel("添加书籍")
-                }
-            }
             HStack(alignment: .bottom, spacing: 8) {
                 HStack(alignment: .top, spacing: 5) {   // 621 琥珀点间隙 5
                     Text(isManage ? "我的书架" : "我的收藏")
@@ -163,11 +176,13 @@ struct YUEPhoneShelf: View {
                 }
                 .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                if isManage { selectAllButton }
+                if selecting625 { selectAllButton }
             }
-            .padding(.top, 18)   // 615 包 .ttl margin-top18（原10）
-            Text(isManage
-                 ? "共 \(library.books.count) 本 · 已选 \(selectedShownBooks.count) 本"
+            .padding(.top, 0)   // 626 标题距固定顶钮由内容上距54统一（原18在钮行下）
+            Text(selecting625
+                 ? "已选 \(selectedShownBooks.count) 本"
+                 : isManage
+                 ? "共 \(library.books.count) 本"
                  : "共 \(library.favoriteBooks.count) 本 · 按收藏时间排序")
                 .font(.system(size: 13))
                 .foregroundStyle(Self.sub)
@@ -175,7 +190,7 @@ struct YUEPhoneShelf: View {
                 .truncationMode(.tail)
                 .padding(.top, 6)   // 615 包 .sub margin-top6（原10）
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)   // 626 左右统一16
     }
 
     /// 621 顶钮平面圆：白 .45 底 + 1px 白 .8 描边 + 影 0/4/12 棕 .10（去玻璃）
@@ -224,12 +239,86 @@ struct YUEPhoneShelf: View {
         .opacity(shown.isEmpty ? 0.45 : 1)
     }
 
-    /// 「＋」菜单内容（导入 / Wi‑Fi 传书 / 自动补全开关，同原来）
-    @ViewBuilder private var addMenuItems: some View {
-        Button { importing = true } label: { Label("从「文件」导入", systemImage: "folder") }
-        Button { showWiFi = true } label: { Label("Wi‑Fi 传书", systemImage: "wifi") }
-        Divider()
-        Toggle(isOn: $autoFetchMetadata) { Label("导入后联网补全封面与简介", systemImage: "sparkles") }
+    /// 624 三点底部弹窗（623 fit 奶油，同首页三点 614 规格：头图标 48
+    /// 圆角 14、标题 20 衬线、组卡圆角 16 行高 52）：网格/列表切换、
+    /// Wi‑Fi 传书、导入后联网补全开关。文件导入不在本页（首页三点保留）。
+    @ViewBuilder private var menu624: some View {
+        HStack(spacing: 12) {
+            Image(systemName: isManage ? "books.vertical" : "heart")
+                .font(.system(size: 22))
+                .foregroundStyle(Self.amber)
+                .frame(width: 48, height: 48)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Self.card614))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(isManage ? "我的书架" : "我的收藏").font(YUEPkg621.serif(20))
+                Text(isManage ? "共 \(library.books.count) 本" : "共 \(library.favoriteBooks.count) 本")
+                    .font(.system(size: 12.5)).foregroundStyle(Self.sub)
+            }
+            Spacer(minLength: 0)
+            Button { showMenu624 = false } label: {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Self.ink.opacity(0.08)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("关闭")
+        }
+        .padding(.horizontal, 4).padding(.bottom, 16)
+        VStack(spacing: 0) {
+            row624(selecting625 ? "退出选择" : "选择书籍", "checkmark.circle",
+                   value: selecting625 ? "已选 \(selectedShownBooks.count) 本" : nil) {
+                if selecting625 { selected.removeAll() }
+                selecting625.toggle()
+                showMenu624 = false
+            }
+            sep624
+            row624(grid ? "列表显示" : "网格显示",
+                   grid ? "list.bullet" : "square.grid.2x2",
+                   value: grid ? "网格" : "列表") {
+                grid.toggle()
+                showMenu624 = false
+            }
+            sep624
+            row624("Wi‑Fi 传书", "wifi", chevron: true) {
+                showMenu624 = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showWiFi = true }
+            }
+            sep624
+            row624("导入后联网补全封面与简介", "sparkles",
+                   value: autoFetchMetadata ? "开" : "关") {
+                autoFetchMetadata.toggle()
+            }
+        }
+        .yuePkgGroup621()
+    }
+
+    private var sep624: some View {
+        Rectangle().fill(Self.ink.opacity(0.09)).frame(height: 1)
+            .padding(.leading, 16).padding(.vertical, -0.5)
+    }
+
+    private func row624(_ title: String, _ icon: String, value: String? = nil,
+                        chevron: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 0) {
+                Image(systemName: icon).font(.system(size: 18))
+                    .foregroundStyle(Self.amber).frame(width: 30, alignment: .leading)
+                Text(title).font(.system(size: 16)).foregroundStyle(Self.ink)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                if let value {
+                    Text(value).font(.system(size: 13)).foregroundStyle(Self.sub).lineLimit(1)
+                }
+                if chevron {
+                    Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Self.sub).padding(.leading, 6)
+                }
+            }
+            .padding(.horizontal, 16).frame(height: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: 筛选胶囊（选中蜜桃/琥珀）+ 管理模式排序菜单
@@ -321,12 +410,12 @@ struct YUEPhoneShelf: View {
 
     private var emptyHint: String {
         if library.books.isEmpty {
-            return "点右上角加号从「文件」导入，或用 Wi‑Fi 传书。支持 EPUB、PDF 和 TXT。"
+            return "回电子书首页点三点菜单从「文件」导入，或点右上角三点用 Wi‑Fi 传书。支持 EPUB、PDF 和 TXT。"
         }
         if !isManage && library.favoriteBooks.isEmpty {
             return "在书架长按一本书点「收藏」，或进书籍详情点心形，这里就会出现。"
         }
-        return isManage ? "换个筛选看看，或点右上角加号导入新书。" : "换个时间段看看，或在书架长按一本书收藏。"
+        return isManage ? "换个筛选看看，或回电子书首页三点菜单导入新书。" : "换个时间段看看，或在书架长按一本书收藏。"
     }
 
     // MARK: 网格：3 列 2:3 封面（YUECover 自带 clip/高光/影），书名作者单行省略
@@ -334,14 +423,14 @@ struct YUEPhoneShelf: View {
     private var gridBody: some View {
         LazyVGrid(columns: cols, spacing: 20) {
             ForEach(shown) { b in
-                if isManage {
+                if selecting625 {
                     Button { toggle(b) } label: { gridCell(b) }
                         .buttonStyle(.plain)
                         .lockedContextMenu { bookMenuItems(b) }
                         .accessibilityLabel("\(b.title)，\(selected.contains(b.id) ? "已选" : "未选")")
                         .accessibilityAddTraits(selected.contains(b.id) ? AccessibilityTraits.isSelected : AccessibilityTraits())
                 } else {
-                    NavigationLink(value: YUEZoom.route(b, "yfavgrid")) { gridCell(b) }
+                    NavigationLink(value: YUEZoom.route(b, isManage ? "yshelfgrid625" : "yfavgrid")) { gridCell(b) }
                         .buttonStyle(.plain)
                         .lockedContextMenu { bookMenuItems(b) }
                         .accessibilityLabel(b.title)
@@ -355,7 +444,7 @@ struct YUEPhoneShelf: View {
         VStack(alignment: .leading, spacing: 0) {
             cover(b)
                 .overlay(alignment: .topTrailing) {
-                    if isManage { selectMark(selected.contains(b.id)).padding(6) }
+                    if selecting625 { selectMark(selected.contains(b.id)).padding(6) }
                 }
             Text(b.title)
                 .font(YUEPkg621.serif(14.5))
@@ -386,10 +475,10 @@ struct YUEPhoneShelf: View {
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
             .overlay { YUECover(book: b) }
         return Group {
-            if isManage {
+            if selecting625 {
                 base
             } else {
-                base.bookZoomSource(YUEZoom.src(b.id, "yfavgrid"), corner: 8)
+                base.bookZoomSource(YUEZoom.src(b.id, isManage ? "yshelfgrid625" : "yfavgrid"), corner: 8)
             }
         }
     }
@@ -419,14 +508,14 @@ struct YUEPhoneShelf: View {
     private var listBody: some View {
         LazyVStack(spacing: 8) {
             ForEach(shown) { b in
-                if isManage {
+                if selecting625 {
                     Button { toggle(b) } label: { listRow(b) }
                         .buttonStyle(.plain)
                         .lockedContextMenu { bookMenuItems(b) }
                         .accessibilityLabel("\(b.title)，\(selected.contains(b.id) ? "已选" : "未选")")
                         .accessibilityAddTraits(selected.contains(b.id) ? AccessibilityTraits.isSelected : AccessibilityTraits())
                 } else {
-                    NavigationLink(value: YUEZoom.route(b, "yfavlist")) { listRow(b) }
+                    NavigationLink(value: YUEZoom.route(b, isManage ? "yshelflist625" : "yfavlist")) { listRow(b) }
                         .buttonStyle(.plain)
                         .lockedContextMenu { bookMenuItems(b) }
                         .accessibilityLabel(b.title)
@@ -438,7 +527,7 @@ struct YUEPhoneShelf: View {
 
     private func listRow(_ b: YUEBook) -> some View {
         HStack(spacing: 10) {
-            if isManage { selectMark(selected.contains(b.id)) }
+            if selecting625 { selectMark(selected.contains(b.id)) }
             listCover(b)
             VStack(alignment: .leading, spacing: 4) {
                 Text(b.title)
@@ -453,7 +542,7 @@ struct YUEPhoneShelf: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 4)
-            if isManage {
+            if isManage || selecting625 {
                 Text(library.percentLabel(of: b))
                     .font(.caption)
                     .foregroundStyle(Self.amber)
@@ -474,10 +563,10 @@ struct YUEPhoneShelf: View {
         // 621 删外层书脊条 + 黑影 + clip r5：YUECover 自带 clip 左4右8 + 内高光 + 包影
         let base = YUECover(book: b)
             .frame(width: 40, height: 60)
-        if isManage {
+        if selecting625 {
             base
         } else {
-            base.bookZoomSource(YUEZoom.src(b.id, "yfavlist"), corner: 8)   // 621 随 YUECover 右圆角 8
+            base.bookZoomSource(YUEZoom.src(b.id, isManage ? "yshelflist625" : "yfavlist"), corner: 8)   // 621 随 YUECover 右圆角 8
         }
     }
 
@@ -508,6 +597,12 @@ struct YUEPhoneShelf: View {
 
     /// 长按菜单（482）：收藏/取消收藏 + 从阅读库移除；收藏页取消收藏后该书即时离开列表
     @ViewBuilder private func bookMenuItems(_ b: YUEBook) -> some View {
+        Button {
+            selecting625 = true
+            selected.insert(b.id)
+        } label: {
+            Label("选择书籍", systemImage: "checkmark.circle")
+        }
         let fav = library.books.first { $0.id == b.id }?.isFavorite ?? b.isFavorite
         Button { library.toggleFavorite(b) } label: {
             Label(fav ? "取消收藏" : "收藏", systemImage: fav ? "heart.slash" : "heart")
@@ -523,7 +618,7 @@ struct YUEPhoneShelf: View {
     // MARK: 底部悬浮已选操作平面条（仅管理模式有选中时）
 
     @ViewBuilder private var selectionBar: some View {
-        if isManage && !selectedShownBooks.isEmpty {
+        if selecting625 {
             HStack(spacing: 14) {
                 Text("已选 \(selectedShownBooks.count) 本")
                     .font(.footnote)
@@ -541,17 +636,51 @@ struct YUEPhoneShelf: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                Button(role: .destructive) { confirmDelete = true } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: "trash").font(.system(size: 17))
-                        Text("删除").font(.caption2)
+                if isManage {
+                    Button(role: .destructive) { confirmDelete = true } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: "trash").font(.system(size: 17))
+                            Text("删除").font(.caption2)
+                        }
+                        .foregroundStyle(.red)
+                        .frame(minWidth: 46, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(.red)
+                    .buttonStyle(.plain)
+                    .disabled(selectedShownBooks.isEmpty)
+                    .opacity(selectedShownBooks.isEmpty ? 0.4 : 1)
+                    .accessibilityLabel("删除已选的 \(selectedShownBooks.count) 本")
+                } else {
+                    Button {
+                        for b in selectedShownBooks { library.toggleFavorite(b) }
+                        selected.removeAll()
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: "heart.slash").font(.system(size: 17))
+                            Text("取消收藏").font(.caption2)
+                        }
+                        .foregroundStyle(Self.ink)
+                        .frame(minWidth: 52, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(selectedShownBooks.isEmpty)
+                    .opacity(selectedShownBooks.isEmpty ? 0.4 : 1)
+                }
+                Button {
+                    selected.removeAll()
+                    selecting625 = false
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold))
+                        Text("完成").font(.caption2)
+                    }
+                    .foregroundStyle(Self.amber)
                     .frame(minWidth: 46, minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("删除已选的 \(selectedShownBooks.count) 本")
+                .accessibilityLabel("退出选择模式")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -578,10 +707,10 @@ struct YUEImportHandling: ViewModifier {
         alerts(intake(content))
             .overlay(alignment: .bottom) { progressBadge }
             .animation(.easeOut(duration: 0.2), value: library.importingCount)
-            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
+            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
     }
 
-    /// 从「文件」或其他 App 拖 TXT / EPUB / PDF 进来即可导入；＋ 菜单「从「文件」导入」
+    /// 从「文件」或其他 App 拖 TXT / EPUB / PDF 进来即可导入；文件导入入口在电子书首页三点菜单（624 书架页取消）
     private func intake<V: View>(_ v: V) -> some View {
         v.dropDestination(for: URL.self) { urls, _ in
             let ok = urls.filter { YUELibrary.isSupported($0) }

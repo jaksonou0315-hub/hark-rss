@@ -248,7 +248,7 @@ struct ReadTranslateSheet: View {
         .buttonStyle(.plain)
         .background { TimeMeshBackground().opacity(0.6) }
         .preferredColorScheme(.dark)
-        .presentationDetents([.fraction(1/3), .large])
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
         .presentationBackground { ReadToolsSheetGlassBackground() }
     }
 
@@ -326,7 +326,7 @@ struct ReadGestureSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
-        .presentationDetents([.fraction(1/3), .large])
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
         .onChange(of: keepAwake) { _, v in UIApplication.shared.isIdleTimerDisabled = v }
     }
 }

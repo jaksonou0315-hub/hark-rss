@@ -756,9 +756,8 @@ struct PodDetailMoreSheet: View {
             Spacer(minLength: 0)
         }
         .foregroundStyle(PodDetailTheme.ink)
-        .presentationDetents([.fraction(1/3), .large])
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(32)
         .presentationBackground {
             ZStack {
                 PodDetailBackdrop(cover: store.show(id)?.artwork)
@@ -830,9 +829,8 @@ struct PodEditSheet: View {
         }
         .foregroundStyle(PodAddTheme.ink)
         .tint(PodAddTheme.acc)
-        .presentationDetents([.fraction(1/3), .large])
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(32)
         .presentationBackground { PodAddBackground() }
         .environment(\.colorScheme, .light)
         .onAppear {

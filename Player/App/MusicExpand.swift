@@ -440,13 +440,27 @@ private struct MusicExpandStage: View {
                             : CGRect(x: (size.width - cs) / 2, y: insets.top + 120, width: cs, height: cs)
             }()
             let r = Self.lerp(from, to, radio ? 0 : cp)
-            let corner: CGFloat = 6 + ((small ? 8 : (book ? 6 : NowPlayingChrome.corner)) - 6) * cp
+            // 654 大封面铺满宽、区高 390：落点圆角 0、无玻璃框、76% 后渐隐，飞行与落定衔接
+            let big653 = !book && to.width >= size.width - 1 && to.height < to.width
+            let corner: CGFloat = 6 + ((big653 ? 0 : (small ? 8 : (book ? 6 : NowPlayingChrome.corner))) - 6) * cp
             MusicCoverFill(cover: ex.cover(for: t))
-                .frame(width: r.width, height: r.height)
+                .frame(width: r.width, height: big653 ? r.width : r.height)
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                .mask {
+                    LinearGradient(stops: big653
+                                   ? [.init(color: .white, location: 0),
+                                      .init(color: .white, location: 0.76),
+                                      .init(color: .white.opacity(0.75), location: 0.86),
+                                      .init(color: .white.opacity(0.35), location: 0.94),
+                                      .init(color: .clear, location: 1)]
+                                   : [.init(color: .white, location: 0),
+                                      .init(color: .white, location: 1),
+                                      .init(color: .clear, location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
                 .background {
                     // 1.23.382 飞行途中也带略大一圈的清玻璃框，落定与播放页大封面玻璃框衔接不跳
-                    if !book {
+                    if !book && !big653 {
                         RoundedRectangle(cornerRadius: corner + 8, style: .continuous)
                             .fill(Color.white.opacity(0.07 * Double(cp)))
                             .frame(width: r.width + 16 * cp, height: r.height + 16 * cp)
@@ -454,14 +468,14 @@ private struct MusicExpandStage: View {
                 }
                 .overlay {
                     // 1.23.358 展开途中封面也带清玻璃高光边，落定与播放页大封面衔接不跳
-                    if !book {
+                    if !book && !big653 {
                         RoundedRectangle(cornerRadius: corner + 8, style: .continuous)
                             .stroke(Color.white.opacity(0.55 * Double(cp)), lineWidth: 1.2)
                             .frame(width: r.width + 16 * cp, height: r.height + 16 * cp)
                     }
                 }
                 .shadow(color: .black.opacity(0.25 * Double(cp)), radius: 18 * cp, y: 8 * cp)
-                .position(x: r.midX, y: r.midY)
+                .position(x: r.midX, y: big653 ? r.minY + r.width / 2 : r.midY)
                 .opacity(radio ? Double(max(0, 1 - cp * 3)) : 1)
         }
     }

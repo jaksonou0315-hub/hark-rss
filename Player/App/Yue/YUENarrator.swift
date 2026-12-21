@@ -542,7 +542,7 @@ struct YUEListenView: View {
         .environment(\.colorScheme, .light)
         .sheet(isPresented: $showVoices) {
             YUEVoicePickerView(narrator: narrator, accent: peach)
-                .presentationDetents([.fraction(1/3), .large])
+                .sheetSize623(.fixed)   // 623 固定62%可上拉large
                 .presentationDragIndicator(.visible)
         }
     }

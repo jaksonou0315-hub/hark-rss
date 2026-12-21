@@ -725,7 +725,7 @@ struct MusicRegionRow: View {
     private func card(_ r: MusicRegion, count: Int, artists: Int, covers: [String]) -> some View {
         HStack(spacing: 12) {
             if let c = covers.first {
-                MusicCover(cover: c, size: 44, corner: 9).musicCoverRim(9)
+                MusicCover(cover: c, size: 44, corner: 9).musicCoverRim(9, enabled: false)   // 644 去玻璃亮边
             } else {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(LinearGradient(colors: r.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -746,9 +746,8 @@ struct MusicRegionRow: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
         .frame(width: 156, height: 70)
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .background {
-            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
-                              tint: Color.white.opacity(0.12), clear: true, interactive: true)
+        .background {   // 644 .region-card 平淡底白8%，无玻璃无描边无影（尺寸/圆角不变）
+            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.08))
         }
     }
 }
@@ -784,7 +783,7 @@ struct MusicRegionView: View {
             // 602 地区详情页全按华语分类代码包替换（包内无 !important/zoom，单层 CSS 即最终级联）：
             // .car 高 200 中心封面 200 圆角 20、侧卡 84×168 透明度 .75、远卡 60×140 透明度 .45；
             // .ti 26/800 上距 22、.ar0 14 白 65% 上距 4；播放对高 44 间距 10 上距 20
-            // （随机白底左/播放全部白 12% 清玻璃右，597 共用件）；胶囊行上距 14。
+            // （随机白底左/播放全部 645 实心白16%，597 共用件 solidPlay630）；胶囊行上距 14。
             VStack(alignment: .center, spacing: 0) {
                 RegionFan(covers: fanCovers, colors: region.colors, width: w)
                 Text(region.title).font(.system(size: 26, weight: .heavy))
@@ -792,7 +791,7 @@ struct MusicRegionView: View {
                 Text("\(MusicLG.count(tracks.count)) 首 · \(MusicLG.count(artists.count)) 位歌手")
                     .font(.system(size: 14)).foregroundStyle(.white.opacity(0.65)).monospacedDigit()
                     .padding(.top, 4)
-                MusicSubPlayPair597(disabled: tracks.isEmpty,
+                MusicSubPlayPair597(disabled: tracks.isEmpty, solidPlay630: true,   // 645 .btn-play-all 实心白16%无描边无玻璃，随机白不变
                                     onPlay: { player.play(tracks) },
                                     onShuffle: { player.play(tracks, shuffled: true) })
                     .padding(.top, 20)
@@ -876,12 +875,12 @@ struct MusicRegionView: View {
     }
 
     private func artistTile(_ a: MusicArtist) -> some View {
-        // 602 .av 宽 72：圆图 72（头像组件外径 side+8，side 64）、名 13 上距 7
+        // 602 .av 宽 72、名 13 上距 7；645 .region-artist 头像去光环，72 圆形照片影0/6/16黑30%（总宽不变）
         NavigationLink(value: MusicZoom.artistRoute(a.name, "region")) {
             VStack(spacing: 7) {
                 MusicHomeArtistAvatar(name: a.name,
                                       candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
-                                      side: 64)
+                                      side: 72, noRing633: true, shadow644: true)
                 Text(ArtistAlias.display(a.name)).font(.system(size: 13)).lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -891,12 +890,12 @@ struct MusicRegionView: View {
     }
 
     private func albumTile(_ a: MusicAlbum) -> some View {
-        // 602 .alb 宽 132：封面 132 圆角 14 阴影、名 14/600 上距 8、次行 12 白 55% 上距 2，无玻璃相框
+        // 602 .alb 宽 132：封面 132 圆角 14、名 14/600 上距 8、次行 12 白 55% 上距 2；645 去白边/框，影0/8/20黑35%
         NavigationLink(value: MusicZoom.route(a.id, "region")) {
             VStack(alignment: .leading, spacing: 0) {
                 MusicCover(cover: a.cover, size: 132, corner: 14, gen: (a.title, a.artist))
                     .musicZoomSource(a.id, row: "region", corner: 14)
-                    .musicCoverRim(14)
+                    .musicCoverRim(14, enabled: false)   // 645 .region-album img 去白边、.frame 去框
                     .shadow(color: .black.opacity(0.35), radius: 10, y: 8)
                 Text(a.title.isEmpty ? "未知专辑" : a.title)
                     .font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.tail)
@@ -925,8 +924,8 @@ struct MusicRegionView: View {
         }
     }
 
-    /// 602 歌曲 .list 容器白 6% 清玻璃圆角 18、行封面 44 圆角 9、歌名 15/600、
-    /// 次行歌手 12 白 55%、右侧时长 12 + 三点（597 共用行），分隔线左 66
+    /// 602 歌曲行封面 44 圆角 9、歌名 15/600、次行歌手 12 白 55%、右侧时长 12 + 三点（597 共用行）；
+    /// 645 .region-songs 平淡底白8%圆角20无玻璃，分隔线白8%左 66
     private func songCard(_ tracks: [MusicTrack], limit: Int?) -> some View {
         let shown: [MusicTrack] = limit.map { Array(tracks.prefix($0)) } ?? tracks
         return LazyVStack(spacing: 0) {
@@ -935,10 +934,12 @@ struct MusicRegionView: View {
                                     trailing: .durationMenu) {
                     player.play(tracks, start: i)
                 }
-                if i < shown.count - 1 { MusicSubDivider597() }
+                if i < shown.count - 1 { MusicSubDivider597(opacity: 0.08) }   // 645 分割线白8%
             }
         }
-        .musicSubList597()
+        .padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(Color.white.opacity(0.08)))   // 645 .region-songs 平淡底无玻璃无描边无影
     }
 
     private func organized() -> ([MusicArtist], [MusicAlbum], [MusicTrack]) {
@@ -981,9 +982,12 @@ struct MusicRegionView: View {
     }
 
     /// 602 .chips 一排：全部/歌手/专辑/歌曲 + 竖分隔 + 国语/粤语（华语才有），
-    /// 胶囊字 13 内边距 7/13 圆角 16 间距 6，选中白底 #111、未选白 7% 清玻璃白 72% 字；
+    /// 胶囊字 13 内边距 7/13 圆角 16 间距 6，选中白底 #111；645 未选平淡底白10%无亮边、白75%字，
+    /// 国语前分隔线白20%（.lang-start::before，上下各留 7）；
     /// 国语/粤语真实筛选，再点已选取消回全部（sub=nil）
     private var regionChips602: some View {
+        // 646 四分类（华语六个含分隔线）整排居中不靠边；内容宽于视口时仍可横滑
+        GeometryReader { geo in
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 chip602("全部", on: tab == 3) { tab = 3 }
@@ -991,33 +995,34 @@ struct MusicRegionView: View {
                 chip602("专辑", on: tab == 1) { tab = 1 }
                 chip602("歌曲", on: tab == 2) { tab = 2 }
                 if region == .cpop {
-                    Rectangle().fill(Color.white.opacity(0.18)).frame(width: 1, height: 18)
-                        .padding(.horizontal, 4)
+                    Rectangle().fill(Color.white.opacity(0.20)).frame(width: 1, height: 16)
+                        .padding(.leading, 1)   // 645 国语前分隔线白20%，两组之间
                     ForEach(MusicCSub.allCases, id: \.self) { s in
                         chip602(s.title, on: sub == s) { sub = sub == s ? nil : s }
                     }
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 2)
+            .frame(minWidth: geo.size.width + 32, alignment: .center)   // 646 内容不满宽时居中，超宽横滑
         }
         .padding(.horizontal, -16)
         .scrollClipDisabled()
-        .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: 34)
     }
 
     private func chip602(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1)
-                .foregroundStyle(on ? MusicSub597.ink : Color.white.opacity(0.72))
+                .foregroundStyle(on ? MusicSub597.ink : Color.white.opacity(0.75))   // 645 未选白75%字
                 .padding(.horizontal, 13).padding(.vertical, 7)
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .background {
                     if on {
                         RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white)
                     } else {
-                        MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                                          tint: Color.white.opacity(0.07),
-                                          clear: true, interactive: true, rim: false)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.white.opacity(0.10))   // 645 .region-tabs 未选平淡底无亮边无玻璃
                     }
                 }
         }
@@ -1028,7 +1033,7 @@ struct MusicRegionView: View {
 
 /// 602 地区页顶部 .car：高 200，中心封面 200×200 圆角 20 阴影，
 /// 内侧卡 84×168 上距 16 透明度 .75、外侧卡 60×140 上距 30 透明度 .45，圆角 12；
-/// 侧卡竖裁（object-fit cover），无倒影无透视旋转；只是展示
+/// 侧卡竖裁（object-fit cover），无倒影无透视旋转；只是展示。645 中心/占位去玻璃框，影0/18/40黑40%
 private struct RegionFan: View {
     var covers: [String]
     var colors: [Color]
@@ -1040,7 +1045,8 @@ private struct RegionFan: View {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: 200, height: 200)
-                    .musicCoverRim(20)
+                    .musicCoverRim(20, enabled: false)   // 645 .region-hero .cover 去玻璃框
+                    .shadow(color: .black.opacity(0.4), radius: 20, y: 18)
             }
             ForEach(Array(covers.enumerated()), id: \.offset) { i, c in
                 fanCard602(c, slot: slot(i))
@@ -1057,8 +1063,8 @@ private struct RegionFan: View {
         let a = abs(d)
         if a == 0 {
             MusicCover(cover: cover, size: 200, corner: 20)
-                .musicCoverRim(20)
-                .shadow(color: .black.opacity(0.5), radius: 20, y: 18)
+                .musicCoverRim(20, enabled: false)   // 645 去玻璃框，只留圆角20+影0/18/40黑40%
+                .shadow(color: .black.opacity(0.4), radius: 20, y: 18)
                 .zIndex(3)
         } else if a == 1 {
             MusicCover(cover: cover, size: 168, corner: 12)

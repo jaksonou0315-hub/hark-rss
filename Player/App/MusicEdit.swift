@@ -57,11 +57,11 @@ struct MusicEditHost: ViewModifier {
             .onDisappear { stack.pop(me) }
             .sheet(item: Binding(get: { stack.isTop(me) ? c.sheet : nil }, set: { if $0 == nil { c.sheet = nil } })) { s in
                 switch s {
-                case .album(let a): MusicAlbumEditSheet(album: a)
-                case .track(let t): MusicTrackEditSheet(track: t)
-                case .scrape(let t): MusicScrapeSheet(track: t)
-                case .onlineCover(let a): CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist)
-                case .scrapeAlbum(let a): MusicAlbumScrapeSheet(album: a)
+                case .album(let a): MusicAlbumEditSheet(album: a).sheetSize623(.large)
+                case .track(let t): MusicTrackEditSheet(track: t).sheetSize623(.large)
+                case .scrape(let t): MusicScrapeSheet(track: t).sheetSize623(.fixed)
+                case .onlineCover(let a): CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).sheetSize623(.fixed)
+                case .scrapeAlbum(let a): MusicAlbumScrapeSheet(album: a).sheetSize623(.large)
                 }
             }
             .photosPicker(isPresented: Binding(get: { stack.isTop(me) && c.pickPhoto }, set: { c.pickPhoto = $0 }), selection: $item, matching: .images)

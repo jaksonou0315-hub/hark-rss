@@ -528,16 +528,11 @@ struct ShelfView: View {
     // 1.23.576 首页右上三点底部弹窗 + 批量管理（更多页多选）
     @State private var showTopMenu576 = false
     // 1.23.584 三点弹窗先弹三分之一、抓手上拖展开
-    @State private var menuExpanded584 = false
-    @State private var menuContentH584: CGFloat = 0
-    @State private var menuDrag584: CGFloat = 0
-    @State private var menuDragging592 = false   // 592 拖抓手时锁内容滚动
-    @State private var menuClosing608 = false    // 608 关闭滑出中锁暗幕/再拖
-    @State private var menuAtTop608 = true       // 608 内容区下拖交接判定
     @State private var importOpen576 = false
     @State private var sortOpen576 = false
     @State private var layoutOpen576 = false
     @State private var goBatch576 = false
+    @State private var goWebDAV623 = false   // 623 三点菜单 WebDAV 关弹窗后推页
     @AppStorage("mangaHideFinished576") private var hideFinished576 = false
     @State private var managing576 = false
     @State private var selected576: Set<UUID> = []
@@ -580,7 +575,6 @@ struct ShelfView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if mode470 == .home {
-                    homeTopBar575
                     mangaHeader
                     if showSearch, !library.books.isEmpty { searchBar }
                     if !library.jobs.isEmpty { ImportJobsCard() }
@@ -593,7 +587,6 @@ struct ShelfView: View {
                         myMangaSection(full470: false)
                     }
                 } else {
-                    moreTopBar470
                     // 1.23.484 我的漫画页和收藏页一样：去掉「我的漫画」上面的漫格/MANGA/用漫画装下整个世界/共N本页头文字，直接从我的漫画区头开始；漫画主页页头不动
                     if mode470 == .myMangaMore, showSearch, !library.books.isEmpty { searchBar }
                     if !library.jobs.isEmpty { ImportJobsCard() }
@@ -604,10 +597,16 @@ struct ShelfView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16).padding(.bottom, 22)
+            .padding(.horizontal, 16).padding(.top, 64).padding(.bottom, 22)   // 626 固定顶钮底46+18间距
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                 if abs(w - shelfWidth442) > 0.5 { shelfWidth442 = w }
             }
+        }
+        .overlay(alignment: .top) {   // 626 主页/更多顶钮固定安全区顶+6、左右16，不随滚动
+            Group {
+                if mode470 == .home { homeTopBar575 } else { moreTopBar470 }
+            }
+            .padding(.horizontal, 16).padding(.top, 6)
         }
         .background(MangaPaperBackground())
         .overlay {
@@ -630,17 +629,12 @@ struct ShelfView: View {
             if case .success(let urls) = result { library.importItems(urls, source: "文件") }
         }
         // 1.23.439 长按自绘玻璃面板（定版图）：收藏 / 删除（展开只移除 / 删源文件两种），无箭头、无查看详情
+        // 623 长按菜单改底部系统 sheet .fit（原右侧锚定面板退役）
         .overlay {
             if let b = menuBook {
-                GeometryReader { geo in
-                    ZStack(alignment: .trailing) {
-                        Color.black.opacity(0.18).ignoresSafeArea()
-                            .onTapGesture { closeLongMenu() }
-                        shelfLongMenu(b)
-                            .frame(width: min(300, max(geo.size.width - 32, 220)))
-                            .padding(.trailing, 16)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .trailing)))
-                    }
+                SystemSheet623(size: .fit, background: MangaBg570.color,
+                               onClose: { closeLongMenu() }) {
+                    shelfLongMenu(b).padding(.horizontal, 8).padding(.top, 18).padding(.bottom, 16)
                 }
             }
         }
@@ -660,6 +654,7 @@ struct ShelfView: View {
         .navigationDestination(isPresented: $goBatch576) {
             ShelfView(mode470: .myMangaMore, initialManaging576: true)
         }
+        .navigationDestination(isPresented: $goWebDAV623) { WebDAVServersView() }
         .overlay { if showTopMenu576 { topMenuSheet576 } }
         .safeAreaInset(edge: .bottom) { if managing576 { batchBar576 } }
         .confirmationDialog("只在漫画页面移除 \(selected576.count) 部？", isPresented: $confirmBatchRemove576, titleVisibility: .visible) {
@@ -710,31 +705,17 @@ struct ShelfView: View {
             .accessibilityLabel("书架菜单")
             .hit44(2)
         }
-        .padding(.top, 8)
-    }
+    }   // 626 位置由固定 overlay 给：安全区顶+6、左右16
 
     /// 1.23.576 三点底部弹窗照代码包：暗幕点外关、左右底距 8、圆角 34、
     /// #fbfbfb 底 1.2 黑描边、抓手 38x5 下滑关、头书架+共 N 本+关闭圆钮；
     /// 快捷排导入（黑）/批量管理/刷新书库，组卡排序/显示方式/隐藏已读完开关
     private var topMenuSheet576: some View {
-        // 1.23.584 先弹到屏高三分之一，抓手上拖展开、下拖收回/关闭，内容可滚动
-        GeometryReader { geo in
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.32).ignoresSafeArea()
-                .transition(.opacity)   // 592 暗幕单独淡，卡只滑
-                .onTapGesture { if !menuClosing608 { withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false } } }   // 608 滑出中不重复关
-            // 592 抓手移出 ScrollView + 拖时锁滚动，上拖不再双手势糊字
-            VStack(spacing: 0) {
-                Capsule().fill(Color(red: 0.78, green: 0.78, blue: 0.78)).frame(width: 38, height: 5)
-                    .padding(.top, 8).padding(.bottom, 10)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                    .modifier(SheetDrag608(expanded: $menuExpanded584, drag: $menuDrag584,
-                                           dragging: $menuDragging592, closing: $menuClosing608,
-                                           natural: menuContentH584,
-                                           screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                                           onClose: { showTopMenu576 = false }))
-            ScrollView(showsIndicators: false) {
+        // 623 首页三点改底部系统 sheet .fit（原自绘暗幕/卡框/拖动退役），
+        // 主题底保留 #fbfbfb，内层白卡黑描边不变
+        SystemSheet623(size: .fit, background: Color(red: 0.98, green: 0.98, blue: 0.98),
+                       onClose: { showTopMenu576 = false }) {
+
             VStack(spacing: 0) {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -742,7 +723,7 @@ struct ShelfView: View {
                         Text("共 \(library.books.count) 本").font(.system(size: 12.5)).foregroundStyle(Color(red: 0.47, green: 0.47, blue: 0.47))
                     }
                     Spacer(minLength: 0)
-                    Button { if !menuClosing608 { withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false } } } label: {   // 608 滑出中不重复关
+                    Button { withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false } } label: {   // 608 滑出中不重复关
                         Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Color(red: 0.33, green: 0.33, blue: 0.33))
                             .frame(width: 28, height: 28)
@@ -756,7 +737,8 @@ struct ShelfView: View {
                         withAnimation(.snappy(duration: 0.2)) { importOpen576.toggle() }
                     }
                     quick576("checkmark.circle", "批量管理", filled: false) {
-                        showTopMenu576 = false; goBatch576 = true
+                        showTopMenu576 = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { goBatch576 = true }   // 623 等 sheet 收完再推页
                     }
                     quick576("arrow.clockwise", "刷新书库", filled: false) {
                         library.scanDocuments()
@@ -765,15 +747,18 @@ struct ShelfView: View {
                 }
                 if importOpen576 {
                     VStack(spacing: 0) {
-                        sheetRow576("doc", "从「文件」导入", value: nil) { showTopMenu576 = false; picker = .files }
+                        sheetRow576("doc", "从「文件」导入", value: nil) { showTopMenu576 = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { picker = .files } }   // 623 等 sheet 收完再弹 fileImporter
                         sheetSep576
-                        sheetRow576("folder", "导入图片文件夹", value: nil) { showTopMenu576 = false; picker = .folder }
+                        sheetRow576("folder", "导入图片文件夹", value: nil) { showTopMenu576 = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { picker = .folder } }
                         sheetSep576
-                        NavigationLink { WebDAVServersView() } label: {
+                        // 623 系统 sheet 内无导航栈，改关弹窗后 destination 推页
+                        Button {
+                            showTopMenu576 = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { goWebDAV623 = true }
+                        } label: {
                             sheetRowLabel576("externaldrive.connected.to.line.below", "从 WebDAV 导入", value: nil)
                         }
                         .buttonStyle(.plain)
-                        .simultaneousGesture(TapGesture().onEnded { showTopMenu576 = false })
                     }
                     .background(sheetCard576).padding(.top, 10)
                 }
@@ -822,53 +807,10 @@ struct ShelfView: View {
                 }
                 .background(sheetCard576).padding(.top, 10)
             }
-            .padding(.horizontal, 14).padding(.bottom, 20)   // 600 内容底距 20
-            .fixedSize(horizontal: false, vertical: true)   // 599 量理想高断视口反馈
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                // 内容高含抓手区 23，与原量高口径一致
-                if abs(h + 23 - menuContentH584) > 0.5 { menuContentH584 = h + 23 }
-            }
-            }
-            .scrollDisabled(menuDragging592)
-            // 608 内容区拖动交接同 MusicSheet：到顶下拖整卡、未展开上拖展开
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top }
-                action: { _, y in menuAtTop608 = y <= 1 }
-            .modifier(SheetDrag608(expanded: $menuExpanded584, drag: $menuDrag584,
-                                   dragging: $menuDragging592, closing: $menuClosing608,
-                                   natural: menuContentH584,
-                                   screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                                   contentMode: true, scrollAtTop: menuAtTop608,
-                                   onClose: { showTopMenu576 = false }))
-            }
-            .frame(width: min(geo.size.width - 16, 560),
-                   height: menuLayout607(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                                    availH: geo.size.height - max(0, SheetH599.bottomPad610(geo: geo) - 8)).height,
-                   alignment: .top)
-            .background(RoundedRectangle(cornerRadius: 34, style: .continuous)
-                .fill(Color(red: 0.98, green: 0.98, blue: 0.98)))
-            .overlay { RoundedRectangle(cornerRadius: 34, style: .continuous)
-                .strokeBorder(Color(red: 0.10, green: 0.10, blue: 0.10), lineWidth: 1.2) }
-            .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))   // 607 内容裁进卡框防溢出双层
-            .shadow(color: .black.opacity(0.2), radius: 15, y: -4)
-            .offset(y: menuLayout607(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                                    availH: geo.size.height - max(0, SheetH599.bottomPad610(geo: geo) - 8)).offsetY)
-            // 610 卡底贴底/贴底栏上方（同 MusicSheet）
-            .padding(.horizontal, 8)
-            .padding(.bottom, SheetH599.bottomPad610(geo: geo))
-            .transition(.move(edge: .bottom))   // 592 只滑不淡
+            .padding(.horizontal, 14).padding(.top, 20).padding(.bottom, 20)   // 623 系统 sheet 内距
         }
-        .frame(width: geo.size.width, height: geo.size.height)
-        }
-        // 592 不 ignoresSafeArea：安全区底边含底栏占高，卡底距 8 在底栏上方
-        .onAppear { menuExpanded584 = false; menuDrag584 = 0; menuContentH584 = 0; menuDragging592 = false; menuClosing608 = false; menuAtTop608 = true }   // 608 重开不残留
     }
 
-    /// 1.23.584 三点弹窗卡高：未展开 min(内容, 屏高/3)，展开至少屏高 62%
-    private func menuLayout607(screenH: CGFloat, availH: CGFloat) -> (height: CGFloat, offsetY: CGFloat) {
-        // 607 同 MusicSheet：下拖整卡平移、上拖长高/橡皮筋
-        SheetH599.layout607(natural: menuContentH584, expanded: menuExpanded584,
-                            drag: menuDrag584, screenH: screenH, availH: availH)
-    }
     private var sheetCard576: some View {
         RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white)
             .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -1083,8 +1025,7 @@ struct ShelfView: View {
             Spacer(minLength: 0)
             if mode470 == .myMangaMore { moreMenu }
         }
-        .padding(.top, 8)
-    }
+    }   // 626 位置由固定 overlay 给：安全区顶+6、左右16
 
     /// 1.23.471 继续阅读页照设计图（缩小档）：大标题+CONTINUE READING+全部·共N部在看，
     /// 筛选胶囊全部/在读/已读完（按真实进度，图中连载/完结无数据不做），排序行按上次阅读+
@@ -1639,7 +1580,7 @@ struct ShelfView: View {
     /// 先收面板再弹确认，避免和面板动画抢呈现
     private func closeLongThen(_ action: @escaping () -> Void) {
         closeLongMenu()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等 sheet 收完
     }
 
     private func shelfLongMenu(_ b: Book) -> some View {
@@ -1670,14 +1611,7 @@ struct ShelfView: View {
             }
         }
         .padding(.vertical, 6)
-        // 582 菜单底衬去玻璃折射：原 88% 白 + MangaSoftGlass533 双层叠加，
-        // interactive 清玻璃折射出文字重影；改 570 实色浅底一层，文字清晰
-        .background { MangaFlat570(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(.white.opacity(0.7), lineWidth: 0.8)
-        }
-        .shadow(color: .black.opacity(0.16), radius: 22, y: 10)
+        // 623 底衬由系统 sheet presentationBackground 570 实色提供，不再自绘面板
     }
 
     private var shelfLongDivider: some View {
@@ -1757,7 +1691,6 @@ struct MangaFavoritesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 13) {
-                topBar
                 header
                 statsCard
                 filterRow
@@ -1784,10 +1717,13 @@ struct MangaFavoritesView: View {
                 }
                 .overlay { Capsule().strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
             }
-            .padding(.horizontal, 16).padding(.bottom, 22)
+            .padding(.horizontal, 16).padding(.top, 59).padding(.bottom, 22)   // 626 固定顶钮底46+13间距
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                 if abs(w - favWidth442) > 0.5 { favWidth442 = w }
             }
+        }
+        .overlay(alignment: .top) {   // 626 收藏顶钮固定安全区顶+6、左右16
+            topBar.padding(.horizontal, 16).padding(.top, 6)
         }
         .background(MangaPaperBackground())
         .safeAreaInset(edge: .bottom) { if managing { manageBar } }
@@ -1937,8 +1873,7 @@ struct MangaFavoritesView: View {
             Spacer(minLength: 0)
             layoutToggle
         }
-        .padding(.top, 8)
-    }
+    }   // 626 位置由固定 overlay 给：安全区顶+6、左右16
 
     /// 右上网格 / 竖排双标识：点哪个切哪个，选中黑胶囊白图标（同书架 434）
     private var layoutToggle: some View {
@@ -2458,20 +2393,15 @@ struct BookDetailView: View {
                 .hit44(2)
                 .accessibilityLabel("更多操作")
             }
-            .padding(.horizontal, 16).padding(.top, 4)
+            .padding(.horizontal, 16).padding(.top, 6)   // 626 安全区顶+6、左右16
         }
         // 1.23.430 菜单面板：宽度按屏宽封顶、左右各留 16，贴右上 ⋯ 下方，绝不出边
+        // 623 详情三点菜单改底部系统 sheet .fit（原右上锚定面板退役）
         .overlay {
             if showMenu {
-                GeometryReader { geo in
-                    ZStack(alignment: .topTrailing) {
-                        Color.black.opacity(0.02).ignoresSafeArea()
-                            .onTapGesture { closeMenu() }
-                        detailMenu(book)
-                            .frame(width: min(240, max(geo.size.width - 32, 200)))
-                            .padding(.horizontal, 16).padding(.top, 50)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
-                    }
+                SystemSheet623(size: .fit, background: MangaBg570.color,
+                               onClose: { closeMenu() }) {
+                    detailMenu(book).padding(.horizontal, 8).padding(.top, 18).padding(.bottom, 16)
                 }
             }
         }
@@ -2484,8 +2414,8 @@ struct BookDetailView: View {
             }
         }
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: showMatch)
-        .sheet(isPresented: $showEdit) { MYZEditInfoView(book: book) }
-        .sheet(isPresented: $showPagePicker) { PagePickerView(book: book).presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
+        .sheet(isPresented: $showEdit) { MYZEditInfoView(book: book).sheetSize623(.large) }
+        .sheet(isPresented: $showPagePicker) { PagePickerView(book: book).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
         .sheet(isPresented: $showVolumes) {
             MangaVolumePickerView(book: book) { ch in
                 showVolumes = false
@@ -2493,7 +2423,7 @@ struct BookDetailView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     reading = ReaderTarget(chapter: ch, page: progress?.chapter == ch ? (progress?.page ?? 0) : 0)
                 }
-            }.presentationDetents([.fraction(1/3), .large])   // 608 无档位短列表补三分之一可上拉
+            }.sheetSize623(.fixed)   // 623 固定62%可上拉large   // 608 无档位短列表补三分之一可上拉
         }
         .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in
@@ -2544,14 +2474,7 @@ struct BookDetailView: View {
             }
         }
         .padding(.vertical, 6)
-        // 582 菜单底衬去玻璃折射：原 88% 白 + MangaSoftGlass533 双层叠加，
-        // interactive 清玻璃折射出文字重影；改 570 实色浅底一层，文字清晰
-        .background { MangaFlat570(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(.white.opacity(0.7), lineWidth: 0.8)
-        }
-        .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
+        // 623 底衬由系统 sheet presentationBackground 570 实色提供，不再自绘面板
     }
 
     private var menuDivider: some View {
@@ -2604,7 +2527,8 @@ struct BookDetailView: View {
     /// 先收面板再弹 sheet / 弹窗，避免和面板动画抢呈现
     private func closeThen(_ action: @escaping () -> Void) {
         closeMenu()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { action() }
+        // 623 系统 sheet 收起约 0.35s，等收完再弹下一个呈现防抢
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }
     }
 
     private func detailChip(_ icon: String, _ text: String) -> some View {
@@ -2745,7 +2669,7 @@ struct MangaVolumePickerView: View {
                     Spacer()
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
+            .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)   // 626 sheet内顶+6、左右16
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -3493,7 +3417,7 @@ struct ReaderView: View {
             .navigationTitle("AI 漫画翻译").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showTranslate = false } } }
         }
-        .presentationDetents([.fraction(1/3), .large])
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
         .preferredColorScheme(.dark)
     }
 
@@ -3566,7 +3490,7 @@ struct ReaderView: View {
             .navigationTitle("自动巡航").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showCruise = false } } }
         }
-        .presentationDetents([.fraction(1/3), .large])
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
         .preferredColorScheme(.dark)
     }
 
@@ -3613,7 +3537,7 @@ struct ReaderView: View {
             .navigationTitle("目录 · 共\(book.chapters.count)话")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.fraction(1/3), .large])
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
     }
 }
 /// 小缩略图（进度条预览用），后台解码、缩到 300px
@@ -3645,17 +3569,6 @@ struct MeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // 1.23.589 左上返回圆钮回漫画主页；580 顶角统一设计（白圆黑箭头，深底上同样清楚）
-                HStack {
-                    Button { onBack589?() } label: {
-                        MangaTopCircle580 { MangaTopBack580() }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("返回漫画主页")
-                    .hit44(2)
-                    Spacer(minLength: 0)
-                }
-                .padding(.top, 8)
                 HStack(spacing: 14) {
                     // 1.23.447 海军蓝底：头像纸色圆 + 墨字，标题白、副题白 62%
                     Text("读").font(.system(size: 22, weight: .semibold)).foregroundStyle(Ink.ink)
@@ -3701,7 +3614,16 @@ struct MeView: View {
                     .frame(maxWidth: .infinity)
                 Text("墨与纸 · 漫画导入阅读 · 版本 2.0").font(Ink.caption).foregroundStyle(.white.opacity(0.55)).frame(maxWidth: .infinity)
             }
-            .padding(16)
+            .padding(.horizontal, 16).padding(.top, 64).padding(.bottom, 16)   // 626 固定顶钮底46+18
+        }
+        .overlay(alignment: .topLeading) {   // 626 我的返回钮固定安全区顶+6、左16（原容器16+8叠加+24）
+            Button { onBack589?() } label: {
+                MangaTopCircle580 { MangaTopBack580() }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("返回漫画主页")
+            .hit44(2)
+            .padding(.leading, 16).padding(.top, 6)
         }
         .background(AmbientBackground(book: library.lastRead))
         .toolbar(.hidden, for: .navigationBar)

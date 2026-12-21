@@ -218,7 +218,7 @@ struct YUEWebLookupView: View {
                     webCard.frame(height: cardH621).padding(.top, 12)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 16)   // 626 左右统一16，安全区顶+6
                 .padding(.top, 6)
                 .padding(.bottom, 104)
                 .frame(maxWidth: 640, maxHeight: .infinity)
@@ -240,7 +240,7 @@ struct YUEWebLookupView: View {
                 found = nil
                 dismiss()
             }
-            .presentationDetents([.fraction(1/3), .large])
+            .sheetSize623(.fixed)   // 623 固定62%可上拉large
         }
         .alert("提示", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("好") { notice = nil }

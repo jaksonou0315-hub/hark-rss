@@ -38,12 +38,6 @@ struct YUEEditBookInfoView: View {
 
     @State private var showOnline = false
     // 1.23.584 联网查找弹窗先弹三分之一、抓手上拖展开
-    @State private var onlineExpanded584 = false
-    @State private var onlineDrag584: CGFloat = 0
-    @State private var onlineDragging592 = false   // 592 拖抓手时锁列表滚动
-    @State private var onlineListH599: CGFloat = 0   // 599 结果列表理想高（量高收卡）
-    @State private var onlineClosing608 = false      // 608 关闭滑出中锁暗幕/再拖
-    @State private var onlineAtTop608 = true         // 608 内容区下拖交接判定
     @State private var showWebLookup = false
     @State private var source617 = 0          // 617 封面来源 seg：0相册 1联网 2网页查找
     @State private var onlineQuery617 = ""    // 617 联网弹窗搜索胶囊（可改词重查）
@@ -124,7 +118,7 @@ struct YUEEditBookInfoView: View {
                              current: YUEWebLookupFill(title: title, author: author, publisher: publisher, summary: summary),
                              accent: Self.orange) { fill in applyWeb(fill) }
                 .environment(\.colorScheme, .light)
-                .presentationDetents([.large])   // 617 网页查找整页
+                .sheetSize623(.large)   // 623 网页查找整页 large（清底/隐抓手保留整页设计）
                 .presentationBackground(.clear)
                 .presentationDragIndicator(.hidden)
         }
@@ -169,7 +163,7 @@ struct YUEEditBookInfoView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)   // 626 左右统一16，安全区顶+6
         .padding(.top, 6)
         .frame(height: 50)
         .zIndex(1)
@@ -449,23 +443,14 @@ struct YUEEditBookInfoView: View {
     private func openOnline() {
         focus = nil
         onlineQuery617 = queryText
-        onlineExpanded584 = false; onlineDrag584 = 0; onlineListH599 = 0; onlineDragging592 = false; onlineClosing608 = false; onlineAtTop608 = true   // 608 重开不残留
         withAnimation(.easeOut(duration: 0.28)) { showOnline = true }
         startSearch621()
     }
 
     private func closeOnline() {
-        guard !onlineClosing608 else { return }   // 608 滑出中不重复关，防延迟回调误关重开
         source617 = 0   // 621 关联网回位相册（转网页时随后置 2）
         cancelSearch621()
         withAnimation(.easeOut(duration: 0.25)) { showOnline = false }
-    }
-
-    /// 621 拖拽关闭落点：同 closeOnline 的回位/取消（动画已由拖拽完成）
-    private func onlineDragClosed621() {
-        showOnline = false
-        source617 = 0
-        cancelSearch621()
     }
 
     private func cancelSearch621() {
@@ -491,55 +476,20 @@ struct YUEEditBookInfoView: View {
     }
 
     private var onlineLayer: some View {
-        GeometryReader { geo in
-            // 618 本弹窗在编辑 sheet 内，geo 底边已在 Home 指示条上方，
-            // bottomPad610 再加一遍安全区底距把卡抬离屏底约76浮在中间；
-            // 改卡底距 geo 底边 8（距屏底约42=Home34+8）贴底弹出
-            let pad600: CGFloat = 8
-            ZStack(alignment: .bottom) {
-                Color(red: 48/255, green: 32/255, blue: 20/255).opacity(0.30)
-                    .ignoresSafeArea()
-                    .transition(.opacity)   // 592 暗幕单独淡，卡只滑
-                    .onTapGesture { closeOnline() }
-                // 610 卡底贴底/贴底栏上方，availH 扣差额（同 MusicSheet）
-                onlineSheet(screenH: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom,
-                            availH: geo.size.height)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, pad600)
-                    .frame(maxWidth: 640)
-                    .transition(.move(edge: .bottom))
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
+        // 623 联网查找改系统 sheet .fixed（固定 62% 可上拉 large，结果
+        // 列表内部滚动、加载中高度不变），奶油底+噪点保留
+        SystemSheet623(size: .fixed, background: {
+            ZStack {
+                Color.paperBG623
+                Image(uiImage: YUEPkg621.noiseTile621).resizable(resizingMode: .tile).opacity(0.5)
+            }.ignoresSafeArea()
+        }, onClose: { closeOnline() }) {
+            onlineSheet
         }
-        // 592 不 ignoresSafeArea 底边：安全区含电子书底栏占高，卡底在底栏上方
     }
 
-    /// 1.23.584 联网查找卡高：未展开屏高/3，展开屏高-110，拖动跟手
-    private func onlineLayout607(screenH: CGFloat, availH: CGFloat) -> (height: CGFloat, offsetY: CGFloat) {
-        // 599 内容高=固定头尾 219+结果列表理想高；607 下拖整卡平移
-        let natural = onlineListH599 > 0 ? onlineListH599 + 216 : 0
-        return SheetH599.layout607(natural: natural, expanded: onlineExpanded584,
-                                   drag: onlineDrag584, screenH: screenH, availH: availH)
-    }
-
-    private func onlineSheet(screenH: CGFloat, availH: CGFloat) -> some View {
-        // 618 固定头尾实算 216（抓手25+题44+搜索42+副题39+页脚46
-        // +底距20）；列表视口高显式 = 卡高-216，页脚钉卡底，
-        // 不再靠 ScrollView 在 VStack 里自撑（真机空态卡截断、
-        // 页脚下空一截）。自然高 = 216+列表理想高，空态约280
-        // 小于屏高/3 约311 整卡收紧不留空。
-        let layout618 = onlineLayout607(screenH: screenH, availH: availH)
-        return VStack(spacing: 0) {
-            Capsule()
-                .fill(Self.ink.opacity(0.18))
-                .frame(width: 38, height: 5)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 8).padding(.bottom, 12)
-                .contentShape(Rectangle())
-                .modifier(SheetDrag608(expanded: $onlineExpanded584, drag: $onlineDrag584,
-                                       dragging: $onlineDragging592, closing: $onlineClosing608,
-                                       natural: onlineListH599 + 216, screenH: screenH,
-                                       onClose: { onlineDragClosed621() }))
+    private var onlineSheet: some View {
+        VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text("联网查找").font(YUEPkg621.serif(22)).foregroundStyle(Self.ink)
                 Spacer(minLength: 0)
@@ -620,27 +570,13 @@ struct YUEEditBookInfoView: View {
                     }
                 }
                 .yuePkgGroup621()   // 621 包 .grp 平面组卡 + 双影
-                .fixedSize(horizontal: false, vertical: true)   // 599 量理想高
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                    if abs(h - onlineListH599) > 0.5 { onlineListH599 = h }
-                }
             }
             .scrollIndicators(.hidden)
-            .scrollDisabled(onlineDragging592)
-            // 608 内容区拖动交接同 MusicSheet
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top }
-                action: { _, y in onlineAtTop608 = y <= 1 }
-            .modifier(SheetDrag608(expanded: $onlineExpanded584, drag: $onlineDrag584,
-                                   dragging: $onlineDragging592, closing: $onlineClosing608,
-                                   natural: onlineListH599 + 216, screenH: screenH,
-                                   contentMode: true, scrollAtTop: onlineAtTop608,
-                                   onClose: { onlineDragClosed621() }))
-            .frame(height: max(0, layout618.height - 216))
 
             Button {
                 closeOnline()
                 Task {
-                    try? await Task.sleep(for: .milliseconds(300))
+                    try? await Task.sleep(for: .milliseconds(450))   // 623 等 sheet 收完
                     source617 = 2
                     showWebLookup = true
                 }
@@ -657,21 +593,8 @@ struct YUEEditBookInfoView: View {
             .padding(.top, 6)
         }
         .padding(.horizontal, 18)
+        .padding(.top, 20)
         .padding(.bottom, 20)   // 600 内容底距 20
-        .frame(height: layout618.height, alignment: .top)
-        .background {
-            // 621 包 .sheet2 平面奶油底圆角28 + 噪点，无玻璃折射
-            ZStack {
-                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.bg617)
-                Image(uiImage: YUEPkg621.noiseTile621).resizable(resizingMode: .tile)
-                    .opacity(0.5)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))   // 607 内容裁进卡框
-        .shadow(color: Color(red: 40/255, green: 25/255, blue: 10/255).opacity(0.20), radius: 15, y: -10)   // 621 影 0/-10/30
-        .offset(y: layout618.offsetY)
-        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
     // 621 副题文案照包恒定，不随查找状态变

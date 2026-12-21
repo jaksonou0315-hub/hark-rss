@@ -262,7 +262,7 @@ struct CPPlayerScreen: View {
             let d = vm.backend.videoDims
             if followVideo, d.height > d.width * 1.05, d.width > 0 { vm.landscape = false; vm.applyOrientation() }
         }
-        .sheet(item: $vm.sheet) { s in CPSheetContent(kind: s, vm: vm) }
+        .sheet(item: $vm.sheet) { s in CPSheetContent(kind: s, vm: vm).sheetSize623(.fixed) }
         .fullScreenCover(isPresented: $vm.showDanmakuSearch) {
             DanmakuSearchView(store: vm.danmaku) { vm.danmakuEnabled = true }
         }

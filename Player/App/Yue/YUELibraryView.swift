@@ -158,7 +158,7 @@ struct YUELibraryView: View {
                 }
             }
             .animation(.easeOut(duration: 0.2), value: library.importingCount)
-            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().presentationDetents([.fraction(1/3), .large]) } // 608 无档位短列表补三分之一可上拉
+            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
             .fullScreenCover(item: $reading) { YUEBookReader(book: $0).environmentObject(stats) }
     }
 

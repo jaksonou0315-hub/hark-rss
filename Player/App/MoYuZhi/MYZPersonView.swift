@@ -166,7 +166,7 @@ struct MYZPersonView: View {
                     Spacer()
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 4)
+            .padding(.horizontal, 16).padding(.top, 6)   // 626 安全区顶+6、左右16
         }
         .onAppear { if !shown { shown = true } }
     }

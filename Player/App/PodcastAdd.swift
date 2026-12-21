@@ -291,7 +291,7 @@ struct PodcastAddFlow: View {
                 .accessibilityLabel("如何获取链接")
             }
         }
-        .sheet(isPresented: $showHelp) { PodLinkHelpSheet() }
+        .sheet(isPresented: $showHelp) { PodLinkHelpSheet().sheetSize623(.fixed) }
         .navigationDestination(isPresented: $pushSearch) {
             PodcastSearchPage(initial: searchQ.trimmed)
         }
@@ -1253,9 +1253,8 @@ struct PodLinkHelpSheet: View {
             .padding(.bottom, 20)
         }
         .foregroundStyle(PodAddTheme.ink)
-        .presentationDetents([.fraction(1/3), .large])
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(32)
         .presentationBackground { PodAddBackground() }
         .environment(\.colorScheme, .light)
     }

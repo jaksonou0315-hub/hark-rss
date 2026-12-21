@@ -250,7 +250,7 @@ private struct BioFullSheet: View {
         .environment(\.colorScheme, .dark)
         // 605 短简介初始档贴合内容(内层高+导航栏44+底部20, 封顶屏高/3), 长简介先1/3上拉 large;
         // 未量到先屏高/3, 量到后系统动画收紧
-        .presentationDetents([.height(detentH605), .large])
+        .sheetSize623(.fixed)   // 623 含导航栈/列表归fixed
     }
 
     private var detentH605: CGFloat {

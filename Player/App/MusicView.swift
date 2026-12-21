@@ -44,8 +44,8 @@ struct MusicRowStaticSurface<S: Shape>: View {
 
 extension View {
     /// 长列表行卡 / 整表大背景：真 Glass.clear 清玻璃（465 起与 musicLGRowCard / MusicGlassLite 同为真玻璃）
-    func musicRowStatic(_ r: CGFloat = 18, on: Bool = false, tint: Color? = nil, glow: Bool = false) -> some View {
-        background { MusicRowStaticSurface(shape: RoundedRectangle(cornerRadius: r, style: .continuous), on: on, tint: tint, glow: glow) }
+    func musicRowStatic(_ r: CGFloat = 18, on: Bool = false, tint: Color? = nil, glow: Bool = false, flat648: Bool = false) -> some View {
+        background { if flat648 { RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color.white.opacity(0.08)) } else { MusicRowStaticSurface(shape: RoundedRectangle(cornerRadius: r, style: .continuous), on: on, tint: tint, glow: glow) } } // 648 排行整页平淡底
     }
     /// 长列表封面相框：同 musicLGFrame 的尺寸（padding inset + 背景圆角 r+inset），底走真清玻璃（在封面之下，不盖封面）
     func musicRowStaticFrame(_ r: CGFloat, inset: CGFloat = 6, on: Bool = false) -> some View {
@@ -459,6 +459,14 @@ struct MusicHomeView: View {
                     }
                 }
             }
+            // 635 分类标题移到顶部中间：歌手/歌曲/专辑/OST/MV/歌单顶栏中间
+            // 分类名 17/700 + 数量 12 白60% 居中；642 五分类页右上三点取消，
+            // principal 标题仍居中（同我的收藏无三点口径），原左上大标题块删掉
+            if channelOn && kind == .music && !radio && !podcast && q.isEmpty && [0, 1, 2, 4, 6, 7].contains(tab) {
+                ToolbarItem(placement: .principal) {
+                    MusicNavTitle635(title: Self.tabTitles[tab] ?? "", sub: tabCount)
+                }
+            }
             // 1.23.530 子页左上返回（回音乐主页）；搜索页不显示
             if !isChannelHome && !isSearchPage {
                 ToolbarItem(placement: .topBarLeading) {
@@ -466,8 +474,10 @@ struct MusicHomeView: View {
                         .accessibilityLabel("返回")
                 }
             }
-            // 1.23.390 歌手列表页右上三点菜单恢复（345 曾取消，用户要求加回；页内「选择」合并入口保留）
-            if !isSearchPage {
+            // 642 歌手/专辑/MV/歌曲/OST 五页右上三点全部取消（共用音乐库菜单
+            // 只留音乐主页/文件夹等其他页）；歌单「＋ 新建」与电台/播客/有声书不变
+            if !isSearchPage && !(!bookPage && !radio && !podcast && kind == .music
+                                  && q.isEmpty && [0, 1, 2, 6, 7].contains(tab)) {
             ToolbarItem(placement: .topBarTrailing) {
                 if radio {
                     // 1.23.408 电台主页：取消右上设置齿轮，问候语旁的菜单移到这里（只这个页面，其他界面不变）
@@ -502,6 +512,18 @@ struct MusicHomeView: View {
                     }
                     .disabled(podStore553.refreshing || podStore553.shows.isEmpty)
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
+                } else if !bookPage && kind == .music && tab == 4 && q.isEmpty {
+                // 641 歌单页顶栏右侧「＋ 新建」胶囊替换三点（.nav-new 高36
+                // 内边距0/14 圆角18 实心白16% 字15/600）；标题居中歌单+数量已635
+                Button { newPlaylist = true } label: {
+                    Text("＋ 新建").font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 14).frame(height: 36)
+                        .background(Capsule().fill(Color.white.opacity(0.16)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("新建歌单")
                 } else if !bookPage && kind == .music {
                 // 1.23.552 音乐部分 ⋯ 改底部弹窗（有声书/播客菜单不变）
                 Button {
@@ -527,7 +549,7 @@ struct MusicHomeView: View {
             }
         }
         .navigationBarBackButtonHidden(!isChannelHome)   // 1.23.530 子页用左上返回回主页、搜索页无返回键(右滑返回)；主页保留系统返回
-        .sheet(isPresented: $showAPI) { MusicAPISettingsView() }
+        .sheet(isPresented: $showAPI) { MusicAPISettingsView().sheetSize623(.large) }
         // 1.23.556 电台首页弹窗的导入 / 排序 / 播放页（原由电台主页呈现，菜单上移本层后同移）
         .fullScreenCover(isPresented: $showRadioImport556) {
             RadioImportSheet(onOpen: { _ in
@@ -559,7 +581,7 @@ struct MusicHomeView: View {
 
     private func runRadioHome556(_ action: @escaping () -> Void) {
         closeRadioHome556()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 
     // MARK: 1.23.555 有声书首页 ⋯ 底部弹窗（HTML 1_有声书首页）
@@ -681,7 +703,7 @@ struct MusicHomeView: View {
 
     private func runBookHome555(_ action: @escaping () -> Void) {
         closeBookHome555()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 
     // MARK: 1.23.552 音乐首页 ⋯ 底部弹窗（用户代码包 1_音乐首页）
@@ -803,7 +825,7 @@ struct MusicHomeView: View {
 
     private func runHome552(_ action: @escaping () -> Void) {
         closeHomeMenu552()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 
     // MARK: 1.23.554 文件夹卡 ⋯ 底部弹窗（552 漏网补齐）
@@ -855,7 +877,7 @@ struct MusicHomeView: View {
     /// 关弹窗后再执行（移除确认不被弹窗动画盖住）
     private func runFolder554(_ action: @escaping () -> Void) {
         closeFolderMenu554()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 
     /// 1.23.286 音乐通道导航栏右上 ⋯ 菜单的选项（内容 / 功能不变）
@@ -1000,7 +1022,9 @@ struct MusicHomeView: View {
         let home586: Bool = k == MusicKind.music.rawValue && tab == 5 && q.isEmpty
         let bottom: CGFloat = (k == MusicKind.audiobook.rawValue || k == "radio" || k == "podcast") && q.isEmpty ? 20 : (player.current == nil ? 30 : 100) + (home586 ? 50 : 0)   // 586 主页内容底部多留白不被底栏挡
         // 1.23.282 电台页顶部 22pt 渐隐现在紧贴导航栏：静止时 NOW PLAYING 留在渐隐下面
-        let top: CGFloat = k == "radio" ? RadioTopFade.height : 8
+        // 635 分类页内容起点紧接顶栏下方 16（HTML safe-area+64+16，系统导航栏已占顶栏高）
+        let top: CGFloat = k == "radio" ? RadioTopFade.height
+            : (k == MusicKind.music.rawValue && q.isEmpty && [0, 1, 2, 4, 6, 7].contains(tab) ? 16 : 8)
         let home: Bool = k == MusicKind.music.rawValue && tab == 5 && q.isEmpty
         return ScrollViewReader { proxy in
         ScrollView {
@@ -1081,25 +1105,25 @@ struct MusicHomeView: View {
 
     @ViewBuilder private var musicPageContent: some View {
         // 顶部分段标签已去掉（1.23.12），入口在主页「收藏」卡片里；子页面返回走顶部返回键
-        if tab != 5 { musicTabHeader }
+        if tab == 3 || (tab == 1 && artistPick != nil) { musicTabHeader }   // 642 歌手「选择」钮去掉、页内不留空行；长按进合并态才显合并/取消，文件夹页头不变
         musicScanNote
         musicTabBody
     }
 
-    /// 597 子页面头部按代码包（歌手/歌曲/专辑/MV/歌单五页）：左大标题 32/800
-    /// + 数量副题 14 白 55%（下行），右下操作胶囊（歌手「选择」、歌单「＋ 新建」）；
-    /// 文件夹保持原标题；OST 603 按代码包同专辑页头。顶部返回+右上三点走统一 chrome（530）。
+    /// 635 分类标题移到顶部中间（顶栏 principal，见 toolbar）：左上大标题 32
+    /// + 数量块整块删掉；642 歌手页「选择」钮去掉，只在长按进合并态后
+    /// 右侧显「合并/取消」一行；641 歌单「＋ 新建」上顶栏右上；其余分类页无页头。
+    /// 文件夹保持原标题。
     private var musicTabHeader: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if [0, 1, 2, 4, 6, 7].contains(tab) {  // 603 OST 同专辑页头
-                MusicSubHead597(title: Self.tabTitles[tab] ?? "", sub: tabCount) {
-                    if tab == 1 {
-                        artistPickButtons
-                    } else if tab == 4 {
-                        MusicSubAct597(title: "＋ 新建") { newPlaylist = true }
-                            .accessibilityLabel("新建歌单")
-                    }
+            if tab == 1 {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    artistPickButtons
                 }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            } else if [0, 2, 6, 7].contains(tab) {
+                EmptyView()   // 635 标题已在顶栏中间，页内不留大标题块
             } else {
                 MusicLGPageTitle(title: Self.tabTitles[tab] ?? "", count: tabCount, width: contentW,
                                  inlineCount: tab == 7)
@@ -1126,7 +1150,7 @@ struct MusicHomeView: View {
 
     private func computeTabCount() -> String? {
         switch tab {
-        case 0: return "\(MusicLG.count(store.albums.count)) 张"
+        case 0: return "\(MusicLG.count(store.nonOSTAlbums643.count)) 张"   // 643 专辑页不含 OST，数量同步
         case 1: return "\(MusicLG.count(store.artists.count)) 位"
         case 2: return "\(MusicLG.count(store.musicTracks.count)) 首"
         case 4: return "\(user.playlists.count) 个"
@@ -1147,9 +1171,8 @@ struct MusicHomeView: View {
                 }
                 MusicSubAct597(title: "取消") { artistPick = nil }
             }
-        } else {
-            MusicSubAct597(title: "选择") { artistPick = [] }
         }
+        // 642 初始「选择」钮去掉；合并入口只走歌手长按菜单「选择合并…」
     }
 
     @ViewBuilder private var musicScanNote: some View {
@@ -1197,7 +1220,7 @@ struct MusicHomeView: View {
     private var canSelect: Bool { !radio && !podcast && (kind == .music || !store.kindsPresent.contains(kind)) && [0, 2, 3, 7].contains(tab) && q.isEmpty }
     private var selectableKeys: [String] {
         switch tab {
-        case 0: return store.albums.map(\.id)
+        case 0: return store.nonOSTAlbums643.map(\.id)   // 643 多选范围同专辑页可见列表
         case 7: return store.ostAlbums585.map(\.id)
         case 3: return MusicStore.allFolders.map(\.id.uuidString)
         default: return store.musicTracks.prefix(3000).map(\.id)
@@ -1206,7 +1229,8 @@ struct MusicHomeView: View {
     private var pickedTracks: [MusicTrack] {
         guard !picked.isEmpty else { return [] }
         switch tab {
-        case 0, 7: return store.albums.filter { picked.contains($0.id) }.flatMap(\.tracks)
+        case 0: return store.nonOSTAlbums643.filter { picked.contains($0.id) }.flatMap(\.tracks)   // 643 不删不可见 OST
+        case 7: return store.ostAlbums585.filter { picked.contains($0.id) }.flatMap(\.tracks)
         case 3:
             let ids = Set(picked.compactMap(UUID.init(uuidString:)))
             return MusicStore.allTracks.filter { ids.contains($0.folderId) }
@@ -1246,19 +1270,21 @@ struct MusicHomeView: View {
         // 603 按代码包 专辑.html：播放对下距 14 → 排序胶囊下距 16 → 两列网格
         let tracks603 = cachedAlbums.list.flatMap(\.tracks)
         return VStack(alignment: .leading, spacing: 0) {
-            MusicSubPlayPair597(disabled: tracks603.isEmpty,
+            // 638 专辑页/639 OST 页 .btn-play-all 实心白16%（复用 solidPlay630，随机播放白色不变）
+            MusicSubPlayPair597(disabled: tracks603.isEmpty, solidPlay630: true,
                                 onPlay: { player.play(tracks603) },
                                 onShuffle: { player.play(tracks603, shuffled: true) })
                 .padding(.bottom, 14)
-            albumSortChips597.padding(.bottom, 16)
-            albumGrid(cachedAlbums.items, sub597: true)
+            albumSortChips597(flat638: true).padding(.bottom, 16)
+            albumGrid(cachedAlbums.items, sub597: true, flat638: true)
         }
     }
 
     /// 597 专辑排序胶囊：自然宽左对齐、无图标（包内四颗）；再点选中的回到原顺序，功能不变
-    private var albumSortChips597: some View {
+    /// 638 专辑页/639 OST 页 .sort-chips 未选平淡底白10%无亮边（复用 flat637）、选中白底 #111
+    private func albumSortChips597(flat638: Bool = false) -> some View {
         MusicSubChips597(items: MusicLGAlbumSort.allCases.map(\.rawValue),
-                         selected: albumSort?.rawValue) { raw in
+                         selected: albumSort?.rawValue, flat637: flat638) { raw in
             albumSortRaw = albumSortRaw == raw ? "" : raw
         }
     }
@@ -1269,12 +1295,14 @@ struct MusicHomeView: View {
         let list = filtered(store.ostAlbums585)
         let sorted: [MusicAlbum] = albumSort?.apply(list) ?? list
         // 603 按代码包 OST.html：与专辑页同款播放对 + 排序胶囊 + 两列网格
+        // 639 OST 页与专辑页统一：播放全部实心白16%（solidPlay630，随机白不变）、
+        // 排序未选白10%无亮边（flat638→flat637）；间距 .play-btns 下14/.sort-chips 下16
         let tracks603 = sorted.flatMap(\.tracks)
-        MusicSubPlayPair597(disabled: tracks603.isEmpty,
+        MusicSubPlayPair597(disabled: tracks603.isEmpty, solidPlay630: true,
                             onPlay: { player.play(tracks603) },
                             onShuffle: { player.play(tracks603, shuffled: true) })
             .padding(.bottom, 14)
-        albumSortChips597.padding(.bottom, 16)
+        albumSortChips597(flat638: true).padding(.bottom, 16)
         if sorted.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "film.fill").font(.system(size: 30))
@@ -1288,16 +1316,16 @@ struct MusicHomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 60).padding(.horizontal, 32)
         } else {
-            albumGrid(sorted.map { .album($0) }, sub597: true)   // 603 OST 两列封面网格同专辑页
+            albumGrid(sorted.map { .album($0) }, sub597: true, flat638: true)   // 639 OST 两列网格同专辑页：封面去白边方形圆角14影、行20列14、标题15/600副题12白55%
         }
     }
 
     /// 专辑页派生：filter + 排序 + 系列合并，曲库/搜索词/排序/系列开关/多选任一变化才重算
     private var cachedAlbums: (list: [MusicAlbum], items: [MusicGridItem]) {
-        let key = MusicLibKey.mix([MusicLibKey.albums(store.albums), q.hashValue, albumSortRaw.hashValue,
+        let key = MusicLibKey.mix([MusicLibKey.albums(store.nonOSTAlbums643), q.hashValue, albumSortRaw.hashValue,   // 643
                                    seriesOn ? 1 : 0, selecting ? 1 : 0])
         return albumCache.get(key) {
-            let list: [MusicAlbum] = filtered(store.albums)
+            let list: [MusicAlbum] = filtered(store.nonOSTAlbums643)   // 643 专辑页过滤 OST，播放/随机/排序/系列合并都只含非 OST
             let sorted: [MusicAlbum] = albumSort?.apply(list) ?? list
             // 1.23.53：Pt./Vol./第N期 这种分期专辑合成「系列」卡；搜索和多选时不合并
             let items: [MusicGridItem] = (selecting || !q.isEmpty || !seriesOn) ? sorted.map { .album($0) } : MusicSeriesIndex.items(sorted)
@@ -1313,32 +1341,31 @@ struct MusicHomeView: View {
         return [GridItem(.flexible(), spacing: gap, alignment: .top), GridItem(.flexible(), spacing: gap, alignment: .top)]
     }
 
-    @ViewBuilder private func albumGrid(_ items: [MusicGridItem], sub597: Bool) -> some View {
-        // 597 行距 20；OST 原 13
+    @ViewBuilder private func albumGrid(_ items: [MusicGridItem], sub597: Bool, flat638: Bool = false) -> some View {
+        // 597/638 行距 20、列距 14（albumCols）；OST 原 13
         LazyVGrid(columns: albumCols(sub597: sub597), spacing: sub597 ? 20 : 13) {
             ForEach(items) { item in
                 switch item {
                 case .series(let s):
                     NavigationLink(value: MusicRoute.series(s.id)) {
-                        MusicSeriesTile(series: s, sub597: sub597)
+                        MusicSeriesTile(series: s, sub597: sub597, flat638: flat638)
                     }.buttonStyle(.plain)
                         .lockedContextMenu { MusicSeriesMenu(series: s) }
                 case .album(let a):
-                    albumTile(a, sub597: sub597)
+                    albumTile(a, sub597: sub597, flat638: flat638)
                 }
             }
         }
     }
 
-    @ViewBuilder private func albumTile(_ a: MusicAlbum, sub597: Bool) -> some View {
-        // 597 按代码包 4_专辑：方封面圆角 14 + 高光边（封面只高光边、不盖玻璃）、
-        // 阴影黑 35% 半径 20 下移 8、专辑名 15/600 左对齐上距 9、
-        // 次行「歌手 · 年份」12 白 55% 上距 2（无年份只歌手，不写假年份）。
-        // OST（sub597=false）保持原玻璃叠层居中卡。
+    @ViewBuilder private func albumTile(_ a: MusicAlbum, sub597: Bool, flat638: Bool = false) -> some View {
+        // 597 按代码包 4_专辑：方封面圆角 14、阴影黑 35% 半径 20 下移 8、
+        // 专辑名 15/600 左对齐上距 9、次行「歌手 · 年份」12 白 55% 上距 2
+        // （无年份只歌手，不写假年份）。638 专辑页/639 OST 页封面去白细边（flat638 关 rim）。
         let tile597 = VStack(alignment: .leading, spacing: 0) {
             MusicCover(cover: a.cover, corner: 14, gen: (a.title, a.artist))
                 .musicZoomSource(a.id, row: "grid", corner: 14)
-                .musicCoverRim(14)
+                .musicCoverRim(14, enabled: !flat638)
                 .overlay(alignment: .topTrailing) {
                     if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.black.opacity(0.35)).padding(4)) }
                 }
@@ -1399,7 +1426,7 @@ struct MusicHomeView: View {
     }
 
     /// 595 歌手列表取消国家/地区分类，平铺网格（原顺序）；
-    /// 选择/长按合并（artistTile 长按菜单）/右上三点功能保留不变
+    /// 642 右上三点与「选择」钮去掉，长按合并（artistTile 长按菜单）保留
     private var artistList: some View {
         let g = MusicLayout.artistGrid(contentW, hSize, phoneInset: 40 + 28)
         let side: CGFloat = g.side
@@ -1407,31 +1434,32 @@ struct MusicHomeView: View {
         let list: [MusicArtist] = artistCache.get(key) {
             store.artists.filter { match($0.name) }
         }
-        // 597 按代码包 2_歌手：4 列、列距 10、行距 18、圆头像外径 76
-        // （side 上限 68 + 环 8 = 76，440/393 屏都满格）；595 平铺不回退，
-        // 包内华语/欧美等地区胶囊与 595 冲突，不加（地区分类页不动）。
+        // 597 按代码包 2_歌手：4 列、列距 10、行距 18；636 头像去玻璃光环，
+        // 76 圆形照片（小屏按原外径 side+8 收小防溢出列宽）；595 平铺不回退，
+        // 地区标签可选且与 595 冲突，不加（地区分类页不动）；642 选择按钮已去掉。
         let cols597 = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
                             count: g.cols.count)
         return LazyVGrid(columns: cols597, spacing: 18) {
-            ForEach(list) { a in artistTile(a, side: side) }
+            ForEach(list) { a in artistTile(a, side: min(76, side + 8)) }
         }
     }
 
     @ViewBuilder
     private func artistTile(_ a: MusicArtist, side: CGFloat) -> some View {
-        // 597 名 12.5/600 上距 7、专辑数 11 白 55% 上距 2，居中截断；
-        // 头像保留厚清玻璃环（既有规则），包内细环+图放大 1.22 不换组件
+        // 636 名 15/600 上距 8、副题 12 白 55% 上距 2，居中截断；
+        // 头像去玻璃光环只留圆形照片（noRing633），影 0/6/16 黑 30%
         let tile = VStack(spacing: 0) {
             MusicHomeArtistAvatar(name: a.name,
                                   candidates: MusicHomeArtistAvatar.candidateCovers(for: a),
-                                  side: side)
+                                  side: side, noRing633: true)
+                .shadow(color: .black.opacity(0.3), radius: 8, y: 6)
                 .overlay(alignment: .topTrailing) {
                     if let sel = artistPick { MusicCheck(on: sel.contains(a.name)).background(Circle().fill(.black.opacity(0.35))) }
                 }
-            Text(ArtistAlias.display(a.name)).font(.system(size: 12.5, weight: .semibold))
+            Text(ArtistAlias.display(a.name)).font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color.white)
-                .lineLimit(1).truncationMode(.tail).padding(.top, 7)
-            Text("\(a.albums.count) 张专辑").font(.system(size: 11))
+                .lineLimit(1).truncationMode(.tail).padding(.top, 8)
+            Text("\(a.albums.count) 张专辑").font(.system(size: 12))
                 .foregroundStyle(MusicSub597.sub).lineLimit(1)
                 .padding(.top, 2)
         }
@@ -1515,12 +1543,13 @@ struct MusicHomeView: View {
         // 排序选中态是用户真实偏好（包内「年份」只是示例态，不改默认）。
         let list: [MusicTrack] = cachedSongs.list
         return VStack(alignment: .leading, spacing: 0) {
-            MusicSubPlayPair597(disabled: list.isEmpty,
+            // 637 .btn-play-all 实心白16%无描边（随机播放白色不变）；排序标签未选平淡底去亮边
+            MusicSubPlayPair597(disabled: list.isEmpty, solidPlay630: true,
                                 onPlay: { player.play(list) },
                                 onShuffle: { player.play(list, shuffled: true) })
                 .padding(.bottom, 14)
             MusicSubChips597(items: MusicLGSongSort.allCases.map(\.rawValue),
-                             selected: songSort.rawValue) { songSortRaw = $0 }
+                             selected: songSort.rawValue, flat637: true) { songSortRaw = $0 }
                 .padding(.bottom, 16)
             songList(list)
         }
@@ -1540,10 +1569,14 @@ struct MusicHomeView: View {
                     player.play(list, start: i)
                 }
                 .id(t.id)   // 1.23.305 右侧字母索引跳转锚点
-                if i < shown.count - 1 { MusicSubDivider597() }
+                if i < shown.count - 1 { MusicSubDivider597(opacity: 0.08) }
             }
         }
-        .musicSubList597()   // 597 列表容器清玻璃圆角 18
+        // 637 .song-list 平淡底白8%圆角20、无玻璃亮边/描边/影（原 musicSubList597 白6%清玻璃圆角18）
+        .padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(Color.white.opacity(0.08)))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     /// 1.23.305 歌曲页字母索引：只在名称排序时显示（调用处已挡非名称排序），
@@ -1562,7 +1595,7 @@ struct MusicHomeView: View {
                 Button { jump(l) } label: {
                     Text(l).font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(first[l] == nil ? Color.white.opacity(0.25)
-                                         : l == indexLetter ? Color.white : Color.white.opacity(0.55))
+                                         : l == indexLetter ? Color.white : Color.white.opacity(0.70))
                         // 点击区放大到 30×16（总高和原来 27×(15+1) 一样，不撑高索引条）
                         .frame(width: 30, height: 16).contentShape(Rectangle())
                 }
@@ -1571,7 +1604,7 @@ struct MusicHomeView: View {
             }
         }
         .padding(.vertical, 6)
-        .background { MusicGlassSurface(shape: Capsule(), clear: true) }
+        // 637 .az-index 去掉底板玻璃，只留字母（字 10/600 白70%，当前字母白、无歌字母白25%）
         .padding(.trailing, 2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("字母索引")
@@ -1607,8 +1640,9 @@ struct MusicHomeView: View {
         // 597 按代码包 5_MV：胶囊下距 16 → 两列 16:9 网格（行距 18 列距 12）
         return VStack(alignment: .leading, spacing: 0) {
             if !all.isEmpty {
+                // 640 筛选标签 .mv-chips 未选平淡底白10%无亮边（flat637）、选中白底 #111，下距16
                 MusicSubChips597(items: ["全部", "按歌手", "最近添加", "其他"],
-                                 selected: mvSort) { mvSort = $0 }
+                                 selected: mvSort, flat637: true) { mvSort = $0 }
                     .padding(.bottom, 16)
             }
             MusicMVGrid(list: list, sub597: true)
@@ -1992,10 +2026,12 @@ struct OfflineCacheRow: View {
     }
 }
 
-/// 1.23.279 歌单页（参考图 11）：我的收藏 / 最近播放 / 已缓存 三张行卡 → 歌单行卡（行卡真清玻璃面，歌单可长）；
-/// 没有歌单 = 白色玻璃大方块空状态「还没有歌单 / 点右上角 + 新建一个」；底部白色「新建歌单」胶囊
+/// 641 歌单页按 HTML：顶栏右上「＋ 新建」胶囊（toolbar）+ 标题居中歌单+数量（635）；
+/// 列表 .pl-list 平淡底白8% 圆角20、行高64、封面48 圆角10 占位白12% 音符、
+/// 分割线左78、箭头白40%；空态 .pl-empty 平淡底；同步说明 12 白40% 居中；
+/// 新建走 623 fit 底部弹窗（取消/新建歌单/创建禁用态、输入高48 圆角14 白8%）。
 struct MusicPlaylistsSection: View {
-    /// 右上 ＋ 和底部「新建歌单」共用这一个输入框
+    /// 顶栏右上「＋ 新建」开这个 fit 底部弹窗
     @Binding var naming: Bool
     @ObservedObject private var user = MusicUserData.shared
     /// 1.23.390 歌手页按国家/地区分组：分类后台算完要刷新分组
@@ -2003,31 +2039,29 @@ struct MusicPlaylistsSection: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var offline = MusicOffline.shared
     @State private var name = ""
+    @FocusState private var nameFocused641: Bool
 
     init(naming: Binding<Bool> = .constant(false)) {
         _naming = naming
     }
 
     var body: some View {
-        // 597 按代码包 6_歌单：三入口进一个列表容器（图标方块 36 圆角 10
-        // 白 9%、题 15/600、数 12 白 55%、分隔线左 60）→「我的歌单」分区题
-        // 20 上距 26 下距 12 → 空状态卡（白 5% 清玻璃圆角 18、内边距 26/20、
-        // 图标 26、题 15/600、说明 12 居中）或歌单列表容器 → 底部说明 12
-        // 白 40% 居中上距 16。新建走页头「＋ 新建」（包内位置），
-        // 原底部新建胶囊与之重复，去掉；输入框功能不变。
-        // 心形图标包内粉色按无粉规则改白，时钟橙/缓存绿保留。
+        // 641 三入口与歌单列表同 .pl-list 平淡底（白8% 圆角20 上下内边距2，
+        // 无玻璃无描边无影）；行 .pl-row 高64 内边距8/14 间距12、封面48
+        // 圆角10 占位白12%、名15/600、副题12白55%上距2、箭头白40%；
+        // 分割线左78（14+48+12+4）右14 白8%。心形白、时钟橙/缓存绿保留。
         VStack(alignment: .leading, spacing: 0) {
             LazyVStack(alignment: .leading, spacing: 0) {
-                row(.favorites, "我的收藏", "heart.fill", Color.white, fav.totalCount)
-                MusicSubDivider597(leading: 60)
+                row(.favorites, "我的收藏", "heart.fill", Color.white, "\(MusicLG.count(fav.totalCount)) 项")
+                MusicSubDivider597(leading: 78, trailing: 14, opacity: 0.08)
                 row(.recent, "最近播放", "clock", Color(red: 1, green: 162 / 255, blue: 74 / 255),
-                    user.recent.count)
-                MusicSubDivider597(leading: 60)
+                    "\(MusicLG.count(user.recent.count)) 首")
+                MusicSubDivider597(leading: 78, trailing: 14, opacity: 0.08)
                 row(.offline, "已缓存到本机", "arrow.down",
                     Color(red: 76 / 255, green: 211 / 255, blue: 138 / 255),
-                    offline.musicCachedIds.count)
+                    "\(MusicLG.count(offline.musicCachedIds.count)) 首")
             }
-            .musicSubList597()
+            .flatList641()
             Text("我的歌单").musicSubSection597()
                 .padding(.top, 26).padding(.bottom, 12)
             if user.playlists.isEmpty {
@@ -2035,67 +2069,128 @@ struct MusicPlaylistsSection: View {
             } else {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(user.playlists.enumerated()), id: \.element.id) { i, pl in
-                        row(.playlist(pl.id), pl.name, "music.note.list",
-                            Color.white.opacity(0.75), pl.tracks.count)
-                        if i < user.playlists.count - 1 { MusicSubDivider597(leading: 60) }
+                        row(.playlist(pl.id), pl.name, "music.note",
+                            Color.white.opacity(0.8), "\(MusicLG.count(pl.tracks.count)) 首")
+                        if i < user.playlists.count - 1 {
+                            MusicSubDivider597(leading: 78, trailing: 14, opacity: 0.08)
+                        }
                     }
                 }
-                .musicSubList597()
+                .flatList641()
             }
-            Text("收藏、最近播放和歌单跟着「多设备同步」存到主盘；Emby / Jellyfin 的歌只存在本机。")
+            Text("歌单跟着「多设备同步」存到主盘；Emby / Jellyfin 的歌只存在本机。")
                 .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.4))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 16)
         }
         .onChange(of: naming) { _, v in if v { name = "" } }
-        .alert("新建歌单", isPresented: $naming) {
-            TextField("歌单名", text: $name)
-            Button("取消", role: .cancel) {}
-            Button("创建") { user.newPlaylist(name) }
+        // 641 新建歌单底部弹窗（623 fit 机制，底 #1f1f22、系统抓手/下滑关闭、
+        // 键盘上移系统 sheet 自带）；原 alert 输入功能不变
+        .bookSheet623(isPresented: $naming, size: .fit,
+                      background: { Color(red: 0x1F / 255, green: 0x1F / 255, blue: 0x22 / 255) }) {
+            newSheet641
         }
     }
 
+    /// .sheet 头行（取消/新建歌单/创建 三列高44）+ 输入（高48 圆角14 白8%）
+    private var newSheet641: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Button("取消") { naming = false }
+                    .font(.system(size: 16)).foregroundStyle(Color.white.opacity(0.7))
+                    .frame(width: 64, alignment: .leading)
+                Text("新建歌单").font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Color.white).frame(maxWidth: .infinity)
+                Button("创建") {
+                    guard !name.trimmed.isEmpty else { return }
+                    user.newPlaylist(name)
+                    naming = false
+                }
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(name.trimmed.isEmpty ? Color.white.opacity(0.3) : Color.white)
+                .disabled(name.trimmed.isEmpty)
+                .frame(width: 64, alignment: .trailing)
+            }
+            .frame(height: 44)
+            TextField("", text: $name,
+                      prompt: Text("歌单名").foregroundStyle(Color.white.opacity(0.4)))
+                .font(.system(size: 16)).foregroundStyle(Color.white)
+                .padding(.horizontal, 14).frame(height: 48)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.white.opacity(0.08)))
+                .focused($nameFocused641)
+                .submitLabel(.done)
+                .onSubmit {
+                    guard !name.trimmed.isEmpty else { return }
+                    user.newPlaylist(name)
+                    naming = false
+                }
+                .onChange(of: name) { _, v in
+                    if v.count > 40 { name = String(v.prefix(40)) }   // maxlength 40
+                }
+                .padding(.top, 10)
+        }
+        .padding(.bottom, 16)
+        .task {
+            try? await Task.sleep(nanoseconds: 350_000_000)   // 等 sheet 滑入再弹键盘
+            nameFocused641 = true
+        }
+    }
+
+    /// .pl-empty：平淡底白8% 圆角20、内边距28/20、图标26、题16/700、说明12白55%
     private var emptyState: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "music.note.list")
+        VStack(spacing: 0) {
+            Image(systemName: "music.note")
                 .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.6))
-            Text("还没有歌单").font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.white).padding(.top, 4)
+                .foregroundStyle(Color.white.opacity(0.7))
+            Text("还没有歌单").font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Color.white).padding(.top, 6)
             Text("点右上角「新建」，或长按歌曲、专辑选「加入歌单」")
-                .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.6))
-                .multilineTextAlignment(.center)
+                .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.55))
+                .multilineTextAlignment(.center).padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 26).padding(.horizontal, 20)
-        .background {
-            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
-                              tint: Color.white.opacity(0.05), clear: true, rim: false)
-        }
+        .padding(.vertical, 28).padding(.horizontal, 20)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(Color.white.opacity(0.08)))
     }
 
-    private func row(_ r: MusicRoute, _ title: String, _ icon: String, _ color: Color, _ n: Int) -> some View {
+    /// .pl-row：高64 内边距8/14 间距12；封面 .pl-cover 48 圆角10
+    /// 占位白12% 音符20 白80%（入口图标色保留）；名15/600、副题12白55%
+    /// 上距2、箭头 › 白40%
+    private func row(_ r: MusicRoute, _ title: String, _ icon: String, _ color: Color, _ sub: String) -> some View {
         NavigationLink(value: r) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(color).frame(width: 36, height: 36)
-                    .background {
-                        MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous),
-                                          tint: Color.white.opacity(0.09), clear: true, rim: false)
-                    }
-                Text(title).font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white).lineLimit(1).truncationMode(.tail)
+                Image(systemName: icon).font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(color).frame(width: 48, height: 48)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.12)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.white).lineLimit(1).truncationMode(.tail)
+                    Text(sub).font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .monospacedDigit().lineLimit(1)
+                }
                 Spacer(minLength: 8)
-                Text("\(MusicLG.count(n))").font(.system(size: 12))
-                    .foregroundStyle(MusicSub597.sub).monospacedDigit()
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.55))
+                Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.4))
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(minHeight: 64)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+extension View {
+    /// 641 歌单 .pl-list：平淡底白8%、圆角20、上下内边距2，无玻璃无描边无影
+    func flatList641() -> some View {
+        padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color.white.opacity(0.08)))
     }
 }
 
@@ -2160,6 +2255,13 @@ struct MusicListView: View {
         let list: [MusicTrack] = tracks
         let del: ((IndexSet) -> Void)? = deletable ? { delete($0, list) } : nil
         let pid = playlist?.id
+        // 649 最近播放顶栏副标题跟当前标签（今天/本周/更早）变：N 首 · 时长
+        let recentShown649 = route == .recent ? recentFiltered597(list) : []
+        let recentMeta649: String = {
+            let secs = recentShown649.compactMap(\.duration).reduce(0, +)
+            return ["\(MusicLG.count(recentShown649.count)) 首", MusicLG.total(secs)]
+                .compactMap { $0 }.joined(separator: " · ")
+        }()
         let mov: ((IndexSet, Int) -> Void)? = (pid != nil && list.count == (playlist?.tracks.count ?? -1)) ? { from, to in
             if let pid { user.move(from: from, to: to, in: pid) }
         } : nil
@@ -2184,7 +2286,14 @@ struct MusicListView: View {
                                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
                             }
                             .foregroundStyle(Color.white)
-                            .padding(.horizontal, 11).frame(height: 27).musicGlassCapsule()
+                            .padding(.horizontal, 11).frame(height: 27)
+                            .background {   // 631 我喜欢的 .btn-sort 实心白16%无描边无玻璃（其余页原玻璃胶囊）
+                                if route == .favoriteTracks {
+                                    Capsule().fill(Color.white.opacity(0.16))
+                                } else {
+                                    Color.clear.musicGlassCapsule()
+                                }
+                            }
                             .frame(height: 40).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -2196,10 +2305,36 @@ struct MusicListView: View {
             }
             Section {
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
-                    MusicLGTrackCard(track: t, heart: route == .favorites || route == .favoriteTracks) { player.play(list, start: i) }
+                    if route == .favoriteTracks {
+                        // 631 我喜欢的 .liked-list：一首一胶囊改整块列表白8%圆角20（首尾行圆角、中间直角拼整块），
+                        // 行高56 内边距6/14、分割线左72右14白8%、粉心仅本页；左滑删除/长按菜单保留
+                        MusicSubTrackRow597(track: t, subtitle: t.artist, trailing: .heart,
+                                            artist628: true, pinkHeart630: true) {
+                            player.play(list, start: i)
+                        }
+                        .background {
+                            UnevenRoundedRectangle(topLeadingRadius: i == 0 ? 20 : 0,
+                                                   bottomLeadingRadius: i == list.count - 1 ? 20 : 0,
+                                                   bottomTrailingRadius: i == list.count - 1 ? 20 : 0,
+                                                   topTrailingRadius: i == 0 ? 20 : 0,
+                                                   style: .continuous)
+                                .fill(Color.white.opacity(0.08))
+                        }
+                        .overlay(alignment: .top) {
+                            if i > 0 {
+                                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+                                    .padding(.leading, 72).padding(.trailing, 14)
+                            }
+                        }
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    } else {
+                        MusicLGTrackCard(track: t, heart: route == .favorites) { player.play(list, start: i) }
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    }
                 }
                 .onDelete(perform: del)
                 .onMove(perform: mov)
@@ -2219,6 +2354,12 @@ struct MusicListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
         .toolbar {
+            if route == .recent {
+                // 649 标题移到顶栏中间，左上大标题删；右上三点保留
+                ToolbarItem(placement: .principal) {
+                    MusicNavTitle635(title: "最近播放", sub: recentMeta649)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu554.toggle() }
@@ -2239,11 +2380,12 @@ struct MusicListView: View {
         }
     }
 
-    // MARK: 597 最近播放（代码包 7_最近播放）
-    // 大标题 32 +「N 首 · 总时长」→ 随机/播放全部高 44 下距 14 →
-    // 今天/本周/更早胶囊下距 16 → 列表容器行（封面 44、歌名 15、歌手 12、
-    // 时长 12、三点）。筛选按本机 playLog 每首最近一次播放时间真实分档：
-    // 今天 = 今日 0 点后，本周 = 本周（系统周历）内，更早 = 其余
+    // MARK: 597 最近播放（代码包 7_最近播放），649 按 HTML 改平淡底
+    // 顶栏中间标题 + 跟标签变的「N 首 · 时长」→ 随机白/播放全部实心白16%
+    // 高 44 下距 14 → 今天/本周/更早未选白10%无亮边下距 16 → 列表平淡底
+    // 白8%圆角20、分割线白8%（封面 44、歌名 15、歌手 12、时长 12、三点）。
+    // 筛选按本机 playLog 每首最近一次播放时间真实分档且互不重叠：今天 =
+    // 今日 0 点后，本周 = 本周一至今天 0 点（不含今天），更早 = 其余
     // （含多设备同步过来、本机无播放记录的）。播放按钮播当前筛选列表。
     // 右上三点底部弹窗（清空最近播放等）走既有 listMenuSheet554，不变。
     private func recentFiltered597(_ list: [MusicTrack]) -> [MusicTrack] {
@@ -2251,32 +2393,31 @@ struct MusicListView: View {
         for m in user.playLog { if (last[m.id] ?? .distantPast) < m.at { last[m.id] = m.at } }
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: Date())
-        let weekStart = cal.dateInterval(of: .weekOfYear, for: Date())?.start ?? todayStart
+        // 649 本周一 0 点（不随系统周历首日变）；分组互不重叠：
+        // 今天 = 今日 0 点后，本周 = 本周一至今天 0 点（不含今天），更早 = 本周一前
+        let mondayOffset649 = (cal.component(.weekday, from: todayStart) + 5) % 7
+        let weekStart = cal.date(byAdding: .day, value: -mondayOffset649, to: todayStart) ?? todayStart
         return list.filter { t in
-            let at = last[t.id]
+            let at = last[t.id] ?? .distantPast
             switch recentRange597 {
-            case "今天": return (at ?? .distantPast) >= todayStart
-            case "本周": return (at ?? .distantPast) >= weekStart
-            default: return (at ?? .distantPast) < weekStart
+            case "今天": return at >= todayStart
+            case "本周": return at >= weekStart && at < todayStart
+            default: return at < weekStart
             }
         }
     }
 
     private func recentBody597(_ list: [MusicTrack]) -> some View {
         let shown = recentFiltered597(list)
-        let secs: Double = list.compactMap(\.duration).reduce(0, +)
-        let meta: String = ["\(MusicLG.count(list.count)) 首", MusicLG.total(secs)]
-            .compactMap { $0 }.joined(separator: " · ")
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                MusicSubHead597(title: "最近播放", sub: meta)
-                    .padding(.bottom, 16)
-                MusicSubPlayPair597(disabled: shown.isEmpty,
+                // 649 左上大标题删（标题在顶栏中间）；播放全部实心白16%，随机白不变
+                MusicSubPlayPair597(disabled: shown.isEmpty, solidPlay630: true,
                                     onPlay: { player.play(shown) },
                                     onShuffle: { player.play(shown, shuffled: true) })
                     .padding(.bottom, 14)
                 MusicSubChips597(items: ["今天", "本周", "更早"],
-                                 selected: recentRange597) { recentRange597 = $0 }
+                                 selected: recentRange597, flat637: true) { recentRange597 = $0 }
                     .padding(.bottom, 16)
                 if shown.isEmpty {
                     Text(list.isEmpty ? "还没有播放记录" : "\(recentRange597)还没有播放记录")
@@ -2287,16 +2428,17 @@ struct MusicListView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { i, t in
                             MusicSubTrackRow597(track: t, subtitle: t.artist,
-                                                trailing: .durationMenu) {
+                                                trailing: .durationMenu,
+                                                playingTitle649: true) {
                                 player.play(shown, start: i)
                             }
-                            if i < shown.count - 1 { MusicSubDivider597() }
+                            if i < shown.count - 1 { MusicSubDivider597(opacity: 0.08) }
                         }
                     }
-                    .musicSubList597()
+                    .flatList641()   // 649 .recent-list 平淡底白8%圆角20无玻璃
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
+            .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 120)
         }
     }
 
@@ -2371,7 +2513,7 @@ struct MusicListView: View {
     /// 关弹窗后再执行（重命名输入框/删除确认不被弹窗动画盖住）
     private func runMenu554(_ action: @escaping () -> Void) {
         closeMenu554()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 
     private var icon: String {
@@ -2405,7 +2547,7 @@ struct MusicListView: View {
             .padding(.top, 4)
             Text(title).font(.system(size: 21, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.6).padding(.top, 4)
             Text(meta).font(.system(size: 12)).foregroundStyle(.white.opacity(0.5)).monospacedDigit()
-            MusicLGPlayPair(disabled: list.isEmpty, onPlay: { player.play(list) }, onShuffle: { player.play(list, shuffled: true) })
+            MusicLGPlayPair(disabled: list.isEmpty, solidPlay631: route == .favoriteTracks, onPlay: { player.play(list) }, onShuffle: { player.play(list, shuffled: true) })
                 .frame(maxWidth: 268)   // 1.23.305 两颗胶囊合计约屏宽 76%
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -2546,6 +2688,8 @@ private struct MiniBarBackground: ViewModifier {
 /// big = 播放页歌词全屏（1.23.25 仿 Apple Music：大字左对齐，离当前句越远越淡越糊，手动滑动时不糊）
 struct LyricsPane: View {
     var big = false
+    /// 654 播放页下半歌词：30 heavy、当前句居中靠左逐字填白、远句越淡越虚、上下渐隐
+    var full654 = false
     var onActivity: (() -> Void)? = nil
     /// 1.23.151 点空白处（或没时间轴的歌词行）回调，用于全屏播放页切回封面卡
     var onBlank: (() -> Void)? = nil
@@ -2554,6 +2698,7 @@ struct LyricsPane: View {
     /// 手动滑动后 3 秒内不自动跟随
     @State private var touchedAt: Date = .distantPast
     @State private var scrolling = false
+    @State private var paneH654: CGFloat = 0
 
     var body: some View {
         let cur = player.lyricIndex(at: clock.elapsed)
@@ -2590,7 +2735,7 @@ struct LyricsPane: View {
                                                     end: order[l.id].flatMap { i in
                                                         player.lyrics.indices.contains(i + 1) ? player.lyrics[i + 1].time : nil
                                                     },
-                                                    playing: player.playing)
+                                                    playing: player.playing, base654: full654 ? 0.42 : 0.32)
                                     } else {
                                         Text(l.text)
                                     }
@@ -2601,11 +2746,11 @@ struct LyricsPane: View {
                                 // 1.23.587 换行不重叠：字重恒定（原当前行变粗→换行数/行高跳变）、
                                 // 去 scaleEffect（不占布局、视觉压邻行）、行高下限固定，
                                 // 当前/非当前只差透明度与模糊，布局尺寸全程不变。
-                                .font(big ? .system(size: 26, weight: .bold) : .title3.weight(.bold))
+                                .font(full654 ? .system(size: 30, weight: .heavy) : (big ? .system(size: 26, weight: .bold) : .title3.weight(.bold)))
                                 .lineSpacing(big ? 6 : 4)
                                 .foregroundStyle(Color.primary.opacity(alpha(isCur: isCur, dist: dist, synced: cur != nil || l.time != nil)))
                                 .blur(radius: blurRadius(isCur: isCur, dist: dist, synced: cur != nil))
-                                .frame(maxWidth: .infinity, minHeight: big ? 34 : 26, alignment: .topLeading)
+                                .frame(maxWidth: .infinity, minHeight: full654 ? 38 : (big ? 34 : 26), alignment: .topLeading)
                                 .animation(.easeInOut(duration: 0.3), value: cur)
                                 .contentShape(Rectangle())
                                 .onTapGesture { if let t = l.time { player.seek(t) } else { onBlank?() }; onActivity?() }
@@ -2613,11 +2758,14 @@ struct LyricsPane: View {
                             }
                         }
                         .padding(.horizontal, 24)
-                        .padding(.vertical, big ? 76 : 104)
+                        .padding(.vertical, full654 ? max(paneH654 / 2, 76) : (big ? 76 : 104))  // 654 首尾句也能滚到中间
                         .background(Color.clear.contentShape(Rectangle()).onTapGesture { onActivity?(); onBlank?() })
                     }
                     .scrollIndicators(.hidden)
-                    .mask(LinearGradient(stops: big
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneH654 = $0 }
+                    .mask(LinearGradient(stops: full654
+                                         ? [.init(color: .clear, location: 0), .init(color: .black, location: 0.14), .init(color: .black, location: 0.82), .init(color: .clear, location: 1)]
+                                         : big
                                          ? [.init(color: .clear, location: 0), .init(color: .black, location: 0.3), .init(color: .black, location: 0.85), .init(color: .clear, location: 1)]
                                          : [.init(color: .clear, location: 0), .init(color: .black, location: 0.33), .init(color: .black, location: 0.67), .init(color: .clear, location: 1)],
                                          startPoint: .top, endPoint: .bottom))
@@ -2634,9 +2782,9 @@ struct LyricsPane: View {
                     // 只保留 scrollTo 一条滚动动画，行内透明度/模糊各自过渡。
                     .onChange(of: cur) { _, v in
                         guard let v, Date().timeIntervalSince(touchedAt) > 3 else { return }
-                        withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(v, anchor: big ? UnitPoint(x: 0.5, y: 0.42) : .center) }
+                        withAnimation(full654 ? .spring(response: 0.5, dampingFraction: 0.9) : .easeInOut(duration: 0.45)) { proxy.scrollTo(v, anchor: full654 ? .center : (big ? UnitPoint(x: 0.5, y: 0.42) : .center)) }
                     }
-                    .onAppear { if let cur { proxy.scrollTo(cur, anchor: big ? UnitPoint(x: 0.5, y: 0.42) : .center) } }
+                    .onAppear { if let cur { proxy.scrollTo(cur, anchor: full654 ? .center : (big ? UnitPoint(x: 0.5, y: 0.42) : .center)) } }
                 }
             }
         }
@@ -2644,12 +2792,14 @@ struct LyricsPane: View {
     private func alpha(isCur: Bool, dist: Int, synced: Bool) -> Double {
         if isCur { return 1 }
         if !synced { return 0.85 }
+        // 654 非当前句白 42% 底 × 距离衰减 max(0.85-d*0.15, 0.35)
+        if full654 { return 0.42 * max(0.85 - Double(dist) * 0.15, 0.35) }
         return big ? max(0.18, 0.5 - Double(dist) * 0.06) : 0.4
     }
 
     private func blurRadius(isCur: Bool, dist: Int, synced: Bool) -> CGFloat {
         guard big, !scrolling, synced, !isCur else { return 0 }
-        return CGFloat(min(dist, 4)) * 0.7
+        return full654 ? min(CGFloat(dist) * 0.8, 2.6) : CGFloat(min(dist, 4)) * 0.7
     }
 }
 
@@ -2664,6 +2814,8 @@ struct KaraokeLine: View {
     /// 下一行开始时间（本行结束），最后一行 nil
     var end: Double?
     var playing: Bool
+    /// 654 未唱字白 42%（原 32%）
+    var base654: Double = 0.32
 
     /// 单字时间片：(开始, 结束, 字)
     private var chars: [(Double, Double, String)] {
@@ -2698,7 +2850,7 @@ struct KaraokeLine: View {
                 // 每字在自己时长内 smoothstep 渐亮，唱完保持全亮，未唱 0.32
                 let p = min(1, max(0, (t - c.0) / max(0.05, c.1 - c.0)))
                 let eased = p * p * (3 - 2 * p)
-                return acc + Text(c.2).foregroundColor(Color.primary.opacity(0.32 + 0.68 * eased))
+                return acc + Text(c.2).foregroundColor(Color.primary.opacity(base654 + (1 - base654) * eased))
             }
         }
     }

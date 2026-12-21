@@ -110,6 +110,8 @@ struct MusicFlatPodiumStep466: View {
     var height: CGFloat
     var scale: CGFloat = 1
     var cover: String? = nil
+    var flat644 = false   // 644 主页领奖台去玻璃：1 金渐变、2/3 绿渐变
+    var medal648 = false  // 648 排行整页固定金银铜渐变，不跟封面取色
     @State private var palette: AlbumPalette?
     @State private var lookKey = ""
 
@@ -131,15 +133,37 @@ struct MusicFlatPodiumStep466: View {
         Text("\(rank)")
             .font(.system(size: (rank == 1 ? 28 : 24) * scale, weight: .heavy))
             .monospacedDigit()
-            .foregroundStyle(lum > 0.62 ? Color.black.opacity(0.78)
-                             : Color.white.opacity(rank == 1 ? 0.94 : 0.78))
+            .foregroundStyle(flat644 || medal648 ? Color.white.opacity(rank == 1 ? 0.94 : 0.85)
+                             : (lum > 0.62 ? Color.black.opacity(0.78)
+                                : Color.white.opacity(rank == 1 ? 0.94 : 0.78)))
             .frame(maxWidth: .infinity)
             .frame(height: height)
             .background {
-                MusicGlassSurface(shape: shape, tint: tint, clear: true)
+                if medal648 {
+                    shape.fill(LinearGradient(
+                        colors: rank == 1
+                            ? [Color(red: 0xD9 / 255, green: 0xB5 / 255, blue: 0x6E / 255),
+                               Color(red: 0xB4 / 255, green: 0x8C / 255, blue: 0x45 / 255)]
+                            : (rank == 2
+                               ? [Color(red: 0xB9 / 255, green: 0xBE / 255, blue: 0xC6 / 255),
+                                  Color(red: 0x8F / 255, green: 0x95 / 255, blue: 0x9E / 255)]
+                               : [Color(red: 0xC5 / 255, green: 0x8F / 255, blue: 0x62 / 255),
+                                  Color(red: 0x9C / 255, green: 0x6A / 255, blue: 0x43 / 255)]),
+                        startPoint: .top, endPoint: .bottom))
+                } else if flat644 {
+                    shape.fill(LinearGradient(
+                        colors: rank == 1
+                            ? [Color(red: 0xC9 / 255, green: 0xA8 / 255, blue: 0x6A / 255),
+                               Color(red: 0xA8 / 255, green: 0x86 / 255, blue: 0x4C / 255)]
+                            : [Color(red: 0x7D / 255, green: 0x9A / 255, blue: 0x62 / 255),
+                               Color(red: 0x5F / 255, green: 0x7D / 255, blue: 0x4A / 255)],
+                        startPoint: .top, endPoint: .bottom))
+                } else {
+                    MusicGlassSurface(shape: shape, tint: tint, clear: true)
+                }
             }
             .accessibilityHidden(true)
-            .task(id: key) { await loadPalette(key) }
+            .task(id: key) { if !flat644 && !medal648 { await loadPalette(key) } }
             .animation(.easeInOut(duration: 0.45), value: lookKey)
     }
 
@@ -189,11 +213,14 @@ extension View {
     }
 
     /// 封面玻璃边：细高光描边（不改尺寸 / 比例，不影响 zoom 来源）
-    func musicCoverRim(_ r: CGFloat) -> some View {
+    /// 638 专辑页 .album-cell img border/outline none：enabled=false 时不画白细边，其余调用点默认不变
+    func musicCoverRim(_ r: CGFloat, enabled: Bool = true) -> some View {
         overlay {
-            RoundedRectangle(cornerRadius: r, style: .continuous)
-                .stroke(MusicGlassTone.rim, lineWidth: 0.9)
-                .allowsHitTesting(false)
+            if enabled {
+                RoundedRectangle(cornerRadius: r, style: .continuous)
+                    .stroke(MusicGlassTone.rim, lineWidth: 0.9)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -210,13 +237,14 @@ struct MusicHairline: View {
     var frac: Double
     var color: Color = MusicGlassTone.accent
     var track: Bool = true
+    var trackOpacity644: Double = 0.12   // 644 继续听 .bar 底白15%
 
     var body: some View {
         GeometryReader { g in
             let f: Double = min(max(frac, 0), 1)
             let w: CGFloat = max(3, g.size.width * CGFloat(f))
             ZStack(alignment: .leading) {
-                if track { Capsule().fill(Color.white.opacity(0.12)) }
+                if track { Capsule().fill(Color.white.opacity(trackOpacity644)) }
                 Capsule().fill(color).frame(width: w)
             }
         }

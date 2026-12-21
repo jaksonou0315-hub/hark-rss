@@ -50,7 +50,7 @@ struct YUEPhoneHome: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 0) {
                         if library.books.isEmpty {
-                            emptyCard.padding(.top, g.safeAreaInsets.top + 120)
+                            emptyCard.padding(.top, 120)   // 626 GeometryReader 已在安全区内，不再叠加 safeAreaInsets.top
                         } else {
                             hero612(width: contentW)
                             continueCard612
@@ -81,7 +81,7 @@ struct YUEPhoneHome: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
                 .ignoresSafeArea(edges: .top)
-                topBar613.padding(.top, g.safeAreaInsets.top)
+                topBar613   // 626 固定安全区顶+6（topBar613 内 padding.top 6）、左右16，不随滚动；原叠加 safeAreaInsets.top 双倍下推压标语
             }
         }
         .background { YUEPkg621.pageBackground }   // 621 包底 #F4EBDD+噪点（hero 图盖上段，hero 下底面露噪点）
@@ -96,7 +96,7 @@ struct YUEPhoneHome: View {
             }
         }
         .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
-        .sheet(isPresented: $editingGoal) { YUEGoalSettings().presentationDetents([.height(250), .large]) }
+        .sheet(isPresented: $editingGoal) { YUEGoalSettings().sheetSize623(.fixed) }
         .onAppear { library.objectWillChange.send() }
     }
 
@@ -130,7 +130,7 @@ struct YUEPhoneHome: View {
     /// 0.3s 滑出后再推页/弹 sheet/fileImporter/刷新，不与关闭动画同帧叠跑
     private func run613(_ action: @escaping () -> Void) {
         closeMenu613()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 
     // 614 首页三点菜单按 2.html：奶油 sheet、头图标 48 圆角 14 卡底、
@@ -274,7 +274,7 @@ struct YUEPhoneHome: View {
             .foregroundStyle(Color(red: 0.165, green: 0.125, blue: 0.094))
             .shadow(color: Color(red: 1, green: 0.941, blue: 0.843).opacity(0.7), radius: 5)
             .padding(.leading, 22)
-            .padding(.top, 112)   // 618 钮底约109，标语112起、两行88+副句23=223，继续卡顶236不挡副句
+            .padding(.top, 118)   // 626 顶钮安全区顶+6高44底约109，标语118起避开，两行88+副句23=229，继续卡顶236不挡副句
         }
         .frame(width: width, height: 300)
         .clipped()

@@ -97,13 +97,11 @@ private struct RadioToastHost: ViewModifier {
 extension View {
     func radioToastHost() -> some View { modifier(RadioToastHost()) }
 
-    /// 电台的底部面板：手机按内容高度，iPad 表单大小
-    func radioSheet(_ detents: Set<PresentationDetent>) -> some View {
-        self.presentationDetents(detents)
-            .presentationDragIndicator(.visible)
-            .presentationCornerRadius(28)
+    /// 电台的底部面板：623 三模式（睡眠定时 fit / 排序 fixed），
+    /// 电台暖棕底保留，iPad 表单大小
+    func radioSheet(_ size: SheetSize623) -> some View {
+        self.sheetSize623(size) { RadioSheetBackground() }
             .presentationSizing(.form)
-            .presentationBackground { RadioSheetBackground() }
             .environment(\.colorScheme, .dark)
     }
 }
@@ -2058,7 +2056,7 @@ struct RadioSleepSheet: View {
         // radioSheet 本就收 detents 参数, 排序页调用点不动。
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentH605 = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .radioSheet([.height(detentH605), .large])
+        .radioSheet(.fit)   // 623 睡眠定时菜单内容高
     }
 
     /// 605 初始档: 未量到先屏高/3, 量到贴合内容高(封顶屏高/3)
@@ -2151,7 +2149,7 @@ struct RadioSortSheet: View {
         .padding(.bottom, 14)
         .background { RadioDark557Background() }
         .onAppear(perform: load)
-        .radioSheet([.fraction(1/3), .large])
+        .radioSheet(.fixed)   // 623 排序列表固定62%
     }
 
     private var header: some View {

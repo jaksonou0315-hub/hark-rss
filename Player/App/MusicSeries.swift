@@ -189,11 +189,13 @@ struct MusicSeriesTile: View {
     /// 597 专辑页系列卡与专辑卡同款（方封面圆角 14、题 15/600 左对齐上距 9、
     /// 次行 12 白 55% 上距 2，集数牌保留）；OST 页保持原玻璃叠层居中卡
     var sub597 = false
+    /// 638 专辑页封面去白细边，与专辑卡同口径；默认关，其余页不变
+    var flat638 = false
     var body: some View {
         if sub597 {
             VStack(alignment: .leading, spacing: 0) {
                 MusicCover(cover: series.cover, corner: 14)
-                    .musicCoverRim(14)
+                    .musicCoverRim(14, enabled: !flat638)
                     .overlay(alignment: .bottomTrailing) {
                         Text("\(series.albums.count)")
                             .font(.caption.bold()).foregroundStyle(.white)

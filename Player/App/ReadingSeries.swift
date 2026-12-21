@@ -104,7 +104,7 @@ struct ReadingSeriesView: View {
         .fullScreenCover(item: $open) { o in ReadingReaderHost(open: o) }
         .navigationDestination(isPresented: $showList) { ReadingChapterListView(bookId: bookId) }
         .sheet(isPresented: $showMatch) {
-            if let b = store.book(bookId) { ReadingMatchSheet(book: b) }
+            if let b = store.book(bookId) { ReadingMatchSheet(book: b).sheetSize623(.fixed) }
         }
     }
 

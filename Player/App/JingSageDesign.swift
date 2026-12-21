@@ -97,6 +97,7 @@ struct SageDesign: View {
         .environmentObject(library)
         .sheet(isPresented: $showPlayer) {
             SagePlayer().environmentObject(mixer).environmentObject(library).environmentObject(alarm)
+                .sheetSize623(.large)
                 .presentationDragIndicator(.visible)
                 .presentationSizing(.page)
         }
@@ -430,7 +431,7 @@ struct SagePlayer: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showTimer) {
             SageTimerSheet().environmentObject(mixer).environmentObject(alarm)
-                .presentationDetents([.fraction(1/3), .large])
+                .sheetSize623(.fixed)   // 623 固定62%可上拉large
                 .presentationBackground(JingSage.card)
                 .presentationCornerRadius(28)
         }
@@ -449,7 +450,7 @@ struct SagePlayer: View {
             }
             .environmentObject(mixer)
             .preferredColorScheme(.dark)
-            .presentationDetents([.fraction(1/3), .large])   // 608 无档位网格补三分之一可上拉
+            .sheetSize623(.fixed)   // 623 固定62%可上拉large   // 608 无档位网格补三分之一可上拉
         }
         .onChange(of: mixer.active.map(\.id)) { _, _ in saved = false }
         .fullScreenCover(isPresented: $sleepMode) {
