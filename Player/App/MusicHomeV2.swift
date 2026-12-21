@@ -304,7 +304,7 @@ extension View {
     }
     /// 586 玻璃只留顶栏/底栏/大封面：主页列表卡改淡底（644 白 8%）、无描边无阴影
     func musicHomeFlat586(_ r: CGFloat = 16) -> some View {
-        background { RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color.white.opacity(0.08))   // 644 .flat 白 8% }
+        background { RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color.white.opacity(0.08)) }   // 644 .flat 白 8%
     }
 }
 
