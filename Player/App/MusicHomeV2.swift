@@ -796,7 +796,7 @@ struct MusicHomeV2: View {
                           alignment: .leading, spacing: 10) {
                     ForEach(list) { a in
                         NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: nil) }
-                            .buttonStyle(MusicHomeAlbumPressStyle(plainShadow: true)   // 644 去封面细边/白影)
+                            .buttonStyle(MusicHomeAlbumPressStyle(plainShadow: true))   // 644 去封面细边/白影
                             .lockedContextMenu { MusicAlbumMenu(album: a) }
                     }
                 }
@@ -805,7 +805,7 @@ struct MusicHomeV2: View {
                     LazyHStack(alignment: .top, spacing: 8) {
                         ForEach(list) { a in
                             NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: 72) }   // 1.23.305 最近添加封面约屏宽 20%（4 张+露下一张）
-                                .buttonStyle(MusicHomeAlbumPressStyle(plainShadow: true)   // 644 去封面细边/白影)
+                                .buttonStyle(MusicHomeAlbumPressStyle(plainShadow: true))   // 644 去封面细边/白影
                                 .lockedContextMenu { MusicAlbumMenu(album: a) }
                         }
                     }
