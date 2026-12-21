@@ -297,12 +297,14 @@ struct DanmakuLook {
     var speed: Double        // 0.5…2
     var outline: Bool
     var protectSubs: Bool
+    var maxOnScreen: Int    // 698 同屏数量上限（条）
     static var current: DanmakuLook {
         let d = UserDefaults.standard
         func v(_ k: String, _ def: Double) -> Double { d.object(forKey: k) as? Double ?? def }
         return DanmakuLook(opacity: v("dm.opacity", 1), size: v("dm.size", 1), area: v("dm.area", 1), spacing: v("dm.spacing", 0),
                            speed: v("dm.speed", 1), outline: d.object(forKey: "dm.outline") as? Bool ?? true,
-                           protectSubs: d.object(forKey: "dm.protect") as? Bool ?? true)
+                           protectSubs: d.object(forKey: "dm.protect") as? Bool ?? true,
+                           maxOnScreen: max(10, Int((d.object(forKey: "dm.max") as? Double ?? 60).rounded())))
     }
 }
 
@@ -351,7 +353,7 @@ struct DanmakuOverlay: View {
 
     private func lanes(_ size: CGSize) -> Int {
         let usable = size.height * look.area * (look.protectSubs ? 0.82 : 1)
-        return max(1, Int(usable / lineH))
+        return max(1, min(look.maxOnScreen, Int(usable / lineH)))
     }
 
     /// Greedy lanes: a scrolling comment takes the first lane whose previous comment has fully entered the screen
@@ -433,6 +435,7 @@ struct DanmakuOverlay: View {
 
 // MARK: - Settings
 
+// MARK: - 698 弹幕设置（按用户 SwiftUI，骨架 SubpageScaffold696 背景随主页，真实功能全保留）
 struct DanmakuSettingsView: View {
     @AppStorage("dm.on") private var on = true
     @AppStorage("dm.opacity") private var opacity = 1.0
@@ -442,37 +445,58 @@ struct DanmakuSettingsView: View {
     @AppStorage("dm.speed") private var speed = 1.0
     @AppStorage("dm.outline") private var outline = true
     @AppStorage("dm.protect") private var protect = true
+    @AppStorage("dm.max") private var maxOnScreen = 60.0
+
+    private func pct(_ v: Binding<Double>) -> Binding<Double> {
+        Binding(get: { v.wrappedValue * 100 }, set: { v.wrappedValue = $0 / 100 })
+    }
+    private var sourceCount: Int { (DanmakuPrefs.officialOn ? 1 : 0) + DanmakuPrefs.servers.count }
 
     var body: some View {
-        Form { Group {
-            Section {
-                Toggle("显示弹幕", isOn: $on)
-                NavigationLink("编辑来源") { DanmakuSourcesView() }
+        SubpageScaffold696(title: "弹幕") {
+            Card684 {
+                PlainToggleRow687(title: "显示弹幕", isOn: $on)
+                CardDivider687()
+                NavigationLink { DanmakuSourcesView() } label: {
+                    PlainRow687(title: "编辑来源") {
+                        HStack(spacing: 6) {
+                            Text("\(sourceCount) 个").foregroundStyle(.white.opacity(0.5))
+                            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.35))
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            Section("外观") {
-                stepper("透明度", $opacity, 0.1, 1, 0.1)
-                stepper("尺寸", $size, 0.5, 2, 0.1)
-                stepper("显示区域", $area, 0.25, 1, 0.25)
-                stepper("行间距", $spacing, 0, 1, 0.1)
-                Toggle("轮廓", isOn: $outline)
-                Toggle("保护字幕区域", isOn: $protect)
-            }
-            Section("移动") {
-                stepper("滚动速度", $speed, 0.5, 2, 0.1)
-            }
-        }.glassRows() }.glassPage()
-        .navigationTitle("弹幕")
-    }
+            .padding(.top, 8)
 
-    private func stepper(_ title: String, _ v: Binding<Double>, _ lo: Double, _ hi: Double, _ step: Double) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Button { v.wrappedValue = max(lo, ((v.wrappedValue - step) * 100).rounded() / 100) } label: { Image(systemName: "minus").frame(width: 36, height: 30) }
-                .buttonStyle(.bordered).disabled(v.wrappedValue <= lo + 0.001).accessibilityLabel("减小\(title)").hit44(6)
-            Text("\(Int((v.wrappedValue * 100).rounded()))%").monospacedDigit().foregroundStyle(.orange).frame(minWidth: 56)
-            Button { v.wrappedValue = min(hi, ((v.wrappedValue + step) * 100).rounded() / 100) } label: { Image(systemName: "plus").frame(width: 36, height: 30) }
-                .buttonStyle(.bordered).disabled(v.wrappedValue >= hi - 0.001).accessibilityLabel("增大\(title)").hit44(6)
+            Group {
+                SectionHeader684("外观")
+                Card684 {
+                    SliderRow692(title: "透明度", value: pct($opacity), range: 10...100, step: 5) { "\(Int($0))%" }
+                    CardDivider687()
+                    SliderRow692(title: "尺寸", value: pct($size), range: 50...200, step: 5) { "\(Int($0))%" }
+                    CardDivider687()
+                    SliderRow692(title: "显示区域", value: pct($area), range: 25...100, step: 25) { "\(Int($0))%" }
+                    CardDivider687()
+                    SliderRow692(title: "行间距", value: pct($spacing), range: 0...100, step: 10) { "\(Int($0))%" }
+                    CardDivider687()
+                    PlainToggleRow687(title: "轮廓", isOn: $outline)
+                    CardDivider687()
+                    PlainToggleRow687(title: "保护字幕区域", subtitle: "弹幕不会盖住底部字幕", isOn: $protect)
+                }
+
+                SectionHeader684("移动")
+                Card684 {
+                    SliderRow692(title: "滚动速度", value: pct($speed), range: 50...200, step: 10) { "\(Int($0))%" }
+                    CardDivider687()
+                    SliderRow692(title: "同屏数量", value: $maxOnScreen, range: 10...200, step: 10) { "\(Int($0)) 条" }
+                }
+                Caption687("调整会立即应用到正在播放的视频。")
+            }
+            .disabled(!on)
+            .opacity(on ? 1 : 0.4)
+            .animation(.easeOut(duration: 0.2), value: on)
         }
     }
 }
@@ -486,35 +510,83 @@ struct DanmakuSourcesView: View {
     @State private var adding = false
     @State private var status: String?
     @State private var checking = false
+    @State private var deleteTarget698: DanmakuServer?
 
     var body: some View {
-        Form { Group {
-            Section { Toggle("远程源", isOn: $remote) }
-            Section {
-                Toggle("DanDanPlay.net", isOn: $official)
-                TextField("AppId", text: $appId).textInputAutocapitalization(.never).autocorrectionDisabled()
+        SubpageScaffold696(title: "来源") {
+            Card684 { PlainToggleRow687(title: "远程源", isOn: $remote) }
+                .padding(.top, 8)
+            SectionHeader684("来源")
+            Card684 {
+                PlainToggleRow687(title: "DanDanPlay.net", isOn: $official)
+                CardDivider687()
+                fieldRow698("AppId", text: $appId, secure: false)
                     .onChange(of: appId) { _, v in Keychain.set(v.trimmingCharacters(in: .whitespaces), for: "dm.appId") }
-                SecureField("AppSecret", text: $appSecret)
+                CardDivider687()
+                fieldRow698("AppSecret", text: $appSecret, secure: true)
                     .onChange(of: appSecret) { _, v in Keychain.set(v.trimmingCharacters(in: .whitespaces), for: "dm.appSecret") }
+                CardDivider687()
                 Button {
                     Task { checking = true; status = await DanmakuAPI.check(DanmakuPrefs.official); checking = false }
-                } label: { HStack { Text("检查连接"); if checking { Spacer(); ProgressView() } } }
+                } label: {
+                    PlainRow687(title: "检查连接") { if checking { ProgressView().tint(.green) } }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 .disabled(appId.isEmpty || appSecret.isEmpty)
-                if let status { Text(status).font(.footnote) }
-            } header: { Text("来源") } footer: { Text("在 dev.dandanplay.com 申请 AppId 和 AppSecret，只保存在本机钥匙串。") }
-            Section {
-                ForEach($servers) { $s in
-                    Toggle(isOn: $s.enabled) {
-                        VStack(alignment: .leading) { Text(s.name); Text(s.url).font(.caption).foregroundStyle(.secondary) }
+                .opacity(appId.isEmpty || appSecret.isEmpty ? 0.4 : 1)
+                if let status {
+                    CardDivider687()
+                    Text(status).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12)
+                }
+            }
+            Caption687("在 dev.dandanplay.com 申请 AppId 和 AppSecret，只保存在本机钥匙串。")
+
+            SectionHeader684("自定义服务器")
+            Card684 {
+                ForEach($servers) { $srv in
+                    if srv.id != servers.first?.id { CardDivider687() }
+                    HStack(spacing: 8) {
+                        PlainToggleRow687(title: srv.name, subtitle: srv.url, isOn: $srv.enabled)
+                        Button { deleteTarget698 = srv } label: {
+                            Image(systemName: "trash").foregroundStyle(.red).frame(width: 36, height: 36).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("删除\(srv.name)").padding(.trailing, 8)
                     }
                 }
-                .onDelete { servers.remove(atOffsets: $0) }
-                Button("添加服务器") { adding = true }
-            } footer: { Text("填写兼容弹弹play 接口的弹幕服务器地址，左滑可删除。") }
-        }.glassRows() }.glassPage()
-        .navigationTitle("来源")
+                if !servers.isEmpty { CardDivider687() }
+                Button { adding = true } label: {
+                    PlainRow687(title: "添加服务器") {
+                        Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.35))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Caption687("填写兼容弹弹play 接口的弹幕服务器地址。")
+        }
         .onChange(of: servers) { _, v in DanmakuPrefs.servers = v }
         .sheet(isPresented: $adding) { AddDanmakuServerView { servers.append($0) }.sheetSize623(.large) }
+        .confirmationDialog("删除这个服务器？", isPresented: Binding(get: { deleteTarget698 != nil }, set: { if !$0 { deleteTarget698 = nil } }), titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                if let t = deleteTarget698 { servers.removeAll { $0.id == t.id } }
+                deleteTarget698 = nil
+            }
+            Button("取消", role: .cancel) { deleteTarget698 = nil }
+        } message: { Text(deleteTarget698?.name ?? "") }
+    }
+
+    private func fieldRow698(_ title: String, text: Binding<String>, secure: Bool) -> some View {
+        HStack(spacing: 12) {
+            Text(title).font(.system(size: 17)).foregroundStyle(.white).frame(width: 110, alignment: .leading)
+            Group {
+                if secure { SecureField("", text: text) } else { TextField("", text: text) }
+            }
+            .font(.system(size: 16)).foregroundStyle(.white)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+        }
+        .padding(.horizontal, 16).frame(minHeight: 56)
     }
 }
 
@@ -527,29 +599,52 @@ struct AddDanmakuServerView: View {
     @State private var checking = false
 
     var body: some View {
-        NavigationStack {
-            Form { Group {
-                Section {
-                    TextField("服务器名", text: $name)
-                    TextField("http://", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+        SubpageScaffold696(title: "添加服务器") {
+            Card684 {
+                field698("服务器名", text: $name)
+                CardDivider687()
+                field698("http://", text: $url, url: true)
+            }
+            .padding(.top, 8)
+            SectionHeader684("连接")
+            Card684 {
+                Button {
+                    Task { checking = true; status = await DanmakuAPI.check(clean); checking = false }
+                } label: {
+                    PlainRow687(title: "检查连接") { if checking { ProgressView().tint(.green) } }
+                        .contentShape(Rectangle())
                 }
-                Section {
-                    Button {
-                        Task { checking = true; status = await DanmakuAPI.check(clean); checking = false }
-                    } label: { HStack { Text("检查连接"); if checking { Spacer(); ProgressView() } } }
-                    if let status { Text(status).font(.footnote) }
+                .buttonStyle(.plain)
+                if let status {
+                    CardDivider687()
+                    Text(status).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12)
                 }
-                Section {
-                    Button("保存") {
-                        onSave(DanmakuServer(name: name.isEmpty ? (URL(string: clean)?.host ?? clean) : name, url: clean))
-                        dismiss()
-                    }
-                    .disabled(URL(string: clean)?.host == nil)
+            }
+            Card684 {
+                Button {
+                    onSave(DanmakuServer(name: name.isEmpty ? (URL(string: clean)?.host ?? clean) : name, url: clean))
+                    dismiss()
+                } label: {
+                    Text("保存").font(.system(size: 17, weight: .medium)).foregroundStyle(.green)
+                        .frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
                 }
-            }.glassRows() }.glassPage()
-            .navigationTitle("添加服务器").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭") } }
+                .buttonStyle(.plain)
+                .disabled(URL(string: clean)?.host == nil)
+                .opacity(URL(string: clean)?.host == nil ? 0.4 : 1)
+            }
+            .padding(.top, 16)
         }
+    }
+    private func field698(_ title: String, text: Binding<String>, url: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Text(title).font(.system(size: 17)).foregroundStyle(.white).frame(width: 110, alignment: .leading)
+            TextField("", text: text)
+                .font(.system(size: 16)).foregroundStyle(.white)
+                .keyboardType(url ? .URL : .default)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+        }
+        .padding(.horizontal, 16).frame(minHeight: 56)
     }
     private var clean: String { url.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) }
 }

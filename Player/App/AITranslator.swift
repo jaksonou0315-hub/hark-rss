@@ -324,6 +324,7 @@ enum AITranslator {
 // MARK: - Settings UI
 
 struct AITranslateSettings: View {
+    var card694 = false   // 694 设置页卡片版；播放器面板仍用 Form Section 版
     @ObservedObject private var cfg = AITranslateConfig.shared
     @ObservedObject private var settings = AppSettings.shared
     @State private var testing = false
@@ -333,6 +334,10 @@ struct AITranslateSettings: View {
     @State private var modelNote: String?
 
     var body: some View {
+        if card694 { cardBody694 } else { formBody694 }
+    }
+
+    private var formBody694: some View {
         Section {
             Picker("厂商", selection: $cfg.provider) {
                 ForEach(AIProvider.allCases) { Text($0.title).tag($0) }
@@ -371,13 +376,7 @@ struct AITranslateSettings: View {
             Stepper("每次请求 \(cfg.batchSize) 句", value: $cfg.batchSize, in: 10...120, step: 10)
             Stepper("同时请求 \(cfg.concurrency) 个", value: $cfg.concurrency, in: 1...8)
             NavigationLink {
-                Form { Group {
-                    Section {
-                        TextField("如：人名保留英文、口语化、粤语对白翻成普通话", text: $cfg.extraPrompt, axis: .vertical)
-                            .lineLimit(4...12)
-                    } footer: { Text("会附加在 AI 翻译的提示词后面。留空用默认规则。") }
-                }.glassRows() }.glassPage()
-                .navigationTitle("自定义翻译规则")
+                AITranslateRules694()
             } label: {
                 LabeledContent("自定义翻译规则", value: cfg.extraPrompt.isEmpty ? "默认" : "已设置")
             }
@@ -399,5 +398,221 @@ struct AITranslateSettings: View {
         } header: { Text("AI 翻译") } footer: {
             Text("用大模型翻译外挂字幕，比系统翻译更懂影视口语。Key 获取：\(cfg.provider.keyHint)。Key 只保存在本机钥匙串。")
         }
+    }
+}
+
+// MARK: - 694 AI 翻译卡片版（设置页，背景随主页，真实厂商/Key/模型/规则/测试全保留）
+extension AITranslateSettings {
+    private var accent694: Color { Color(red: 0.30, green: 0.80, blue: 0.78) }
+    private var chevron694: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.35))
+    }
+    private var targetName694: String {
+        AILanguages.targets.first { $0.0 == settings.translateTarget }?.1 ?? settings.translateTarget
+    }
+
+    @ViewBuilder var cardBody694: some View {
+        SectionHeader684("AI 翻译")
+        Card684 {
+            PlainRow687(title: "厂商") {
+                Menu {
+                    ForEach(AIProvider.allCases) { v in Button(v.title) { cfg.provider = v } }
+                } label: { MenuValue684(cfg.provider.title) }
+            }
+            CardDivider687()
+            KeyFieldRow692(title: "API Key",
+                           placeholder: cfg.provider == .custom ? "API Key（可留空）" : "粘贴 Key",
+                           text: $cfg.apiKey)
+            CardDivider687()
+            PlainRow687(title: "模型") {
+                HStack(spacing: 8) {
+                    TextField(cfg.provider.defaultModel, text: $cfg.model)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .multilineTextAlignment(.trailing)
+                        .font(.system(size: 15)).foregroundStyle(.white.opacity(0.85))
+                        .frame(minWidth: 120)
+                    LockedMenu {
+                        if models.isEmpty { Text("点「获取模型列表」") }
+                        ForEach(models, id: \\.self) { m in Button(m) { cfg.model = m } }
+                    } label: {
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }.accessibilityLabel("选择模型").hit44(10)
+                }
+            }
+            CardDivider687()
+            Button {
+                fetching = true; modelNote = nil
+                Task {
+                    do { models = try await AITranslator.listModels(); modelNote = "已获取 \\(models.count) 个模型" }
+                    catch { modelNote = error.localizedDescription }
+                    fetching = false
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Spacer()
+                    if fetching { ProgressView().tint(accent694) }
+                    else { Image(systemName: "arrow.triangle.2.circlepath") }
+                    Text("获取模型列表")
+                }
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(accent694)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(fetching || URL(string: cfg.baseURL) == nil)
+            .opacity(URL(string: cfg.baseURL) == nil ? 0.4 : 1)
+            if let n = modelNote {
+                CardDivider687()
+                Text(n).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+            CardDivider687()
+            PlainRow687(title: "接口地址") {
+                TextField(cfg.provider.defaultBase, text: $cfg.baseURL)
+                    .multilineTextAlignment(.trailing)
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .frame(minWidth: 170)
+            }
+            CardDivider687()
+            PlainRow687(title: "翻译成") {
+                Menu {
+                    ForEach(AILanguages.targets, id: \\.0) { l in
+                        Button(l.1) { settings.translateTarget = l.0 }
+                    }
+                } label: { MenuValue684(targetName694) }
+            }
+            CardDivider687()
+            PlainToggleRow687(title: "保留原文（双语）", isOn: $settings.bilingualSubs)
+            CardDivider687()
+            StepperRow694(title: "每次请求", unit: "句", value: $cfg.batchSize, range: 10...120, step: 10)
+            CardDivider687()
+            StepperRow694(title: "同时请求", unit: "个", value: $cfg.concurrency, range: 1...8, step: 1)
+            CardDivider687()
+            NavigationLink { AITranslateRules694() } label: {
+                PlainRow687(title: "自定义翻译规则") {
+                    HStack(spacing: 6) {
+                        Text(cfg.extraPrompt.isEmpty ? "默认" : "已设置").foregroundStyle(.white.opacity(0.5))
+                        chevron694
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            CardDivider687()
+            Button {
+                testing = true; testResult = nil
+                Task { testResult = await AITranslator.test(); testing = false }
+            } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("测试翻译服务").font(.system(size: 17, weight: .medium)).foregroundStyle(accent694)
+                        Text(testResult ?? (cfg.isReady ? "发送一句测试字幕，确认当前配置可以完成翻译" : "先填写 API Key"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(testResult?.hasPrefix("连接成功") == true ? .green : .white.opacity(0.45))
+                    }
+                    Spacer()
+                    if testing { ProgressView().tint(accent694) }
+                    else { Image(systemName: "globe").foregroundStyle(.white.opacity(0.5)) }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(testing || !cfg.isReady)
+            .opacity(cfg.isReady ? 1 : 0.5)
+        }
+        Caption687("用大模型翻译外挂字幕，比系统翻译更懂影视口语。Key 获取：\\(cfg.provider.keyHint)。Key 只保存在本机钥匙串。")
+    }
+}
+
+struct StepperRow694: View {
+    let title: String
+    let unit: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var step: Int = 1
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title).font(.system(size: 17)).foregroundStyle(.white)
+            Spacer()
+            Text("\\(value) \\(unit)")
+                .font(.system(size: 17).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.6))
+            Stepper("", value: $value, in: range, step: step).labelsHidden()
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 56)
+    }
+}
+
+// MARK: - 694 自定义翻译规则子页（同设计，背景随主页）
+struct AITranslateRules694: View {
+    @ObservedObject private var cfg = AITranslateConfig.shared
+    @Environment(\\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("自定义翻译规则")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .padding(.top, 8)
+
+                    SectionHeader684("翻译规则")
+                    Card684 {
+                        TextField("", text: $cfg.extraPrompt,
+                                  prompt: Text("如：人名保留英文、口语化、粤语对白翻成普通话")
+                                      .foregroundStyle(.white.opacity(0.3)),
+                                  axis: .vertical)
+                            .lineLimit(4...12)
+                            .font(.system(size: 16))
+                            .foregroundStyle(.white)
+                            .padding(16)
+                    }
+                    Caption687("会附加在 AI 翻译的提示词后面。留空用默认规则。")
+
+                    Color.clear.frame(height: 120)
+                }
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 40)
+                    Color.black
+                }
+            )
+
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .glass(in: Circle(), interactive: true)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 16)
+            .padding(.top, 8)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .videoHomeBackdrop685()
     }
 }

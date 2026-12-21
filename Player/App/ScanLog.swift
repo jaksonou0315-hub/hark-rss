@@ -98,7 +98,7 @@ struct ScanLogView: View {
                         .textSelection(.enabled)
                 }
             }
-        }.glassRows() }.glassPage()
+        }.glassRows() }.videoHomeBackdrop685()
         .navigationTitle("刮削日志").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

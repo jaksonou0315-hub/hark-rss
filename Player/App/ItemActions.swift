@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import AMSMB2
 
 // MARK: - Downloads (offline copies)
@@ -197,38 +198,208 @@ extension SMBProvider {
 
 // MARK: - 下载管理
 
+// 702 下载管理（按用户 SwiftUI，背景随主页 videoHomeBackdrop685，真实 DownloadStore 全保留）
 struct DownloadsView: View {
     @ObservedObject private var dl = DownloadStore.shared
+    @Environment(\.dismiss) private var dismiss
+    // record/progress key（LibraryFile.id）→ 海报与季集，真实片库反查
+    @State private var meta702: [String: (poster: URL?, label: String)] = [:]
+
+    private let cardFill702 = Color(white: 0.16).opacity(0.85)
+    private var records702: [DownloadRecord] { dl.records.values.sorted { $0.at > $1.at } }
+    private var freeBytes702: Int64 {
+        let v = try? URL(fileURLWithPath: NSHomeDirectory())
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return v?.volumeAvailableCapacityForImportantUsage ?? 0
+    }
+    private func fmt702(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
+
     var body: some View {
-        List { Group {
-            if !dl.progress.isEmpty {
-                Section("下载中") {
-                    ForEach(Array(dl.progress.keys).sorted(), id: \.self) { k in
+        ZStack(alignment: .topLeading) {
+            List {
+                Text("下载管理")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .padding(.top, 8)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets())
+
+                // 存储占用
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            ProgressView(value: dl.progress[k] ?? 0)
-                            Text("\(Int((dl.progress[k] ?? 0) * 100))%").font(.caption.monospacedDigit())
-                            Button(role: .destructive) { dl.cancel(k) } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.borderless).accessibilityLabel("取消下载").hit44(10)
+                            Text("已下载").font(.system(size: 17)).foregroundStyle(.white)
+                            Spacer()
+                            Text(fmt702(dl.totalBytes))
+                                .font(.system(size: 17).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.6))
                         }
+                        ProgressView(value: Double(dl.totalBytes),
+                                     total: Double(max(dl.totalBytes + freeBytes702, 1)))
+                            .tint(.green)
+                        Text("\(UIDevice.current.model) 可用 \(fmt702(freeBytes702))")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.45))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .padding(.vertical, 6)
+                    .listRowBackground(cardFill702)
+                }
+
+                if let err = dl.lastError {
+                    Section {
+                        Text(err).font(.system(size: 13)).foregroundStyle(.red)
+                            .listRowBackground(cardFill702)
                     }
                 }
-            }
-            Section {
-                ForEach(dl.records.values.sorted { $0.at > $1.at }) { r in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(r.title).font(.subheadline.bold())
-                        Text(r.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        Text(ByteCountFormatter.string(fromByteCount: r.size, countStyle: .file)).font(.caption2).foregroundStyle(.secondary)
+
+                // 下载中（真实 progress，左滑或点叉取消）
+                if !dl.progress.isEmpty {
+                    Section {
+                        ForEach(Array(dl.progress.keys).sorted(), id: \.self) { k in
+                            HStack(spacing: 12) {
+                                poster702(k, title: meta702[k]?.label ?? "下载中")
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(meta702[k]?.label ?? "正在下载")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundStyle(.white).lineLimit(1)
+                                    ProgressView(value: dl.progress[k] ?? 0).tint(.green)
+                                }
+                                Spacer(minLength: 8)
+                                Text("\(Int((dl.progress[k] ?? 0) * 100))%")
+                                    .font(.system(size: 14).monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.5))
+                                Button(role: .destructive) { dl.cancel(k) } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.white.opacity(0.5))
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("取消下载")
+                                .hit44(10)
+                            }
+                            .padding(.vertical, 4)
+                            .swipeActions {
+                                Button("取消", role: .destructive) { dl.cancel(k) }
+                            }
+                        }
+                        .listRowBackground(cardFill702)
+                        .listRowSeparatorTint(.white.opacity(0.08))
+                    } header: {
+                        Text("下载中").foregroundStyle(.white.opacity(0.55))
                     }
-                    .swipeActions { Button("删除", role: .destructive) { dl.delete(r.id) } }
                 }
-            } header: {
-                Text("已下载 · \(ByteCountFormatter.string(fromByteCount: dl.totalBytes, countStyle: .file))")
-            } footer: {
-                Text("下载的影片离线也能播放，播放进度和在线播放共用。左滑删除。")
+
+                // 已下载列表 / 空状态
+                if records702.isEmpty && dl.progress.isEmpty {
+                    Section {
+                        EmptyStateCard701(systemImage: "arrow.down.circle",
+                                          title: "还没有下载",
+                                          message: "在影片详情页点「下载」，离线也能播放")
+                            .padding(.horizontal, -16)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    } footer: { footer702 }
+                } else if !records702.isEmpty {
+                    Section {
+                        ForEach(records702) { r in
+                            HStack(spacing: 12) {
+                                poster702(r.id, title: r.title)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(r.title)
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundStyle(.white).lineLimit(1)
+                                    Text(subtitle702(r))
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.white.opacity(0.5))
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                Text(fmt702(r.size))
+                                    .font(.system(size: 14).monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.5))
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .onDelete { idx in idx.map { records702[$0].id }.forEach { dl.delete($0) } }
+                        .listRowBackground(cardFill702)
+                        .listRowSeparatorTint(.white.opacity(0.08))
+                    } header: {
+                        Text("已下载 · \(records702.count) 个").foregroundStyle(.white.opacity(0.55))
+                    } footer: { footer702 }
+                }
+
+                Color.clear.frame(height: 100)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets())
             }
-        }.glassRows() }.glassPage()
-        .navigationTitle("下载管理")
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .scrollIndicators(.hidden)
+            .environment(\.defaultMinListRowHeight, 56)
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 40)
+                    Color.black
+                }
+            )
+
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .glass(in: Circle(), interactive: true)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 16)
+            .padding(.top, 8)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .videoHomeBackdrop685()
+        .animation(.easeInOut(duration: 0.25), value: records702.isEmpty && dl.progress.isEmpty)
+        .task(id: Array(dl.records.keys).sorted() + Array(dl.progress.keys).sorted()) { buildMeta702() }
+    }
+
+    private var footer702: some View {
+        Text("播放进度和在线播放共用。左滑可删除。")
+            .font(.system(size: 13))
+            .foregroundStyle(.white.opacity(0.45))
+    }
+
+    private func poster702(_ id: String, title: String) -> some View {
+        PosterImage(url: meta702[id]?.poster, title: title)
+            .frame(width: 44, height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func subtitle702(_ r: DownloadRecord) -> String {
+        if let label = meta702[r.id]?.label, label != r.title { return label }
+        return r.name
+    }
+
+    private func buildMeta702() {
+        let wanted = Set(dl.records.keys).union(dl.progress.keys)
+        guard !wanted.isEmpty else { meta702 = [:]; return }
+        var out: [String: (poster: URL?, label: String)] = [:]
+        for item in LibraryStore.shared.items {
+            for f in item.files where wanted.contains(f.id) {
+                var label = item.title
+                if let s = f.season, let e = f.episode {
+                    label = String(format: "S%02dE%02d · %@", s, e, f.episodeTitle ?? item.title)
+                }
+                out[f.id] = (item.poster, label)
+            }
+            if out.count == wanted.count { break }
+        }
+        meta702 = out
     }
 }
 
@@ -316,7 +487,8 @@ struct EditInfoView: View {
                 .padding(16)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background { VideoBackdrop() }   // 1.23.156 和设置页一样的背景，不再是黑底
+            .background { VideoSharedBackdrop565() }   // 689 编辑信息背景随影视主页（686 漏网，原海军蓝 VideoBackdrop）
+            .presentationBackground { VideoSharedBackdrop565() }   // 689 sheet 呈现底同随主页
             .navigationTitle("编辑信息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -480,11 +652,13 @@ struct NumberGridPicker: View {
                 }
                 .onAppear { proxy.scrollTo(current, anchor: .center) }
             }
+            .background { VideoSharedBackdrop565() }   // 689 选季/选集背景随影视主页（原无背景系统底）
             .navigationTitle(title + " · 共 \(max(count, 1)) " + unit)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
         }
         .sheetSize623(.fixed)   // 623 含导航栈/列表归fixed   // 605 选季1行约140不再空190
+        .presentationBackground { VideoSharedBackdrop565() }   // 689 sheet 呈现底随影视主页
     }
 }
 
@@ -510,7 +684,8 @@ struct NamingRulesView: View {
                     Text("以 . @ # $ 开头的文件夹、Sample / Extras / 回收站等文件夹，以及文件名含 sample 的视频。蓝光 BDMV、DVD VIDEO_TS 文件夹算一部影片。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.videoHomeBackdrop685()   // 689 命名规则背景随影视主页（686 漏网）
+            .presentationBackground { VideoSharedBackdrop565() }   // 689 sheet 呈现底同随主页
             .navigationTitle("命名规则")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

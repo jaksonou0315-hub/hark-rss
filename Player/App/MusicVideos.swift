@@ -84,7 +84,7 @@ struct MusicMVTile: View {
     var showArtist = true
     /// 597 MV 页按代码包 5_MV：缩略图圆角 12 无相框、时长牌右下 6/6
     /// 黑 60% 圆角 8 字 11/600 内边距 2/7（无播放图标）、题 14/600 上距 8、
-    /// 歌手 12 白 55% 上距 2、文字不内缩。歌手 MV/搜索等其他入口保持原样。
+    /// 歌手 12 白 55% 上距 2、文字不内缩。688 起歌手 MV/搜索等其他入口同去玻璃框，时长牌样式保留。
     var sub597 = false
 
     /// 640 标题主副分开：尾部括号副标题省略（「诗画中国 (诗画中国主题…)」→「诗画中国」），原标题数据不动
@@ -130,20 +130,18 @@ struct MusicMVTile: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: sub597 ? 12 : 14, style: .continuous))
-                    // 640 缩略图去白细边（MV 页关 rim，同专辑页 638 口径），只留圆角12与影0/8/20黑35%
-                    .musicCoverRim(sub597 ? 12 : 14, enabled: !sub597)
-                    .modifier(MusicMVFrame597(on: !sub597))
+                    // 688 歌手 MV 及同类 MV 入口全部去玻璃框/白细边，只留圆角、影与时长牌
                     .shadow(color: .black.opacity(sub597 ? 0.35 : 0.3),
                             radius: sub597 ? 20 : 8, y: sub597 ? 8 : 4)
                 Text(sub597 ? Self.mainTitle640(mv.title) : mv.title)
                     .font(.system(size: sub597 ? 14 : 13.5, weight: sub597 ? .semibold : .medium))
                     .foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
-                    .padding(.horizontal, sub597 ? 0 : 6)
+                    .padding(.horizontal, 0)
                     .padding(.top, sub597 ? 8 : 6)
                 if showArtist {
                     Text(mv.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                         .truncationMode(.tail)
-                        .padding(.horizontal, sub597 ? 0 : 6)
+                        .padding(.horizontal, 0)
                         .padding(.top, 2)
                 }
             }
@@ -154,14 +152,6 @@ struct MusicMVTile: View {
 }
 
 /// 两列 MV 网格
-/// 597 MV 页去掉相框内缩（包内缩略图满列宽）；其他入口保留 1.23.279 相框
-private struct MusicMVFrame597: ViewModifier {
-    var on: Bool
-    @ViewBuilder func body(content: Content) -> some View {
-        if on { content.musicRowStaticFrame(14, inset: 5) } else { content }
-    }
-}
-
 struct MusicMVGrid: View {
     var list: [MusicTrack]
     var showArtist = true

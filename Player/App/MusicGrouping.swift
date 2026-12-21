@@ -116,6 +116,84 @@ enum MusicGrouping {
             by[biggest]! += none
             return by.keys.sorted().map { by[$0]! }
         }
+        // 691：同文件夹、同专辑名、曲目号不撞 → 自动合并，不因 albumArtist 标签不同拆成两张
+        // （如原声大碟曲目 1/3 与 2/4 分在两个子目录、专辑艺人写了不同组合）。
+        // 防误合并：曲目须全有编号且不撞、MusicBrainz ID 与年份不冲突，且至少有一条同专辑证据
+        // （同封面 / 歌手或专辑艺人有交集 / 同父目录或同名子目录 / 合辑或原声标记 / 曲目号交错且并集连续）；
+        // 通用名（Greatest Hits、精选等）只认同封面、歌手交集、同父目录，不靠交错编号或合辑标记。
+        func slots691(_ idx: [Int]) -> Set<String> {
+            Set(idx.compactMap { i in tracks[i].track.map { "\(tracks[i].disc ?? discFromName[i] ?? 1):\($0)" } })
+        }
+        func artistTokens691(_ idx: [Int]) -> Set<String> {
+            var out: Set<String> = []
+            for i in idx {
+                let p = normalize(primaryArtist(tracks[i].artist)).name
+                if !p.isEmpty { out.insert(p) }
+                if let aa = tracks[i].albumArtist {
+                    for part in aa.components(separatedBy: artistSplit) {
+                        let n = normalize(primaryArtist(part.trimmingCharacters(in: .whitespaces))).name
+                        if !n.isEmpty { out.insert(n) }
+                    }
+                }
+            }
+            return out
+        }
+        func compatible691(_ a: [Int], _ b: [Int], title: String) -> Bool {
+            let sa = slots691(a), sb = slots691(b)
+            guard sa.count == a.count, sb.count == b.count, sa.isDisjoint(with: sb) else { return false }
+            let mbA = Set(a.compactMap { tracks[$0].mbAlbumId }), mbB = Set(b.compactMap { tracks[$0].mbAlbumId })
+            guard mbA.isEmpty || mbB.isEmpty || !mbA.isDisjoint(with: mbB) else { return false }
+            let yA = Set(a.compactMap { tracks[$0].year }), yB = Set(b.compactMap { tracks[$0].year })
+            guard yA.isEmpty || yB.isEmpty || !yA.isDisjoint(with: yB) else { return false }
+            let coversA = Set(a.compactMap { tracks[$0].cover }), coversB = Set(b.compactMap { tracks[$0].cover })
+            let sameCover = !coversA.isEmpty && !coversA.isDisjoint(with: coversB)
+            let artistOverlap = !artistTokens691(a).isDisjoint(with: artistTokens691(b))
+            func dirParts(_ idx: [Int]) -> [(parent: String, leaf: String)] {
+                idx.compactMap { tracks[$0].dir }.map { d in
+                    let parts = d.split(separator: "/").map(String.init)
+                    return (parts.dropLast().joined(separator: "/"), parts.last ?? "")
+                }
+            }
+            let da = dirParts(a), db = dirParts(b)
+            let sameParent = da.contains { x in !x.parent.isEmpty && db.contains { $0.parent == x.parent } }
+            let sameLeaf = da.contains { x in !x.leaf.isEmpty && db.contains { normalize($0.leaf).name == normalize(x.leaf).name } }
+            let generic = ["greatest hits", "精选", "精选集", "合辑", "live", "现场", "同名专辑", "专辑", "未知专辑", "unknown album"].contains(title)
+            if generic { return sameCover || artistOverlap || sameParent }
+            if sameCover || artistOverlap || sameParent || sameLeaf { return true }
+            let ostLike = title.contains("原声") || title.contains("soundtrack") || title.contains("影视")
+                || title.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains("ost")
+            if ostLike || a.contains(where: { tracks[$0].compilation == true }) || b.contains(where: { tracks[$0].compilation == true }) { return true }
+            // 曲目号交错（如 1/3 与 2/4）且并集连续：同一张专辑被拆开的强证据
+            func byDisc(_ s: Set<String>) -> [Int: Set<Int>] {
+                var m: [Int: Set<Int>] = [:]
+                for x in s { let p = x.split(separator: ":"); if p.count == 2, let d = Int(p[0]), let n = Int(p[1]) { m[d, default: []].insert(n) } }
+                return m
+            }
+            let ma = byDisc(sa), mbd = byDisc(sb)
+            for (d, na) in ma {
+                guard let nb = mbd[d], let loA = na.min(), let hiA = na.max(), let loB = nb.min(), let hiB = nb.max() else { continue }
+                let union = na.union(nb)
+                if loA <= hiB && loB <= hiA, let lo = union.min(), let hi = union.max(), hi - lo + 1 == union.count { return true }
+            }
+            return false
+        }
+        var merged691: [[Int]] = []
+        var candPos691: [String: [Int]] = [:]
+        for idx in units {
+            let title = normalize(mostCommon(idx.map { tracks[$0].album }) ?? tracks[idx[0]].album).name
+            let cand = tracks[idx[0]].folderId.uuidString + "\u{1}" + title
+            var placed = false
+            for pos in candPos691[cand, default: []] where compatible691(merged691[pos], idx, title: title) {
+                merged691[pos] += idx
+                placed = true
+                break
+            }
+            if !placed {
+                candPos691[cand, default: []].append(merged691.count)
+                merged691.append(idx)
+            }
+        }
+        units = merged691
         var slotsByKey: [String: Set<String>] = [:]
         // 3) 每组定专辑艺人、显示名、key
         var out: [String: MusicGroupInfo] = [:]
@@ -228,7 +306,7 @@ extension MusicStore {
         return true
     }
 
-    /// 专辑页多选「合并为一张」：并到歌最多的那张，记住（重扫、读标签都不拆开）
+    /// 专辑页/OST 页多选「合并为一张」（690）：并到歌最多的那张，记住（重扫、读标签都不拆开）
     func mergeAlbums(_ keys: [String]) {
         let picked = keys.compactMap { k in tracks.first { $0.albumKey == k } }
         guard picked.count >= 2 else { return }

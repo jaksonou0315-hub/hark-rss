@@ -22,9 +22,11 @@ enum SourcesMode { case all, files, servers
 struct SourcesView: View {
     var mode: SourcesMode = .all
     @EnvironmentObject var store: SourceStore
+    @ObservedObject private var addCenter705 = AddResultCenter705.shared   // 705 添加成功/重复 toast
     @State private var editing: MediaSource?
     @State private var deleting660: MediaSource?   // 660 删来源先确认（长按不再即时删）
     @State private var showAdd = false
+    @State private var broken710: [UUID: String] = [:]   // 710 下拉刷新真实登录检测失败原因
     /// 1.23.487 栈根单份注册：子文件夹递归全靠栈根 BrowseTarget 一份 destination，
     /// 智能文件夹的程序化推入也 append 到这条 path，不再每层 FolderView 各挂 item 推送
     @State private var path487 = NavigationPath()
@@ -33,6 +35,9 @@ struct SourcesView: View {
         NavigationStack(path: $path487) {
             ZStack {
                 VideoSharedBackdrop565() // 1.23.565 与影视主页共用大海报色
+                if mode == .servers {
+                    servers710
+                } else {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         ForEach(store.sources.filter { mode.includes($0.kind) }) { s in
@@ -66,10 +71,13 @@ struct SourcesView: View {
                     }
                     .padding()
                 }
+                }
             }
-            .navigationTitle(mode.title)
+            .navigationTitle(mode == .servers ? "" : mode.title)
+            .toolbar(mode == .servers ? .hidden : .automatic, for: .navigationBar)
             .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0, path487: $path487) }
             .toolbar {
+                if mode != .servers {
                 ToolbarItem(placement: .topBarTrailing) {
                     LockedMenu {
                         ForEach(SourceKind.allCases.filter { $0 != .local && mode.includes($0) }) { k in
@@ -77,8 +85,21 @@ struct SourcesView: View {
                         }
                     } label: { Image(systemName: "plus") }.accessibilityLabel("添加来源")
                 }
+                }
             }
             .sheet(item: $editing) { SourceEditor(source: $0).sheetSize623(.large) }
+            // 705 添加成功/重复 toast：浏览/查看推入该来源根目录
+            .addResultToast705($addCenter705.result) { r in
+                if let id = r.sourceID, let s = store.source(id) {
+                    path487.append(BrowseTarget(source: s, dir: nil))
+                }
+            }
+            .onChange(of: addCenter705.browseRequest705) { _, id in
+                if let id, let s = store.source(id), s.kind.isMediaServer {
+                    path487.append(BrowseTarget(source: s, dir: nil))
+                    addCenter705.browseRequest705 = nil
+                }
+            }
             .confirmationDialog("删除来源「\(deleting660?.name ?? "")」？",
                                 isPresented: Binding(get: { deleting660 != nil }, set: { if !$0 { deleting660 = nil } }),
                                 titleVisibility: .visible) {
@@ -87,6 +108,146 @@ struct SourcesView: View {
             } message: { Text("这个来源的收藏文件夹、媒体库/音乐/阅读条目和缓存会一起移除，登录信息也会删掉；源文件本身不受影响，之后要重新添加并登录、重新扫描。") }
         }
     }
+    // MARK: - 710 服务器页按用户 SwiftUI（背景随主页，空状态/分组/状态点，真实功能全保留）
+    private var serverList710: [MediaSource] { store.sources.filter { $0.kind.isMediaServer } }
+
+    private func brokenReason710(_ s: MediaSource) -> String? {
+        if let r = broken710[s.id] { return r }
+        if !s.isLoggedIn { return "登录已失效，点进去重新登录" }
+        return nil
+    }
+    private func justAdded710(_ s: MediaSource) -> Bool {
+        guard brokenReason710(s) == nil,
+              let t = s.extra["addedAt707"].flatMap(Double.init) else { return false }
+        return Date().timeIntervalSince1970 - t < 600
+    }
+
+    @ViewBuilder private var servers710: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                // 标题居中、右上 ＋ 菜单同行（左 56 占位）
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: 56, height: 56)
+                    Text("服务器").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(height: 56)
+                    LockedMenu {
+                        Button { editing = MediaSource(kind: .emby, name: SourceKind.emby.title) } label: { Label("Emby", systemImage: SourceKind.emby.icon) }
+                        Button { editing = MediaSource(kind: .jellyfin, name: SourceKind.jellyfin.title) } label: { Label("Jellyfin", systemImage: SourceKind.jellyfin.icon) }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 56, height: 56)
+                            .background(Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark))
+                            .overlay(Circle().strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+                    }
+                    .accessibilityLabel("添加服务器")
+                }
+                .padding(.horizontal, 16).padding(.top, 8)
+
+                if serverList710.isEmpty {
+                    empty710.padding(.top, 8)
+                } else {
+                    ForEach([SourceKind.emby, .jellyfin], id: \.self) { kind in
+                        let group = serverList710.filter { $0.kind == kind }
+                        if !group.isEmpty {
+                            SectionHeader684(kind.title)
+                            Card684 {
+                                ForEach(Array(group.enumerated()), id: \.element.id) { i, srv in
+                                    if i > 0 {
+                                        Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 66)
+                                    }
+                                    serverRow710(srv)
+                                }
+                            }
+                        }
+                    }
+                    Caption687("长按服务器可编辑或删除。离线的服务器点进去会重新连接。")
+                }
+                Color.clear.frame(height: 180)
+            }
+            .animation(.easeInOut(duration: 0.25), value: serverList710.count)
+        }
+        .scrollIndicators(.hidden)
+        .refreshable { await refresh710() }
+    }
+
+    // 空状态：直接给两个添加入口
+    private var empty710: some View {
+        Card684 {
+            VStack(spacing: 12) {
+                Image(systemName: "server.rack")
+                    .font(.system(size: 44)).foregroundStyle(.white.opacity(0.4)).padding(.bottom, 4)
+                Text("还没有媒体服务器").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                Text("连接 Emby 或 Jellyfin，直接播放服务器里的影片")
+                    .font(.system(size: 14)).foregroundStyle(.white.opacity(0.5))
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 12) {
+                    Button { editing = MediaSource(kind: .emby, name: SourceKind.emby.title) } label: {
+                        Text("添加 Emby").font(.system(size: 16, weight: .semibold)).foregroundStyle(.black)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Capsule().fill(.green))
+                    }
+                    Button { editing = MediaSource(kind: .jellyfin, name: SourceKind.jellyfin.title) } label: {
+                        Text("添加 Jellyfin").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Capsule().fill(.white.opacity(0.12)))
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+                    }
+                }
+                .buttonStyle(.plain).padding(.top, 8)
+            }
+            .frame(maxWidth: .infinity).padding(.horizontal, 20).padding(.vertical, 32)
+        }
+    }
+
+    private func serverRow710(_ s: MediaSource) -> some View {
+        let broken = brokenReason710(s)
+        let just = justAdded710(s)
+        return NavigationLink(value: BrowseTarget(source: s, dir: nil)) {
+            HStack(spacing: 14) {
+                Image(systemName: s.kind.icon)
+                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(s.kind.tint.gradient))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.name).font(.system(size: 17, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                    Text(broken ?? (s.host.isEmpty ? s.kind.title : s.host))
+                        .font(.system(size: 13))
+                        .foregroundStyle(broken != nil ? Color.red.opacity(0.85) : .white.opacity(0.5))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    Circle().fill(broken != nil ? Color.red : .green).frame(width: 7, height: 7)
+                    Text(broken != nil ? "离线" : (just ? "刚刚添加" : "在线"))
+                        .font(.system(size: 14))
+                        .foregroundStyle(broken != nil ? Color.red : .white.opacity(0.5))
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.3))
+            }
+            .padding(.horizontal, 14).frame(minHeight: 66).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .lockedContextMenu {
+            Button { editing = s } label: { Label("编辑", systemImage: "pencil") }
+            Button(role: .destructive) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { deleting660 = s } } label: { Label("删除…", systemImage: "trash") }
+        }
+    }
+
+    // 下拉刷新：逐个真实登录检测，成功更新凭据清离线，失败记原因显红
+    @MainActor private func refresh710() async {
+        for s in serverList710 {
+            do {
+                let updated = try await EmbyProvider.login(s)
+                store.updateCredentials(updated)
+                broken710[s.id] = nil
+            } catch {
+                broken710[s.id] = "连接失败，点进去重试"
+            }
+        }
+    }
+
 }
 
 struct FolderView: View {
@@ -209,7 +370,7 @@ struct FolderView: View {
                         .overlay(alignment: .trailing) { trailing(f, grid: false) }
                         .listRowBackground(Color.clear)
                     }
-                }.glassRows() }.glassPage()
+                }.glassRows() }.videoHomeBackdrop685()
                 .scrollContentBackground(.hidden)
                 .refreshable { await load() }
             }
@@ -488,6 +649,16 @@ struct SourceEditor: View {
     @State private var pickDirs = false
     @AppStorage("sources.section") private var sourcesSection = 0
     @State private var showAdvanced = false
+    // 705 添加结果：失败卡（带重试）/ 表单内成功 toast / 选目录后待弹的成功 toast
+    @State private var addError705: String?
+    @State private var addRetry705: () -> Void = {}
+    @State private var addResult705: AddResult705?
+    @State private var pendingSuccess705: AddResult705?
+    // 708 SMB / WebDAV / Emby / Jellyfin 表单：出错字段红框 + 聚焦
+    enum FormField708: Hashable { case name, host, user, password, domain }
+    @State private var errorField708: FormField708?
+    @FocusState private var focus708: FormField708?
+    private var isServerForm708: Bool { [.smb, .webdav, .emby, .jellyfin].contains(source.kind) }
 
     private func binding(_ key: String) -> Binding<String> {
         Binding(get: { source.extra[key] ?? "" }, set: { source.extra[key] = $0 })
@@ -499,22 +670,22 @@ struct SourceEditor: View {
 
     var body: some View {
         NavigationStack {
+            Group {
+            if isServerForm708 {
+                serverForm708
+            } else {
             Form { Group {
+                if let addError705 {
+                    Section {
+                        AddErrorCard705(reason: addError705) { addRetry705() }
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                }
                 Section("名称") { TextField("名称", text: $source.name) }
                 switch source.kind {
-                case .smb:
-                    Section {
-                        TextField("主机，如 192.168.1.10", text: $source.host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        TextField("用户名（留空为访客）", text: $source.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("密码", text: $source.password)
-                        TextField("域（可选）", text: binding("domain")).textInputAutocapitalization(.never)
-                    } header: { Text("SMB") } footer: { Text("支持 SMB2/3，可浏览共享并直接播放。") }
-                case .webdav:
-                    Section {
-                        TextField("地址，如 https://nas.local:5006/dav", text: $source.host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        TextField("用户名", text: $source.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("密码", text: $source.password)
-                    } header: { Text("WebDAV") } footer: { Text("同样适用于 Alist、群晖、坚果云等 WebDAV 服务。") }
+                case .smb, .webdav, .emby, .jellyfin:
+                    EmptyView() // 708 走 serverForm708 字段卡，不再用 Form
                 case .cd2:
                     Section {
                         TextField("CD2 地址，如 192.168.1.10", text: $source.host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -657,13 +828,15 @@ struct SourceEditor: View {
                     }
                 }
                 if let message { Section { Text(message).font(.footnote).foregroundStyle(.secondary) } }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.videoHomeBackdrop685()
+            }
+            }
             .navigationTitle(source.kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if busy { ProgressView() } else { Button("保存") { Task { await save() } }.disabled(source.name.isEmpty) }
+                    if busy { ProgressView() } else { Button("保存") { Task { await save() } }.disabled(source.name.trimmed.isEmpty || (isServerForm708 && source.host.trimmed.isEmpty)) }
                 }
             }
             .onAppear {
@@ -672,15 +845,157 @@ struct SourceEditor: View {
                 }
             }
             .sheet(isPresented: $showWebLogin) {
-                OAuthLoginSheet(source: source) { updated in source = updated; message = "登录成功" }.sheetSize623(.large)
+                // 网页登录只回填令牌、点保存才落盘，添加成功 toast 在 save() 弹
+                OAuthLoginSheet(source: source) { updated in source = updated; message = "登录成功"; addError705 = nil }.sheetSize623(.large)
             }
-            .sheet(isPresented: $pickDirs, onDismiss: { dismiss() }) {
+            .sheet(isPresented: $pickDirs, onDismiss: {
+                // 705 选完目录关表单后，宿主页弹添加成功 toast
+                if let pendingSuccess705 { AddResultCenter705.shared.show(pendingSuccess705) }
+                dismiss()
+            }) {
                 DriveFolderPicker(source: store.source(source.id) ?? source, defaultMusic: sourcesSection == 1).sheetSize623(.fixed)
             }
             .sheet(isPresented: $showLogin) {
-                QRLoginView(source: source) { updated in source = updated; store.upsert(updated) }.sheetSize623(.large)
+                QRLoginView(source: source) { updated in
+                    let wasNew = store.source(updated.id) == nil
+                    source = updated; store.upsert(updated); addError705 = nil
+                    if wasNew { addResult705 = .success(name: updated.name, sourceID: updated.id) }
+                }.sheetSize623(.large)
             }
         }
+        // 705 表单内成功 toast（扫码/网页/短信登录刚添加时）；点浏览关表单由宿主页推入
+        .addResultToast705($addResult705) { r in
+            dismiss()
+            if let id = r.sourceID {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    AddResultCenter705.shared.browseRequest705 = id
+                }
+            }
+        }
+    }
+
+    // MARK: - 708 SMB / WebDAV / Emby / Jellyfin 表单（按用户 SwiftUI，背景随主页）
+    private var serverForm708: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionHeader684("名称")
+                Card684 { field708(.name, "名称", source.kind.title, $source.name) }
+
+                SectionHeader684(source.kind.title)
+                Card684 {
+                    field708(.host, source.kind == .smb ? "主机" : "地址",
+                             source.kind == .smb ? "如 192.168.1.10" : (source.kind == .webdav ? "如 https://nas.local:5006/dav" : "如 http://192.168.1.10:8096"),
+                             $source.host, keyboard: .URL)
+                    CardDivider687()
+                    field708(.user, "用户名", source.kind == .smb ? "留空为访客" : "", $source.username)
+                    CardDivider687()
+                    field708(.password, "密码", "", $source.password, secure: true)
+                    if source.kind == .smb {
+                        CardDivider687()
+                        field708(.domain, "域", "可选", binding("domain"))
+                    }
+                }
+
+                if let addError705 {
+                    AddErrorCard705(reason: addError705) { addRetry705() }
+                }
+
+                Caption687(source.kind == .smb ? "支持 SMB2/3，可浏览共享并直接播放。"
+                           : source.kind == .webdav ? "同样适用于 Alist、群晖、坚果云等 WebDAV 服务。"
+                           : "填服务器地址和账号，保存时会先登录验证。")
+
+                Card684 {
+                    DisclosureGroup(isExpanded: $showAdvanced) {
+                        PlainToggleRow687(title: "自动扫描", isOn: flag("autoScan", false))
+                        CardDivider687()
+                        PlainToggleRow687(title: "预获取文件详情", isOn: flag("prefetch", true))
+                        CardDivider687()
+                        PlainToggleRow687(title: "预缓存海报", isOn: flag("posterCache", true))
+                        CardDivider687()
+                        PlainToggleRow687(title: "智能文件夹", isOn: flag("smartFolders", false))
+                        CardDivider687()
+                        HStack(spacing: 12) {
+                            Text("QPS 限制").font(.system(size: 17)).foregroundStyle(.white)
+                            Spacer(minLength: 8)
+                            TextField("不限", text: binding("qps"))
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: 120)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 52)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text("高级").font(.system(size: 17)).foregroundStyle(.white)
+                            Spacer(minLength: 8)
+                        }
+                        .frame(minHeight: 52)
+                        .contentShape(Rectangle())
+                    }
+                    .tint(.white.opacity(0.5))
+                    .padding(.horizontal, 16)
+                }
+                .padding(.top, 16)
+                if showAdvanced {
+                    Caption687("自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个网盘加入媒体库并扫描。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。")
+                }
+                if let message { Caption687(message) }
+            }
+            .padding(.bottom, 40)
+            .animation(.easeInOut(duration: 0.25), value: addError705)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .videoHomeBackdrop685()
+    }
+
+    private func field708(_ f: FormField708, _ label: String, _ placeholder: String, _ text: Binding<String>,
+                          secure: Bool = false, keyboard: UIKeyboardType = .default) -> some View {
+        HStack(spacing: 12) {
+            Text(label).font(.system(size: 17)).foregroundStyle(.white).frame(width: 64, alignment: .leading)
+            Group {
+                if secure { SecureField("", text: text, prompt: Text(placeholder).foregroundStyle(.white.opacity(0.3))) }
+                else { TextField("", text: text, prompt: Text(placeholder).foregroundStyle(.white.opacity(0.3))) }
+            }
+            .multilineTextAlignment(.trailing)
+            .foregroundStyle(.white)
+            .keyboardType(keyboard)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focus708, equals: f)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 52)
+        .overlay {
+            if errorField708 == f {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(.red.opacity(0.7), lineWidth: 1).padding(4)
+            }
+        }
+    }
+
+    private func fail708(_ reason: String, _ field: FormField708?) {
+        addError705 = reason
+        errorField708 = field
+        focus708 = field
+        addRetry705 = { Task { await save() } }
+    }
+
+    /// 把底层错误翻成人话并指向出错的格子（708）
+    private func mappedError708(_ error: Error) -> (String, FormField708?) {
+        let raw = error.localizedDescription
+        let low = raw.lowercased()
+        if low.contains("logon") || low.contains("401") || low.contains("403") || raw.contains("认证失败") || raw.contains("用户名或密码") {
+            return ("用户名或密码错误，请检查后重试", .password)
+        }
+        if low.contains("timed out") || low.contains("timeout") || raw.contains("超时") {
+            return ("连接超时，请稍后重试", nil)
+        }
+        if low.contains("could not connect") || low.contains("cannot connect") || low.contains("unreachable")
+            || low.contains("not found") || raw.contains("找不到") || raw.contains("地址无效") || raw.contains("路径无效") {
+            return (source.kind == .smb ? "找不到这台主机，确认手机和 NAS 在同一网络" : "连接不上服务器，请检查地址和网络", .host)
+        }
+        return (raw, nil)
     }
 
     private var canStartQR: Bool {
@@ -698,30 +1013,80 @@ struct SourceEditor: View {
             verificationId = try await GuangyaProvider.sendSMS(source, phone: source.extra["phone"] ?? "")
             smsSent = true
             message = "验证码已发送"
-        } catch { message = "发送失败：\(error.localizedDescription)" }
+            addError705 = nil
+        } catch {
+            addError705 = "验证码发送失败：\(error.localizedDescription)"
+            addRetry705 = { Task { await sendGuangyaSMS() } }
+        }
     }
 
     private func guangyaSignIn() async {
         smsBusy = true
         defer { smsBusy = false }
         do {
+            let wasNew = store.source(source.id) == nil
             source = try await GuangyaProvider.signIn(source, phone: source.extra["phone"] ?? "", code: smsCode.trimmed, verificationId: verificationId)
             store.upsert(source)
             message = "登录成功"
+            addError705 = nil
             smsSent = false
             smsCode = ""
-        } catch { message = "登录失败：\(error.localizedDescription)" }
+            if wasNew { addResult705 = .success(name: source.name, sourceID: source.id) }
+        } catch {
+            addError705 = "登录失败：\(error.localizedDescription)"
+            addRetry705 = { Task { await guangyaSignIn() } }
+        }
     }
 
     private func save() async {
+        // 708 四类服务器表单先校验字段，出错红框 + 聚焦
+        if isServerForm708 {
+            source.name = source.name.trimmed
+            source.host = source.host.trimmed
+            source.username = source.username.trimmed
+            if source.name.isEmpty { fail708("请填写名称", .name); return }
+            if source.host.isEmpty || source.host.contains(" ") { fail708("请填写正确的主机地址", .host); return }
+            if source.kind.isMediaServer, source.username.isEmpty { fail708("请填写用户名", .user); return }
+        }
         busy = true
         defer { busy = false }
+        let existing708 = store.source(source.id)
+        let isNew = existing708 == nil
+        // 705/708 重复添加：同地址/账号已在列表，不再登录落盘；
+        // 四类服务器表单在表单内弹重复 toast（点查看关表单跳已有来源），其余关表单由宿主页弹
+        if isNew, let dup = store.duplicate705(of: source) {
+            if isServerForm708 {
+                addError705 = nil; errorField708 = nil
+                addResult705 = .duplicate(name: dup.name, sourceID: dup.id)
+            } else {
+                AddResultCenter705.shared.show(.duplicate(name: dup.name, sourceID: dup.id))
+                dismiss()
+            }
+            return
+        }
         if source.kind.isMediaServer {
             do {
                 source = try await EmbyProvider.login(source)
             } catch {
-                message = "登录失败：\(error.localizedDescription)"
+                let m = mappedError708(error)
+                fail708(m.1 == nil ? "登录失败：\(m.0)" : m.0, m.1)
                 return
+            }
+        }
+        // 708 SMB / WebDAV 保存前真连一次（列根目录）；编辑且连接信息没变不重复验证，离线也能改名/高级项
+        if source.kind == .smb || source.kind == .webdav {
+            let unchanged = existing708.map {
+                $0.host == source.host && $0.username == source.username && $0.password == source.password
+                    && ($0.extra["domain"] ?? "") == (source.extra["domain"] ?? "")
+            } ?? false
+            if !unchanged {
+                do {
+                    _ = try await Providers.make(source).list(nil)
+                } catch {
+                    let m = mappedError708(error)
+                    fail708(m.0, m.1)
+                    return
+                }
             }
         }
         if source.kind.needsPasswordLogin {
@@ -729,11 +1094,13 @@ struct SourceEditor: View {
                 source.token = ""
                 source = source.kind == .pan123 ? try await Pan123Provider.login(source) : try await PCloudProvider.login(source)
             } catch {
-                message = error.localizedDescription
+                addError705 = error.localizedDescription
+                addRetry705 = { Task { await save() } }
                 return
             }
         }
-        let isNew = store.source(source.id) == nil
+        addError705 = nil
+        errorField708 = nil
         store.upsert(source)
         // 1.23.102：网盘不再自动整盘加入（重新扫码登录 115 后被整盘扫了）；只有 Emby/Jellyfin/Plex 这类媒体服务器才整库加入
         if source.kind.isMediaServer, source.extra["autoScan"] == "1", source.isLoggedIn,
@@ -744,9 +1111,12 @@ struct SourceEditor: View {
         let picked = FolderFavorites.shared.items.contains { $0.sourceId == source.id && $0.dir != nil }
             || MusicStore.allFolders.contains { $0.sourceId == source.id }
         if !source.kind.isMediaServer, source.kind != .local, source.isLoggedIn, !picked {
+            if isNew { pendingSuccess705 = .success(name: source.name, sourceID: source.id) }
             pickDirs = true
             return
         }
+        // 705 添加成功：关表单后宿主页弹 toast（编辑已有来源不弹）
+        if isNew { AddResultCenter705.shared.show(.success(name: source.name, sourceID: source.id)) }
         dismiss()
     }
 }
@@ -785,11 +1155,16 @@ struct QRLoginView: View {
                 if let userCode {
                     Text("授权码：\(userCode)").font(.headline.monospaced().bold()).textSelection(.enabled)
                 }
-                Text(status).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary).multilineTextAlignment(.center)
-                if failed { Button("重试") { Task { await run() } }.glassButton(prominent: true) }
+                if failed {
+                    // 705 扫码失败用表单失败卡（原因 + 重试）
+                    AddErrorCard705(reason: status) { Task { await run() } }
+                } else {
+                    Text(status).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
                 Spacer()
             }
             .padding()
+            .videoHomeBackdrop685()
             .navigationTitle("\(source.kind.title) 扫码登录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }

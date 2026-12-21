@@ -161,6 +161,7 @@ enum SourceRoute: Hashable { case manage, addList, added }
 struct FavoriteSourcesView: View {
     @EnvironmentObject var store: SourceStore
     @ObservedObject private var favs = FolderFavorites.shared
+    @ObservedObject private var addCenter705 = AddResultCenter705.shared   // 705 添加成功/重复 toast
     @State private var path = NavigationPath()
     @State private var editing: MediaSource?
     @EnvironmentObject var library: LibraryStore
@@ -183,29 +184,27 @@ struct FavoriteSourcesView: View {
         return order.map { ($0, m[$0]!) }
     }
 
-    @ViewBuilder private func favRow(_ f: FavoriteFolder) -> some View {
+    @ViewBuilder private func favRow(_ f: FavoriteFolder, showPath: Bool = false) -> some View {
         if let s = store.source(f.sourceId) {
             NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) {
                 HStack(spacing: 12) {
                     Image(systemName: "folder.fill").font(.headline).foregroundStyle(s.kind.tint)
-                        .frame(width: 32, height: 32)
-                        .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
+                        .frame(width: 34, height: 34)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(s.kind.tint.opacity(0.22)))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(f.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text("收藏文件夹").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(f.title).font(.system(size: 17)).foregroundStyle(.white).lineLimit(1)
+                        Text(showPath ? (f.dir?.path ?? "收藏文件夹") : "收藏文件夹")
+                            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     Button { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: {
                         Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 38, height: 38).contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("取消收藏")
-                    .hit44(3)
+                    .buttonStyle(.borderless).accessibilityLabel("取消收藏").hit44(3)
                 }
+                .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
             }
-            .swipeActions {
-                Button(role: .destructive) { favs.remove(f) } label: { Label("取消收藏", systemImage: "star.slash") }
-            }
+            .buttonStyle(.plain)
             .lockedContextMenu {
               Section {
                 Button {
@@ -216,64 +215,105 @@ struct FavoriteSourcesView: View {
                     toast = "正在只扫新增 \(f.title)…"
                     Task { await library.rescanDir(source: s, dir: f.dir, newOnly: true); toast = "已扫完新增 \(f.title)" }
                 } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
-                ReadingAddMenu(source: s, dir: f.dir) { toast = $0 }   // 1.23.185 阅读
+                ReadingAddMenu(source: s, dir: f.dir) { toast = $0 }
               }
               Section {
                 Button(role: .destructive) { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: { Label("取消收藏", systemImage: "star.slash") }
               }
             }
-            .glassListRow(compact: true)   // 1.23.146 放在 lockedContextMenu 之后，否则 iOS 27 SDK 下行背景被 MenuFreeze 挡住变黑
         }
+    }
+
+    // 704 胶囊分段（影视/音乐/阅读）
+    private var capsuleTabs704: some View {
+        HStack(spacing: 4) {
+            ForEach([(0, "影视"), (1, "音乐"), (2, "阅读")], id: \.0) { t in
+                Button { withAnimation(.easeInOut(duration: 0.25)) { section = t.0 } } label: {
+                    Text(t.1).font(.system(size: 15, weight: section == t.0 ? .semibold : .regular))
+                        .foregroundStyle(section == t.0 ? .black : .white.opacity(0.75))
+                        .frame(maxWidth: .infinity).frame(height: 36)
+                        .background(Capsule().fill(section == t.0 ? Color.white : Color.clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(Capsule().fill(Color(white: 0.16).opacity(0.85)))
+        .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
-                VideoSharedBackdrop565() // 1.23.565 与影视主页共用大海报色
-                VStack(spacing: 0) {
-                Picker("", selection: $section) { Text("影视").tag(0); Text("音乐").tag(1); Text("阅读").tag(2) }   // 1.23.190 阅读
-                    .pickerStyle(.segmented).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
-                if section == 1 {
-                    MusicSourcesList { toast = $0 }
-                } else if section == 2 {
-                    ReadingSourcesList(kind: .ebook) { toast = $0 }
-                } else if favs.items.isEmpty {
-                    VStack(spacing: 14) {
-                        Image(systemName: "star.square.on.square").font(.system(size: 40)).foregroundStyle(.secondary)
-                        Text("还没有收藏的文件夹").font(.subheadline.weight(.semibold))
-                        Text("点右下角的 ＋，进入已添加的网盘，在想看的电影、电视剧文件夹上长按选「收藏」，或在文件夹里点右上角 ⋯ 收藏。")
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
-                        Button { showAddSheet = true } label: { Label("添加 / 管理网盘", systemImage: "plus") }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    List { Group {
-                        // 1.23.158 按网盘分组（同音乐页的分组标题）
-                        ForEach(favGroups, id: \.0) { g in
-                            // 1.23.178 分组标题做成普通行：plain 列表的 section header 会吸顶，滑动时网盘名一直压在上面
-                            Section {
-                                if let s = store.source(g.0) { NonStickyHeader { Label(s.name, systemImage: s.kind.icon) } }
-                                ForEach(g.1.map { favs.items[$0] }) { f in favRow(f) }
-                                    .onMove { src, dst in favs.move(from: IndexSet(src.map { g.1[$0] }), to: dst < g.1.count ? g.1[dst] : g.1.last! + 1) }
+                VideoSharedBackdrop565() // 565/686 背景随影视主页大海报
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        // 709 标题居中（右上编辑入口取消，移除走黄星/长按）
+                        Text("文件源").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity).frame(height: 56).padding(.horizontal, 16).padding(.top, 8)
+                        capsuleTabs704.padding(.horizontal, 16).padding(.top, 8)
+                        if section == 1 {
+                            MusicSourcesList() { toast = $0 }
+                        } else if section == 2 {
+                            ReadingSourcesList(kind: .ebook) { toast = $0 }
+                            HStack(spacing: 4) {
+                                Text("漫画文件夹在漫画主页「我的」里管理").foregroundStyle(.white.opacity(0.5))
+                                Button("前往 ›") {
+                                    NotificationCenter.default.post(name: .harkSwitchRootTab490, object: 0)
+                                }.foregroundStyle(.green)
                             }
-                            .listSectionSeparator(.hidden)
+                            .font(.system(size: 13)).padding(.horizontal, 32).padding(.top, 10)
+                        } else if favGroups.isEmpty {
+                            EmptyStateCard701(systemImage: "folder.badge.plus",
+                                              title: "还没有收藏的文件夹",
+                                              message: "点右下角 + 添加网盘或服务器，再收藏文件夹",
+                                              actionTitle: "添加 / 管理网盘") { showAddSheet = true }
+                                .padding(.top, 20)
+                        } else {
+                            ForEach(favGroups, id: \.0) { g in
+                                if let src = store.source(g.0) {
+                                    SectionHeader684(src.name)
+                                    Card684 {
+                                        ForEach(Array(g.1.enumerated()), id: \.element) { i, idx in
+                                            if i > 0 {
+                                                Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 62)
+                                            }
+                                            favRow(favs.items[idx],
+                                                   showPath: g.1.filter { favs.items[$0].title == favs.items[idx].title }.count > 1)
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    } }   // 1.23.153 去掉 glassPage：列表自带的第二层背景和页面背景错位，形成顶部色带（页面已有 AuroraBackground）
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
+                        Color.clear.frame(height: 180)
+                    }
+                    .animation(.easeInOut(duration: 0.25), value: section)
                 }
-                }
+                .scrollIndicators(.hidden)
                 if let t = toast {
                     VStack { Spacer(); Text(t).font(.footnote).padding(.horizontal, 16).padding(.vertical, 10).glass(in: Capsule()).padding(.bottom, 90) }
                         .task(id: t) { try? await Task.sleep(nanoseconds: 2_500_000_000); if toast == t { toast = nil } }
+                }
+            }
+            // 705 添加成功/重复 toast：浏览/查看推入该来源根目录
+            .addResultToast705($addCenter705.result) { r in
+                if let id = r.sourceID, let s = store.source(id) {
+                    path.append(BrowseTarget(source: s, dir: nil))
+                }
+            }
+            .onChange(of: addCenter705.browseRequest705) { _, id in
+                // 只接网盘/文件服务器，影视服务器归服务器 tab，避免双栈同推
+                if let id, let s = store.source(id), !s.kind.isMediaServer {
+                    path.append(BrowseTarget(source: s, dir: nil))
+                    addCenter705.browseRequest705 = nil
                 }
             }
             .sheet(item: $editItem) { EditInfoView(item: $0).environmentObject(library).sheetSize623(.large) }
             .confirmationDialog("选择要编辑匹配的影片", isPresented: $showPick, titleVisibility: .visible) {
                 ForEach(pickList.prefix(15)) { it in Button(it.year.map { "\(it.title) (\($0))" } ?? it.title) { editItem = it } }
             }
-            .navigationTitle("文件源")
+            .toolbar(.hidden, for: .navigationBar)
             // 1.23.487 本栈 BrowseTarget 只在栈根注册这一份，子文件夹递归靠它（path 传给 FolderView 供智能文件夹 append）
             .navigationDestination(for: BrowseTarget.self) {
                 FolderView(target: $0, path487: $path)
@@ -283,11 +323,10 @@ struct FavoriteSourcesView: View {
             .navigationDestination(for: SourceRoute.self) { r in
                 switch r {
                 case .manage: SourceManagerView(path: $path)
-                case .addList: AddSourceListView(editing: $editing)
+                case .addList: AddSourceListView(editing: $editing, path: $path)
                 case .added: AddedSourcesView(editing: $editing)
                 }
             }
-            .toolbar { if section == 0 && !favs.items.isEmpty { ToolbarItem(placement: .topBarTrailing) { ZhEditButton() } } }
             .task { favs.migrateMusic(store); favs.migrateReading(store) }
             .sheet(item: $editing) { SourceEditor(source: $0).sheetSize623(.large) }
             .onReceive(NotificationCenter.default.publisher(for: .showSourcesSection)) { n in
@@ -326,74 +365,165 @@ struct SourceManagerView: View {
                     icon: { Image(systemName: "externaldrive.fill.badge.checkmark").foregroundStyle(.blue) }
                 }
             }
-        }.glassRows() }.glassPage()
+        }.glassRows() }.videoHomeBackdrop685()
         .navigationTitle("文件源管理")
     }
 }
 
+// 706 添加文件源按用户 SwiftUI：已添加的网盘显示「已添加 ✓」，点它弹「重复添加」提示（705 toast，点查看进已有来源）；
+// 未添加点行走真实添加流程（SourceEditor 登录/保存/选目录全保留）。局域网/协议可加多台服务器，始终显示 ＋。
 struct AddSourceListView: View {
     @Binding var editing: MediaSource?
-    var body: some View {
-        List { Group {
-            let kinds = SourceKind.allCases.filter { $0 != .local && !$0.isMediaServer }
-            Section("网盘") {
-                ForEach(kinds.filter { ![.smb, .webdav, .cd2].contains($0) }) { row($0) }
-            }
-            Section("局域网 / 协议") {
-                ForEach(kinds.filter { [.smb, .webdav, .cd2].contains($0) }) { row($0) }
-            }
-        }.glassRows() }.glassPage()
-        .navigationTitle("添加文件源")
-    }
-    private func row(_ k: SourceKind) -> some View {
-        Button { editing = MediaSource(kind: k, name: k.title) } label: {
-            HStack { Label(k.title, systemImage: k.icon).foregroundStyle(.primary); Spacer(); Image(systemName: "plus").foregroundStyle(.secondary) }
+    @Binding var path: NavigationPath
+    @EnvironmentObject var store: SourceStore
+    @State private var toast706: AddResult705?
+
+    // 网盘顺序/图标/颜色按代码（Yandex 代码未列、真实支持，补在末尾用真实图标色）
+    private let drives706: [SourceKind] = [.aliyun, .pan123, .pan115, .baidu, .quark, .guangya,
+                                           .onedrive, .dropbox, .box, .pcloud, .yandex]
+    private let protocols706: [SourceKind] = [.smb, .webdav, .cd2]
+
+    private func glyph706(_ k: SourceKind) -> String {
+        switch k {
+        case .aliyun: return "cloud"
+        case .box: return "shippingbox"
+        default: return k.icon
         }
-        .tint(k.tint)
+    }
+    private func tint706(_ k: SourceKind) -> Color {
+        k == .baidu ? .blue : k.tint   // 代码百度蓝色（真实 tint 为 indigo）
+    }
+    private func existing706(_ k: SourceKind) -> MediaSource? {
+        store.sources.first { $0.kind == k }
+    }
+
+    var body: some View {
+        SubpageScaffold696(title: "添加文件源") {
+            SectionHeader684("网盘")
+            Card684 {
+                ForEach(Array(drives706.enumerated()), id: \.element) { i, k in
+                    if i > 0 { divider706 }
+                    row706(k, added: existing706(k))
+                }
+            }
+            SectionHeader684("局域网 / 协议")
+            Card684 {
+                ForEach(Array(protocols706.enumerated()), id: \.element) { i, k in
+                    if i > 0 { divider706 }
+                    row706(k, added: nil)
+                }
+            }
+        }
+        .addResultToast705($toast706) { r in
+            // 重复提示点「查看」：推入已添加的该网盘根目录
+            if let id = r.sourceID, let s = store.source(id) {
+                path.append(BrowseTarget(source: s, dir: nil))
+            }
+        }
+    }
+
+    private var divider706: some View {
+        Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 58)
+    }
+
+    private func row706(_ k: SourceKind, added: MediaSource?) -> some View {
+        Button {
+            if let added {
+                toast706 = .duplicate(name: k.title, sourceID: added.id)
+            } else {
+                editing = MediaSource(kind: k, name: k.title)
+            }
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: glyph706(k)).font(.system(size: 20)).foregroundStyle(tint706(k))
+                    .frame(width: 28)
+                Text(k.title).font(.system(size: 17)).foregroundStyle(.white)
+                Spacer()
+                if added != nil {
+                    Text("已添加")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                    Image(systemName: "checkmark").foregroundStyle(.white.opacity(0.4))
+                } else {
+                    Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.green)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
+// 707 已添加的网盘按用户 SwiftUI：状态行（已连接/刚刚添加绿字/失效红字/本机 N 个文件夹），
+// 骨架 SubpageScaffold696 背景随主页；700 用户取消的右上 ＋ 不加回（代码示例的 ＋ 未采用）。
 struct AddedSourcesView: View {
     @Binding var editing: MediaSource?
     @EnvironmentObject var store: SourceStore
+    @ObservedObject private var favs707 = FolderFavorites.shared
+    @ObservedObject private var music707 = MusicStore.shared
+    @ObservedObject private var reading707 = ReadingStore.shared
     @State private var picking: MediaSource?
-    @State private var deleting660: MediaSource?   // 660 删来源先确认（左滑/长按不再即时删）
+    @State private var deleting660: MediaSource?   // 660 删来源先确认（长按不再即时删）
     @AppStorage("sources.section") private var section = 0
+
+    // 状态口径（真实数据）：本机显收藏文件夹数（影视+音乐+阅读）；未登录/地址未填显红字原因；
+    // 707 起新添加来源落盘时记 extra["addedAt707"]，10 分钟内显绿色「刚刚添加」；其余已连接。
+    // 令牌过期但有刷新令牌不算失效（provider 会自动刷新），不误报。
+    private func status707(_ s: MediaSource) -> (String, Color) {
+        if s.kind == .local {
+            let n = favs707.items.filter { $0.sourceId == s.id }.count
+                + music707.folders.filter { $0.sourceId == s.id }.count
+                + reading707.folders.filter { $0.sourceId == s.id }.count
+            return ("\(n) 个文件夹", .white.opacity(0.5))
+        }
+        if [.smb, .webdav, .cd2].contains(s.kind), s.host.trimmed.isEmpty {
+            return ("地址未填写，请点修改补全", .red)
+        }
+        if !s.isLoggedIn {
+            return ("登录已失效，请重新登录", .red)
+        }
+        if let t = s.extra["addedAt707"].flatMap(Double.init),
+           Date().timeIntervalSince1970 - t < 600 {
+            return ("刚刚添加", .green)
+        }
+        return ("已连接", .white.opacity(0.5))
+    }
+
+    // 图标/颜色与 706 添加文件源同口径（阿里 cloud、百度蓝、Box shippingbox，其余真实 icon/tint）
+    private func glyph707(_ k: SourceKind) -> String {
+        switch k {
+        case .aliyun: return "cloud"
+        case .box: return "shippingbox"
+        case .smb: return "server.rack"
+        default: return k.icon
+        }
+    }
+
     var body: some View {
         let list = store.sources.filter { !$0.kind.isMediaServer }
-        List { Group {
-            if list.isEmpty { Text("还没有添加网盘").foregroundStyle(.secondary) }
-            ForEach(list) { s in
-                NavigationLink(value: BrowseTarget(source: s, dir: nil)) {
-                    HStack(spacing: 12) {
-                        Image(systemName: s.kind.icon).foregroundStyle(s.kind.tint).frame(width: 30)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(s.name)
-                            Text(s.kind.title).font(.caption).foregroundStyle(.secondary)
+        SubpageScaffold696(title: "已添加的网盘") {
+            if list.isEmpty {
+                EmptyStateCard701(systemImage: "externaldrive.badge.plus",
+                                  title: "还没有添加网盘",
+                                  message: "在文件源主页点右下角 + 添加网盘或服务器")
+                    .padding(.top, 8)
+            } else {
+                Card684 {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
+                        if i > 0 {
+                            Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 58)
                         }
-                        Spacer()
-                        if !s.isLoggedIn { Text("未登录").font(.caption2).foregroundStyle(.orange) }
+                        row707(s)
                     }
                 }
-                .swipeActions {
-                    if s.kind != .local {
-                        Button(role: .destructive) { deleting660 = s } label: { Label("删除…", systemImage: "trash") }
-                        Button { editing = s } label: { Label("修改", systemImage: "pencil") }.tint(.blue)
-                        Button { picking = s } label: { Label("选择目录", systemImage: "checklist") }.tint(.orange)
-                    }
-                }
-                .lockedContextMenu {
-                    if s.kind != .local {
-                        Section {
-                            Button { picking = s } label: { Label("选择目录", systemImage: "checklist") }
-                            Button { editing = s } label: { Label("修改", systemImage: "pencil") }
-                        }
-                        Button(role: .destructive) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { deleting660 = s } } label: { Label("删除…", systemImage: "trash") }
-                    }
-                }
+                .padding(.top, 8)
             }
-        }.glassRows() }.glassPage()
-        .navigationTitle("已添加的网盘")
+        }
         .confirmationDialog("删除来源「\(deleting660?.name ?? "")」？",
                             isPresented: Binding(get: { deleting660 != nil }, set: { if !$0 { deleting660 = nil } }),
                             titleVisibility: .visible) {
@@ -404,9 +534,38 @@ struct AddedSourcesView: View {
             Button("取消", role: .cancel) { deleting660 = nil }
         } message: { Text("这个来源的收藏文件夹、媒体库/音乐/阅读条目和缓存会一起移除，登录信息也会删掉；源文件本身不受影响，之后要重新添加并登录、重新扫描。") }
         .sheet(item: $picking) { DriveFolderPicker(source: $0, defaultMusic: section == 1).sheetSize623(.fixed) }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: SourceRoute.addList) { Image(systemName: "plus") }.accessibilityLabel("添加来源")
+        // 700 已添加的网盘页取消顶栏 ＋（添加入口保留在文件源主页/添加文件源等其他处），707 不加回
+    }
+
+    private func row707(_ s: MediaSource) -> some View {
+        let st = status707(s)
+        return NavigationLink(value: BrowseTarget(source: s, dir: nil)) {
+            HStack(spacing: 14) {
+                Image(systemName: glyph707(s.kind)).font(.system(size: 20))
+                    .foregroundStyle(s.kind == .baidu ? .blue : s.kind.tint)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.name).font(.system(size: 17)).foregroundStyle(.white).lineLimit(1)
+                    Text(st.0).font(.system(size: 13)).foregroundStyle(st.1).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.3))
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 64)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // 左滑随 List 去除（同 704）；修改/选择目录/删除走长按菜单，删除先确认（660）
+        .lockedContextMenu {
+            if s.kind != .local {
+                Section {
+                    Button { picking = s } label: { Label("选择目录", systemImage: "checklist") }
+                    Button { editing = s } label: { Label("修改", systemImage: "pencil") }
+                }
+                Button(role: .destructive) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { deleting660 = s } } label: { Label("删除…", systemImage: "trash") }
             }
         }
     }
@@ -524,7 +683,7 @@ struct FavoriteFilesSearchView: View {
                                 .lockedContextMenu { hitMenu(h) }
                         }
                     }
-                }.glassRows() }.glassPage()
+                }.glassRows() }.videoHomeBackdrop685()
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.immediately)
             }
@@ -702,52 +861,50 @@ struct ReadingSourcesList: View {
 
     var body: some View {
         if mine.isEmpty {
-            VStack(spacing: 14) {
-                Image(systemName: "books.vertical").font(.system(size: 40)).foregroundStyle(.secondary)
-                Text(kind == .comic ? "还没有漫画文件夹" : (kind == .ebook ? "还没有电子书文件夹" : "还没有阅读文件夹")).font(.headline)
-                Text("进入已添加的网盘，在放漫画或电子书的文件夹上长按，选「添加到阅读库」，或在星标旁的胶囊里选「漫画」「电子书」。")
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyStateCard701(systemImage: "books.vertical",
+                              title: kind == .comic ? "还没有漫画文件夹" : (kind == .ebook ? "还没有电子书文件夹" : "还没有阅读文件夹"),
+                              message: "进入已添加的网盘，在放漫画或电子书的文件夹上长按，选「添加到阅读库」，或在星标旁的胶囊里选「漫画」「电子书」。")
+                .padding(.top, 20)
         } else {
-            List { Group {
-                if kind == .ebook, reading.folders.contains(where: { $0.kind == .comic }) {
-                    Text("漫画文件夹在漫画主页「我的」里管理").font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
-                }
-                if let s = reading.status {
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.footnote).lineLimit(1) }
-                        .listRowBackground(Color.clear)
+            VStack(alignment: .leading, spacing: 0) {
+                if let st = reading.status {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text(st).font(.footnote).lineLimit(1) }
+                        .padding(.horizontal, 20).padding(.top, 12)
                 }
                 ForEach(groups, id: \.0) { g in
-                    Section {
-                        if let s = sources.source(g.0) { NonStickyHeader { Label(s.name, systemImage: s.kind.icon) } }
-                        ForEach(g.1) { f in row(f) }
+                    if let src = sources.source(g.0) {
+                        SectionHeader684(src.name)
+                        Card684 {
+                            ForEach(Array(g.1.enumerated()), id: \.element.id) { i, f in
+                                if i > 0 { Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 62) }
+                                row(f)
+                            }
+                        }
                     }
-                    .listSectionSeparator(.hidden)
                 }
-            } }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            }
         }
     }
 
     @ViewBuilder private func card(_ f: ReadFolder, _ s: MediaSource) -> some View {
         HStack(spacing: 12) {
             Image(systemName: f.kind.icon).font(.headline).foregroundStyle(s.kind.tint)
-                .frame(width: 32, height: 32)
-                .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(s.kind.tint.opacity(0.22)))
             VStack(alignment: .leading, spacing: 3) {
-                Text(f.dir == nil ? "\(s.name) 全部" : f.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text("\(f.kind.title) · \(reading.books.filter { $0.folderId == f.id }.count) 本").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(f.dir == nil ? "\(s.name) 全部" : f.name).font(.system(size: 17)).foregroundStyle(.white).lineLimit(1)
+                Text("\(f.kind.title) · \(reading.books.filter { $0.folderId == f.id }.count) 本").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
             }
             Spacer(minLength: 0)
             Button { reading.remove(f); toast("已从阅读库移除") } label: {
-                Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 38, height: 38).contentShape(Rectangle())
+                Image(systemName: "star.fill")
+                    .foregroundStyle(.yellow).frame(width: 38, height: 38).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("移出阅读库")
             .hit44(3)
         }
+        .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
     }
 
     @ViewBuilder private func row(_ f: ReadFolder) -> some View {
@@ -759,9 +916,7 @@ struct ReadingSourcesList: View {
                     card(f, s)
                 }
             }
-            .swipeActions {
-                Button(role: .destructive) { reading.remove(f); toast("已从阅读库移除") } label: { Label("移除", systemImage: "trash") }
-            }
+            .buttonStyle(.plain)
             .lockedContextMenu {
                 Section {
                     Button { reading.enqueue(f); toast("正在重新扫描 \(f.name)") } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
@@ -777,7 +932,6 @@ struct ReadingSourcesList: View {
                     Button(role: .destructive) { reading.remove(f); toast("已从阅读库移除") } label: { Label("从阅读库移除", systemImage: "trash") }
                 }
             }
-            .glassListRow(compact: true)
         }
     }
 }

@@ -89,10 +89,13 @@ extension View {
     }
 
     @ViewBuilder
-    func minimizingTabBar() -> some View {
+    func expandedTabBar684() -> some View {
         if #available(iOS 26.0, *) {
-            // 1.23.150 iOS 27 SDK 起搜索标签默认并进标签栏；加 searchTabSelection 让搜索 / 添加回到右侧独立圆形按钮（同 1.23.142 及之前的样子）
-            self.tabBarMinimizeBehavior(.onScrollDown).tabViewSearchActivation(.searchTabSelection)
+            // 1.23.684 底栏始终展开：原 onScrollDown 下滑会缩成只剩选中项
+            // 圆钮（设置页截图只剩齿轮圆），改 .never 后滚动不再缩小，
+            // 媒体库/文件源/服务器/设置四项恒显。searchTabSelection 保留：
+            // 搜索回到右侧独立圆形按钮（同 1.23.150 口径）。
+            self.tabBarMinimizeBehavior(.never).tabViewSearchActivation(.searchTabSelection)
         } else {
             self
         }

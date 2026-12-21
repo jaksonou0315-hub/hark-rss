@@ -409,32 +409,29 @@ struct MusicSourcesList: View {
 
     var body: some View {
         if MusicStore.allFolders.isEmpty {
-            VStack(spacing: 14) {
-                Image(systemName: "music.note.list").font(.system(size: 46)).foregroundStyle(.secondary)
-                Text("还没有音乐文件夹").font(.headline)
-                Text("进入已添加的网盘，在存放音乐、有声书或环境音的文件夹上长按，选「添加到音乐库」，再选目录里的内容。")
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyStateCard701(systemImage: "music.note.list",
+                              title: "还没有音乐文件夹",
+                              message: "进入已添加的网盘，在存放音乐、有声书或环境音的文件夹上长按，选「添加到音乐库」，再选目录里的内容。")
+                .padding(.top, 20)
         } else {
-            List { Group {
-                if let s = store.scanning ?? bookStore.scanning {
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.footnote).lineLimit(1) }
-                        .listRowBackground(Color.clear)
+            VStack(alignment: .leading, spacing: 0) {
+                if let sc = store.scanning ?? bookStore.scanning {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(sc)").font(.footnote).lineLimit(1) }
+                        .padding(.horizontal, 20).padding(.top, 12)
                 }
                 ForEach(MusicKind.allCases) { k in
                     let fs = MusicStore.allFolders.filter { $0.k == k }
                     if !fs.isEmpty {
-                        Section {
-                            NonStickyHeader { Text(k.title) }    // 1.23.178 不吸顶
-                            ForEach(fs) { f in folderRow(f) }
+                        SectionHeader684(k.title)
+                        Card684 {
+                            ForEach(Array(fs.enumerated()), id: \.element.id) { i, f in
+                                if i > 0 { Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 62) }
+                                folderRow(f)
+                            }
                         }
-                        .listSectionSeparator(.hidden)
                     }
                 }
-            } }.scrollContentBackground(.hidden)   // 1.23.153 去掉 glassPage 的第二层背景（文件源页已有背景，叠两层出现色带）
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            }
         }
     }
 
@@ -442,25 +439,25 @@ struct MusicSourcesList: View {
         if let s = sources.source(f.sourceId) {
             NavigationLink(value: BrowseTarget(source: s, dir: f.dir, music: true)) {
                 HStack(spacing: 14) {
-                    Image(systemName: f.k.icon).font(.title3).foregroundStyle(s.kind.tint)
-                        .frame(width: 36, height: 36)
-                        .glass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), tint: s.kind.tint.opacity(0.25))
+                    Image(systemName: f.k.icon).font(.headline).foregroundStyle(s.kind.tint)
+                        .frame(width: 34, height: 34)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(s.kind.tint.opacity(0.22)))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(f.dir?.name ?? "\(s.name) 全部").font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text("\(s.name) · \(MusicStore.store(for: f).tracks.filter { $0.folderId == f.id }.count) 个音频").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(f.dir?.name ?? "\(s.name) 全部").font(.system(size: 17)).foregroundStyle(.white).lineLimit(1)
+                        Text("\(s.name) · \(MusicStore.store(for: f).tracks.filter { $0.folderId == f.id }.count) 个音频").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     // 1.23.160 收藏标：实心星 = 已收藏；点一下取消收藏，从列表消失（同影视）
                     Button { store.removeFolder(f); toast("已取消收藏，并从音乐库移除") } label: {
-                        Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 44, height: 44).contentShape(Rectangle())
+                        Image(systemName: "star.fill")
+                            .foregroundStyle(.yellow).frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("取消收藏")
                 }
+                .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
             }
-            .swipeActions {
-                Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("移除", systemImage: "trash") }
-            }
+            .buttonStyle(.plain)
             .lockedContextMenu {
                 Button { Task { await store.scan(f) } ; toast("正在刷新 \(f.title)") } label: { Label("刷新此文件夹", systemImage: "arrow.clockwise") }
                 if s.kind != .pan115 {
@@ -469,10 +466,15 @@ struct MusicSourcesList: View {
                 MusicKindPicker(folder: f)
                 Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("从音乐库移除", systemImage: "trash") }
             }
-            .glassListRow(compact: true)   // 1.23.157 小卡片
         } else {
-            Text("\(f.title)（文件源已删除）").foregroundStyle(.secondary)
-                .swipeActions { Button(role: .destructive) { store.removeFolder(f) } label: { Label("移除", systemImage: "trash") } }
+            HStack {
+                Text("\(f.title)（文件源已删除）").foregroundStyle(.secondary)
+                Spacer()
+                Button { store.removeFolder(f) } label: {
+                    Image(systemName: "minus.circle.fill").foregroundStyle(.red).frame(width: 38, height: 38).contentShape(Rectangle())
+                }.buttonStyle(.borderless).accessibilityLabel("移除")
+            }
+            .padding(.horizontal, 16).frame(minHeight: 56)
         }
     }
 }

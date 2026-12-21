@@ -230,7 +230,7 @@ private struct RootOverlays569: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .minimizingTabBar()
+            .expandedTabBar684() // 684 底栏始终展开，不再下滑缩成选中圆钮
             .modifier(MusicAccessory(active: music.active && !music.hideMini672))   // 672 整理电台时操作栏替换迷你条
             .overlay { MusicExpandHost().environmentObject(engine) }
             .overlay { TrackMenu550Host().environmentObject(engine) }

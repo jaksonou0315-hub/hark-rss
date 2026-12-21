@@ -25,9 +25,51 @@ final class SourceStore: ObservableObject {
 
     func source(_ id: UUID) -> MediaSource? { sources.first { $0.id == id } }
 
+    /// 705 重复添加判定：只认强身份（同类型 + 同地址/账号），拿不到账号身份的令牌类网盘
+    /// （115/夸克/OneDrive 等可多账号）不判重，避免误拦第二个账号。
+    func duplicate705(of s: MediaSource) -> MediaSource? {
+        func norm(_ v: String) -> String {
+            var t = v.trimmed.lowercased()
+            while t.hasSuffix("/") { t.removeLast() }
+            return t
+        }
+        return sources.first { o in
+            guard o.id != s.id, o.kind == s.kind else { return false }
+            switch s.kind {
+            case .smb, .webdav, .cd2, .emby, .jellyfin:
+                return !norm(s.host).isEmpty && norm(o.host) == norm(s.host)
+                    && norm(o.username) == norm(s.username)
+            case .pan123, .pcloud:
+                return !norm(s.username).isEmpty && norm(o.username) == norm(s.username)
+            case .guangya:
+                let p = norm(s.extra["phone"] ?? "")
+                return !p.isEmpty && norm(o.extra["phone"] ?? "") == p
+            case .aliyun, .box:
+                let c = norm(s.extra["clientId"] ?? "")
+                return !c.isEmpty && norm(o.extra["clientId"] ?? "") == c
+            case .baidu:
+                let c = norm(s.extra["appKey"] ?? "")
+                return !c.isEmpty && norm(o.extra["appKey"] ?? "") == c
+            case .local, .pan115, .quark, .onedrive, .dropbox, .yandex:
+                return false
+            }
+        }
+    }
+
     func upsert(_ s: MediaSource) {
         let wasLoggedIn = sources.first { $0.id == s.id }?.isLoggedIn ?? false
-        if let i = sources.firstIndex(where: { $0.id == s.id }) { sources[i] = s } else { sources.append(s) }
+        var s = s
+        if let i = sources.firstIndex(where: { $0.id == s.id }) {
+            // 707 保留首次添加时间（编辑保存不刷新「刚刚添加」）
+            if s.extra["addedAt707"] == nil { s.extra["addedAt707"] = sources[i].extra["addedAt707"] }
+            sources[i] = s
+        } else {
+            // 707 新来源记添加时间，已添加的网盘页 10 分钟内显绿色「刚刚添加」
+            if s.kind != .local, s.extra["addedAt707"] == nil {
+                s.extra["addedAt707"] = String(Date().timeIntervalSince1970)
+            }
+            sources.append(s)
+        }
         providers[s.id] = nil
         save()
         // 多设备同步: a drive just added / logged in → read its snapshot (whole library, no scan)

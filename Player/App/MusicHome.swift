@@ -446,15 +446,12 @@ struct MusicChartSection: View {
         let titleLines601: Int = top.contains { $0.title.count > 9 } ? 2 : 1 // 601 同主页
         let k: CGFloat = MusicLG.k(min(w, 520))
         return VStack(spacing: 0) {
-            HStack(alignment: .bottom, spacing: 8 * k) {
+            HStack(alignment: .bottom, spacing: 6 * k) { // 682 三列间距6
                 ForEach(order, id: \.self) { i in
                     podiumColumn(top[i], rank: i + 1, k: k, titleLines: titleLines601)
                         .frame(maxWidth: .infinity)
                 }
             }
-            Capsule().fill(Color.white.opacity(0.34))
-                .frame(height: 3 * k)
-                .padding(.horizontal, -2)
         }
         .padding(.horizontal, 2)
         .frame(maxWidth: 620)
@@ -463,56 +460,41 @@ struct MusicChartSection: View {
 
     private func podiumColumn(_ e: ChartEntry, rank: Int, k: CGFloat, titleLines: Int = 1) -> some View {
         let first: Bool = rank == 1
-        let side: CGFloat = (first ? 95 : 79) * k
+        let side: CGFloat = (first ? 88 : 72) * k // 682 封面88/72
         let round: Bool = kind == .artists
         let corner: CGFloat = round ? side / 2 : 14 * k
-        // 1.23.466 海报玻璃贴合：玻璃框只比封面每边多 7*k，不再整列宽厚灰边
-        let frameSide: CGFloat = side + 14 * k
-        let shape = RoundedRectangle(cornerRadius: 18 * k, style: .continuous)
-        let gray = Color(red: 0.70, green: 0.70, blue: 0.70)
-        return VStack(spacing: 4 * k) {
+        return VStack(spacing: 0) { // 682 收紧：组内固定距
             // 1.23.467 封面上方只留第一名的皇冠，1/2/3 数字和 2/3 名皇冠去掉；
-            // 占位高度保留，三列封面位置与原来一致不跳动
-            Group {
-                if first {
-                    Image(systemName: "crown.fill")
-                        .font(.system(size: 19 * k))
-                        .foregroundStyle(.yellow)
-                        .shadow(color: .yellow.opacity(0.45), radius: 5)
-                        .accessibilityHidden(true)
-                } else {
-                    Color.clear
-                }
+            // 682 无占位，三列底部对齐
+            if first {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 20 * k))
+                    .foregroundStyle(.yellow)
+                    .padding(.bottom, 4 * k)
+                    .accessibilityHidden(true)
             }
-            .frame(height: 24 * k)
-            ZStack {
-                if !full { MusicGlassSurface(shape: shape, tint: Color.white.opacity(first ? 0.12 : 0.09), clear: true, rim: false) } // 648 整页封面去玻璃框
-                tap(e) {
-                    MusicCover(cover: e.cover, size: side, corner: corner, gen: (e.title, e.sub))
-                        .shadow(color: .black.opacity(full ? 0.35 : 0), radius: 20, y: 8)
-                }
+            tap(e) {
+                MusicCover(cover: e.cover, size: side, corner: corner, gen: (e.title, e.sub))
+                    .shadow(color: Color.black.opacity(0.3), radius: 8, y: 6)
             }
-            .frame(width: frameSide, height: frameSide)
             VStack(spacing: 1) {
                 Text(e.title).font(.system(size: full ? 13 : 12.5, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2).minimumScaleFactor(0.75).allowsTightening(true)
                     .frame(height: (titleLines == 2 ? 34 : 17) * k, alignment: .top) // 601 一行歌名不预留第二行
-                Text(e.sub.isEmpty ? " " : e.sub).font(.system(size: 12))
-                    .foregroundStyle(gray)
+                Text(e.sub.isEmpty ? "\(e.count) 次" : "\(e.sub) · \(e.count) 次")
+                    .font(.caption2).monospacedDigit()
+                    .foregroundStyle(Color.white.opacity(0.72))
                     .lineLimit(1).minimumScaleFactor(0.75).allowsTightening(true)
-                    .frame(height: 14 * k)
-                Text("\(e.count) 次").font(.system(size: 12)).monospacedDigit()
-                    .foregroundStyle(gray)
-                    .frame(height: 14 * k)
             }
+            .padding(.top, 8 * k) // 682 封面到歌名8，歌名歌手间距1
             .padding(.horizontal, 4 * k)
             // 下方平面台阶：1 最高、2 次之、3 最低，底边与基线齐平
             MusicFlatPodiumStep466(rank: rank,
-                                   height: (rank == 1 ? 58 : (rank == 2 ? 47 : 38)) * k,
-                                   scale: k, cover: e.cover, medal648: full)
-                .padding(.top, 0) // 601 台阶贴近
+                                   height: (rank == 1 ? 74 : (rank == 2 ? 56 : 44)) * k, // 682 台高74/56/44
+                                   scale: k, cover: e.cover, flat644: !full, medal648: full)
+                .padding(.top, 8 * k) // 682 文字到台子固定8
         }
     }
 

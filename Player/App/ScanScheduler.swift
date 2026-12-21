@@ -831,30 +831,131 @@ private final class CrawlRun {
 
 // MARK: - Diagnostics
 
+// 701 通用空状态卡片（按用户 SwiftUI，下载管理之后也用）
+struct EmptyStateCard701: View {
+    let systemImage: String
+    let title: String
+    let message: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        Card684 {
+            VStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 44, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.4))
+                    .padding(.bottom, 4)
+                Text(title)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(message)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .multilineTextAlignment(.center)
+                if let actionTitle, let action {
+                    Button(action: action) {
+                        Text(actionTitle)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 24)
+                            .frame(height: 44)
+                            .background(Capsule().fill(.green))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 36)
+        }
+    }
+}
+
+// 701 扫描诊断（按用户 SwiftUI，骨架 SubpageScaffold696 背景随主页，真实 GateStats/扫描全保留）
 struct ScanDiagnosticsView: View {
     @ObservedObject private var center = ScanCenter.shared
     @EnvironmentObject var store: SourceStore
+    @EnvironmentObject var library: LibraryStore
+
+    private var rows701: [MediaSource] { store.sources.filter { center.stats[$0.id] != nil } }
 
     var body: some View {
-        List { Group {
-            let rows = store.sources.filter { center.stats[$0.id] != nil }
-            if rows.isEmpty { Text("扫描一次后这里会显示每个文件源的请求统计。").foregroundStyle(.secondary) }
-            ForEach(rows) { s in
-                let st = center.stats[s.id] ?? GateStats()
-                Section(s.name) {
-                    LabeledContent("请求次数", value: "\(st.requests)")
-                    LabeledContent("被限流（429）", value: "\(st.throttled)")
-                    LabeledContent("其他错误", value: "\(st.errors)")
-                    LabeledContent("平均耗时", value: "\(st.avgMs) ms")
-                    LabeledContent("当前请求间隔", value: "\(st.delayMs) ms")
-                    if let u = st.suspendedUntil {
-                        LabeledContent("暂停到", value: u.formatted(date: .omitted, time: .shortened)).foregroundStyle(.orange)
+        SubpageScaffold696(title: "扫描诊断") {
+            if rows701.isEmpty {
+                EmptyStateCard701(
+                    systemImage: "waveform.badge.magnifyingglass",
+                    title: library.scanning ? "正在扫描…" : "还没有扫描记录",
+                    message: "扫描一次后，这里会显示每个文件源的请求统计",
+                    actionTitle: library.scanning ? nil : "开始扫描",
+                    action: library.scanning ? nil : { scan701() }
+                )
+                .padding(.top, 8)
+            } else {
+                if let lastScan = library.lastScan {
+                    Text("上次扫描 \(lastScan.formatted(.dateTime.month().day().hour().minute()))")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                ForEach(rows701) { s in
+                    let st = center.stats[s.id] ?? GateStats()
+                    SectionHeader684(s.name)
+                    Card684 {
+                        statRow701("请求数", st.requests.formatted(), .white.opacity(0.6))
+                        CardDivider687()
+                        statRow701("失败", st.errors.formatted(), st.errors > 0 ? .red : .white.opacity(0.6))
+                        CardDivider687()
+                        statRow701("被限流", st.throttled.formatted(), st.throttled > 0 ? .orange : .white.opacity(0.6))
+                        CardDivider687()
+                        statRow701("平均耗时", "\(st.avgMs) ms", .white.opacity(0.6))
+                        CardDivider687()
+                        statRow701("当前请求间隔", "\(st.delayMs) ms", .white.opacity(0.6))
+                        if let u = st.suspendedUntil {
+                            CardDivider687()
+                            statRow701("暂停到", u.formatted(date: .omitted, time: .shortened), .orange)
+                        }
                     }
                 }
+                Caption687("失败或限流较多时，可以在「资源库」里移除不需要的文件夹后重新扫描。")
+
+                Card684 {
+                    Button { scan701() } label: {
+                        HStack {
+                            Text(library.scanning ? "正在扫描…" : "重新扫描")
+                                .font(.system(size: 17, weight: .medium)).foregroundStyle(.green)
+                            Spacer()
+                            if library.scanning { ProgressView().tint(.green) }
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 56)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(library.scanning)
+                }
+                .padding(.top, 16)
             }
-        }.glassRows() }.glassPage()
-        .navigationTitle("扫描诊断")
+        }
+        .animation(.easeInOut(duration: 0.25), value: rows701.isEmpty)
         .task { await center.refreshStats() }
-        .refreshable { await center.refreshStats() }
+        .onChange(of: library.scanning) { _, scanning in
+            if !scanning { Task { await center.refreshStats() } }
+        }
+    }
+
+    private func statRow701(_ title: String, _ value: String, _ color: Color) -> some View {
+        PlainRow687(title: title) {
+            Text(value).font(.system(size: 17).monospacedDigit()).foregroundStyle(color)
+        }
+    }
+
+    private func scan701() {
+        Task {
+            await library.scan(force: true, manual: true)
+            await center.refreshStats()
+        }
     }
 }

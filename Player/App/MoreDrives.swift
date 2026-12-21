@@ -580,6 +580,7 @@ struct OAuthLoginSheet: View {
                     ProgressView("正在打开登录页…")
                 }
             }
+            .videoHomeBackdrop685()
             .navigationTitle("登录 \(source.kind.title)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }

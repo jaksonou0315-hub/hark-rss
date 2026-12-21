@@ -1,5 +1,7 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
+// MARK: - 684 影视设置页（按用户 SwiftUI，背景共用 VideoSharedBackdrop565 不动，真实数据/入口全保留）
 struct SettingsView: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var library: LibraryStore
@@ -10,122 +12,333 @@ struct SettingsView: View {
     @AppStorage(MetaSource.key) private var metaSource = "tmdb"
     @ObservedObject private var sourceStore = SourceStore.shared
     @AppStorage("scan.low115") private var low115 = true
+    @State private var scrollY684: CGFloat = 0
+    @State private var confirmRescan684 = false
 
     var body: some View {
         NavigationStack {
-            Form { Group {
-                Section {
-                    StorageCard()
-                        .background(NavigationLink("") { StorageDetailView() }.opacity(0))
-                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                }
-                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                Section {
-                    HStack(spacing: 8) {
-                        SettingsTile(title: "播放", icon: "slider.horizontal.3") { page = .play }
-                        SettingsTile(title: "音画", icon: "play.rectangle") { page = .av }
-                        SettingsTile(title: "操控", icon: "hand.tap") { page = .control }
-                        SettingsTile(title: "AI 字幕", icon: "text.bubble") { page = .ai }
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                } header: { Text("播放体验") }
+            ZStack(alignment: .top) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("设置")
+                            .font(.system(size: 34, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 8)
+                            .padding(.bottom, 14)
+                            .background(
+                                GeometryReader { g in
+                                    Color.clear.preference(key: ScrollYKey684.self,
+                                                           value: g.frame(in: .named("settingsScroll684")).minY)
+                                }
+                            )
 
-                Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                        NavigationLink { StorageDetailView() } label: { StorageCard() }
+                            .buttonStyle(.plain)
+
+                        SectionHeader684("播放体验")
                         HStack(spacing: 10) {
-                            SourceCard(name: "TMDB", detail: "海报 · 评分 · 简介", color: Color(red: 0.01, green: 0.15, blue: 0.25),
-                                       accent: Color(red: 0.0, green: 0.82, blue: 0.67), selected: metaSource != "douban") { metaSource = "tmdb" }
-                            SourceCard(name: "豆瓣", detail: "TMDB 海报 + 豆瓣评分简介", color: Color(red: 0.0, green: 0.45, blue: 0.12),
+                            SettingsTile(title: "播放", icon: "play.fill", tint: .purple) { page = .play }
+                            SettingsTile(title: "音画", icon: "photo.fill", tint: .orange) { page = .av }
+                            SettingsTile(title: "操控", icon: "hand.tap.fill", tint: Color(red: 0.12, green: 0.25, blue: 0.55)) { page = .control }
+                            SettingsTile(title: "AI 字幕", icon: "captions.bubble.fill", tint: .cyan) { page = .ai }
+                        }
+                        .padding(.horizontal, 16)
+
+                        SectionHeader684("刮削源")
+                        HStack(spacing: 10) {
+                            SourceCard(name: "TMDB", detail: "海报 · 评分 · 简介",
+                                       color: Color(red: 0.05, green: 0.13, blue: 0.25),
+                                       accent: Color(red: 0.36, green: 0.82, blue: 0.70),
+                                       selected: metaSource != "douban") { metaSource = "tmdb" }
+                            SourceCard(name: "豆瓣", detail: "TMDB 海报 + 豆瓣评分简介",
+                                       color: Color(red: 0.20, green: 0.45, blue: 0.20),
                                        accent: .white, selected: metaSource == "douban") {
                                 metaSource = "douban"
                                 Task { await library.enrichDouban() }
                             }
                         }
-                        .padding(.horizontal, 2).padding(.vertical, 4)
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                } header: { Text("刮削源") } footer: {
-                    Text("选豆瓣时，海报、分类和剧集仍来自 TMDB，评分和简介换成豆瓣的（找不到时沿用 TMDB）。后台会逐部查豆瓣资料，豆瓣类型含「同性」的会归到 BL。")
-                }
+                        .padding(.horizontal, 16)
+                        Text("选豆瓣时，海报、分类和剧集仍来自 TMDB，评分和简介换成豆瓣的（找不到时沿用 TMDB）。后台会逐部查豆瓣资料，豆瓣类型含「同性」的会归到 BL。")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .padding(.horizontal, 20)
+                            .padding(.top, 10)
 
-                Section {
-                    SecureField("TMDB API Key 或 Read Access Token", text: $settings.tmdbKey)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Picker("资料语言", selection: $settings.tmdbLanguage) {
-                        Text("简体中文").tag("zh-CN"); Text("繁體中文").tag("zh-TW"); Text("English").tag("en-US"); Text("日本語").tag("ja-JP")
-                    }
-                    Button {
-                        Task {
-                            testing = true
-                            do { try await TMDB.test(); tmdbStatus = "✅ Key 可用" } catch { tmdbStatus = "❌ \(error.localizedDescription)" }
-                            testing = false
-                        }
-                    } label: { HStack { Text("测试 TMDB 连接"); if testing { Spacer(); ProgressView() } } }
-                    if let tmdbStatus { Text(tmdbStatus).font(.footnote) }
-                } header: { Text("海报墙 · TMDB") } footer: {
-                    Text("在 themoviedb.org › 设置 › API 免费申请。Key 只保存在本机钥匙串中。")
-                }
-
-                Section {
-                    NavigationLink { LibraryManageView() } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("资源库")
-                                Text("\(library.items.count) 部影片 · \(library.folders.count) 个文件夹").font(.caption).foregroundStyle(.secondary)
+                        SectionHeader684("海报墙 · TMDB")
+                        Card684 {
+                            Row684(icon: "character.bubble.fill", tint: .pink, title: "资料语言") {
+                                Menu {
+                                    ForEach([("简体中文", "zh-CN"), ("繁體中文", "zh-TW"), ("English", "en-US"), ("日本語", "ja-JP")], id: \.1) { l in
+                                        Button(l.0) { settings.tmdbLanguage = l.1 }
+                                    }
+                                } label: { MenuValue684(languageName684) }
                             }
-                        } icon: { Image(systemName: "square.stack.3d.up.fill").foregroundStyle(.green) }
-                    }
-                }
-
-                Section {
-                    NavigationLink { MetadataSettingsView() } label: {
-                        Label("元数据和封面", systemImage: "photo.on.rectangle.angled")
-                    }
-                    NavigationLink { SeriesVersionSettingsView() } label: {
-                        Label("系列与版本", systemImage: "square.stack")
-                    }
-                    NavigationLink { DanmakuSettingsView() } label: {
-                        Label("弹幕", systemImage: "text.bubble.fill")
-                    }
-                    NavigationLink { SyncSettingsView() } label: {
-                        Label("多设备同步", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                }
-
-                Section("媒体库") {
-                    LabeledContent("影片数量", value: "\(library.items.count)")
-                    LabeledContent("视频文件", value: "\(library.items.reduce(0) { $0 + $1.files.count })")
-                    AutoScanPicker()
-                    Toggle("115 低频扫描（降低风控）", isOn: $low115)
-                    Button("完整重新扫描") { Task { await library.scan(force: true, manual: true) } }
-                    NavigationLink("扫描诊断") { ScanDiagnosticsView() }
-                    NavigationLink("下载管理") { DownloadsView() }
-                    if library.removedCount > 0 {
-                        Button("恢复已移除的影片（\(library.removedCount) 个文件）") {
-                            library.restoreRemoved()
-                            Task { await library.scan(force: false) }
+                            Divider684()
+                            HStack(spacing: 14) {
+                                IconTile684(icon: "key.fill", tint: .yellow)
+                                SecureField("TMDB API Key 或 Read Access Token", text: $settings.tmdbKey)
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(.white)
+                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            }
+                            .padding(.horizontal, 16).frame(minHeight: 56)
+                            Divider684()
+                            Button {
+                                Task {
+                                    testing = true
+                                    do { try await TMDB.test(); tmdbStatus = "✅ Key 可用" } catch { tmdbStatus = "❌ \(error.localizedDescription)" }
+                                    testing = false
+                                }
+                            } label: {
+                                Row684(icon: "point.3.connected.trianglepath.dotted", tint: .teal, title: "测试 TMDB 连接") {
+                                    if testing { ProgressView().tint(.white) }
+                                    else { chevron684 }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            if let tmdbStatus {
+                                Divider684()
+                                Text(tmdbStatus)
+                                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 16).padding(.vertical, 10)
+                            }
                         }
+                        Text("在 themoviedb.org › 设置 › API 免费申请。Key 只保存在本机钥匙串中。")
+                            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                            .padding(.horizontal, 20).padding(.top, 10)
+
+                        SectionHeader684("资料")
+                        Card684 {
+                            NavigationLink { LibraryManageView() } label: {
+                                Row684(icon: "square.stack.3d.up.fill", tint: .green, title: "资源库",
+                                       subtitle: "\(library.items.count) 部影片 · \(library.folders.count) 个文件夹") { chevron684 }
+                            }.buttonStyle(.plain)
+                            Divider684()
+                            navRow684("photo.fill", .orange, "元数据和封面") { MetadataSettingsView() }
+                            Divider684()
+                            navRow684("square.stack.3d.up.fill", .purple, "系列与版本") { SeriesVersionSettingsView() }
+                            Divider684()
+                            navRow684("bubble.left.fill", .cyan, "弹幕") { DanmakuSettingsView() }
+                            Divider684()
+                            navRow684("arrow.triangle.2.circlepath", .green, "多设备同步") { SyncSettingsView() }
+                        }
+
+                        SectionHeader684("媒体库")
+                        Card684 {
+                            Row684(icon: "film.fill", tint: .blue, title: "影片数量") { value684("\(library.items.count)") }
+                            Divider684()
+                            Row684(icon: "folder.fill", tint: .indigo, title: "视频文件") {
+                                value684("\(library.items.reduce(0) { $0 + $1.files.count })")
+                            }
+                            Divider684()
+                            HStack(spacing: 14) {
+                                IconTile684(icon: "clock.fill", tint: .blue)
+                                AutoScanPicker()
+                                    .font(.system(size: 17)).foregroundStyle(.white).tint(.white.opacity(0.6))
+                            }
+                            .padding(.horizontal, 16).frame(minHeight: 56)
+                            Divider684()
+                            Row684(icon: "checkmark.shield.fill", tint: .mint, title: "115 低频扫描（降低风控）") {
+                                Toggle("", isOn: $low115).labelsHidden().tint(.green)
+                            }
+                            Divider684()
+                            navRow684("wrench.and.screwdriver.fill", .red, "扫描诊断") { ScanDiagnosticsView() }
+                            Divider684()
+                            navRow684("arrow.down.to.line", .indigo, "下载管理") { DownloadsView() }
+                        }
+
+                        HStack(spacing: 10) {
+                            PillButton684("完整重新扫描") { confirmRescan684 = true }
+                            PillButton684("恢复已移除 (\(library.removedCount))") {
+                                library.restoreRemoved()
+                                Task { await library.scan(force: false) }
+                            }
+                            .disabled(library.removedCount == 0)
+                            .opacity(library.removedCount == 0 ? 0.45 : 1)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+
+                        SectionHeader684("关于 Hark 影音")
+                        Card684 {
+                            Text("版本 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") · VLCKit 3.6 (FFmpeg)")
+                                .font(.system(size: 15))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 22)
+                        }
+
+                        Color.clear.frame(height: 120)
                     }
                 }
+                .coordinateSpace(name: "settingsScroll684")
+                .onPreferenceChange(ScrollYKey684.self) { scrollY684 = $0 }
+                .scrollIndicators(.hidden)
+                .mask(
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 110)
+                        Color.black
+                    }
+                    .ignoresSafeArea()
+                )
 
-                Section {
-                    LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
-                    LabeledContent("解码内核", value: "VLCKit 3.6 (FFmpeg)")
-                } header: { Text("关于 Hark 影音") }
-            }.glassRows() }.scrollContentBackground(.hidden).background { VideoSharedBackdrop565() } // 1.23.565 与影视主页共用大海报色
-            .navigationTitle("设置")
+                Text("设置")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.top, 8)
+                    .opacity(scrollY684 < -30 ? 1 : 0)
+                    .animation(.easeOut(duration: 0.2), value: scrollY684 < -30)
+            }
+            .background { VideoSharedBackdrop565() }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $page) { p in
                 switch p {
-                case .play: PlaybackSettingsPage().navigationTitle("播放")
-                case .av: SubtitleSettingsPage().navigationTitle("音画")
-                case .control: ControlSettingsPage().navigationTitle("操控")
-                case .ai: AISettingsPage().navigationTitle("AI 字幕")
+                case .play: PlaybackSettingsPage()
+                case .av: SubtitleSettingsPage()
+                case .control: ControlSettingsPage()
+                case .ai: AISettingsPage()
                 }
             }
+            .confirmationDialog("完整重新扫描？", isPresented: $confirmRescan684, titleVisibility: .visible) {
+                Button("完整重新扫描") { Task { await library.scan(force: true, manual: true) } }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("会重新列出全部来源并核对影片，片库大时需要一些时间。")
+            }
         }
-        .environment(\.clearListRows, true)   // 1.23.154 设置里所有列表卡片透明
+    }
+
+    private var languageName684: String {
+        switch settings.tmdbLanguage {
+        case "zh-TW": return "繁體中文"
+        case "en-US": return "English"
+        case "ja-JP": return "日本語"
+        default: return "简体中文"
+        }
+    }
+    private var chevron684: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.35))
+    }
+    private func value684(_ s: String) -> some View {
+        Text(s).font(.system(size: 17)).foregroundStyle(.white.opacity(0.6)).monospacedDigit()
+    }
+    private func navRow684<D: View>(_ icon: String, _ tint: Color, _ title: String,
+                                    @ViewBuilder destination: @escaping () -> D) -> some View {
+        NavigationLink { destination() } label: {
+            Row684(icon: icon, tint: tint, title: title) { chevron684 }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct ScrollYKey684: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private let cardFill684 = Color(white: 0.16).opacity(0.85)
+
+struct SectionHeader684: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.55))
+            .padding(.horizontal, 20)
+            .padding(.top, 26)
+            .padding(.bottom, 10)
+    }
+}
+
+struct Card684<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(cardFill684))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+            .padding(.horizontal, 16)
+    }
+}
+
+struct IconTile684: View {
+    let icon: String
+    let tint: Color
+    var size: CGFloat = 30
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+            .fill(tint.gradient)
+            .frame(width: size, height: size)
+            .overlay(Image(systemName: icon)
+                        .font(.system(size: size * 0.5, weight: .semibold))
+                        .foregroundStyle(.white))
+    }
+}
+
+struct Row684<Trailing: View>: View {
+    let icon: String
+    let tint: Color
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder var trailing: Trailing
+    var body: some View {
+        HStack(spacing: 14) {
+            IconTile684(icon: icon, tint: tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 17)).foregroundStyle(.white).lineLimit(1)
+                if let subtitle {
+                    Text(subtitle).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+    }
+}
+
+struct MenuValue684: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(text)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold))
+        }
+        .font(.system(size: 17))
+        .foregroundStyle(.white.opacity(0.6))
+    }
+}
+
+struct Divider684: View {
+    var body: some View {
+        Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5)
+            .padding(.leading, 60)
+    }
+}
+
+struct PillButton684: View {
+    let title: String
+    var action: () -> Void
+    init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Capsule().fill(cardFill684))
+                .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -133,19 +346,19 @@ struct SettingsView: View {
 struct SettingsTile: View {
     let title: String
     let icon: String
+    var tint: Color = .purple
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: icon).font(.title3).frame(height: 24)
-                Text(title).font(.subheadline).lineLimit(1).minimumScaleFactor(0.8)
+            VStack(spacing: 10) {
+                IconTile684(icon: icon, tint: tint, size: 36)
+                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(.white).lineLimit(1)
             }
-            .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
-            .frame(height: 80)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
-            .contentShape(RoundedRectangle(cornerRadius: 18))
+            .aspectRatio(1, contentMode: .fit)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(white: 0.09)))
+            .contentShape(RoundedRectangle(cornerRadius: 22))
         }
         .buttonStyle(.plain)
     }
@@ -163,8 +376,10 @@ struct SettingRowLabel: View {
     }
 }
 
+// MARK: - 687 播放设置页（按用户 SwiftUI，背景随主页 videoHomeBackdrop685，真实开关/内核/日志全保留）
 struct PlaybackSettingsPage: View {
     @EnvironmentObject var settings: AppSettings
+    @Environment(\.dismiss) private var dismiss
     @State private var mpvCrashed = MPVGuard.crashed
     @AppStorage("play.autoNext") private var autoNext = true
     @AppStorage("boot.video") private var bootVideo = true
@@ -174,164 +389,675 @@ struct PlaybackSettingsPage: View {
     @AppStorage("play.skipPreview") private var skipPreview = false
 
     var body: some View {
-        Form { Group {
-            Section {
-                Toggle(isOn: $autoNext) { SettingRowLabel(title: "自动播放下一集", detail: "剧集结束后继续下一集") }
-                Toggle(isOn: $settings.resumePlayback) { SettingRowLabel(title: "记忆播放进度", detail: "下次从离开的位置继续") }
-                Toggle(isOn: $skipIntro) { SettingRowLabel(title: "自动跳过片头和回顾", detail: "按在线匹配或手动标记的时间跳过，手动修正优先") }
-                Toggle(isOn: $onlineSegs) { SettingRowLabel(title: "在线匹配片头片尾", detail: "使用 TheIntroDB，需要影片已刮削到 TMDB") }
-                Toggle(isOn: $skipCredits) { SettingRowLabel(title: "自动跳过片尾", detail: "按片尾区间跳过，保留已识别的彩蛋") }
-                Toggle(isOn: $skipPreview) { SettingRowLabel(title: "自动跳过预告", detail: "仅在匹配到可靠时间时自动跳过") }
-                Toggle(isOn: $bootVideo) { SettingRowLabel(title: "开机动画", detail: "冷启动时播放 6 秒动画，轻点可跳过") }
-            } header: { Text("播放习惯") } footer: {
-                Text("播放时右上角「片头片尾」按钮可把当前位置标为片头结束或片尾开始，整部剧通用。没开自动跳过时，到片头会显示「跳过片头」按钮。")
-            }
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // 标题：在 ScrollView 里，和返回键同一行居中，上滑时一起滑走
+                    Text("播放")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .padding(.top, 8)
 
-            // 1.23.131 外观（背景风格）已取消：影视固定放大海报毛玻璃，音乐固定专辑封面毛玻璃
-
-            Section {
-                Toggle("MP4/MOV 用苹果原生内核", isOn: $settings.nativeEngine)
-                if settings.nativeEngine {
-                    Toggle(isOn: $settings.nativeRemux) { SettingRowLabel(title: "MKV 重封装给原生内核", detail: "实验：杜比视界 / 全景声走苹果原生，内封字幕暂不显示；失败自动换 VLC/MPV") }
-                }
-                Picker("MKV 等格式播放内核", selection: $settings.mkvEngine) {
-                    ForEach(EngineKind.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                if FileManager.default.fileExists(atPath: MPVLog.file.path) {
-                    ShareLink(item: MPVLog.combined()) { Label("导出 MPV 日志", systemImage: "square.and.arrow.up") }
-                }
-                if mpvCrashed {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("MPV 上次在「\(MPVGuard.crashStep ?? "未知")」阶段闪退，自动模式已改用 VLC。").font(.footnote).foregroundStyle(.orange)
-                        Button("重新启用 MPV") { MPVGuard.reset(); mpvCrashed = false }.font(.footnote)
+                    SectionHeader684("播放习惯")
+                    Card684 {
+                        PlainToggleRow687(title: "自动播放下一集", subtitle: "剧集结束后继续下一集", isOn: $autoNext)
+                        CardDivider687()
+                        PlainToggleRow687(title: "记忆播放进度", subtitle: "下次从离开的位置继续", isOn: $settings.resumePlayback)
+                        CardDivider687()
+                        PlainToggleRow687(title: "自动跳过片头和回顾", subtitle: "按在线匹配或手动标记的时间跳过，手动修正优先", isOn: $skipIntro)
+                        CardDivider687()
+                        PlainToggleRow687(title: "在线匹配片头片尾", subtitle: "使用 TheIntroDB，需要影片已刮削到 TMDB", isOn: $onlineSegs)
+                        CardDivider687()
+                        PlainToggleRow687(title: "自动跳过片尾", subtitle: "按片尾区间跳过，保留已识别的彩蛋", isOn: $skipCredits)
+                        CardDivider687()
+                        PlainToggleRow687(title: "自动跳过预告", subtitle: "仅在匹配到可靠时间时自动跳过", isOn: $skipPreview)
+                        CardDivider687()
+                        PlainToggleRow687(title: "开机动画", subtitle: "冷启动时播放 6 秒动画，轻点可跳过", isOn: $bootVideo)
                     }
+                    Caption687("播放时右上角「片头片尾」按钮可把当前位置标为片头结束或片尾开始，整部剧通用。没开自动跳过时，到片头会显示「跳过片头」按钮。")
+
+                    SectionHeader684("播放内核")
+                    Card684 {
+                        PlainToggleRow687(title: "MP4/MOV 用苹果原生内核", isOn: $settings.nativeEngine)
+                        CardDivider687()
+                        PlainToggleRow687(title: "MKV 重封装给原生内核",
+                                          subtitle: "实验：杜比视界 / 全景声走苹果原生，内封字幕暂不显示；失败自动换 VLC/MPV",
+                                          isOn: $settings.nativeRemux)
+                            .disabled(!settings.nativeEngine)
+                            .opacity(settings.nativeEngine ? 1 : 0.45)
+                        CardDivider687()
+                        PlainRow687(title: "MKV 等格式播放内核") {
+                            Menu {
+                                ForEach(EngineKind.allCases, id: \.self) { v in
+                                    Button(v.label) { settings.mkvEngine = v }
+                                }
+                            } label: { MenuValue684(settings.mkvEngine.label) }
+                        }
+                        if FileManager.default.fileExists(atPath: MPVLog.file.path) {
+                            CardDivider687()
+                            ShareLink(item: MPVLog.combined()) {
+                                PlainRow687(title: "导出 MPV 日志") {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.35))
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    if mpvCrashed {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("MPV 上次在「\(MPVGuard.crashStep ?? "未知")」阶段闪退，自动模式已改用 VLC。",
+                                  systemImage: "exclamationmark.triangle")
+                                .font(.system(size: 14))
+                                .foregroundStyle(.orange)
+                            Button("重新启用 MPV") { MPVGuard.reset(); mpvCrashed = false }
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(.teal)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 12)
+                    }
+
+                    Caption687("原生内核支持杜比视界、HDR10、杜比全景声和空间音频（SMB 来源除外）。MKV 内核选「自动」时，文件名带杜比视界 / HDR / 4K / HEVC / Atmos / TrueHD 的用 MPV，其他用 VLC；SMB 在线播放始终用 VLC。")
+                        .padding(.top, 8)
+
+                    Color.clear.frame(height: 120)
                 }
-            } header: { Text("播放内核") } footer: {
-                Text("原生内核支持杜比视界、HDR10、杜比全景声和空间音频（SMB 来源除外）。MKV 内核选「自动」时，文件名带杜比视界 / HDR / 4K / HEVC / Atmos / TrueHD 的用 MPV，其他用 VLC；SMB 在线播放始终用 VLC。")
             }
-        }.glassRows() }.glassPage()
+            .scrollIndicators(.hidden)
+            // 顶部只做透明度淡出，没有任何色块
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 40)
+                    Color.black
+                }
+            )
+
+            // 返回键：悬浮左上角圆56（清玻璃2.0，旧系统回退 material）
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .glass(in: Circle(), interactive: true)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 16)
+            .padding(.top, 8)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .videoHomeBackdrop685()
     }
 }
 
+// MARK: - 687 无图标行组件
+struct PlainRow687<Trailing: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder var trailing: Trailing
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 17)).foregroundStyle(.white)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 56)
+    }
+}
+
+struct PlainToggleRow687: View {
+    let title: String
+    var subtitle: String? = nil
+    @Binding var isOn: Bool
+    var body: some View {
+        PlainRow687(title: title, subtitle: subtitle) {
+            Toggle("", isOn: $isOn).labelsHidden().tint(.green)
+        }
+    }
+}
+
+struct CardDivider687: View {
+    var body: some View {
+        Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5)
+            .padding(.leading, 16)
+    }
+}
+
+struct Caption687: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(.white.opacity(0.55))
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+    }
+}
+
+// MARK: - 692 音画设置页（按用户 SwiftUI，背景随主页 videoHomeBackdrop685，真实功能全保留）
 struct SubtitleSettingsPage: View {
     @EnvironmentObject var settings: AppSettings
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var style = SubtitleStyle.shared
     @AppStorage("av.fill") private var fill = 0
     @AppStorage("av.serverQuality") private var quality = 0
     @AppStorage("av.followVideo") private var followVideo = true
     @AppStorage("av.pip") private var pip = true
     @AppStorage("av.pipAuto") private var pipAuto = true
+    @State private var showResetConfirm692 = false
+    @State private var importing692 = false
+    @State private var importError692: String?
+
+    private let swatches692: [Int] = [0xFFFFFF, 0xFFE14D, 0x8CFF9E, 0x7FD4FF, 0xD940F2, 0xFF8FC7]
 
     var body: some View {
-        Form { Group {
-            Section {
-                Picker(selection: $fill) {
-                    Text("默认").tag(0); Text("填充").tag(1); Text("拉伸").tag(2)
-                } label: { SettingRowLabel(title: "默认画面", detail: "16:9 影片在手机上两端会留黑边；填充会裁掉上下") }
-                Toggle(isOn: $settings.dolbyStereo) { SettingRowLabel(title: "杜比音轨兼容模式", detail: "TrueHD / E-AC3 多声道混成立体声，解决没声音") }
-                Picker(selection: $quality) {
-                    Text("原画").tag(0); Text("1080P 20M").tag(20); Text("1080P 10M").tag(10); Text("720P 4M").tag(4); Text("480P 2M").tag(2)
-                } label: { SettingRowLabel(title: "媒体服务器清晰度", detail: "Emby / Jellyfin。原画直接播放；其他清晰度由服务器转码") }
-            } header: { Text("音画") }
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("音画")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .padding(.top, 8)
 
-            Section {
-                Toggle(isOn: $followVideo) { SettingRowLabel(title: "跟随视频方向", detail: "竖屏视频竖着播放") }
-            } header: { Text("画面") }
+                    SectionHeader684("画面")
+                    Card684 {
+                        PlainRow687(title: "默认画面", subtitle: "16:9 影片在手机上两端会留黑边；填充会裁掉上下") {
+                            Menu {
+                                ForEach([(0, "默认"), (1, "填充"), (2, "拉伸")], id: \.0) { v in
+                                    Button(v.1) { fill = v.0 }
+                                }
+                            } label: { MenuValue684(["默认", "填充", "拉伸"][max(0, min(2, fill))]) }
+                        }
+                        CardDivider687()
+                        PlainToggleRow687(title: "跟随视频方向", subtitle: "竖屏视频竖着播放", isOn: $followVideo)
+                    }
 
-            Section {
-                Toggle(isOn: $pip) { SettingRowLabel(title: "画中画", detail: "播放时可缩成小窗口") }
-                Toggle(isOn: $pipAuto) { SettingRowLabel(title: "回到桌面自动画中画", detail: "播放中上滑回到桌面，视频以小画面继续播放") }
-                    .disabled(!pip)
-            } header: { Text("画中画") } footer: {
-                Text("画中画目前只支持苹果原生内核（MP4 / MOV / M4V，需在「播放」里打开原生内核）。VLC / MPV 播放的 MKV 等格式暂不支持。")
-            }
+                    SectionHeader684("音频与串流")
+                    Card684 {
+                        PlainToggleRow687(title: "杜比音轨兼容模式",
+                                          subtitle: "TrueHD / E-AC3 多声道混成立体声，解决没声音",
+                                          isOn: $settings.dolbyStereo)
+                        CardDivider687()
+                        PlainRow687(title: "媒体服务器清晰度", subtitle: "Emby / Jellyfin。原画直接播放；其他清晰度由服务器转码") {
+                            Menu {
+                                ForEach([(0, "原画"), (20, "1080P 20M"), (10, "1080P 10M"), (4, "720P 4M"), (2, "480P 2M")], id: \.0) { v in
+                                    Button(v.1) { quality = v.0 }
+                                }
+                            } label: { MenuValue684(qualityLabel692) }
+                        }
+                    }
 
-            Section {
-                Toggle("自动加载同名外挂字幕", isOn: $settings.autoSidecar)
-                Picker("首选字幕语言", selection: $settings.preferredSubLang) {
-                    Text("中文").tag("zh"); Text("英文").tag("en"); Text("不自动选择").tag("")
+                    SectionHeader684("画中画")
+                    Card684 {
+                        PlainToggleRow687(title: "画中画", subtitle: "播放时可缩成小窗口", isOn: $pip)
+                        CardDivider687()
+                        PlainToggleRow687(title: "回到桌面自动画中画", subtitle: "播放中上滑回到桌面，视频以小画面继续播放", isOn: $pipAuto)
+                            .disabled(!pip)
+                            .opacity(pip ? 1 : 0.4)
+                    }
+                    Caption687("画中画目前只支持苹果原生内核（MP4 / MOV / M4V，需在「播放」里打开原生内核）。VLC / MPV 播放的 MKV 等格式暂不支持。")
+
+                    SectionHeader684("字幕")
+                    Card684 {
+                        PlainToggleRow687(title: "自动加载同名外挂字幕", isOn: $settings.autoSidecar)
+                        CardDivider687()
+                        PlainRow687(title: "首选字幕语言") {
+                            Menu {
+                                ForEach([("zh", "中文"), ("en", "英文"), ("", "不自动选择")], id: \.0) { v in
+                                    Button(v.1) { settings.preferredSubLang = v.0 }
+                                }
+                            } label: { MenuValue684(langLabel692) }
+                        }
+                        CardDivider687()
+                        PlainRow687(title: "内封文本字幕编码") {
+                            Menu {
+                                ForEach([("", "自动"), ("GB18030", "GB18030（简体）"), ("Big5", "Big5（繁体）"), ("UTF-8", "UTF-8")], id: \.0) { v in
+                                    Button(v.1) { settings.subtitleEncoding = v.0 }
+                                }
+                            } label: { MenuValue684(encodingLabel692) }
+                        }
+                        CardDivider687()
+                        PlainToggleRow687(title: "没有字幕时自动在线搜索", isOn: $settings.autoOnlineSubtitle)
+                    }
+                    Caption687("外挂字幕（.srt / .ass / .ssa / .vtt）会自动转为 UTF-8，GBK / Big5 编码也能正常显示。")
+
+                    SectionHeader684("在线字幕")
+                    Card684 {
+                        KeyFieldRow692(title: "射手网", placeholder: "assrt.net API Token", text: $settings.assrtToken)
+                        CardDivider687()
+                        KeyFieldRow692(title: "OpenSubtitles", placeholder: "API Key", text: $settings.openSubtitlesKey)
+                    }
+                    Caption687("射手网：assrt.net 登录后在「用户面板」获取 Token；OpenSubtitles：opensubtitles.com › API Consumers 创建 Key。")
+
+                    SectionHeader684("字幕样式")
+                    subtitlePreview692
+
+                    Card684 {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("字幕颜色").font(.system(size: 17)).foregroundStyle(.white)
+                            HStack(spacing: 12) {
+                                ForEach(swatches692, id: \.self) { c in
+                                    Circle().fill(color692(c))
+                                        .frame(width: 30, height: 30)
+                                        .overlay(Circle().strokeBorder(.white, lineWidth: c == style.color ? 3 : 0).padding(-4))
+                                        .contentShape(Circle())
+                                        .onTapGesture { style.color = c }
+                                }
+                                Spacer()
+                                ColorPicker("", selection: colorBinding692, supportsOpacity: false).labelsHidden()
+                            }
+                        }
+                        .padding(16)
+                        CardDivider687()
+                        SliderRow692(title: "字幕大小", value: $style.scale, range: 50...200, step: 5) { "\(Int($0))%" }
+                        CardDivider687()
+                        SegmentRow692(title: "粗细", options: SubtitleStyle.weightNames, selection: $style.weight)
+                        CardDivider687()
+                        SegmentRow692(title: "描边", options: SubtitleStyle.outlineNames, selection: $style.outline)
+                        CardDivider687()
+                        PlainToggleRow687(title: "字幕背景", isOn: $style.background)
+                        if style.background {
+                            CardDivider687()
+                            SliderRow692(title: "背景不透明度", value: $style.backgroundOpacity, range: 0.1...1, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
+                        }
+                        CardDivider687()
+                        SliderRow692(title: "字幕位置", value: $style.position, range: 0...100, step: 1) { "\(Int($0))%" }
+                        CardDivider687()
+                        PlainToggleRow687(title: "忽略字幕自带位置（仅 MPV）", isOn: $style.forcePosition)
+                        CardDivider687()
+                        PlainRow687(title: "字体") {
+                            Menu {
+                                Button("系统默认") { style.font = "" }
+                                ForEach(style.availableFonts, id: \.1) { f in
+                                    Button(f.0) { style.font = f.1 }
+                                }
+                            } label: { MenuValue684(fontLabel692) }
+                        }
+                        CardDivider687()
+                        Button { importing692 = true } label: {
+                            PlainRow687(title: "导入字体", subtitle: ".ttf / .otf") {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.35))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if let importError692 {
+                            CardDivider687()
+                            Text(importError692).font(.system(size: 13)).foregroundStyle(.red)
+                                .padding(.horizontal, 16).padding(.vertical, 10)
+                        }
+                    }
+                    Caption687("对 SRT / VTT 等文本字幕生效；ASS 特效字幕保留自带样式。")
+
+                    Card684 {
+                        Button(role: .destructive) { showResetConfirm692 = true } label: {
+                            Text("恢复默认样式")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.top, 16)
+
+                    Color.clear.frame(height: 120)
                 }
-                Picker("内封文本字幕编码", selection: $settings.subtitleEncoding) {
-                    Text("自动").tag(""); Text("GB18030（简体）").tag("GB18030"); Text("Big5（繁体）").tag("Big5"); Text("UTF-8").tag("UTF-8")
+            }
+            .scrollIndicators(.hidden)
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 40)
+                    Color.black
                 }
-                Toggle("没有字幕时自动在线搜索", isOn: $settings.autoOnlineSubtitle)
-            } header: { Text("字幕") } footer: {
-                Text("外挂字幕（.srt/.ass/.ssa/.vtt）会自动转为 UTF-8，GBK/Big5 编码也能正常显示。")
-            }
+            )
 
-            Section {
-                SecureField("射手网 (assrt.net) API Token", text: $settings.assrtToken)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("OpenSubtitles API Key", text: $settings.openSubtitlesKey)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-            } header: { Text("在线字幕") } footer: {
-                Text("射手网：assrt.net 登录后在「用户面板」获取 Token；OpenSubtitles：opensubtitles.com › API Consumers 创建 Key。")
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .glass(in: Circle(), interactive: true)
+                    .contentShape(Circle())
             }
+            .buttonStyle(.plain)
+            .padding(.leading, 16)
+            .padding(.top, 8)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .videoHomeBackdrop685()
+        .confirmationDialog("恢复默认字幕样式？", isPresented: $showResetConfirm692, titleVisibility: .visible) {
+            Button("恢复默认", role: .destructive) { resetStyle692() }
+            Button("取消", role: .cancel) {}
+        }
+        .fileImporter(isPresented: $importing692, allowedContentTypes: UTType.fontFiles, allowsMultipleSelection: true) { r in
+            importError692 = nil
+            switch r {
+            case .success(let urls):
+                for u in urls { do { try style.importFont(u) } catch { importError692 = error.localizedDescription } }
+            case .failure(let e): importError692 = e.localizedDescription
+            }
+        }
+    }
 
-            SubtitleStyleEditor()
-        }.glassRows() }.glassPage()
+    private var qualityLabel692: String {
+        switch quality {
+        case 20: return "1080P 20M"
+        case 10: return "1080P 10M"
+        case 4: return "720P 4M"
+        case 2: return "480P 2M"
+        default: return "原画"
+        }
+    }
+    private var langLabel692: String {
+        switch settings.preferredSubLang {
+        case "en": return "英文"
+        case "": return "不自动选择"
+        default: return "中文"
+        }
+    }
+    private var encodingLabel692: String {
+        switch settings.subtitleEncoding {
+        case "GB18030": return "GB18030（简体）"
+        case "Big5": return "Big5（繁体）"
+        case "UTF-8": return "UTF-8"
+        default: return "自动"
+        }
+    }
+    private var fontLabel692: String {
+        if style.font.isEmpty { return "系统默认" }
+        return style.availableFonts.first { $0.1 == style.font }?.0 ?? style.font
+    }
+    private func color692(_ c: Int) -> Color {
+        Color(red: Double((c >> 16) & 0xFF) / 255, green: Double((c >> 8) & 0xFF) / 255, blue: Double(c & 0xFF) / 255)
+    }
+    private var colorBinding692: Binding<Color> {
+        Binding(get: { style.swiftUIColor }, set: { new in
+            let u = UIColor(new)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            u.getRed(&r, green: &g, blue: &b, alpha: &a)
+            style.color = (Int(r * 255) << 16) | (Int(g * 255) << 8) | Int(b * 255)
+        })
+    }
+
+    private var subtitlePreview692: some View {
+        let base = 18.0 * style.scale / 100
+        let f: Font = style.font.isEmpty
+            ? .system(size: base, weight: style.bold ? .bold : .regular)
+            : .custom(style.font, size: base).weight(style.bold ? .bold : .regular)
+        let stroke = [0.0, 0.8, 1.5, 2.5][max(0, min(3, style.outline))]
+        return ZStack(alignment: .init(horizontal: .center, vertical: .top)) {
+            LinearGradient(colors: [Color(white: 0.28), .black], startPoint: .top, endPoint: .bottom)
+            GeometryReader { g in
+                Text("字幕预览 Subtitle Preview")
+                    .font(f)
+                    .foregroundStyle(style.swiftUIColor)
+                    .shadow(color: .black, radius: stroke)
+                    .shadow(color: .black, radius: stroke)
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .background(style.background ? Color.black.opacity(style.backgroundOpacity) : .clear,
+                                in: RoundedRectangle(cornerRadius: 4))
+                    .frame(maxWidth: .infinity)
+                    .position(x: g.size.width / 2,
+                              y: max(20, min(g.size.height - 20, g.size.height * style.position / 100 - 12)))
+            }
+        }
+        .frame(height: 110)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+        .animation(.easeOut(duration: 0.15), value: style.scale)
+    }
+
+    private func resetStyle692() {
+        style.reset()
+        style.position = 95
+        style.forcePosition = false
     }
 }
 
+// MARK: - 692 新组件
+struct SliderRow692: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var step: Double = 1
+    var format: (Double) -> String
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text(title).font(.system(size: 17)).foregroundStyle(.white)
+                Spacer()
+                Text(format(value)).font(.system(size: 17).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+            }
+            Slider(value: $value, in: range, step: step).tint(.green)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+struct SegmentRow692: View {
+    let title: String
+    let options: [String]
+    @Binding var selection: Int
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title).font(.system(size: 17)).foregroundStyle(.white)
+            Spacer(minLength: 12)
+            Picker(title, selection: $selection) {
+                ForEach(Array(options.enumerated()), id: \.offset) { i, o in Text(o).tag(i) }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: CGFloat(options.count) * 52)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 56)
+    }
+}
+
+struct KeyFieldRow692: View {
+    let title: String
+    let placeholder: String
+    @Binding var text: String
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title).font(.system(size: 17)).foregroundStyle(.white)
+                .frame(width: 120, alignment: .leading)
+            SecureField("", text: $text, prompt: Text(placeholder).foregroundStyle(.white.opacity(0.3)))
+                .font(.system(size: 16))
+                .foregroundStyle(.white)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !text.isEmpty {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 56)
+    }
+}
+
+// MARK: - 694 AI 字幕设置页（按用户 SwiftUI，背景随主页 videoHomeBackdrop685，真实功能全保留）
 struct AISettingsPage: View {
     @EnvironmentObject var settings: AppSettings
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("ai.enabled") private var aiOn = true
     @AppStorage("aitr.enabled") private var aiTrOn = true
     @State private var usage = AIUsage.rows
 
     var body: some View {
-        Form { Group {
-            Section { Toggle("启用 AI 字幕", isOn: $aiOn) }
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("AI 字幕")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .padding(.top, 8)
 
-            if aiOn {
-                Section {
-                    Picker("影片原声语言", selection: $settings.aiSpeechLocale) {
-                        ForEach(AILanguages.speech, id: \.0) { Text($0.1).tag($0.0) }
-                    }
-                    Toggle("用系统翻译翻成目标语言", isOn: $settings.aiTranslate)
-                    Toggle("同时显示原文", isOn: $settings.aiShowOriginal)
-                } header: { Text("语音转字幕 · Beta") } footer: {
-                    Text("识别音轨中的语音生成字幕，在 iPhone 本机运行，会占用额外内存。播放时在字幕菜单里打开「AI 实时字幕」。")
-                }
+                    Card684 { PlainToggleRow687(title: "启用 AI 字幕", isOn: $aiOn) }
+                        .padding(.top, 8)
 
-                Section { Toggle("使用 AI 翻译", isOn: $aiTrOn) } header: { Text("字幕翻译") }
-                if aiTrOn { AITranslateSettings() }
-
-                Section {
-                    if usage.isEmpty {
-                        Text("还没有翻译记录").foregroundStyle(.secondary)
-                    }
-                    ForEach(usage) { r in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(r.model).lineLimit(1)
-                                Text("输入 \(r.input.formatted()) · 输出 \(r.output.formatted()) · \(r.calls) 次").font(.caption).foregroundStyle(.secondary)
+                    Group {
+                        SectionHeader684("语音转字幕 · Beta")
+                        Card684 {
+                            PlainRow687(title: "影片原声语言") {
+                                Menu {
+                                    ForEach(AILanguages.speech, id: \.0) { l in
+                                        Button(l.1) { settings.aiSpeechLocale = l.0 }
+                                    }
+                                } label: { MenuValue684(speechName694) }
                             }
-                            Spacer()
-                            Text("\((r.input + r.output).formatted()) tokens").foregroundStyle(.secondary)
+                            CardDivider687()
+                            PlainToggleRow687(title: "用系统翻译翻成目标语言", isOn: $settings.aiTranslate)
+                            CardDivider687()
+                            PlainToggleRow687(title: "同时显示原文", isOn: $settings.aiShowOriginal)
+                                .disabled(!settings.aiTranslate)
+                                .opacity(settings.aiTranslate ? 1 : 0.4)
                         }
-                    }
-                    if !usage.isEmpty {
-                        Button("清空用量记录", role: .destructive) { AIUsage.reset(); usage = [] }
-                    }
-                } header: { Text("翻译用量") } footer: {
-                    Text("记录这台设备用于字幕翻译的累计 token 用量，仅供参考。实际费用以服务商账单为准。")
-                }
+                        Caption687("识别音轨中的语音生成字幕，在 iPhone 本机运行，会占用额外内存。播放时在字幕菜单里打开「AI 实时字幕」。")
 
-                Section {
-                    Picker("翻译成", selection: $settings.translateTarget) {
-                        ForEach(AILanguages.targets, id: \.0) { Text($0.1).tag($0.0) }
+                        SectionHeader684("字幕翻译")
+                        Card684 {
+                            HStack {
+                                Text("翻译方式").font(.system(size: 17)).foregroundStyle(.white)
+                                Spacer(minLength: 12)
+                                Picker("翻译方式", selection: $aiTrOn) {
+                                    Text("AI 大模型").tag(true)
+                                    Text("系统翻译").tag(false)
+                                }
+                                .pickerStyle(.segmented)
+                                .frame(width: 190)
+                            }
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 56)
+                        }
+
+                        if aiTrOn {
+                            AITranslateSettings(card694: true)
+                        } else {
+                            SectionHeader684("系统翻译")
+                            Card684 {
+                                PlainRow687(title: "翻译成") {
+                                    Menu {
+                                        ForEach(AILanguages.targets, id: \.0) { l in
+                                            Button(l.1) { settings.translateTarget = l.0 }
+                                        }
+                                    } label: { MenuValue684(targetName694) }
+                                }
+                                CardDivider687()
+                                PlainToggleRow687(title: "保留原文（双语）", isOn: $settings.bilingualSubs)
+                            }
+                            Caption687("使用 iPhone 自带的「翻译」，语言包下载后可离线使用。")
+                        }
+
+                        SectionHeader684("翻译用量")
+                        Card684 {
+                            if usage.isEmpty {
+                                VStack(spacing: 10) {
+                                    Image(systemName: "chart.line.uptrend.xyaxis")
+                                        .font(.system(size: 26, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.35))
+                                    Text("还没有翻译记录")
+                                        .font(.system(size: 16))
+                                        .foregroundStyle(.white.opacity(0.5))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 28)
+                            } else {
+                                ForEach(Array(usage.enumerated()), id: \.element.id) { i, r in
+                                    if i > 0 { CardDivider687() }
+                                    PlainRow687(title: r.model,
+                                                subtitle: "输入 \(r.input.formatted()) · 输出 \(r.output.formatted()) · \(r.calls) 次") {
+                                        Text("\((r.input + r.output).formatted()) tokens")
+                                            .font(.system(size: 17).monospacedDigit())
+                                            .foregroundStyle(.white.opacity(0.6))
+                                    }
+                                }
+                                CardDivider687()
+                                Button(role: .destructive) { AIUsage.reset(); usage = [] } label: {
+                                    Text("清零").foregroundStyle(.red)
+                                        .frame(maxWidth: .infinity, minHeight: 52)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        Caption687("记录这台设备用于字幕翻译的累计 token 用量，仅供参考。实际费用以服务商账单为准。")
                     }
-                    Toggle("翻译外挂字幕时保留原文（双语）", isOn: $settings.bilingualSubs)
-                } header: { Text("系统翻译") } footer: {
-                    Text("使用 iPhone 自带的「翻译」，语言包下载后可离线使用。")
+                    .disabled(!aiOn)
+                    .opacity(aiOn ? 1 : 0.4)
+                    .animation(.easeOut(duration: 0.2), value: aiOn)
+                    .animation(.easeInOut(duration: 0.25), value: aiTrOn)
+
+                    Color.clear.frame(height: 120)
                 }
             }
-        }.glassRows() }.glassPage()
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 40)
+                    Color.black
+                }
+            )
+
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .glass(in: Circle(), interactive: true)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 16)
+            .padding(.top, 8)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .videoHomeBackdrop685()
         .onAppear { usage = AIUsage.rows }
+    }
+
+    private var speechName694: String {
+        AILanguages.speech.first { $0.0 == settings.aiSpeechLocale }?.1 ?? settings.aiSpeechLocale
+    }
+    private var targetName694: String {
+        AILanguages.targets.first { $0.0 == settings.translateTarget }?.1 ?? settings.translateTarget
     }
 }
 
+// MARK: - 693 操控设置页（按用户 SwiftUI，背景随主页 videoHomeBackdrop685，真实功能全保留）
 struct ControlSettingsPage: View {
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("ctl.followRotation") private var followRotation = true
     @AppStorage("ctl.rotateButton") private var rotateButton = true
     @AppStorage("ctl.nextButton") private var nextButton = true
@@ -354,66 +1080,206 @@ struct ControlSettingsPage: View {
     private let steps = [5, 10, 15, 30, 45, 60]
 
     var body: some View {
-        Form { Group {
-            Section {
-                // iPad 跟随系统旋转，这两项在 iPad 上不起作用，不显示
-                if !Device.isPad {
-                    Toggle("跟随设备旋转", isOn: $followRotation)
-                    Toggle("显示转屏按钮", isOn: $rotateButton)
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("操控")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .padding(.top, 8)
+
+                    // iPad 跟随系统旋转，这两项在 iPad 上不起作用，不显示
+                    if !Device.isPad {
+                        SectionHeader684("屏幕方向")
+                        Card684 {
+                            PlainToggleRow687(title: "跟随设备旋转", isOn: $followRotation)
+                            CardDivider687()
+                            PlainToggleRow687(title: "显示转屏按钮", isOn: $rotateButton)
+                        }
+                    }
+
+                    SectionHeader684("播放器按钮")
+                    Card684 {
+                        NavigationLink { PlayerButtonsPage() } label: {
+                            PlainRow687(title: "自定义按钮顺序") { chevron693 }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        CardDivider687()
+                        PlainToggleRow687(title: "下一集按钮", isOn: $nextButton)
+                        CardDivider687()
+                        PlainToggleRow687(title: "快进与快退按钮", isOn: $seekButtons)
+                        CardDivider687()
+                        PlainToggleRow687(title: "截图按钮", isOn: $shotButton)
+                        CardDivider687()
+                        secondsRow693(title: "快进时长", value: $fwd, options: steps)
+                        CardDivider687()
+                        secondsRow693(title: "快退时长", value: $back, options: steps)
+                        CardDivider687()
+                        PlainRow687(title: "控制栏自动隐藏") {
+                            Menu {
+                                ForEach([2.0, 4.0, 6.0, 10.0], id: \.self) { v in
+                                    Button("\(Int(v)) 秒") { hideAfter = v }
+                                }
+                            } label: { MenuValue684("\(Int(hideAfter)) 秒") }
+                        }
+                    }
+
+                    SectionHeader684("手势操作")
+                    Card684 {
+                        PlainRow687(title: "双击中间触发") {
+                            Menu {
+                                Button("播放 / 暂停") { dtCenter = "play" }
+                                Button("无") { dtCenter = "none" }
+                            } label: { MenuValue684(dtCenter == "play" ? "播放 / 暂停" : "无") }
+                        }
+                        CardDivider687()
+                        PlainRow687(title: "双击两侧触发") {
+                            Menu {
+                                Button("快进 / 快退") { dtSides = "seek" }
+                                Button("播放 / 暂停") { dtSides = "play" }
+                                Button("无") { dtSides = "none" }
+                            } label: { MenuValue684(dtSides == "seek" ? "快进 / 快退" : (dtSides == "play" ? "播放 / 暂停" : "无")) }
+                        }
+                        CardDivider687()
+                        PlainToggleRow687(title: "全屏上下滑动调整音量和亮度", isOn: $swipeLevels)
+                        CardDivider687()
+                        PlainToggleRow687(title: "双指缩放画面", isOn: $pinch)
+                        CardDivider687()
+                        PlainToggleRow687(title: "锁定时允许长按和双击操作", isOn: $lockGestures)
+                    }
+                    Caption687("左半边上下滑调亮度，右半边调音量。双指张开填充屏幕，捏合恢复。")
+
+                    SectionHeader684("倍速与快进")
+                    Card684 {
+                        rateRow693(title: "默认播放速度", value: $defaultRate, options: [0.75, 1.0, 1.25, 1.5, 2.0])
+                        CardDivider687()
+                        PlainToggleRow687(title: "长按快进", isOn: $longPress)
+                        Group {
+                            CardDivider687()
+                            rateRow693(title: "默认长按倍速", value: $longRate, options: [1.5, 2.0, 2.5, 3.0])
+                            CardDivider687()
+                            PlainToggleRow687(title: "快进时左右滑动调整速度", isOn: $longSlide)
+                            CardDivider687()
+                            PlainToggleRow687(title: "快进时向上滑动锁定", isOn: $longLock)
+                            CardDivider687()
+                            PlainRow687(title: "长按松手时恢复至", subtitle: "松开后回到长按前的播放速度") {
+                                Menu {
+                                    Button("长按前速度") { longRestore = "prev" }
+                                    Button("1.0x") { longRestore = "one" }
+                                } label: { MenuValue684(longRestore == "prev" ? "长按前速度" : "1.0x") }
+                            }
+                        }
+                        .disabled(!longPress)
+                        .opacity(longPress ? 1 : 0.4)
+                        .animation(.easeOut(duration: 0.2), value: longPress)
+                    }
+
+                    Color.clear.frame(height: 120)
                 }
             }
-            Section {
-                NavigationLink("播放器按钮") { PlayerButtonsPage().navigationTitle("播放器按钮") }
-                Toggle("下一集 按钮", isOn: $nextButton)
-                Toggle("快进与快退按钮", isOn: $seekButtons)
-                Toggle("截图 按钮", isOn: $shotButton)
-                Picker("快进时长", selection: $fwd) { ForEach(steps, id: \.self) { Text("\($0)秒").tag($0) } }
-                Picker("快退时长", selection: $back) { ForEach(steps, id: \.self) { Text("\($0)秒").tag($0) } }
-                Picker("控制栏自动隐藏", selection: $hideAfter) {
-                    ForEach([2.0, 4.0, 6.0, 10.0], id: \.self) { Text("\(Int($0)) 秒").tag($0) }
+            .scrollIndicators(.hidden)
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 40)
+                    Color.black
                 }
-            } header: { Text("播放器按钮") }
-            Section {
-                Picker("双击中间触发", selection: $dtCenter) { Text("播放 / 暂停").tag("play"); Text("无").tag("none") }
-                Picker("双击两侧触发", selection: $dtSides) { Text("快进 / 快退").tag("seek"); Text("播放 / 暂停").tag("play"); Text("无").tag("none") }
-                Toggle("全屏上下滑动调整音量和亮度", isOn: $swipeLevels)
-                Toggle("双指缩放画面", isOn: $pinch)
-                Toggle("锁定时允许长按和双击操作", isOn: $lockGestures)
-            } header: { Text("手势操作") } footer: {
-                Text("左半边上下滑调亮度，右半边调音量。双指张开填充屏幕，捏合恢复。")
+            )
+
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .glass(in: Circle(), interactive: true)
+                    .contentShape(Circle())
             }
-            Section {
-                Picker("默认播放速度", selection: $defaultRate) {
-                    ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { Text("\($0, specifier: "%g")x").tag($0) }
-                }
-                Toggle("长按快进", isOn: $longPress)
-                Picker("默认长按倍速", selection: $longRate) {
-                    ForEach([1.5, 2.0, 2.5, 3.0], id: \.self) { Text("\($0, specifier: "%g")x").tag($0) }
-                }
-                Toggle("快进时左右滑动调整速度", isOn: $longSlide)
-                Toggle("快进时向上滑动锁定", isOn: $longLock)
-                Picker(selection: $longRestore) {
-                    Text("长按前速度").tag("prev"); Text("1.0x").tag("one")
-                } label: { SettingRowLabel(title: "长按松手时恢复至", detail: "松开后回到长按前的播放速度") }
-            } header: { Text("倍速与快进") }
-        }.glassRows() }.glassPage()
+            .buttonStyle(.plain)
+            .padding(.leading, 16)
+            .padding(.top, 8)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .videoHomeBackdrop685()
+    }
+
+    private var chevron693: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.35))
+    }
+    private func secondsRow693(title: String, value: Binding<Int>, options: [Int]) -> some View {
+        PlainRow687(title: title) {
+            Menu {
+                ForEach(options, id: \.self) { v in Button("\(v) 秒") { value.wrappedValue = v } }
+            } label: { MenuValue684("\(value.wrappedValue) 秒") }
+        }
+    }
+    private func rateRow693(title: String, value: Binding<Double>, options: [Double]) -> some View {
+        PlainRow687(title: title) {
+            Menu {
+                ForEach(options, id: \.self) { v in Button("\(v, specifier: "%g")x") { value.wrappedValue = v } }
+            } label: { MenuValue684(String(format: "%gx", value.wrappedValue)) }
+        }
     }
 }
 
 struct PlayerButtonsPage: View {
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("ctl.btnSkipMarks") private var marks = true
     @AppStorage("ctl.btnSub") private var sub = true
     @AppStorage("ctl.btnAudio") private var audio = true
     @AppStorage("ctl.btnSpeed") private var speed = true
     var body: some View {
-        Form { Group {
-            Section {
-                Toggle("片头片尾 按钮", isOn: $marks)
-                Toggle("字幕 按钮", isOn: $sub)
-                Toggle("音轨 按钮", isOn: $audio)
-                Toggle("倍速 按钮", isOn: $speed)
-            } footer: { Text("控制播放器右上角显示哪些按钮。") }
-        }.glassRows() }.glassPage()
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("播放器按钮")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .padding(.top, 8)
+                    SectionHeader684("播放器按钮")
+                    Card684 {
+                        PlainToggleRow687(title: "片头片尾按钮", isOn: $marks)
+                        CardDivider687()
+                        PlainToggleRow687(title: "字幕按钮", isOn: $sub)
+                        CardDivider687()
+                        PlainToggleRow687(title: "音轨按钮", isOn: $audio)
+                        CardDivider687()
+                        PlainToggleRow687(title: "倍速按钮", isOn: $speed)
+                    }
+                    Caption687("控制播放器右上角显示哪些按钮。")
+                    Color.clear.frame(height: 120)
+                }
+            }
+            .scrollIndicators(.hidden)
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 40)
+                    Color.black
+                }
+            )
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .glass(in: Circle(), interactive: true)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 16)
+            .padding(.top, 8)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .videoHomeBackdrop685()
     }
 }
 
@@ -428,20 +1294,29 @@ struct SourceCard: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(name).font(.title3.weight(.heavy)).foregroundStyle(accent)
-                Spacer(minLength: 0)
-                Text(detail).font(.caption).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
+            VStack(alignment: .leading) {
+                HStack(alignment: .top) {
+                    Text(name).font(.system(size: 24, weight: .bold)).foregroundStyle(accent)
+                    Spacer()
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 20))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.black, .white)
+                    }
+                }
+                Spacer(minLength: 16)
+                Text(detail).font(.system(size: 14)).foregroundStyle(.white.opacity(0.9))
+                    .multilineTextAlignment(.leading).lineLimit(2)
             }
-            .padding(10)
-            .frame(width: 150, height: 88, alignment: .leading)
-            .background(color, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Color.white : Color.clear, lineWidth: 3))
-            .overlay(alignment: .topTrailing) {
-                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white).padding(8) }
-            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(color))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(.white, lineWidth: selected ? 3 : 0))
         }
         .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.15), value: selected)
     }
 }
 
@@ -456,11 +1331,11 @@ struct StorageCard: View {
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("空间占用").foregroundStyle(.secondary)
+                Text("空间占用").font(.system(size: 17)).foregroundStyle(.white.opacity(0.6))
                 Spacer()
-                Text(parts.isEmpty ? "计算中…" : fmt(total)).font(.headline.monospacedDigit())
+                Text(parts.isEmpty ? "计算中…" : fmt(total)).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).monospacedDigit()
             }
             GeometryReader { g in
                 HStack(spacing: 3) {
@@ -474,21 +1349,22 @@ struct StorageCard: View {
                 }
                 .clipShape(Capsule())
             }
-            .frame(height: 15)
+            .frame(height: 12)
             HStack(spacing: 0) {
                 ForEach(Array(parts.enumerated()), id: \.element.id) { i, p in
                     if i > 0 { Spacer(minLength: 6) }
                     HStack(spacing: 4) {
                         Circle().fill(p.color).frame(width: 8, height: 8)
-                        Text(p.id).font(.footnote).lineLimit(1).fixedSize()
+                        Text(p.id).font(.system(size: 13)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).fixedSize()
                     }
                 }
             }
             .minimumScaleFactor(0.7)
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
+        .padding(18)
         .contentShape(Rectangle())
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(white: 0.09)))
+        .padding(.horizontal, 16)
         .task { await measure() }
     }
 
@@ -515,9 +1391,9 @@ struct StorageCard: View {
             let lib = ["library.json", "tmdb-cache.json", "scan"].reduce(Int64(0)) { $0 + size(sup.appendingPathComponent($1)) }
                 + ((try? fm.attributesOfItem(atPath: sup.appendingPathComponent("library.json").path)[.size] as? Int64) ?? 0) * 0
             let other = max(0, all - video - images - downloads - ai - lib)
-            return [Part(id: "视频", color: .indigo, bytes: video), Part(id: "图片", color: .orange, bytes: images),
-                    Part(id: "资源库", color: .blue, bytes: lib), Part(id: "下载", color: .green, bytes: downloads),
-                    Part(id: "AI 模型", color: .cyan, bytes: ai), Part(id: "其他", color: .gray, bytes: other)]
+            return [Part(id: "视频", color: Color(red: 0.42, green: 0.40, blue: 0.95), bytes: video), Part(id: "图片", color: Color(red: 0.96, green: 0.60, blue: 0.26), bytes: images),
+                    Part(id: "资源库", color: Color(red: 0.25, green: 0.52, blue: 0.98), bytes: lib), Part(id: "下载", color: Color(red: 0.30, green: 0.80, blue: 0.40), bytes: downloads),
+                    Part(id: "AI 模型", color: Color(red: 0.35, green: 0.78, blue: 0.98), bytes: ai), Part(id: "其他", color: .white.opacity(0.35), bytes: other)]
         }.value
         parts = r
     }
@@ -582,25 +1458,41 @@ struct StorageDetailView: View {
     private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize", "music-artwork", "music-blur", "myz-models", "myz-ai", "myz-scrape", "colorized"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
+    // 703 按 696 子页骨架（背景随主页 videoHomeBackdrop685），真实测量/单项清理/清理全部全保留
     var body: some View {
-        Form { Group {
-            Section {
-                ForEach(rows) { r in
-                    HStack {
-                        Text(r.id)
-                        Spacer()
-                        Text(fmt(r.bytes)).foregroundStyle(.secondary).monospacedDigit()
+        SubpageScaffold696(title: "存储与缓存") {
+            Card684 {
+                if rows.isEmpty {
+                    PlainRow687(title: "正在测量…") { ProgressView().tint(.green) }
+                } else {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { idx, r in
+                        if idx > 0 { CardDivider687() }
+                        PlainRow687(title: r.id) {
+                            Text(fmt(r.bytes))
+                                .font(.system(size: 17).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.6))
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { ask = r }
+                        .onLongPressGesture { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); ask = r }
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture { ask = r }
-                    .onLongPressGesture { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); ask = r }
                 }
-            } footer: { Text("长按或点按某一项可单独清理。") }
-            Section {
-                Button(role: .destructive) { askAll = true } label: { Text("清理全部缓存").frame(maxWidth: .infinity) }
-            } footer: { Text("清理海报、图片、音乐封面、视频、字幕、阅读和数据请求缓存（清掉海报后首页会重新下载）；文档、下载和 AI 模型不受影响。") }
-        }.glassRows() }.glassPage()
-        .navigationTitle("存储与缓存").navigationBarTitleDisplayMode(.inline)
+            }
+            .padding(.top, 8)
+            Caption687("长按或点按某一项可单独清理。")
+
+            Card684 {
+                Button(role: .destructive) { askAll = true } label: {
+                    Text("清理全部缓存")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 16)
+            Caption687("清理海报、图片、音乐封面、视频、字幕、阅读和数据请求缓存（清掉海报后首页会重新下载）；文档、下载和 AI 模型不受影响。")
+        }
         .task { await measure() }
         .alert("要清理 \(ask?.id ?? "") 吗？", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } })) {
             Button("取消", role: .cancel) { ask = nil }
@@ -687,7 +1579,7 @@ struct StorageDetailView: View {
 }
 
 
-// MARK: - 多设备同步
+// MARK: - 699 多设备同步（按用户 SwiftUI，骨架 SubpageScaffold696 背景随主页，真实功能全保留）
 
 struct SyncSettingsView: View {
     @ObservedObject private var sync = LibrarySync.shared
@@ -695,40 +1587,108 @@ struct SyncSettingsView: View {
     @State private var busy = false
     @State private var resolved = false
 
+    private var primaryLabel699: String {
+        if sync.primaryChoice.isEmpty {
+            return "自动（\(sync.primary?.name ?? "无可写网盘")）"
+        }
+        return sync.writableSources.first { SyncDrive.identity($0) == sync.primaryChoice }?.name
+            ?? "自动（\(sync.primary?.name ?? "无可写网盘")）"
+    }
+
     var body: some View {
-        Form { Group {
-            Section {
-                Toggle("在网盘里保存片库快照", isOn: $sync.enabled)
-            } footer: {
-                Text("刮削结果存在各网盘根目录的隐藏文件夹 .harkplayer 里。另一台设备登录同一个账号时直接读取，不用再全盘扫描。支持 115、阿里云盘、百度网盘、123 云盘、OneDrive、Dropbox、Box、pCloud、Yandex、WebDAV、CloudDrive2、SMB。写入间隔：115 至少 10 分钟，其他网盘至少 5 分钟，WebDAV 和 SMB 至少 3 分钟。夸克、光鸭、Emby、Jellyfin 和分享链接只存本机。阿里云盘需要重新扫码登录一次，才能获得写入权限。")
+        SubpageScaffold696(title: "多设备同步") {
+            Card684 {
+                PlainToggleRow687(title: "在网盘里保存片库快照", isOn: $sync.enabled)
             }
-            if sync.enabled {
-                Section {
-                    Picker("主盘", selection: $sync.primaryChoice) {
-                        Text("自动（\(sync.primary?.name ?? "无可写网盘")）").tag("")
-                        ForEach(sync.writableSources) { s in
-                            if let id = SyncDrive.identity(s) { Text(s.name).tag(id) }
-                        }
-                    }
-                } footer: {
-                    Text("播放进度、收藏、待看和已看只存在主盘里的一个小文件，按更新时间取新。")
+            .padding(.top, 8)
+            Caption687("刮削结果存在网盘根目录的 .harkplayer 里，另一台设备登录同一账号时直接读取，不用再全盘扫描。")
+
+            Card684 {
+                NavigationLink { SupportedDrivesView699() } label: {
+                    PlainRow687(title: "支持的网盘与写入间隔") { chevron699 }
+                        .contentShape(Rectangle())
                 }
-                Section {
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 12)
+
+            Group {
+                SectionHeader684("播放记录")
+                Card684 {
+                    PlainRow687(title: "主盘") {
+                        Menu {
+                            Picker("主盘", selection: $sync.primaryChoice) {
+                                Text("自动（\(sync.primary?.name ?? "无可写网盘")）").tag("")
+                                ForEach(sync.writableSources) { s in
+                                    if let id = SyncDrive.identity(s) { Text(s.name).tag(id) }
+                                }
+                            }
+                        } label: { MenuValue684(primaryLabel699) }
+                    }
+                    CardDivider687()
                     Button {
                         busy = true
                         Task { await sync.syncNow(); busy = false }
                     } label: {
-                        HStack { Text("立即同步"); Spacer(); if busy { ProgressView() } }
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("立即同步")
+                                    .font(.system(size: 17, weight: .medium))
+                                    .foregroundStyle(.green)
+                                Text(busy ? "正在同步…" : (sync.status.isEmpty ? "还没有同步记录" : sync.status))
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.white.opacity(0.45))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                            if busy { ProgressView().tint(.green) }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .disabled(busy)
-                    if !sync.status.isEmpty {
-                        Text(sync.status).font(.footnote).foregroundStyle(.secondary)
+                }
+                Caption687("播放进度、收藏、待看和已看只存在主盘里的一个小文件，按更新时间取新。")
+            }
+            .disabled(!sync.enabled)
+            .opacity(sync.enabled ? 1 : 0.4)
+            .animation(.easeOut(duration: 0.2), value: sync.enabled)
+        }
+        .id(resolved)
+        .task { await CloudSync.resolve(); resolved = true }
+    }
+
+    private var chevron699: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.35))
+    }
+}
+
+// MARK: - 699 支持的网盘（二级页，间隔与 LibrarySync.writeGap 真实口径一致）
+struct SupportedDrivesView699: View {
+    private let rows699: [(String, String)] = [
+        ("115 网盘", "≥ 10 分钟"),
+        ("阿里云盘", "≥ 5 分钟"), ("百度网盘", "≥ 5 分钟"), ("123 云盘", "≥ 5 分钟"),
+        ("OneDrive", "≥ 5 分钟"), ("Dropbox", "≥ 5 分钟"), ("Box", "≥ 5 分钟"),
+        ("pCloud", "≥ 5 分钟"), ("Yandex", "≥ 5 分钟"),
+        ("CloudDrive2", "≥ 3 分钟"), ("WebDAV", "≥ 3 分钟"), ("SMB", "≥ 3 分钟"),
+    ]
+
+    var body: some View {
+        SubpageScaffold696(title: "支持的网盘") {
+            SectionHeader684("可写入快照 · 写入间隔")
+            Card684 {
+                ForEach(Array(rows699.enumerated()), id: \.offset) { i, r in
+                    if i > 0 { CardDivider687() }
+                    PlainRow687(title: r.0) {
+                        Text(r.1).foregroundStyle(.white.opacity(0.5))
                     }
                 }
             }
-        }.glassRows() }.glassPage()
-        .navigationTitle("多设备同步")
-        .id(resolved)
-        .task { await CloudSync.resolve(); resolved = true }
+            Caption687("夸克、光鸭、Emby、Jellyfin 和分享链接只存本机。阿里云盘需要重新扫码登录一次，才能获得写入权限。")
+        }
     }
 }

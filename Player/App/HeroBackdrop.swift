@@ -93,6 +93,15 @@ struct VideoPosterBackdrop566: View {
     }
 }
 
+extension View {
+    /// 685 影视设置及子页：与影视主页共用大海报引擎背景（跟随主页轮播），
+    /// Form/List 隐藏系统滚动底，玻璃行保留；无海报时引擎层透明露深色兜底。
+    func videoHomeBackdrop685() -> some View {
+        scrollContentBackground(.hidden)
+            .background { VideoSharedBackdrop565() }
+    }
+}
+
 /// 共用背景层本体（无喂图）：深色兜底 + 引擎当前帧/预览色，
 /// 引擎无帧时透明露深色。文件源/服务器/设置三页直接挂它。
 struct VideoSharedBackdrop565: View {

@@ -3,6 +3,7 @@ import SwiftUI
 /// 设置 › 资源库: library counts, rescan / refresh online data, cache sizes, and which folders feed the library.
 struct LibraryManageView: View {
     @EnvironmentObject var library: LibraryStore
+    @Environment(\.dismiss) private var dismiss695
     @ObservedObject private var sourceStore = SourceStore.shared
     @State private var mediaCache: Int64 = 0
     @State private var subCache: Int64 = 0
@@ -13,87 +14,115 @@ struct LibraryManageView: View {
     private var shows: Int { library.items.filter { $0.tmdbId != nil && $0.isTV }.count }
     private var others: Int { library.items.filter { $0.tmdbId == nil }.count }
     private var fileCount: Int { library.items.reduce(0) { $0 + $1.files.count } }
-    private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
-        Form { Group {
-            Section {
-                VStack(spacing: 12) {
-                    Text("媒体库").font(.headline)
-                    HStack(spacing: 10) {
-                        countTile(movies, "电影"); countTile(shows, "电视剧"); countTile(others, "其他")
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("资源库")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .padding(.top, 8)
+
+                    SectionHeader684("媒体库")
+                    HStack(spacing: 12) {
+                        StatTile695(value: movies, label: "电影")
+                        StatTile695(value: shows, label: "电视剧")
+                        StatTile695(value: others, label: "其他")
                     }
-                    (Text("总视频文件数：").foregroundStyle(.secondary) + Text("\(fileCount)").foregroundStyle(.green))
-                        .font(.subheadline)
-                    if let d = library.lastScan {
-                        Text("上次更新时间：\(d.formatted(.dateTime.year().month().day().hour().minute()))")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+
+                    Text("共 \(fileCount.formatted()) 个视频文件" + (library.lastScan.map { " · 更新于 \($0.formatted(.dateTime.month().day().hour().minute()))" } ?? ""))
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 10)
+                        .padding(.bottom, 16)
+
+                    Card684 {
+                        ActionRow695(title: library.scanning ? "正在扫描…" : "重新扫描文件", busy: library.scanning) {
+                            Task { await library.scan(force: true, manual: true) }
+                        }
+                        CardDivider687()
+                        ActionRow695(title: library.refreshingOnline ? "正在刷新…" : "刷新在线影视数据",
+                                     busy: library.refreshingOnline, disabled: library.scanning) {
+                            Task { await library.refreshOnlineData() }
+                        }
+                        CardDivider687()
+                        NavigationLink { ScanLogView() } label: {
+                            PlainRow687(title: "刮削日志") { chevron695 }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, 8)
 
-                Button {
-                    Task { await library.scan(force: true, manual: true) }
-                } label: {
-                    HStack { Text(library.scanning ? "正在扫描…" : "重新扫描文件"); if library.scanning { Spacer(); ProgressView() } }
-                }
-                .tint(.green).disabled(library.scanning)
+                    SectionHeader684("缓存")
+                    Card684 {
+                        CacheRow695(title: "图片和视频数据", bytes: mediaCache) { askClear = "media" }
+                        CardDivider687()
+                        CacheRow695(title: "字幕文件", bytes: subCache) { askClear = "subs" }
+                    }
 
-                Button {
-                    Task { await library.refreshOnlineData() }
-                } label: {
-                    HStack { Text(library.refreshingOnline ? "正在刷新…" : "刷新在线影视数据"); if library.refreshingOnline { Spacer(); ProgressView() } }
-                }
-                .tint(.green).disabled(library.scanning || library.refreshingOnline)
-
-                NavigationLink { ScanLogView() } label: { Text("刮削日志") }
-                HStack {
-                    Text("缓存图片和视频数据 (\(fmt(mediaCache)))")
-                    Spacer()
-                    Button("清除") { askClear = "media" }.tint(.green).buttonStyle(.borderless)
-                }
-                HStack {
-                    Text("缓存字幕文件 (\(fmt(subCache)))")
-                    Spacer()
-                    Button("清除") { askClear = "subs" }.tint(.green).buttonStyle(.borderless)
-                }
-            }
-
-            ForEach(sourceGroups, id: \.0.id) { src, folders in
-                Section {
-                    ForEach(folders) { f in
-                        Button { removeFolder = f } label: {
-                            HStack {
-                                Text(f.dir.meta["root"] == "1" ? "全部" : f.dir.name).foregroundStyle(.primary)
-                                Spacer()
-                                Image(systemName: "checkmark.square.fill").font(.title2).foregroundStyle(.green)
+                    ForEach(Array(sourceGroups.enumerated()), id: \.element.0.id) { gi, group in
+                        SectionHeader684(gi == 0 ? "文件源 · \(group.0.name)" : group.0.name)
+                        Card684 {
+                            ForEach(Array(group.1.enumerated()), id: \.element.id) { idx, f in
+                                if idx > 0 { CardDivider687() }
+                                PlainToggleRow687(
+                                    title: f.dir.meta["root"] == "1" ? "全部" : f.dir.name,
+                                    subtitle: isDuplicate695(f, in: group.1) ? f.dir.path : nil,
+                                    isOn: Binding(get: { true }, set: { if !$0 { removeFolder = f } }))
                             }
                         }
                     }
-                } header: {
-                    if src.id == sourceGroups.first?.0.id {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("文件源").font(.headline).foregroundStyle(.primary).frame(maxWidth: .infinity)
-                            Text(src.name)
+                    if sourceGroups.isEmpty {
+                        SectionHeader684("文件源")
+                        Card684 {
+                            Text("还没有添加到媒体库的文件夹。到「文件源」里长按文件夹，选择「添加到媒体库」。")
+                                .font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(16)
                         }
-                    } else { Text(src.name) }
+                    }
+                    Caption687("关闭开关会把文件夹从媒体库移除，网盘里的文件不受影响。")
+
+                    Color.clear.frame(height: 120)
                 }
             }
-            if sourceGroups.isEmpty {
-                Section("文件源") {
-                    Text("还没有添加到媒体库的文件夹。到「文件源」里长按文件夹，选择「添加到媒体库」。")
-                        .font(.footnote).foregroundStyle(.secondary)
+            .scrollIndicators(.hidden)
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 40)
+                    Color.black
                 }
+            )
+
+            Button { dismiss695() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .glass(in: Circle(), interactive: true)
+                    .contentShape(Circle())
             }
-        }.glassRows() }.glassPage()
-        .navigationTitle("资源库").navigationBarTitleDisplayMode(.inline)
+            .buttonStyle(.plain)
+            .padding(.leading, 16)
+            .padding(.top, 8)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .videoHomeBackdrop685()
         .task { await measure() }
-        .alert(askClear == "subs" ? "要清除字幕缓存吗？" : "要清除图片和视频缓存吗？",
-               isPresented: Binding(get: { askClear != nil }, set: { if !$0 { askClear = nil } })) {
-            Button("取消", role: .cancel) { askClear = nil }
+        .confirmationDialog(askClear == "subs" ? "清除字幕缓存？" : "清除图片和视频缓存？",
+               isPresented: Binding(get: { askClear != nil }, set: { if !$0 { askClear = nil } }),
+               titleVisibility: .visible) {
             Button("清除", role: .destructive) { clear(askClear ?? ""); askClear = nil }
+            Button("取消", role: .cancel) { askClear = nil }
         } message: {
-            if askClear == "media" { Text("海报会在下次打开时重新下载。") }
+            Text(askClear == "subs" ? "字幕会在下次播放时重新下载。" : "海报和剧照会在下次浏览时重新下载。")
         }
         .alert("从媒体库移除「\(removeFolder?.dir.name ?? "")」吗？",
                isPresented: Binding(get: { removeFolder != nil }, set: { if !$0 { removeFolder = nil } })) {
@@ -102,20 +131,21 @@ struct LibraryManageView: View {
         } message: { Text("只会从媒体库移除，网盘里的文件不受影响。") }
     }
 
+    private var chevron695: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.35))
+    }
+
+    private func isDuplicate695(_ f: LibraryFolder, in folders: [LibraryFolder]) -> Bool {
+        folders.filter { $0.dir.name == f.dir.name }.count > 1
+    }
+
     private var sourceGroups: [(MediaSource, [LibraryFolder])] {
         var order: [UUID] = []
         var map: [UUID: [LibraryFolder]] = [:]
         for f in library.folders { if map[f.sourceId] == nil { order.append(f.sourceId) }; map[f.sourceId, default: []].append(f) }
         return order.compactMap { id in sourceStore.source(id).map { ($0, map[id] ?? []) } }
-    }
-
-    private func countTile(_ n: Int, _ label: String) -> some View {
-        VStack(spacing: 4) {
-            Text("\(n)").font(.title2.weight(.semibold)).foregroundStyle(.green).monospacedDigit()
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity).padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.tertiarySystemGroupedBackground)))
     }
 
     nonisolated private static func size(_ u: URL) -> Int64 {
@@ -157,5 +187,70 @@ struct LibraryManageView: View {
             empty(fm.temporaryDirectory.appendingPathComponent("subs"))
         }
         Task { await measure() }
+    }
+}
+
+// MARK: - 695 资源库组件（按用户 SwiftUI）
+struct StatTile695: View {
+    let value: Int
+    let label: String
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(value.formatted())
+                .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.green)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            Text(label)
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.55))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .background(Color(white: 0.16).opacity(0.85), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.06), lineWidth: 0.5))
+    }
+}
+
+struct ActionRow695: View {
+    let title: String
+    var busy = false
+    var disabled = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(title).font(.system(size: 17, weight: .medium)).foregroundStyle(.green)
+                Spacer()
+                if busy { ProgressView().tint(.green) }
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy || disabled)
+        .opacity(disabled && !busy ? 0.4 : 1)
+    }
+}
+
+struct CacheRow695: View {
+    let title: String
+    let bytes: Int64
+    let onClear: () -> Void
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).font(.system(size: 17)).foregroundStyle(.white)
+            Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                .font(.system(size: 17).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.45))
+            Spacer()
+            Button("清除", action: onClear)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(bytes > 0 ? Color.green : Color.white.opacity(0.25))
+                .disabled(bytes == 0)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 56)
     }
 }

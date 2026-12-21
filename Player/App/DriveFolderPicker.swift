@@ -181,7 +181,7 @@ private struct PickerDirList: View {
                     ForEach(dirs) { d in row(d) }
                 }
             }
-        }.glassRows() }.glassPage()
+        }.glassRows() }.videoHomeBackdrop685()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task { if dirs.isEmpty { await load() } }

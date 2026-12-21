@@ -131,7 +131,7 @@ struct MusicFlatPodiumStep466: View {
             ?? Color.white.opacity(rank == 1 ? 0.20 : 0.13)
         let lum: Double = pal.map { 0.2126 * $0.r + 0.7152 * $0.g + 0.0722 * $0.b } ?? 0
         Text("\(rank)")
-            .font(.system(size: (rank == 1 ? 28 : 24) * scale, weight: .heavy))
+            .font(.system(size: 30 * scale, weight: .black)) // 682 台内数字30 black
             .monospacedDigit()
             .foregroundStyle(flat644 || medal648 ? Color.white.opacity(rank == 1 ? 0.94 : 0.85)
                              : (lum > 0.62 ? Color.black.opacity(0.78)
@@ -151,13 +151,10 @@ struct MusicFlatPodiumStep466: View {
                                   Color(red: 0x9C / 255, green: 0x6A / 255, blue: 0x43 / 255)]),
                         startPoint: .top, endPoint: .bottom))
                 } else if flat644 {
-                    shape.fill(LinearGradient(
-                        colors: rank == 1
-                            ? [Color(red: 0xC9 / 255, green: 0xA8 / 255, blue: 0x6A / 255),
-                               Color(red: 0xA8 / 255, green: 0x86 / 255, blue: 0x4C / 255)]
-                            : [Color(red: 0x7D / 255, green: 0x9A / 255, blue: 0x62 / 255),
-                               Color(red: 0x5F / 255, green: 0x7D / 255, blue: 0x4A / 255)],
-                        startPoint: .top, endPoint: .bottom))
+                    // 682 主页金/绿实色（排行页 medal648 金银铜不变）
+                    shape.fill(rank == 1
+                        ? Color(red: 0.72, green: 0.60, blue: 0.37)
+                        : Color(red: 0.44, green: 0.56, blue: 0.32))
                 } else {
                     MusicGlassSurface(shape: shape, tint: tint, clear: true)
                 }

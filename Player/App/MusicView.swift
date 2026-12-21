@@ -397,8 +397,8 @@ struct MusicHomeView: View {
                                    deleteGroups = store.deleteGroups(pickedTracks)
                                    askDelete = true
                                },
-                               mergeCount: tab == 0 ? picked.count : 0,
-                               onMerge: tab == 0 ? { store.mergeAlbums(Array(picked)); endSelect() } : nil)
+                               mergeCount: [0, 7].contains(tab) ? picked.count : 0,   // 690 OST 页同专辑页可多选合并为一张
+                               onMerge: [0, 7].contains(tab) ? { store.mergeAlbums(Array(picked)); endSelect() } : nil)
             }
         }
         .alert(deleteTitle, isPresented: $askDelete) {

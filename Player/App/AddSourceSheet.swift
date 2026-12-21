@@ -69,16 +69,9 @@ struct AddSourceSheet: View {
             }
             .containerBackground(.clear, for: .navigation)
         }
-        .appBackground()   // 1.23.129 统一背景
+        .background { VideoSharedBackdrop565() }   // 686 背景随影视主页
         .sheetSize623(.fixed)   // 623 固定62%可上拉large
-        .presentationBackground {
-            // 液态玻璃 2.0：真 Glass.clear 清玻璃 + 中性海军蓝 tint，旧系统才回退 Material
-            if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(Glass.clear.tint(NeutralNavy447.top.opacity(0.35)), in: Rectangle())
-            } else {
-                Rectangle().fill(.ultraThinMaterial)
-            }
-        }
+        .presentationBackground { VideoSharedBackdrop565() }   // 686 呈现底随影视主页
     }
 
     @ViewBuilder private func rows(_ ks: [SourceKind]) -> some View {
