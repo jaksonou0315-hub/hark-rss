@@ -50,11 +50,22 @@ final class AutoScan {
     }
 }
 
+// 717: Menu 显示当前间隔（Picker 直接塞行里 label 被吃、整行撑开）；真实档位含每 30 分钟保留
 struct AutoScanPicker: View {
     @AppStorage(AutoScan.key) private var minutes = 0
     var body: some View {
-        Picker("自动扫描（不含 115）", selection: $minutes) {
-            ForEach(AutoScan.options, id: \.0) { Text($0.1).tag($0.0) }
+        Menu {
+            Picker("自动扫描", selection: $minutes) {
+                ForEach(AutoScan.options, id: \.0) { Text($0.1).tag($0.0) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(AutoScan.options.first { $0.0 == minutes }?.1 ?? "关闭")
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold))
+            }
+            .font(.system(size: 17))
+            .foregroundStyle(.white.opacity(0.55))
+            .fixedSize()
         }
     }
 }

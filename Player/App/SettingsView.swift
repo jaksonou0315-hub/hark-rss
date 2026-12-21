@@ -38,10 +38,10 @@ struct SettingsView: View {
 
                         SectionHeader684("播放体验")
                         HStack(spacing: 10) {
-                            SettingsTile(title: "播放", icon: "play.fill", tint: .purple) { page = .play }
-                            SettingsTile(title: "音画", icon: "photo.fill", tint: .orange) { page = .av }
-                            SettingsTile(title: "操控", icon: "hand.tap.fill", tint: Color(red: 0.12, green: 0.25, blue: 0.55)) { page = .control }
-                            SettingsTile(title: "AI 字幕", icon: "captions.bubble.fill", tint: .cyan) { page = .ai }
+                            SettingsTile715(title: "播放", icon: "play.fill", gradient: [Color(red: 0.85, green: 0.35, blue: 1.0), Color(red: 0.62, green: 0.20, blue: 0.90)]) { page = .play }
+                            SettingsTile715(title: "音画", icon: "photo.fill", gradient: [Color(red: 1.0, green: 0.72, blue: 0.38), Color(red: 0.95, green: 0.55, blue: 0.20)]) { page = .av }
+                            SettingsTile715(title: "操控", icon: "hand.point.up.left.fill", gradient: [Color(red: 0.25, green: 0.36, blue: 0.75), Color(red: 0.15, green: 0.22, blue: 0.55)]) { page = .control }
+                            SettingsTile715(title: "AI 字幕", icon: "captions.bubble.fill", gradient: [Color(red: 0.50, green: 0.85, blue: 1.0), Color(red: 0.30, green: 0.70, blue: 0.95)]) { page = .ai }
                         }
                         .padding(.horizontal, 16)
 
@@ -127,21 +127,19 @@ struct SettingsView: View {
 
                         SectionHeader684("媒体库")
                         Card684 {
-                            Row684(icon: "film.fill", tint: .blue, title: "影片数量") { value684("\(library.items.count)") }
+                            Row684(icon: "film", tint: .blue, title: "影片数量") { value684("\(library.items.count)") }
                             Divider684()
                             Row684(icon: "folder.fill", tint: .indigo, title: "视频文件") {
                                 value684("\(library.items.reduce(0) { $0 + $1.files.count })")
                             }
                             Divider684()
-                            HStack(spacing: 14) {
-                                IconTile684(icon: "clock.fill", tint: .blue)
+                            Row684(icon: "clock.fill", tint: .blue, title: "自动扫描（不含 115）") {
                                 AutoScanPicker()
-                                    .font(.system(size: 17)).foregroundStyle(.white).tint(.white.opacity(0.6))
                             }
-                            .padding(.horizontal, 16).frame(minHeight: 56)
                             Divider684()
-                            Row684(icon: "checkmark.shield.fill", tint: .mint, title: "115 低频扫描（降低风控）") {
-                                Toggle("", isOn: $low115).labelsHidden().tint(.green)
+                            Row684(icon: "checkmark.shield.fill", tint: .teal, title: "115 低频扫描（降低风控）") {
+                                Toggle("115 低频扫描", isOn: $low115)
+                                    .labelsHidden().toggleStyle(.switch).tint(.green).fixedSize()
                             }
                             Divider684()
                             navRow684("wrench.and.screwdriver.fill", .red, "扫描诊断") { ScanDiagnosticsView() }
@@ -291,7 +289,7 @@ struct Row684<Trailing: View>: View {
         HStack(spacing: 14) {
             IconTile684(icon: icon, tint: tint)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 17)).foregroundStyle(.white).lineLimit(1)
+                Text(title).font(.system(size: 17)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.85).layoutPriority(1)
                 if let subtitle {
                     Text(subtitle).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
@@ -342,25 +340,45 @@ struct PillButton684: View {
     }
 }
 
-/// Square shortcut tile used in 「播放体验」.
-struct SettingsTile: View {
+/// 715 播放体验四格（按用户 PlaybackShortcutsRow 代码）：图标块34/图形17、字14单行自动缩小、四格等宽正方形、深底 #1C1C1E 圆角20、按压缩放。
+struct SettingsTile715: View {
     let title: String
     let icon: String
-    var tint: Color = .purple
+    let gradient: [Color]
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 10) {
-                IconTile684(icon: icon, tint: tint, size: 36)
-                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(LinearGradient(colors: gradient, startPoint: .top, endPoint: .bottom)))
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
             .aspectRatio(1, contentMode: .fit)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(white: 0.09)))
-            .contentShape(RoundedRectangle(cornerRadius: 22))
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255)))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TilePressStyle715())
+    }
+}
+
+private struct TilePressStyle715: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
     }
 }
 
@@ -1638,7 +1656,8 @@ struct SyncSettingsView: View {
                                 Text(busy ? "正在同步…" : (sync.status.isEmpty ? "还没有同步记录" : sync.status))
                                     .font(.system(size: 13))
                                     .foregroundStyle(.white.opacity(0.45))
-                                    .fixedSize(horizontal: false, vertical: true)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
                             }
                             Spacer()
                             if busy { ProgressView().tint(.green) }
