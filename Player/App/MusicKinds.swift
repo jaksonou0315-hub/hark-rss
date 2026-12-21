@@ -147,6 +147,7 @@ struct MusicBookView: View {
                         Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个 · 单曲循环").font(.caption).foregroundStyle(.secondary)
                             .musicStagger(shown, 2, reduceMotion)
                     }
+                    Group {
                     if k.spoken {
                         // 1.23.665 两个主按钮：继续播放白底黑字、从第1集白12%去玻璃亮边，高48
                         HStack(spacing: 10) {
@@ -177,6 +178,7 @@ struct MusicBookView: View {
                         }
                         .glassButton()
                         .controlSize(.regular)
+                    }
                     }
                     .musicStagger(shown, 3, reduceMotion)
                     LazyVStack(spacing: 0) {
