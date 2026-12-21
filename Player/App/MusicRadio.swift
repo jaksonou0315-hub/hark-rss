@@ -84,6 +84,10 @@ struct RadioImportFailure673: Identifiable, Equatable {
     var name: String
     var url: String
     var reason: RadioImportFailReason673
+    /// 680 失败上下文：重试/修改时原样带回（台标/分组/单个添加选的颜色）
+    var logo: String? = nil
+    var group: String? = nil
+    var color: String? = nil
 }
 
 struct RadioImportDuplicate673: Identifiable, Equatable {
@@ -289,10 +293,6 @@ final class RadioStore: ObservableObject {
         save()
     }
 
-    func refreshAll() async {
-        for s in subs { _ = try? await refresh(s.id) }
-    }
-
     func renameSub(_ id: UUID, _ name: String) {
         guard let i = subs.firstIndex(where: { $0.id == id }) else { return }
         let n: String = name.trimmed
@@ -375,9 +375,15 @@ final class RadioStore: ObservableObject {
     }
     func removeAll() { stations = []; subs = []; homeId = nil; favs = []; recents = []; recentAt = [:]; save() }
 
-    /// 解析 M3U：#EXTINF 行带 tvg-logo / group-title，逗号后是台名，下一行是地址。纯地址列表也行。返回新增个数。
-    func importM3U(_ text: String) -> Int {
-        importDetailed673(text).added.count
+    /// 680 EXTINF 台名 = 引号外第一个逗号之后（属性值里有逗号、台名含逗号都不截错）
+    nonisolated static func extinfName673(_ line: String) -> String {
+        var inQuotes = false
+        for i in line.indices {
+            let c: Character = line[i]
+            if c == "\"" { inQuotes.toggle() }
+            else if c == "," && !inQuotes { return String(line[line.index(after: i)...]).trimmed }
+        }
+        return ""
     }
 
     /// 1.23.673 批量粘贴 / M3U 文件详细导入：识别、新增、重复、失败分开记，结果页用。
@@ -405,7 +411,8 @@ final class RadioStore: ObservableObject {
             guard hasPending else { return }
             recognized += 1
             failures.append(RadioImportFailure673(name: pendingName.isEmpty ? "未命名电台" : pendingName,
-                                                  url: "", reason: .badURL))
+                                                  url: "", reason: .badURL,
+                                                  logo: pendingLogo, group: pendingGroup))
             pendingName = ""; pendingLogo = nil; pendingGroup = nil; hasPending = false
         }
 
@@ -414,8 +421,7 @@ final class RadioStore: ObservableObject {
             if line.isEmpty { continue }
             if line.hasPrefix("#EXTINF") {
                 flushPendingFailure()
-                pendingName = line.split(separator: ",", maxSplits: 1).count > 1
-                    ? String(line.split(separator: ",", maxSplits: 1)[1]).trimmed : ""
+                pendingName = Self.extinfName673(line)
                 pendingLogo = attr(line, "tvg-logo")
                 pendingGroup = attr(line, "group-title")
                 hasPending = true
@@ -435,11 +441,13 @@ final class RadioStore: ObservableObject {
             let displayName = n.isEmpty ? (URL(string: u)?.host ?? u) : n
             guard let parsed = URL(string: u), let scheme = parsed.scheme?.lowercased(),
                   !(parsed.host ?? "").isEmpty else {
-                failures.append(RadioImportFailure673(name: displayName, url: u, reason: .badURL))
+                failures.append(RadioImportFailure673(name: displayName, url: u, reason: .badURL,
+                                                      logo: logo, group: group))
                 continue
             }
             guard scheme == "http" || scheme == "https" else {
-                failures.append(RadioImportFailure673(name: displayName, url: u, reason: .unsupported))
+                failures.append(RadioImportFailure673(name: displayName, url: u, reason: .unsupported,
+                                                      logo: logo, group: group))
                 continue
             }
             if let dup = duplicate(of: u) {
@@ -473,7 +481,7 @@ final class RadioStore: ObservableObject {
             let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty { continue }
             if line.hasPrefix("#EXTINF") {
-                name = line.split(separator: ",", maxSplits: 1).count > 1 ? String(line.split(separator: ",", maxSplits: 1)[1]).trimmed : ""
+                name = Self.extinfName673(line)
                 logo = attr(line, "tvg-logo")
                 group = attr(line, "group-title")
             } else if line.hasPrefix("#") {
@@ -821,7 +829,13 @@ enum RadioLogoFetcher {
     /// 台名核心再去 CNR/BCC/CRI 等台网前缀（「CNR 中国之声」→「中国之声」）
     nonisolated private static func chinaCore(_ name: String) -> String {
         var c = coreName(name)
+        let raw: String = name.trimmingCharacters(in: .whitespaces).lowercased()
         for pre in ["cnr", "bcc", "cri", "cctv"] where c.hasPrefix(pre) && c.count > pre.count + 1 {
+            // 680 边界：Crimson 这类英文词以 cri 开头不是 CRI 台网，不剥
+            if raw.hasPrefix(pre) {
+                let rest: String = String(raw.dropFirst(pre.count))
+                if let f = rest.first, f.isASCII && f.isLetter { continue }
+            }
             c = String(c.dropFirst(pre.count))
             break
         }
@@ -1037,29 +1051,6 @@ enum RadioArt {
         return Color(hue: RadioLogo.hue(s.name), saturation: 0.55, brightness: 0.72)
     }
 
-    /// 台标上的两行字：「BCC 中广流行」→（中广流行, BCC）；「Capital FM」→（Capital, FM）；「CNA 938」→（938, CNA）
-    static func faceText(_ name: String) -> (String, String) {
-        let t: String = name.trimmingCharacters(in: .whitespaces)
-        let words: [String] = t.split(separator: " ").map(String.init)
-        if words.count >= 2 {
-            let first: String = words[0]
-            let rest: String = words.dropFirst().joined(separator: " ")
-            let allASCII: Bool = t.allSatisfy { $0.isASCII }
-            if allASCII {
-                let last: String = words[words.count - 1]
-                return (words.dropLast().joined(separator: " "), last)
-            }
-            if first.allSatisfy({ $0.isASCII }) { return (rest, first) }
-            return (first, rest)
-        }
-        let latin = t.prefix { $0.isASCII }
-        if !latin.isEmpty && latin.count < t.count {
-            return (String(t.dropFirst(latin.count)), String(latin))
-        }
-        if latin.isEmpty && t.count > 4 { return (String(t.prefix(4)), String(t.dropFirst(4))) }
-        return (t, "")
-    }
-
     /// 大封面 / 快速切台用的首字母
     static func initial(_ name: String) -> String {
         guard let c = name.trimmingCharacters(in: .whitespaces).first else { return "台" }
@@ -1137,26 +1128,39 @@ struct RadioLogo: View {
         (Color(hex: 0x7D6A58), Color(hex: 0x3F342A)),
     ]
 
+    /// 680 边界：品牌前缀后接英文字母不剥（Crimson 不是 CRI）；「中广/中央人民广播电台」
+    /// 单独成名不剥空；英文主字截 10、副字截 14 不溢出台标；空名兜底「台」。
     static func parse671(_ raw: String) -> (main: String, sub: String) {
         var s: String = raw.trimmingCharacters(in: .whitespaces)
         var brand: String = ""
         for b in ["BCC", "CNR", "CMG", "CRI"] where s.uppercased().hasPrefix(b) {
-            brand = b; s = String(s.dropFirst(b.count)).trimmingCharacters(in: .whitespaces)
+            let rest: String = String(s.dropFirst(b.count))
+            if let f = rest.first, f.isASCII && f.isLetter { continue }
+            brand = b
+            s = rest.trimmingCharacters(in: .whitespaces)
+            break
         }
-        for p in ["中广", "中央人民广播电台"] where s.hasPrefix(p) { s = String(s.dropFirst(p.count)) }
+        if s.isEmpty { return (brand.isEmpty ? "台" : brand, "") }
+        for p in ["中央人民广播电台", "中广"] where s.hasPrefix(p) {
+            let rest: String = String(s.dropFirst(p.count)).trimmingCharacters(in: .whitespaces)
+            if !rest.isEmpty { s = rest }
+            break
+        }
         if s.range(of: "^[A-Za-z]", options: .regularExpression) != nil {
             let parts: [String] = s.split(separator: " ").map(String.init)
             if parts.count >= 2 {
                 let first: String = parts.count >= 3 ? parts.prefix(2).joined(separator: " ") : parts[0]
                 let rest: String = parts.count >= 3 ? parts.dropFirst(2).joined(separator: " ") : parts[1]
-                return (first, brand.isEmpty ? rest : brand)
+                return (String(first.prefix(10)).trimmingCharacters(in: .whitespaces),
+                        brand.isEmpty ? String(rest.prefix(14)).trimmingCharacters(in: .whitespaces) : brand)
             }
-            return (s, brand)
+            return (String(s.prefix(10)), brand)
         }
         for suf in ["广播", "之声", "电台", "台"] where s.hasSuffix(suf) && s.count > suf.count {
             s = String(s.dropLast(suf.count))
         }
-        return (String(s.trimmingCharacters(in: .whitespaces).prefix(2)), brand)
+        let main: String = String(s.trimmingCharacters(in: .whitespaces).prefix(2))
+        return (main.isEmpty ? "台" : main, brand)
     }
 
     static func stableHash671(_ s: String) -> Int {
@@ -1171,23 +1175,6 @@ struct RadioLogo: View {
             .foregroundStyle(Color.white)
             .shadow(color: Color.black.opacity(0.3), radius: size * 0.03, y: size * 0.01)
             .frame(width: size, height: size)
-    }
-}
-
-/// 台标左上角的 ((•)) 小标
-struct RadioBadge: View {
-    var size: CGFloat
-    /// 1.23.279 浅色台标上的小标：图标色 / 底色跟着渐变
-    var ink: Color = .white
-    var fill: Color = Color.white.opacity(0.24)
-    var body: some View {
-        Image(systemName: "dot.radiowaves.left.and.right")
-            .font(.system(size: max(size * 0.08, 8), weight: .bold))
-            .foregroundStyle(ink)
-            .padding(.horizontal, max(size * 0.05, 5))
-            .padding(.vertical, max(size * 0.025, 3))
-            .background { MusicGlassSurface(shape: Capsule(), tint: fill) }
-            .overlay { Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.6) }
     }
 }
 

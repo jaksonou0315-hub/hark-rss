@@ -191,6 +191,42 @@ struct PodAddBackground: View {
     var body: some View { PodcastBackground() }
 }
 
+/// 680 播放页深色封面字色自适应：679 背景只压暗 8%，深色封面下深棕字
+/// （ink/ink2）几乎看不见。按封面平均亮度叠奶油遮罩把有效底亮度抬到
+/// 约 0.74：浅封面遮罩≈0 保持 679 原样，黑封面遮罩 0.77 深字仍可读；
+/// 布局/字色/玻璃不动。亮度 24x24 采样按封面缓存，不逐帧重算。
+@MainActor
+enum PodCoverMask680 {
+    private static var cache: [String: (ObjectIdentifier, Double)] = [:]
+
+    static func opacity(cover: String?, image: UIImage) -> Double {
+        let key: String = cover ?? ""
+        let oid = ObjectIdentifier(image)
+        if let hit = cache[key], hit.0 == oid { return hit.1 }
+        let base: Double = luminance(image) * 0.92   // 已叠黑 8% 后的亮度
+        let target: Double = 0.74
+        let a: Double = base >= target ? 0 : min(0.80, (target - base) / (0.96 - base))
+        if cache.count > 48 { cache.removeAll() }
+        cache[key] = (oid, a)
+        return a
+    }
+
+    private static func luminance(_ image: UIImage) -> Double {
+        guard let cg = image.cgImage else { return 0.5 }
+        let w: Int = 24, h: Int = 24
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8,
+                                  bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0.5 }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var total: Double = 0
+        for i in stride(from: 0, to: px.count, by: 4) {
+            total += (0.2126 * Double(px[i]) + 0.7152 * Double(px[i + 1]) + 0.0722 * Double(px[i + 2])) / 255
+        }
+        return total / Double(w * h)
+    }
+}
+
 /// 1.23.679 播客播放页背景按用户代码 podcastPlayerBackground(cover:)：
 /// 当前单集封面（无则节目封面）原比例铺满、模糊 60、黑压暗 8%；
 /// 封面没加载到/没有封面时退回麦克风图模糊 22 压暗 3%，切集旧封面
@@ -218,6 +254,9 @@ struct PodcastPlayerBackground679: View {
                         .clipped()
                         .blur(radius: 60, opaque: true)
                         .overlay(Color.black.opacity(0.08))
+                        // 680 深色封面奶油遮罩（亮度自适应，浅封面为 0）
+                        .overlay(PodAddTheme.bg.opacity(
+                            PodCoverMask680.opacity(cover: cover, image: img)))
                 }
                 .ignoresSafeArea()
                 .transition(.opacity)

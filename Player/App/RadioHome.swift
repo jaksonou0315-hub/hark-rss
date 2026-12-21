@@ -143,9 +143,9 @@ struct MusicRadioSection: View {
         if !cats.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    RadioChip(title: "全部", on: cat == "全部", compact: true) { cat = "全部" }
+                    RadioChip(title: "全部", on: cat == "全部") { cat = "全部" }
                     ForEach(cats, id: \.self) { c in
-                        RadioChip(title: c, on: cat == c, compact: true) { cat = c }
+                        RadioChip(title: c, on: cat == c) { cat = c }
                     }
                 }
                 .padding(.vertical, 2)

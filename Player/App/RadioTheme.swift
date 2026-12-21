@@ -16,24 +16,12 @@ import SwiftUI
 enum RadioPalette {
     /// 玻璃卡片的染色：1.23.281 改成蓝紫冷调（长春花蓝），通透薄玻璃，白字靠柔和阴影
     static let cardTint: Color = Color(red: 0.52, green: 0.56, blue: 0.95).opacity(0.16)
-    /// 长春花蓝（天顶）
-    static let periwinkle: Color = Color(red: 0.48, green: 0.55, blue: 0.93)
     /// 夜蓝紫（背景底色 / 压暗用，代替纯黑，不发灰）
     static let night: Color = Color(red: 0.12, green: 0.13, blue: 0.36)
-    /// 冰川白 / 雾霾蓝玻璃按钮的染色（代替原来的粉色强调）
-    static let iceTint: Color = Color(red: 0.78, green: 0.86, blue: 1.0).opacity(0.22)
-    /// 字的柔和阴影色
-    static let inkShadow: Color = Color(red: 0.10, green: 0.10, blue: 0.32).opacity(0.45)
-    /// 雾霾蓝
-    static let haze: Color = Color(red: 0.56, green: 0.66, blue: 0.79)
     /// 薰衣草紫
     static let lavender: Color = Color(red: 0.72, green: 0.61, blue: 0.94)
-    /// 日落粉
-    static let sunset: Color = Color(red: 0.96, green: 0.60, blue: 0.55)
     /// 冰川白
     static let glacier: Color = Color(red: 0.93, green: 0.95, blue: 0.97)
-    /// 深海蓝
-    static let deepSea: Color = Color(red: 0.11, green: 0.22, blue: 0.37)
     /// 天蓝（渐变按钮起点）
     static let sky: Color = Color(red: 0.42, green: 0.80, blue: 0.98)
     /// 失败提示（日落粉偏红）
@@ -99,13 +87,6 @@ struct RadioBackground: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-}
-
-extension View {
-    /// 674 固定电台背景，内容在上面滚动（用户代码 radioBackground()）
-    func radioBackground() -> some View {
-        self.background(RadioBackground())
     }
 }
 
@@ -350,35 +331,6 @@ struct RadioGradientButton: View {
             .fill(amber ? RadioVintage.amberGradient : RadioPalette.buttonGradient)
             .overlay { Capsule().stroke(Color.white.opacity(0.45), lineWidth: 0.9) }
             .shadow(color: (amber ? RadioVintage.amber : RadioPalette.lavender).opacity(0.45), radius: 16, y: 4)
-    }
-}
-
-/// 玻璃气泡（导入页顶部的大圆：＋ / ！ / 已存在）
-struct RadioGlassBubble<Icon: View>: View {
-    var size: CGFloat = 132
-    /// 1.23.374 添加表单暖棕气泡；结果页 false = 原样子 + 透明清玻璃
-    var warm: Bool = false
-    @ViewBuilder var icon: () -> Icon
-
-    var body: some View {
-        ZStack {
-            // 1.23.373 气泡底走真透明清玻璃（在图标之下），径向高光保留
-            RadioGlassSurface(shape: Circle(), tint: warm ? RadioVintage.glassTint : RadioPalette.lavender.opacity(0.16))
-            Circle()
-                .fill(RadialGradient(colors: warm
-                                     ? [Color.white.opacity(0.30), RadioVintage.amberLight.opacity(0.22), RadioVintage.amber.opacity(0.24)]
-                                     : [Color.white.opacity(0.30), RadioPalette.haze.opacity(0.18), RadioPalette.lavender.opacity(0.22)],
-                                     center: UnitPoint(x: 0.35, y: 0.3), startRadius: 4, endRadius: size * 0.6))
-            Circle().stroke(RadioPalette.rim, lineWidth: 1.4)
-            Ellipse()
-                .fill(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0)], startPoint: .top, endPoint: .bottom))
-                .frame(width: size * 0.52, height: size * 0.26)
-                .offset(x: -size * 0.08, y: -size * 0.27)
-            icon()
-        }
-        .frame(width: size, height: size)
-        .shadow(color: RadioPalette.deepSea.opacity(0.25), radius: 18, y: 8)
-        .accessibilityHidden(true)
     }
 }
 

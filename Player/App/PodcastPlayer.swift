@@ -49,7 +49,6 @@ extension View {
     func podPlayerGlass(_ r: CGFloat) -> some View {
         background { PodPlayerGlassBG(shape: RoundedRectangle(cornerRadius: r, style: .continuous)) }
     }
-    func podPlayerGlassCapsule() -> some View { background { PodPlayerGlassBG(shape: Capsule()) } }
     func podPlayerGlassCircle() -> some View { background { PodPlayerGlassBG(shape: Circle()) } }
 }
 
@@ -87,7 +86,12 @@ struct PodcastPlayerView: View {
         .sheet(isPresented: $showQueue) { PodQueueSheet() }
         .sheet(isPresented: $showShow678) {
             if let x = store.episode(for: player.current) {
-                NavigationStack { PodcastShowView(id: x.show.id) }
+                // 680 sheet 是独立导航栈：不注册 MusicRoute，详情页里
+                // NavigationLink(value: MusicRoute...)（如搜索）点了没反应
+                NavigationStack {
+                    PodcastShowView(id: x.show.id)
+                        .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+                }
             }
         }
     }
@@ -421,6 +425,9 @@ struct PodQueueSheet: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var store = PodcastStore.shared
     @State private var askClear678 = false
+    // 680 原 editMode 常开 .active：拖把手常显但左滑删除被编辑模式吞掉。
+    // 改默认 inactive（左滑删除可用），点「排序」才进 active 显拖把手。
+    @State private var editMode680: EditMode = .inactive
 
     private var upcoming: [MusicTrack] {
         guard player.index + 1 < player.queue.count else { return [] }
@@ -433,6 +440,13 @@ struct PodQueueSheet: View {
                 Text("播放列表").font(.title3.bold())
                 Spacer()
                 Text("接下来 \(upcoming.count) 期").font(.footnote).foregroundStyle(PodAddTheme.ink2)
+                if upcoming.count > 1 {
+                    Button(editMode680.isEditing ? "完成" : "排序") {
+                        withAnimation { editMode680 = editMode680.isEditing ? .inactive : .active }
+                    }
+                    .font(.footnote).foregroundStyle(PodAddTheme.ink2)
+                    .padding(.leading, 10)
+                }
                 if !upcoming.isEmpty {
                     Button("清空") { askClear678 = true }
                         .font(.footnote).foregroundStyle(PodAddTheme.ink2)
@@ -473,6 +487,14 @@ struct PodQueueSheet: View {
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(Color.clear)
+                        // 680 inactive 下左滑删除（active 时走 onDelete 红减号）
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
+                                if let i = upcoming.firstIndex(where: { $0.id == t.id }) {
+                                    player.removeUpcoming678(at: IndexSet(integer: i))
+                                }
+                            } label: { Label("删除", systemImage: "trash") }
+                        }
                     }
                     .onMove { player.moveUpcoming678(from: $0, to: $1) }
                     .onDelete { player.removeUpcoming678(at: $0) }
@@ -482,7 +504,7 @@ struct PodQueueSheet: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .environment(\.editMode, .constant(.active))
+            .environment(\.editMode, $editMode680)
         }
         .foregroundStyle(PodAddTheme.ink)
         .presentationDetents([.fraction(0.7), .large])

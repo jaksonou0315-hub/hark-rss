@@ -246,6 +246,65 @@ struct RadioSep557: View {
     }
 }
 
+/// 680 添加电台组卡内输入行：左图标 + 内容（链接/名称/分类/颜色共用，grouped557 = 已在玻璃组卡内不另加底）
+struct RadioInputRow<Content: View>: View {
+    let icon: String
+    var warm: Bool = false
+    var grouped557: Bool = false
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(warm ? RadioVintage.amberLight : RadioPalette.glacier.opacity(0.85))
+                .frame(width: 24)
+            content()
+                .font(.system(size: 15))
+                .foregroundStyle(warm ? RadioVintage.cream : .white)
+                .tint(warm ? RadioVintage.amberLight : RadioPalette.glacier)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .modifier(RadioInputRowBack680(grouped: grouped557, warm: warm))
+    }
+}
+
+private struct RadioInputRowBack680: ViewModifier {
+    let grouped: Bool
+    let warm: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if grouped { content } else { content.radioGlass(20, tint: warm ? RadioVintage.glassTint : nil) }
+    }
+}
+
+/// 680 添加电台颜色选项圆点：选中白圈 + 对勾（浅色点用深字勾）
+struct RadioColorDot: View {
+    let hex: String
+    let on: Bool
+    private var fill: Color {
+        guard let v = RadioArt.rgb(hex) else { return .gray }
+        return Color(red: v.0, green: v.1, blue: v.2)
+    }
+    private var checkInk: Color {
+        guard let v = RadioArt.rgb(hex) else { return .white }
+        return (0.299 * v.0 + 0.587 * v.1 + 0.114 * v.2) > 0.72 ? RadioVintage.ink : .white
+    }
+    var body: some View {
+        Circle()
+            .fill(fill)
+            .frame(width: 28, height: 28)
+            .overlay {
+                if on {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(checkInk)
+                }
+            }
+            .overlay { Circle().stroke(Color.white.opacity(on ? 1 : 0.28), lineWidth: on ? 2.5 : 1) }
+            .contentShape(Circle())
+    }
+}
+
 /// 当前（或首页 / 第一个）台的颜色
 @MainActor
 enum RadioAccent {
@@ -264,18 +323,10 @@ enum RadioAccent {
 struct RadioChip: View {
     let title: String
     let on: Bool
-    var warm: Bool = false
-    var icon: String? = nil
-    var compact: Bool = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                if let icon {
-                    Image(systemName: icon).font(.system(size: 12, weight: .bold))
-                }
-                Text(title)
-            }
+            Text(title)
             .font(.system(size: 14, weight: on ? .bold : .regular))
             .foregroundStyle(on ? Color(red: 0.16, green: 0.10, blue: 0.03) : .white.opacity(0.85))
             .lineLimit(1).fixedSize()
@@ -676,9 +727,9 @@ struct RadioGridPage: View {
         if !cats.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    RadioChip(title: "全部", on: cat == "全部", warm: true, compact: true) { cat = "全部" }
+                    RadioChip(title: "全部", on: cat == "全部") { cat = "全部" }
                     ForEach(cats, id: \.self) { c in
-                        RadioChip(title: c, on: cat == c, warm: true, compact: true) { cat = c }
+                        RadioChip(title: c, on: cat == c) { cat = c }
                     }
                 }
                 .padding(.horizontal, 2)
@@ -727,7 +778,7 @@ struct RadioGridPage: View {
         }
     }
 
-    private func cell(_ s: RadioStation, side: CGFloat, playing: Bool) -> some View {
+    @ViewBuilder private func cell(_ s: RadioStation, side: CGFloat, playing: Bool) -> some View {
         // 671 全部电台网格：台标去厚框 + 台名居中（去格式字）；整理页原样
         if organize {
             RadioTile(station: s, side: side, playing: playing, onRename: { newName = s.name; renaming = s })
@@ -1091,9 +1142,9 @@ struct RadioOrganize557: View {
         if !cats.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    RadioChip(title: "全部", on: cat == "全部", warm: true, compact: true) { cat = "全部" }
+                    RadioChip(title: "全部", on: cat == "全部") { cat = "全部" }
                     ForEach(cats, id: \.self) { c in
-                        RadioChip(title: c, on: cat == c, warm: true, compact: true) { cat = c }
+                        RadioChip(title: c, on: cat == c) { cat = c }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -1725,25 +1776,27 @@ struct RadioSubsPage: View {
         RadioToast.shared.show(failed.isEmpty ? "订阅已更新" : "\(failed.count) 个订阅更新失败")
     }
 
-    private func addSub672(_ url: URL, _ name: String?) async -> Bool {
+    /// 680 失败原因回给 sheet 内显示（toast 在 sheet 后面看不见），成功 nil
+    private func addSub672(_ url: URL, _ name: String?) async -> String? {
         do {
             let n: Int = try await radio.addSub(url.absoluteString, name: name)
             RadioToast.shared.show("订阅导入了 \(n) 个台")
-            return true
+            return nil
         } catch {
-            RadioToast.shared.show("添加失败：\(error.localizedDescription)")
-            return false
+            return error.localizedDescription
         }
     }
 }
 
 /// 672 添加订阅贴底 320：链接粘贴 + 可选名称 + 琥珀添加，键盘随系统 sheet 上移
 private struct AddSourceSheet672: View {
-    var onAdd: (URL, String?) async -> Bool
+    /// 680 nil = 成功关 sheet；非 nil = 失败原因，留在 sheet 内显示
+    var onAdd: (URL, String?) async -> String?
     @Environment(\.dismiss) private var dismiss
     @State private var link = ""
     @State private var name = ""
     @State private var busy672 = false
+    @State private var error672: String? = nil   // 680 添加失败在 sheet 内显示
     @FocusState private var focused: Bool
 
     private var url672: URL? {
@@ -1784,6 +1837,21 @@ private struct AddSourceSheet672: View {
                 .submitLabel(.done)
                 .onSubmit { submit672() }
 
+            if let error672 {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("添加失败：\(error672)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color(red: 1, green: 0.54, blue: 0.50))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+                .accessibilityLabel("添加失败：\(error672)")
+            }
+
             Button { submit672() } label: {
                 Group {
                     if busy672 { ProgressView().tint(Color(red: 0.16, green: 0.10, blue: 0.03)) }
@@ -1802,8 +1870,10 @@ private struct AddSourceSheet672: View {
         }
         .padding(.horizontal, 16)
         .foregroundStyle(.white)
+        .onChange(of: link) { _, _ in error672 = nil }
+        .onChange(of: name) { _, _ in error672 = nil }
         .onAppear { focused = true }
-        .presentationDetents([.height(320)])
+        .presentationDetents([.height(error672 == nil ? 320 : 372)])   // 680 有错误行时加高，不挤添加键
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(22)
         .presentationBackground(Color(red: 0.11, green: 0.10, blue: 0.10))
@@ -1811,10 +1881,19 @@ private struct AddSourceSheet672: View {
     }
 
     private func submit672() {
-        guard let url = url672, !busy672 else { return }
+        guard !busy672 else { return }
+        guard let url = url672 else {
+            if !link.trimmingCharacters(in: .whitespaces).isEmpty {
+                error672 = "链接格式不对，请粘贴 http / https 开头的 M3U 链接"
+            }
+            return
+        }
         busy672 = true
+        error672 = nil
         Task { @MainActor in
-            if await onAdd(url, name.trimmingCharacters(in: .whitespaces).isEmpty ? nil : name) {
+            if let err = await onAdd(url, name.trimmingCharacters(in: .whitespaces).isEmpty ? nil : name) {
+                error672 = err   // 680 留在 sheet 内显示，链接/名称原样保留可改了重提
+            } else {
                 dismiss()
             }
             busy672 = false
@@ -2315,6 +2394,8 @@ struct RadioImportSheet: View {
     @State private var tab557 = 0   // 1.23.557 顶部切换：0 单个链接 / 1 批量粘贴 / 2 M3U 文件
     @State private var batchText = ""
     @State private var importFile = false
+    @State private var pendingLogo673: String? = nil   // 680 失败重试/修改时保住原台标（只对原链接生效）
+    @State private var pendingLogoURL673: String? = nil
     @FocusState private var urlFocused: Bool
 
     var body: some View {
@@ -2323,7 +2404,7 @@ struct RadioImportSheet: View {
             if case .result(let r) = phase {
                 RadioImportResultView673(result: r, busy: saving,
                                          onPlay: { open($0) },
-                                         onRetry: { retryFailures673($0, single: r.isSingle) },
+                                         onRetry: { retryFailures673($0, original: r) },   // 680 带原结果合并统计
                                          onEdit: { editFailure673($0) },
                                          onAddMore: { addMore673() },
                                          onDone: { dismiss() },
@@ -2657,10 +2738,12 @@ struct RadioImportSheet: View {
             showSingleDup673(d)
             return
         }
-        guard radio.add(name: name, url: u, group: cat, color: color), let added = radio.station(url: u) else {
+        let logo673: String? = pendingLogoURL673 == u ? pendingLogo673 : nil
+        guard radio.add(name: name, url: u, logo: logo673, group: cat, color: color), let added = radio.station(url: u) else {
             showSingleFail673(u, "链接格式不对")
             return
         }
+        pendingLogo673 = nil; pendingLogoURL673 = nil
         withAnimation(.snappy) {
             phase = .result(RadioImportResult673(recognized: 1, added: [added], duplicates: [],
                                                  failures: [], isSingle: true, category: cat))
@@ -2669,7 +2752,9 @@ struct RadioImportSheet: View {
 
     private func showSingleFail673(_ u: String, _ why: String) {
         let f = RadioImportFailure673(name: name.trimmed.isEmpty ? u : name.trimmed, url: u,
-                                      reason: .fromProbe673(why))
+                                      reason: .fromProbe673(why),
+                                      logo: pendingLogoURL673 == u ? pendingLogo673 : nil,
+                                      group: cat, color: color)   // 680 重试/修改不丢分类/颜色/台标
         withAnimation(.snappy) {
             phase = .result(RadioImportResult673(recognized: 1, added: [], duplicates: [],
                                                  failures: [f], isSingle: true))
@@ -2677,6 +2762,7 @@ struct RadioImportSheet: View {
     }
 
     private func showSingleDup673(_ d: RadioStation) {
+        pendingLogo673 = nil; pendingLogoURL673 = nil
         let dup = RadioImportDuplicate673(station: d, whereIs: radio.isFav(d.id) ? "收藏" : "全部电台")
         withAnimation(.snappy) {
             phase = .result(RadioImportResult673(recognized: 1, added: [], duplicates: [dup],
@@ -2684,21 +2770,55 @@ struct RadioImportSheet: View {
         }
     }
 
-    private func retryFailures673(_ failures: [RadioImportFailure673], single: Bool) {
-        if single, let f = failures.first {
-            url = f.url
+    /// 680 批量重试：只重跑失败项，结果与原成功/重复/未重试失败合并，统计总数不变；
+    /// 单个重试：台名/分类/颜色/台标按失败记录恢复再探流。
+    private func retryFailures673(_ failures: [RadioImportFailure673], original: RadioImportResult673) {
+        if original.isSingle, let f = failures.first {
+            restoreFailureContext673(f)
             save()
             return
         }
-        // 批量失败多为格式问题：按原行重新导入一次，统计刷新（已成功的不会重复进）
-        let text = failures.map { $0.url.isEmpty ? $0.name : "\($0.name),\($0.url)" }.joined(separator: "\n")
-        withAnimation(.snappy) { phase = .result(radio.importDetailed673(text)) }
+        guard !failures.isEmpty else { return }
+        let retried: Set<UUID> = Set(failures.map(\.id))
+        let retry: RadioImportResult673 = radio.importDetailed673(Self.retryText673(failures))
+        let merged = RadioImportResult673(
+            recognized: original.recognized,
+            added: original.added + retry.added,
+            duplicates: original.duplicates + retry.duplicates,
+            failures: original.failures.filter { !retried.contains($0.id) } + retry.failures,
+            isSingle: false, category: original.category)
+        withAnimation(.snappy) { phase = .result(merged) }
+    }
+
+    private func restoreFailureContext673(_ f: RadioImportFailure673) {
+        url = f.url
+        name = (f.name.isEmpty || f.name == f.url) ? "" : f.name
+        if let g = f.group, !g.isEmpty { cat = g }
+        if let c = f.color, !c.isEmpty { color = c }
+        pendingLogo673 = f.logo
+        pendingLogoURL673 = f.url
+        note = nil
+    }
+
+    /// 680 失败项按 EXTINF 原样重组（台名含逗号、tvg-logo、group-title 都不丢）；
+    /// 没地址的失败只写 EXTINF 一行，导入时仍记一条失败，识别数与原统计对得上。
+    static func retryText673(_ failures: [RadioImportFailure673]) -> String {
+        func attr(_ key: String, _ v: String?) -> String {
+            guard let v, !v.isEmpty else { return "" }
+            let clean: String = v.replacingOccurrences(of: "\"", with: "%22")
+                .replacingOccurrences(of: "\n", with: " ")
+            return " \(key)=\"\(clean)\""
+        }
+        return failures.map { f in
+            let nm: String = f.name.replacingOccurrences(of: "\n", with: " ")
+            let head: String = "#EXTINF:-1" + attr("tvg-logo", f.logo) + attr("group-title", f.group) + "," + nm
+            return f.url.isEmpty ? head : head + "\n" + f.url
+        }.joined(separator: "\n")
     }
 
     private func editFailure673(_ f: RadioImportFailure673) {
         tab557 = 0
-        url = f.url
-        if !f.name.isEmpty && f.name != f.url { name = f.name }
+        restoreFailureContext673(f)   // 680 修改链接也保台名/分类/颜色/台标
         withAnimation(.snappy) { phase = .form }
         focusURL()
     }
@@ -2710,6 +2830,7 @@ struct RadioImportSheet: View {
         default: url = ""; name = ""
         }
         note = nil
+        pendingLogo673 = nil; pendingLogoURL673 = nil
         withAnimation(.snappy) { phase = .form }
     }
 

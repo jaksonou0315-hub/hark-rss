@@ -4,7 +4,7 @@ import SwiftUI
 // 贴底 medium/large 圆角 26；背景不动（regularMaterial 底，卡片清玻璃 2.0）。
 
 struct PodImportItem676: Identifiable {
-    let id = UUID()
+    var id = UUID()   // 680 可变：OPML 重试原地更新时保留行身份
     var title: String
     var artwork: String?
     var url: String
@@ -12,7 +12,7 @@ struct PodImportItem676: Identifiable {
 }
 
 struct PodImportResult676: Identifiable {
-    let id = UUID()
+    var id = UUID()   // 680 可变：重试更新内容保留同一 id，sheet 不关重弹
     enum Kind {
         case success(showId: UUID, title: String, artwork: String?, info: String)
         case duplicate(showId: UUID, title: String, artwork: String?)
@@ -28,6 +28,7 @@ struct PodcastImportResult676View: View {
     var onOpen: (UUID) -> Void = { _ in }
     var onEditLink: () -> Void = {}
     var onRetry: (PodImportItem676?) -> Void = { _ in }
+    var retrying680: Set<UUID> = []   // 680 正在重试的行 id（busy 时禁用防连点）
     @Environment(\.dismiss) private var dismiss
     private let ink = Color(red: 0.17, green: 0.11, blue: 0.07)
     private let sub = Color(red: 0.42, green: 0.34, blue: 0.27)
@@ -70,8 +71,12 @@ struct PodcastImportResult676View: View {
                         section("失败")
                         ForEach(failed) { i in
                             row(i) {
-                                Button("\(i.reason) · 重试") { onRetry(i) }.font(.caption).foregroundStyle(red)
+                                let busy680: Bool = retrying680.contains(i.id)
+                                Button(busy680 ? "重试中…" : "\(i.reason) · 重试") { onRetry(i) }
+                                    .font(.caption).foregroundStyle(red)
                                     .frame(minHeight: 44)
+                                    .disabled(busy680)
+                                    .opacity(busy680 ? 0.45 : 1)
                             }
                         }
                     }

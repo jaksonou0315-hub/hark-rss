@@ -407,8 +407,6 @@ extension View {
 enum PodText {
     // 1.23.380 DateFormatter 静态缓存（原每行新建）
     private static let dayFmt: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "yyyy-MM-dd"; return f }()
-    private static let monthDayFmt: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日"; return f }()
-    private static let yearMonthDayFmt: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "yyyy年M月d日"; return f }()
     private static let stampFmt: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "yyyy-MM-dd HH:mm"; return f }()
     static func ago(_ d: Date?) -> String {
         guard let d else { return "从未" }
@@ -422,11 +420,6 @@ enum PodText {
     static func day(_ d: Date?) -> String {
         guard let d else { return "" }
         return dayFmt.string(from: d)
-    }
-    static func monthDay(_ d: Date?) -> String {
-        guard let d else { return "" }
-        let f: DateFormatter = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year) ? monthDayFmt : yearMonthDayFmt
-        return f.string(from: d)
     }
     static func stamp(_ d: Date) -> String {
         return stampFmt.string(from: d)
@@ -705,6 +698,7 @@ struct PodcastOPMLPage: View {
     @State private var done: [String: Bool] = [:]
     @State private var progress = 0
     @State private var result676: PodImportResult676?
+    @State private var retrying680: Set<UUID> = []   // 680 OPML 重试 busy guard
 
     var body: some View {
         PodMeasure { m in
@@ -735,7 +729,8 @@ struct PodcastOPMLPage: View {
         }
         .podPage("导入 OPML")
         .sheet(item: $result676) { r in
-            PodcastImportResult676View(result: r, onRetry: { item in if let item { retry676(item) } })
+            PodcastImportResult676View(result: r, onRetry: { item in if let item { retry676(item) } },
+                                       retrying680: retrying680)
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: types) { r in
             guard case .success(let u) = r else { return }
@@ -829,6 +824,7 @@ struct PodcastOPMLPage: View {
     }
 
     private func addAll() {
+        guard !adding else { return }   // 680 busy guard（按钮禁用之外再挡一层）
         let list: [PodcastStore.OPMLItem] = newItems
         guard !list.isEmpty else { return }
         // 676 批量结果：已订阅的先记重复跳过，成功/失败逐条收集
@@ -859,27 +855,43 @@ struct PodcastOPMLPage: View {
         }
     }
 
-    /// 676 失败行重试：成功移进成功组，失败更新原因，结果 sheet 原地刷新
+    /// 676 失败行重试：成功移进成功组，失败更新原因，结果 sheet 原地刷新。
+    /// 680 修两处：①原每次赋值新 UUID 的 PodImportResult676，sheet(item:)
+    /// 认作新 item 先关再重弹——改保留同一 id 只换 kind，原地刷新；
+    /// ②busy guard：同行重试中连点不再并行 fetch/重复 add，行按钮同步禁用。
     private func retry676(_ item: PodImportItem676) {
+        guard !retrying680.contains(item.id) else { return }
+        retrying680.insert(item.id)
         Task {
+            defer { retrying680.remove(item.id) }
             do {
                 var s = try await PodcastStore.fetch(item.url)
                 if s.title.isEmpty { s.title = item.title }
                 store.add(s, via: "OPML", link: nil)
                 done[item.url] = true
-                if case let .batch(ok, dup, failed) = result676?.kind {
-                    result676 = PodImportResult676(kind: .batch(
-                        ok: ok + [PodImportItem676(title: s.title, artwork: s.artwork, url: item.url)],
-                        dup: dup, failed: failed.filter { $0.id != item.id }))
+                updateBatch680 { ok, dup, failed in
+                    (ok + [PodImportItem676(title: s.title, artwork: s.artwork, url: item.url)],
+                     dup, failed.filter { $0.id != item.id })
                 }
             } catch {
-                if case let .batch(ok, dup, failed) = result676?.kind {
-                    result676 = PodImportResult676(kind: .batch(ok: ok, dup: dup, failed: failed.map {
-                        $0.id == item.id ? PodImportItem676(title: $0.title, artwork: $0.artwork, url: $0.url, reason: PodcastStore.failText(error)) : $0
-                    }))
+                updateBatch680 { ok, dup, failed in
+                    (ok, dup, failed.map {
+                        guard $0.id == item.id else { return $0 }
+                        var r = $0; r.reason = PodcastStore.failText(error); return r
+                    })
                 }
             }
         }
+    }
+
+    /// 680 原地更新批量结果：保留 result id（sheet 不关重弹），只换分组内容
+    private func updateBatch680(
+        _ f: ([PodImportItem676], [PodImportItem676], [PodImportItem676])
+            -> ([PodImportItem676], [PodImportItem676], [PodImportItem676])) {
+        guard var r = result676, case let .batch(ok, dup, failed) = r.kind else { return }
+        let g = f(ok, dup, failed)
+        r.kind = .batch(ok: g.0, dup: g.1, failed: g.2)
+        result676 = r
     }
 }
 
