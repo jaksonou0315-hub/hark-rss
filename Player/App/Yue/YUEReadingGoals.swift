@@ -105,7 +105,7 @@ struct YUEReadingGoalsCard: View {
             HStack {
                 Text("阅读目标").font(.system(.title3, design: .serif).weight(.bold))
                 Spacer()
-                Button("调整") { editing = true }.font(.subheadline)
+                Button("调整") { editing = true }.font(.subheadline).hit44(12)   // 663 调整小字扩命中区
             }
 
             // 今日圆环

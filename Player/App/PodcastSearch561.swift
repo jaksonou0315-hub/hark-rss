@@ -57,6 +57,10 @@ private struct PodSearchCore561: View {
     @State private var searching = false
     @State private var err: String?
     @State private var busy: String?
+    @State private var result676: PodImportResult676?
+    @State private var openShow676: UUID?
+    @State private var lastHit676: PodcastSearchHit?
+    @State private var addedId676: UUID?
     @State private var pinyin: [String: String] = [:]
     @FocusState private var focused: Bool
 
@@ -85,6 +89,14 @@ private struct PodSearchCore561: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
         }
+        .sheet(item: $result676) { r in
+            PodcastImportResult676View(result: r,
+                onPlay: { result676 = nil; playLatest676() },
+                onOpen: { id in result676 = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { openShow676 = id } },
+                onEditLink: { result676 = nil },
+                onRetry: { _ in result676 = nil; if let h = lastHit676 { subscribe(h) } })
+        }
+        .navigationDestination(item: $openShow676) { id in MusicRouteView(route: .podcast(id)) }
         .onAppear {
             history561 = PodSearch561.loadHistory()
             if q.isEmpty && !initial.isEmpty {
@@ -578,16 +590,28 @@ private struct PodSearchCore561: View {
 
     private func subscribe(_ h: PodcastSearchHit) {
         busy = h.feed
+        lastHit676 = h
         PodSearch561.record(trimmed, into: &history561)
         Task {
             do {
-                try await store.subscribe(h.feed, artwork: h.artwork, genre: h.genre, via: "Apple Podcasts")
-                PodToast.shared.show("已添加「\(h.title)」")
+                let id = try await store.subscribe(h.feed, artwork: h.artwork, genre: h.genre, via: "Apple Podcasts")
+                addedId676 = id
+                let s = store.show(id)
+                result676 = PodImportResult676(kind: .success(showId: id, title: s?.title ?? h.title,
+                    artwork: s?.artwork ?? h.artwork,
+                    info: s.map { "\($0.episodes.count) 期 · \(PodcastStore.cadence($0))" } ?? ""))
             } catch {
-                PodToast.shared.show(PodcastStore.mapError(error) == .network ? "网络错误" : "这个节目读不出单集")
+                result676 = PodImportResult676(kind: .failure(url: h.feed,
+                    hint: PodcastStore.mapError(error) == .network ? "网络错误，请检查网络后重试" : "这个节目读不出单集"))
             }
             busy = nil
         }
+    }
+
+    private func playLatest676() {
+        guard let id = addedId676, let s = store.show(id) else { return }
+        let ts = store.tracks(s)
+        if !ts.isEmpty { MusicPlayer.shared.play(ts, start: 0) }
     }
 }
 

@@ -486,7 +486,17 @@ struct MusicHomeV2: View {
             ensureHomeStore().selectAlbum(flowId)
         }
         .task(id: flow.map(\.id).joined(separator: ",")) {
-            await ensureHomeStore().warmFlow591(flow)   // 591 轮播封面预解码+背景取色预热
+            // 658 预热降级：进页先等 400ms 让首帧/用户立刻滑动优先，
+            // 再 utility 预热中心 ±5（768 flow 档），不抢当前帧
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            await ensureHomeStore().warmFlow591(flow)
+        }
+        .task(id: flowId) {
+            // 658 中心停稳 600ms 后补预热新中心 ±5，滑动中不预热
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, flowId != nil else { return }
+            await ensureHomeStore().warmFlow591(flowAlbums())
         }
         .onChange(of: player.playing) { _, _ in syncPlaybackLock() }
         .onChange(of: player.current?.id) { _, _ in syncPlaybackLock() }
@@ -989,18 +999,10 @@ struct CoverFlowTransform {
     }
 }
 
-/// Cover Flow 位置监听：每卡 midX 汇到父容器统一算最近中心。
-private struct CoverFlowPositionKey: PreferenceKey {
-    static var defaultValue: [String: CGFloat] = [:]
-    static func reduce(value: inout [String: CGFloat],
-                       nextValue: () -> [String: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: { $1 })
-    }
-}
-
 /// CinematicCoverFlowPro 横向滚动容器（1.23.505）：
 /// ScrollView + LazyHStack 负间距重叠排布，viewAligned 中央吸附，
-/// GeometryReader distance 实时透视，位置监听最近中心预览，
+/// 658 visualEffect 渲染层实时透视（原每卡 GeometryReader + Preference
+/// 逐帧上报父级整 hero 重算），滚动几何算最近中心预览，
 /// preview（浏览中）与 selected（吸附定版 current）分离。
 /// 尺寸收敛：规格卡 238x268、容器高 268*1.32=354，在 440 屏会把
 /// 下面内容挤下去约 160pt；专辑封面是方图，卡面取方（238x238，
@@ -1106,25 +1108,19 @@ struct MusicHomeFlowHero: View {
     }
 
     private var flow: some View {
-        ScrollView(.horizontal) {
+        // 658 步距 = 卡宽 + 负间距；首卡居中时 contentOffset.x = 0，
+        // 最近中心序号 = round(offset / 步距)，不再逐卡上报位置
+        let stride658 = max(1, cardWidth + spacing)
+        let count658 = albums.count
+        return ScrollView(.horizontal) {
             LazyHStack(spacing: spacing) {
                 ForEach(Array(albums.enumerated()), id: \.element.id) { idx, album in
-                    GeometryReader { proxy in
-                        let frame = proxy.frame(in: .named("CoverFlowSpace"))
-                        let distance = frame.midX - width / 2
-                        flowCard(album, distance: distance)
-                            .frame(width: cardWidth, height: containerHeight)
-                            .position(x: proxy.size.width / 2,
-                                      y: proxy.size.height / 2)
-                            .preference(key: CoverFlowPositionKey.self,
-                                        value: [album.id: frame.midX])
-                    }
-                    .frame(width: cardWidth, height: containerHeight)
-                    // 543 zIndex 提到 GeometryReader 外层（LazyHStack 直接子视图），
-                    // 按与最近中心的序号距离排序，中心最上，侧卡不压中心
-                    // （原 zIndex 在 GeometryReader 内层，对重叠兄弟排序不可靠）。
-                    .zIndex(10 - Double(abs(idx - pos)))
-                    .id(album.id)
+                    flowCard(album, idx: idx)
+                        .frame(width: cardWidth, height: containerHeight)
+                        // 543 zIndex 在 LazyHStack 直接子视图，按与最近中心
+                        // 的序号距离排序，中心最上，侧卡不压中心
+                        .zIndex(10 - Double(abs(idx - pos)))
+                        .id(album.id)
                 }
             }
             .scrollTargetLayout()
@@ -1136,15 +1132,19 @@ struct MusicHomeFlowHero: View {
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $scrollID, anchor: .center)
         .coordinateSpace(name: "CoverFlowSpace")
-        .onPreferenceChange(CoverFlowPositionKey.self) { positions in
-            guard let nearest = positions.min(by: {
-                abs($0.value - width / 2) < abs($1.value - width / 2)
-            }) else { return }
-            guard previewBox.id != nearest.key else { return }
-            previewBox.id = nearest.key
+        // 658 最近中心只在序号变化时回调（标题/圆点/预览色），
+        // 逐帧变换全在 visualEffect 渲染层，不触发 SwiftUI 重算
+        .onScrollGeometryChange(for: Int.self) { g in
+            let raw = Int((g.contentOffset.x / stride658).rounded())
+            return min(max(raw, 0), max(0, count658 - 1))
+        } action: { _, nearestIdx in
+            guard albums.indices.contains(nearestIdx) else { return }
+            let nearestID = albums[nearestIdx].id
+            guard previewBox.id != nearestID else { return }
+            previewBox.id = nearestID
             var tx604 = Transaction(); tx604.disablesAnimations = true
-            withTransaction(tx604) { titlePreviewID = nearest.key }   // 604 标题瞬时换，不被滚动弹簧带出双影
-            onPreviewAlbum?(nearest.key)
+            withTransaction(tx604) { titlePreviewID = nearestID }   // 604 标题瞬时换，不被滚动弹簧带出双影
+            onPreviewAlbum?(nearestID)
         }
         .onScrollPhaseChange { _, phase in
             // 横拖暂停外层通道翻页；吸附停稳才定版 selected（Commit），
@@ -1172,17 +1172,18 @@ struct MusicHomeFlowHero: View {
         .sensoryFeedback(.impact(weight: .light), trigger: centerHapticTrigger)
     }
 
-    @ViewBuilder private func flowCard(_ a: MusicAlbum, distance: CGFloat) -> some View {
-        let transform = CoverFlowTransform.calculate(distance: distance, cardWidth: cardWidth)
-        let isCenter = a.id == (scrollID ?? current)
-        // 511 连续聚焦量：高光/阴影随距离连续插值，不在 25pt 阈值跳变；
-        // 倒影常驻淡出不增删视图，滑动不跳。
-        let focus = Double(max(0, min(1, 1 - abs(distance) / 90)))
+    @ViewBuilder private func flowCard(_ a: MusicAlbum, idx: Int) -> some View {
+        let isCenter = a.id == (titlePreviewID ?? scrollID ?? current)
+        // 658 卡面静态量按序号距离取（最近中心变化时才更新，非逐帧）：
+        // 倒影中心±1 全显、±2 半显、更远不渲染；侧卡压暗同原口径
+        // （1 卡距约 0.08、封顶 0.16）；阴影只中心卡大影，侧卡收敛。
+        let idxDist658 = abs(idx - pos)
         let face = MusicHomeFlowCard(album: a, width: cardWidth, zoom: true,
-                                     rim: Double(max(0, 1 - abs(distance) / (cardWidth * 0.55))),   // 543 玻璃边随距离快速淡到0，侧卡不露白竖条
-                                     reflectionOpacity: Double(max(0, min(1, 1 - (abs(distance) / cardWidth - 1.5)))),
-                                     focus: focus,
-                                     dim591: Double(min(0.16, abs(distance) / cardWidth * 0.08)))
+                                     reflectionOpacity: idxDist658 <= 1 ? 1 : (idxDist658 == 2 ? 0.5 : 0),
+                                     dim591: Double(min(0.16, Double(idxDist658) * 0.08)),
+                                     shadow658: isCenter)
+        let cw658 = cardWidth
+        let w658 = width
         // 511 中央/侧边同一 Button 结构：isCenter 变化不换视图身份，
         // 不重建卡片造成跳变。
         // 515 取消点击侧边切换，只支持滑动切换：侧边卡点按不动作且无按压反馈，
@@ -1198,13 +1199,20 @@ struct MusicHomeFlowHero: View {
         .accessibilityAddTraits(isCenter ? .isSelected : [])
         .accessibilityHint(isCenter ? "点按播放这张专辑" : "滑动切换到这张专辑")
         .accessibilityLabel("\(a.title)，\(a.artist)")
-        .scaleEffect(transform.scale, anchor: .top)
-        .rotation3DEffect(.degrees(transform.rotationY),
-                          axis: (x: 0, y: 1, z: 0), perspective: 0.28)   // 543 透视0.42→0.28，侧卡投影不再被拉宽穿插
-        .offset(y: transform.offsetY)
-        // 591 去 brightness/saturation 逐帧滤镜（每卡每帧离屏合成掉帧），
-        // 侧卡压暗改卡面黑遮罩 dim591，观感等价
-        .opacity(transform.opacity)
+        // 658 逐帧变换走 visualEffect 渲染层：缩放/透视/下移/透明度
+        // 按卡中心距屏中心距离连续算（数值同 CoverFlowTransform），
+        // 不再每卡 GeometryReader 逐帧触发 SwiftUI body 重算。
+        // 591 侧卡压暗仍是卡面黑遮罩 dim591，不加逐帧滤镜。
+        .visualEffect { content, proxy in
+            let distance = proxy.frame(in: .named("CoverFlowSpace")).midX - w658 / 2
+            let t = CoverFlowTransform.calculate(distance: distance, cardWidth: cw658)
+            return content
+                .scaleEffect(CGSize(width: t.scale, height: t.scale), anchor: .top)
+                .rotation3DEffect(.degrees(t.rotationY),
+                                  axis: (x: 0, y: 1, z: 0), perspective: 0.28)   // 543 透视0.42→0.28
+                .offset(y: t.offsetY)
+                .opacity(t.opacity)
+        }
     }
 
     private var dots: some View {
@@ -1259,10 +1267,9 @@ private struct MusicHomeFlowCard: View {
     let album: MusicAlbum
     let width: CGFloat
     let zoom: Bool
-    var rim: Double = 0
     var reflectionOpacity: Double = 1
-    var focus: Double = 0   // 511 连续聚焦量 0...1，高光/阴影插值不跳变
     var dim591: Double = 0  // 591 侧卡压暗遮罩（替代 brightness 滤镜）
+    var shadow658 = true    // 658 大影只给中心卡，侧卡小影收敛离屏合成
 
     private var inset: CGFloat { max(6, (width * 0.028).rounded()) }   // 543 玻璃框inset约10.7→6.7pt，旋转后不拉成白竖条
 
@@ -1285,7 +1292,8 @@ private struct MusicHomeFlowCard: View {
         // inset 占位保留，封面尺寸与卡面布局不变（透明边距）
         let side: CGFloat = width - inset * 2
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        let img = MusicCover(cover: album.cover, size: side, corner: 20, gen: (album.title, album.artist))
+        // 658 flow 768 档（原 hero 1200 档过重、缓存互相挤出）
+        let img = MusicCover(cover: album.cover, size: side, corner: 20, gen: (album.title, album.artist), flow658: true)
             .clipShape(shape)
         return Group {
             if zoom {
@@ -1303,13 +1311,18 @@ private struct MusicHomeFlowCard: View {
                     .padding(inset)
             }
         }
-        .shadow(color: Color.black.opacity(0.4), radius: 20, y: 18)
+        // 658 阴影收敛：中心卡原大影 0/18/40 黑40%，侧卡小影，
+        // 3D 旋转+半透明下逐帧重算阴影的卡数从全部降到中心一张
+        .shadow(color: Color.black.opacity(shadow658 ? 0.4 : 0.25),
+                radius: shadow658 ? 20 : 8, y: shadow658 ? 18 : 8)
     }
 
     private var reflectionView: some View {
         // 镜面倒影：图高 0.32 倍卡高、y 翻转、遮罩 0.30→0.08→透明；
         // 可见占位仍收进现有 28pt（间距 3 + 可见 25），不撑高布局挤下面内容
-        MusicCover(cover: album.cover, size: width - inset * 2, corner: 20, gen: (album.title, album.artist))
+        // 658 倒影与卡面同走 flow 档查同一张已解码图（内存命中同步
+        // 显示），不再独立解码第二份
+        MusicCover(cover: album.cover, size: width - inset * 2, corner: 20, gen: (album.title, album.artist), flow658: true)
             .scaleEffect(x: 1, y: -1, anchor: .center)
             .frame(width: width - inset * 2, height: (width - inset * 2) * 0.32, alignment: .top)
             .clipped()

@@ -11,6 +11,7 @@ struct HarkPlayerApp: App {
     @State private var showIntro = true
 
     init() {
+        ClearBars669.apply() // 669 全局导航/Tab/工具栏透明，无顶底色块
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 800 << 20)
         _ = AppActivity.shared
         MPVGuard.checkLastRun()
@@ -21,7 +22,7 @@ struct HarkPlayerApp: App {
         WindowGroup {
             ZStack {
                 RootView()
-                    .hideTopEdge() // 1.23.117 全局去掉 iOS 26 顶部滚动边缘模糊
+                    .noBars669() // 669 全局去顶底色块：toolbar 背景隐藏 + iOS 26 滚动边缘模糊关
                     .environmentObject(sources)
                     .environmentObject(library)
                     .environmentObject(router)
@@ -230,7 +231,7 @@ private struct RootOverlays569: ViewModifier {
     func body(content: Content) -> some View {
         content
             .minimizingTabBar()
-            .modifier(MusicAccessory(active: music.active))
+            .modifier(MusicAccessory(active: music.active && !music.hideMini672))   // 672 整理电台时操作栏替换迷你条
             .overlay { MusicExpandHost().environmentObject(engine) }
             .overlay { TrackMenu550Host().environmentObject(engine) }
             .overlay { BookSheet555Host() }

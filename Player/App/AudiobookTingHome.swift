@@ -25,6 +25,24 @@ enum AudiobookTheme {
     static let fallbackAccent = navy
 }
 
+/// 664 有声书主页去玻璃：平底卡白8%无描边无 material（顶胶囊/底栏/迷你条玻璃保留）
+extension View {
+    func flatCard664(_ radius: CGFloat = 20) -> some View {
+        background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.white.opacity(0.08)))
+    }
+}
+
+/// 664 书名去掉「有声剧/广播剧」等后缀（只影响主页显示，数据不动）
+extension String {
+    var displayBookTitle664: String {
+        var t = trimmingCharacters(in: .whitespaces)
+        for suf in ["有声剧", "广播剧", "有声书", "广播剧版"] where t.hasSuffix(suf) && t.count > suf.count {
+            t = String(t.dropLast(suf.count)).trimmingCharacters(in: .whitespaces)
+        }
+        return t
+    }
+}
+
 // MARK: 中性海军蓝（447 起不再取封面色；接口保留兼容旧调用）
 
 @MainActor
@@ -244,33 +262,33 @@ struct AudiobookStatChips: View {
         let goal: Int = AudiobookListenLog.goalMinutes
         let v: Double = min(Double(m) / Double(goal), 1)
         return HStack(spacing: 7) {
-            AudiobookRing(value: v, color: accent, size: 22 * compactK)
+            AudiobookRing(value: v, color: accent, size: 26 * compactK)
             VStack(alignment: .leading, spacing: 2) {
-                Text("今日已听 \(m) 分").font(.system(size: 11.5, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
-                Text("目标 \(goal) 分").font(.system(size: 11)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
+                Text("今日已听 \(m) 分").font(.system(size: 14, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
+                Text("目标 \(goal) 分").font(.system(size: 12)).minimumScaleFactor(0.8).foregroundStyle(Color.white.opacity(0.55)).lineLimit(1)
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 6 * compactK)
+        .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: max(38, 40 * compactK))
-        .musicGlass(16)
+        .frame(height: 52 * compactK)   // 664 三统计高52
+        .flatCard664(16)   // 664 平底卡去玻璃
     }
 
     private var streakChip: some View {
         let n: Int = log.streak
         return HStack(spacing: 7) {
             Text("🔥").font(.subheadline)
-                .frame(width: 22 * compactK, height: 22 * compactK)
-                .background { MusicGlassSurface(shape: Circle(), tint: Color.white.opacity(0.08), clear: true) }
+                .frame(width: 26 * compactK, height: 26 * compactK)
+                .background(Circle().fill(Color.white.opacity(0.08)))   // 664 图标平底去玻璃
             VStack(alignment: .leading, spacing: 2) {
-                Text("连续 \(n) 天").font(.system(size: 11.5, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
-                Text("保持住").font(.system(size: 11)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
+                Text("连续 \(n) 天").font(.system(size: 14, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
+                Text("保持住").font(.system(size: 12)).minimumScaleFactor(0.8).foregroundStyle(Color.white.opacity(0.55)).lineLimit(1)
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 6 * compactK)
+        .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: max(38, 40 * compactK))
-        .musicGlass(16)
+        .frame(height: 52 * compactK)   // 664 三统计高52
+        .flatCard664(16)   // 664 平底卡去玻璃
     }
 
     /// 收藏胶囊：爱心 + 收藏本数，点进全部书库页的收藏筛选（真实入口）
@@ -282,23 +300,23 @@ struct AudiobookStatChips: View {
                 Image(systemName: "heart.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(AudiobookTheme.pink)
-                    .frame(width: 22 * compactK, height: 22 * compactK)
-                    .background { MusicGlassSurface(shape: Circle(), tint: Color.white.opacity(0.08), clear: true) }
+                    .frame(width: 26 * compactK, height: 26 * compactK)
+                    .background(Circle().fill(Color.white.opacity(0.08)))   // 664 图标平底去玻璃
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("收藏 \(favoriteCount) 本").font(.system(size: 11.5, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
-                    Text("我的收藏").font(.system(size: 11)).minimumScaleFactor(0.8).foregroundStyle(.secondary).lineLimit(1)
+                    Text("收藏 \(favoriteCount) 本").font(.system(size: 14, weight: .semibold)).minimumScaleFactor(0.8).lineLimit(1)
+                    Text("我的收藏").font(.system(size: 12)).minimumScaleFactor(0.8).foregroundStyle(Color.white.opacity(0.55)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
             .foregroundStyle(Color.white)
-            .padding(.horizontal, 8).padding(.vertical, 6 * compactK)
+            .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: max(38, 40 * compactK))
+            .frame(height: 52 * compactK)   // 664 三统计高52
             .contentShape(RoundedRectangle(cornerRadius: 16))
-            .musicGlass(16)
+            .flatCard664(16)   // 664 平底卡去玻璃
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("我的收藏，共 \(favoriteCount) 本")
+        .accessibilityLabel("我的收藏，共 \(favoriteCount) 本").hit44(3)   // 663 收藏胶囊38-40扩命中区
     }
 }
 

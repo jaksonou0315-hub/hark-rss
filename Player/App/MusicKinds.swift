@@ -58,6 +58,30 @@ enum BookProgress {
     }
 }
 
+
+/// 1.23.665 集名解析：去掉书名/广播剧/SxxExx 前缀，代码单独一行（只影响显示）
+struct EpisodeTitle665 {
+    let code: String?
+    let name: String
+
+    init(raw: String, bookTitle: String) {
+        var s = raw.trimmingCharacters(in: .whitespaces)
+        for p in [bookTitle, bookTitle.displayBookTitle664, "广播剧", "有声剧", "有声书"] where !p.isEmpty && s.hasPrefix(p) {
+            s = String(s.dropFirst(p.count)).trimmingCharacters(in: .whitespaces)
+        }
+        for p in ["广播剧", "有声剧"] where s.hasPrefix(p) {
+            s = String(s.dropFirst(p.count)).trimmingCharacters(in: .whitespaces)
+        }
+        if let r = s.range(of: #"^S\d{1,2}E\d{1,3}"#, options: .regularExpression) {
+            code = String(s[r]); s = String(s[r.upperBound...])
+        } else { code = nil }
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: " ·・-—"))
+        s = s.replacingOccurrences(of: #"\s*[·・]\s*"#, with: " · ", options: .regularExpression)
+        s = s.replacingOccurrences(of: "(", with: "（").replacingOccurrences(of: ")", with: "）")
+        name = s.isEmpty ? raw : s
+    }
+}
+
 /// 有声书 / 播客 / 环境音的一本
 struct MusicBookView: View {
     var albumId: String
@@ -123,25 +147,43 @@ struct MusicBookView: View {
                         Text(k.spoken ? BookProgress.text(a) : "\(a.tracks.count) 个 · 单曲循环").font(.caption).foregroundStyle(.secondary)
                             .musicStagger(shown, 2, reduceMotion)
                     }
-                    HStack(spacing: 12) {
-                        if k.spoken, let i = BookProgress.resumeIndex(a) {
-                            Button { player.play(a.tracks, start: i) } label: {
-                                Label("继续听第 \(i + 1) 集", systemImage: "play.fill").frame(maxWidth: .infinity)
+                    if k.spoken {
+                        // 1.23.665 两个主按钮：继续播放白底黑字、从第1集白12%去玻璃亮边，高48
+                        HStack(spacing: 10) {
+                            if let i = BookProgress.resumeIndex(a) {
+                                Button { player.play(a.tracks, start: i) } label: {
+                                    Label("继续播放 第 \(i + 1) 集", systemImage: "play.fill")
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundStyle(.black)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, minHeight: 48)
+                                        .background(Capsule().fill(.white))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .glassButton(prominent: true)
+                            Button { player.play(a.tracks) } label: {
+                                Label("从第 1 集", systemImage: "backward.end.fill")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                                    .background(Capsule().fill(.white.opacity(0.12)))
+                            }
+                            .buttonStyle(.plain)
                         }
+                    } else {
                         Button { player.play(a.tracks) } label: {
-                            Label(k.spoken ? "从第 1 集" : "播放", systemImage: k.spoken ? "backward.end.fill" : "play.fill").frame(maxWidth: .infinity)
+                            Label("播放", systemImage: "play.fill").frame(maxWidth: .infinity)
                         }
                         .glassButton()
+                        .controlSize(.regular)
                     }
-                    .controlSize(.regular)
                     .musicStagger(shown, 3, reduceMotion)
                     LazyVStack(spacing: 0) {
                         ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
                             Group {
-                                row(t, i: i, spoken: k.spoken) { player.play(a.tracks, start: i) }
-                                Divider().padding(.leading, 40)
+                                row(t, i: i, spoken: k.spoken, bookTitle: a.title) { player.play(a.tracks, start: i) }
+                                Divider().overlay(.white.opacity(0.08)).padding(.leading, 32)   // 665 分隔线从序号右侧开始
                             }
                             .musicRowIn(shown, i, reduceMotion)      // 1.23.268 标题块之后逐行出现（前 12 行错开）
                         }
@@ -222,28 +264,52 @@ struct MusicBookView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
     }
 
-    private func row(_ t: MusicTrack, i: Int, spoken: Bool, play: @escaping () -> Void) -> some View {
+    private func row(_ t: MusicTrack, i: Int, spoken: Bool, bookTitle: String, play: @escaping () -> Void) -> some View {
         let isCur = player.current?.id == t.id
         let done = spoken && resume.finished(t.id)
         let prog = spoken ? resume.progress(t.id) : nil
+        let accent665 = Color(red: 0.79, green: 0.75, blue: 1.0)
+        let parsed665 = EpisodeTitle665(raw: t.title, bookTitle: bookTitle)
         let btn555 = Button(action: play) {
             HStack(spacing: 12) {
-                Group {
-                    if isCur { Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").foregroundStyle(.white) }   // 1.23.464 粉删改白
-                    else if done { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                    else { Text("\(i + 1)").foregroundStyle(.secondary) }
-                }
-                .font(.system(size: 13.5)).frame(width: 30)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(t.title).font(.system(size: 15)).lineLimit(2).foregroundStyle(done && !isCur ? Color.secondary : Color.primary)
-                    if let p = prog, !done, p > 0.01 {
-                        ProgressView(value: p).tint(.white).frame(maxWidth: 160)   // 1.23.464 进度粉删改白
+                if spoken {
+                    // 665 单集行：序号20、当前紫蓝、集名16/600、代码12单独行、进度紫蓝、时长13等宽
+                    Text("\(i + 1)")
+                        .font(.system(size: 14).monospacedDigit())
+                        .foregroundStyle(isCur ? accent665 : .white.opacity(0.45))
+                        .frame(width: 20)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(parsed665.name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(isCur ? accent665 : (done ? .white.opacity(0.55) : .white))
+                            .lineLimit(1)
+                        if let code = parsed665.code {
+                            Text(code).font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
+                        }
+                        if isCur, let p = prog, p > 0 {
+                            ProgressView(value: p).tint(accent665)
+                                .frame(maxWidth: 220)
+                                .scaleEffect(x: 1, y: 0.8, anchor: .leading)
+                        }
                     }
+                } else {
+                    Group {
+                        if isCur { Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").foregroundStyle(.white) }
+                        else { Text("\(i + 1)").foregroundStyle(.secondary) }
+                    }
+                    .font(.system(size: 13.5)).frame(width: 30)
+                    Text(t.title).font(.system(size: 15)).lineLimit(2).foregroundStyle(Color.primary)
                 }
-                Spacer()
-                if let d = t.duration, d > 0 { Text(MusicTime.text(d)).font(.caption).foregroundStyle(.secondary) }
+                Spacer(minLength: 8)
+                if let d = t.duration, d > 0 {
+                    Text(MusicTime.text(d))
+                        .font(spoken ? .system(size: 13).monospacedDigit() : .caption)
+                        .foregroundStyle(spoken ? Color.white.opacity(0.5) : Color.secondary)
+                }
             }
-            .padding(.vertical, 8).contentShape(Rectangle())
+            .padding(.vertical, 8)
+            .frame(minHeight: spoken ? 60 : nil)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // 1.23.555 长按单集改底部弹窗（有声书/播客）；环境音长按菜单不变

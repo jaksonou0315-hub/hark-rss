@@ -26,29 +26,25 @@ public struct CinematicArtworkBackground: View {
                 // 1.23.502 Preview 预览色层：拖动只叠目标专辑主辅色渐变，
                 // 背景图片不切换；Commit 后清除淡出。
                 if let preview = engine.previewColors {
-                    ZStack {
-                        LinearGradient(colors: [preview.primary.opacity(0.38 * previewDim590(preview.primary)),
-                                                preview.secondary.opacity(0.25 * previewDim590(preview.primary)),
-                                                .clear],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-                        RadialGradient(colors: [preview.primary.opacity(0.20 * previewDim590(preview.primary)), .clear],
-                                       center: .center, startRadius: 12,
-                                       endRadius: proxy.size.width * 0.82)
-                            .blendMode(.screen)
-                    }
-                    .id(preview.id)   // 591 预览色按专辑换层交叉淡化，不再原地跳色
-                    .transition(.opacity)
+                    // 658 预览层合并成一层线性渐变，去径向层 + screen blend，
+                    // 不按 id 换层交叉淡化：滑动中只换色（节流 50ms），
+                    // 全屏淡化不再与卡片逐帧变换抢 GPU；停稳 Commit
+                    // 仍走当前层 0.8s 交叉淡化，取色数值不变。
+                    LinearGradient(colors: [preview.primary.opacity(0.38 * previewDim590(preview.primary)),
+                                            preview.secondary.opacity(0.25 * previewDim590(preview.primary)),
+                                            .clear],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
                 }
                 // 590 亮色封面自适应压暗：主色越亮深罩越重，保白字/次要文字/顶栏胶囊对比；暗封面 scrim=0 不变
                 Rectangle().fill(.black.opacity(scrim590))
                 LinearGradient(colors: [.black.opacity(0.12 + scrim590 * 0.6), .clear, .black.opacity(light586 ? 0.55 : 0.72)], startPoint: .top, endPoint: .bottom)
                 RadialGradient(colors: [.white.opacity(0.10 * (1 - scrim590)), .clear], center: .init(x: 0.5, y: 0.34), startRadius: 8, endRadius: min(proxy.size.width, proxy.size.height) * 0.72)
-                Rectangle().fill(.black.opacity(light586 ? 0.05 : 0.12)).blendMode(.multiply)
+                Rectangle().fill(.black.opacity(light586 ? 0.05 : 0.12))   // 658 去 multiply blend，黑罩等价
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
             .animation(.easeInOut(duration: engine.transitionDuration), value: engine.current?.id)
-            .animation(.easeInOut(duration: 0.45), value: engine.previewColors?.id)
+            // 658 预览色不做淡化动画，滑动中只换色
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

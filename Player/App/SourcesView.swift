@@ -23,6 +23,7 @@ struct SourcesView: View {
     var mode: SourcesMode = .all
     @EnvironmentObject var store: SourceStore
     @State private var editing: MediaSource?
+    @State private var deleting660: MediaSource?   // 660 删来源先确认（长按不再即时删）
     @State private var showAdd = false
     /// 1.23.487 栈根单份注册：子文件夹递归全靠栈根 BrowseTarget 一份 destination，
     /// 智能文件夹的程序化推入也 append 到这条 path，不再每层 FolderView 各挂 item 推送
@@ -58,7 +59,7 @@ struct SourcesView: View {
                             .lockedContextMenu {
                                 if s.kind != .local {
                                     Button { editing = s } label: { Label("编辑", systemImage: "pencil") }
-                                    Button(role: .destructive) { store.remove(s) } label: { Label("删除", systemImage: "trash") }
+                                    Button(role: .destructive) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { deleting660 = s } } label: { Label("删除…", systemImage: "trash") }
                                 }
                             }
                         }
@@ -78,6 +79,12 @@ struct SourcesView: View {
                 }
             }
             .sheet(item: $editing) { SourceEditor(source: $0).sheetSize623(.large) }
+            .confirmationDialog("删除来源「\(deleting660?.name ?? "")」？",
+                                isPresented: Binding(get: { deleting660 != nil }, set: { if !$0 { deleting660 = nil } }),
+                                titleVisibility: .visible) {
+                Button("删除来源", role: .destructive) { if let s = deleting660 { store.remove(s) }; deleting660 = nil }
+                Button("取消", role: .cancel) { deleting660 = nil }
+            } message: { Text("这个来源的收藏文件夹、媒体库/音乐/阅读条目和缓存会一起移除，登录信息也会删掉；源文件本身不受影响，之后要重新添加并登录、重新扫描。") }
         }
     }
 }
@@ -425,6 +432,8 @@ struct FolderView: View {
                 } else if f.isAudio {
                     MusicPlayer.shared.playFiles(source: currentSource, files: files, start: f)
                     toast = "正在播放：\(f.baseName)"
+                } else {
+                    toast = "这个文件类型不支持直接打开"   // 661 非音视频不再静默无反馈
                 }
             } label: { label() }
             .buttonStyle(.plain)

@@ -79,6 +79,7 @@ struct YUEContinue612: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(name)
                         .accessibilityAddTraits(filter612 == i ? .isSelected : [])
+                        .hit44(6)   // 663 筛选胶囊32扩命中区
                     }
                     Spacer(minLength: 0)
                 }
@@ -120,7 +121,7 @@ struct YUEContinue612: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("返回")
+            .accessibilityLabel("返回").hit44(1)   // 663 返回钮42扩命中区
             .padding(.leading, 16).padding(.top, 6)
         }
         .background { YUEPkg621.pageBackground }   // 621 包底+噪点

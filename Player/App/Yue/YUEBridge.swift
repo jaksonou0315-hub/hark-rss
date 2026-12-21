@@ -405,8 +405,7 @@ struct YUEEbookChannel: View {
                 HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {
                     HarkRootMenu490.switchTab(3); dismiss()
                 },
-], onSearch: { HarkRootMenu490.switchTab(4); dismiss() },
-            backing: Color(red: 0.98, green: 0.94, blue: 0.88)) // 532 电子书底栏70%奶油底衬+24渐隐
+], onSearch: { HarkRootMenu490.switchTab(4); dismiss() }) // 669 奶油底衬+渐隐删除，只留玻璃胶囊
             .environmentObject(YUEBridge.library)
             .environmentObject(YUEBridge.stats)
             .task { YUEBridge.start() }

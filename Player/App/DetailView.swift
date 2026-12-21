@@ -238,6 +238,14 @@ struct DetailView: View {
                         .opacity(barsVisible ? 1 : 0)
                         .offset(y: barsVisible ? 0 : -20)
                         .allowsHitTesting(barsVisible)
+                } else {
+                    // 661 空态出口：条目已移除/未加载时给返回，不整页空白
+                    VStack(spacing: 14) {
+                        Image(systemName: "film.stack").font(.system(size: 40)).foregroundStyle(.white.opacity(0.6))
+                        Text("这个条目不在媒体库里了").foregroundStyle(.white.opacity(0.8))
+                        Button("返回") { dismiss() }.glassButton(prominent: true)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -484,7 +492,7 @@ struct DetailView: View {
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .glass(in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(4)   // 663 NFO胶囊约36高扩命中44
             .frame(maxWidth: .infinity, alignment: .leading)
             .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
         }
@@ -570,7 +578,7 @@ struct DetailView: View {
                         // 1.23.162：季很多时往下滑会秒跳回第1季——LockedMenu 在 MenuGate 关/flush 时会重建系统菜单。
                         // 改成只比较「季列表 + 当前季」的 Equatable 菜单，不挂 MenuGate，开着时任何父视图重绘都不会重建它
                         SeasonMenu(seasons: item.seasons, current: s ?? item.seasons.first ?? 1) { season = $0 }
-                            .equatable()
+                            .equatable().hit44(8)   // 663 季菜单约28高扩命中44
                     }
                 if let v = item.pickedVersion(season: s)?.first {
                     Button { showVersions = true } label: {
@@ -582,12 +590,14 @@ struct DetailView: View {
                         .padding(.horizontal, 10).frame(height: 28)
                         .glass(in: Capsule())
                     }
+                    .hit44(8)   // 663 版本chip28扩命中44
                 }
                 Spacer()
                 Button { showAllEpisodes = true } label: {
                     HStack(spacing: 4) { Text("查看全部"); Image(systemName: "chevron.right") }
                         .font(.headline).foregroundStyle(.white.opacity(0.9))
                 }
+                .hit44(11)   // 663 查看全部约22高扩命中44
             }
             .padding(.horizontal, 20)
 
@@ -595,9 +605,9 @@ struct DetailView: View {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(item.episodes(season: s)) { ep in
                         Button {
-                            // first tap picks the episode (文件位置 shows it), second tap plays
-                            // tap shows this episode's info + file location; play from the info card or the top button
-                            withAnimation(.easeInOut(duration: 0.15)) { pickedEp = ep.id }
+                            // 661 第一击选中看信息，第二击直接播放（原注释写第二下播放实际只选中）
+                            if pickedEp == ep.id { play(ep, item) }
+                            else { withAnimation(.easeInOut(duration: 0.15)) { pickedEp = ep.id } }
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 EpisodeThumb(still: ep.still, backdrop: item.backdrop, poster: item.poster)
@@ -629,6 +639,7 @@ struct DetailView: View {
                 }
                 .padding(.horizontal, 20)
             }
+            episodeInfo(item)   // 661 原无调用点，选中集的信息卡真正显示
         }
     }
 
@@ -1061,7 +1072,8 @@ struct DetailView: View {
     }
 
     private func play(_ f: LibraryFile, _ item: LibraryItem) {
-        guard let src = sources.source(f.sourceId) else { return }
+        // 661 来源已删不再静默吞掉，给可见反馈
+        guard let src = sources.source(f.sourceId) else { rescanMsg = "找不到这个文件源，可能已被删除"; return }
         let t = item.isTV ? "\(item.title) 第\(f.episode ?? 0)集" : item.title
         router.play(PlayRequest(source: src, file: f.file, siblings: [], title: t, extraSubtitles: f.subtitles, itemId: item.id, fileId: f.id))
     }

@@ -357,6 +357,7 @@ struct AddedSourcesView: View {
     @Binding var editing: MediaSource?
     @EnvironmentObject var store: SourceStore
     @State private var picking: MediaSource?
+    @State private var deleting660: MediaSource?   // 660 删来源先确认（左滑/长按不再即时删）
     @AppStorage("sources.section") private var section = 0
     var body: some View {
         let list = store.sources.filter { !$0.kind.isMediaServer }
@@ -376,7 +377,7 @@ struct AddedSourcesView: View {
                 }
                 .swipeActions {
                     if s.kind != .local {
-                        Button(role: .destructive) { FolderFavorites.shared.purge(source: s.id); store.remove(s) } label: { Label("删除", systemImage: "trash") }
+                        Button(role: .destructive) { deleting660 = s } label: { Label("删除…", systemImage: "trash") }
                         Button { editing = s } label: { Label("修改", systemImage: "pencil") }.tint(.blue)
                         Button { picking = s } label: { Label("选择目录", systemImage: "checklist") }.tint(.orange)
                     }
@@ -387,12 +388,21 @@ struct AddedSourcesView: View {
                             Button { picking = s } label: { Label("选择目录", systemImage: "checklist") }
                             Button { editing = s } label: { Label("修改", systemImage: "pencil") }
                         }
-                        Button(role: .destructive) { FolderFavorites.shared.purge(source: s.id); store.remove(s) } label: { Label("删除", systemImage: "trash") }
+                        Button(role: .destructive) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { deleting660 = s } } label: { Label("删除…", systemImage: "trash") }
                     }
                 }
             }
         }.glassRows() }.glassPage()
         .navigationTitle("已添加的网盘")
+        .confirmationDialog("删除来源「\(deleting660?.name ?? "")」？",
+                            isPresented: Binding(get: { deleting660 != nil }, set: { if !$0 { deleting660 = nil } }),
+                            titleVisibility: .visible) {
+            Button("删除来源", role: .destructive) {
+                if let s = deleting660 { FolderFavorites.shared.purge(source: s.id); store.remove(s) }
+                deleting660 = nil
+            }
+            Button("取消", role: .cancel) { deleting660 = nil }
+        } message: { Text("这个来源的收藏文件夹、媒体库/音乐/阅读条目和缓存会一起移除，登录信息也会删掉；源文件本身不受影响，之后要重新添加并登录、重新扫描。") }
         .sheet(item: $picking) { DriveFolderPicker(source: $0, defaultMusic: section == 1).sheetSize623(.fixed) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

@@ -240,6 +240,7 @@ struct YUENotesSheet: View {
             .padding(.horizontal, 16).padding(.top, 14)
         }
         .preferredColorScheme(.light)
+        .sheetSize623(.fixed)   // 662 阅读器笔记补 623 档位，固定62%可上拉large
         .fileExporter(isPresented: $exporting,
                       document: YUEMarkdownDocument(text: library.notesMarkdown(for: book)),
                       contentType: YUEMarkdownDocument.markdownType,

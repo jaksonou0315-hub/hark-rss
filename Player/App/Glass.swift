@@ -1,6 +1,62 @@
 import SwiftUI
+import UIKit
 import ImageIO
 import Combine
+
+/// 1.23.669 全局去掉顶部/底部色块：系统导航栏、TabBar、工具栏全透明，
+/// 无背景色、无分割线；只在 App 启动时调一次。页面侧再叠 noBars669
+/// 隐藏 SwiftUI toolbar 背景与 iOS 26 滚动边缘模糊条。
+enum ClearBars669 {
+    static func apply() {
+        let nav = UINavigationBarAppearance()
+        nav.configureWithTransparentBackground()
+        nav.backgroundEffect = nil
+        nav.shadowColor = .clear
+        // 1.23.670 不写死白色标题：深色页白字、奶油浅色页（播客/电子书等
+        // colorScheme .light）深字，颜色交给系统按页面外观决定，
+        // 否则浅色页标题白字压奶油底看不见。去色块只去背景，不改字色。
+        UINavigationBar.appearance().standardAppearance = nav
+        UINavigationBar.appearance().scrollEdgeAppearance = nav
+        UINavigationBar.appearance().compactAppearance = nav
+        UINavigationBar.appearance().compactScrollEdgeAppearance = nav
+
+        let tab = UITabBarAppearance()
+        tab.configureWithTransparentBackground()
+        tab.backgroundEffect = nil
+        tab.shadowColor = .clear
+        UITabBar.appearance().standardAppearance = tab
+        UITabBar.appearance().scrollEdgeAppearance = tab
+
+        let tool = UIToolbarAppearance()
+        tool.configureWithTransparentBackground()
+        tool.backgroundEffect = nil
+        tool.shadowColor = .clear
+        UIToolbar.appearance().standardAppearance = tool
+        UIToolbar.appearance().scrollEdgeAppearance = tool
+        UIToolbar.appearance().compactAppearance = tool
+        UIToolbar.appearance().compactScrollEdgeAppearance = tool
+    }
+}
+
+/// 1.23.669 页面侧去色块：隐藏导航栏/TabBar/底栏背景，
+/// iOS 26 滚动时顶部/底部自动出现的模糊渐变条一并关掉。
+struct NoBars669: ViewModifier {
+    func body(content: Content) -> some View {
+        let v = content
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarBackground(.hidden, for: .tabBar)
+            .toolbarBackground(.hidden, for: .bottomBar)
+        if #available(iOS 26.0, *) {
+            v.scrollEdgeEffectHidden(true, for: [.top, .bottom])
+        } else {
+            v
+        }
+    }
+}
+
+extension View {
+    func noBars669() -> some View { modifier(NoBars669()) }
+}
 
 extension View {
     /// 液态玻璃 2.0：iOS 26 真 Glass.clear 透明清玻璃（玻璃在内容之下），旧系统才回退 Material。
@@ -538,45 +594,15 @@ struct PosterImage: View {
     }
 }
 
-/// 1.23.108：去掉 iOS 26 顶部滚动边缘模糊，改成顶部渐变，保证返回键和标题看得清。
-/// 1.23.447 不再从海报/封面取色：统一中性深海军蓝渐变（cover 参数保留兼容，不再取色）。
+/// 1.23.669 顶部自加渐变/磨砂遮挡删除：只关 iOS 26 滚动边缘模糊，
+/// 不再铺海军蓝渐变或玻璃色块，背景直接透到顶（签名保留兼容调用方）。
 struct PosterTopFade: ViewModifier {
     var cover: String?
-    /// 1.23.113 MV 页：磨砂底，内容不再从状态栏后面透出
     var blur = false
-    /// 1.23.272 有声书首页自己铺背景，不要这层顶部压暗
     var hidden = false
     func body(content: Content) -> some View {
-        content
-            .modifier(HideTopEdge())
-            .overlay(alignment: .top) {
-                GeometryReader { g in
-                    let c = NeutralNavy447.top
-                    if blur {
-                        // 液态玻璃 2.0：真 Glass.clear 清玻璃 + 中性海军蓝 tint 压住透出内容；
-                        // 玻璃层不挡手势（外层 allowsHitTesting(false)），旧系统才回退 Material
-                        Group {
-                            if #available(iOS 26.0, *) {
-                                Color.clear.glassEffect(Glass.clear.tint(c.opacity(0.35)), in: Rectangle())
-                            } else {
-                                Rectangle().fill(.ultraThinMaterial).overlay(c.opacity(0.35))
-                            }
-                        }
-                            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
-                                                 startPoint: .top, endPoint: .bottom))
-                            .frame(height: g.safeAreaInsets.top + 60)
-                            .ignoresSafeArea(edges: .top)
-                    } else {
-                    LinearGradient(colors: [c.opacity(0.92), c.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: g.safeAreaInsets.top + 64)
-                        .ignoresSafeArea(edges: .top)
-                    }
-                }
-                .allowsHitTesting(false)
-                .opacity(hidden ? 0 : 1)
-            }
+        content.modifier(HideTopEdge())
     }
-    /// 1.23.447 保留旧签名兼容：不再按封面色压暗，恒为中性海军蓝
     static func dark(_ c: UIColor?) -> Color { NeutralNavy447.top }
 }
 

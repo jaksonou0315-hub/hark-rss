@@ -365,7 +365,7 @@ struct MatchView: View {
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.muted)
                         .multilineTextAlignment(.leading)
                 }
-                .buttonStyle(.plain).padding(.horizontal, 6).padding(.bottom, 6)
+                .buttonStyle(.plain).padding(.horizontal, 6).padding(.bottom, 6).hit44(13)
             }
             ScrollView {
                 content569
@@ -394,7 +394,7 @@ struct MatchView: View {
                             .foregroundStyle(.white).frame(width: 18, height: 18)
                             .background(Color(red: 0.74, green: 0.74, blue: 0.74), in: Circle())
                     }
-                    .buttonStyle(.plain).hit44(10).accessibilityLabel("清除搜索")
+                    .buttonStyle(.plain).hit44(13).accessibilityLabel("清除搜索")
                 }
             }
             .padding(.horizontal, 12).frame(height: 44)
@@ -429,7 +429,7 @@ struct MatchView: View {
                 }
                 .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(6)
     }
 
     @ViewBuilder private var content569: some View {
@@ -506,7 +506,7 @@ struct MatchView: View {
                         .background { MangaFlat570(shape: Capsule()) }   // 609 白结果卡上浅灰拉开
                         .overlay { Capsule().strokeBorder(Ink.ink, lineWidth: 1) }
                 }
-                .buttonStyle(.plain).disabled(applying != nil)
+                .buttonStyle(.plain).disabled(applying != nil).hit44(8)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
@@ -605,7 +605,7 @@ struct MYZEditInfoView: View {
                     .padding(.horizontal, 16).frame(height: 40)
                     .mangaTopCapsule580()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(2)
             Spacer(minLength: 0)
             Text("编辑信息").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.ink).lineLimit(1)
             Spacer(minLength: 0)
@@ -617,7 +617,7 @@ struct MYZEditInfoView: View {
                     .padding(.horizontal, 16).frame(height: 40)
                     .mangaTopCapsule580(filled: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(2)
         }
     }
 
@@ -639,11 +639,11 @@ struct MYZEditInfoView: View {
                     Button { showPhotos569 = true } label: {
                         mini569(icon: "photo", label: "相册", dark: false)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).hit44(6)
                     Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { showMatch569 = true } } label: {
                         mini569(icon: "globe", label: "联网匹配", dark: true)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).hit44(6)
                 }
             }
             Spacer(minLength: 0)
@@ -693,7 +693,7 @@ struct MYZEditInfoView: View {
                                 Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(.white)
                             }
-                            .buttonStyle(.plain).hit44(4)
+                            .buttonStyle(.plain).hit44(17)
                             .accessibilityLabel("移除标签\(tag)")
                         }
                         .padding(.leading, 12).padding(.trailing, 10).frame(height: 30)
@@ -714,7 +714,7 @@ struct MYZEditInfoView: View {
                                                    style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).hit44(7)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -758,7 +758,7 @@ struct MYZEditInfoView: View {
                         .foregroundStyle(.white).frame(width: 18, height: 18)
                         .background(Color(red: 0.74, green: 0.74, blue: 0.74), in: Circle())
                 }
-                .buttonStyle(.plain).hit44(10)
+                .buttonStyle(.plain).hit44(13)
                 .padding(.top, vertical ? 2 : 0)
                 .accessibilityLabel("清除\(label)")
             }
@@ -917,7 +917,7 @@ struct PagePickerView: View {
                         .padding(.horizontal, 16).frame(height: 40)
                         .mangaTopCapsule580()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).hit44(2)
             }
             Text("更换封面").font(.system(size: 38, weight: .black)).foregroundStyle(Ink.ink)
                 .lineLimit(1).minimumScaleFactor(0.8)
@@ -1123,7 +1123,7 @@ struct SummaryBlock: View {
                     Label("还没有简介，点这里联网匹配", systemImage: "sparkle.magnifyingglass")
                         .font(Ink.body).foregroundStyle(Ink.muted)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).hit44(12)
             }
             if !hideTags533, let tags = book.tags, !tags.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {

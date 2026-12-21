@@ -1,5 +1,6 @@
 import SwiftUI
 
+// MARK: - 1.23.674 电台背景统一（用户 SwiftUI）：收音机原图 scaledToFill 原比例 + 模糊5 + 亮度-0.25 + 黑渐变15/55/80，电台各页共用 RadioBackground
 // MARK: - 1.23.278 电台主题「蓝湖 + 液态玻璃」
 // - 调色：雾霾蓝 / 薰衣草紫 / 日落粉 / 冰川白 / 深海蓝
 // - 背景：首页和推入页 = 静态晨雾蓝湖（模糊已烘进图里，运行时不做实时模糊，也不动画）
@@ -62,36 +63,49 @@ enum RadioPalette {
 
 // MARK: - 壁纸
 
-/// 资源图按比例铺满（scaledToFill + clipped，不变形）
-struct RadioFillImage: View {
-    var name: String
+/// 1.23.674 电台统一背景（用户 SwiftUI 原样数值）：收音机原图（BgImages467.radio，
+/// 资源名 radio_bg 对应现有资产）原比例 scaledToFill 铺满（不要扩大变小、不拉伸），
+/// 模糊 5、亮度 -0.25，上黑 15% → 60% 处 55% → 底 80% 渐变压暗，白字可读。
+/// 首页/全部/整理/收藏/订阅/设置/添加/导入结果/搜索/播放页/电台弹窗全部共用这一套，
+/// 取代原图直铺（463）、二级页暗棕渐变（557）、导入结果蓝湖、播放页奶油早中晚（394）。
+/// 图缺失时深棕兜底 + 同渐变，不闪白。固定背景，内容在上面滚动。
+struct RadioBackground: View {
     var body: some View {
-        GeometryReader { g in
-            Image(name)
-                .resizable()
-                .scaledToFill()
-                .frame(width: g.size.width, height: g.size.height)
-                .clipped()
+        GeometryReader { geo in
+            ZStack {
+                Color(red: 0.10, green: 0.06, blue: 0.04)
+                if let ui = BgImages467.radio {
+                    Image(uiImage: ui)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .blur(radius: 5)
+                        .brightness(-0.25)
+                }
+            }
+            .overlay(
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.15), location: 0),
+                        .init(color: .black.opacity(0.55), location: 0.6),
+                        .init(color: .black.opacity(0.80), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
         }
+        .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
 
-/// 首页 / 推入页的静态背景（名字沿用）：1.23.281 换黄昏蓝紫湖 RadioBgDusk（长春花蓝 → 薰衣草天、粉紫云、粉橙日落倒影，湖面往下成蓝紫深海蓝）；
-/// 不动画。上沿 / 下沿用夜蓝紫轻压（不用黑，不发灰）。1.23.327 回退原样（用户：电台只改下半部分）
-struct RadioLakeBackground: View {
-    var body: some View {
-        ZStack {
-            RadioPalette.night
-            RadioFillImage(name: "RadioBgDusk")
-            LinearGradient(colors: [RadioPalette.night.opacity(0.18), Color.clear,
-                                    RadioPalette.night.opacity(0.06), RadioPalette.night.opacity(0.46)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+extension View {
+    /// 674 固定电台背景，内容在上面滚动（用户代码 radioBackground()）
+    func radioBackground() -> some View {
+        self.background(RadioBackground())
     }
 }
 
@@ -113,125 +127,6 @@ enum RadioVintage {
 
     static var amberGradient: LinearGradient {
         LinearGradient(colors: [amberLight, amber], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-}
-
-/// 1.23.393 电台背景分早 / 中 / 晚（照定版图暖棕收音机，色调随时间变）：
-/// 早上 = 晨光暖棕偏亮带一点玫瑰；中午 = 明亮金棕；晚上 = 定版图深棕琥珀辉光。
-/// 1.23.463 主页等暖棕页背景改用户原图（RadioVintageBackground），早中晚只剩播放页奶油底在用
-enum RadioDaypart {
-    case morning, noon, evening
-
-    static var current: RadioDaypart {
-        let h: Int = Calendar.current.component(.hour, from: Date())
-        if h >= 5 && h < 11 { return .morning }
-        if h >= 11 && h < 17 { return .noon }
-        return .evening
-    }
-
-    /// 1.23.394 播放页奶油底三段渐变（上 / 中 / 下）：早上晨光奶油偏玫瑰、中午明亮金奶油、晚上定版图蜜桃奶油渐深
-    var playerStops: [Color] {
-        switch self {
-        case .morning:
-            return [Color(red: 0.99, green: 0.95, blue: 0.90),
-                    Color(red: 0.98, green: 0.89, blue: 0.82),
-                    Color(red: 0.94, green: 0.80, blue: 0.68)]
-        case .noon:
-            return [Color(red: 1.0, green: 0.97, blue: 0.90),
-                    Color(red: 0.98, green: 0.91, blue: 0.76),
-                    Color(red: 0.95, green: 0.82, blue: 0.60)]
-        case .evening:
-            return [Color(red: 0.98, green: 0.93, blue: 0.86),
-                    Color(red: 0.96, green: 0.85, blue: 0.72),
-                    Color(red: 0.90, green: 0.72, blue: 0.54)]
-        }
-    }
-
-    /// 播放页下半暖棕收音机氛围强度（照定版图下半渐入暖棕）
-    var playerWarmth: Double {
-        switch self {
-        case .morning: return 0.30
-        case .noon: return 0.34
-        case .evening: return 0.46
-        }
-    }
-
-    /// 右上琥珀辉光强度
-    var glow: Double {
-        switch self {
-        case .morning: return 0.34
-        case .noon: return 0.30
-        case .evening: return 0.42
-        }
-    }
-
-    /// 左下柔光色（早上偏玫瑰晨光，中午偏金，晚上琥珀）
-    var softGlow: Color {
-        switch self {
-        case .morning: return Color(red: 1.0, green: 0.62, blue: 0.48).opacity(0.22)
-        case .noon: return Color(red: 1.0, green: 0.82, blue: 0.45).opacity(0.22)
-        case .evening: return RadioVintage.amberLight.opacity(0.20)
-        }
-    }
-}
-
-/// 1.23.463 电台背景用用户找到的原图（RadioVintageBg，1125×2438 深棕复古收音机）：
-/// 取代 393/454 代码暖棕早中晚渐变+琥珀辉光+扬声器同心弧（不再代码叠加，图里本身就有）。
-/// 不要扩大变小：不拉伸、不加额外缩放倍率，按原比例 scaledToFill 居中铺满整屏
-/// （iPhone 屏比与原图几乎一致基本不裁，宽屏只裁边不压扁），图下深棕色兜底。
-/// 全部原调用点同步：主页通道底/查看全部/整理/收藏/订阅/设置/添加表单/底部搜索，
-/// 奶油白字与暖琥珀透明清玻璃在内容之下不变，460 缩小尺寸保留。
-/// 播放页奶油底（RadioCreamBackground，深棕字体系）与添加成功/失败/重复结果页原样子未动。
-struct RadioVintageBackground: View {
-    var body: some View {
-        GeometryReader { g in
-            ZStack {
-                Color(red: 0.10, green: 0.06, blue: 0.04)
-                if let ui = BgImages467.radio {
-                    Image(uiImage: ui)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height)
-                        .clipped()
-                }
-            }
-        }
-        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
-/// 1.23.394 播放页奶油底分早 / 中 / 晚（无问候语）：晨光奶油偏玫瑰 / 明亮金奶油 / 蜜桃奶油渐深，
-/// 下半渐入暖棕收音机氛围（playerWarmth），深棕字（RadioVintage.ink）。1.23.454 撤销 452 海报背景恢复。
-struct RadioCreamBackground: View {
-    // 523 逐项对齐批准预览：整屏暖色复古照片氛围（用户原图 BgImages467.radio 原比例铺满），
-    // 上半奶油雾面保深棕字可读（顶0.78→中0.52→下0.16），下半照片纹理透过清玻璃控件。
-    var body: some View {
-        let part: RadioDaypart = RadioDaypart.current
-        return GeometryReader { g in
-            ZStack {
-                LinearGradient(colors: part.playerStops, startPoint: .top, endPoint: .bottom)
-                if let ui = BgImages467.radio {
-                    Image(uiImage: ui)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height)
-                        .clipped()
-                        .opacity(0.92)
-                }
-                LinearGradient(stops: [.init(color: RadioVintage.cream.opacity(0.78), location: 0),
-                                       .init(color: RadioVintage.cream.opacity(0.52), location: 0.42),
-                                       .init(color: RadioVintage.amberLight.opacity(0.18), location: 0.72),
-                                       .init(color: RadioVintage.brown.opacity(0.10), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [RadioVintage.amberLight.opacity(part.glow * 0.65), Color.clear],
-                               center: UnitPoint(x: 0.88, y: 0.04), startRadius: 0, endRadius: 460)
-                RadialGradient(colors: [Color.white.opacity(0.28), Color.clear],
-                               center: UnitPoint(x: 0.18, y: 0.30), startRadius: 0, endRadius: 360)
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -322,7 +217,7 @@ struct RadioDialScale: View {
         let top: CGFloat = (showBubble ? 24 : 4) * scale
         return ZStack(alignment: .topLeading) {
             Rectangle()
-                .fill(showBubble ? RadioVintage.ink : RadioVintage.amber)
+                .fill((showBubble && onCream) ? RadioVintage.ink : RadioVintage.amber)
                 .frame(width: 2.4, height: (showBubble ? 34 : 20) * scale)
                 .shadow(color: RadioVintage.amber.opacity(0.8), radius: 4)
                 .offset(x: nx - 1.2, y: top)
@@ -623,37 +518,15 @@ struct RadioChannelBackdrop: View {
         if let index, drift.width > 0 {
             let d: CGFloat = CGFloat(index) - drift.position
             if abs(d) < 1 {
-                // 1.23.374 主页暖棕琥珀（推入页仍蓝湖，各页自己铺）
-                RadioVintageBackground()
+                // 674 主页与各页同一收音机背景
+                RadioBackground()
                     .offset(x: d * drift.width)
             }
         }
     }
 }
 
-/// 1.23.279 电台首页往上滚到胶囊下面时顶部柔和淡出（不再硬切）
-struct RadioTopFade: ViewModifier {
-    var on: Bool
-    /// 渐隐高度（1.23.282 胶囊移到导航栏后紧贴导航栏下沿；电台页顶部留白同这个高度）
-    static let height: CGFloat = 22
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if on {
-            content.mask { mask }
-        } else {
-            content
-        }
-    }
-
-    private var mask: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [Color.black.opacity(0), Color.black], startPoint: .top, endPoint: .bottom)
-                .frame(height: Self.height)
-            Color.black
-        }
-        .ignoresSafeArea(edges: .bottom)
-    }
-}
+// 669 电台顶部渐隐遮罩删除
 
 // MARK: - 1.23.281 梦幻风景小图（台标 / 玻璃泡封面的底图）
 

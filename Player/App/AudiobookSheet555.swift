@@ -519,7 +519,92 @@ struct EpisodeSheet555: View {
     }
 }
 
-// MARK: - 睡眠定时（HTML 6：大倒计时 + 时间格）
+// MARK: - 667 有声书播放页弹窗（用户 SwiftUI：中性深底不用紫、平底组卡）
+// 目录 large / 睡眠定时定高380 / 三点定高330（Audiobook.swift），
+// 经 MusicSheet552 neutral667 + 623 系统 sheet 呈现，圆角22。
+
+struct SheetHeader667<Leading: View>: View {
+    var title: String
+    var sub: String? = nil
+    var onDone: () -> Void
+    @ViewBuilder var leading: () -> Leading
+    var body: some View {
+        ZStack {
+            VStack(spacing: 2) {
+                Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Color.white)
+                if let sub {
+                    Text(sub).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.5))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+            }
+            HStack {
+                leading()
+                Spacer(minLength: 8)
+                Button("完成", action: onDone)
+                    .font(.system(size: 16, weight: .bold)).foregroundStyle(Color.white)
+                    .buttonStyle(.plain).hit44(12)
+            }
+        }
+        .frame(height: 44)
+        .padding(.top, 14)
+    }
+}
+
+extension SheetHeader667 where Leading == EmptyView {
+    init(title: String, sub: String? = nil, onDone: @escaping () -> Void) {
+        self.title = title; self.sub = sub; self.onDone = onDone
+        self.leading = { EmptyView() }
+    }
+}
+
+struct Group14_667<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        VStack(spacing: 0) { content() }
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white.opacity(0.08)))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct SheetRow667: View {
+    var icon: String
+    var title: String
+    var trailing: String? = nil
+    var chevron = false
+    var action: () -> Void = {}
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 20)
+                    .foregroundStyle(Color.white.opacity(0.75))
+                Text(title).foregroundStyle(Color.white).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 8)
+                if let trailing {
+                    Text(trailing).font(.system(size: 13))
+                        .foregroundStyle(Color.white.opacity(0.45)).lineLimit(1)
+                }
+                if chevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.35))
+                }
+            }
+            .font(.system(size: 15))
+            .padding(.horizontal, 14).frame(height: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SheetSep667: View {
+    var body: some View {
+        Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 46)
+    }
+}
+
+// MARK: - 睡眠定时（667：定高380、分钟网格、平底组卡）
 
 struct SleepSheet555: View {
     /// 当前集剩余秒（播完本集/2 集右值），无则 0
@@ -531,164 +616,117 @@ struct SleepSheet555: View {
     @State private var customMinutes555 = 20
 
     var body: some View {
-        MusicSheet552(tint: AudiobookSheet555.tint, onClose: onClose) {
-            VStack(spacing: 4) {
-                Text("睡眠定时").font(.system(size: 17, weight: .semibold))
-                Text("到时间后慢慢调低音量再暂停")
-                    .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.6))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 10)
-            // 大倒计时（真实剩余，逐秒走）
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                VStack(spacing: 4) {
-                    Text(countdownText555)
-                        .font(.system(size: 44, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                    Text(countdownSub555)
-                        .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.6))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 14)
-            }
-            if player.sleepAt != nil || player.sleepChapterEnd {
-                MusicSheetGroup552 {
-                    MusicSheetRow552(title: "关闭定时", icon: "moon.zzz") {
-                        player.setSleep(minutes: nil)
-                        onClose()
+        MusicSheet552(tint: AudiobookSheet555.tint, size623: .height667(380),
+                      neutral667: true, onClose: onClose) {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                    // 定时进行中副题显示真实剩余（原大倒计时收进副题，380 定高放得下）
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        SheetHeader667(title: "睡眠定时", sub: headerSub667, onDone: onClose)
                     }
-                }
-            }
-            // 时间格：5/10/15/30/45/60/90/自定义
-            let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
-            LazyVGrid(columns: cols, spacing: 8) {
-                ForEach([5, 10, 15, 30, 45, 60, 90], id: \.self) { m in
-                    minuteCell555(m)
-                }
-                Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                        custom555.toggle()
-                    }
-                } label: {
-                    VStack(spacing: 2) {
-                        Text("…").font(.system(size: 20, weight: .semibold))
-                        Text("自定义").font(.system(size: 12))
-                            .foregroundStyle(Color.white.opacity(0.6))
-                    }
-                    .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 64)
-                    .background {
-                        MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                                          tint: Color.white.opacity(custom555 ? 0.22 : 0.10), clear: true)
-                    }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.white.opacity(0.14), lineWidth: 0.5)
-                    }
-                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.bottom, 10)
-            if custom555 {
-                MusicSheetGroup552 {
-                    HStack(spacing: 12) {
-                        Button { customMinutes555 = max(1, customMinutes555 - 5) } label: {
-                            Image(systemName: "minus.circle").font(.system(size: 22))
+                    if player.sleepAt != nil || player.sleepChapterEnd {
+                        Group14_667 {
+                            SheetRow667(icon: "moon.zzz", title: "关闭定时") {
+                                player.setSleep(minutes: nil)
+                                onClose()
+                            }
                         }
-                        .buttonStyle(.plain)
-                        Text("\(customMinutes555) 分钟")
-                            .font(.system(size: 17, weight: .semibold)).monospacedDigit()
-                            .frame(maxWidth: .infinity)
-                        Button { customMinutes555 = min(600, customMinutes555 + 5) } label: {
-                            Image(systemName: "plus.circle").font(.system(size: 22))
+                    }
+                    let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+                    LazyVGrid(columns: cols, spacing: 8) {
+                        ForEach([5, 10, 15, 30, 45, 60, 90], id: \.self) { m in
+                            minuteCell667(m)
                         }
-                        .buttonStyle(.plain)
-                        Button("开始") {
-                            player.setSleep(minutes: customMinutes555)
+                        cell667("…", "自定义", on: custom555) {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                                custom555.toggle()
+                            }
+                        }
+                    }
+                    if custom555 {
+                        Group14_667 {
+                            HStack(spacing: 12) {
+                                Button { customMinutes555 = max(1, customMinutes555 - 5) } label: {
+                                    Image(systemName: "minus.circle").font(.system(size: 22))
+                                }
+                                .buttonStyle(.plain).hit44(11)
+                                Text("\(customMinutes555) 分钟")
+                                    .font(.system(size: 17, weight: .semibold)).monospacedDigit()
+                                    .frame(maxWidth: .infinity)
+                                Button { customMinutes555 = min(600, customMinutes555 + 5) } label: {
+                                    Image(systemName: "plus.circle").font(.system(size: 22))
+                                }
+                                .buttonStyle(.plain).hit44(11)
+                                Button("开始") {
+                                    player.setSleep(minutes: customMinutes555)
+                                    onClose()
+                                }
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(Color.black)
+                                .padding(.horizontal, 16).frame(height: 36)
+                                .background { Capsule().fill(Color.white) }
+                                .buttonStyle(.plain)
+                            }
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 14).frame(height: 56)
+                        }
+                    }
+                    Group14_667 {
+                        SheetRow667(icon: "forward.end", title: "播完本集停止",
+                                    trailing: chapterRemaining > 0
+                                        ? "剩 \(max(1, Int(chapterRemaining / 60))) 分钟" : nil) {
+                            player.setSleep(minutes: nil, chapterEnd: true, chapters: 1)
                             onClose()
                         }
-                        .font(.system(size: 15, weight: .semibold))
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        .background { Capsule().fill(Color.white.opacity(0.2)) }
-                        .buttonStyle(.plain)
+                        SheetSep667()
+                        SheetRow667(icon: "forward.end.alt", title: "播完 2 集停止", chevron: true) {
+                            player.setSleep(minutes: nil, chapterEnd: true, chapters: 2)
+                            onClose()
+                        }
                     }
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 16)
-                    .frame(height: 56)
-                }
-            }
-            MusicSheetGroup552(last: true) {
-                MusicSheetRow552(title: "播完本集停止", icon: "text.badge.checkmark",
-                                 value: chapterRemaining > 0
-                                     ? "剩 \(max(1, Int(chapterRemaining / 60))) 分钟" : "") {
-                    player.setSleep(minutes: nil, chapterEnd: true, chapters: 1)
-                    onClose()
-                }
-                MusicSheetSep552()
-                MusicSheetRow552(title: "播完 2 集停止", icon: "text.badge.checkmark",
-                                 chevron: true) {
-                    player.setSleep(minutes: nil, chapterEnd: true, chapters: 2)
-                    onClose()
                 }
             }
         }
     }
 
-    private func minuteCell555(_ m: Int) -> some View {
-        let on = player.sleepAt.map { abs($0.timeIntervalSinceNow - Double(m) * 60) < 30 } ?? false
-        return Button {
-            player.setSleep(minutes: m)
-            onClose()
-        } label: {
+    private func cell667(_ big: String, _ small: String, on: Bool,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             VStack(spacing: 2) {
-                Text("\(m)").font(.system(size: 20, weight: .semibold)).monospacedDigit()
-                Text("分钟").font(.system(size: 12))
-                    .foregroundStyle(Color.white.opacity(0.6))
+                Text(big).font(.system(size: 20, weight: .bold)).monospacedDigit()
+                Text(small).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.5))
             }
             .foregroundStyle(Color.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 64)
-            .background {
-                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                                  tint: Color.white.opacity(on ? 0.28 : 0.10), clear: true)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.white.opacity(on ? 0.5 : 0.14), lineWidth: 0.5)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white.opacity(on ? 0.16 : 0.08)))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
     }
 
-    private var countdownText555: String {
-        if let end = player.sleepAt {
-            let s = max(0, Int(end.timeIntervalSinceNow))
-            return String(format: "%d:%02d", s / 60, s % 60)
+    private func minuteCell667(_ m: Int) -> some View {
+        let on = player.sleepAt.map { abs($0.timeIntervalSinceNow - Double(m) * 60) < 30 } ?? false
+        return cell667("\(m)", "分钟", on: on) {
+            player.setSleep(minutes: m)
+            onClose()
         }
-        if player.sleepChapterEnd {
-            return player.sleepChaptersLeft > 1 ? "播完 2 集" : "播完本集"
-        }
-        return "--:--"
     }
 
-    private var countdownSub555: String {
+    private var headerSub667: String {
         if let end = player.sleepAt {
-            let f = DateFormatter()
-            f.dateFormat = "HH:mm"
-            return "后停止播放 · \(f.string(from: end))"
+            let s = max(0, Int(end.timeIntervalSinceNow))
+            let f = DateFormatter(); f.dateFormat = "HH:mm"
+            return "还剩 \(String(format: "%d:%02d", s / 60, s % 60)) · \(f.string(from: end)) 停止"
         }
         if player.sleepChapterEnd {
-            return chapterRemaining > 0
-                ? "本集还剩 \(max(1, Int(chapterRemaining / 60))) 分钟" : "到集尾停止播放"
+            return player.sleepChaptersLeft > 1 ? "播完 2 集停止" : "播完本集停止"
         }
-        return "选一个时间开始"
+        return "到时间后慢慢调低音量再暂停"
     }
 }
 
-// MARK: - 目录（HTML 5：当前集进度 + 剩余，倒序）
+// MARK: - 目录（667：large、打开定位当前集、倒序、目录/书签分段）
 
 struct TocSheet555: View {
     var book: MusicAlbum
@@ -696,82 +734,179 @@ struct TocSheet555: View {
 
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var resume = MusicResume.shared
+    @ObservedObject private var prefs = BookPrefs.shared
     @State private var reversed555 = false
+    @State private var showMarks667 = false
+
+    private var currentIndex667: Int? {
+        guard let id = player.current?.id else { return nil }
+        return book.tracks.firstIndex { $0.id == id }
+    }
 
     var body: some View {
         let st = BookStats.listened(book)
-        let multiVol = Set(book.tracks.compactMap(\.disc)).count > 1
         let order: [Int] = reversed555
             ? Array(book.tracks.indices.reversed())
             : Array(book.tracks.indices)
-        MusicSheet552(tint: AudiobookSheet555.tint, onClose: onClose) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("目录").font(.system(size: 17, weight: .semibold))
-                    Text("\(book.title) · \(book.tracks.count) 集 · 已听 "
-                         + BookStats.percentText(st.fraction))
-                        .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.6))
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                }
-                Spacer(minLength: 8)
-                Button("完成") { onClose() }
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                    .background { Capsule().fill(Color.white.opacity(0.16)) }
-                    .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 4).padding(.bottom, 12)
-            HStack(spacing: 8) {
-                if multiVol, let first = book.tracks.first(where: { $0.id == player.current?.id }) ?? book.tracks.first {
-                    Text(first.disc.map { "第 \($0) 季" } ?? "全部集数")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background { Capsule().fill(Color.white.opacity(0.2)) }
-                }
-                Spacer(minLength: 0)
+        MusicSheet552(tint: AudiobookSheet555.tint, size623: .large,
+                      neutral667: true, onClose: onClose) {
+            SheetHeader667(title: "目录",
+                           sub: "\(book.tracks.count) 集 · 已听 " + BookStats.percentText(st.fraction),
+                           onDone: onClose) {
                 Button {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                         reversed555.toggle()
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.up.arrow.down").font(.system(size: 12))
-                        Text(reversed555 ? "正序" : "倒序").font(.system(size: 13))
-                    }
-                    .foregroundStyle(Color.white.opacity(0.85))
-                    .padding(.horizontal, 14).padding(.vertical, 7)
-                    .background { Capsule().fill(Color.white.opacity(0.12)) }
-                    .contentShape(Capsule())
+                    Label(reversed555 ? "正序" : "倒序", systemImage: "arrow.up.arrow.down")
+                        .font(.system(size: 14)).foregroundStyle(Color.white.opacity(0.7))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).hit44(12)
+                .opacity(showMarks667 ? 0 : 1)
+                .allowsHitTesting(!showMarks667)
             }
-            .padding(.bottom, 10)
-            ScrollViewReader { proxy in
-                MusicSheetGroup552(last: true) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(order.enumerated()), id: \.element) { pos, i in
-                            if pos > 0 { MusicSheetSep552() }
-                            tocRow555(i)
-                                .id(book.tracks[i].id)
-                        }
-                    }
+            // 书签列表放进目录页（667 点书签直接加，列表/删除在这里）
+            HStack(spacing: 8) {
+                seg667("目录", on: !showMarks667) { showMarks667 = false }
+                seg667("书签", on: showMarks667) { showMarks667 = true }
+                Spacer(minLength: 0)
+                if Set(book.tracks.compactMap(\.disc)).count > 1,
+                   let d = currentIndex667.flatMap({ book.tracks[$0].disc }) ?? book.tracks.first?.disc {
+                    Text("第 \(d) 季").font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.7))
                 }
-                .onAppear {
-                    if let id = player.current?.id,
-                       book.tracks.contains(where: { $0.id == id }) {
-                        proxy.scrollTo(id, anchor: .center)
+            }
+            .padding(.top, 10).padding(.bottom, 6)
+            if showMarks667 {
+                marksList667
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(order.enumerated()), id: \.element) { pos, i in
+                                if pos > 0 {
+                                    Divider().overlay(Color.white.opacity(0.07))
+                                        .padding(.leading, 42)
+                                }
+                                tocRow667(i).id(book.tracks[i].id)
+                            }
+                        }
+                        .padding(.bottom, 8)
+                    }
+                    .onAppear {
+                        // 打开就定位到当前集（下一帧等列表建好）
+                        if let id = player.current?.id,
+                           book.tracks.contains(where: { $0.id == id }) {
+                            DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
+                        }
                     }
                 }
             }
         }
     }
 
-    @ViewBuilder private func tocRow555(_ i: Int) -> some View {
+    private func seg667(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Color.black : Color.white.opacity(0.8))
+                .padding(.horizontal, 14).frame(height: 32)
+                .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.10)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).hit44(6)
+    }
+
+    // 全书书签：按集序 + 时间排，点跳过去、垃圾桶删
+    @ViewBuilder private var marksList667: some View {
+        let rows: [(idx: Int, sec: Double)] = book.tracks.indices.flatMap { i in
+            (prefs.marks[book.tracks[i].id] ?? []).map { (idx: i, sec: $0) }
+        }
+        ScrollView(showsIndicators: false) {
+            if rows.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "bookmark").font(.system(size: 26))
+                        .foregroundStyle(Color.white.opacity(0.4))
+                    Text("还没有书签").font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                    Text("播放时点工具栏「书签」就在当前位置添加")
+                        .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.5))
+                }
+                .frame(maxWidth: .infinity).padding(.top, 48)
+            } else {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { pos, r in
+                        if pos > 0 {
+                            Divider().overlay(Color.white.opacity(0.07)).padding(.leading, 42)
+                        }
+                        markRow667(r.idx, sec: r.sec)
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+        }
+    }
+
+    private func markRow667(_ i: Int, sec: Double) -> some View {
         let t = book.tracks[i]
-        let isCur = player.current?.id == t.id
+        let name = EpisodeTitle665(raw: t.title, bookTitle: book.title).name
+        return HStack(spacing: 12) {
+            Button {
+                if player.current?.id == t.id {
+                    player.seek(sec)
+                } else if player.queue.map(\.id) == book.tracks.map(\.id) {
+                    player.jump(to: i)
+                    seekLater667(t.id, sec)
+                } else {
+                    player.play(book.tracks, start: i)
+                    seekLater667(t.id, sec)
+                }
+                onClose()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "bookmark.fill")
+                        .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.6))
+                        .frame(width: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("第 \(i + 1) 集 · \(name)")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.white).lineLimit(1)
+                        Text(MusicTime.text(sec))
+                            .font(.system(size: 12)).monospacedDigit()
+                            .foregroundStyle(Color.white.opacity(0.5))
+                    }
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button {
+                prefs.removeMark(t.id, sec)
+            } label: {
+                Image(systemName: "trash").font(.system(size: 15))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .frame(width: 40, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("删除书签")
+        }
+        .padding(.vertical, 6).frame(minHeight: 56)
+    }
+
+    private func seekLater667(_ trackId: String, _ sec: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            if MusicPlayer.shared.current?.id == trackId {
+                MusicPlayer.shared.seek(sec)
+            }
+        }
+    }
+
+    @ViewBuilder private func tocRow667(_ i: Int) -> some View {
+        let t = book.tracks[i]
+        let cur = player.current?.id == t.id
         let done = resume.finished(t.id)
-        let prog = resume.progress(t.id)
+        let title = EpisodeTitle665(raw: t.title, bookTitle: book.title)
+        let accent = Color(red: 0.79, green: 0.75, blue: 1.0)
         Button {
             if player.queue.map(\.id) == book.tracks.map(\.id) {
                 player.jump(to: i)
@@ -782,77 +917,47 @@ struct TocSheet555: View {
         } label: {
             HStack(spacing: 12) {
                 Group {
-                    if isCur {
-                        Image(systemName: player.playing ? "speaker.wave.2.fill" : "pause.fill")
-                            .foregroundStyle(Color.white)
-                    } else if done {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Color.white.opacity(0.55))
-                    } else {
-                        Text("\(i + 1)").foregroundStyle(Color.white.opacity(0.55))
-                    }
+                    if done && !cur { Image(systemName: "checkmark") }
+                    else { Text("\(i + 1)") }
                 }
-                .font(.system(size: 14)).monospacedDigit()
-                .frame(width: 30)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(t.title)
-                        .font(.system(size: 15, weight: isCur ? .semibold : .regular))
-                        .foregroundStyle(done && !isCur ? Color.white.opacity(0.55) : Color.white)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if isCur {
-                        // 当前集进度条（实时位置）+ 剩余时间
+                .font(.system(size: 13).monospacedDigit())
+                .foregroundStyle(cur ? accent : Color.white.opacity(0.4))
+                .frame(width: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title.name)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(cur ? accent : (done ? Color.white.opacity(0.45) : Color.white))
+                        .lineLimit(1)
+                    if cur {
                         MusicClockView { e in
-                            let dur = max(player.duration, 1)
-                            let frac = min(1, max(0, e / dur))
+                            let remain = "剩 " + MusicTime.text(max(0, player.duration - e))
+                            let sub = [title.code, remain].compactMap { $0 }.joined(separator: " · ")
                             VStack(alignment: .leading, spacing: 3) {
-                                GeometryReader { g in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.white.opacity(0.2))
-                                        Capsule().fill(Color.white)
-                                            .frame(width: g.size.width * frac)
-                                    }
-                                }
-                                .frame(height: 3)
-                                Text("剩 " + MusicTime.text(max(0, player.duration - e)))
-                                    .font(.system(size: 12)).monospacedDigit()
-                                    .foregroundStyle(Color.white.opacity(0.65))
+                                Text(sub).font(.system(size: 11))
+                                    .foregroundStyle(Color.white.opacity(0.42)).lineLimit(1)
+                                ProgressView(value: min(1, max(0, e / max(player.duration, 1))))
+                                    .tint(accent)
+                                    .frame(maxWidth: 200)
+                                    .scaleEffect(x: 1, y: 0.8, anchor: .leading)
                             }
                         }
-                    } else if let p = prog, !done, p > 0.01, let d = t.duration, d > 0 {
-                        Text("剩 " + MusicTime.text(d * (1 - p)))
-                            .font(.system(size: 12)).monospacedDigit()
-                            .foregroundStyle(Color.white.opacity(0.55))
+                    } else if let code = title.code {
+                        Text(code).font(.system(size: 11))
+                            .foregroundStyle(Color.white.opacity(0.42)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
-                if !isCur {
-                    if done {
-                        Text("已听完").font(.system(size: 12))
-                            .foregroundStyle(Color.white.opacity(0.45))
-                    } else if prog == nil || (prog ?? 0) <= 0.01 {
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("未开始").font(.system(size: 12))
-                                .foregroundStyle(Color.white.opacity(0.45))
-                            if let d = t.duration, d > 0 {
-                                Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit()
-                                    .foregroundStyle(Color.white.opacity(0.45))
-                            }
-                        }
-                    } else if let d = t.duration, d > 0 {
-                        Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit()
-                            .foregroundStyle(Color.white.opacity(0.45))
-                    }
-                }
+                Text(done && !cur ? "已听完"
+                     : (cur ? "" : (t.duration.map { $0 > 0 ? MusicTime.text($0) : "" } ?? "")))
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(Color.white.opacity(0.45))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(minHeight: 52)
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .frame(minHeight: 56)
             .background {
-                if isCur {
+                if cur {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.white.opacity(0.14))
-                        .padding(.horizontal, 6)
+                        .fill(Color.white.opacity(0.08))
                 }
             }
             .contentShape(Rectangle())

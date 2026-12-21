@@ -1144,7 +1144,7 @@ struct HomeView: View {
                     .font(.subheadline).foregroundStyle(.white.opacity(0.75))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(12)   // 663 全部·N约20高扩命中44
         }
         .padding(.horizontal, 16)
     }
@@ -1282,7 +1282,7 @@ struct HomeView: View {
                 .font(.subheadline).padding(.horizontal, 22).frame(height: 40)
                 .background(HomeStyle.card, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(2)   // 663 重新扫描胶囊40扩命中44
             .disabled(library.scanning)
         }
         .frame(maxWidth: .infinity)
@@ -2019,7 +2019,7 @@ struct ItemGridView: View {
                                 .font(.subheadline).foregroundStyle(.white.opacity(0.75))
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).hit44(12)   // 663 全部·N约20高扩命中44
                     }
                     .padding(.horizontal, 16)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -2056,7 +2056,7 @@ struct ItemGridView: View {
                             .foregroundStyle(blTab == t.0 ? Color.black : Color.white)
                             .background(blTab == t.0 ? Color.white : HomeStyle.card, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).hit44(4)   // 663 tab胶囊36扩命中44
                 }
             }
             .padding(.horizontal, 16).padding(.top, 10)
@@ -2076,7 +2076,7 @@ struct ItemGridView: View {
                             .foregroundStyle(disneyTab == t.0 ? Color.black : Color.white)
                             .background(disneyTab == t.0 ? Color.white : HomeStyle.card, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).hit44(4)   // 663 tab胶囊36扩命中44
                 }
             }
             .padding(.horizontal, 16).padding(.top, 10)
@@ -2098,7 +2098,7 @@ struct ItemGridView: View {
                             .foregroundStyle(regionTab == t.0 ? Color.black : Color.white)
                             .background(regionTab == t.0 ? Color.white : HomeStyle.card, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).hit44(4)   // 663 tab胶囊36扩命中44
                 }
             }
             .padding(.horizontal, 16).padding(.top, 10)
@@ -2279,7 +2279,7 @@ struct LibrarySearchView: View {
                                                 .padding(.horizontal, 16).frame(height: 38)
                                                 .background(HomeStyle.card, in: Capsule())
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(.plain).hit44(3)   // 663 历史chip38扩命中44
                                     }
                                 }
                                 .padding(.bottom, 8)
@@ -2292,7 +2292,7 @@ struct LibrarySearchView: View {
                                     Button { withAnimation { shuffle() } } label: {
                                         HStack(spacing: 4) { Text("换一批"); Image(systemName: "arrow.clockwise") }.font(.subheadline)
                                     }
-                                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                                    .buttonStyle(.plain).foregroundStyle(.secondary).hit44(12)   // 663 换一批约20高扩命中44
                                 }
                                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 18) {
                                     ForEach(items) { it in
@@ -2389,7 +2389,7 @@ struct FlowChips: View {
                     Text(s).font(.subheadline).lineLimit(1).padding(.horizontal, 14).frame(height: 38).frame(maxWidth: .infinity)
                         .background(HomeStyle.card, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).hit44(3)   // 663 FlowChips38扩命中44
             }
         }
     }

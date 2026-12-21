@@ -481,6 +481,9 @@ final class MusicPresence: ObservableObject {
     func setAudiobook(_ v: Bool) { if audiobookOn != v { audiobookOn = v } }
     /// 1.23.408 电台主页 ⋯ 菜单开关：按钮在导航栏右上（MusicView 工具栏），面板画在电台主页里
     @Published var radioMenuOpen = false
+    /// 672 整理电台编辑模式：底操作栏替换迷你播放条（根层附件位停用）
+    @Published private(set) var hideMini672 = false
+    func setHideMini672(_ v: Bool) { if hideMini672 != v { hideMini672 = v } }
     /// 593 离开媒体库 tab 时清频道标志（推子页 tab 不变、不触发；回媒体库 MusicView onAppear 重设）
     func clearChannels593() { setRadio(false); setPodcast(false); setAudiobook(false); radioMenuOpen = false }
 }

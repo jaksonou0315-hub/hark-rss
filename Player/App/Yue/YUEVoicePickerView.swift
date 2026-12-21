@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import UniformTypeIdentifiers
 
 // 听书「声音广场」（2026-12-13）：从听书页底部「声音」按钮打开的弹层。
 // 列表只包含 Narrator / CloudTTS 已支持的音色：系统中文语音（AVSpeechSynthesisVoice）、
@@ -149,8 +150,9 @@ struct YUEVoicePickerView: View {
     @AppStorage("voiceFavorites") private var favoritesRaw = ""     // 逗号分隔 VoiceOption.id
     @AppStorage("voiceRecents") private var recentsRaw = ""         // 逗号分隔，最近的在前，最多 12 个
     @AppStorage("listenFollowStyle") private var followStyle: YUEFollowStyle = .background
-    // TODO: 背景音乐未实现，只存设置（目前只有「关」）
-    @AppStorage("listenBackgroundMusic") private var backgroundMusic = "关"
+    // 661 背景音乐接 ReadingBGM 真实现（导入音频循环混音），删占位菜单
+    @ObservedObject private var bgm661 = ReadingBGM.shared
+    @State private var showBGMImporter661 = false
 
     enum PickerTab: String, CaseIterable, Identifiable {
         case square = "声音广场", favorites = "收藏", recent = "最近", offline = "离线可用"
@@ -188,13 +190,16 @@ struct YUEVoicePickerView: View {
                     Button("完成") { dismiss() }
                         .font(.subheadline.weight(.medium)).foregroundStyle(peach)
                         .padding(.horizontal, 13).frame(height: 32)
-                        .glass(in: Capsule(), tint: peach.opacity(0.25), interactive: true)
+                        .glass(in: Capsule(), tint: peach.opacity(0.25), interactive: true).hit44(6)   // 663 完成胶囊32扩命中区
                 }
             }
         }
         .tint(peach)
         .environment(\.colorScheme, .light)
         .onAppear { catalog = YUEVoiceCatalog.all(narrator) }
+        .fileImporter(isPresented: $showBGMImporter661, allowedContentTypes: [.audio]) { r in
+            if case .success(let u) = r { bgm661.importFile(u) }
+        }
     }
 
     // MARK: 顶部胶囊标签
@@ -218,7 +223,7 @@ struct YUEVoicePickerView: View {
                             }
                             .glass(in: Capsule(), tint: tab == t ? peach.opacity(0.35) : .white.opacity(0.35), interactive: true)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).hit44(5)   // 663 标签胶囊34扩命中区
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
@@ -262,6 +267,7 @@ struct YUEVoicePickerView: View {
             .foregroundStyle(value == nil ? ink : peach)
             .glass(in: Capsule(), tint: value == nil ? .white.opacity(0.35) : peach.opacity(0.3), interactive: true)
         }
+        .hit44(7)   // 663 筛选胶囊30扩命中区
     }
 
     // MARK: 列表
@@ -381,10 +387,17 @@ struct YUEVoicePickerView: View {
                     ForEach(YUENarrator.LoopMode.allCases) { Text($0.rawValue).tag($0) }
                 }
             }
-            // TODO: 背景音乐（白噪音 / 轻音乐混音）未实现，目前只能选「关」
-            footerMenu("music.note", "背景音乐·\(backgroundMusic)") {
-                Picker("背景音乐", selection: $backgroundMusic) { Text("关").tag("关") }
-                Text("更多背景音乐即将推出")
+            footerMenu("music.note", bgm661.on && bgm661.file != nil ? "背景音乐·开" : "背景音乐·关") {
+                if let f = bgm661.file {
+                    Button { bgm661.on.toggle() } label: {
+                        Label(bgm661.on ? "关闭背景音乐" : "开启背景音乐", systemImage: bgm661.on ? "checkmark" : "music.note")
+                    }
+                    Text(f)
+                    Button { showBGMImporter661 = true } label: { Label("更换背景音乐文件…", systemImage: "folder") }
+                    Button(role: .destructive) { bgm661.removeFile() } label: { Label("移除背景音乐", systemImage: "trash") }
+                } else {
+                    Button { showBGMImporter661 = true } label: { Label("导入背景音乐文件…", systemImage: "folder") }
+                }
             }
             footerMenu(followStyle == .background ? "highlighter" : "underline", "跟读·\(followStyle.rawValue)") {
                 Picker("跟读高亮", selection: $followStyle) {

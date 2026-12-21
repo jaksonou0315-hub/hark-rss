@@ -24,13 +24,17 @@ import SwiftUI
 struct MusicSheet552<Content: View>: View {
     var tint: Color
     var cream614: Bool = false   // 614 电子书三点菜单奶油实底（2.html），默认深色不变
+    var size623: SheetSize623 = .fit
+    var neutral667: Bool = false   // 667 有声书播放页弹窗中性深底不用紫、圆角22
     var onClose: () -> Void
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        SystemSheet623(size: .fit, background: {
+        SystemSheet623(size: size623, background: {
             ZStack {
-                if cream614 {
+                if neutral667 {
+                    Color(red: 0.11, green: 0.11, blue: 0.12)
+                } else if cream614 {
                     Color.paperBG623
                     Image(uiImage: YUEPkg621.noiseTile621).resizable(resizingMode: .tile)
                         .opacity(0.5)
@@ -41,11 +45,11 @@ struct MusicSheet552<Content: View>: View {
                 }
             }
             .ignoresSafeArea()
-        }, onClose: onClose) {
+        }, cornerRadius623: neutral667 ? 22 : 28, onClose: onClose) {
             VStack(spacing: 0) { content() }
-                .padding(.horizontal, 14)
-                .padding(.top, cream614 ? 27 : 25)   // 原抓手区高，系统 dragIndicator 在其上方
-                .padding(.bottom, 20)   // 600 内容底距，最后一项不贴底
+                .padding(.horizontal, neutral667 ? 16 : 14)
+                .padding(.top, neutral667 ? 8 : (cream614 ? 27 : 25))   // 原抓手区高，系统 dragIndicator 在其上方
+                .padding(.bottom, neutral667 ? 16 : 20)   // 600 内容底距，最后一项不贴底
                 .frame(maxWidth: 560)   // iPad 菜单宽封顶居中（系统 sheet 本就居中收窄）
                 .frame(maxWidth: .infinity)
                 .environment(\.colorScheme, cream614 ? .light : .dark)
@@ -73,7 +77,7 @@ struct MusicSheetHead552<Leading: View>: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("返回")
+                .accessibilityLabel("返回").hit44(5)   // 663 返回钮34扩命中44，视觉/布局不变
             }
             leading()
             VStack(alignment: .leading, spacing: 2) {

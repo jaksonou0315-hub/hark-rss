@@ -753,10 +753,10 @@ struct PodDetailMoreSheet: View {
                 divider
                 row("取消订阅", "trash", trailing: nil, red: true, action: onRemove)
             }
-            Spacer(minLength: 0)
         }
+        .padding(.bottom, 16)
         .foregroundStyle(PodDetailTheme.ink)
-        .sheetSize623(.fixed)   // 623 固定62%可上拉large
+        .sheetSize623(.fit)   // 662 短菜单贴内容高，不再 fixed 62% 空一截
         .presentationDragIndicator(.visible)
         .presentationBackground {
             ZStack {

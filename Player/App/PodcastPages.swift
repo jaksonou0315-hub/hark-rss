@@ -75,7 +75,7 @@ struct PodMetrics {
     func shelfColumns() -> (cols: [GridItem], side: CGFloat) {
         let w: CGFloat = max(width, 280)
         let g: CGFloat = gap
-        let minSide: CGFloat = regular ? 106 : 64   // 1.23.451 书架卡缩小统一：手机四列；460 再收（列数不变，封面内缩见 PodShelfTile）
+        let minSide: CGFloat = regular ? 106 : 82   // 675 手机四列（代码）   // 1.23.451 书架卡缩小统一：手机四列；460 再收（列数不变，封面内缩见 PodShelfTile）
         let n: Int = max(3, Int((w + g) / (minSide + g)))
         let side: CGFloat = floor((w - g * CGFloat(n - 1)) / CGFloat(n))
         return (Array(repeating: GridItem(.flexible(), spacing: g, alignment: .top), count: n), side)
@@ -343,8 +343,31 @@ final class PodToast: ObservableObject {
     }
 }
 
+/// 660 播客长按取消订阅确认中心：书架/最近更新长按菜单只登记待取消节目，
+/// 由当前最上层 podToastHost 弹确认，与详情/源管理同口径，避免多 host 重复呈现。
+@MainActor
+final class PodUnsubscribe660: ObservableObject {
+    static let shared = PodUnsubscribe660()
+    @Published private(set) var targetID: UUID?
+    @Published private(set) var targetTitle: String = ""
+    @Published private(set) var activeHost: UUID?
+    private var hosts: [UUID] = []
+    private init() {}
+    func ask(id: UUID) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            self.targetTitle = PodcastStore.shared.show(id)?.title ?? ""
+            self.targetID = id
+        }
+    }
+    func register(_ id: UUID) { if !hosts.contains(id) { hosts.append(id) }; activeHost = hosts.last }
+    func unregister(_ id: UUID) { hosts.removeAll { $0 == id }; activeHost = hosts.last }
+    func clear() { targetID = nil; targetTitle = "" }
+}
+
 private struct PodToastHost: ViewModifier {
     @ObservedObject private var toast = PodToast.shared
+    @ObservedObject private var unsub660 = PodUnsubscribe660.shared
+    @State private var hostID660 = UUID()
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
             if let t = toast.text {
@@ -358,6 +381,18 @@ private struct PodToastHost: ViewModifier {
                     .allowsHitTesting(false)
             }
         }
+        .onAppear { unsub660.register(hostID660) }
+        .onDisappear { unsub660.unregister(hostID660) }
+        .confirmationDialog("取消订阅这个播客？",
+                            isPresented: Binding(get: { unsub660.targetID != nil && unsub660.activeHost == hostID660 },
+                                                 set: { if !$0 { unsub660.clear() } }),
+                            titleVisibility: .visible) {
+            Button("取消订阅", role: .destructive) {
+                if let id = unsub660.targetID { PodcastStore.shared.unsubscribe(id) }
+                unsub660.clear()
+            }
+            Button("保留", role: .cancel) { unsub660.clear() }
+        } message: { Text(unsub660.targetTitle.isEmpty ? "单集列表会从书架移除，收听进度保留在本机。" : "「\(unsub660.targetTitle)」的单集列表会从书架移除，收听进度保留在本机。") }
     }
 }
 
@@ -453,7 +488,8 @@ struct PodShowRow: View {
 
 // 1.23.561 播客搜索页移至 PodcastSearch561.swift（按用户代码包改版，旧平铺列表删除）
 
-// MARK: - 播客源管理（20）
+// MARK: - 播客源管理（677 按用户 SwiftUI：insetGrouped 列表、状态点+域名、下拉刷新全部、
+// 左滑移除（先确认）/更换地址、异常行点按重试；顶栏标题居中带数量、右上＋添加。背景不动。）
 
 struct PodcastSourcesPage: View {
     @ObservedObject private var store = PodcastStore.shared
@@ -462,29 +498,46 @@ struct PodcastSourcesPage: View {
     @State private var removing: PodcastShow?
     @State private var working: Set<UUID> = []
 
+    private var bad677: Int { store.failedCount }
+
     var body: some View {
-        PodMeasure { m in
-            ScrollView {
-                VStack(alignment: .leading, spacing: m.f(18)) {
-                    summary(m)
-                    if store.shows.isEmpty {
-                        Text("还没有订阅源。").font(.system(size: m.f(15))).foregroundStyle(PodTheme.ink2).padding(.top, 20)
-                    }
-                    LazyVGrid(columns: cols(m), alignment: .leading, spacing: m.f(18)) {
-                        ForEach(store.shows) { s in
-                            PodSourceRow(show: s, m: m, busy: working.contains(s.id),
-                                         onRetry: { retry(s.id) },
-                                         onChange: { newFeed = s.feed; changing = s },
-                                         onRemove: { removing = s })
-                        }
-                    }
+        List {
+            Section {
+                if store.shows.isEmpty {
+                    Text("还没有订阅源。").font(.subheadline)
+                        .foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27))
+                        .listRowBackground(rowBG677)
                 }
-                .padding(.horizontal, m.f(20))
-                .padding(.top, 12)
-                .padding(.bottom, 120)
+                ForEach(store.shows) { show in row677(show) }
+            } header: {
+                HStack {
+                    Text(bad677 == 0 ? "全部正常" : "\(store.shows.count - bad677) 个正常 · \(bad677) 个异常")
+                        .foregroundStyle(bad677 == 0 ? Color(red: 0.42, green: 0.34, blue: 0.27)
+                                                     : Color(red: 0.75, green: 0.22, blue: 0.17))
+                    Spacer()
+                    Text("下拉刷新全部").foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27).opacity(0.7))
+                }
+                .font(.footnote).textCase(nil)
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .refreshable { await store.refreshAll() }
+        .contentMargins(.bottom, 110, for: .scrollContent)
         .podPage("播客源管理")
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("播客源管理").font(.headline)
+                    Text("\(store.shows.count)").font(.caption.weight(.medium))
+                        .foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27))
+                }
+                .foregroundStyle(Color(red: 0.17, green: 0.11, blue: 0.07))
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: MusicRoute.podcastPage(.add)) { Image(systemName: "plus") }
+            }
+        }
         .alert("更换 RSS 地址", isPresented: changeBinding) {
             TextField("https://", text: $newFeed).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("更换") { if let s = changing { change(s.id, newFeed) }; changing = nil }
@@ -496,39 +549,56 @@ struct PodcastSourcesPage: View {
         } message: { Text(removing?.title ?? "") }
     }
 
-    private func cols(_ m: PodMetrics) -> [GridItem] {
-        m.wide ? [GridItem(.flexible(), spacing: 20, alignment: .top), GridItem(.flexible(), spacing: 20, alignment: .top)]
-               : [GridItem(.flexible(), alignment: .top)]
+    private var rowBG677: some View { PodAddGlassBG(shape: Rectangle(), lite: true) }
+
+    private func row677(_ show: PodcastShow) -> some View {
+        let busy677: Bool = working.contains(show.id)
+        return Button { if show.failed != nil && !busy677 { retry(show.id) } } label: {
+            HStack(spacing: 12) {
+                MusicCover(cover: show.artwork, size: 46, corner: 10, gen: (show.title, show.author))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(show.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(host677(show.feed)).font(.caption)
+                        .foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27)).lineLimit(1)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(show.failed == nil ? Color(red: 0.37, green: 0.60, blue: 0.35)
+                                                     : Color(red: 0.75, green: 0.22, blue: 0.17))
+                            .frame(width: 7, height: 7)
+                        Text(show.failed == nil ? "正常 · " + PodText.ago(show.checked ?? show.updated) + "检查"
+                                                : "无法访问 · 点按处理")
+                            .font(.caption)
+                            .foregroundStyle(show.failed == nil ? Color(red: 0.42, green: 0.34, blue: 0.27)
+                                                                : Color(red: 0.75, green: 0.22, blue: 0.17))
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if busy677 {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "chevron.right").font(.caption)
+                        .foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27).opacity(0.6))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color(red: 0.17, green: 0.11, blue: 0.07))
+        .listRowBackground(rowBG677)
+        .swipeActions(edge: .trailing) {
+            Button("移除", role: .destructive) { removing = show }
+            Button("更换地址") { newFeed = show.feed; changing = show }
+                .tint(Color(red: 0.42, green: 0.34, blue: 0.27))
+        }
+    }
+
+    private func host677(_ feed: String) -> String {
+        URL(string: feed)?.host() ?? PodcastStore.stripQuery(feed)
     }
 
     private var changeBinding: Binding<Bool> { Binding(get: { changing != nil }, set: { if !$0 { changing = nil } }) }
     private var removeBinding: Binding<Bool> { Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }) }
-
-    private func summary(_ m: PodMetrics) -> some View {
-        let bad: Int = store.failedCount
-        let ok: Int = store.shows.count - bad
-        return HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(ok) 个正常 · \(bad) 个异常").font(.system(size: m.f(19), weight: .bold))
-                Text("共 \(store.shows.count) 个订阅源").font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2)
-            }
-            Spacer(minLength: 8)
-            Button { Task { await store.refreshAll() } } label: {
-                HStack(spacing: 6) {
-                    if store.refreshing { ProgressView().controlSize(.small) }
-                    Text(store.refreshing ? "刷新中" : "全部刷新")
-                }
-                .font(.system(size: m.f(15), weight: .medium))
-                .padding(.horizontal, m.f(18)).frame(minHeight: max(44, m.f(48)))
-                .podGlassCapsule()
-            }
-            .buttonStyle(PodPressStyle())
-            .disabled(store.refreshing || store.shows.isEmpty)
-        }
-        .padding(m.f(18))
-        .podGlass(m.f(24))
-        .frame(maxWidth: 720, alignment: .leading)
-    }
 
     private func retry(_ id: UUID) {
         working.insert(id)
@@ -545,61 +615,6 @@ struct PodcastSourcesPage: View {
             catch { PodToast.shared.show(PodcastStore.mapError(error) == .network ? "网络错误，没有更换" : "这个地址读不出单集，没有更换") }
             working.remove(id)
         }
-    }
-}
-
-struct PodSourceRow: View {
-    var show: PodcastShow
-    var m: PodMetrics
-    var busy: Bool
-    var onRetry: () -> Void
-    var onChange: () -> Void
-    var onRemove: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: m.f(12)) {
-            HStack(alignment: .top, spacing: m.f(14)) {
-                MusicCover(cover: show.artwork, size: m.f(52), corner: m.f(12))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(show.title).font(.system(size: m.f(14), weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
-                    Text(PodcastStore.stripQuery(show.feed).replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: ""))
-                        .font(.system(size: m.f(13), design: .monospaced)).foregroundStyle(PodTheme.ink2).lineLimit(1).truncationMode(.middle)
-                    Text("上次检查：" + PodText.ago(show.checked ?? show.updated)).font(.system(size: m.f(13))).foregroundStyle(PodTheme.ink2)
-                }
-                Spacer(minLength: 6)
-                status
-            }
-            HStack(spacing: 10) {
-                Spacer().frame(width: m.f(52))
-                if show.failed != nil { small("重试", action: onRetry) }
-                small("更换 RSS 地址", action: onChange)
-                small("移除", red: true, action: onRemove)
-            }
-        }
-        .padding(m.f(16))
-        .podGlass(m.f(24), lite: true)
-    }
-
-    @ViewBuilder private var status: some View {
-        if busy {
-            ProgressView().controlSize(.small)
-        } else if let f = show.failed {
-            PodBadge(text: "更新失败", dot: PodTheme.bad).accessibilityHint(f)
-        } else {
-            PodBadge(text: "正常", dot: PodTheme.good)
-        }
-    }
-
-    private func small(_ t: String, red: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(t).font(.system(size: m.f(14), weight: .medium))
-                .foregroundStyle(red ? PodTheme.bad : PodTheme.ink)
-                .padding(.horizontal, m.f(16)).frame(minHeight: 40)
-                .podGlassCapsule(lite: true)
-        }
-        .buttonStyle(PodPressStyle())
-        .hit44(2)
-        .disabled(busy)
     }
 }
 
@@ -689,6 +704,7 @@ struct PodcastOPMLPage: View {
     @State private var adding = false
     @State private var done: [String: Bool] = [:]
     @State private var progress = 0
+    @State private var result676: PodImportResult676?
 
     var body: some View {
         PodMeasure { m in
@@ -718,6 +734,9 @@ struct PodcastOPMLPage: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .podPage("导入 OPML")
+        .sheet(item: $result676) { r in
+            PodcastImportResult676View(result: r, onRetry: { item in if let item { retry676(item) } })
+        }
         .fileImporter(isPresented: $picking, allowedContentTypes: types) { r in
             guard case .success(let u) = r else { return }
             let ok: Bool = u.startAccessingSecurityScopedResource()
@@ -812,22 +831,54 @@ struct PodcastOPMLPage: View {
     private func addAll() {
         let list: [PodcastStore.OPMLItem] = newItems
         guard !list.isEmpty else { return }
+        // 676 批量结果：已订阅的先记重复跳过，成功/失败逐条收集
+        let dup676: [PodImportItem676] = items.compactMap { it in
+            guard let exId = store.subscribed(it.feed) else { return nil }
+            let ex = store.show(exId)
+            return PodImportItem676(title: ex?.title ?? it.title, artwork: ex?.artwork, url: it.feed)
+        }
         adding = true; progress = 0
         Task {
-            var ok = 0
+            var ok676: [PodImportItem676] = []
+            var failed676: [PodImportItem676] = []
             for it in list {
                 do {
                     var s = try await PodcastStore.fetch(it.feed)
                     if s.title.isEmpty { s.title = it.title }
                     store.add(s, via: "OPML", link: nil)
-                    done[it.feed] = true; ok += 1
+                    done[it.feed] = true
+                    ok676.append(PodImportItem676(title: s.title, artwork: s.artwork, url: it.feed))
                 } catch {
                     done[it.feed] = false
+                    failed676.append(PodImportItem676(title: it.title, artwork: nil, url: it.feed, reason: PodcastStore.failText(error)))
                 }
                 progress += 1
             }
             adding = false
-            PodToast.shared.show("已添加 \(ok) 个节目")
+            result676 = PodImportResult676(kind: .batch(ok: ok676, dup: dup676, failed: failed676))
+        }
+    }
+
+    /// 676 失败行重试：成功移进成功组，失败更新原因，结果 sheet 原地刷新
+    private func retry676(_ item: PodImportItem676) {
+        Task {
+            do {
+                var s = try await PodcastStore.fetch(item.url)
+                if s.title.isEmpty { s.title = item.title }
+                store.add(s, via: "OPML", link: nil)
+                done[item.url] = true
+                if case let .batch(ok, dup, failed) = result676?.kind {
+                    result676 = PodImportResult676(kind: .batch(
+                        ok: ok + [PodImportItem676(title: s.title, artwork: s.artwork, url: item.url)],
+                        dup: dup, failed: failed.filter { $0.id != item.id }))
+                }
+            } catch {
+                if case let .batch(ok, dup, failed) = result676?.kind {
+                    result676 = PodImportResult676(kind: .batch(ok: ok, dup: dup, failed: failed.map {
+                        $0.id == item.id ? PodImportItem676(title: $0.title, artwork: $0.artwork, url: $0.url, reason: PodcastStore.failText(error)) : $0
+                    }))
+                }
+            }
         }
     }
 }

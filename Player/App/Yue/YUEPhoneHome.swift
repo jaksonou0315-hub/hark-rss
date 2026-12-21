@@ -157,7 +157,7 @@ struct YUEPhoneHome: View {
                     .background(Circle().fill(Self.ink612.opacity(0.08)))
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain).accessibilityLabel("关闭")
+            .buttonStyle(.plain).accessibilityLabel("关闭").hit44(7)   // 663 菜单关闭钮30扩命中区
         }
         .padding(.horizontal, 4).padding(.bottom, 16)
         HStack(spacing: 10) {
@@ -320,7 +320,7 @@ struct YUEPhoneHome: View {
                             .foregroundStyle(Self.accent612)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("继续阅读，全部")
+                    .accessibilityLabel("继续阅读，全部").hit44(12)   // 663 「全部 ›」小字扩命中区
                 }
                 Text(b.title)
                     .font(YUEPkg621.serif(20))
@@ -550,13 +550,13 @@ struct YUEPhoneHome: View {
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 14).padding(.vertical, 9)
                 }
-                .glass(in: Capsule(), interactive: true)
+                .glass(in: Capsule(), interactive: true).hit44(4)   // 663 空态胶囊约36扩命中区
                 Button { showWiFi = true } label: {
                     Label("Wi‑Fi 传书", systemImage: "wifi")
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 14).padding(.vertical, 9)
                 }
-                .glass(in: Capsule(), interactive: true)
+                .glass(in: Capsule(), interactive: true).hit44(4)   // 663 空态胶囊约36扩命中区
             }
         }
         .padding(24)

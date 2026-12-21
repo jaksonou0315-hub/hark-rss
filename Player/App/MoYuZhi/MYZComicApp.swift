@@ -124,6 +124,10 @@ enum ReadMode: String, CaseIterable, Identifiable {
 final class MangaPopup579: ObservableObject {
     static let shared = MangaPopup579()
     @Published var bottomBarHidden = false
+    /// 1.23.659 当前页是否深底（我的海军蓝/作者引擎取色）：根底栏据此切白字，
+    /// 纸面页（主页/更多/收藏/详情）深字。底栏挂在根视图 safeAreaInset、
+    /// 拿不到导航栈内当前页，故各页 onAppear 同步此状态（同 579 弹窗藏栏口径）。
+    @Published var darkBar659 = false
 }
 
 // 1.23.250 Hark 影音：App 入口去掉，MYZRootView 作为漫画频道根视图（MYZBridge.swift 里的 MYZComicChannel 挂载）
@@ -164,11 +168,13 @@ struct MYZRootView: View {
             HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {
                 HarkRootMenu490.switchTab(3); dismiss490()
             },
-        ], onSearch: { HarkRootMenu490.switchTab(4); dismiss490() },
+        ], dark: popup579.darkBar659,   // 659 我的/作者深底页白字，纸面页深字
+           onSearch: { HarkRootMenu490.switchTab(4); dismiss490() },
            hidden: popup579.bottomBarHidden)   // 579 弹窗+暗幕盖过底栏
         // 574 漫画底栏改影视同款透明清玻璃：去掉 533 纸色70%底衬+上方渐隐（backing 不传），
-        // 主胶囊/搜索圆钮只剩 Glass.clear，纸面透过玻璃；浅色纸面保留深字（dark=false）保证可读。
-        // 电子书底栏 532 奶油底衬不动。
+        // 主胶囊/搜索圆钮只剩 Glass.clear，纸面透过玻璃；659 前恒深字，
+        // 我的（海军蓝）/作者（引擎取色）深底上近乎不可见，现按当前页切白字，
+        // 纸面页仍透明清玻璃+深字不变。电子书底栏 669 同去奶油底衬。
     }
 }
 
@@ -670,7 +676,7 @@ struct ShelfView: View {
         // 579 三点弹窗/长按菜单打开时藏根底栏，弹窗+暗幕盖满底部；关/离页恢复
         .onChange(of: showTopMenu576) { _, _ in syncPopup579() }
         .onChange(of: menuBook?.id) { _, _ in syncPopup579() }
-        .onAppear { syncPopup579() }
+        .onAppear { syncPopup579(); MangaPopup579.shared.darkBar659 = false }   // 659 纸面深字
         .onDisappear { MangaPopup579.shared.bottomBarHidden = false }
     }
 
@@ -860,19 +866,19 @@ struct ShelfView: View {
             Button(selected576.count == items.count && !items.isEmpty ? "取消全选" : "全选") {
                 selected576 = selected576.count == items.count ? [] : Set(items.map(\.id))
             }
-            .font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+            .font(Ink.caption.bold()).foregroundStyle(Ink.ink).hit44(14)
             Button("收藏") {
                 for b in library.books where selected576.contains(b.id) && !b.favorite { library.toggleFavorite(b) }
             }
             .font(Ink.caption.bold()).foregroundStyle(Ink.ink)
-            .disabled(selected576.isEmpty).opacity(selected576.isEmpty ? 0.45 : 1)
+            .disabled(selected576.isEmpty).opacity(selected576.isEmpty ? 0.45 : 1).hit44(14)
             Button("删除") { confirmBatchRemove576 = true }
                 .font(Ink.caption.bold()).foregroundStyle(Ink.seal)
-                .disabled(selected576.isEmpty).opacity(selected576.isEmpty ? 0.45 : 1)
+                .disabled(selected576.isEmpty).opacity(selected576.isEmpty ? 0.45 : 1).hit44(14)
             Button("完成") { withAnimation(.snappy) { managing576 = false; selected576.removeAll() } }
                 .font(Ink.caption.bold()).foregroundStyle(.white)
                 .padding(.horizontal, 14).frame(height: 34)
-                .background(Capsule().fill(Ink.ink))
+                .background(Capsule().fill(Ink.ink)).hit44(5)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background {
@@ -924,7 +930,7 @@ struct ShelfView: View {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.muted) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("清除搜索")
-                    .hit44(10)
+                    .hit44(14)
             }
         }
         .padding(.horizontal, 13).frame(height: 38)
@@ -1008,7 +1014,7 @@ struct ShelfView: View {
                 .padding(.horizontal, 12).frame(height: 30)
                 .background { MangaSoftGlass533(shape: Capsule()) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(7)
     }
 
     /// 1.23.470 更多新页面顶栏：返回圆钮（580 同全页顶角设计），标题在下方区头
@@ -1091,7 +1097,7 @@ struct ShelfView: View {
                     else { MangaSoftGlass533(shape: Capsule()) }
                 }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(7)
         .accessibilityAddTraits(contFilter471 == v ? .isSelected : [])
     }
 
@@ -1377,7 +1383,7 @@ struct ShelfView: View {
                 .frame(width: 36, height: 34)
                 .background { if active { Capsule().fill(Ink.ink) } }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(5)
         .accessibilityLabel(label)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -1393,7 +1399,7 @@ struct ShelfView: View {
             .padding(.horizontal, 14).frame(height: 40)
             .mangaTopCapsule580()
         }
-        .accessibilityLabel("排序")
+        .accessibilityLabel("排序").hit44(2)
     }
 
     /// 1.23.488 更多页网格格子 direct488=true：直接 NavigationLink 推详情、不走 value
@@ -1745,7 +1751,9 @@ struct MangaFavoritesView: View {
         } message: { Text("只在漫画页面移除：源文件保留，漫画页面不再显示。从源文件删除：源文件一起删掉。") }
         .confirmationDialog("移出收藏 \(selected.count) 部？", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("移出收藏", role: .destructive) { removeSelected() }
+            Button("取消", role: .cancel) {}
         } message: { Text("只是取消收藏，漫画和阅读进度都还在书架里。") }
+        .onAppear { MangaPopup579.shared.darkBar659 = false }   // 659 收藏纸面深字
     }
 
     private func toggleSelect(_ b: Book) {
@@ -1827,7 +1835,7 @@ struct MangaFavoritesView: View {
             }
             .foregroundStyle(Ink.ink)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(14)
     }
 
     /// 红色移出收藏（446：layoutPriority 最高，极窄时先缩左侧文字、它不被挤）
@@ -1845,7 +1853,7 @@ struct MangaFavoritesView: View {
         }
         .buttonStyle(.plain)
         .disabled(selected.isEmpty)
-        .layoutPriority(2)
+        .layoutPriority(2).hit44(4)
     }
 
     /// 圆选定：未选空心玻璃圆，选中红圆白勾（照定版图）
@@ -1892,7 +1900,7 @@ struct MangaFavoritesView: View {
                 .frame(width: 36, height: 34)
                 .background { if active { Capsule().fill(Ink.ink) } }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(5)
         .accessibilityLabel(label)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -1953,7 +1961,7 @@ struct MangaFavoritesView: View {
                         Color.clear.glass(in: Capsule(), interactive: true)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).hit44(7)
             }
         }
         .padding(14)
@@ -1988,7 +1996,7 @@ struct MangaFavoritesView: View {
                     Color.clear.glass(in: Capsule(), interactive: true)
                 }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(7)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
@@ -2002,7 +2010,7 @@ struct MangaFavoritesView: View {
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Ink.muted)
                 }
             }
-            .accessibilityLabel("排序")
+            .accessibilityLabel("排序").hit44(14)
             Spacer(minLength: 0)
             HStack(spacing: 4) {
                 Text("共 \(shown.count) 部").font(Ink.caption).foregroundStyle(Ink.muted)
@@ -2301,7 +2309,7 @@ struct BookDetailView: View {
                                     .padding(.horizontal, 12).frame(height: 30)
                                     .background { MangaSoftGlass533(shape: Capsule()) }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.plain).hit44(7)
                         }
                         if !book.isSingleChapter {
                             Button { withAnimation(.snappy) { ascending.toggle() } } label: {
@@ -2309,7 +2317,7 @@ struct BookDetailView: View {
                                     .padding(.horizontal, 12).frame(height: 30)
                                     .background { MangaSoftGlass533(shape: Capsule()) }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.plain).hit44(7)
                         }
                     }
                     VStack(spacing: 10) {
@@ -2366,10 +2374,7 @@ struct BookDetailView: View {
             .padding(.horizontal, 16).padding(.bottom, 100) // 533 列表底100不被Tab压
         }
         .background(MangaDetailBackground533())
-        .overlay(alignment: .top) { // 533 顶部100磨砂渐隐防钻状态栏
-            LinearGradient(colors: [Color(red:0.985,green:0.98,blue:0.965), Color(red:0.985,green:0.98,blue:0.965).opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 100).ignoresSafeArea(edges: .top).allowsHitTesting(false)
-        }
+        // 669 顶部磨砂渐隐删除，纸面背景透到顶
         .navigationBarBackButtonHidden()
         // 1.23.262：返回 / ⋯ 不再放系统 toolbar（iOS 26 会给 toolbar 按钮自动套一层玻璃，再加自绘圆底就成了双层圈），
         // 改成浮在页面顶部的单层圆按钮，安全区内；580 换全页顶角统一设计 MangaTopCircle580
@@ -2444,7 +2449,7 @@ struct BookDetailView: View {
             ReaderView(book: book, chapterIndex: t.chapter, startPage: t.page)
         }
         // 1.23.487 作者页走 value 链接 + 栈根 MYZPersonRoute 单份注册，本页不注册 destination
-        .onAppear { if !shown { shown = true } }
+        .onAppear { if !shown { shown = true }; MangaPopup579.shared.darkBar659 = false }   // 659 详情纸面深字（作者页推入也切回）
         // 579 详情三点自绘菜单同理：打开藏根底栏，暗幕盖满；关/离页恢复
         // （联网匹配 619 自绘 overlay 贴底栏上方、编辑走系统 sheet，不用藏）
         .onChange(of: showMenu) { _, open in MangaPopup579.shared.bottomBarHidden = open }
@@ -2517,7 +2522,7 @@ struct BookDetailView: View {
             .frame(height: compact ? 42 : 50)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(compact ? 1 : 0)
     }
 
     private func closeMenu() {
@@ -2606,7 +2611,7 @@ struct BookDetailView: View {
             Text(a).font(Ink.sub).foregroundStyle(Ink.muted).lineLimit(1)
         } else if names.count == 1 {
             NavigationLink(value: MYZPersonRoute(name: names[0])) { authorLabel(a) }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).hit44(13)
         } else {
             Menu {
                 ForEach(names, id: \.self) { n in
@@ -2614,7 +2619,7 @@ struct BookDetailView: View {
                 }
             } label: { authorLabel(a) }
             .menuStyle(.button)
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(13)
         }
     }
 
@@ -2683,7 +2688,7 @@ struct MangaVolumePickerView: View {
                             Label(ascending ? "按卷号排序" : "倒序", systemImage: "chevron.down")
                                 .font(Ink.caption).foregroundStyle(Ink.muted)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).hit44(14)
                     }
                     if shown.isEmpty {
                         Text(filter == 2 ? "还没有读完的卷" : "都读完了")
@@ -2758,7 +2763,7 @@ struct MangaVolumePickerView: View {
                                 }
                             }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).hit44(6.5)
                 }
             }
             Spacer(minLength: 0)
@@ -3112,7 +3117,7 @@ struct ReaderView: View {
             if hasNext {
                 Button("下一话 ›") { chapterIndex += 1; page = 0 }
                     .font(Ink.headline).padding(.horizontal, 22).padding(.vertical, 10)
-                    .background(Ink.seal, in: Capsule())
+                    .background(Ink.seal, in: Capsule()).hit44(3)
             }
         }
         .padding(.vertical, 60)
@@ -3152,7 +3157,7 @@ struct ReaderView: View {
                         .font(Ink.sub.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(3.5)
             Spacer(minLength: 4)
             // 收起 / 展开下方工具面板
             glassCircle(action: { withAnimation(.snappy) { showTools.toggle() } }) {
@@ -3241,7 +3246,7 @@ struct ReaderView: View {
                     .background(showStrip ? Color.white.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .frame(width: 36, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(4)
             .accessibilityLabel(showStrip ? "收起缩略图" : "显示缩略图")
         }
         .padding(.horizontal, 4).frame(height: Self.barHeight)
@@ -3259,7 +3264,7 @@ struct ReaderView: View {
             .padding(.horizontal, 10).frame(height: Self.chipHeight)
             .nativeGlass(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(6)
     }
 
     /// 前后跳 10 页，到头就停在首页/末页
@@ -3304,11 +3309,11 @@ struct ReaderView: View {
                 Button("应用到所有书") { confirmApplyAll = true }
                     .font(Ink.caption.weight(.medium))
                     .foregroundStyle(bookHasOwn ? .white : .white.opacity(0.4)).disabled(!bookHasOwn)
-                    .popover(isPresented: $confirmApplyAll) { applyAllPopover.presentationCompactAdaptation(.popover) }
+                    .popover(isPresented: $confirmApplyAll) { applyAllPopover.presentationCompactAdaptation(.popover) }.hit44(14)
                 Text("|").font(Ink.caption).foregroundStyle(.white.opacity(0.3))
                 Button("恢复默认") { withAnimation(.snappy) { cfg = ReaderConfigStore.global() } }
                     .font(Ink.caption.weight(.medium))
-                    .foregroundStyle(bookHasOwn ? .white : .white.opacity(0.4)).disabled(!bookHasOwn)
+                    .foregroundStyle(bookHasOwn ? .white : .white.opacity(0.4)).disabled(!bookHasOwn).hit44(14)
             }
             .padding(.top, 2)
         }
@@ -3339,7 +3344,7 @@ struct ReaderView: View {
             } label: {
                 Text("应用到所有书").font(Ink.headline).frame(maxWidth: .infinity).frame(height: Self.barHeight)
             }
-            .buttonStyle(.plain).nativeGlass(Capsule(), active: true)
+            .buttonStyle(.plain).nativeGlass(Capsule(), active: true).hit44(2)
         }
         .padding(16).frame(width: 260)
         .environment(\.colorScheme, .dark)
@@ -3366,7 +3371,7 @@ struct ReaderView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("关闭选项条")
-            .hit44(3)
+            .hit44(6)
         }
         .padding(4).frame(height: Self.barHeight)
         .nativeGlass(Capsule())
@@ -3437,7 +3442,7 @@ struct ReaderView: View {
                         .foregroundStyle(v == selected ? .white : .white.opacity(0.75))
                         .nativeGlass(Capsule(), active: v == selected)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).hit44(4)
                 }
             }
         }
@@ -3626,9 +3631,12 @@ struct MeView: View {
             .padding(.leading, 16).padding(.top, 6)
         }
         .background(AmbientBackground(book: library.lastRead))
+        .onAppear { MangaPopup579.shared.darkBar659 = true }   // 659 我的海军蓝深底，底栏白字
+        .onDisappear { MangaPopup579.shared.darkBar659 = false }   // 推入纸面子页/回主页切回深字
         .toolbar(.hidden, for: .navigationBar)
         .confirmationDialog("确定清除所有阅读记录？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清除", role: .destructive) { withAnimation { library.clearProgress() } }
+            Button("取消", role: .cancel) {}
         } message: { Text("导入的漫画会保留。") }
     }
 

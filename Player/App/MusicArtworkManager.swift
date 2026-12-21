@@ -18,12 +18,14 @@ import ImageIO
 
 enum ArtworkTier: String, Sendable {
     case thumb, hero
+    case flow   // 658 Cover Flow 专用档（见 flowPixel）
 
     /// 目标长边像素（不是硬上限：源图更小就按源图）
     var maxPixel: Int {
         switch self {
         case .thumb: return ArtworkManager.thumbPixel
         case .hero: return ArtworkManager.heroPixel
+        case .flow: return ArtworkManager.flowPixel
         }
     }
 }
@@ -33,6 +35,10 @@ actor ArtworkManager {
 
     static let thumbPixel = 512
     static let heroPixel = Device.isPad ? 1600 : 1200
+    /// 658 Cover Flow 卡面约 231pt（440 屏 62% 宽减 inset），@3x 约 693px，
+    /// 768px 足够清晰；原走 hero 1200px 一张约 5.8MB，48MB 缓存只装约 8 张，
+    /// 预热 20 张前面的被挤掉滑回重解码。flow 档一张约 2.4MB。
+    static let flowPixel = 768
     /// 磁盘缓存上限（只算 music-artwork；超了按最早写入的先删到 75%）
     static let diskLimit: Int64 = 400 << 20
 
@@ -46,7 +52,18 @@ actor ArtworkManager {
         let c = NSCache<NSString, UIImage>(); c.countLimit = 16; c.totalCostLimit = 48 << 20; return c
     }()
 
-    private static func cache(_ t: ArtworkTier) -> NSCache<NSString, UIImage> { t == .thumb ? thumbs : heroes }
+    /// 658 flow 缓存与预热对齐：中心 ±5 共 11 张，768²x4 约 2.4MB 一张，28MB 装得下
+    nonisolated(unsafe) static let flows: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>(); c.countLimit = 11; c.totalCostLimit = 28 << 20; return c
+    }()
+
+    private static func cache(_ t: ArtworkTier) -> NSCache<NSString, UIImage> {
+        switch t {
+        case .thumb: return thumbs
+        case .hero: return heroes
+        case .flow: return flows
+        }
+    }
     private static func cost(_ i: UIImage) -> Int {
         guard let cg = i.cgImage else { return Int(i.size.width * i.size.height * i.scale * i.scale * 4) }
         return cg.bytesPerRow * cg.height
@@ -66,6 +83,7 @@ actor ArtworkManager {
     static func clearMemory() {
         thumbs.removeAllObjects()
         heroes.removeAllObjects()
+        flows.removeAllObjects()
         AlbumLook.clearBlurMemory()
     }
 
@@ -77,11 +95,13 @@ actor ArtworkManager {
             nc.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
                 ArtworkManager.thumbs.removeAllObjects()
                 ArtworkManager.heroes.removeAllObjects()
+                ArtworkManager.flows.removeAllObjects()
                 AlbumLook.clearBlurMemory()
             },
             // 退到后台：大图全丢、缩略图降到 16 MB（回前台从磁盘 / 本地文件很快补回）
             nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
                 ArtworkManager.heroes.removeAllObjects()
+                ArtworkManager.flows.removeAllObjects()
                 ArtworkManager.thumbs.totalCostLimit = 16 << 20
             },
             nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
@@ -108,7 +128,7 @@ actor ArtworkManager {
         let k = tier.rawValue + "|" + cover
         if let t = inflight[k] { return await t.value }
         if !trimmed { trimmed = true; Task.detached(priority: .background) { ArtworkManager.trimDisk() } }
-        let t = Task.detached(priority: tier == .hero ? .userInitiated : .utility) { () -> UIImage? in
+        let t = Task.detached(priority: tier == .hero ? .userInitiated : .utility) { () -> UIImage? in   // 658 flow 预热 utility 降级
             await ArtworkManager.produce(cover, tier)
         }
         inflight[k] = t
@@ -162,7 +182,7 @@ actor ArtworkManager {
     private static func produce(_ cover: String, _ tier: ArtworkTier) async -> UIImage? {
         // 1.23.279 电台没台标：画柔和渐变台标图（不读文件、不落盘）
         if RadioArtImage.isKey(cover) {
-            guard let img = RadioArtImage.render(cover, pixel: tier == .thumb ? 256 : 600) else { return nil }
+            guard let img = RadioArtImage.render(cover, pixel: tier == .thumb ? 256 : (tier == .flow ? flowPixel : 600)) else { return nil }
             remember(img, cover, tier)
             return img
         }
@@ -177,9 +197,21 @@ actor ArtworkManager {
                 save(img, cover, .thumb)
                 return img
             }
+            // 658 flow：盘上有 hero 直接缩 768，不另存 flow 磁盘副本
+            if tier == .flow, let d = try? Data(contentsOf: diskFile(cover, .hero)), let img = downsample(d, tier.maxPixel) {
+                remember(img, cover, tier)
+                return img
+            }
             guard let u = URL(string: cover), let data = await shared.download(u) else { return nil }
             guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
-            // 一次下载出两份
+            // 一次下载出两份；658 flow 请求只出 flow+thumb，不顺带解 1200 hero
+            if tier == .flow {
+                let flow = downsample(src, flowPixel)
+                let thumb = downsample(src, thumbPixel)
+                if let flow { remember(flow, cover, .flow) }
+                if let thumb { remember(thumb, cover, .thumb); save(thumb, cover, .thumb) }
+                return flow ?? thumb
+            }
             let thumb = downsample(src, thumbPixel)
             let hero = downsample(src, heroPixel)
             if let thumb { remember(thumb, cover, .thumb); save(thumb, cover, .thumb) }

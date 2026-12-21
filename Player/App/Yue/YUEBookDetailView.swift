@@ -216,7 +216,7 @@ struct YUEBookDetailView: View {
             } else if names.count == 1 {
                 NavigationLink(value: YUEAuthorRoute(name: names[0])) { authorLabel(author, chevron: "chevron.right") }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("作者 \(author)，查看作者页")
+                    .accessibilityLabel("作者 \(author)，查看作者页").hit44(10)   // 663 作者行24扩命中区
             } else {
                 // 作者 + 译者等多人：点了先选是哪一位
                 Menu {
@@ -226,7 +226,7 @@ struct YUEBookDetailView: View {
                 } label: { authorLabel(author, chevron: "chevron.down") }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
-                .accessibilityLabel("作者 \(author)，选择一位查看作者页")
+                .accessibilityLabel("作者 \(author)，选择一位查看作者页").hit44(10)   // 663 作者行24扩命中区
             }
         }
     }
@@ -280,7 +280,7 @@ struct YUEBookDetailView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(summaryExpanded ? "收起简介" : "展开简介")
+                    .accessibilityLabel(summaryExpanded ? "收起简介" : "展开简介").hit44(10)   // 663 展开/收起小字扩命中区
                 }
             }
         }
@@ -497,7 +497,7 @@ struct YUEBookDetailView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(tocExpanded ? "收起章节" : "查看全部 \(book.chapters.count) 章")
+                        .accessibilityLabel(tocExpanded ? "收起章节" : "查看全部 \(book.chapters.count) 章").hit44(4)   // 663 查看全部章节约36扩命中区
                     }
                 }
             }

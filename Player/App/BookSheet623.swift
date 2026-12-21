@@ -20,10 +20,11 @@ extension Color {
     static let caramel623   = Color(red: 0x98/255, green: 0x61/255, blue: 0x3B/255) // #98613B
 }
 
-enum SheetSize623 {
+enum SheetSize623: Equatable {
     case fit        // 菜单：高度 = 内容高度
     case fixed      // 会加载结果的：固定 62%，可上拉到全屏
     case large      // 大弹窗：直接全屏高
+    case height667(CGFloat)   // 667 有声书播放页弹窗定高（睡眠380/三点330）
 }
 
 private struct SheetHeightKey623: PreferenceKey {
@@ -39,6 +40,7 @@ private struct SheetHeightKey623: PreferenceKey {
 struct SheetSizeModifier623<Background: View>: ViewModifier {
     let size: SheetSize623
     let background: (() -> Background)?
+    var cornerRadius623: CGFloat = 28
     @State private var fitHeight623: CGFloat = 360
 
     func body(content: Content) -> some View {
@@ -62,7 +64,7 @@ struct SheetSizeModifier623<Background: View>: ViewModifier {
         }
         .presentationDetents(detents623)
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
+        .presentationCornerRadius(cornerRadius623)
         .presentationContentInteraction(.scrolls)
         .modifier(SheetBackground623(background: background))
     }
@@ -76,6 +78,7 @@ struct SheetSizeModifier623<Background: View>: ViewModifier {
                                       : [.height(fitHeight623)]
         case .fixed: return [.fraction(0.62), .large]
         case .large: return [.large]
+        case .height667(let h): return [.height(h)]
         }
     }
 }
@@ -97,6 +100,7 @@ struct BookSheetModifier623<SheetContent: View, Background: View>: ViewModifier 
     let size: SheetSize623
     let background: (() -> Background)?
     let sheetContent: () -> SheetContent
+    var cornerRadius623: CGFloat = 28   // 667 height667 分支引用补齐（原缺此属性会编译失败），默认 28 布局不变
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: $isPresented) {
@@ -111,11 +115,11 @@ struct BookSheetModifier623<SheetContent: View, Background: View>: ViewModifier 
                 .padding(.horizontal, 16)
                 .padding(.top, 24)
                 .modifier(SheetSizeModifier623(size: .fit, background: background))
-        case .fixed, .large:
+        case .fixed, .large, .height667:
             sheetContent()
                 .padding(.horizontal, 16)
                 .padding(.top, 24)
-                .modifier(SheetSizeModifier623(size: size, background: background))
+                .modifier(SheetSizeModifier623(size: size, background: background, cornerRadius623: cornerRadius623))
         }
     }
 }
@@ -153,6 +157,7 @@ extension View {
 struct SystemSheet623<Content: View, Background: View>: View {
     let size: SheetSize623
     let background: (() -> Background)?
+    var cornerRadius623: CGFloat = 28
     var onClose: () -> Void
     @ViewBuilder var content: () -> Content
     @State private var presented623 = false
@@ -169,7 +174,7 @@ struct SystemSheet623<Content: View, Background: View>: View {
                     }
                 })) {
                 content()
-                    .modifier(SheetSizeModifier623(size: size, background: background))
+                    .modifier(SheetSizeModifier623(size: size, background: background, cornerRadius623: cornerRadius623))
             }
             .onAppear { presented623 = true; MenuGate.opened() }
             .onDisappear { MenuGate.closed() }

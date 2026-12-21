@@ -26,8 +26,6 @@ struct HarkBottomMenu490: View {
     let items: [HarkBottomMenuItem490]
     var dark: Bool = false
     var onSearch: (() -> Void)? = nil
-    /// 532 浅色页可选底衬：底色约70%不透明+上方24渐隐，列表字不再透过玻璃成噪点
-    var backing: Color? = nil
     /// 579 底部弹窗打开时隐藏底栏：弹窗 overlay 在子页内、底栏是根视图
     /// safeAreaInset，层级上底栏压在弹窗+暗幕之上。隐藏只淡出+停触摸，
     /// safeAreaInset 占高不变，内容不跳；关弹窗恢复。
@@ -38,15 +36,6 @@ struct HarkBottomMenu490: View {
 
     var body: some View {
         menuRow
-            .overlay(alignment: .top) {
-                if let backing {
-                    LinearGradient(colors: [backing.opacity(0), backing.opacity(0.55)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: 24)
-                        .offset(y: -24)
-                        .allowsHitTesting(false)
-                }
-            }
             .opacity(hidden ? 0 : 1)
             .allowsHitTesting(!hidden)
             .accessibilityHidden(hidden)
@@ -81,7 +70,6 @@ struct HarkBottomMenu490: View {
                 }
             }
             .padding(4)
-            .background { if let backing { Capsule().fill(backing.opacity(0.70)) } }
             .glass(in: Capsule(), interactive: true)
 
             if let onSearch {
@@ -93,7 +81,6 @@ struct HarkBottomMenu490: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .background { if let backing { Circle().fill(backing.opacity(0.70)) } }
                 .glass(in: Circle(), interactive: true)
                 .accessibilityLabel("搜索")
             }
@@ -107,10 +94,11 @@ struct HarkBottomMenu490: View {
 extension View {
     /// 1.23.490 全屏频道页套影视同款底部菜单（safeAreaInset 占高，内容自动让位，一页式页面预算随可用高走）
     func harkBottomMenu490(items: [HarkBottomMenuItem490], dark: Bool = false,
-                           onSearch: (() -> Void)? = nil, backing: Color? = nil,
+                           onSearch: (() -> Void)? = nil,
                            hidden: Bool = false) -> some View {
+        // 669 底栏只有玻璃胶囊/圆钮浮在内容上，下面不加底色/渐变（490 结构不变）
         safeAreaInset(edge: .bottom, spacing: 0) {
-            HarkBottomMenu490(items: items, dark: dark, onSearch: onSearch, backing: backing, hidden: hidden)
+            HarkBottomMenu490(items: items, dark: dark, onSearch: onSearch, hidden: hidden)
         }
     }
 }

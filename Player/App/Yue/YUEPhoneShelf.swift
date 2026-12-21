@@ -37,6 +37,7 @@ struct YUEPhoneShelf: View {
     @State private var shelfFilter = 0
     @State private var favFilter = 0
     @State private var sort = 0
+    @State private var showSort655 = false
     @State private var confirmDelete = false
     @AppStorage("autoFetchMetadata") private var autoFetchMetadata = true
 
@@ -47,9 +48,10 @@ struct YUEPhoneShelf: View {
     private static let amber = Color(red: 152/255, green: 97/255, blue: 59/255)
     private static let card614 = Color(red: 233/255, green: 220/255, blue: 200/255)
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
-    private let shelfFilters = ["全部", "在读", "已读完", "想读"]
+    private let shelfFilters = ["全部", "在读", "已读", "想读"]   // 655 已读完→已读
     private let favFilters = ["全部", "本周收藏", "本月收藏", "更早"]
-    private let sorts = ["按书名排序", "按上架时间", "按作者排序"]
+    private let sorts = ["书名", "作者", "最近阅读", "最近添加"]   // 655 四排序
+    private let sortShort655 = ["书名", "作者", "最近", "添加"]
 
     private var isManage: Bool { mode == .shelf }
 
@@ -73,14 +75,23 @@ struct YUEPhoneShelf: View {
             }
         }
         switch sort {
-        case 1: return base.sorted { $0.addedAt > $1.addedAt }
-        case 2:
+        case 1:
             return base.sorted {
                 let c = $0.author.localizedStandardCompare($1.author)
                 return c == .orderedSame
                     ? $0.title.localizedStandardCompare($1.title) == .orderedAscending
                     : c == .orderedAscending
             }
+        case 2:   // 655 最近阅读：lastRead 倒序，没读过排后面按添加倒序
+            return base.sorted {
+                let a = library.progress[$0.id]?.lastRead
+                let b = library.progress[$1.id]?.lastRead
+                if let a, let b { return a > b }
+                if a != nil { return true }
+                if b != nil { return false }
+                return $0.addedAt > $1.addedAt
+            }
+        case 3: return base.sorted { $0.addedAt > $1.addedAt }
         default:
             return base.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         }
@@ -145,6 +156,7 @@ struct YUEPhoneShelf: View {
                               onClose: { showMenu624 = false }) { menu624 }
             }
         }
+        .bookSheet623(isPresented: $showSort655, size: .fit) { sortSheet655 }
         .animation(.snappy(duration: 0.25), value: selected)
         .animation(.snappy(duration: 0.25), value: selecting625)
         .toolbar(.hidden, for: .navigationBar)
@@ -262,7 +274,7 @@ struct YUEPhoneShelf: View {
                     .background(Circle().fill(Self.ink.opacity(0.08)))
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain).accessibilityLabel("关闭")
+            .buttonStyle(.plain).accessibilityLabel("关闭").hit44(7)   // 663 菜单关闭钮30扩命中区
         }
         .padding(.horizontal, 4).padding(.bottom, 16)
         VStack(spacing: 0) {
@@ -329,7 +341,7 @@ struct YUEPhoneShelf: View {
                 ForEach(shelfFilters.indices, id: \.self) { i in
                     filterCapsule(shelfFilters[i], on: shelfFilter == i) { shelfFilter = i }
                 }
-                Spacer(minLength: 2)
+                Spacer(minLength: 4)
                 sortMenu
             } else {
                 ForEach(favFilters.indices, id: \.self) { i in
@@ -338,48 +350,81 @@ struct YUEPhoneShelf: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 20)   // 655 分类行左右20
     }
 
     private func filterCapsule(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? Color.white : Color(red: 110/255, green: 92/255, blue: 74/255))
+                .font(.system(size: 15, weight: on ? .semibold : .regular))   // 655 字15
+                .foregroundStyle(on ? Color.white : Color(white: 0.35))
                 .lineLimit(1)
-                .truncationMode(.tail)
+                .fixedSize()   // 655 不再截断
                 .padding(.horizontal, 14)
-                .frame(height: 32)
-                .background { Capsule().fill(on ? Self.amber : Self.card614) }
-                .shadow(color: YUEPkg621.shadowBrown.opacity(0.06), radius: 3, x: 0, y: 2)
+                .frame(height: 34)
+                .background {
+                    Capsule().fill(on
+                        ? Color(red: 0.55, green: 0.33, blue: 0.20)   // 655 选中棕
+                        : Color.black.opacity(0.05))
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .hit44(7)
+        .hit44(5)
         .accessibilityLabel(title)
         .accessibilityAddTraits(on ? AccessibilityTraits.isSelected : AccessibilityTraits())
     }
 
+    /// 655 排序缩成图标+两字，点开 623 fit 底部选择（原 Menu 下拉删）
     private var sortMenu: some View {
-        Menu {
-            ForEach(sorts.indices, id: \.self) { i in
-                Button { sort = i } label: {
-                    if sort == i { Label(sorts[i], systemImage: "checkmark") } else { Text(sorts[i]) }
-                }
-            }
-        } label: {
+        Button { showSort655 = true } label: {
             HStack(spacing: 3) {
-                Text(sorts[sort])
-                    .font(.system(size: 13))
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(sortShort655[sort])
+                    .font(.system(size: 14))
                     .lineLimit(1)
-                    .truncationMode(.tail)
-                Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold))
+                    .fixedSize()
             }
-            .foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))   // 621 #7D6A57
-            .frame(height: 32)   // 615 包筛选行高32（原排序44撑高整行）
+            .foregroundStyle(Color(white: 0.4))
+            .frame(height: 34)
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .hit44(5)
         .accessibilityLabel("排序，当前\(sorts[sort])")
+    }
+
+    /// 655 排序底部选择：书名/作者/最近阅读/最近添加，当前项勾选
+    private var sortSheet655: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("排序").font(YUEPkg621.serif(20)).foregroundStyle(Self.ink)
+                .padding(.bottom, 14)
+            VStack(spacing: 0) {
+                ForEach(sorts.indices, id: \.self) { i in
+                    if i > 0 { sep624 }
+                    Button {
+                        sort = i
+                        showSort655 = false
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(sorts[i]).font(.system(size: 16)).foregroundStyle(Self.ink)
+                            Spacer(minLength: 8)
+                            if sort == i {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(Self.amber)
+                            }
+                        }
+                        .padding(.horizontal, 16).frame(height: 52)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .yuePkgGroup621()
+        }
+        .padding(.bottom, 16)
     }
 
     // MARK: 空态：平面卡

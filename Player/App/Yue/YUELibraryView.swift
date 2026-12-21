@@ -202,7 +202,7 @@ struct YUELibraryView: View {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("清除")
+                    .accessibilityLabel("清除").hit44(10)   // 663 搜索清除图标扩命中区
                 }
             }
             .padding(.horizontal, 14)

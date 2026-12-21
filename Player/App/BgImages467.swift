@@ -19,11 +19,9 @@ enum BgImages467 {
     /// 1.23.612 电子书首页 hero 山水图（用户 1.html 内嵌原图 900×704，不压缩改尺寸）。
     static let ebookHero612: UIImage? = load("ebook_hero612.b64")
     /// 1.23.562 播客背景换用户麦克风耳机咖啡杯奶油暖图（704×1520，JPEG q88，
-    /// 原比例 scaledToFill，PodAddBackground 全部调用点同步）。
+    /// 原比例 scaledToFill；679 起 PodcastBackground 模糊22压暗3% 全部播客页共用，
+    /// 播放页改当前封面模糊60压暗8%，563 模糊版资产不再引用）。
     static let podcast562: UIImage? = load("podcast_cream_bg.b64")
-    /// 1.23.563 播客播放页专用背景：同图模糊版带同心弧（704×1520，JPEG q88，
-    /// 原比例 scaledToFill）；只播放页用，其他播客页保持 562 清晰图。
-    static let podcastPlayer563: UIImage? = load("podcast_player_bg.b64")
 
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "txt"),

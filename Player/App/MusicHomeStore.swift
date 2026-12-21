@@ -175,23 +175,28 @@ final class MusicHomeStore: ObservableObject {
         Task { await feed(id: id, duration: 0.8, force: true) }
     }
 
-    /// 591 Cover Flow 预热：轮播 20 张封面提前解码（hero 档）+ 取色模糊进
-    /// 引擎缓存，滑动中卡片不现解码、Preview 有缓存色、Commit 不现处理。
-    /// 从当前中心向两边扩散顺序预热，串行，不抢当前帧。
+    /// 591 Cover Flow 预热：轮播封面提前解码 + 取色模糊进引擎缓存，
+    /// 滑动中卡片不现解码、Preview 有缓存色、Commit 不现处理。
+    /// 658 收窄：只预热中心 ±5（与 flow 缓存 11 张对齐，原 20 张 hero
+    /// 档互相挤出缓存滑回重解码），走 768 flow 档；串行 + 每张让一帧，
+    /// 调用方延迟启动，预热不与进页/滑动抢 CPU。中心变化后调用方
+    /// 防抖再预热新中心 ±5，远卡滑到时按需 utility 解码。
     func warmFlow591(_ flow: [MusicAlbum]) async {
         let center = flow.firstIndex { $0.id == selectedAlbumID } ?? 0
-        let ordered = flow.enumerated().sorted {
-            abs($0.offset - center) < abs($1.offset - center)
-        }.map(\.element)
+        let ordered = flow.enumerated()
+            .filter { abs($0.offset - center) <= 5 }
+            .sorted { abs($0.offset - center) < abs($1.offset - center) }
+            .map(\.element)
         for album in ordered {
             if Task.isCancelled { return }
             if let cover = album.cover, !cover.isEmpty {
-                _ = await ArtworkManager.shared.image(cover, .hero)
+                _ = await ArtworkManager.shared.image(cover, .flow)
             }
             if Task.isCancelled { return }
             if let source = ArtworkSource.fromCover(album.cover) {
                 await coordinator.warm591(source: source)
             }
+            await Task.yield()   // 658 预热降级：每张之间让出，不连占
         }
     }
 

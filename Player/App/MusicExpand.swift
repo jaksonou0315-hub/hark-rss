@@ -426,22 +426,22 @@ private struct MusicExpandStage: View {
         if let t = player.current, ex.progress < 0.999 {
             let radio = RadioStore.isRadio(t)
             let book = MusicExpand.isBook(t)
-            // 1.23.267 有声书：小封面态 = 文稿态（ex.bookText），大封面圆角 6（有声书播放页原来的封面圆角）
-            let small = book ? ex.bookText : ex.lyrics
+            // 666 有声书整页新布局：文字稿态海报不缩（同音乐歌词态 654），落点为 390 大封面区
+            let small = book ? (ex.bookText && !(ex.coverTarget.height > 1 && ex.coverTarget.height < ex.coverTarget.width)) : ex.lyrics
             let from = miniCoverRect(origin: origin, bar: bar)
             let to: CGRect = {
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
-                let cs = book ? max(116, min(size.width * 0.50, size.height - 560, 320)) : NowPlayingChrome.cover(size.width)
+                let cs = book ? min(size.width, 640) : NowPlayingChrome.cover(size.width)
                 if small {
                     return CGRect(x: LyricsMiniArt.leading, y: insets.top + (book ? 44 + LyricsMiniArt.top : NowPlayingChrome.top + LyricsMiniArt.musicTop),
                                   width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                 }
-                return book ? CGRect(x: 22, y: insets.top + 120, width: cs, height: cs)
+                return book ? CGRect(x: (size.width - cs) / 2, y: 0, width: cs, height: 390)
                             : CGRect(x: (size.width - cs) / 2, y: insets.top + 120, width: cs, height: cs)
             }()
             let r = Self.lerp(from, to, radio ? 0 : cp)
-            // 654 大封面铺满宽、区高 390：落点圆角 0、无玻璃框、76% 后渐隐，飞行与落定衔接
-            let big653 = !book && to.width >= size.width - 1 && to.height < to.width
+            // 654/666 大封面区高 390：落点圆角 0、无玻璃框、76% 后渐隐，飞行与落定衔接（音乐+有声书）
+            let big653 = to.width > 200 && to.height < to.width
             let corner: CGFloat = 6 + ((big653 ? 0 : (small ? 8 : (book ? 6 : NowPlayingChrome.corner))) - 6) * cp
             MusicCoverFill(cover: ex.cover(for: t))
                 .frame(width: r.width, height: big653 ? r.width : r.height)

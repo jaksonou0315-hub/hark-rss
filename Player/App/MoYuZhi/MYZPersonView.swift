@@ -168,7 +168,8 @@ struct MYZPersonView: View {
             }
             .padding(.horizontal, 16).padding(.top, 6)   // 626 安全区顶+6、左右16
         }
-        .onAppear { if !shown { shown = true } }
+        .onAppear { if !shown { shown = true }; MangaPopup579.shared.darkBar659 = true }   // 659 作者引擎深底，底栏白字
+        .onDisappear { MangaPopup579.shared.darkBar659 = false }   // 推详情/返回切回纸面深字
     }
 
     /// 同书架：一行 3 本，封面底部朱红进度，下面书名 + 进度 / 格式页数

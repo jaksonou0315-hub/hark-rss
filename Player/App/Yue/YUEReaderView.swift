@@ -337,14 +337,14 @@ struct YUEReaderView: View {
             VStack(spacing: 11) {
                 HStack(spacing: 12) {
                     Button("上一章") { if chapter > 0 { go(to: chapter - 1, page: 0) } }
-                        .disabled(chapter == 0)
+                        .disabled(chapter == 0).hit44(10)   // 663 上一章小字扩命中区
                     Slider(value: Binding(
                         get: { Double(chapter) },
                         set: { go(to: Int($0.rounded()), page: 0) }),
                         in: 0...Double(max(book.chapters.count - 1, 1)), step: 1)
                         .tint(Color(red: 0.92, green: 0.58, blue: 0.36))
                     Button("下一章") { if chapter + 1 < book.chapters.count { go(to: chapter + 1, page: 0) } }
-                        .disabled(chapter + 1 >= book.chapters.count)
+                        .disabled(chapter + 1 >= book.chapters.count).hit44(10)   // 663 下一章小字扩命中区
                 }
                 .font(.footnote)
                 HStack {
@@ -745,7 +745,7 @@ struct YUEReaderSettings: View {
                 .overlay { Capsule().stroke(on ? Self.selectBlue : Color.secondary.opacity(0.25), lineWidth: on ? 1.5 : 0.7) }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(6)   // 663 设置胶囊32扩命中区
     }
 }
 
@@ -801,7 +801,7 @@ struct YUETOCSheet: View {
                 .background { if tab == value { Capsule().fill(Color.white.opacity(0.75)) } }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).hit44(5)   // 663 目录/书签 seg34扩命中区
     }
 
     private var bookCard: some View {

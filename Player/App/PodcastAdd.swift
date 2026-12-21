@@ -8,8 +8,7 @@ import SwiftUI
 // 不用 glassEffect 盖封面（309 教训）。顶部 / 底部原菜单不动，不加参考图的底部菜单。
 
 enum PodAddStep: Equatable {
-    case choose, input, recognizing, result, preview, success, duplicate
-    case failed(PodcastAddError)
+    case choose, input, recognizing, result, preview
 }
 
 /// 导入预览 / 编辑共用的设置
@@ -149,34 +148,97 @@ struct PodAddSecondaryStyle: ButtonStyle {
     }
 }
 
-/// 1.23.562 播客背景换用户麦克风耳机咖啡杯奶油暖图（704×1520）：原比例
-/// scaledToFill 居中铺满不拉伸（不要扩大不要变小，同 535 电子书背景先例），
-/// 图下半奶油渐变天然适合深字；解码失败兜底原奶油渐变。共用组件一处改，
-/// 全部奶油页同步：通道整屏底/首页/添加/搜索/书架显示更多与查看全部/
-/// 源管理/导入记录/OPML 导入导出（podPage）/播放队列 sheet/
-/// 节目详情编辑 sheet。播放页 563 起传 playerBlur563 用模糊版；
-/// 节目详情主页走 524 封面色引擎背景，不在此列。
-struct PodAddBackground: View {
-    /// 1.23.563 播客播放页专用模糊版背景（同图模糊带同心弧）；默认 false
-    /// 走 562 清晰图，其他播客页不变。模糊图缺失兜底清晰图。
-    var playerBlur563: Bool = false
+/// 1.23.679 播客背景按用户 SwiftUI：麦克风图（562 资产，对应代码 podcast_bg）
+/// 原比例 scaledToFill 铺满不拉伸（不要扩大不要变小），模糊 22（opaque 防边缘
+/// 发白）、黑压暗 3% 几乎不压暗；图缺失兜底奶油渐变。共用组件一处改，全部
+/// 播客页同步：通道整屏底/首页/订阅播客/源管理/添加/搜索/导入记录/OPML
+/// （podPage）等。节目详情主页走 524 封面色引擎背景，不在此列（562 先例）；
+/// 导入结果/播放列表/三点等 sheet 的 regularMaterial 呈现底不变。
+struct PodcastBackground: View {
+    var image: UIImage? = BgImages467.podcast562
+    var blur: CGFloat = 22
+    var dim: Double = 0.03
     var body: some View {
-        GeometryReader { g in
+        GeometryReader { geo in
             ZStack {
                 LinearGradient(colors: [PodAddTheme.bg, PodAddTheme.bg2] as [Color],
                                startPoint: .top, endPoint: .bottom)
-                if let ui = playerBlur563
-                    ? (BgImages467.podcastPlayer563 ?? BgImages467.podcast562)
-                    : BgImages467.podcast562 {
-                    Image(uiImage: ui)
+                if let image {
+                    Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height)
+                        .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
+                        .blur(radius: blur, opaque: true)
+                        .overlay(Color.black.opacity(dim))
                 }
             }
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// 679 固定播客背景，内容在上面滚动（用户代码 podcastBackground()）
+    func podcastBackground() -> some View {
+        background(PodcastBackground())
+    }
+}
+
+/// 679 前各页共用名，保留调用点不改：即 PodcastBackground 默认值
+/// （麦克风图模糊 22、压暗 3%）。
+struct PodAddBackground: View {
+    var body: some View { PodcastBackground() }
+}
+
+/// 1.23.679 播客播放页背景按用户代码 podcastPlayerBackground(cover:)：
+/// 当前单集封面（无则节目封面）原比例铺满、模糊 60、黑压暗 8%；
+/// 封面没加载到/没有封面时退回麦克风图模糊 22 压暗 3%，切集旧封面
+/// 垫底到新封面到再交叉淡化，不闪奶油/黑。封面走 ArtworkManager
+/// thumb 档（512px，模糊 60 足够，不另解大图）。
+struct PodcastPlayerBackground679: View {
+    var cover: String?
+    @State private var loaded679: UIImage?
+    @State private var loadedKey679: String?
+
+    var body: some View {
+        // 新封面已缓存直接用；还没到先垫旧集封面（task 失败会清掉退麦克风）
+        let img: UIImage? = (loadedKey679 == cover ? loaded679 : nil)
+            ?? ArtworkManager.cached(cover, .thumb)
+            ?? ArtworkManager.cached(cover, .hero)
+            ?? loaded679
+        ZStack {
+            PodcastBackground()
+            if let img {
+                GeometryReader { geo in
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .blur(radius: 60, opaque: true)
+                        .overlay(Color.black.opacity(0.08))
+                }
+                .ignoresSafeArea()
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.5), value: loadedKey679)
+        .animation(.easeInOut(duration: 0.5), value: cover)
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .task(id: cover ?? "") {
+            guard let c = cover, !c.isEmpty else {
+                loaded679 = nil; loadedKey679 = nil; return
+            }
+            if loadedKey679 == c, loaded679 != nil { return }
+            if let m = ArtworkManager.cached(c, .thumb) ?? ArtworkManager.cached(c, .hero) {
+                loaded679 = m; loadedKey679 = c; return
+            }
+            let got = await ArtworkManager.shared.image(c, .thumb)
+            guard !Task.isCancelled, cover == c else { return }
+            // 拿不到封面清掉旧集封面，露出麦克风兜底，不冒充
+            loaded679 = got; loadedKey679 = c
+        }
     }
 }
 
@@ -228,12 +290,12 @@ struct PodcastAddFlow: View {
     @State private var searchQ = ""
     @State private var pushSearch = false
     @State private var found: PodcastShow?
-    @State private var dupe: PodcastShow?
     @State private var opts = PodOptions()
     @State private var addedId: UUID?
     @State private var task: Task<Void, Never>?
     @State private var showHelp = false
-    @State private var updatingDupe = false
+    @State private var result676: PodImportResult676?
+    @State private var openShow676: UUID?
     @State private var trending: [PodTrendItem] = []
     @State private var trendLoading = false
     @State private var trendFailed = false
@@ -292,6 +354,14 @@ struct PodcastAddFlow: View {
             }
         }
         .sheet(isPresented: $showHelp) { PodLinkHelpSheet().sheetSize623(.fixed) }
+        .sheet(item: $result676) { r in
+            PodcastImportResult676View(result: r,
+                onPlay: { result676 = nil; startListening() },
+                onOpen: { id in result676 = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { openShow676 = id } },
+                onEditLink: { result676 = nil; go(.input) },
+                onRetry: { _ in result676 = nil; recognize() })
+        }
+        .navigationDestination(item: $openShow676) { id in MusicRouteView(route: .podcast(id)) }
         .navigationDestination(isPresented: $pushSearch) {
             PodcastSearchPage(initial: searchQ.trimmed)
         }
@@ -313,9 +383,6 @@ struct PodcastAddFlow: View {
         case .recognizing: PodRecognizing(m: m)
         case .result: resultView(m)
         case .preview: previewView(m)
-        case .success: successView(m)
-        case .duplicate: duplicateView(m)
-        case .failed(let e): failedView(e, m)
         }
     }
 
@@ -327,9 +394,8 @@ struct PodcastAddFlow: View {
         switch step {
         case .choose, .input: dismiss()
         case .recognizing: task?.cancel(); go(.input)
-        case .result, .duplicate, .failed: go(.input)
+        case .result: go(.input)
         case .preview: go(.result)
-        case .success: dismiss()
         }
     }
 
@@ -406,6 +472,7 @@ struct PodcastAddFlow: View {
                         .foregroundStyle(PodAddTheme.ink).frame(minHeight: 32)
                 }
                 .buttonStyle(.plain)
+                .hit44(6)   // 663 手动添加文字钮 32 触控扩至 44
             }
         }
     }
@@ -562,6 +629,7 @@ struct PodcastAddFlow: View {
                             .frame(minHeight: 36)
                     }
                     .buttonStyle(.plain)
+                    .hit44(4)   // 663 查看全部文字钮 36 触控扩至 44
                 }
             }
             if trendLoading && trending.isEmpty {
@@ -681,6 +749,7 @@ struct PodcastAddFlow: View {
                     .frame(minHeight: 36)
             }
             .buttonStyle(.plain)
+            .hit44(4)   // 663 重试文字钮 36 触控扩至 44
         }
         .padding(m.f(14))
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -716,20 +785,20 @@ struct PodcastAddFlow: View {
         guard !raw.isEmpty else { return }
         focused = false
         searchFocused = false
-        if let ex = store.existing(forLink: raw) { dupe = ex; go(.duplicate); return }
+        if let ex = store.existing(forLink: raw) { go(.input); result676 = .init(kind: .duplicate(showId: ex.id, title: ex.title, artwork: ex.artwork)); return }
         go(.recognizing)
         task?.cancel()
         task = Task {
             do {
                 let s: PodcastShow = try await PodcastStore.recognize(raw)
                 guard !Task.isCancelled, step == .recognizing else { return }
-                if let exId = store.subscribed(s.feed), let ex = store.show(exId) { dupe = ex; go(.duplicate); return }
+                if let exId = store.subscribed(s.feed), let ex = store.show(exId) { go(.input); result676 = .init(kind: .duplicate(showId: ex.id, title: ex.title, artwork: ex.artwork)); return }
                 found = s
                 opts = PodOptions(show: s)
                 go(.result)
             } catch {
                 guard !Task.isCancelled, step == .recognizing else { return }
-                go(.failed(PodcastStore.mapError(error)))
+                go(.input); let e676 = PodcastStore.mapError(error); result676 = .init(kind: .failure(url: raw, hint: hint676(e676)))
             }
         }
     }
@@ -807,36 +876,15 @@ struct PodcastAddFlow: View {
         opts.apply(to: &s)
         let via: String = s.viaLabel
         addedId = store.add(s, via: via, link: s.link ?? PodcastStore.normalized(link))
-        go(.success)
+        go(.input)
+        if let id = addedId { result676 = .init(kind: .success(showId: id, title: s.title, artwork: s.artwork, info: "\(s.episodes.count) 期 · \(PodcastStore.cadence(s))")) }
     }
 
-    // MARK: 添加成功
-
-    private func successView(_ m: PodMetrics) -> some View {
-        let name: String = found?.title ?? "播客"
-        return VStack(spacing: m.f(14)) {
-            Image(systemName: "checkmark")
-                .font(.system(size: m.f(34), weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: m.f(118), height: m.f(118))
-                .background(Circle().fill(PodAddTheme.acc).shadow(color: Color.black.opacity(0.25), radius: 24, y: 10))
-                .overlay { Circle().stroke(Color.white.opacity(0.6), lineWidth: 1) }
-                .padding(.top, m.f(56))
-            Text("添加成功！").font(.system(size: m.f(24), weight: .bold, design: .serif)).padding(.top, m.f(10))
-            Text(opts.onShelf ? "已将「\(name)」\n加入你的播客书架" : "已添加「\(name)」\n（没有放到首页书架）")
-                .font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2)
-                .multilineTextAlignment(.center).lineSpacing(4)
-            VStack(spacing: m.f(12)) {
-                Button(action: startListening) { Text("开始收听") }
-                    .buttonStyle(PodAddPrimaryStyle(height: m.f(52)))
-                if let id = addedId {
-                    NavigationLink(value: MusicRoute.podcast(id)) { Text("查看播客") }
-                        .buttonStyle(PodAddSecondaryStyle(height: m.f(52)))
-                }
-                Button { dismiss() } label: { Text("返回书架") }
-                    .buttonStyle(PodAddSecondaryStyle(height: m.f(52)))
-            }
-            .padding(.top, m.f(24))
+    private func hint676(_ e: PodcastAddError) -> String {
+        switch e {
+        case .unsupported(let n): return "暂不支持 \(n)，可以改用节目的 RSS 地址添加"
+        case .network: return "网络错误，请检查网络后重试"
+        case .unrecognized: return "链接无法识别，请检查链接是否正确"
         }
     }
 
@@ -848,102 +896,6 @@ struct PodcastAddFlow: View {
         dismiss()
     }
 
-    // MARK: 已添加过
-
-    @ViewBuilder private func duplicateView(_ m: PodMetrics) -> some View {
-        if let s = dupe {
-            VStack(spacing: m.f(14)) {
-                podAddCover(s, size: m.f(190), m: m)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: m.f(20), weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: m.f(52), height: m.f(52))
-                            .background(Circle().fill(PodAddTheme.acc)
-                                .overlay { Circle().stroke(PodAddTheme.bg, lineWidth: 4) })
-                            .offset(x: m.f(10), y: m.f(10))
-                    }
-                    .padding(.top, m.f(44))
-                Text("你已经添加过这个播客")
-                    .font(.system(size: m.f(22), weight: .bold, design: .serif))
-                    .multilineTextAlignment(.center).padding(.top, m.f(16))
-                Text(dupeText(s)).font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2)
-                    .multilineTextAlignment(.center)
-                VStack(spacing: m.f(12)) {
-                    NavigationLink(value: MusicRoute.podcast(s.id)) { Text("打开播客") }
-                        .buttonStyle(PodAddPrimaryStyle(height: m.f(52)))
-                    Button { go(.input) } label: { Text("返回") }
-                        .buttonStyle(PodAddSecondaryStyle(height: m.f(52)))
-                    Button { updateDupe(s.id) } label: {
-                        HStack(spacing: 8) {
-                            if updatingDupe { ProgressView().controlSize(.small).tint(PodAddTheme.acc) }
-                            Text("仍要更新信息")
-                        }
-                        .font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.acc).frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(updatingDupe)
-                }
-                .padding(.top, m.f(12))
-            }
-        }
-    }
-
-    private func dupeText(_ s: PodcastShow) -> String {
-        var t: String = "「\(s.title)」已在你的书架中"
-        if let d = s.added { t += " · 添加于 " + PodText.monthDay(d) }
-        return t
-    }
-
-    private func updateDupe(_ id: UUID) {
-        updatingDupe = true
-        Task {
-            do { try await store.refresh(id); PodToast.shared.show("已更新节目信息") }
-            catch { PodToast.shared.show("更新失败：" + PodcastStore.failText(error)) }
-            updatingDupe = false
-        }
-    }
-
-    // MARK: 失败（暂不支持 / 网络错误 / 无法识别）
-
-    private func failedView(_ e: PodcastAddError, _ m: PodMetrics) -> some View {
-        let info: (icon: String, title: String, desc: String) = errorInfo(e)
-        let unsupported: Bool = { if case .unsupported = e { return true }; return false }()
-        return VStack(spacing: m.f(14)) {
-            Image(systemName: info.icon)
-                .font(.system(size: m.f(32), weight: .regular))
-                .foregroundStyle(PodAddTheme.acc)
-                .frame(width: m.f(112), height: m.f(112))
-                .podAddGlassCircle()
-                .padding(.top, m.f(88))
-            Text(info.title).font(.system(size: m.f(24), weight: .bold, design: .serif)).padding(.top, m.f(10))
-            Text(info.desc).font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink2)
-                .multilineTextAlignment(.center).lineSpacing(4)
-            VStack(spacing: m.f(12)) {
-                Button(action: recognize) { Text("重试") }
-                    .buttonStyle(PodAddPrimaryStyle(height: m.f(52)))
-                if unsupported {
-                    Button { rssMode = true; link = ""; go(.input) } label: { Text("改用 RSS 导入") }
-                        .buttonStyle(PodAddSecondaryStyle(height: m.f(52)))
-                } else {
-                    Button { go(.input) } label: { Text("返回") }
-                        .buttonStyle(PodAddSecondaryStyle(height: m.f(52)))
-                }
-            }
-            .padding(.top, m.f(20))
-        }
-    }
-
-    private func errorInfo(_ e: PodcastAddError) -> (icon: String, title: String, desc: String) {
-        switch e {
-        case .unsupported(let n):
-            return ("nosign", "暂不支持该平台", "\(n) 节目暂时不能直接导入\n可以改用节目的 RSS 地址添加")
-        case .network:
-            return ("wifi.slash", "网络错误", "网络连接不稳定\n请检查网络后重试")
-        case .unrecognized:
-            return ("exclamationmark", "链接无法识别", "请检查链接是否正确\n或尝试其他方式添加")
-        }
-    }
 }
 
 // MARK: - 小部件（奶油版，只给添加页）
@@ -1231,7 +1183,6 @@ struct PodLinkHelpSheet: View {
         ("Spotify", "Spotify 独家节目没有公开 RSS；非独家节目可以在 Apple 播客或节目官网找到 RSS。"),
     ]
     var body: some View {
-        ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("如何获取链接？")
                     .font(.system(size: 20, weight: .bold, design: .serif))
@@ -1251,9 +1202,8 @@ struct PodLinkHelpSheet: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 20)
-        }
         .foregroundStyle(PodAddTheme.ink)
-        .sheetSize623(.fixed)   // 623 固定62%可上拉large
+        .sheetSize623(.fit)   // 662 四条短说明贴内容高
         .presentationDragIndicator(.visible)
         .presentationBackground { PodAddBackground() }
         .environment(\.colorScheme, .light)

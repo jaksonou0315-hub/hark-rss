@@ -216,21 +216,31 @@ struct MusicCover: View {
     var corner: CGFloat = 8
     /// 1.23.62：没有封面时画生成封面（专辑名 + 歌手），nil = 原来的音符
     var gen: (String, String)? = nil
+    /// 658 Cover Flow 专用 768 档（卡面约 231pt，原 hero 1200 档过重）
+    var flow658 = false
     @State private var loaded: UIImage?
     @State private var loadedKey: String?
     @State private var failedKey: String?
 
-    init(cover: String?, size: CGFloat? = nil, corner: CGFloat = 8, gen: (String, String)? = nil) {
+    init(cover: String?, size: CGFloat? = nil, corner: CGFloat = 8, gen: (String, String)? = nil, flow658: Bool = false) {
         self.cover = cover
         self.size = size
         self.corner = corner
         self.gen = gen
+        self.flow658 = flow658
     }
 
-    private var tier: ArtworkTier { (size ?? 0) * 3 > CGFloat(ArtworkManager.thumbPixel) + 60 ? .hero : .thumb }
+    private var tier: ArtworkTier {
+        if flow658 { return .flow }
+        return (size ?? 0) * 3 > CGFloat(ArtworkManager.thumbPixel) + 60 ? .hero : .thumb
+    }
 
     private func memory(_ c: String?) -> UIImage? {
-        ArtworkManager.cached(c, tier) ?? ArtworkManager.cached(c, tier == .thumb ? .hero : .thumb)
+        // 658 flow 先查 flow 档（倒影与卡面同查同一张已解码图，不二次解码），
+        // 已有 hero/thumb 时直接复用不重解
+        ArtworkManager.cached(c, tier)
+            ?? ArtworkManager.cached(c, .hero)
+            ?? ArtworkManager.cached(c, .thumb)
     }
 
     var body: some View {
@@ -293,6 +303,8 @@ struct MusicHomeView: View {
     /// 点胶囊触发的程序滚动进行中：途经的页不算用户选中（跨几页时 scrollPosition 可能先报中间页）
     @State private var pageGuard = MusicPageGuard()
     @State private var showAPI = false
+    @State private var showPodMore675 = false // 675 播客三点贴底330
+    @State private var podRoute675: MusicRoute? = nil
     // 1.23.552 音乐首页 ⋯ 底部弹窗（用户代码包 1_音乐首页）
     @State private var showHomeMenu552 = false
     @State private var homeExpand552: String? = nil
@@ -487,31 +499,9 @@ struct MusicHomeView: View {
                     .tint(Color.white)
                     .accessibilityLabel("更多操作")
                 } else if podcast {
-                // 1.23.553 播客首页标题行搜索/三点去掉后，播客菜单项并入顶部频道行三点（保留此钮）；
-                // 订阅源管理另有「我的书架·管理›」同入口，导入记录/OPML/刷新只在此。搜索走底栏播客搜索，
-                // 目录搜索在「添加播客」页。原播客页顶部三点误显音乐菜单项，一并换成播客项。
-                LockedMenu {
-                    NavigationLink(value: MusicRoute.podcastPage(.add)) {
-                        Label("添加播客", systemImage: "plus")
-                    }
-                    NavigationLink(value: MusicRoute.podcastPage(.sources)) {
-                        Label(podStore553.failedCount > 0 ? "订阅源管理（\(podStore553.failedCount) 个失败）" : "订阅源管理",
-                              systemImage: "dot.radiowaves.up.forward")
-                    }
-                    NavigationLink(value: MusicRoute.podcastPage(.history)) {
-                        Label("导入记录", systemImage: "clock")
-                    }
-                    NavigationLink(value: MusicRoute.podcastPage(.opml)) {
-                        Label("导入 OPML", systemImage: "square.and.arrow.down")
-                    }
-                    NavigationLink(value: MusicRoute.podcastPage(.export)) {
-                        Label("导出 OPML", systemImage: "square.and.arrow.up")
-                    }
-                    Button { Task { await podStore553.refreshAll() } } label: {
-                        Label(podStore553.refreshing ? "正在刷新…" : "刷新全部", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(podStore553.refreshing || podStore553.shows.isEmpty)
-                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
+                // 675 三点改贴底菜单330（添加/订阅源管理/导入记录/OPML导入导出），下拉刷新代替刷新全部
+                Button { showPodMore675 = true } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel("更多")
                 } else if !bookPage && kind == .music && tab == 4 && q.isEmpty {
                 // 641 歌单页顶栏右侧「＋ 新建」胶囊替换三点（.nav-new 高36
                 // 内边距0/14 圆角18 实心白16% 字15/600）；标题居中歌单+数量已635
@@ -550,6 +540,8 @@ struct MusicHomeView: View {
         }
         .navigationBarBackButtonHidden(!isChannelHome)   // 1.23.530 子页用左上返回回主页、搜索页无返回键(右滑返回)；主页保留系统返回
         .sheet(isPresented: $showAPI) { MusicAPISettingsView().sheetSize623(.large) }
+        .sheet(isPresented: $showPodMore675) { podMoreSheet675 }
+        .navigationDestination(item: $podRoute675) { MusicRouteView(route: $0) }
         // 1.23.556 电台首页弹窗的导入 / 排序 / 播放页（原由电台主页呈现，菜单上移本层后同移）
         .fullScreenCover(isPresented: $showRadioImport556) {
             RadioImportSheet(onOpen: { _ in
@@ -563,6 +555,38 @@ struct MusicHomeView: View {
         .sheet(isPresented: $showRadioSort556) { RadioSortSheet() }
         .fullScreenCover(isPresented: $showRadioPlayer556) { RadioPlayerView() }
         .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+    }
+
+    // MARK: 675 播客三点贴底菜单（定高330圆角26，regularMaterial底转清玻璃口径）
+    private var podMoreSheet675: some View {
+        List {
+            Section {
+                podMoreRow675("plus", "添加播客", .podcastPage(.add))
+                podMoreRow675("dot.radiowaves.up.forward",
+                              podStore553.failedCount > 0 ? "订阅源管理（\(podStore553.failedCount) 个失败）" : "订阅源管理",
+                              .podcastPage(.sources))
+                podMoreRow675("clock", "导入记录", .podcastPage(.history))
+            }
+            Section("OPML") {
+                podMoreRow675("square.and.arrow.down", "导入 OPML", .podcastPage(.opml))
+                podMoreRow675("square.and.arrow.up", "导出 OPML", .podcastPage(.export))
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .environment(\.colorScheme, .light)
+        .presentationDetents([.height(330)])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(26)
+        .presentationBackground(.regularMaterial)
+    }
+
+    private func podMoreRow675(_ icon: String, _ title: String, _ route: MusicRoute) -> some View {
+        Button {
+            showPodMore675 = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { podRoute675 = route }
+        } label: { Label(title, systemImage: icon) }
+            .tint(Color(red: 0.78, green: 0.41, blue: 0.16))
+            .foregroundStyle(.primary)
     }
 
     // MARK: 1.23.556 电台首页 ⋯ 底部弹窗（HTML 1_电台首页，深棕琥珀）
@@ -1023,7 +1047,7 @@ struct MusicHomeView: View {
         let bottom: CGFloat = (k == MusicKind.audiobook.rawValue || k == "radio" || k == "podcast") && q.isEmpty ? 20 : (player.current == nil ? 30 : 100) + (home586 ? 50 : 0)   // 586 主页内容底部多留白不被底栏挡
         // 1.23.282 电台页顶部 22pt 渐隐现在紧贴导航栏：静止时 NOW PLAYING 留在渐隐下面
         // 635 分类页内容起点紧接顶栏下方 16（HTML safe-area+64+16，系统导航栏已占顶栏高）
-        let top: CGFloat = k == "radio" ? RadioTopFade.height
+        let top: CGFloat = k == "radio" ? 22 // 669 原电台顶部渐隐高度保留布局，遮罩已删
             : (k == MusicKind.music.rawValue && q.isEmpty && [0, 1, 2, 4, 6, 7].contains(tab) ? 16 : 8)
         let home: Bool = k == MusicKind.music.rawValue && tab == 5 && q.isEmpty
         return ScrollViewReader { proxy in
@@ -1045,26 +1069,8 @@ struct MusicHomeView: View {
         // 1.23.295 主页下拉刷新 = 背景重新随机一张封面（只主页，其他页无下拉刷新不变）
         .modifier(MusicHomeRefresh(on: home))
         .modifier(BookTagRefresh(on: k == MusicKind.audiobook.rawValue))
-        .modifier(RadioTopFade(on: k == "radio"))     // 1.23.279 电台页滚到胶囊下面顶部柔和淡出
-        // 586 音乐主页顶栏/底栏渐隐：深色渐变到透明+模糊，滚动文字不透到按钮下；底栏同理
-        .overlay(alignment: .top) {
-            if home {
-                // 593 去 ultraThinMaterial 模糊层：滚动时它把下方内容模糊复制一层，
-                // 与原内容错位成整页双影；只留深色渐隐（586 渐隐效果保留）
-                LinearGradient(colors: [Color.black.opacity(0.82), Color.black.opacity(0.55), .clear],
-                               startPoint: .top, endPoint: .bottom)
-                .frame(height: 120).ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if home {
-                LinearGradient(colors: [.clear, Color.black.opacity(0.55), Color.black.opacity(0.88)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 130).ignoresSafeArea(edges: .bottom)
-                    .allowsHitTesting(false)
-            }
-        }
+        .modifier(PodRefresh675(on: k == "podcast" && q.isEmpty)) // 675 播客下拉刷新
+        // 669 主页顶栏/底栏自加深色渐隐删除，背景透到顶底，玻璃钮保留
         // 1.23.305 歌曲页右侧字母索引 A–Z（参考图）：点字母滚到该字母第一首
         .overlay(alignment: .trailing) {
             // 非名称排序（歌手/年份/最近添加）顺序和字母无关，索引隐藏
@@ -2867,6 +2873,16 @@ struct MusicHomeRefresh: ViewModifier {
                 // 给交叉淡入留一点时间，刷新圈别一闪而过
                 try? await Task.sleep(for: .milliseconds(600))
             }
+        } else { content }
+    }
+}
+
+/// 675 播客首页下拉刷新（代替刷新全部按钮）
+struct PodRefresh675: ViewModifier {
+    var on: Bool
+    func body(content: Content) -> some View {
+        if on {
+            content.refreshable { await PodcastStore.shared.refreshAll() }
         } else { content }
     }
 }

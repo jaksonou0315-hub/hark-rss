@@ -307,6 +307,31 @@ final class MusicPlayer: ObservableObject {
         if avItem?.status == .readyToPlay { schedulePreload() }
     }
 
+    // 678 播客队列编辑（只动当前之后的接下来部分，当前集不动）
+    func moveUpcoming678(from: IndexSet, to: Int) {
+        let base: Int = index + 1
+        guard base < queue.count else { return }
+        var rest: [MusicTrack] = Array(queue[base...])
+        rest.move(fromOffsets: from, toOffset: to)
+        queue = Array(queue[...index]) + rest
+        dropPreload()
+    }
+
+    func removeUpcoming678(at offsets: IndexSet) {
+        let base: Int = index + 1
+        guard base < queue.count else { return }
+        var rest: [MusicTrack] = Array(queue[base...])
+        rest.remove(atOffsets: offsets)
+        queue = Array(queue[...index]) + rest
+        dropPreload()
+    }
+
+    func clearUpcoming678() {
+        guard index + 1 < queue.count else { return }
+        queue = Array(queue[...index])
+        dropPreload()
+    }
+
     func jump(to i: Int) {
         guard queue.indices.contains(i) else { return }
         if pendingSeek == nil { saveResume() }

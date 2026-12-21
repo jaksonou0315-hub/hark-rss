@@ -160,7 +160,7 @@ struct YUEEditBookInfoView: View {
                         .background { Capsule().fill(Self.orange) }   // 621 平面胶囊，无玻璃
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).hit44(5)   // 663 完成胶囊34扩命中区
             }
         }
         .padding(.horizontal, 16)   // 626 左右统一16，安全区顶+6
@@ -271,16 +271,16 @@ struct YUEEditBookInfoView: View {
             PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
                 segItem617("photo.on.rectangle", "相册", on: source617 == 0)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(5)   // 663 封面来源 seg34扩命中区
             .simultaneousGesture(TapGesture().onEnded { source617 = 0 })   // 621 点相册即置位
             Button { source617 = 1; openOnline() } label: {
                 segItem617("globe", "联网", on: source617 == 1)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(5)   // 663 封面来源 seg34扩命中区
             Button { source617 = 2; focus = nil; showWebLookup = true } label: {
                 segItem617("magnifyingglass", "网页查找", on: source617 == 2)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).hit44(5)   // 663 封面来源 seg34扩命中区
         }
         .padding(3)
         .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Self.orange.opacity(0.08)) }   // 621 平面 seg
@@ -649,7 +649,7 @@ struct YUEEditBookInfoView: View {
             .buttonStyle(.plain)
             .background { Capsule().fill(Self.orange) }
             .contentShape(Capsule())
-            .disabled(applyingID != nil)
+            .disabled(applyingID != nil).hit44(6)   // 663 应用胶囊32扩命中区
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .contentShape(Rectangle())

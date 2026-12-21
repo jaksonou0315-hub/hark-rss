@@ -267,12 +267,12 @@ struct YUEWebLookupView: View {
                 }
                 .disabled(!model.canGoBack)
                 .opacity(model.canGoBack ? 1 : 0.35)
-                .accessibilityLabel("网页后退")
+                .accessibilityLabel("网页后退").hit44(10)   // 663 后退钮宽24扩命中区
                 Button { model.webView?.reload() } label: {
                     Image(systemName: "arrow.clockwise").font(.system(size: 18, weight: .medium))   // 621 刷新18
                         .frame(width: 24, height: 44).contentShape(Rectangle())
                 }
-                .accessibilityLabel("刷新网页")
+                .accessibilityLabel("刷新网页").hit44(10)   // 663 刷新钮宽24扩命中区
             }
             .foregroundStyle(Self.peach)
             .buttonStyle(.plain)
@@ -301,6 +301,7 @@ struct YUEWebLookupView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(site == item ? AccessibilityTraits.isSelected : AccessibilityTraits())
+                .hit44(5)   // 663 来源 seg34扩命中区
             }
         }
         .padding(3)

@@ -201,7 +201,7 @@ struct BrandPageView: View {
                         .font(.subheadline).foregroundStyle(.white.opacity(0.75))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).hit44(12)   // 663 全部·N约20高扩命中44
             }
             .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {

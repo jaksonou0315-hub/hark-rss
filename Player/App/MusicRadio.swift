@@ -50,6 +50,58 @@ struct RadioPrefs: Codable, Equatable {
     }
 }
 
+/// 1.23.673 电台导入结果（单个 / 批量 / M3U 共用结果页）
+enum RadioImportFailReason673: Equatable {
+    case timeout, notAudio, badURL, unsupported, http(Int), other(String)
+    var text: String {
+        switch self {
+        case .timeout: return "链接打不开（超时）"
+        case .notAudio: return "地址不是音频流"
+        case .badURL: return "链接格式不对"
+        case .unsupported: return "格式不支持"
+        case .http(let c): return "服务器返回错误 \(c)"
+        case .other(let t): return t
+        }
+    }
+    var detail: String {
+        switch self {
+        case .timeout: return "连接超时（15 秒没有回应）"
+        default: return text
+        }
+    }
+    /// 单个链接探流的中文原因翻成结果页分类
+    static func fromProbe673(_ why: String) -> RadioImportFailReason673 {
+        if why.contains("超时") { return .timeout }
+        if why.contains("格式不对") { return .badURL }
+        if why.contains("不支持") { return .unsupported }
+        if why.contains("不是音频") || why.contains("无法播放") { return .notAudio }
+        return .other(why)
+    }
+}
+
+struct RadioImportFailure673: Identifiable, Equatable {
+    let id = UUID()
+    var name: String
+    var url: String
+    var reason: RadioImportFailReason673
+}
+
+struct RadioImportDuplicate673: Identifiable, Equatable {
+    let id = UUID()
+    var station: RadioStation
+    var whereIs: String
+}
+
+struct RadioImportResult673: Identifiable, Equatable {
+    let id = UUID()
+    var recognized: Int
+    var added: [RadioStation]
+    var duplicates: [RadioImportDuplicate673]
+    var failures: [RadioImportFailure673]
+    var isSingle: Bool
+    var category: String? = nil
+}
+
 @MainActor
 final class RadioStore: ObservableObject {
     static let shared = RadioStore()
@@ -64,6 +116,8 @@ final class RadioStore: ObservableObject {
     @Published private(set) var favs: [UUID] = []
     /// 1.23.559 最近收听（按最近播放先后，搜索页「最近收听」用）
     @Published private(set) var recents: [UUID] = []
+    /// 1.23.671 最近收听时间（首页「最近收听」显示 今天/昨天/N天前）
+    @Published private(set) var recentAt: [String: Date] = [:]
     /// 1.23.276 电台设置
     @Published private(set) var prefs = RadioPrefs()
 
@@ -74,6 +128,7 @@ final class RadioStore: ObservableObject {
         var favs: [UUID]?
         var prefs: RadioPrefs?
         var recents: [UUID]?
+        var recentAt: [String: Date]?
     }
     /// 1.23.188：电台自己的目录，旧的 Music/radio.json 第一次启动时复制过来
     private static var file: URL { ChannelDirs.radio.appendingPathComponent("radio.json") }
@@ -84,6 +139,7 @@ final class RadioStore: ObservableObject {
             stations = s.stations; subs = s.subs ?? []; homeId = s.homeId
             favs = s.favs ?? []
             recents = s.recents ?? []
+            recentAt = s.recentAt ?? [:]
             prefs = s.prefs ?? RadioPrefs()
         }
         // 旧数据没有加入顺序：按现在的顺序补上
@@ -102,7 +158,7 @@ final class RadioStore: ObservableObject {
     private static var logoCacheFile: URL { ChannelDirs.radio.appendingPathComponent("logo-cache-448.json") }
 
     private func save() {
-        let s = Saved(stations: stations, subs: subs, homeId: homeId, favs: favs, prefs: prefs, recents: recents)
+        let s = Saved(stations: stations, subs: subs, homeId: homeId, favs: favs, prefs: prefs, recents: recents, recentAt: recentAt)
         if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
     }
 
@@ -126,8 +182,14 @@ final class RadioStore: ObservableObject {
         recents.removeAll { $0 == id }
         recents.insert(id, at: 0)
         if recents.count > 24 { recents = Array(recents.prefix(24)) }
+        recentAt[id.uuidString] = Date()
+        let keep: Set<String> = Set(recents.map(\.uuidString))
+        recentAt = recentAt.filter { keep.contains($0.key) }
         save()
     }
+    /// 1.23.671 首页最近收听「清除」
+    func clearRecents671() { recents = []; recentAt = [:]; save() }
+    func recentDate671(_ id: UUID) -> Date? { recentAt[id.uuidString] }
 
     var favStations: [RadioStation] {
         let byId: [UUID: RadioStation] = Dictionary(stations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -157,11 +219,15 @@ final class RadioStore: ObservableObject {
     // MARK: 订阅
 
     /// 添加订阅：下载 M3U，台都挂在这个订阅下；返回导入个数
-    func addSub(_ url: String) async throws -> Int {
+    func addSub(_ url: String, name: String? = nil) async throws -> Int {
         let u = url.trimmed
-        guard URL(string: u)?.scheme != nil else { throw URLError(.badURL) }
-        if let old = subs.first(where: { $0.url == u }) { return try await refresh(old.id) }
-        let sub = RadioSub(url: u)
+        guard let parsed = URL(string: u), ["http", "https"].contains(parsed.scheme?.lowercased() ?? "") else { throw URLError(.badURL) }
+        if let old = subs.first(where: { $0.url == u }) {
+            if let name, !name.trimmed.isEmpty { renameSub(old.id, name) }
+            return try await refresh(old.id)
+        }
+        var sub = RadioSub(url: u)
+        if let name, !name.trimmed.isEmpty { sub.name = name.trimmed }
         subs.append(sub)
         save()
         do { return try await refresh(sub.id) } catch { subs.removeAll { $0.id == sub.id }; save(); throw error }
@@ -303,22 +369,93 @@ final class RadioStore: ObservableObject {
         stations.removeAll { ids.contains($0.id) }
         favs.removeAll { ids.contains($0) }
         recents.removeAll { ids.contains($0) }
+        for id in ids { recentAt[id.uuidString] = nil }
         if let h = homeId, ids.contains(h) { homeId = nil }
         save()
     }
-    func removeAll() { stations = []; subs = []; homeId = nil; favs = []; recents = []; save() }
+    func removeAll() { stations = []; subs = []; homeId = nil; favs = []; recents = []; recentAt = [:]; save() }
 
     /// 解析 M3U：#EXTINF 行带 tvg-logo / group-title，逗号后是台名，下一行是地址。纯地址列表也行。返回新增个数。
     func importM3U(_ text: String) -> Int {
-        var added = 0
+        importDetailed673(text).added.count
+    }
+
+    /// 1.23.673 批量粘贴 / M3U 文件详细导入：识别、新增、重复、失败分开记，结果页用。
+    /// 判重与单个链接同口径（normalizedURL：协议/域名小写、去末尾斜杠），文件内重复也算重复。
+    /// 失败只记解析层（格式不对 / 协议不支持），不逐台探流，避免大列表导入卡住。
+    func importDetailed673(_ text: String) -> RadioImportResult673 {
+        var added: [RadioStation] = []
+        var duplicates: [RadioImportDuplicate673] = []
+        var failures: [RadioImportFailure673] = []
+        var recognized = 0
         var seq: Int = nextSeq
-        for s in Self.parse(text) where !stations.contains(where: { $0.url == s.url }) {
-            var s = s
-            s.seq = seq; seq += 1
-            stations.append(s); added += 1
+        var pendingName = ""
+        var pendingLogo: String?
+        var pendingGroup: String?
+        var hasPending = false
+
+        func attr(_ line: String, _ key: String) -> String? {
+            guard let r = line.range(of: key + "=\"") else { return nil }
+            let rest = line[r.upperBound...]
+            guard let end = rest.firstIndex(of: "\"") else { return nil }
+            let v = String(rest[..<end]).trimmingCharacters(in: .whitespaces)
+            return v.isEmpty ? nil : v
         }
-        if added > 0 { save(); fetchMissingLogos() }   // 1.23.395 导入后自动补台标
-        return added
+        func flushPendingFailure() {
+            guard hasPending else { return }
+            recognized += 1
+            failures.append(RadioImportFailure673(name: pendingName.isEmpty ? "未命名电台" : pendingName,
+                                                  url: "", reason: .badURL))
+            pendingName = ""; pendingLogo = nil; pendingGroup = nil; hasPending = false
+        }
+
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty { continue }
+            if line.hasPrefix("#EXTINF") {
+                flushPendingFailure()
+                pendingName = line.split(separator: ",", maxSplits: 1).count > 1
+                    ? String(line.split(separator: ",", maxSplits: 1)[1]).trimmed : ""
+                pendingLogo = attr(line, "tvg-logo")
+                pendingGroup = attr(line, "group-title")
+                hasPending = true
+                continue
+            }
+            if line.hasPrefix("#") { continue }
+            recognized += 1
+            var u = line
+            var n = pendingName
+            if n.isEmpty, let c = line.lastIndex(of: ","), line[line.index(after: c)...].contains("://") {
+                n = String(line[..<c]).trimmed
+                u = String(line[line.index(after: c)...]).trimmed
+            }
+            let logo = pendingLogo
+            let group = pendingGroup
+            pendingName = ""; pendingLogo = nil; pendingGroup = nil; hasPending = false
+            let displayName = n.isEmpty ? (URL(string: u)?.host ?? u) : n
+            guard let parsed = URL(string: u), let scheme = parsed.scheme?.lowercased(),
+                  !(parsed.host ?? "").isEmpty else {
+                failures.append(RadioImportFailure673(name: displayName, url: u, reason: .badURL))
+                continue
+            }
+            guard scheme == "http" || scheme == "https" else {
+                failures.append(RadioImportFailure673(name: displayName, url: u, reason: .unsupported))
+                continue
+            }
+            if let dup = duplicate(of: u) {
+                duplicates.append(RadioImportDuplicate673(station: dup,
+                                                          whereIs: isFav(dup.id) ? "收藏" : "全部电台"))
+                continue
+            }
+            var st = RadioStation(name: n.isEmpty ? (parsed.host ?? "电台") : n, url: u, logo: logo, group: group)
+            st.seq = seq; seq += 1
+            stations.append(st)
+            added.append(st)
+        }
+        flushPendingFailure()
+        if !added.isEmpty { save(); fetchMissingLogos() }
+        return RadioImportResult673(recognized: recognized, added: added,
+                                    duplicates: duplicates, failures: failures, isSingle: false)
     }
 
     nonisolated static func parse(_ text: String) -> [RadioStation] {
@@ -936,6 +1073,8 @@ struct RadioLogo: View {
     var size: CGFloat
     /// true = 大写首字母（播放页大封面 / 快速切台）
     var letter: Bool = false
+    /// 1.23.671 指定圆角（首页待播放卡 14 / 最近收听 11 / 全部列表 10），不传 = size*0.2
+    var corner671: CGFloat? = nil
 
     nonisolated static func hue(_ s: String) -> Double {
         var h: UInt32 = 2166136261
@@ -943,59 +1082,95 @@ struct RadioLogo: View {
         return Double(h % 360) / 360
     }
 
-    private var corner: CGFloat { size * 0.2 }
+    private var corner: CGFloat { corner671 ?? size * 0.2 }
 
     var body: some View {
-        if station.logo != nil {
-            MusicCover(cover: station.logo, size: size, corner: corner)
-                .overlay {
-                    RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
-                }
-        } else {
-            generated
+        Group {
+            if station.logo != nil {
+                MusicCover(cover: station.logo, size: size, corner: corner)
+            } else {
+                generated
+            }
         }
+        .shadow(color: Color.black.opacity(0.45), radius: 8, y: 6)   // 671 去厚框，只留圆角+阴影
     }
 
-    /// 1.23.281 没有台标：梦幻风景小图（RadioScene1…8，按台名哈希固定选一张）+ 下沿柔和压暗，白字；外面一圈玻璃白边 + 顶部高光
+    /// 1.23.671 没有真台标：自动文字台标——暖棕渐变（按简称稳定哈希选色，不用 hashValue）
+    /// + 右下电波水印 + 简称大字/品牌小字居中。简称：去前缀品牌（BCC/CNR/CMG/CRI、中广）
+    /// 和后缀（广播/之声/电台/台）取两字；英文取第一个词。
     @ViewBuilder private var generated: some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-        ZStack(alignment: .topLeading) {
-            RadioSceneFill(name: station.name, width: size, height: size)
-            if letter { letterFace } else { textFace }
+        let p: (main: String, sub: String) = Self.parse671(station.name)
+        let c: (Color, Color) = Self.palette671[Self.stableHash671(p.main) % Self.palette671.count]
+        ZStack {
+            LinearGradient(colors: [c.0, c.1], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .font(.system(size: size * 0.55, weight: .light))
+                .foregroundStyle(Color.white.opacity(0.16))
+                .offset(x: size * 0.28, y: size * 0.28)
+            if letter {
+                letterFace
+            } else {
+                VStack(spacing: size * 0.03) {
+                    Text(p.main)
+                        .font(.system(size: p.main.count <= 2 ? size * 0.30 : size * 0.19, weight: .heavy))
+                        .minimumScaleFactor(0.6).lineLimit(1)
+                    if !p.sub.isEmpty {
+                        Text(p.sub).font(.system(size: size * 0.12, weight: .bold)).kerning(1).opacity(0.7)
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                    }
+                }
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, size * 0.08)
+            }
         }
         .frame(width: size, height: size)
         .clipShape(shape)
-        .overlay { shape.fill(RadioPalette.sheen).allowsHitTesting(false) }
-        .overlay { shape.stroke(RadioPalette.rim, lineWidth: 1.0) }
+    }
+
+    private static let palette671: [(Color, Color)] = [
+        (Color(hex: 0xC9853A), Color(hex: 0x7A4A1C)),
+        (Color(hex: 0xB86B4B), Color(hex: 0x6A3424)),
+        (Color(hex: 0x8F7A4A), Color(hex: 0x4F4226)),
+        (Color(hex: 0xA35D3D), Color(hex: 0x5A2F1E)),
+        (Color(hex: 0xB2924F), Color(hex: 0x625024)),
+        (Color(hex: 0x7D6A58), Color(hex: 0x3F342A)),
+    ]
+
+    static func parse671(_ raw: String) -> (main: String, sub: String) {
+        var s: String = raw.trimmingCharacters(in: .whitespaces)
+        var brand: String = ""
+        for b in ["BCC", "CNR", "CMG", "CRI"] where s.uppercased().hasPrefix(b) {
+            brand = b; s = String(s.dropFirst(b.count)).trimmingCharacters(in: .whitespaces)
+        }
+        for p in ["中广", "中央人民广播电台"] where s.hasPrefix(p) { s = String(s.dropFirst(p.count)) }
+        if s.range(of: "^[A-Za-z]", options: .regularExpression) != nil {
+            let parts: [String] = s.split(separator: " ").map(String.init)
+            if parts.count >= 2 {
+                let first: String = parts.count >= 3 ? parts.prefix(2).joined(separator: " ") : parts[0]
+                let rest: String = parts.count >= 3 ? parts.dropFirst(2).joined(separator: " ") : parts[1]
+                return (first, brand.isEmpty ? rest : brand)
+            }
+            return (s, brand)
+        }
+        for suf in ["广播", "之声", "电台", "台"] where s.hasSuffix(suf) && s.count > suf.count {
+            s = String(s.dropLast(suf.count))
+        }
+        return (String(s.trimmingCharacters(in: .whitespaces).prefix(2)), brand)
+    }
+
+    static func stableHash671(_ s: String) -> Int {
+        var h: UInt32 = 2166136261
+        for u in s.unicodeScalars { h = (h ^ u.value) &* 16777619 }
+        return Int(h % 1000)
     }
 
     private var letterFace: some View {
         Text(RadioArt.initial(station.name))
             .font(.system(size: size * 0.42, weight: .heavy, design: .rounded))
             .foregroundStyle(Color.white)
-            .shadow(color: RadioPalette.inkShadow, radius: size * 0.03, y: size * 0.01)
+            .shadow(color: Color.black.opacity(0.3), radius: size * 0.03, y: size * 0.01)
             .frame(width: size, height: size)
-    }
-
-    private var textFace: some View {
-        let parts: (String, String) = RadioArt.faceText(station.name)
-        return ZStack(alignment: .topLeading) {
-            RadioBadge(size: size, ink: Color.white, fill: Color.white.opacity(0.22))
-                .padding(size * 0.09)
-            VStack(alignment: .leading, spacing: 0) {
-                Spacer(minLength: 0)
-                Text(parts.0).font(.system(size: size * 0.15, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.5)
-                if !parts.1.isEmpty {
-                    Text(parts.1).font(.system(size: size * 0.105, weight: .medium)).lineLimit(1).minimumScaleFactor(0.6).opacity(0.88)
-                }
-            }
-            .foregroundStyle(Color.white)
-            .shadow(color: RadioPalette.inkShadow, radius: max(size * 0.025, 1.5), y: 0.5)
-            .padding(size * 0.09)
-            .frame(width: size, height: size, alignment: .bottomLeading)
-        }
-        .frame(width: size, height: size, alignment: .topLeading)
     }
 }
 
@@ -1033,6 +1208,6 @@ struct RadioStationMenu: View {
             Button(action: onRename) { Label("重命名", systemImage: "pencil") }
         }
         Button { UIPasteboard.general.string = station.url } label: { Label("复制地址", systemImage: "doc.on.doc") }
-        Button(role: .destructive) { radio.remove([station.id]) } label: { Label("删除", systemImage: "trash") }
+        Button(role: .destructive) { RadioDelete660.shared.ask(station) } label: { Label("删除…", systemImage: "trash") }   // 660 单删先确认，与批量删除同口径
     }
 }

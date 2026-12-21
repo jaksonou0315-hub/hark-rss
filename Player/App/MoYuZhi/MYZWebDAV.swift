@@ -190,7 +190,7 @@ struct WebDAVServersView: View {
                     Text("群晖、威联通、Nextcloud、坚果云、Alist 都可以").font(Ink.caption).foregroundStyle(Ink.muted)
                     Button("添加 WebDAV") { editing = DAVServer(name: "", url: "https://", user: "") }
                         .font(Ink.headline).foregroundStyle(.white)
-                        .padding(.horizontal, 22).padding(.vertical, 10).background(Ink.seal, in: Capsule())
+                        .padding(.horizontal, 22).padding(.vertical, 10).background(Ink.seal, in: Capsule()).hit44(3)
                         .padding(.top, 6)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 40)

@@ -90,41 +90,6 @@ struct RadioHomeSheet556: View {
     }
 }
 
-// MARK: - 全部电台 ⋯（原系统菜单：选择 / 竖排 / 网格）
-
-struct RadioMoreSheet556: View {
-    var count: Int
-    var grid: Bool
-    var onSelect: () -> Void
-    var onLayout: (Bool) -> Void
-    var onClose: () -> Void
-
-    var body: some View {
-        MusicSheet552(tint: RadioSheet556.tint, onClose: onClose) {
-            MusicSheetHead552(title: "全部电台",
-                              subtitle: "共 \(count) 台 · 实时收听") {
-                Image(systemName: "dot.radiowaves.left.and.right")
-                    .font(.system(size: 22))
-                    .foregroundStyle(RadioSheet556.amber)
-                    .frame(width: 50, height: 50)
-                    .background { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.14)) }
-            }
-            MusicSheetGroup552 {
-                MusicSheetRow552(title: "选择", icon: "checkmark.circle",
-                                 subtitle: "多选后可删除电台") { onSelect() }
-            }
-            MusicSheetGroupTitle552(text: "布局")
-            MusicSheetGroup552(last: true) {
-                MusicSheetRow552(title: "竖排", icon: "list.bullet",
-                                 value: grid ? "" : "当前") { onLayout(false) }
-                MusicSheetSep552()
-                MusicSheetRow552(title: "网格", icon: "square.grid.2x2",
-                                 value: grid ? "当前" : "") { onLayout(true) }
-            }
-        }
-    }
-}
-
 // MARK: - 电台播放页 ⋯（原系统菜单：睡眠定时 / 收藏 / 分享）
 
 struct RadioPlayerSheet556: View {

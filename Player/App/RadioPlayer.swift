@@ -28,7 +28,7 @@ struct RadioPlayerView: View {
         GeometryReader { geo in
             let size: CGSize = geo.size
             ZStack {
-                RadioCreamBackground()
+                RadioBackground()   // 674 与各页同一收音机背景（原奶油早中晚删）
                 if let s = station {
                     content(s, size: size)
                     if showMenu556 {
@@ -49,14 +49,22 @@ struct RadioPlayerView: View {
                                             onClose: { closeMenu556() })
                     }
                 } else {
-                    Text("还没有电台").foregroundStyle(RadioVintage.inkSub)
+                    // 661 空状态出口：返回钮 + 下滑收起（原只有文字、fullScreenCover 无系统关闭是死路）
+                    VStack(spacing: 14) {
+                        Image(systemName: "radio").font(.system(size: 40)).foregroundStyle(Color.white.opacity(0.65))
+                        Text("还没有电台").foregroundStyle(Color.white.opacity(0.65))
+                        Button("返回") { dismiss() }.glassButton(prominent: true)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(dismissDrag)
                 }
             }
         }
         .offset(y: drag)
         .sheet(isPresented: $showSleep) { RadioSleepSheet() }
         .radioToastHost()
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)   // 674 深背景
         .onAppear { RadioListenClock.shared.start() }
     }
 
@@ -100,18 +108,18 @@ struct RadioPlayerView: View {
                     Circle().fill(Color(red: 0.93, green: 0.25, blue: 0.32)).frame(width: 7, height: 7)
                     Text("正在收听")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(RadioVintage.ink)
+                        .foregroundStyle(RadioVintage.cream)
                 }
                 Text("LIVE · FM 直播")
                     .font(.system(size: 11, weight: .medium))
                     .kerning(1)
-                    .foregroundStyle(RadioVintage.inkSub)
+                    .foregroundStyle(Color.white.opacity(0.65))
             }
             HStack(spacing: 8) {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(RadioVintage.ink)
+                        .foregroundStyle(RadioVintage.cream)
                         .frame(width: 39, height: 39)
                         .radioGlassCircle(tint: RadioVintage.creamGlassTint)
                         .contentShape(Circle())
@@ -133,7 +141,7 @@ struct RadioPlayerView: View {
         ZStack {
             Image(systemName: "airplayaudio")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(RadioVintage.ink)
+                .foregroundStyle(RadioVintage.cream)
                 .frame(width: 39, height: 39)
                 .radioGlassCircle(tint: RadioVintage.creamGlassTint)
             RoutePickerButton(tint: .clear)
@@ -151,7 +159,7 @@ struct RadioPlayerView: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(RadioVintage.ink)
+                .foregroundStyle(RadioVintage.cream)
                 .frame(width: 39, height: 39)
                 .radioGlassCircle(tint: RadioVintage.creamGlassTint)
                 .contentShape(Circle())
@@ -262,7 +270,7 @@ struct RadioQuickSwitch: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12 * fit) {
-            Text("快速切台").font(.system(size: 17 * fit, weight: .semibold)).foregroundStyle(RadioVintage.inkSub)
+            Text("快速切台").font(.system(size: 17 * fit, weight: .semibold)).foregroundStyle(Color.white.opacity(0.65))
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 14 * fit) {
