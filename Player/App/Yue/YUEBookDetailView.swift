@@ -125,7 +125,8 @@ struct YUEBookDetailView: View {
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
         .task(id: book.coverURL?.path) {
-            let raw = YUECoverArt.cachedImage(for: book) ?? await YUECoverArt.loadImage(for: book)
+            var raw = YUECoverArt.cachedImage(for: book)
+            if raw == nil { raw = await YUECoverArt.loadImage(for: book) }
             backdropImg617 = raw.map(Self.sepia620)
         }
     }
