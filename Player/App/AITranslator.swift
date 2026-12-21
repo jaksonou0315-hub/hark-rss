@@ -435,7 +435,7 @@ extension AITranslateSettings {
                         .frame(minWidth: 120)
                     LockedMenu {
                         if models.isEmpty { Text("点「获取模型列表」") }
-                        ForEach(models, id: \\.self) { m in Button(m) { cfg.model = m } }
+                        ForEach(models, id: \.self) { m in Button(m) { cfg.model = m } }
                     } label: {
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 12, weight: .semibold))
@@ -447,7 +447,7 @@ extension AITranslateSettings {
             Button {
                 fetching = true; modelNote = nil
                 Task {
-                    do { models = try await AITranslator.listModels(); modelNote = "已获取 \\(models.count) 个模型" }
+                    do { models = try await AITranslator.listModels(); modelNote = "已获取 \(models.count) 个模型" }
                     catch { modelNote = error.localizedDescription }
                     fetching = false
                 }
@@ -487,7 +487,7 @@ extension AITranslateSettings {
             CardDivider687()
             PlainRow687(title: "翻译成") {
                 Menu {
-                    ForEach(AILanguages.targets, id: \\.0) { l in
+                    ForEach(AILanguages.targets, id: \.0) { l in
                         Button(l.1) { settings.translateTarget = l.0 }
                     }
                 } label: { MenuValue684(targetName694) }
@@ -533,7 +533,7 @@ extension AITranslateSettings {
             .disabled(testing || !cfg.isReady)
             .opacity(cfg.isReady ? 1 : 0.5)
         }
-        Caption687("用大模型翻译外挂字幕，比系统翻译更懂影视口语。Key 获取：\\(cfg.provider.keyHint)。Key 只保存在本机钥匙串。")
+        Caption687("用大模型翻译外挂字幕，比系统翻译更懂影视口语。Key 获取：\(cfg.provider.keyHint)。Key 只保存在本机钥匙串。")
     }
 }
 
@@ -547,7 +547,7 @@ struct StepperRow694: View {
         HStack(spacing: 12) {
             Text(title).font(.system(size: 17)).foregroundStyle(.white)
             Spacer()
-            Text("\\(value) \\(unit)")
+            Text("\(value) \(unit)")
                 .font(.system(size: 17).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.6))
             Stepper("", value: $value, in: range, step: step).labelsHidden()
@@ -560,7 +560,7 @@ struct StepperRow694: View {
 // MARK: - 694 自定义翻译规则子页（同设计，背景随主页）
 struct AITranslateRules694: View {
     @ObservedObject private var cfg = AITranslateConfig.shared
-    @Environment(\\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ZStack(alignment: .topLeading) {
