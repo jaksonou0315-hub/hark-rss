@@ -1058,6 +1058,7 @@ struct MusicHomeFlowHero: View {
     @State private var centerHapticTrigger = 0
     /// 用户正在拖动浏览：播放专辑变化先记下，不抢中心。
     @State private var browseBox = FlowBrowseBox511()
+    @GestureState private var dragActive711 = false   // 711 手势取消时自动复位
 
     private var cardWidth: CGFloat { wide ? 272 : width * 0.52 }   // 683 封面占屏宽 52%（586 的 62% 作废），iPad wide 封顶 272 不超屏
     private var step683: CGFloat { cardWidth * 0.60 }   // 683 相邻封面间距 0.60 卡宽
@@ -1126,7 +1127,15 @@ struct MusicHomeFlowHero: View {
                 syncToPlaying(newID)
             }
         }
-        .onDisappear { MusicPagerGate.shared.set(false) }
+        .onDisappear {
+            // 711 离页兜底复位，防拖动状态残留锁通道翻页
+            isDragging683 = false; browseBox.isBrowsing = false; dragX683 = 0
+            MusicPagerGate.shared.set(false)
+        }
+        .onChange(of: dragActive711) { _, active in
+            // 711 手势被系统取消（来电/长按抢占等）时 onEnded 不来，靠 GestureState 复位兜底
+            if !active, isDragging683 { cancelDrag711() }
+        }
     }
 
     private var flow: some View {
@@ -1155,6 +1164,7 @@ struct MusicHomeFlowHero: View {
         // 只在横向占优时接管；横拖期间暂停外层通道翻页
         .simultaneousGesture(
             DragGesture(minimumDistance: 8)
+                .updating($dragActive711) { _, state, _ in state = true }
                 .onChanged { v in
                     guard abs(v.translation.width) > abs(v.translation.height) || isDragging683 else { return }
                     if !isDragging683 {
@@ -1184,6 +1194,18 @@ struct MusicHomeFlowHero: View {
                 }
         )
         .sensoryFeedback(.impact(weight: .light), trigger: centerHapticTrigger)
+    }
+
+    /// 711 拖动取消复位：清 gate/浏览态，弹簧吸附回最近中心
+    private func cancelDrag711() {
+        isDragging683 = false
+        browseBox.isBrowsing = false
+        MusicPagerGate.shared.set(false)
+        suppressTapUntil683 = Date().addingTimeInterval(0.35)
+        let base = currentPos683
+        var tx = Transaction(); tx.disablesAnimations = true
+        withTransaction(tx) { position683 = base; dragX683 = 0 }
+        snap683(to: Int(base.rounded()))
     }
 
     /// 683 首尾橡皮筋：超出范围阻尼 0.6（用户代码公式）

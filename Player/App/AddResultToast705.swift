@@ -77,6 +77,16 @@ final class AddResultCenter705: ObservableObject {
     /// 表单内 toast 点「浏览」：关表单后由宿主页推入该来源根目录
     @Published var browseRequest705: UUID?
     func show(_ r: AddResult705) { result = r }
+    /// 711 单宿主按 kind 路由：影视服务器只在服务器 tab 弹，网盘/文件服务器只在
+    /// 文件源 tab 弹，两宿主同时挂载也不会双弹或推错栈。
+    func resultBinding711(mediaServer: Bool) -> Binding<AddResult705?> {
+        Binding(get: {
+            guard let r = self.result, let id = r.sourceID,
+                  let s = SourceStore.shared.source(id),
+                  s.kind.isMediaServer == mediaServer else { return nil }
+            return r
+        }, set: { self.result = $0 })
+    }
 }
 
 // 顶部浮动提示：成功、重复用它；失败在表单里用 AddErrorCard705

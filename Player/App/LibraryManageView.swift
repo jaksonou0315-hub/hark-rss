@@ -162,13 +162,27 @@ struct LibraryManageView: View {
         return t
     }
 
+    /// 711 图片和视频数据只算影视图片/视频缓存：阅读、音乐、漫画 AI 模型等
+    /// 各有自己的行（存储与缓存页 ownRows 口径），测量与清理都排除，绝不连带删。
+    nonisolated private static let protected711: Set<String> = [
+        "reading-covers", "reading-files", "reading-translate", "reading-bgm",
+        "reading-colorize", "reading-net", "music-artwork", "music-blur", "music-bio",
+        "myz-models", "myz-ai", "myz-scrape", "colorized",
+    ]
+    nonisolated private static func mediaCacheSize711(_ caches: URL) -> Int64 {
+        let fm = FileManager.default
+        return ((try? fm.contentsOfDirectory(at: caches, includingPropertiesForKeys: nil)) ?? [])
+            .filter { !protected711.contains($0.lastPathComponent) }
+            .reduce(Int64(0)) { $0 + size($1) }
+    }
+
     private func measure() async {
         let r = await Task.detached(priority: .utility) { () -> (Int64, Int64) in
             let fm = FileManager.default
             let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             let tmp = fm.temporaryDirectory
             let subs = Self.size(tmp.appendingPathComponent("subs"))
-            return (Self.size(caches) + max(0, Self.size(tmp) - subs), subs)
+            return (Self.mediaCacheSize711(caches) + max(0, Self.size(tmp) - subs), subs)
         }.value
         mediaCache = r.0; subCache = r.1
     }
@@ -181,7 +195,9 @@ struct LibraryManageView: View {
         if what == "media" {
             URLCache.shared.removeAllCachedResponses()
             PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset()
-            empty(fm.urls(for: .cachesDirectory, in: .userDomainMask)[0])
+            // 711 只清影视图片/视频子项，保护阅读/音乐/漫画 AI 模型等目录
+            for u in (try? fm.contentsOfDirectory(at: fm.urls(for: .cachesDirectory, in: .userDomainMask)[0], includingPropertiesForKeys: nil)) ?? []
+            where !Self.protected711.contains(u.lastPathComponent) { try? fm.removeItem(at: u) }
             empty(fm.temporaryDirectory, except: "subs")
         } else if what == "subs" {
             empty(fm.temporaryDirectory.appendingPathComponent("subs"))

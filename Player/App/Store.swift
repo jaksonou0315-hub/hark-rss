@@ -44,13 +44,9 @@ final class SourceStore: ObservableObject {
             case .guangya:
                 let p = norm(s.extra["phone"] ?? "")
                 return !p.isEmpty && norm(o.extra["phone"] ?? "") == p
-            case .aliyun, .box:
-                let c = norm(s.extra["clientId"] ?? "")
-                return !c.isEmpty && norm(o.extra["clientId"] ?? "") == c
-            case .baidu:
-                let c = norm(s.extra["appKey"] ?? "")
-                return !c.isEmpty && norm(o.extra["appKey"] ?? "") == c
-            case .local, .pan115, .quark, .onedrive, .dropbox, .yandex:
+            // 711 阿里/Box 的 clientId、百度 appKey 是开发者应用凭据不是账号身份，
+            // 同一应用登录不同账号必然相同，判重会误拦第二账号；与令牌类一样不判重。
+            case .local, .pan115, .quark, .onedrive, .dropbox, .yandex, .aliyun, .box, .baidu:
                 return false
             }
         }

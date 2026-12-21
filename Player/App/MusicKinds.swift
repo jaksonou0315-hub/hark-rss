@@ -402,6 +402,7 @@ struct MusicAPISettingsView: View {
 
 /// 文件源 tab 的「音乐」一栏：已添加到音乐库的文件夹，按类型分组
 struct MusicSourcesList: View {
+    @State private var pendingRemove711: MusicFolder?   // 711 黄星移除先确认
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var bookStore = MusicStore.books      // 1.23.188 有声书文件夹在有声书库
     @EnvironmentObject var sources: SourceStore
@@ -432,6 +433,15 @@ struct MusicSourcesList: View {
                     }
                 }
             }
+            .confirmationDialog("取消收藏「\(pendingRemove711?.title ?? "")」？",
+                                isPresented: Binding(get: { pendingRemove711 != nil }, set: { if !$0 { pendingRemove711 = nil } }),
+                                titleVisibility: .visible) {
+                Button("取消收藏并从音乐库移除", role: .destructive) {
+                    if let f = pendingRemove711 { store.removeFolder(f); toast("已取消收藏，并从音乐库移除") }
+                    pendingRemove711 = nil
+                }
+                Button("取消", role: .cancel) { pendingRemove711 = nil }
+            } message: { Text("网盘里的文件不受影响，之后可以重新收藏。") }
         }
     }
 
@@ -448,7 +458,7 @@ struct MusicSourcesList: View {
                     }
                     Spacer(minLength: 0)
                     // 1.23.160 收藏标：实心星 = 已收藏；点一下取消收藏，从列表消失（同影视）
-                    Button { store.removeFolder(f); toast("已取消收藏，并从音乐库移除") } label: {
+                    Button { pendingRemove711 = f } label: {
                         Image(systemName: "star.fill")
                             .foregroundStyle(.yellow).frame(width: 44, height: 44).contentShape(Rectangle())
                     }
@@ -464,7 +474,7 @@ struct MusicSourcesList: View {
                     Button { Task { await store.readTags(f) } ; toast("正在读取 \(f.title) 的标签") } label: { Label("重新读取标签", systemImage: "tag") }
                 }
                 MusicKindPicker(folder: f)
-                Button(role: .destructive) { store.removeFolder(f); toast("已从音乐库移除") } label: { Label("从音乐库移除", systemImage: "trash") }
+                Button(role: .destructive) { pendingRemove711 = f } label: { Label("从音乐库移除", systemImage: "trash") }
             }
         } else {
             HStack {

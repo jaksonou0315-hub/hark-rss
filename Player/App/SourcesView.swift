@@ -89,8 +89,8 @@ struct SourcesView: View {
             }
             .sheet(item: $editing) { SourceEditor(source: $0).sheetSize623(.large) }
             // 705 添加成功/重复 toast：浏览/查看推入该来源根目录
-            .addResultToast705($addCenter705.result) { r in
-                if let id = r.sourceID, let s = store.source(id) {
+            .addResultToast705(addCenter705.resultBinding711(mediaServer: mode == .servers)) { r in
+                if let id = r.sourceID, let s = store.source(id), s.kind.isMediaServer == (mode == .servers) {
                     path487.append(BrowseTarget(source: s, dir: nil))
                 }
             }
@@ -834,7 +834,8 @@ struct SourceEditor: View {
             .navigationTitle(source.kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                // 711 保存/登录中禁用取消，防异步落盘后提示挂已关闭的表单
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy || smsBusy) }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else { Button("保存") { Task { await save() } }.disabled(source.name.trimmed.isEmpty || (isServerForm708 && source.host.trimmed.isEmpty)) }
                 }
@@ -858,6 +859,10 @@ struct SourceEditor: View {
             .sheet(isPresented: $showLogin) {
                 QRLoginView(source: source) { updated in
                     let wasNew = store.source(updated.id) == nil
+                    // 711 扫码登录也过强身份判重：重复不落盘，弹重复提示
+                    if wasNew, let dup = store.duplicate705(of: updated) {
+                        addResult705 = .duplicate(name: dup.name, sourceID: dup.id); return
+                    }
                     source = updated; store.upsert(updated); addError705 = nil
                     if wasNew { addResult705 = .success(name: updated.name, sourceID: updated.id) }
                 }.sheetSize623(.large)
@@ -1007,6 +1012,7 @@ struct SourceEditor: View {
     }
 
     private func sendGuangyaSMS() async {
+        guard !smsBusy, !busy else { return }   // 711 防并发重试
         smsBusy = true
         defer { smsBusy = false }
         do {
@@ -1021,11 +1027,16 @@ struct SourceEditor: View {
     }
 
     private func guangyaSignIn() async {
+        guard !smsBusy, !busy else { return }   // 711 防并发重试
         smsBusy = true
         defer { smsBusy = false }
         do {
             let wasNew = store.source(source.id) == nil
             source = try await GuangyaProvider.signIn(source, phone: source.extra["phone"] ?? "", code: smsCode.trimmed, verificationId: verificationId)
+            // 711 短信登录也过强身份判重（同手机号）：重复不落盘，弹重复提示
+            if wasNew, let dup = store.duplicate705(of: source) {
+                addResult705 = .duplicate(name: dup.name, sourceID: dup.id); return
+            }
             store.upsert(source)
             message = "登录成功"
             addError705 = nil
@@ -1039,6 +1050,7 @@ struct SourceEditor: View {
     }
 
     private func save() async {
+        guard !busy, !smsBusy else { return }   // 711 防并发保存/重试双落盘
         // 708 四类服务器表单先校验字段，出错红框 + 聚焦
         if isServerForm708 {
             source.name = source.name.trimmed

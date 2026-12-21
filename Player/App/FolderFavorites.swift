@@ -173,6 +173,7 @@ struct FavoriteSourcesView: View {
     @AppStorage("sources.section") private var section = 0
     /// 1.23.60：右下角 ＋ 弹出「添加来源」玻璃面板
     @State private var showAddSheet = false
+    @State private var pendingRemove711: FavoriteFolder?   // 711 黄星移除先确认
 
     /// 1.23.158：按网盘（文件源）分组，组内保持收藏顺序；值是 favs.items 的下标
     private var favGroups: [(UUID, [Int])] {
@@ -197,7 +198,7 @@ struct FavoriteSourcesView: View {
                             .font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    Button { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: {
+                    Button { pendingRemove711 = f } label: {
                         Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 38, height: 38).contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless).accessibilityLabel("取消收藏").hit44(3)
@@ -218,7 +219,7 @@ struct FavoriteSourcesView: View {
                 ReadingAddMenu(source: s, dir: f.dir) { toast = $0 }
               }
               Section {
-                Button(role: .destructive) { favs.remove(f); toast = "已取消收藏，并从媒体库移除" } label: { Label("取消收藏", systemImage: "star.slash") }
+                Button(role: .destructive) { pendingRemove711 = f } label: { Label("取消收藏", systemImage: "star.slash") }
               }
             }
         }
@@ -297,11 +298,20 @@ struct FavoriteSourcesView: View {
                 }
             }
             // 705 添加成功/重复 toast：浏览/查看推入该来源根目录
-            .addResultToast705($addCenter705.result) { r in
-                if let id = r.sourceID, let s = store.source(id) {
+            .addResultToast705(addCenter705.resultBinding711(mediaServer: false)) { r in
+                if let id = r.sourceID, let s = store.source(id), !s.kind.isMediaServer {
                     path.append(BrowseTarget(source: s, dir: nil))
                 }
             }
+            .confirmationDialog("取消收藏「\(pendingRemove711?.title ?? "")」？",
+                                isPresented: Binding(get: { pendingRemove711 != nil }, set: { if !$0 { pendingRemove711 = nil } }),
+                                titleVisibility: .visible) {
+                Button("取消收藏并从媒体库移除", role: .destructive) {
+                    if let f = pendingRemove711 { favs.remove(f); toast = "已取消收藏，并从媒体库移除" }
+                    pendingRemove711 = nil
+                }
+                Button("取消", role: .cancel) { pendingRemove711 = nil }
+            } message: { Text("网盘里的文件不受影响，之后可以重新收藏。") }
             .onChange(of: addCenter705.browseRequest705) { _, id in
                 // 只接网盘/文件服务器，影视服务器归服务器 tab，避免双栈同推
                 if let id, let s = store.source(id), !s.kind.isMediaServer {
@@ -428,11 +438,8 @@ struct AddSourceListView: View {
 
     private func row706(_ k: SourceKind, added: MediaSource?) -> some View {
         Button {
-            if let added {
-                toast706 = .duplicate(name: k.title, sourceID: added.id)
-            } else {
-                editing = MediaSource(kind: k, name: k.title)
-            }
+            // 711 允许多账号：已有同类网盘仍可再添加一个账号（强身份重复在保存/登录时判）
+            editing = MediaSource(kind: k, name: k.title)
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: glyph706(k)).font(.system(size: 20)).foregroundStyle(tint706(k))
@@ -445,7 +452,8 @@ struct AddSourceListView: View {
                         .foregroundStyle(.white.opacity(0.6))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Capsule().fill(.white.opacity(0.1)))
-                    Image(systemName: "checkmark").foregroundStyle(.white.opacity(0.4))
+                    Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.green)
                 } else {
                     Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.green)
@@ -843,6 +851,7 @@ struct NonStickyHeader<C: View>: View {
 // MARK: - 1.23.190 文件源 › 阅读：阅读库的文件夹（漫画 / 电子书），按网盘分组，同影视的小卡片
 
 struct ReadingSourcesList: View {
+    @State private var pendingRemove711: ReadFolder?   // 711 黄星移除先确认
     @ObservedObject private var reading = ReadingStore.shared
     @EnvironmentObject var sources: SourceStore
     /// 1.23.248 漫画文件夹搬到 设置 › 漫画：文件源 › 阅读 只列电子书
@@ -883,6 +892,15 @@ struct ReadingSourcesList: View {
                     }
                 }
             }
+        .confirmationDialog("移出阅读库「\(pendingRemove711?.name ?? "")」？",
+                            isPresented: Binding(get: { pendingRemove711 != nil }, set: { if !$0 { pendingRemove711 = nil } }),
+                            titleVisibility: .visible) {
+            Button("移出阅读库", role: .destructive) {
+                if let f = pendingRemove711 { reading.remove(f); toast("已从阅读库移除") }
+                pendingRemove711 = nil
+            }
+            Button("取消", role: .cancel) { pendingRemove711 = nil }
+        } message: { Text("网盘里的文件不受影响，之后可以重新添加。") }
         }
     }
 
@@ -896,7 +914,7 @@ struct ReadingSourcesList: View {
                 Text("\(f.kind.title) · \(reading.books.filter { $0.folderId == f.id }.count) 本").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Button { reading.remove(f); toast("已从阅读库移除") } label: {
+            Button { pendingRemove711 = f } label: {
                 Image(systemName: "star.fill")
                     .foregroundStyle(.yellow).frame(width: 38, height: 38).contentShape(Rectangle())
             }
@@ -929,7 +947,7 @@ struct ReadingSourcesList: View {
                     }
                 }
                 Section {
-                    Button(role: .destructive) { reading.remove(f); toast("已从阅读库移除") } label: { Label("从阅读库移除", systemImage: "trash") }
+                    Button(role: .destructive) { pendingRemove711 = f } label: { Label("从阅读库移除", systemImage: "trash") }
                 }
             }
         }
