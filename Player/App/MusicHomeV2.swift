@@ -1000,6 +1000,21 @@ struct FlowTransform683 {
     }
 }
 
+/// 511 非发布状态盒：普通类属性赋值不触发 SwiftUI 重绘，
+/// 预览/浏览变化只走回调与标题赋值，不整棵重算 hero。
+/// （683 换自绘容器时定义被误删、引用残留，710 编译修复恢复，
+/// 行为与 511 原口径一致，布局颜色零改动。）
+final class FlowPreviewBox511 {
+    var id: String?
+}
+
+/// 511 浏览状态盒：拖动浏览中记下待同步的播放专辑，
+/// 停稳后再同步；同为非发布盒，不触发重绘。
+final class FlowBrowseBox511 {
+    var isBrowsing = false
+    var pendingPlayingID: String?
+}
+
 /// Cover Flow 自绘拖动容器（683 按用户 CoverFlowView 代码，取代
 /// 505 ScrollView+viewAligned 与 681 打开居中定位）：
 /// ZStack 按连续位置 p 排卡，封面占屏宽 52%（iPad wide 封顶 272），
