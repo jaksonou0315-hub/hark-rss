@@ -385,6 +385,7 @@ struct YUEBridgeGate<Content: View>: View {
 struct YUEEbookChannel: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var bottomHide734 = YUEBottomHide734.shared   // 734 选择模式藏底栏
+    @State private var showSearch752 = false   // 752 电子书内搜索，只搜电子书
 
     var body: some View {
         YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
@@ -406,9 +407,12 @@ struct YUEEbookChannel: View {
                 HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {
                     HarkRootMenu490.switchTab(3); dismiss()
                 },
-], onSearch: { HarkRootMenu490.switchTab(4); dismiss() }, hidden: bottomHide734.hidden) // 669/734 奶油底衬+渐隐删除，只留玻璃胶囊
+], onSearch: { showSearch752 = true }, hidden: bottomHide734.hidden) // 669/734 奶油底衬+渐隐删除，只留玻璃胶囊
             .environmentObject(YUEBridge.library)
             .environmentObject(YUEBridge.stats)
+            .fullScreenCover(isPresented: $showSearch752) {
+                EbookSearch752().environmentObject(YUEBridge.library).environmentObject(YUEBridge.stats)
+            }
             .task { YUEBridge.start() }
             .overlay(alignment: .leading) {
                 Color.clear

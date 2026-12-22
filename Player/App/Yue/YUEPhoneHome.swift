@@ -36,46 +36,33 @@ struct YUEPhoneHome: View {
     static let bg612 = Color(red: 0.957, green: 0.922, blue: 0.867)       // #F4EBDD
 
     var body: some View {
-        // 618 比例修复：615 用 scaleEffect 把 931 自然高塞进可用高，
-        // 等比缩放连宽度一起缩（440 屏 hero 两侧留奶油窄条、卡片
-        // 内缩），且 overlay 在 ignoresSafeArea 之内量到安全区 0，
-        // 返回/三点压状态栏。代码包本身是滚动页（main 底距 110、
-        // 总高约 1041 > 设计高 844）：改 ScrollView 照包数值全宽排，
-        // 440 屏 hero 440×300、卡宽 404、总高 931+底距 18，可用高
-        // 约 852（956-底栏占高 104），下滚约 97 收藏排完整露出
-        // 底栏上方，不再缩放。顶钮用未忽略安全区的 GeometryReader
-        // 定位（安全区顶+6，440 屏约 65 起、钮底 109 不压状态栏）。
-        GeometryReader { g in
-            let contentW = min(g.size.width, 640)
-            ZStack(alignment: .top) {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if library.books.isEmpty {
-                            emptyCard.padding(.top, 120)
-                        } else {
-                            hero733(width: contentW)
-                            shelfEntry733
-                                .padding(.horizontal, 16).padding(.top, -34)
-                            header733("最近阅读", route: .continueReading)
-                            recent733
-                            header733("我的藏书", route: .favorites)
-                            collection733.padding(.horizontal, 16)
-                            goalCard733.padding(.horizontal, 16).padding(.top, 24)
-                        }
-                    }
-                    // 621 底距 26：底栏 safeAreaInset 占高约 104（菜单 70+Home 区 34），
-                    // 末排距屏底 130、距底栏胶囊顶约 30，不被压（包 main 底距 110 含假底栏口径）
-                    .padding(.bottom, 26)
-                    .frame(width: contentW, alignment: .topLeading)
-                    .frame(maxWidth: .infinity, alignment: .top)
+        ZStack(alignment: .topLeading) {
+            if library.books.isEmpty {
+                ScrollView(showsIndicators: false) {
+                    emptyCard.padding(.top, 120).padding(.bottom, 26)
                 }
+                .background(EbookInk750.bg.ignoresSafeArea())
                 .ignoresSafeArea(edges: .top)
-                topBar613   // 626 固定安全区顶+6（topBar613 内 padding.top 6）、左右16，不随滚动；原叠加 safeAreaInsets.top 双倍下推压标语
+            } else {
+                // 750 整换：EbookHomeView750（头图/书架/最近/精选/分类），真实数据映射；
+                // 铃铛接原三点菜单保导入等入口，阅读目标卡留分类下方，底栏用现有频道底栏
+                EbookHomeView750(
+                    recent: recentBooks733,
+                    featured: featured750,
+                    onShelf: { onOpenRoute613(.shelf) },
+                    onBell: { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu613 = true } },
+                    onRead: onRead,
+                    onSeeAllRecent: { onOpenRoute613(.continueReading) },
+                    onSeeAllFeatured: { onOpenRoute613(library.favoriteBooks.isEmpty ? .shelf : .favorites) },
+                    onCategory: { _ in onOpenRoute613(.shelf) },
+                    onToggleFavorite: { library.toggleFavorite($0) },
+                    onRemove: { pendingRemove737 = $0 },
+                    footer750: { AnyView(goalCard733) })
             }
+            topBar613
         }
-        .ebookBackground736()   // 736 纸色渐变页底（#F6EEE4→#EFE4D6），顶图下沿渐隐露出纸色
         .foregroundStyle(Self.ink612)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .dynamicTypeSize(.large)   // 750 字号锁定，不跟系统文字大小
         .toolbar(.hidden, for: .navigationBar)
         .environment(\.colorScheme, .light)
         .overlay {
@@ -110,13 +97,6 @@ struct YUEPhoneHome: View {
             .buttonStyle(.plain)
             .accessibilityLabel("返回媒体库")
             Spacer()
-            Button {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu613 = true }
-            } label: {
-                YUECircleIcon(systemName: "ellipsis", foreground: Self.ink612)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("更多")
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
@@ -234,136 +214,15 @@ struct YUEPhoneHome: View {
         library.books.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    // MARK: 733 阅读目标版（用户代码；home_hero=720背景包01图，cover_=真实封面，
-    // 示例书单/3:12 换真实 lastRead/收藏/stats 秒数；无评分字段不造星级）
-    static let ink733 = Color(red: 0.169, green: 0.129, blue: 0.094)
-    static let sub733 = Color(red: 0.420, green: 0.357, blue: 0.302)
-    static let brown733 = Color(red: 0.545, green: 0.353, blue: 0.235)
-    static let brownLite733 = Color(red: 0.604, green: 0.392, blue: 0.251)
-    static let cream733 = Color(red: 0.984, green: 0.961, blue: 0.918)
+    // MARK: 750 数据映射（最近阅读 lastRead 倒序/精选收藏优先，阅读目标卡 733 保留）
 
     private var recentBooks733: [YUEBook] {
         library.books.filter { library.progress[$0.id]?.lastRead != nil }
             .sorted { (library.progress[$0.id]?.lastRead ?? .distantPast) > (library.progress[$1.id]?.lastRead ?? .distantPast) }
     }
-    private var collection733Books: [YUEBook] {
-        Array((library.favoriteBooks.isEmpty ? shelfBooks612 : library.favoriteBooks).prefix(3))
-    }
-
-    // 736 书房顶图（用户 EbookHero 代码）：主页 height 240，猫图铺满顶状态栏、
-    // 左上提亮、下沿渐隐露纸色；标语压图上（content 左右20/顶safeTop+64 由共用件给），
-    // 书架入口卡仍 padding.top -34 压图底边（调用处不变）。
-    private func hero733(width: CGFloat) -> some View {
-        EbookHero736(height: 240) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("阅读 ·\n让生活更有温度").font(YUEPkg621.serif(22)).lineSpacing(3).foregroundStyle(Self.ink733)
-                Text("Read More, Live Better").font(.custom("Georgia-Italic", size: 13))
-                    .foregroundStyle(Color(red: 0.35, green: 0.29, blue: 0.24))
-            }
-            .shadow(color: Color(red: 1, green: 0.97, blue: 0.93).opacity(0.9), radius: 6, y: 1)
-            .frame(maxWidth: width * 0.6, alignment: .leading)
-        }
-        .frame(width: width)
-    }
-
-    private var shelfEntry733: some View {
-        NavigationLink(value: YUEShelfRoute.shelf) {
-            HStack(spacing: 12) {
-                Image(systemName: "book").font(.system(size: 18, weight: .medium)).foregroundStyle(Self.cream733)
-                    .frame(width: 40, height: 40)
-                    .background(LinearGradient(colors: [Self.brownLite733, Self.brown733], startPoint: .top, endPoint: .bottom),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("我的书架").font(.system(size: 16, weight: .semibold)).foregroundStyle(Self.ink733)
-                    Text("共 \(library.books.count) 本书籍").font(.system(size: 12)).foregroundStyle(Self.sub733)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Self.sub733)
-            }
-            .padding(14).glass733(18).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-
-    private func header733(_ title: String, route: YUEShelfRoute) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).font(YUEPkg621.serif(18)).foregroundStyle(Self.ink733)
-            Spacer()
-            NavigationLink(value: route) {
-                HStack(spacing: 2) { Text("全部"); Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)) }
-                    .font(.system(size: 13)).foregroundStyle(Self.sub733).frame(minHeight: 44)
-            }.buttonStyle(.plain)
-        }
-        .padding(.horizontal, 16).padding(.top, 14)
-    }
-
-    private var recent733: some View {
-        Group {
-            if recentBooks733.isEmpty {
-                Text("还没有阅读记录，点开一本书开始读吧").font(.system(size: 13)).foregroundStyle(Self.sub733)
-                    .padding(.horizontal, 16).frame(height: 64, alignment: .topLeading)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) {
-                        ForEach(recentBooks733) { b in
-                            recentCard733(b)
-                                .containerRelativeFrame(.horizontal) { w, _ in w - 32 - 56 }
-                        }
-                    }.scrollTargetLayout()
-                }
-                .scrollTargetBehavior(.viewAligned)
-                .contentMargins(.horizontal, 16, for: .scrollContent)
-            }
-        }
-    }
-
-    private func recentCard733(_ b: YUEBook) -> some View {
-        let pct = min(1, max(0, library.percent(of: b)))
-        return HStack(alignment: .top, spacing: 14) {
-            NavigationLink(value: YUEZoom.route(b, "yhome733")) {
-                cover612(b, width: 92, height: 124).bookZoomSource(YUEZoom.src(b.id, "yhome733"), corner: 6)
-            }.buttonStyle(.plain)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(b.title).font(YUEPkg621.serif(17)).foregroundStyle(Self.ink733).lineLimit(1)
-                Text(b.author.isEmpty ? "未知作者" : b.author).font(.system(size: 12)).foregroundStyle(Self.sub733).lineLimit(1)
-                Spacer(minLength: 6)
-                Text("已读 \(Int(pct * 100))%").font(.system(size: 12, weight: .medium)).foregroundStyle(Self.sub733)
-                ProgressView(value: pct).tint(Self.brown733).scaleEffect(y: 0.7, anchor: .center)
-                Button { onRead(b) } label: {
-                    HStack(spacing: 3) { Text("继续阅读"); Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)) }
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Self.cream733)
-                        .padding(.horizontal, 14).frame(height: 32)
-                        .background(LinearGradient(colors: [Self.brownLite733, Self.brown733], startPoint: .top, endPoint: .bottom), in: Capsule())
-                }.buttonStyle(.plain).padding(.top, 4)
-            }
-        }
-        .padding(12).frame(height: 148).glass733(18)
-        .lockedContextMenu {
-            Button { library.toggleFavorite(b) } label: {
-                Label(b.isFavorite ? "取消收藏" : "收藏", systemImage: b.isFavorite ? "heart.slash" : "heart")
-            }
-            Button(role: .destructive) { pendingRemove737 = b } label: { Label("从阅读库移除", systemImage: "trash") }   // 737 先确认
-        }
-    }
-
-    private var collection733: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ForEach(collection733Books) { b in
-                NavigationLink(value: YUEZoom.route(b, "ycol733")) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        cover612(b, width: 110, height: 147)
-                            .bookZoomSource(YUEZoom.src(b.id, "ycol733"), corner: 6)
-                            .padding(.bottom, 6)
-                        Text(b.title).font(YUEPkg621.serif(14)).foregroundStyle(Self.ink733).lineLimit(1)
-                        Text(b.author.isEmpty ? "未知作者" : b.author).font(.system(size: 11)).foregroundStyle(Self.sub733).lineLimit(1)
-                        if b.isFavorite {
-                            Label("已收藏", systemImage: "heart.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color(red: 0.52, green: 0.31, blue: 0.0))
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-        }
+    /// 750 精选推荐真实数据：收藏优先，否则书架书（无评分不造星级）
+    private var featured750: [YUEBook] {
+        Array((library.favoriteBooks.isEmpty ? shelfBooks612 : library.favoriteBooks).prefix(12))
     }
 
     private var goalCard733: some View {
@@ -372,11 +231,6 @@ struct YUEPhoneHome: View {
     }
 
 
-    /// 621 YUECover 已自带包 .cv 左4右8圆角+内高光+影，此处只定尺寸不叠 clip/影
-    func cover612(_ b: YUEBook, width: CGFloat, height: CGFloat) -> some View {
-        YUECover(book: b)
-            .frame(width: width, height: height)
-    }
 
     static func leftText612(_ m: Int) -> String {
         m >= 60 ? "\(m / 60) 小时 \(m % 60) 分" : "\(m) 分钟"

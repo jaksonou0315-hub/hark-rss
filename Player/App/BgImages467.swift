@@ -33,6 +33,9 @@ enum BgImages467 {
     /// 主页/书架共用 EbookHero736 顶图，取代 733/734 的 720 的 01/02 图作顶图
     /// （03 收藏/04 详情口径不变，01/02 资源仍随包）。
     static let ebookHero736: UIImage? = load("ebook_hero736.b64")
+    /// 1.23.750 电子书首页新头图 ebook_hero（用户 EbookHome.zip @3x 1170×1562
+    /// 原字节 b64，等效 Assets 命名 ebook_hero；主页专用，书架仍猫图 736）。
+    static let ebookHero750: UIImage? = load("ebook_hero.b64")
 
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "txt"),

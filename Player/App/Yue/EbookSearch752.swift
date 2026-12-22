@@ -1,0 +1,258 @@
+import SwiftUI
+
+// 1.23.757 电子书搜索页按用户 EbookSearchView 代码整换 752 样式（和首页/书架统一）：
+// 头图复用 ebook_hero（BgImages467.ebookHero750）上移44、230起渐变、标题奶油光晕，
+// 标题行（返回+搜索/在书架里找书）、196位置搜索框高72、288位置分区标题、
+// 三列92×128书格（列距29、边距28、行距22）；依赖750 EbookInk750/EbookSize750/
+// EbookText750/HeroMetrics750/S750/card750/BookCover750不重复定义；
+// 不含底栏（频道底栏搜索打开的fullScreenCover内无底栏）、字号锁定dynamicTypeSize(.large)、
+// 390等比缩放。只搜电子书书名和作者（本地，不区分大小写/全半角/重音，忽略空格），
+// 不退出频道、不进全局搜索，其他分类不出现；无搜索历史/热门/网络搜索。
+// 进页面自动弹键盘，空关键词显提示，无结果显“没有找到”，点书进751详情。
+struct EbookSearch752: View {
+    @EnvironmentObject var library: YUELibrary
+    @EnvironmentObject var stats: YUEReadingStats
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var reading: YUEBook?
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var results: [YUEBook] {
+        guard !trimmed.isEmpty else { return [] }
+        let q = normalize(trimmed)
+        return library.books.filter {
+            normalize($0.title).contains(q) || normalize($0.author).contains(q)
+        }
+    }
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.fixed(S750(92)), spacing: S750(29), alignment: .top), count: 3)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    hero
+                    content.padding(.top, S750(12))
+                }
+                .padding(.bottom, EbookSize750.contentBottomInset)
+                .frame(maxWidth: 640, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(EbookInk750.bg.ignoresSafeArea())
+            .ignoresSafeArea(edges: .top)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: YUEBook.self) { EbookDetailView751(book: $0, onRead: { reading = $0 }) }
+            .navigationDestination(for: YUEAuthorRoute.self) { YUEAuthorView(name: $0.name) }
+        }
+        .preferredColorScheme(.light)
+        .dynamicTypeSize(.large)
+        .fullScreenCover(item: $reading) { YUEBookReader(book: $0).environmentObject(stats) }
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true }
+        }
+    }
+
+    // MARK: 头部：和书架同一套位置
+    private var hero: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .topLeading) {
+                Group {
+                    if let img = BgImages467.ebookHero750 {
+                        Image(uiImage: img).resizable().scaledToFill()
+                    } else {
+                        EbookInk750.tile
+                    }
+                }
+                .frame(width: w, height: w * HeroMetrics750.imageAspect, alignment: .top)
+                .clipped()
+                .offset(y: -HeroMetrics750.imageShift)
+                .overlay(alignment: .top) {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: HeroMetrics750.fadeStart)
+                        LinearGradient(colors: [EbookInk750.bg.opacity(0), EbookInk750.bg],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: HeroMetrics750.fadeLength)
+                        EbookInk750.bg
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    LinearGradient(colors: [EbookInk750.bg.opacity(0.7), EbookInk750.bg.opacity(0)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: S750(300), height: S750(120))
+                        .blur(radius: S750(10))
+                        .offset(y: S750(60))
+                }
+
+                // 标题行（和书架一样，右边不放按钮）
+                HStack(alignment: .center, spacing: S750(12)) {
+                    circleButton("chevron.left") { dismiss() }
+                        .accessibilityLabel("返回")
+                    VStack(alignment: .leading, spacing: S750(4)) {
+                        Text("搜索")
+                            .font(.system(size: S750(24), weight: .bold, design: .serif))
+                            .foregroundStyle(EbookInk750.primary)
+                        Text("在书架里找书")
+                            .font(.system(size: S750(13)))
+                            .foregroundStyle(EbookInk750.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, S750(16))
+                .padding(.top, S750(64))
+                .frame(width: w)
+
+                // 搜索框：在书架数字卡的位置，同宽同高同圆角
+                searchField
+                    .padding(.horizontal, EbookSize750.margin)
+                    .offset(y: HeroMetrics750.shelfTop)
+
+                // 分区标题：在“我的书籍”的位置
+                HStack(alignment: .firstTextBaseline) {
+                    Text("搜索结果")
+                        .font(EbookText750.section)
+                        .foregroundStyle(EbookInk750.primary)
+                    Spacer()
+                    if !trimmed.isEmpty {
+                        Text("\(results.count) 本")
+                            .font(.system(size: S750(14)))
+                            .foregroundStyle(EbookInk750.tertiary)
+                    }
+                }
+                .padding(.horizontal, EbookSize750.margin)
+                .offset(y: S750(288))
+            }
+            .frame(width: w, alignment: .topLeading)
+        }
+        .frame(height: S750(316))
+    }
+
+    private var searchField: some View {
+        HStack(spacing: S750(12)) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: S750(20), weight: .medium))
+                .foregroundStyle(EbookInk750.accent)
+                .frame(width: S750(28))
+            TextField("", text: $query,
+                      prompt: Text("搜索书名或作者").foregroundStyle(EbookInk750.tertiary))
+                .font(.system(size: S750(16)))
+                .foregroundStyle(EbookInk750.primary)
+                .tint(EbookInk750.accent)
+                .focused($focused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: S750(18)))
+                        .foregroundStyle(EbookInk750.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除")
+            }
+        }
+        .padding(.horizontal, S750(22))
+        .frame(height: HeroMetrics750.shelfHeight)
+        .card750(radius: S750(20))
+    }
+
+    // MARK: 内容
+    @ViewBuilder
+    private var content: some View {
+        if trimmed.isEmpty {
+            hint(icon: "books.vertical", title: "输入书名或作者", subtitle: "共 \(library.books.count) 本书")
+        } else if results.isEmpty {
+            hint(icon: "magnifyingglass", title: "没有找到“\(trimmed)”", subtitle: "换个书名或作者试试")
+        } else {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: S750(22)) {
+                ForEach(results) { b in
+                    NavigationLink(value: b) { shelfItem(b) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(b.title)
+                }
+            }
+            .padding(.horizontal, S750(28))
+        }
+    }
+
+    // 书格同书架 ShelfItem：封面92×128、书名14、已读%/未读12，无封面奶油底+书名
+    private func shelfItem(_ b: YUEBook) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if b.coverFile == nil {
+                RoundedRectangle(cornerRadius: EbookSize750.coverRadius, style: .continuous)
+                    .fill(LinearGradient(colors: [EbookInk750.card, EbookInk750.tile],
+                                         startPoint: .top, endPoint: .bottom))
+                    .overlay(
+                        Text(b.title)
+                            .font(.system(size: S750(15), weight: .semibold, design: .serif))
+                            .foregroundStyle(EbookInk750.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(S750(10))
+                    )
+                    .overlay(RoundedRectangle(cornerRadius: EbookSize750.coverRadius, style: .continuous)
+                        .strokeBorder(EbookInk750.border, lineWidth: 1))
+                    .frame(width: S750(92), height: S750(128))
+                    .shadow(color: EbookInk750.shadow, radius: S750(6), y: S750(3))
+            } else {
+                BookCover750(book: b, size: CGSize(width: S750(92), height: S750(128)))
+            }
+            Text(b.title)
+                .font(.system(size: S750(14), weight: .semibold))
+                .foregroundStyle(EbookInk750.primary)
+                .lineLimit(1)
+                .padding(.top, S750(8))
+            Text(statusText(b))
+                .font(.system(size: S750(12)))
+                .foregroundStyle(EbookInk750.secondary)
+                .lineLimit(1)
+                .padding(.top, S750(2))
+        }
+        .frame(width: S750(92), alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func statusText(_ b: YUEBook) -> String {
+        let p = Int((library.percent(of: b) * 100).rounded())
+        return p > 0 ? "已读 \(p)%" : "未读"
+    }
+
+    private func hint(icon: String, title: String, subtitle: String) -> some View {
+        VStack(spacing: S750(10)) {
+            Image(systemName: icon)
+                .font(.system(size: S750(34), weight: .light))
+                .foregroundStyle(EbookInk750.accent.opacity(0.7))
+            Text(title)
+                .font(.system(size: S750(16), weight: .semibold))
+                .foregroundStyle(EbookInk750.primary)
+                .multilineTextAlignment(.center)
+            Text(subtitle)
+                .font(EbookText750.meta)
+                .foregroundStyle(EbookInk750.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, S750(60))
+    }
+
+    private func circleButton(_ systemName: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: S750(16), weight: .semibold))
+                .foregroundStyle(EbookInk750.primary)
+                .frame(width: S750(40), height: S750(40))
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.6), lineWidth: 0.5))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func normalize(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive], locale: .current)
+            .replacingOccurrences(of: " ", with: "")
+    }
+}

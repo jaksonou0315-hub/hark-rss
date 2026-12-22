@@ -129,10 +129,10 @@ struct YUELibraryView: View {
                 library.importBooks(ok)
                 return !ok.isEmpty
             }
-            .navigationDestination(for: YUEBook.self) { YUEBookDetailView735(book: $0, onRead: { reading = $0 }) }
+            .navigationDestination(for: YUEBook.self) { EbookDetailView751(book: $0, onRead: { reading = $0 }) }
             // 1.23.269 带转场来源的详情页（封面 zoom 放大进来、返回缩回）
             .navigationDestination(for: YUEBookRoute.self) { r in
-                YUEBookDetailView735(book: r.book, onRead: { reading = $0 }).readingZoomDestination(r.src)
+                EbookDetailView751(book: r.book, onRead: { reading = $0 }).readingZoomDestination(r.src)
             }
             // 1.23.487 iPad 栈根单份注册作者页（详情↔作者互推递归靠这份）
             .navigationDestination(for: YUEAuthorRoute.self) { YUEAuthorView(name: $0.name) }
@@ -226,9 +226,9 @@ struct YUELibraryView: View {
             YUEPhoneHome(onRead: { homeReading = $0 },
                          onExit613: onExit613,
                          onOpenRoute613: { phonePath613.append($0) })
-                .navigationDestination(for: YUEBook.self) { YUEBookDetailView735(book: $0, onRead: { homeReading = $0 }) }
+                .navigationDestination(for: YUEBook.self) { EbookDetailView751(book: $0, onRead: { homeReading = $0 }) }
                 .navigationDestination(for: YUEBookRoute.self) { r in
-                    YUEBookDetailView735(book: r.book, onRead: { homeReading = $0 }).readingZoomDestination(r.src)
+                    EbookDetailView751(book: r.book, onRead: { homeReading = $0 }).readingZoomDestination(r.src)
                 }
                 // 1.23.487 iPhone 栈根单份注册作者页（详情↔作者互推递归靠这份）
                 .navigationDestination(for: YUEAuthorRoute.self) { YUEAuthorView(name: $0.name) }
@@ -236,7 +236,7 @@ struct YUELibraryView: View {
                     if route == .continueReading {
                         YUEContinue612(onRead: { homeReading = $0 })
                     } else {
-                        YUEPhoneShelf(grid: $grid, query: $query, mode: route)
+                        EbookShelfView753(grid: $grid, query: $query, mode: route)
                     }
                 }
         }

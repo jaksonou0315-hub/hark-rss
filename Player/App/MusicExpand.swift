@@ -434,7 +434,7 @@ private struct MusicExpandStage: View {
             // 落点上报可能还是旧方卡尺寸，猜错时飞行封面整段带玻璃框+高光边（用户视频）
             let phoneBig719 = !book && !radio && size.width < size.height && size.width < 700
             let to: CGRect = {
-                if phoneBig719 { return CGRect(x: 0, y: 0, width: size.width, height: size.width + insets.top) }   // 732 落点高=边长+状态栏高
+                if phoneBig719 { return CGRect(x: 0, y: 0, width: size.width, height: size.width) }   // 749 飞行落点屏顶 y=0 正方形，状态栏压封面上、顶部无模糊
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
                 let cs = book ? min(size.width, 640) : NowPlayingChrome.cover(size.width)
                 if small {
@@ -449,7 +449,7 @@ private struct MusicExpandStage: View {
             let big653 = phoneBig719 || (to.width > 200 && to.height < to.width)
             let corner: CGFloat = 6 + ((big653 ? 0 : (small ? 8 : (book ? 6 : NowPlayingChrome.corner))) - 6) * cp
             MusicCoverFill(cover: ex.cover(for: t))
-                .frame(width: r.width, height: phoneBig719 ? r.height : (big653 ? r.width : r.height))   // 732 手机飞行封面高跟落点走
+                .frame(width: r.width, height: phoneBig719 ? r.height : (big653 ? r.width : r.height))   // 749 手机飞行封面落点正方形
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 .mask {
                     LinearGradient(stops: phoneBig719
