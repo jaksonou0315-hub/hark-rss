@@ -54,6 +54,13 @@ final class YUEReadingStats: ObservableObject {
     // MARK: 统计
 
     func minutes(on date: Date) -> Int { (seconds[Self.key(date)] ?? 0) / 60 }
+    var todaySeconds733: Int { seconds[Self.key(.now)] ?? 0 }   // 733 真实今日秒数（替示例 3:12）
+    /// 733 周日…周六是否达标（真实记录）
+    var metWeek733: [Bool] {
+        var c = Calendar(identifier: .gregorian); c.firstWeekday = 1
+        let start = c.dateInterval(of: .weekOfYear, for: .now)!.start
+        return (0..<7).map { met(c.date(byAdding: .day, value: $0, to: start)!) }
+    }
     var todayMinutes: Int { minutes(on: .now) }
     var todayProgress: Double { min(1, Double(todayMinutes) / Double(max(dailyGoal, 1))) }
     func met(_ date: Date) -> Bool { minutes(on: date) >= dailyGoal }
@@ -290,5 +297,109 @@ struct YUEGoalSettings: View {
         }
         .buttonStyle(.plain).disabled(disabled)
         .accessibilityLabel(label).hit44(4)
+    }
+}
+
+
+// MARK: - 733 阅读目标卡（用户代码 Apple Books 式；真实 stats，调整走 726 面板保年度目标）
+extension View {
+    func glass733(_ r: CGFloat = 20) -> some View {
+        background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: r, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(.white.opacity(0.7), lineWidth: 0.5))
+            .shadow(color: .brown.opacity(0.12), radius: 14, y: 6)
+    }
+}
+
+struct YUEReadingGoalCard733: View {
+    @EnvironmentObject var stats: YUEReadingStats
+    var onEdit: () -> Void
+    var onContinue: () -> Void
+    @State private var shown: Double = 0
+    private let ink = Color(red: 0.169, green: 0.129, blue: 0.094)
+    private let sub = Color(red: 0.420, green: 0.357, blue: 0.302)
+    private let brown = Color(red: 0.545, green: 0.353, blue: 0.235)
+    private let cream = Color(red: 0.984, green: 0.961, blue: 0.918)
+    private let track = Color(red: 0.47, green: 0.35, blue: 0.24).opacity(0.12)
+    private let days = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+    private var todayIndex: Int { Calendar(identifier: .gregorian).component(.weekday, from: .now) - 1 }
+    private var ratio: Double { min(Double(stats.todaySeconds733) / Double(max(stats.dailyGoal, 1) * 60), 1) }
+    private var todayText: String { String(format: "%d:%02d", stats.todaySeconds733 / 60, stats.todaySeconds733 % 60) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("阅读目标").font(YUEPkg621.serif(20)).foregroundStyle(ink)
+            Text("找一本好书，设定一个目标，养成每天阅读的习惯。")
+                .font(.system(size: 13)).foregroundStyle(sub).multilineTextAlignment(.center).padding(.top, 6)
+            ZStack {
+                SemiArc733(progress: 1).stroke(track, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                SemiArc733(progress: shown).stroke(brown, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                VStack(spacing: 2) {
+                    Text("今日阅读进度").font(.system(size: 14, weight: .semibold)).foregroundStyle(ink)
+                    Text(todayText).font(.system(size: 56, weight: .light)).monospacedDigit()
+                        .foregroundStyle(ink).contentTransition(.numericText())
+                    Button(action: onEdit) {
+                        HStack(spacing: 2) {
+                            Text("（目标 \(stats.dailyGoal) 分钟）")
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(sub)
+                        }
+                        .font(.system(size: 14)).foregroundStyle(ink).frame(minHeight: 32)
+                    }.buttonStyle(.plain)
+                }.offset(y: 22)
+            }
+            .frame(width: 240, height: 130).padding(.top, 22)
+            Button(action: onContinue) {
+                Text("继续阅读").font(.system(size: 16, weight: .semibold)).foregroundStyle(cream)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Color(red: 0.129, green: 0.102, blue: 0.078), in: Capsule())
+            }.buttonStyle(.plain).padding(.top, 22)
+            HStack(spacing: 0) {
+                ForEach(0..<7, id: \.self) { i in
+                    dayCircle733(i).frame(maxWidth: .infinity)
+                }
+            }.padding(.top, 20)
+            Text(stats.streak > 0 ? "已连续阅读 \(stats.streak) 天 · 最长 \(stats.longestStreak) 天" : "开启连续阅读新记录")
+                .font(.system(size: 14, weight: .medium)).foregroundStyle(ink).padding(.top, 16)
+            Text("每天阅读，创造新记录。").font(.system(size: 13)).foregroundStyle(sub).padding(.top, 2)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 22).glass733(24)
+        .onAppear { animate733() }
+        .onChange(of: stats.dailyGoal) { shown = 0; animate733() }
+        .onChange(of: stats.todaySeconds733) { animate733() }
+    }
+
+    private func animate733() {
+        withAnimation(.easeOut(duration: 0.9).delay(0.1)) { shown = ratio }
+    }
+
+    @ViewBuilder private func dayCircle733(_ i: Int) -> some View {
+        ZStack {
+            if i == todayIndex {
+                Circle().fill(cream)
+                Circle().stroke(track, lineWidth: 2.5)
+                Circle().trim(from: 0, to: shown)
+                    .stroke(brown, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text(days[i]).font(.system(size: 12, weight: .bold)).foregroundStyle(ink)
+            } else if i < todayIndex {
+                Circle().fill(stats.metWeek733[i] ? brown : brown.opacity(0.28))
+                Text(days[i]).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.95))
+            } else {
+                Circle().strokeBorder(brown.opacity(0.15), lineWidth: 1.5)
+                Text(days[i]).font(.system(size: 12)).foregroundStyle(Color(red: 0.455, green: 0.396, blue: 0.353))
+            }
+        }.frame(width: 38, height: 38)
+    }
+}
+
+struct SemiArc733: Shape {
+    var progress: Double
+    var animatableData: Double { get { progress } set { progress = newValue } }
+    func path(in rect: CGRect) -> Path {
+        let r = min(rect.width / 2, rect.height) - 4
+        let c = CGPoint(x: rect.midX, y: rect.maxY - 4)
+        var p = Path()
+        p.addArc(center: c, radius: r, startAngle: .degrees(180),
+                 endAngle: .degrees(180 + 180 * progress), clockwise: false)
+        return p
     }
 }

@@ -2163,9 +2163,10 @@ struct NowPlayingView: View {
                         .frame(maxHeight: .infinity).clipped()
                         .transition(.opacity)
                 } else if big653 {
-                    // 654 封面区固定高 390（清晰海报正方形铺满宽、溢出下沿渐隐），负上距抵安全区顶距顶到状态栏
-                    coverSlot(Device.windowSize.width, height654: 390)
-                        .padding(.top, -MusicExpandHost.windowInsets.top)
+                    // 732 按用户 PlayerCover：布局占正方形（边长=宽），封面高=边长+状态栏高并上推进状态栏，
+                    // 歌名紧跟正方形下沿位置不变；整个 VStack 不 ignoresSafeArea，底部不压 Home 条
+                    coverSlot(box.width > 0 ? box.width : Device.windowSize.width,
+                              height654: box.width > 0 ? box.width : Device.windowSize.width)
                 } else {
                     Spacer(minLength: 12)
                     coverSlot(hSize == .regular && Device.windowSize.width >= 700
@@ -2174,15 +2175,18 @@ struct NowPlayingView: View {
                 }
                 if big653 {
                     // 654 下半同页切换：控件 ⇄ 歌词交叉淡入，歌词页点海报退出（coverSlot）
+                    // 731 歌词/按钮不互压：按钮先0.14秒消失，歌词延迟0.12秒再出；收起歌词先走
                     ZStack {
-                        if showLyrics {
-                            LyricsPane(big: true, full654: true, onActivity: nil, onBlank: { flip(false) })
-                                .padding(.bottom, 8)
-                                .transition(.opacity)
-                        } else {
-                            controlsBlock(t, width: Device.windowSize.width, fg: fg, big653: false, old727: true)   // 727 大海报不变，下方恢复653前旧控制器/歌名歌手
-                                .transition(.opacity)
-                        }
+                        controlsBlock(t, width: box.width > 0 ? box.width : Device.windowSize.width, fg: fg, big653: false, old727: true)
+                            .opacity(showLyrics ? 0 : 1)
+                            .allowsHitTesting(!showLyrics).accessibilityHidden(showLyrics)
+                            .animation(.easeOut(duration: 0.14), value: showLyrics)
+                        LyricsPane(big: true, full654: true, onActivity: nil, onBlank: { flip(false) })
+                            .padding(.bottom, 8)
+                            .opacity(showLyrics ? 1 : 0)
+                            .offset(y: showLyrics ? 0 : 12)
+                            .allowsHitTesting(showLyrics).accessibilityHidden(!showLyrics)
+                            .animation(showLyrics ? .easeOut(duration: 0.26).delay(0.12) : .easeIn(duration: 0.12), value: showLyrics)
                     }
                     .frame(maxHeight: .infinity)
                     .zIndex(2)   // 730 歌名/歌手/控件/歌词恒在海报渐隐之上，不被遮挡
@@ -2236,7 +2240,7 @@ struct NowPlayingView: View {
         .animation(flipSpring, value: showLyrics)
         // 1.23.32：点歌词按钮 / 封面 → 直接整页歌词（不带播放器）；歌词页里点上面封面区域才把播放控制叫出来
         .onChange(of: ex.lyrics) { _, v in
-            ex.reportCover(phone654 ? CGRect(x: 0, y: 0, width: Device.windowSize.width, height: 390)
+            ex.reportCover(phone654 ? CGRect(x: 0, y: 0, width: Device.windowSize.width, height: Device.windowSize.width + MusicExpandHost.windowInsets.top)   // 732 落点=边长+状态栏高
                            : (v && !splitWide ? lyricsFrame : cardFrame))
         }
         .onAppear { shown = player.current; lastIndex = player.index }
@@ -2395,7 +2399,7 @@ struct NowPlayingView: View {
     /// 封面卡占位（真正的封面画在 overlay 的 morphCover 里，按这里量到的位置摆放）
     private func coverSlot(_ cs: CGFloat, height654: CGFloat? = nil) -> some View {
         Color.clear.frame(width: cs, height: height654 ?? cs)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0; if phone654 { ex.reportCover(CGRect(x: 0, y: 0, width: Device.windowSize.width, height: 390)) } else if !showLyrics || splitWide { ex.reportCover($0) } }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0; if phone654 { ex.reportCover(CGRect(x: 0, y: 0, width: Device.windowSize.width, height: Device.windowSize.width + MusicExpandHost.windowInsets.top)) } else if !showLyrics || splitWide { ex.reportCover($0) } }
             .contentShape(Rectangle())
             .onTapGesture { flip(phone654 || splitWide ? !showLyrics : true) }  // 654 手机点海报进/退歌词；iPad 宽屏 B ⇄ A
             .accessibilityElement(children: .ignore)
@@ -2789,10 +2793,12 @@ struct NowPlayingView: View {
                 // 714 phone654 直接判定大海报（不等 cardFrame 量到）：点海报只切下半控件/歌词，海报不缩不变
                 let big653 = phone654 || (!wide && card.width >= W - 1 && card.height < card.width)
                 let lyr = showLyrics && !wide && !big653  // 654 歌词态海报不缩
-                // 654 大封面铺满宽、区高 390：无玻璃框/高光边、圆角 0，76% 后柔和渐隐融入引擎背景
-                // 718 大海报固定屏顶（0,0,屏宽,390）：占位量到的位置带安全区顶距，海报照它摆会在状态栏下露一条引擎灰色块（截图）
-                let r = big653 ? CGRect(x: -o.x, y: -o.y, width: W, height: 390)
-                        : (wide ? wideCardRect(local: card, pageWidth: g.size.width) : (lyr ? small : card))
+                // 732 按用户 PlayerCover：side=宽，封面高=side+topInset、offset 上推 topInset 顶进状态栏，
+                // 布局正方形在安全区内（歌名位置不变），只有封面/背景进状态栏；无玻璃框/高光边、圆角 0
+                let topInset732 = MusicExpandHost.windowInsets.top
+                let r = phone654 ? CGRect(x: -o.x, y: -o.y, width: W, height: W + topInset732)
+                        : (big653 ? CGRect(x: -o.x, y: -o.y, width: W, height: 390)
+                        : (wide ? wideCardRect(local: card, pageWidth: g.size.width) : (lyr ? small : card)))
                 // 同一首只是信息变了（换封面）就用最新的；换歌时先显示旧的那首，下一拍再换（见 trackChanged）
                 let disp: MusicTrack = (shown?.id == t.id ? t : (shown ?? t))
                 let slide: AnyTransition = lyr
@@ -2819,7 +2825,7 @@ struct NowPlayingView: View {
                     }
                     // 654 模糊封面向下溢出 50 盖住接缝（blur 26，70%→84% 显形→底渐隐），引擎背景保留在下层
                     MusicCoverFill(cover: disp.cover)
-                        .frame(width: r.width, height: r.width + 50)
+                        .frame(width: r.width, height: r.height + 50)
                         .clipped()
                         .blur(radius: 26)
                         .mask {
@@ -2829,18 +2835,16 @@ struct NowPlayingView: View {
                                            startPoint: .top, endPoint: .bottom)
                         }
                         .opacity(big653 ? 1 : 0)
-                        .position(x: r.midX, y: r.minY + (r.width + 50) / 2)
+                        .position(x: r.midX, y: r.minY + (r.height + 50) / 2)
                         .allowsHitTesting(false)
                     MusicCoverFill(cover: disp.cover)
                         .overlay { TrackMotionOverlay(track: disp) }   // 1.23.152 有动态封面就播动态封面
-                        .frame(width: r.width, height: big653 ? r.width : r.height)
+                        .frame(width: r.width, height: r.height)   // 732 大海报高=边长+状态栏高
                         .clipShape(RoundedRectangle(cornerRadius: lyr ? 8 : (big653 ? 0 : NowPlayingChrome.corner), style: .continuous))
                         .mask {
                             LinearGradient(stops: big653
                                            ? [.init(color: .white, location: 0),
-                                              .init(color: .white, location: 0.76),
-                                              .init(color: .white.opacity(0.75), location: 0.86),
-                                              .init(color: .white.opacity(0.35), location: 0.94),
+                                              .init(color: .white, location: 0.72),   // 732 用户代码渐隐 0.72
                                               .init(color: .clear, location: 1)]
                                            : [.init(color: .white, location: 0),
                                               .init(color: .white, location: 1),
@@ -2876,7 +2880,7 @@ struct NowPlayingView: View {
                         // 1.23.382 封面辉光跟海报色走（原固定色，灰海报上发色不对版）
                         .shadow(color: lyr || big653 ? .clear : Color.white.opacity(0.12),
                                 radius: lyr ? 0 : 26, y: lyr ? 0 : 10)
-                        .position(x: r.midX, y: big653 ? r.minY + r.width / 2 : r.midY)
+                        .position(x: r.midX, y: r.midY)   // 732 封面矩形已含上推，中心即落点中心
                         .id(disp.id)
                         .transition(slide)
                 }

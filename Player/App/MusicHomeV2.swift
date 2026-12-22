@@ -575,10 +575,12 @@ struct MusicHomeV2: View {
             let cardW: CGFloat = floor((contentW - gap * CGFloat(cols - 1)) / CGFloat(cols))
             let grid: [GridItem] = Array(repeating: GridItem(.fixed(cardW), spacing: gap), count: cols)
             LazyVGrid(columns: grid, alignment: .leading, spacing: gap) {
-                ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, t in   // 731 id用歌曲id不用下标
                     continueCard(t, list: list, index: i, width: cardW)
+                        .transition(.identity)   // 731 重排只位移不淡入淡出，文字不叠
                 }
             }
+            .animation(.snappy(duration: 0.32), value: list.map(\.id))
         }
     }
 

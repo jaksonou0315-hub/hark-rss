@@ -29,6 +29,10 @@ enum BgImages467 {
     static let ebookShelf720: UIImage? = load("ebook_shelf720.b64")
     static let ebookFav720: UIImage? = load("ebook_fav720.b64")
     static let ebookDetail720: UIImage? = load("ebook_detail720.b64")
+    /// 1.23.736 电子书书房顶图（用户上传猫图 1125×840，原字节 b64 不压缩改尺寸）：
+    /// 主页/书架共用 EbookHero736 顶图，取代 733/734 的 720 的 01/02 图作顶图
+    /// （03 收藏/04 详情口径不变，01/02 资源仍随包）。
+    static let ebookHero736: UIImage? = load("ebook_hero736.b64")
 
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "txt"),
@@ -56,6 +60,74 @@ struct EbookPaperBg720: View {
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
+}
+
+/// 1.23.736 电子书书房顶图（用户 EbookHero 代码原样数值）：图铺满顶状态栏
+/// （height+safeTop）、brightness 0.06/saturation 0.95、左上径向提亮
+/// （0.75/0.45→clear，半径宽×0.9）、下沿渐隐 mask（0/0.45 实、0.8 处 0.3、底 clear）
+/// 露出纸色背景；标题 content 压图上，左右 20、顶 safeTop+64 让开玻璃返回键。
+/// 图源为 BgImages467.ebookHero736（原字节 b64，等效 Assets 的 ebook_hero）；
+/// safeTop 取 geo 与窗口 inset 较大者，防 ScrollView ignoresSafeArea 后 geo 报 0 顶留空。
+struct EbookHero736<Content: View>: View {
+    var height: CGFloat = 240              // 主页 240，书架 300
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            let top = max(geo.safeAreaInsets.top, MusicExpandHost.windowInsets.top)
+            ZStack(alignment: .topLeading) {
+                if let img = BgImages467.ebookHero736 {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: height + top)
+                        .brightness(0.06)
+                        .saturation(0.95)
+                        .clipped()
+                        .overlay(
+                            RadialGradient(
+                                colors: [Color(red: 0.98, green: 0.953, blue: 0.918).opacity(0.75),
+                                         Color(red: 0.98, green: 0.953, blue: 0.918).opacity(0.45),
+                                         .clear],
+                                center: .topLeading,
+                                startRadius: 0,
+                                endRadius: geo.size.width * 0.9
+                            )
+                        )
+                        .mask(
+                            LinearGradient(stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black, location: 0.45),
+                                .init(color: .black.opacity(0.3), location: 0.8),
+                                .init(color: .clear, location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
+                        )
+                }
+                content()
+                    .padding(.horizontal, 20)
+                    .padding(.top, top + 64)
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+        .frame(height: height)
+    }
+}
+
+/// 1.23.736 纸色背景（用户代码）：#F6EEE4→#EFE4D6 纵向渐变铺满，
+/// 主页/书架页底共用，顶图下沿渐隐露出此纸色。
+struct EbookPaperBackground736: View {
+    var body: some View {
+        LinearGradient(
+            colors: [Color(red: 0xF6/255, green: 0xEE/255, blue: 0xE4/255),
+                     Color(red: 0xEF/255, green: 0xE4/255, blue: 0xD6/255)],
+            startPoint: .top, endPoint: .bottom
+        )
+        .ignoresSafeArea()
+    }
+}
+
+extension View {
+    func ebookBackground736() -> some View { background(EbookPaperBackground736()) }
 }
 
 // 1.23.467 CI rerun: previous run queued 15min then cancelled (runner not acquired).

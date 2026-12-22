@@ -332,9 +332,10 @@ private struct MusicExpandStage: View {
             let cp = min(max(p, 0), 1)
             let full = CGRect(origin: .zero, size: size)
             let bar = barRect(size: size, origin: origin)
-            let box = Self.lerp(bar, full, cp)
+            // 731 关闭缩方盒修复：缩放目标只绑迷你条方形封面，不绑整条（整条又宽又矮会把整页压成宽盒）
+            let box = Self.lerp(miniCoverRect(origin: origin, bar: bar), full, cp)
             // 1.23.363 圆角连续收到 0（原 p>=0.999 时 48→0 跳变闪一下）
-            let radius: CGFloat = cp < 0.85 ? bar.height / 2 + (44 - bar.height / 2) * (cp / 0.85)
+            let radius: CGFloat = cp < 0.85 ? 8 + (44 - 8) * (cp / 0.85)   // 731 起点=迷你封面圆角8
                                             : 44 * (1 - (cp - 0.85) / 0.15)
             let shape = BoxShape(rect: box, radius: radius)
             // 1.23.363 内容晚淡入：框还没长满时不露被裁掉的标题/控件（原 0.3 起淡入，中途标题被框边切掉）
@@ -433,7 +434,7 @@ private struct MusicExpandStage: View {
             // 落点上报可能还是旧方卡尺寸，猜错时飞行封面整段带玻璃框+高光边（用户视频）
             let phoneBig719 = !book && !radio && size.width < size.height && size.width < 700
             let to: CGRect = {
-                if phoneBig719 { return CGRect(x: 0, y: 0, width: size.width, height: 390) }
+                if phoneBig719 { return CGRect(x: 0, y: 0, width: size.width, height: size.width + insets.top) }   // 732 落点高=边长+状态栏高
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
                 let cs = book ? min(size.width, 640) : NowPlayingChrome.cover(size.width)
                 if small {
@@ -448,10 +449,14 @@ private struct MusicExpandStage: View {
             let big653 = phoneBig719 || (to.width > 200 && to.height < to.width)
             let corner: CGFloat = 6 + ((big653 ? 0 : (small ? 8 : (book ? 6 : NowPlayingChrome.corner))) - 6) * cp
             MusicCoverFill(cover: ex.cover(for: t))
-                .frame(width: r.width, height: big653 ? r.width : r.height)
+                .frame(width: r.width, height: phoneBig719 ? r.height : (big653 ? r.width : r.height))   // 732 手机飞行封面高跟落点走
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 .mask {
-                    LinearGradient(stops: big653
+                    LinearGradient(stops: phoneBig719
+                                   ? [.init(color: .white, location: 0),
+                                      .init(color: .white, location: 0.72),   // 732 用户代码渐隐 0.72（有声书 390 区仍 0.76）
+                                      .init(color: .clear, location: 1)]
+                                   : big653
                                    ? [.init(color: .white, location: 0),
                                       .init(color: .white, location: 0.76),
                                       .init(color: .white.opacity(0.75), location: 0.86),
@@ -479,7 +484,7 @@ private struct MusicExpandStage: View {
                     }
                 }
                 .shadow(color: .black.opacity(big653 ? 0 : 0.25 * Double(cp)), radius: big653 ? 0 : 18 * cp, y: big653 ? 0 : 8 * cp)   // 719 大海报过渡全程无影无边
-                .position(x: r.midX, y: big653 ? r.minY + r.width / 2 : r.midY)
+                .position(x: r.midX, y: phoneBig719 ? r.midY : (big653 ? r.minY + r.width / 2 : r.midY))
                 .opacity(radio ? Double(max(0, 1 - cp * 3)) : 1)
         }
     }

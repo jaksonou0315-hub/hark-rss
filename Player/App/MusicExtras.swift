@@ -62,9 +62,14 @@ final class MusicUserData: ObservableObject {
 
     // recent
     func played(_ id: String) {
-        recent.removeAll { $0 == id }
-        recent.insert(id, at: 0)
-        if recent.count > 200 { recent.removeLast(recent.count - 200) }
+        // 731 继续听重排延迟0.5秒：点歌先打开播放页，用户看不到列表当面重排叠字
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            self.recent.removeAll { $0 == id }
+            self.recent.insert(id, at: 0)
+            if self.recent.count > 200 { self.recent.removeLast(self.recent.count - 200) }
+            self.changed()
+        }
         plays[id, default: 0] += 1
         playLog.append(MusicPlayMark(id: id, at: Date()))
         let cut = Date().addingTimeInterval(-366 * 86400)

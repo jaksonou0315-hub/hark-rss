@@ -384,6 +384,7 @@ struct YUEBridgeGate<Content: View>: View {
 /// 原 App 是整个 App，没有「返回」；这里全屏弹出，在主页 / 书库根页从屏幕左边缘向右滑退出（不加任何可见控件）。
 struct YUEEbookChannel: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var bottomHide734 = YUEBottomHide734.shared   // 734 选择模式藏底栏
 
     var body: some View {
         YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
@@ -405,7 +406,7 @@ struct YUEEbookChannel: View {
                 HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {
                     HarkRootMenu490.switchTab(3); dismiss()
                 },
-], onSearch: { HarkRootMenu490.switchTab(4); dismiss() }) // 669 奶油底衬+渐隐删除，只留玻璃胶囊
+], onSearch: { HarkRootMenu490.switchTab(4); dismiss() }, hidden: bottomHide734.hidden) // 669/734 奶油底衬+渐隐删除，只留玻璃胶囊
             .environmentObject(YUEBridge.library)
             .environmentObject(YUEBridge.stats)
             .task { YUEBridge.start() }

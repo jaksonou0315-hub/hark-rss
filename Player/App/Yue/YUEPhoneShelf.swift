@@ -22,6 +22,12 @@ import UniformTypeIdentifiers
 // 621 批次对包（6/7.html）：噪点底 + 平面卡/胶囊（去玻璃折射）+ 包衬线字体；
 // 全选 / 已选计数 / 删除条统一当前筛选口径。
 
+/// 734 选择模式藏底栏（onSelectionModeChange 等效：书架回调→频道层底栏 hidden）
+final class YUEBottomHide734: ObservableObject {
+    static let shared = YUEBottomHide734()
+    @Published var hidden = false
+}
+
 struct YUEPhoneShelf: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.dismiss) private var dismiss
@@ -37,8 +43,8 @@ struct YUEPhoneShelf: View {
     @State private var shelfFilter = 0
     @State private var favFilter = 0
     @State private var sort = 0
-    @State private var showSort655 = false
     @State private var confirmDelete = false
+    @State private var pendingRemove737: YUEBook?   // 737 长按移除先确认
     @AppStorage("autoFetchMetadata") private var autoFetchMetadata = true
 
     // 614 按 6/7.html：墨 #302820、次字 #8D7A66、棕 #98613B、浅棕
@@ -47,11 +53,16 @@ struct YUEPhoneShelf: View {
     private static let sub = Color(red: 141/255, green: 122/255, blue: 102/255)
     private static let amber = Color(red: 152/255, green: 97/255, blue: 59/255)
     private static let card614 = Color(red: 233/255, green: 220/255, blue: 200/255)
-    private let cols = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
+    private let cols = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3)   // 734 代码列距12
+    static let ink734 = Color(red: 0.169, green: 0.129, blue: 0.094)
+    static let sub734 = Color(red: 0.420, green: 0.357, blue: 0.302)
+    static let brown734 = Color(red: 0.545, green: 0.353, blue: 0.235)
+    static let brownLite734 = Color(red: 0.604, green: 0.392, blue: 0.251)
+    static let chipOn734 = Color(red: 0.431, green: 0.247, blue: 0.145)
+    static let cream734 = Color(red: 0.984, green: 0.961, blue: 0.918)
     private let shelfFilters = ["全部", "在读", "已读", "想读"]   // 655 已读完→已读
     private let favFilters = ["全部", "本周收藏", "本月收藏", "更早"]
     private let sorts = ["书名", "作者", "最近阅读", "最近添加"]   // 655 四排序
-    private let sortShort655 = ["书名", "作者", "最近", "添加"]
 
     private var isManage: Bool { mode == .shelf }
 
@@ -117,10 +128,24 @@ struct YUEPhoneShelf: View {
     var body: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 0) {
-                header
+                if isManage {
+                    hero734
+                    stats734.padding(.horizontal, 16).padding(.top, -60)   // 736 代码统计卡压顶图 -60
+                    HStack(spacing: 8) {
+                        Text("我的书籍").font(YUEPkg621.serif(18)).foregroundStyle(Self.ink734)
+                        if selecting625 {
+                            Text("已选 \(selectedShownBooks.count) 本").font(.system(size: 13)).foregroundStyle(Self.sub734)
+                            Spacer(minLength: 8)
+                            selectAllButton   // 737 书架管理恢复全选（作用于当前筛选）
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.top, 24)
+                } else {
+                    header
+                }
                 filterRow
-                    .padding(.top, 16)    // 615 包 .fbar margin16/18（原统一13）
-                    .padding(.bottom, 18)
+                    .padding(.top, isManage ? 10 : 16)
+                    .padding(.bottom, isManage ? 14 : 18)
                 if shown.isEmpty {
                     emptyCard
                 } else if grid {
@@ -128,13 +153,15 @@ struct YUEPhoneShelf: View {
                 } else {
                     listBody
                 }
+                if isManage { importCard734.padding(.horizontal, 16).padding(.top, 24) }
             }
-            .padding(.top, 66)   // 626 固定顶钮底（安全区顶+48）下18，标题间距同原包
-            .padding(.bottom, 130)   // 621 末行不被底栏压：底栏胶囊 60+上下距 10+安全区，含已选条一并让位约 130
+            .padding(.top, isManage ? 0 : 66)
+            .padding(.bottom, 130)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
+        .ignoresSafeArea(edges: isManage ? .top : [])
         .overlay(alignment: .top) {   // 626 返回/三点固定安全区顶+6、左右16，不随滚动
             HStack(spacing: 12) {
                 Button { dismiss() } label: { topCircle("chevron.left", iconSize: 22) }
@@ -147,27 +174,44 @@ struct YUEPhoneShelf: View {
             }
             .padding(.horizontal, 16).padding(.top, 6)
         }
-        .background { EbookPaperBg720(image: isManage ? BgImages467.ebookShelf720 : BgImages467.ebookFav720) }   // 720 背景包 02 书架/03 收藏按 mode
+        .background {
+            if isManage { EbookPaperBackground736() }   // 736 纸色渐变页底，顶图下沿渐隐露出纸色
+            else { EbookPaperBg720(image: BgImages467.ebookFav720) }   // 收藏页口径不变：03全页背景
+        }
         .foregroundStyle(Self.ink)
         .overlay(alignment: .bottom) { selectionBar }
-        .overlay {
-            if showMenu624 {
-                MusicSheet552(tint: Self.amber, cream614: true,
-                              onClose: { showMenu624 = false }) { menu624 }
-            }
+        .sheet(isPresented: $showMenu624) {   // 734 代码三点面板 height400 ultraThin
+            VStack(spacing: 0) { menu624; Spacer(minLength: 0) }
+                .padding(.horizontal, 20)
+                .presentationDetents([.height(400)])
+                .presentationCornerRadius(28)
+                .presentationBackground(.ultraThinMaterial)
+                .presentationDragIndicator(.visible)
         }
-        .bookSheet623(isPresented: $showSort655, size: .fit) { sortSheet655 }
         .animation(.snappy(duration: 0.25), value: selected)
         .animation(.snappy(duration: 0.25), value: selecting625)
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .environment(\.colorScheme, .light)
         .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
-        .onAppear { if !query.isEmpty { query = "" } }   // 无搜索标识：旧 query 进页清空、不参与筛选
+        .onAppear { if !query.isEmpty { query = "" } }
+        .onDisappear { YUEBottomHide734.shared.hidden = false }   // 734 离页恢复底栏
         .alert("从阅读库移除已选的 \(selectedShownBooks.count) 本？", isPresented: $confirmDelete) {
             Button("取消", role: .cancel) {}
             Button("移除", role: .destructive) {
                 for b in selectedShownBooks { library.remove(b); selected.remove(b.id) }
+                setSelecting734(false)   // 734 移出后退出选择恢复底栏
+            }
+        } message: {
+            Text("只从阅读库移除，不删源文件。")
+        }
+        .alert("从阅读库移除《\(pendingRemove737?.title ?? "")》？", isPresented: Binding(
+            get: { pendingRemove737 != nil },
+            set: { if !$0 { pendingRemove737 = nil } })) {
+            Button("取消", role: .cancel) { pendingRemove737 = nil }
+            Button("移除", role: .destructive) {
+                if let b = pendingRemove737 { selected.remove(b.id); library.remove(b) }
+                pendingRemove737 = nil
             }
         } message: {
             Text("只从阅读库移除，不删源文件。")
@@ -210,8 +254,8 @@ struct YUEPhoneShelf: View {
         Image(systemName: systemName)
             .font(.system(size: iconSize, weight: .semibold))
             .foregroundStyle(Self.ink)
-            .frame(width: 42, height: 42)
-            .background { Circle().fill(.white.opacity(0.45)) }
+            .frame(width: isManage ? 44 : 42, height: isManage ? 44 : 42)
+            .background { if isManage { Circle().fill(.ultraThinMaterial) } else { Circle().fill(.white.opacity(0.45)) } }
             .overlay { Circle().stroke(.white.opacity(0.8), lineWidth: 1) }
             .shadow(color: YUEPkg621.shadowBrown.opacity(0.10), radius: 6, x: 0, y: 4)
             .contentShape(Circle())
@@ -276,13 +320,12 @@ struct YUEPhoneShelf: View {
             }
             .buttonStyle(.plain).accessibilityLabel("关闭").hit44(7)   // 663 菜单关闭钮30扩命中区
         }
-        .padding(.horizontal, 4).padding(.bottom, 16)
+        .padding(.horizontal, 4).padding(.top, 24).padding(.bottom, 16)
         VStack(spacing: 0) {
             row624(selecting625 ? "退出选择" : "选择书籍", "checkmark.circle",
                    value: selecting625 ? "已选 \(selectedShownBooks.count) 本" : nil) {
-                if selecting625 { selected.removeAll() }
-                selecting625.toggle()
                 showMenu624 = false
+                setSelecting734(!selecting625)
             }
             sep624
             row624(grid ? "列表显示" : "网格显示",
@@ -294,7 +337,7 @@ struct YUEPhoneShelf: View {
             sep624
             row624("Wi‑Fi 传书", "wifi", chevron: true) {
                 showMenu624 = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showWiFi = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showWiFi = true }   // 734 WiFi接现有
             }
             sep624
             row624("导入后联网补全封面与简介", "sparkles",
@@ -350,22 +393,21 @@ struct YUEPhoneShelf: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 20)   // 655 分类行左右20
+        .padding(.horizontal, 16)
     }
 
     private func filterCapsule(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15, weight: on ? .semibold : .regular))   // 655 字15
-                .foregroundStyle(on ? Color.white : Color(white: 0.35))
+                .font(.system(size: isManage ? 14 : 15, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Self.cream734 : (isManage ? Self.sub734 : Color(white: 0.35)))
                 .lineLimit(1)
-                .fixedSize()   // 655 不再截断
-                .padding(.horizontal, 14)
-                .frame(height: 34)
+                .fixedSize()
+                .padding(.horizontal, isManage ? 16 : 14)
+                .frame(height: isManage ? 36 : 34)
                 .background {
-                    Capsule().fill(on
-                        ? Color(red: 0.55, green: 0.33, blue: 0.20)   // 655 选中棕
-                        : Color.black.opacity(0.05))
+                    if isManage && !on { Capsule().fill(.ultraThinMaterial) }
+                    else { Capsule().fill(on ? Self.chipOn734 : Color.black.opacity(0.05)) }
                 }
                 .contentShape(Capsule())
         }
@@ -377,11 +419,11 @@ struct YUEPhoneShelf: View {
 
     /// 655 排序缩成图标+两字，点开 623 fit 底部选择（原 Menu 下拉删）
     private var sortMenu: some View {
-        Button { showSort655 = true } label: {
+        Button { withAnimation(.snappy) { sort = (sort + 1) % sorts.count } } label: {   // 734 代码点按轮换排序
             HStack(spacing: 3) {
                 Image(systemName: "arrow.up.arrow.down")
                     .font(.system(size: 12, weight: .semibold))
-                Text(sortShort655[sort])
+                Text(sorts[sort])
                     .font(.system(size: 14))
                     .lineLimit(1)
                     .fixedSize()
@@ -393,38 +435,6 @@ struct YUEPhoneShelf: View {
         .buttonStyle(.plain)
         .hit44(5)
         .accessibilityLabel("排序，当前\(sorts[sort])")
-    }
-
-    /// 655 排序底部选择：书名/作者/最近阅读/最近添加，当前项勾选
-    private var sortSheet655: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("排序").font(YUEPkg621.serif(20)).foregroundStyle(Self.ink)
-                .padding(.bottom, 14)
-            VStack(spacing: 0) {
-                ForEach(sorts.indices, id: \.self) { i in
-                    if i > 0 { sep624 }
-                    Button {
-                        sort = i
-                        showSort655 = false
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(sorts[i]).font(.system(size: 16)).foregroundStyle(Self.ink)
-                            Spacer(minLength: 8)
-                            if sort == i {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(Self.amber)
-                            }
-                        }
-                        .padding(.horizontal, 16).frame(height: 52)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .yuePkgGroup621()
-        }
-        .padding(.bottom, 16)
     }
 
     // MARK: 空态：平面卡
@@ -492,14 +502,14 @@ struct YUEPhoneShelf: View {
                     if selecting625 { selectMark(selected.contains(b.id)).padding(6) }
                 }
             Text(b.title)
-                .font(YUEPkg621.serif(14.5))
+                .font(YUEPkg621.serif(isManage ? 14 : 14.5))
                 .foregroundStyle(Self.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .padding(.top, 8)
-            Text(authorLine(b))
+            Text(isManage ? status734(b) : authorLine(b))
                 .font(.system(size: 12))
-                .foregroundStyle(Self.sub)
+                .foregroundStyle(isManage ? Self.sub734 : Self.sub)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .padding(.top, 2)
@@ -643,7 +653,7 @@ struct YUEPhoneShelf: View {
     /// 长按菜单（482）：收藏/取消收藏 + 从阅读库移除；收藏页取消收藏后该书即时离开列表
     @ViewBuilder private func bookMenuItems(_ b: YUEBook) -> some View {
         Button {
-            selecting625 = true
+            setSelecting734(true)
             selected.insert(b.id)
         } label: {
             Label("选择书籍", systemImage: "checkmark.circle")
@@ -653,8 +663,7 @@ struct YUEPhoneShelf: View {
             Label(fav ? "取消收藏" : "收藏", systemImage: fav ? "heart.slash" : "heart")
         }
         Button(role: .destructive) {
-            selected.remove(b.id)
-            library.remove(b)
+            pendingRemove737 = b   // 737 先确认，不立即删
         } label: {
             Label("从阅读库移除", systemImage: "trash")
         }
@@ -713,8 +722,7 @@ struct YUEPhoneShelf: View {
                     .opacity(selectedShownBooks.isEmpty ? 0.4 : 1)
                 }
                 Button {
-                    selected.removeAll()
-                    selecting625 = false
+                    setSelecting734(false)
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold))
@@ -727,16 +735,93 @@ struct YUEPhoneShelf: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("退出选择模式")
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background { Capsule().fill(Self.card614) }   // 621 已选条平面卡色去玻璃
-            .shadow(color: YUEPkg621.shadowBrown.opacity(0.10), radius: 10, x: 0, y: 8)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 14)
+            .frame(height: 64)
+            .background(.ultraThinMaterial, in: Capsule())   // 734 代码选择玻璃条替底栏位置
+            .overlay { Capsule().stroke(.white.opacity(0.7), lineWidth: 0.5) }
+            .shadow(color: .brown.opacity(0.15), radius: 14, y: 6)
+            .padding(.horizontal, 12)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
-            .padding(.bottom, 14)
+            .padding(.bottom, 8)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+    }
+}
+
+
+// MARK: - 734/736 书架顶图与选择（737 移入 extension，修复结构体外顶层成员编译错误）
+extension YUEPhoneShelf {
+    // MARK: 734 书架重做（用户代码；736 shelf_hero 改书房猫图顶图300，cover_=真实封面，samples换真实书单）
+    // 736 书房顶图（用户 EbookHero 代码）：书架 height 300，猫图铺满顶状态栏、
+    // 左上提亮、下沿渐隐露纸色；标题按代码 Songti SC 30 bold + 副题 15，
+    // content 内再 padding.top 40（共用件已给左右20/顶safeTop+64），统计卡压 -60。
+    private var hero734: some View {
+        EbookHero736(height: 300) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("我的书架")
+                    .font(.custom("Songti SC", size: 30).weight(.bold))
+                    .foregroundStyle(Self.ink734)
+                Text("阅读，点亮生活")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Self.sub734)
+            }
+            .padding(.top, 40)
+            .shadow(color: Color(red: 1, green: 0.97, blue: 0.93).opacity(0.9), radius: 6)
+        }
+    }
+
+    private var stats734: some View {
+        HStack(spacing: 0) {
+            stat734(icon: "book", value: library.books.count, label: "全部书籍")
+            Rectangle().fill(Self.sub734.opacity(0.2)).frame(width: 0.5, height: 36)
+            stat734(icon: "bookmark", value: library.books.filter { library.progress[$0.id]?.lastRead != nil }.count, label: "最近阅读")
+        }
+        .padding(.vertical, 14).glass733(20)
+    }
+
+    private func stat734(icon: String, value: Int, label: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).font(.system(size: 22)).foregroundStyle(Self.brown734)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(value)").font(.system(size: 20, weight: .bold)).monospacedDigit().foregroundStyle(Self.ink734)
+                Text(label).font(.system(size: 12)).foregroundStyle(Self.sub734)
+            }
+        }.frame(maxWidth: .infinity)
+    }
+
+    private var importCard734: some View {
+        Button { importing = true } label: {   // 734 导入接现有fileImporter
+            HStack(spacing: 12) {
+                Image(systemName: "book.and.wrench").symbolRenderingMode(.monochrome)
+                    .font(.system(size: 17, weight: .medium)).foregroundStyle(Self.cream734)
+                    .frame(width: 40, height: 40)
+                    .background(LinearGradient(colors: [Self.brownLite734, Self.brown734], startPoint: .top, endPoint: .bottom),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("导入书籍").font(.system(size: 16, weight: .semibold)).foregroundStyle(Self.ink734)
+                    Text("支持 EPUB、PDF、TXT 等格式").font(.system(size: 12)).foregroundStyle(Self.sub734)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Self.sub734)
+            }
+            .padding(14).glass733(18).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private func status734(_ b: YUEBook) -> String {
+        let p = library.percent(of: b)
+        if p >= 0.99 { return "已读完" }
+        return p > 0 ? "已读 \(Int(p * 100))%" : "未读"
+    }
+
+    /// 734 onSelectionModeChange：选择模式藏底栏，退出恢复
+    private func setSelecting734(_ on: Bool) {
+        withAnimation(.snappy) {
+            selecting625 = on
+            if !on { selected.removeAll() }
+        }
+        YUEBottomHide734.shared.hidden = on
     }
 }
 
