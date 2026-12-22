@@ -2180,11 +2180,12 @@ struct NowPlayingView: View {
                                 .padding(.bottom, 8)
                                 .transition(.opacity)
                         } else {
-                            controlsBlock(t, width: Device.windowSize.width, fg: fg, big653: true)
+                            controlsBlock(t, width: Device.windowSize.width, fg: fg, big653: false, old727: true)   // 727 大海报不变，下方恢复653前旧控制器/歌名歌手
                                 .transition(.opacity)
                         }
                     }
                     .frame(maxHeight: .infinity)
+                    .zIndex(2)   // 730 歌名/歌手/控件/歌词恒在海报渐隐之上，不被遮挡
                 } else if !showLyrics || RadioStore.isRadio(t) {
                     // 1.23.442 iPad 竖屏控制块限宽 560 居中：波浪进度条 / 音量条不再拉满 834+ 超长；手机整宽原样
                     controlsBlock(t, width: hSize == .regular && Device.windowSize.width >= 700
@@ -2208,7 +2209,9 @@ struct NowPlayingView: View {
                 .padding(.leading, LyricsMiniArt.leading).padding(.top, NowPlayingChrome.top + LyricsMiniArt.musicTop)
                 .allowsHitTesting(false)
         }
-        .overlay(alignment: .topLeading) { morphCover.opacity(coverHidden ? 0 : 1) }
+        // 730 海报改背景层（原 overlay 盖在 VStack 上，渐隐下沿压住歌名歌手）：海报顶状态栏不留空/色块，
+        // 文字控件在 VStack 里恒为最上层；把手仍 overlay 在最上面
+        .background(alignment: .topLeading) { morphCover.opacity(coverHidden ? 0 : 1).zIndex(0) }
         .overlay(alignment: .top) {
             // 653 下拉把手叠大封面顶部（安全区顶 +8），点按收起同旧顶栏
             if big653 {
@@ -2459,7 +2462,7 @@ struct NowPlayingView: View {
 
     /// 1.23.275 iPad 适配：歌名 / 进度 / 时间 / 控制键 / 音量 / 功能方块整块抽出来，W = 这一块的宽度
     /// （手机 = 窗口宽，和原来一样；iPad 横屏左半边 = 半宽）。进度条 / 音量条本身一点没改，只是宽度跟着 W
-    @ViewBuilder private func controlsBlock(_ t: MusicTrack, width W: CGFloat, fg: Color, big653: Bool = false) -> some View {
+    @ViewBuilder private func controlsBlock(_ t: MusicTrack, width W: CGFloat, fg: Color, big653: Bool = false, old727: Bool = false) -> some View {
         // 1.23.342 回退以前（1.23.273 前 M3 版）：歌名左对齐+爱心+⋯、歌手左对齐、
         // 波浪进度条、时间·音质胶囊·总时长一行、M3 三胶囊（浅/深主色/浅）、
         // M3 音量条、底部四颗浅色圆角方块。波浪/音量/音质常驻功能保留现版修复
@@ -2506,17 +2509,19 @@ struct NowPlayingView: View {
             }
             .accessibilityLabel("更多").hit44(3)
         }
-        .padding(.horizontal, 24)
+        .shadow(color: old727 ? .black.opacity(0.45) : .clear, radius: old727 ? 6 : 0, y: 1)   // 730 歌名在渐隐上保可读
+        .padding(.horizontal, 24).padding(.top, old727 ? -12 : 0)   // 729 回调上移量：728上移44歌名压进海报渐隐被挡，改上移12歌名完整露出紧贴渐隐下沿
         Text(RadioStore.isRadio(t) ? (t.artist == "电台" ? "网络电台" : t.artist) : [t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · "))
             // 1.23.382 背景是放大海报（可能偏亮），歌手字提亮保对比（原 secondary 在亮海报上发灰）
             .font(.system(size: 17)).foregroundStyle(Color.white.opacity(0.78)).lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .shadow(color: old727 ? .black.opacity(0.45) : .clear, radius: old727 ? 6 : 0, y: 1)   // 730 歌手同上
             .padding(.horizontal, 24).padding(.top, 5)
         }
         if let e = player.error {
             Text(e).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24)
         }
-        if big653 { Spacer(minLength: 8) }
+        if big653 || old727 { Spacer(minLength: 8) }
         if RadioStore.isRadio(t) {
             HStack(spacing: 8) {
                 Circle().fill(Color.red).frame(width: 8, height: 8)
@@ -2574,7 +2579,7 @@ struct NowPlayingView: View {
         }
         .padding(.horizontal, 24).padding(.top, 8)
         }
-        if big653 { Spacer(minLength: 8) }
+        if big653 || old727 { Spacer(minLength: 8) }
         // 653 上一首 / 白色实心圆播放 72（黑图标）/ 下一首；其余态原 M3 三胶囊不变
         if big653 {
             HStack(spacing: 34) {
@@ -2632,7 +2637,7 @@ struct NowPlayingView: View {
         }
                 .padding(.top, 20)
         }
-        if big653 { Spacer(minLength: 8) }
+        if big653 || old727 { Spacer(minLength: 8) }
         HStack(spacing: 12) {
             Image(systemName: "speaker.fill").font(.system(size: big653 ? 13 : 15))
             // 656 音量照完整代码白色 Slider（系统音量读写逻辑保留在 M3VolumeBar plain656 档）
@@ -2641,7 +2646,7 @@ struct NowPlayingView: View {
         }
         .foregroundStyle(.white.opacity(big653 ? 0.7 : 0.85))
         .padding(.horizontal, 24).padding(.top, big653 ? 0 : 16)
-        if big653 { Spacer(minLength: 8) }
+        if big653 || old727 { Spacer(minLength: 8) }
         if big653 {
             // 656 底部四键去玻璃只留图标 20、框 44：歌词 / 播放顺序 / 推送 / 队列
             HStack {
