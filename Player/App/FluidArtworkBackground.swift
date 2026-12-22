@@ -742,7 +742,7 @@ final class FluidBackgroundNativeView: UIView {
         self.lastTime = now
         dark += (targetDark - dark) * Float(1 - exp(-delta / 0.25))
         let live = running && (audio?.isLive ?? false)
-        let onsets = audio?.takeOnsets() ?? (0, 0)
+        let onsets: (bass: Float, melody: Float) = audio?.takeOnsets() ?? (bass: 0, melody: 0)
         for i in 0..<FluidBackgroundMotion.bandCount {
             bandScratch[i] = live ? Double(audio?.backgroundLevel(at: i) ?? 0) : 0
         }
