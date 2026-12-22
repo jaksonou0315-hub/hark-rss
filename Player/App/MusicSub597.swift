@@ -202,8 +202,9 @@ struct MusicSubDivider597: View {
     var leading: CGFloat = 66
     var trailing: CGFloat = 12
     var opacity: Double = 0.07
+    @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底时分隔线翻黑，其余深色页不变
     var body: some View {
-        Rectangle().fill(Color.white.opacity(opacity)).frame(height: 1)
+        Rectangle().fill((scheme738 == .dark ? Color.white : Color.black).opacity(opacity)).frame(height: 1)
             .padding(.leading, leading).padding(.trailing, trailing)
     }
 }
@@ -225,6 +226,9 @@ struct MusicSubTrackRow597: View {
     @ObservedObject private var offline = MusicOffline.shared
     @ObservedObject private var fav = FavoriteManager.shared
     @State private var heartPressed = false
+    @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底黑字，其余深色页不变
+    private var ink738: Color { scheme738 == .dark ? .white : .black }
+    private var sub738: Color { ink738.opacity(0.55) }
 
     var body: some View {
         let now = player.current?.id == track.id
@@ -244,9 +248,9 @@ struct MusicSubTrackRow597: View {
                     .musicCoverRim(9)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(track.title).font(.system(size: 15, weight: playingTitle649 && now ? .bold : .semibold))
-                            .foregroundStyle(Color.white).lineLimit(1).truncationMode(.tail)
+                            .foregroundStyle(ink738).lineLimit(1).truncationMode(.tail)
                         Text(subtitle).font(.system(size: 12))
-                            .foregroundStyle(MusicSub597.sub).lineLimit(1).truncationMode(.tail)
+                            .foregroundStyle(sub738).lineLimit(1).truncationMode(.tail)
                     }
                     Spacer(minLength: 0)
                 }
@@ -275,7 +279,7 @@ struct MusicSubTrackRow597: View {
                 Image(systemName: fav.isTrackFavorite(track.id) ? "heart.fill" : "heart")
                     .font(.system(size: 18))
                     .foregroundStyle(pinkHeart630 && fav.isTrackFavorite(track.id)
-                                     ? Color(red: 1, green: 107 / 255, blue: 139 / 255) : Color.white)
+                                     ? Color(red: 1, green: 107 / 255, blue: 139 / 255) : ink738)
                     .scaleEffect(heartPressed ? 1.35 : 1)
                     .frame(width: 36, height: 44).contentShape(Rectangle())
             }
@@ -289,7 +293,7 @@ struct MusicSubTrackRow597: View {
         case .durationMenu:
             if let d = track.duration {
                 Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit()
-                    .foregroundStyle(MusicSub597.sub)
+                    .foregroundStyle(sub738)
             }
             if !sel { menuButton }
         }
@@ -298,7 +302,7 @@ struct MusicSubTrackRow597: View {
     private var menuButton: some View {
         TrackMenu550Button(track: track) {
             Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.55))
+                .foregroundStyle(sub738)
                 .frame(width: 32, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("更多").hit44(4)

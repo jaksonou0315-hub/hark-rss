@@ -264,6 +264,8 @@ struct ArtistAboutCard: View {
     var name: String
     @State private var r: MusicBioResult?
     @State private var full = false
+    @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底黑字
+    private var ink738: Color { scheme738 == .dark ? .white : .black }
     var body: some View {
         Group {
             if let t = r?.text {
@@ -275,14 +277,14 @@ struct ArtistAboutCard: View {
                             Text(t).font(.subheadline).lineSpacing(4).lineLimit(4).multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .overlay(alignment: .bottomTrailing) {
-                                    Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(Color.white)
+                                    Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(ink738)
                                         .padding(.leading, 18)
-                                        .background(LinearGradient(colors: [.clear, Color(white: 0.12)], startPoint: .leading, endPoint: UnitPoint(x: 0.3, y: 0.5)))
+                                        .background(LinearGradient(colors: [.clear, scheme738 == .dark ? Color(white: 0.12) : Color(white: 0.88)], startPoint: .leading, endPoint: UnitPoint(x: 0.3, y: 0.5)))
                                 }
                         }
                         .buttonStyle(.plain)
                         if f.born != nil || f.genres != nil {
-                            Divider().overlay(Color.white.opacity(0.1))
+                            Divider().overlay(ink738.opacity(0.1))
                             HStack(alignment: .top) {
                                 if let b = f.born { fact("出生", b) }
                                 if let g = f.genres { fact("流派", g) }
@@ -290,10 +292,10 @@ struct ArtistAboutCard: View {
                         }
                     }
                     .padding(16)
-                    .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Color.white.opacity(0.06), clear: true, rim: false) }   // 606 .list 同款
+                    .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: ink738.opacity(0.06), clear: true, rim: false) }   // 606 .list 同款
                     .padding(.horizontal, 16)
                     Text("来源：" + ([r?.source].compactMap { $0 } + (f.born != nil || f.genres != nil ? ["MusicBrainz"] : [])).joined(separator: " · "))
-                        .font(.caption2).foregroundStyle(.white.opacity(0.45)).padding(.horizontal, 20).padding(.top, 8)
+                        .font(.caption2).foregroundStyle(ink738.opacity(0.45)).padding(.horizontal, 20).padding(.top, 8)
                 }
                 .sheet(isPresented: $full) { BioFullSheet(title: ArtistAlias.display(name), text: t, source: r?.source) }
             }
@@ -302,7 +304,7 @@ struct ArtistAboutCard: View {
     }
     private func fact(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(k).font(.caption).foregroundStyle(.white.opacity(0.5))
+            Text(k).font(.caption).foregroundStyle(ink738.opacity(0.5))
             Text(v).font(.subheadline.weight(.medium))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -315,14 +317,16 @@ struct AlbumBlurb: View {
     var artist: String
     @State private var r: MusicBioResult?
     @State private var full = false
+    @Environment(\.colorScheme) private var scheme739   // 739 专辑页浅底黑字
+    private var ink739: Color { scheme739 == .dark ? .white : .black }
     var body: some View {
         Group {
             if let t = r?.text {
                 Button { full = true } label: {
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
-                        Text(t).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(2).lineSpacing(3)
+                        Text(t).font(.subheadline).foregroundStyle(ink739.opacity(0.8)).lineLimit(2).lineSpacing(3)   // 739 741 恢复被注释吞的截断
                             .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                        Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(Color.white)
+                        Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(ink739)   // 739
                     }
                 }
                 .buttonStyle(.plain)

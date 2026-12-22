@@ -522,7 +522,6 @@ struct NowPlayingBackdrop: View {
     /// 1.23.369 书模式封面主色（仅有声书/播客兜底页用，音乐/电台不再取色）
     @State private var palette: AlbumPalette?
     @State private var lookKey = ""
-    @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
 
     var body: some View {
         let isRadio = track.map(RadioStore.isRadio) ?? false
@@ -539,15 +538,9 @@ struct NowPlayingBackdrop: View {
                 // 电台播放页保留原背景（台标生成图不在引擎来源内）
                 BackgroundCrossfade(key: coverKey)
             } else {
-                // 音乐播放器背景：引擎统一处理，切歌传当前歌曲封面（有声书走上面 book 分支不动）
-                CinematicArtworkBackground(engine: artworkEngine)
-                    .task(id: coverKey) {
-                        if let source = ArtworkSource.fromCover(coverKey) {
-                            await artworkEngine.setArtwork(source, duration: 0.65) // 切歌 0.65 秒
-                        } else {
-                            artworkEngine.clear() // 496 当前歌曲无封面不留上一首背景
-                        }
-                    }
+                // 746 音乐播放页背景由 NowPlayingView 的 ArtworkPalette 双色渐变画
+                // （铺满大封面保留）；这里只留底色托展开过渡
+                Color(white: 0.16)
             }
         }
         .ignoresSafeArea()

@@ -206,7 +206,7 @@ struct MusicAlbumView: View {
     @State private var likeCache = MusicDerivedCache<[MusicAlbum]>()
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
-    @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
+    // 745 专辑页背景改用户 ArtworkBackground 取色（播放/主页/常听二级页仍走引擎）
     private var aid: String { job.moved[albumId] ?? albumId }
     private func sel(_ t: MusicTrack) -> MusicSelect {
         MusicSelect(on: selecting, picked: picked.contains(t.id),
@@ -229,25 +229,7 @@ struct MusicAlbumView: View {
         let top: CGFloat = MusicLG.safeTop + 52
         let heroH: CGFloat = top + side
         ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()   // 593 不透明底：push/zoom 过渡不透出主页双层叠
-            // 专辑详情背景：CinematicArtworkBackgroundEngine（加载/取色/模糊/切换全在引擎）
-            CinematicArtworkBackground(engine: artworkEngine)
-                .task(id: store.album(aid)?.cover ?? "") {
-                    if let source = ArtworkSource.fromCover(store.album(aid)?.cover) {
-                        await artworkEngine.setArtwork(source)
-                    } else {
-                        artworkEngine.clear() // 496 无封面不留上一张专辑的共享背景
-                    }
-                }
-                // 496 播放器覆盖层里切到别的专辑后收起，共享背景要回到本专辑封面（task id 没变不会自己重跑）
-                .onChange(of: MusicExpand.shared.presented) { _, presented in
-                    guard !presented else { return }
-                    Task {
-                        if let source = ArtworkSource.fromCover(store.album(aid)?.cover) {
-                            await artworkEngine.setArtwork(source)
-                        } else { artworkEngine.clear() }
-                    }
-                }
+            // 745 背景由下方 .artworkBackground(封面字符串) 提供（不透明兜底，push/zoom 不透主页）。
         if wideAlbum, let a = store.album(aid) {
             albumWide(a)
         } else {
@@ -283,7 +265,10 @@ struct MusicAlbumView: View {
         }
             ArtistTopGlass(scroll: scroll)
         }
-        .environment(\.colorScheme, .dark)
+        // 745 用户接入：一行 artworkBackground(封面字符串)，本地封面走 ArtworkManager 真图；
+        // colorScheme 由它覆盖，字色用 .primary。
+        .foregroundStyle(.primary)
+        .artworkBackground(store.album(aid)?.cover)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .hideTopEdge()
@@ -371,9 +356,9 @@ struct MusicAlbumView: View {
                 .musicStagger(shown, 0, reduceMotion)
             NavigationLink(value: MusicRoute.artist(MusicEntity.artistID(a.artist))) {
                 HStack(spacing: 2) {
-                    Text(ArtistAlias.display(a.artist)).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white)
+                    Text(ArtistAlias.display(a.artist)).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.primary)   // 745
                         .lineLimit(1)
-                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.white)
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.primary)   // 745
                 }
                 .frame(minHeight: 28).contentShape(Rectangle())
             }
@@ -381,7 +366,7 @@ struct MusicAlbumView: View {
             .padding(.top, 2)
             .musicStagger(shown, 1, reduceMotion)
             Text(meta)
-                .font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                .font(.system(size: 13)).foregroundStyle(Color.primary.opacity(0.55))   // 745
                 .lineLimit(1).truncationMode(.tail).multilineTextAlignment(.center)
                 .padding(.top, 2)
                 .musicStagger(shown, 2, reduceMotion)
@@ -408,12 +393,12 @@ struct MusicAlbumView: View {
                 Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(white ? Color(red: 0x11 / 255, green: 0x11 / 255, blue: 0x11 / 255) : Color.white)
+            .foregroundStyle(white ? Color(UIColor.systemBackground) : Color.primary)   // 745 随机钮 primary 底反色字
             .frame(maxWidth: .infinity).frame(height: 46)
             .contentShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
             .background {
                 RoundedRectangle(cornerRadius: 23, style: .continuous)
-                    .fill(white ? Color.white : Color.white.opacity(0.16))
+                    .fill(white ? Color.primary : Color.primary.opacity(0.12))   // 745
             }
         }
         .buttonStyle(MusicHomeCardPressStyle())
@@ -424,12 +409,12 @@ struct MusicAlbumView: View {
         Button(action: action) {
             Image(systemName: isFavorite ? "heart.fill" : "heart")
                 .font(.system(size: 20))
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Color.primary)   // 745
                 .frame(width: 46, height: 46)
                 .contentShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
                 .background {
                     RoundedRectangle(cornerRadius: 23, style: .continuous)
-                        .fill(Color.white.opacity(0.16))
+                        .fill(Color.primary.opacity(0.16))   // 745
                 }
         }
         .buttonStyle(.plain)
@@ -448,7 +433,7 @@ struct MusicAlbumView: View {
                 AlbumTrackRow(track: t, number: t.track ?? (i + 1), select: sel(t), albumArtist606: a.artist) { player.play(a.tracks, start: i) }
                 if i < a.tracks.count - 1 {
                     // 627 .track-row + .track-row::before：分割线左 46（14 内边距+20 序号+12 间距）右 14、白 8%
-                    Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)   // 745
                         .padding(.leading, 46).padding(.trailing, 14)
                 }
                 }
@@ -459,7 +444,7 @@ struct MusicAlbumView: View {
         .padding(.vertical, 2)
         .background {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.primary.opacity(0.08))   // 745 primary 淡底
         }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .musicStagger(shown, 4, reduceMotion)
@@ -493,7 +478,7 @@ struct MusicAlbumView: View {
                                         .lineLimit(1).truncationMode(.tail)
                                         .padding(.top, 8)
                                     if let sub = subtitle(o), !sub.isEmpty {
-                                        Text(sub).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                                        Text(sub).font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.55))   // 745
                                             .lineLimit(1).truncationMode(.tail)
                                             .padding(.top, 2)
                                     }
@@ -516,7 +501,7 @@ struct MusicAlbumView: View {
             Text("查看全部")
             Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
         }
-        .font(.system(size: 14)).foregroundStyle(Color.white.opacity(0.5))
+        .font(.system(size: 14)).foregroundStyle(Color.primary.opacity(0.5))   // 745
         .frame(minHeight: 28).contentShape(Rectangle())
     }
 
@@ -618,7 +603,6 @@ struct MusicAlbumMoreSheet: View {
     var album: MusicAlbum
     var onSelect: () -> Void
     var onClose: () -> Void
-    @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var offline = MusicOffline.shared
     @ObservedObject private var job = MusicScrapeJob.shared
@@ -636,8 +620,7 @@ struct MusicAlbumMoreSheet: View {
     // 移到/删除，全缓存时快捷钮切删除缓存，刮削中切停止刮削）。
     // 552 统一浮动弹窗：圆角 38、左右底距 8、抓手下滑关闭，一屏看完。
     var body: some View {
-        MusicSheet552(tint: artworkEngine.current?.primary
-                        ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
+        MusicSheet552(tint: Color(white: 0.16),   // 745 不再读引擎主色（会是上一页颜色），菜单仍深底
                       onClose: onClose) {
                 header549
                 quickRow549
@@ -919,16 +902,16 @@ struct MusicArtistView: View {
     @ObservedObject private var regions548 = MusicRegions.shared
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
-    @EnvironmentObject private var artworkEngine: CinematicArtworkBackgroundEngine
+    // 745 歌手页背景改用户 ArtworkBackground 取色（播放/主页/常听二级页仍走引擎）
 
-    /// 1.23.252 补 推入时就用已缓存的照片地址（第一帧就是歌手照，不从专辑封面换过去），并预取模糊背景 + 主色
+    /// 1.23.252 补 推入时就用已缓存的照片地址（第一帧就是歌手照，不从专辑封面换过去），并预取大图
     init(name: String) {
         self.name = name
         let canon = ArtistAlias.canon(name)
         let p = ArtistPhotoStore.cachedPhoto(canon)
         _photo = State(initialValue: p)
-        let hero = ArtistPhotoStore.hiRes(p ?? MusicArtistData.albums(canon).first?.cover)
-        ArtworkPrefetch.hero(hero)       // 歌手照片本体预取（493 背景走 BackgroundCrossfade 自行加载封面）
+        let cover = p ?? MusicArtistData.albums(canon).first?.cover
+        ArtworkPrefetch.hero(ArtistPhotoStore.hiRes(cover))       // 歌手照片本体预取
     }
 
     var body: some View {
@@ -943,47 +926,14 @@ struct MusicArtistView: View {
         let collabs = MusicArtistData.collabs(name)
         let latest = albums.first
         let w = Device.windowSize.width
-        // 606 歌手详情代码包 .hero 高 400 全宽；背景引擎保留（包内 .bg 渐变由引擎取色同义）
+        // 606 歌手详情代码包 .hero 高 400 全宽；745 背景改 ArtworkBackground 按歌手照取色
         let heroH: CGFloat = 400
         let heroCover = photo ?? latest?.cover
         // 1.23.252 补 歌手照用能拿到的最高清版本（Deezer 1800px，拿不到退回原地址）；先显示已缓存的普通版
         let heroHi = ArtistPhotoStore.hiRes(heroCover)
-        // 1.23.510 歌手页背景沿用引擎，但取色/模糊来源改页面上方大歌手图片（photo 的高清版，
-        // 与顶部大图同一张）；歌手照缺失或加载失败才兜底第一张专辑封面。
-        let bgCover = photo != nil ? heroHi : albums.first?.cover
-        let bgFallback = photo != nil ? albums.first?.cover : nil
         let spellings = alias.spellings(of: name)
         ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()   // 593 不透明底：push 过渡不透出主页双层叠
-            // 1.23.510 歌手页背景沿用引擎代码，喂图改上方大歌手图片取色（不再用第一张专辑封面），
-            // 歌手照缺失/失败才兜底专辑封面；顶部大图保留。
-            ZStack {
-                CinematicArtworkBackground(engine: artworkEngine)
-                    .task(id: (bgCover ?? "") + "|" + (bgFallback ?? "")) {
-                        if let source = ArtworkSource.fromCover(bgCover) {
-                            await artworkEngine.setArtwork(
-                                source, fallback: ArtworkSource.fromCover(bgFallback))
-                        } else {
-                            artworkEngine.clear() // 496 无歌手照也无专辑封面时不留上一页背景
-                        }
-                    }
-                    // 496 播放器收起后共享背景回到歌手页喂图（同专辑页）
-                    .onChange(of: MusicExpand.shared.presented) { _, presented in
-                        guard !presented else { return }
-                        Task {
-                            if let source = ArtworkSource.fromCover(bgCover) {
-                                await artworkEngine.setArtwork(
-                                    source, fallback: ArtworkSource.fromCover(bgFallback))
-                            } else { artworkEngine.clear() }
-                        }
-                    }
-                // 顶部轻压一层暗，状态栏/返回与 ⋯ 圆钮在亮照片上仍看得清
-                LinearGradient(stops: [.init(color: .black.opacity(0.22), location: 0),
-                                       .init(color: .clear, location: 0.16)],
-                               startPoint: .top, endPoint: .bottom)
-            }
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+            // 745 背景由下方 .artworkBackground(歌手照/兜底封面字符串) 提供（不透明兜底）。
         if wideArtist {
             HStack(alignment: .top, spacing: 8) {
                 ScrollView {
@@ -1006,8 +956,7 @@ struct MusicArtistView: View {
         } else {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // 622 恢复旧背景（606 的 .hg 渐变到纯黑与引擎取色背景断层成黑带、名字左下，
-                // 用户真机指出）：hero 高 400 全宽不变，图底部 alpha 渐隐融入引擎全页背景，
+                // 622 hero 高 400 全宽不变，图底部 alpha 渐隐融入全页背景（745 起 ArtworkBackground），
                 // 无黑带；名字 34/800 居中（旧版）。动态海报优先叠静态大图（596），
                 // 与静态图一起渐隐，名字在它上面（只加文字阴影保可读，不铺黑渐变）
                 MusicCoverFill(cover: heroHi, fallback: heroCover, hiRes: true)
@@ -1023,6 +972,7 @@ struct MusicArtistView: View {
                     .overlay(alignment: .bottom) {
                         Text(ArtistAlias.display(name))
                             .font(.system(size: 34, weight: .heavy))
+                            .foregroundStyle(Color.white)   // 745 名字压歌手照恒白字，恒白字
                             .multilineTextAlignment(.center)
                             .lineLimit(2).minimumScaleFactor(0.6)
                             .shadow(color: .black.opacity(0.45), radius: 12, y: 2)
@@ -1053,7 +1003,10 @@ struct MusicArtistView: View {
             // 1.23.552 ⋯ 底部弹窗
             if showMenu548 { menuSheet552(name: name, all: all, albumCount: albums.count, cover: photo ?? albums.first?.cover) }
         }
-        .environment(\.colorScheme, .dark)
+        // 745 用户接入：一行 artworkBackground(歌手照字符串，缺失兜底首张专辑封面)；
+        // colorScheme 由它覆盖，字色用 .primary。
+        .foregroundStyle(.primary)
+        .artworkBackground(heroCover)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1103,9 +1056,8 @@ struct MusicArtistView: View {
     // 资料组更换照片/修改分类›/重新读取标签，合并组合并/取消合并（白字+右值
     // 「N 个名字」，名字串进确认弹窗），删除全部源文件唯一红字垫底+说明小字。
     private func menuSheet552(name: String, all: [MusicTrack], albumCount: Int, cover: String?) -> some View {
-        let tint552 = artworkEngine.current?.primary
-            ?? Color(red: 66 / 255, green: 88 / 255, blue: 52 / 255)
-        return MusicSheet552(tint: tint552, onClose: { closeMenu548() }) {
+        // 745 不再喂共享引擎，菜单 tint 不读引擎主色（会是上一页颜色），改中性深灰
+        return MusicSheet552(tint: Color(white: 0.16), onClose: { closeMenu548() }) {
             if editOpen548 {
                 editSheet552(name: name, all: all, cover: cover)
             } else {
@@ -1327,7 +1279,7 @@ struct MusicArtistView: View {
                     Text("查看全部").font(.system(size: 15))
                     Text("›").font(.system(size: 18)).lineLimit(1)
                 }
-                .foregroundStyle(Color.white.opacity(0.55))
+                .foregroundStyle(Color.primary.opacity(0.55))   // 745
                 .frame(minHeight: 28).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1352,7 +1304,7 @@ struct MusicArtistView: View {
                             .font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.tail)
                             .padding(.top, 8)
                         Text(a.year.map { String($0) } ?? "\(a.tracks.count) 首")
-                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                            .font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.55)).lineLimit(1)   // 745
                             .padding(.top, 2)
                     }
                     .frame(width: 132, alignment: .leading)
@@ -1386,7 +1338,7 @@ struct MusicArtistView: View {
         }
         .background {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.primary.opacity(0.08))   // 745 primary 淡底
         }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, 16)
@@ -1433,12 +1385,13 @@ struct MusicArtistView: View {
                 Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(white ? Color(red: 0x11 / 255, green: 0x11 / 255, blue: 0x11 / 255) : Color.white)
+            // 745 随机钮 primary 底反色字/播放全部黑8%黑字，深底原样
+            .foregroundStyle(white ? Color(UIColor.systemBackground) : Color.primary)
             .frame(maxWidth: .infinity).frame(height: 46)
             .contentShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
             .background {
                 RoundedRectangle(cornerRadius: 23, style: .continuous)
-                    .fill(white ? Color.white : Color.white.opacity(0.16))
+                    .fill(white ? Color.primary : Color.primary.opacity(0.12))   // 745
             }
         }
         .buttonStyle(MusicHomeCardPressStyle())
@@ -1449,12 +1402,12 @@ struct MusicArtistView: View {
         Button(action: action) {
             Image(systemName: isFavorite ? "heart.fill" : "heart")
                 .font(.system(size: 20))
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Color.primary)   // 745
                 .frame(width: 46, height: 46)
                 .contentShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
                 .background {
                     RoundedRectangle(cornerRadius: 23, style: .continuous)
-                        .fill(Color.white.opacity(0.16))
+                        .fill(Color.primary.opacity(0.16))   // 745
                 }
         }
         .buttonStyle(.plain)
@@ -1475,12 +1428,12 @@ struct MusicArtistView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             Text([a.year.map { String($0) }, a.tracks.count <= 6 ? "单曲" : "专辑"]
                                     .compactMap { $0 }.joined(separator: " · "))
-                                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                                .font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.55)).lineLimit(1)   // 745
                                 .padding(.bottom, 4)
                             Text(a.title.isEmpty ? "未知专辑" : a.title)
                                 .font(.system(size: 17, weight: .semibold)).lineLimit(1).truncationMode(.tail)
                             Text(ArtistAlias.display(a.artist))
-                                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                                .font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.55)).lineLimit(1)   // 745
                                 .padding(.top, 2)
                         }
                         Spacer(minLength: 0)
@@ -1502,7 +1455,7 @@ struct MusicArtistView: View {
             .padding(12)
             .background {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color.white.opacity(0.08))
+                    .fill(Color.primary.opacity(0.08))   // 745 primary 淡底
             }
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .padding(.horizontal, 16)
@@ -2101,6 +2054,8 @@ struct NowPlayingView: View {
     @State private var cardAxis = 0
     /// 1.23.275 iPad：播放页实际大小（分屏 / 台前调度改大小时跟着变）+ 宽度类别，决定是否分两栏
     @State private var box: CGSize = .zero
+    @State private var currentCover740: UIImage?   // 740 播放页背景喂当前封面 UIImage
+    @State private var coverSource741: String = ""   // 741 图与其来源成对，换歌瞬间旧图不配新 key 写缓存
     @Environment(\.horizontalSizeClass) private var hSize
     /// 654 手机竖屏非电台：封面区固定高 390，下半控件/歌词同页切换（iPad/横屏/电台原样）
     private var phone654: Bool {
@@ -2113,6 +2068,13 @@ struct NowPlayingView: View {
         // 播放页固定深色：当前 cover 模糊 + 深蓝紫遮罩（NowPlayingBackdrop），统一白字
         let fg: Color = .white
         let big653 = phone654
+        // 741 只有来源与当前歌曲封面一致的图才喂背景
+        let coverSrc741 = player.current?.cover ?? ""
+        let matchedCover741: UIImage? = coverSource741 == coverSrc741 ? currentCover740 : nil
+        // 746 双色取色：图与来源成对才算，换歌瞬间旧图不配新 key 写缓存；无封面 fallback
+        let palette746: ArtworkColors = matchedCover741?.cgImage.map {
+            ArtworkPalette.extract(from: $0, cacheKey: coverSrc741)
+        } ?? .fallback
         VStack(spacing: 0) {
             if !big653 { nowPlayingHeader(fg: fg) }
             if let t = player.current, splitWide, radioStation(t) == nil {
@@ -2236,14 +2198,37 @@ struct NowPlayingView: View {
         // 1.23.252 覆盖层里：封面卡态整页往下拖收起（按钮、进度条、音量条自己的手势优先）；歌词态只在顶部那一行拖
         .gesture(collapseDrag, including: inOverlay && !showLyrics ? .all : .subviews)
         .environment(\.colorScheme, .dark)
-        // 1.23.252 背景不再是 sheet 的 presentationBackground：由覆盖层画（NowPlayingBackdrop，模糊封面 + 主色遮罩，换歌交叉淡入）
+        // 747 用户接入：白字 + FluidArtworkBackground Metal 流动背景置于最底层
+        // （铺满大封面 morphCover 在其上层保留，歌词/控制器 zIndex2 最上层不变）；
+        // colors 传 746 ArtworkPalette 双色（Metal 未就绪兜底渐变）；748 audio 传
+        // MusicPlayer 的 FluidAudioAnalyzer（系统解码 tap 喂真实 PCM 律动，MPV/VLC 只流动）；
+        // 换歌内部 0.6 秒交叉过渡，暂停流动停。
+        // 741 图与来源成对：只有 matchedCover741 才喂，旧图不配新 key。
+        .foregroundStyle(.white)
+        .background {
+            FluidArtworkBackground(artwork: matchedCover741,
+                                   artworkKey: coverSrc741.isEmpty ? nil : coverSrc741,
+                                   colors: palette746,
+                                   playing: player.playing,
+                                   audio: player.fluidAnalyzer748)
+        }
+        .task(id: player.current?.cover ?? "") {
+            guard let cover = player.current?.cover, !cover.isEmpty else { currentCover740 = nil; coverSource741 = ""; return }
+            if let cached = ArtworkManager.cached(cover, .thumb) ?? ArtworkManager.cached(cover, .hero) {
+                currentCover740 = cached; coverSource741 = cover; return
+            }
+            let img = await ArtworkManager.shared.image(cover, .thumb)
+            guard !Task.isCancelled, player.current?.cover == cover else { return }   // 741 图与来源一致才落
+            currentCover740 = img; coverSource741 = cover
+        }
         .animation(flipSpring, value: showLyrics)
         // 1.23.32：点歌词按钮 / 封面 → 直接整页歌词（不带播放器）；歌词页里点上面封面区域才把播放控制叫出来
         .onChange(of: ex.lyrics) { _, v in
             ex.reportCover(phone654 ? CGRect(x: 0, y: 0, width: Device.windowSize.width, height: Device.windowSize.width + MusicExpandHost.windowInsets.top)   // 732 落点=边长+状态栏高
                            : (v && !splitWide ? lyricsFrame : cardFrame))
         }
-        .onAppear { shown = player.current; lastIndex = player.index }
+        .onAppear { shown = player.current; lastIndex = player.index; player.setFluidPageVisible748(true) }   // 748 播放页可见才采样
+        .onDisappear { player.setFluidPageVisible748(false) }
         .onChange(of: player.current?.id) { _, _ in trackChanged() }
         .sheet(item: $goto) { g in
             NavigationStack {

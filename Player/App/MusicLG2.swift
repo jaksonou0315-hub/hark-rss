@@ -400,6 +400,8 @@ struct AlbumTrackRow: View {
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var offline = MusicOffline.shared
+    @Environment(\.colorScheme) private var scheme739   // 739 专辑页浅底黑字，其余深色页不变
+    private var ink739: Color { scheme739 == .dark ? .white : .black }
 
     var body: some View {
         let now: Bool = player.current?.id == track.id
@@ -410,7 +412,7 @@ struct AlbumTrackRow: View {
             if offline.downloading.contains(track.id) { ProgressView().controlSize(.mini) }
             if !sel {
                 TrackMenu550Button(track: track) {
-                    Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
+                    Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(ink739.opacity(0.55))   // 739
                         .frame(width: 32, height: 36).contentShape(Rectangle())
                 }
                 .accessibilityLabel("更多").hit44(4)
@@ -428,7 +430,7 @@ struct AlbumTrackRow: View {
                 if now {
                     MusicLGBars(playing: player.playing)
                 } else {
-                    Text(number.map(String.init) ?? "").font(.system(size: 15)).monospacedDigit().foregroundStyle(.white.opacity(0.45))
+                    Text(number.map(String.init) ?? "").font(.system(size: 15)).monospacedDigit().foregroundStyle(ink739.opacity(0.45))   // 739
                 }
             }
             .frame(width: 20)   // 627 .track-row .no 宽 20 居中 15 白 45%
@@ -436,7 +438,7 @@ struct AlbumTrackRow: View {
                 Text(track.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.tail)
                 if let aa = albumArtist606,
                    ArtistAlias.canon(track.artist) != ArtistAlias.canon(aa) {
-                    Text(ArtistAlias.display(track.artist)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).truncationMode(.tail)
+                    Text(ArtistAlias.display(track.artist)).font(.system(size: 12)).foregroundStyle(ink739.opacity(0.55)).lineLimit(1).truncationMode(.tail)   // 739 741 恢复被注释吞的截断
                 }
                 if now {
                     MusicClockView { e in MusicHairline(frac: e / max(player.duration, 1)) }
@@ -445,10 +447,10 @@ struct AlbumTrackRow: View {
             }
             Spacer(minLength: 4)
             if offline.cachedIds.contains(track.id) {
-                Image(systemName: "arrow.down.circle.fill").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                Image(systemName: "arrow.down.circle.fill").font(.system(size: 11)).foregroundStyle(ink739.opacity(0.5))   // 739
             }
             if let d = track.duration {
-                Text(MusicTime.text(d)).font(.system(size: 13)).monospacedDigit().foregroundStyle(.white.opacity(0.5))   // 627 .dur 13 白 50%
+                Text(MusicTime.text(d)).font(.system(size: 13)).monospacedDigit().foregroundStyle(ink739.opacity(0.5))   // 739   // 627 .dur 13 白 50%
             }
         }
         .contentShape(Rectangle())

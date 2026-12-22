@@ -248,12 +248,13 @@ struct RelatedArtistsRow: View {
 /// 匹配到的名字写法（只展示，不能输入）
 struct ArtistSpellingsBlock: View {
     let names: [String]
+    @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底黑字
     var body: some View {
         // 606 名字写法：题 16/700 上距 26 下距 12，正文 13 行高 1.6 白 55%
         VStack(alignment: .leading, spacing: 0) {
             Text("名字写法").font(.system(size: 16, weight: .bold)).padding(.bottom, 12)
             Text(names.joined(separator: " · ") + "\n曲库里这些写法都归到这位歌手。")
-                .font(.system(size: 13)).lineSpacing(8).foregroundStyle(.white.opacity(0.55))
+                .font(.system(size: 13)).lineSpacing(8).foregroundStyle((scheme738 == .dark ? Color.white : Color.black).opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

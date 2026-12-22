@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import MediaPlayer
+import MediaToolbox
 import Network
 import UIKit
 import VLCKitSPM
@@ -43,6 +44,15 @@ final class MusicPlayer: ObservableObject {
     @Published private(set) var qualityPending = true
     @Published private(set) var playing = false
     @Published private(set) var loading = false
+    /// 748 流动背景律动：系统解码（AVQueuePlayer）经 MTAudioProcessingTap 喂真实 PCM；
+    /// MPV/VLC 兜底没有 PCM 出口，analyzer 不 live、背景只流动不律动，不造假数据。
+    let fluidAnalyzer748 = FluidAudioAnalyzer()
+    /// 748 播放页是否可见（采样开关 = 可见 && App 前台，省电）
+    private var fluidPageVisible748 = false
+    func setFluidPageVisible748(_ visible: Bool) {
+        fluidPageVisible748 = visible
+        SpectrumStore.isSamplingEnabled = visible && UIApplication.shared.applicationState == .active
+    }
     /// 1.23.28 锁定：播放进度每 0.1–0.5 秒变一次，不能放在 MusicPlayer 的 @Published 里——
     /// 否则所有观察 MusicPlayer 的页面每秒重绘好几次，长按菜单会自己上下乱跳。
     /// 进度放在 MusicClock，只有显示时间的小视图（MusicClockView）观察它。
@@ -130,6 +140,16 @@ final class MusicPlayer: ObservableObject {
             }
         }
         // 拔耳机 / 断开蓝牙：暂停（系统音乐 App 的做法）
+        // 748 进后台关 FFT 采样，回前台且播放页可见才恢复（省电，照 analyzer 注释）
+        SpectrumStore.isSamplingEnabled = false
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            SpectrumStore.isSamplingEnabled = false
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                SpectrumStore.isSamplingEnabled = MusicPlayer.shared.fluidPageVisible748
+            }
+        }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { n in
             guard let raw = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
@@ -610,6 +630,7 @@ final class MusicPlayer: ObservableObject {
 
     private func load(reload: Bool = false) {
         if !reload { reloadTries = 0; reseekAt = nil; radioRetries = 0; radioRetryTask?.cancel(); radioRetryTask = nil; radioNowTitle = nil }
+        fluidAnalyzer748.reset()   // 748 切歌清律动，上一首尾音不串新歌
         stopEngines()
         let t = UUID()
         token = t
@@ -781,6 +802,7 @@ final class MusicPlayer: ObservableObject {
             if MusicStore.shared.kind(of: queue[index]).spoken { MusicResume.shared.save(queue[index], pos: duration, dur: duration) }
             history.append(index)
             index = pl.index
+            fluidAnalyzer748.reset()   // 748 无缝切到预加载下一首同样清律动
             cueOffset = 0; cueEndAt = nil
             clearSeekGrace()
             elapsed = 0
@@ -805,6 +827,7 @@ final class MusicPlayer: ObservableObject {
         guard nx.isCue, nx.file.id == cur.file.id, nx.sourceId == cur.sourceId, let ns = nx.cueStart, abs(ns - end) < 0.5 else { return false }
         history.append(index)
         index += 1
+        fluidAnalyzer748.reset()   // 748 CUE 切轨清律动
         cueOffset = ns
         cueEndAt = nx.cueEnd
         item.forwardPlaybackEndTime = nx.cueEnd.map { CMTime(seconds: $0, preferredTimescale: 600) } ?? .invalid
@@ -1068,17 +1091,25 @@ final class MusicPlayer: ObservableObject {
     // MARK: ReplayGain / 淡入淡出
 
     /// 系统解码：音量信息和淡入淡出都写进 AVAudioMix（按整轨文件的时间轴；系统播放器只能衰减，不能放大）
+    /// 748 同一个 audioMix 里挂 MTAudioProcessingTap，把解码 PCM 喂 FluidAudioAnalyzer 做背景律动
+    /// （只读不改样本；采样开关关时 process 直接返回）。杜比 ec-3/ac-3 不装 tap，保空间音频/全景声，
+    /// 那类歌背景只流动不律动。MPV/VLC 路径没有 PCM 出口，同样只流动。
     private func applyMix(_ item: AVPlayerItem, asset: AVURLAsset, track: MusicTrack, fadeIn: Bool) {
         let g = Float(min(1, MusicAudioPrefs.gain(track)))
         let f = MusicAudioPrefs.fade
-        guard g < 0.999 || f > 0 else { item.audioMix = nil; return }
         let start = track.cueStart ?? 0
         let end = track.cueEnd
+        let analyzer = fluidAnalyzer748
         Task { @MainActor in
             guard let at = try? await asset.loadTracks(withMediaType: .audio).first else { return }
             var stop = end
             if stop == nil, let d = try? await asset.load(.duration), d.seconds.isFinite, d.seconds > 0 { stop = d.seconds }
             let p = AVMutableAudioMixInputParameters(track: at)
+            let subtype = (try? await at.load(.formatDescriptions))?.first.map { CMFormatDescriptionGetMediaSubType($0) }
+            if subtype != kAudioFormatEnhancedAC3, subtype != kAudioFormatAC3,
+               let tap = FluidTap748.make(analyzer: analyzer) {
+                p.audioTapProcessor = tap
+            }
             func t(_ s: Double) -> CMTime { CMTime(seconds: max(0, s), preferredTimescale: 600) }
             if f > 0 {
                 if fadeIn {
@@ -1590,5 +1621,66 @@ final class RadioMetaReader: NSObject, AVPlayerItemMetadataOutputPushDelegate {
             ?? items.first(where: { $0.commonKey == .commonKeyTitle })?.stringValue
         guard let t = title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return }
         MainActor.assumeIsolated { MusicPlayer.shared.setRadioTitle(t) }
+    }
+}
+
+/// 748 MTAudioProcessingTap 桥：AVPlayer 系统解码的 PCM 只读拷贝喂 FluidAudioAnalyzer。
+/// process 在音频线程跑：采样关（播放页不可见/后台）直接返回；非 Float32 格式不喂（不造数据）；
+/// 复用一块预分配 buffer，ingest 同步读完才返回，单 tap 线程内安全。
+private final class FluidTap748: @unchecked Sendable {
+    let analyzer: FluidAudioAnalyzer
+    var format: AVAudioFormat?
+    var buffer: AVAudioPCMBuffer?
+
+    init(analyzer: FluidAudioAnalyzer) { self.analyzer = analyzer }
+
+    static func make(analyzer: FluidAudioAnalyzer) -> MTAudioProcessingTap? {
+        var callbacks = MTAudioProcessingTapCallbacks(
+            version: kMTAudioProcessingTapCallbacksVersion_0,
+            clientInfo: Unmanaged.passRetained(FluidTap748(analyzer: analyzer)).toOpaque(),
+            init: { _, clientInfo, tapStorageOut in tapStorageOut.pointee = clientInfo },
+            finalize: { tap in
+                Unmanaged<FluidTap748>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
+            },
+            prepare: { tap, _, processingFormat in
+                let ctx = Unmanaged<FluidTap748>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+                var asbd = processingFormat.pointee
+                ctx.format = AVAudioFormat(streamDescription: &asbd)
+                ctx.buffer = nil
+            },
+            unprepare: { _ in },
+            process: { tap, numberFrames, _, bufferListInOut, numberFramesOut, _ in
+                numberFramesOut.pointee = numberFrames
+                guard SpectrumStore.isSamplingEnabled, numberFrames > 0 else { return }
+                let ctx = Unmanaged<FluidTap748>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+                guard let format = ctx.format, format.commonFormat == .pcmFormatFloat32 else { return }
+                if ctx.buffer == nil || ctx.buffer!.frameCapacity < AVAudioFrameCount(numberFrames)
+                    || !ctx.buffer!.format.isEqual(format) {
+                    ctx.buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(numberFrames))
+                }
+                guard let buffer = ctx.buffer else { return }
+                let src = UnsafeMutableAudioBufferListPointer(bufferListInOut)
+                let dst = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+                guard src.count == dst.count else { return }
+                for i in 0..<src.count {
+                    guard let s = src[i].mData, let d = dst[i].mData else { return }
+                    // dst 的 mDataByteSize 上一轮被改小过，按容量重算（Float32 × 本 buffer 声道数）
+                    let capacityBytes = Int(buffer.frameCapacity) * 4 * Int(src[i].mNumberChannels)
+                    let bytes = min(Int(src[i].mDataByteSize), capacityBytes)
+                    memcpy(d, s, bytes)
+                    dst[i].mDataByteSize = UInt32(bytes)
+                    dst[i].mNumberChannels = src[i].mNumberChannels
+                }
+                buffer.frameLength = AVAudioFrameCount(numberFrames)
+                ctx.analyzer.ingest(buffer)
+            })
+        var tap: MTAudioProcessingTap?
+        let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks,
+                                                kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
+        guard status == noErr else {
+            Unmanaged<FluidTap748>.fromOpaque(callbacks.clientInfo!).release()
+            return nil
+        }
+        return tap
     }
 }

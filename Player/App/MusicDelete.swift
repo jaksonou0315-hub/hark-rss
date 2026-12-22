@@ -135,10 +135,11 @@ struct MusicSelectBar: View {
 /// 选择状态下的勾
 struct MusicCheck: View {
     var on: Bool
+    @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底勾翻黑
     var body: some View {
         Image(systemName: on ? "checkmark.circle.fill" : "circle")
             .font(.title3)
-            .foregroundStyle(on ? Color.white : Color.secondary)
+            .foregroundStyle(on ? (scheme738 == .dark ? Color.white : Color.black) : Color.secondary)
     }
 }
 

@@ -86,6 +86,7 @@ struct MusicMVTile: View {
     /// 黑 60% 圆角 8 字 11/600 内边距 2/7（无播放图标）、题 14/600 上距 8、
     /// 歌手 12 白 55% 上距 2、文字不内缩。688 起歌手 MV/搜索等其他入口同去玻璃框，时长牌样式保留。
     var sub597 = false
+    @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底黑字，其余深色页不变
 
     /// 640 标题主副分开：尾部括号副标题省略（「诗画中国 (诗画中国主题…)」→「诗画中国」），原标题数据不动
     static func mainTitle640(_ title: String) -> String {
@@ -135,11 +136,11 @@ struct MusicMVTile: View {
                             radius: sub597 ? 20 : 8, y: sub597 ? 8 : 4)
                 Text(sub597 ? Self.mainTitle640(mv.title) : mv.title)
                     .font(.system(size: sub597 ? 14 : 13.5, weight: sub597 ? .semibold : .medium))
-                    .foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(scheme738 == .dark ? Color.white : Color.black).lineLimit(1).truncationMode(.tail)
                     .padding(.horizontal, 0)
                     .padding(.top, sub597 ? 8 : 6)
                 if showArtist {
-                    Text(mv.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(mv.artist).font(.system(size: 12)).foregroundStyle((scheme738 == .dark ? Color.white : Color.black).opacity(0.55)).lineLimit(1)
                         .truncationMode(.tail)
                         .padding(.horizontal, 0)
                         .padding(.top, 2)
