@@ -734,7 +734,7 @@ struct PodDetailMoreSheet: View {
             divider
             HStack(spacing: 12) {
                 Image(systemName: "arrow.triangle.2.circlepath").frame(width: 24)
-                Toggle("自动更新", isOn: autoBinding).tint(PodDetailTheme.acc)
+                Toggle("自动更新", isOn: autoBinding).tint(.green)   // 723 开关绿
             }
             .font(.system(size: 13))
             .padding(.horizontal, 20).frame(minHeight: 47)
@@ -755,16 +755,11 @@ struct PodDetailMoreSheet: View {
             }
         }
         .padding(.bottom, 16)
-        .foregroundStyle(PodDetailTheme.ink)
+        .foregroundStyle(PodAddTheme.ink)   // 723 奶油底深字
         .sheetSize623(.fit)   // 662 短菜单贴内容高，不再 fixed 62% 空一截
         .presentationDragIndicator(.visible)
-        .presentationBackground {
-            ZStack {
-                PodDetailBackdrop(cover: store.show(id)?.artwork)
-                PodDetailGlassBG(shape: RoundedRectangle(cornerRadius: 32, style: .continuous))
-            }
-        }
-        .environment(\.colorScheme, .dark)
+        .presentationBackground { PodAddBackground() }   // 723 奶油底同721/722，去玻璃模糊太透
+        .environment(\.colorScheme, .light)
     }
 
     private var isFav: Bool { store.show(id)?.isFav == true }
@@ -772,19 +767,19 @@ struct PodDetailMoreSheet: View {
         Binding(get: { store.show(id)?.auto ?? true }, set: { store.setAuto(id, $0) })
     }
 
-    private var divider: some View { Rectangle().fill(PodDetailTheme.line).frame(height: 0.6).padding(.horizontal, 20) }
+    private var divider: some View { Rectangle().fill(PodAddTheme.line).frame(height: 0.6).padding(.horizontal, 20) }
 
     private func row(_ t: String, _ icon: String, trailing: AnyView?, red: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon).frame(width: 24)
-                    .foregroundStyle(icon == "heart.fill" ? PodDetailTheme.pink : (red ? PodDetailTheme.bad : PodDetailTheme.ink))
+                    .foregroundStyle(icon == "heart.fill" ? PodDetailTheme.pink : (red ? PodAddTheme.bad : PodAddTheme.ink))
                 Text(t)
                 Spacer()
                 if let trailing { trailing }
             }
             .font(.system(size: 13))
-            .foregroundStyle(red ? PodDetailTheme.bad : PodDetailTheme.ink)
+            .foregroundStyle(red ? PodAddTheme.bad : PodAddTheme.ink)
             .padding(.horizontal, 20).frame(minHeight: 47)
             .contentShape(Rectangle())
         }

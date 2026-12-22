@@ -60,6 +60,7 @@ struct PodcastPlayerView: View {
     @State private var size: CGSize = .zero
     @State private var showQueue = false
     @State private var showShow678 = false
+    @State private var showMore724 = false   // 724 三点改底部 fit 奶油弹窗（原系统 Menu 粉玻璃大空框）
 
     var body: some View {
         let m = PodMetrics(width: size.width, regular: hSize == .regular)
@@ -84,6 +85,14 @@ struct PodcastPlayerView: View {
         .foregroundStyle(PodAddTheme.ink)
         .tint(PodAddTheme.acc)
         .sheet(isPresented: $showQueue) { PodQueueSheet() }
+        .sheet(isPresented: $showMore724) {
+            if let x = store.episode(for: player.current) {
+                PodPlayerMoreSheet724(episode: x.episode, onShow: {
+                    // 先关三点弹窗再推节目页，避免 sheet 叠 sheet 冲突
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showShow678 = true }
+                })
+            }
+        }
         .sheet(isPresented: $showShow678) {
             if let x = store.episode(for: player.current) {
                 // 680 sheet 是独立导航栈：不注册 MusicRoute，详情页里
@@ -99,7 +108,7 @@ struct PodcastPlayerView: View {
     private var wide: Bool { size.width >= 760 && size.width > size.height * 0.95 }
 
     private func topBar(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)?) -> some View {
-        // 678 顶栏：左收起玻璃圆42，右三点菜单（分享/查看节目/标为已听）
+        // 678 顶栏：左收起玻璃圆42，右三点（724 改底部 fit 奶油弹窗：分享/查看节目/标为已听）
         HStack {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.down").font(.body.weight(.semibold))
@@ -108,24 +117,13 @@ struct PodcastPlayerView: View {
             }
             .buttonStyle(PodPressStyle()).hit44(1).accessibilityLabel("收起")
             Spacer()
-            if let x {
-                Menu {
-                    if let u = PodcastStore.url(x.episode.url) {
-                        ShareLink(item: u, subject: Text(x.episode.title)) {
-                            Label("分享", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                    Button { showShow678 = true } label: { Label("查看节目", systemImage: "rectangle.stack") }
-                    Button {
-                        if let t = player.current { MusicResume.podcasts.markDone([t]) }
-                        PodToast.shared.show("已标为已听")
-                    } label: { Label("标为已听", systemImage: "checkmark.circle") }
-                } label: {
+            if x != nil {
+                Button { showMore724 = true } label: {
                     Image(systemName: "ellipsis").font(.body.weight(.semibold))
                         .foregroundStyle(PodAddTheme.ink)
                         .frame(width: 42, height: 42).podPlayerGlassCircle()
                 }
-                .hit44(1).accessibilityLabel("更多")
+                .buttonStyle(PodPressStyle()).hit44(1).accessibilityLabel("更多")
             }
         }
         .padding(.horizontal, 16)
@@ -314,27 +312,17 @@ struct PodPlayerOptions: View {
     @ObservedObject private var store = PodcastStore.shared
     private let rates: [Float] = [0.8, 1.0, 1.25, 1.5, 2.0]
     private let sleeps: [Int] = [15, 30, 45, 60]
+    @State private var sheet724: PodOptionSheet724?   // 724 倍速/定时改底部 fit 奶油弹窗
 
     var body: some View {
         HStack {
-            Menu {
-                ForEach(rates, id: \.self) { r in
-                    Button { player.setBookRate(r) } label: {
-                        if abs(player.bookRate - r) < 0.01 { Label(rateText(r), systemImage: "checkmark") }
-                        else { Text(rateText(r)) }
-                    }
-                }
-            } label: { item(text: rateText(player.bookRate), "倍速") }
+            Button { sheet724 = .rate } label: { item(text: rateText(player.bookRate), "倍速") }
+            .buttonStyle(.plain)
             Spacer()
-            Menu {
-                Button("关闭") { player.setSleep(minutes: nil) }
-                ForEach(sleeps, id: \.self) { s in
-                    Button("\(s) 分钟") { player.setSleep(minutes: s) }
-                }
-                Button("本期结束时") { player.setSleep(minutes: nil, chapterEnd: true) }
-            } label: {
+            Button { sheet724 = .sleep } label: {
                 item(player.sleepAt == nil && !player.sleepChapterEnd ? "moon" : "moon.fill", sleepText)
             }
+            .buttonStyle(.plain)
             Spacer()
             Button {
                 store.toggleFav(show.id)
@@ -342,6 +330,7 @@ struct PodPlayerOptions: View {
             } label: { item(show.isFav ? "bookmark.fill" : "bookmark", "书签") }
             .buttonStyle(.plain)
             Spacer()
+            // 724 投放保留系统 RoutePicker（AirPlay 系统选择器无法自绘替代，样式随系统）
             VStack(spacing: 2) {
                 RoutePickerButton(tint: UIColor(PodAddTheme.ink)).frame(width: 26, height: 24)
                 Text("投放").font(.caption).foregroundStyle(PodAddTheme.ink2)
@@ -351,6 +340,9 @@ struct PodPlayerOptions: View {
             .buttonStyle(.plain)
         }
         .foregroundStyle(PodAddTheme.ink)
+        .sheet(item: $sheet724) { kind in
+            PodOptionSheetView724(kind: kind, rates: rates, sleeps: sleeps)
+        }
     }
 
     private func item(_ icon: String = "", text: String? = nil, _ label: String) -> some View {
@@ -377,6 +369,142 @@ struct PodPlayerOptions: View {
         }
         return "定时"
     }
+}
+
+// MARK: - 724 播放页三点/倍速/定时底部 fit 奶油弹窗（原系统 Menu 粉玻璃大空框，截图）
+// 同 721-723 统一播客弹窗：PodAddBackground 奶油底 + 深棕字 + light，功能档位不变。
+// 投放保留系统 RoutePicker（AirPlay 选择器系统件，不自绘）。
+
+enum PodOptionSheet724: Identifiable {
+    case rate, sleep
+    var id: Int { self == .rate ? 0 : 1 }
+}
+
+/// 724 共用行：图标(可选) + 标题 + 选中勾，行高 52，奶油分隔线
+struct PodSheetRow724: View {
+    var title: String
+    var icon: String? = nil
+    var selected: Bool = false
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if let icon {
+                    Image(systemName: icon).font(.system(size: 16))
+                        .foregroundStyle(PodAddTheme.acc).frame(width: 24)
+                }
+                Text(title).font(.system(size: 16))
+                Spacer(minLength: 0)
+                if selected {
+                    Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(PodAddTheme.acc)
+                }
+            }
+            .padding(.horizontal, 20).frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct PodSheetDivider724: View {
+    var body: some View {
+        Rectangle().fill(PodAddTheme.line).frame(height: 0.6).padding(.horizontal, 20)
+    }
+}
+
+extension View {
+    /// 724 fit 奶油弹窗统一口径（623 fit 贴内容高 + 奶油底 + light）
+    func podSheet724() -> some View {
+        self.sheetSize623(.fit)
+            .presentationBackground { PodAddBackground() }
+            .environment(\.colorScheme, .light)
+            .foregroundStyle(PodAddTheme.ink)
+    }
+}
+
+/// 724 播放页三点：分享 / 查看节目 / 标为已听（功能同原 Menu）
+struct PodPlayerMoreSheet724: View {
+    var episode: PodcastEpisode
+    var onShow: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(episode.title)
+                .font(.system(size: 17, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 8)
+            if let u = PodcastStore.url(episode.url) {
+                ShareLink(item: u, subject: Text(episode.title)) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 16))
+                            .foregroundStyle(PodAddTheme.acc).frame(width: 24)
+                        Text("分享").font(.system(size: 16))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 20).frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                PodSheetDivider724()
+            }
+            PodSheetRow724(title: "查看节目", icon: "rectangle.stack") {
+                dismiss(); onShow()
+            }
+            PodSheetDivider724()
+            PodSheetRow724(title: "标为已听", icon: "checkmark.circle") {
+                if let t = MusicPlayer.shared.current { MusicResume.podcasts.markDone([t]) }
+                PodToast.shared.show("已标为已听")
+                dismiss()
+            }
+        }
+        .padding(.bottom, 16)
+        .podSheet724()
+    }
+}
+
+/// 724 倍速 / 定时选择（档位同原 Menu：倍速 0.8/1/1.25/1.5/2，定时关/15/30/45/60/本期结束）
+struct PodOptionSheetView724: View {
+    var kind: PodOptionSheet724
+    var rates: [Float]
+    var sleeps: [Int]
+    @ObservedObject private var player = MusicPlayer.shared
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(kind == .rate ? "倍速" : "定时关闭")
+                .font(.system(size: 17, weight: .bold))
+                .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 8)
+            if kind == .rate {
+                ForEach(Array(rates.enumerated()), id: \.offset) { i, r in
+                    if i > 0 { PodSheetDivider724() }
+                    PodSheetRow724(title: rateText724(r),
+                                   selected: abs(player.bookRate - r) < 0.01) {
+                        player.setBookRate(r); dismiss()
+                    }
+                }
+            } else {
+                PodSheetRow724(title: "关闭",
+                               selected: player.sleepAt == nil && !player.sleepChapterEnd) {
+                    player.setSleep(minutes: nil); dismiss()
+                }
+                ForEach(sleeps, id: \.self) { mins in
+                    PodSheetDivider724()
+                    PodSheetRow724(title: "\(mins) 分钟",
+                                   selected: player.sleepAt != nil && !player.sleepChapterEnd
+                                       && abs((player.sleepAt?.timeIntervalSinceNow ?? 0) - Double(mins * 60)) < 90) {
+                        player.setSleep(minutes: mins); dismiss()
+                    }
+                }
+                PodSheetDivider724()
+                PodSheetRow724(title: "本期结束时", selected: player.sleepChapterEnd) {
+                    player.setSleep(minutes: nil, chapterEnd: true); dismiss()
+                }
+            }
+        }
+        .padding(.bottom, 16)
+        .podSheet724()
+    }
+    private func rateText724(_ r: Float) -> String { String(format: "%.2g×", Double(r)) }
 }
 
 /// 678 节目简介卡：两行截断，点开全文 sheet
@@ -510,7 +638,9 @@ struct PodQueueSheet: View {
         .presentationDetents([.fraction(0.7), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(26)
-        .presentationBackground(.regularMaterial)
+        // 721 regularMaterial 跟随呈现方深色环境变深底，深棕字看不清（截图）；
+        // 改奶油底 PodAddBackground，同简介/编辑/链接说明弹窗，浅底深字。
+        .presentationBackground { PodAddBackground() }
         .environment(\.colorScheme, .light)
         .confirmationDialog("清空接下来 \(upcoming.count) 期？", isPresented: $askClear678,
                             titleVisibility: .visible) {

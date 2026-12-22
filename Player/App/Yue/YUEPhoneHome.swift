@@ -84,7 +84,7 @@ struct YUEPhoneHome: View {
                 topBar613   // 626 固定安全区顶+6（topBar613 内 padding.top 6）、左右16，不随滚动；原叠加 safeAreaInsets.top 双倍下推压标语
             }
         }
-        .background { YUEPkg621.pageBackground }   // 621 包底 #F4EBDD+噪点（hero 图盖上段，hero 下底面露噪点）
+        .background { EbookPaperBg720(image: BgImages467.ebookHome720) }   // 720 背景包 01 首页图全页原比例
         .foregroundStyle(Self.ink612)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .toolbar(.hidden, for: .navigationBar)
@@ -96,7 +96,7 @@ struct YUEPhoneHome: View {
             }
         }
         .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
-        .sheet(isPresented: $editingGoal) { YUEGoalSettings().sheetSize623(.fixed) }
+        .sheet(isPresented: $editingGoal) { YUEGoalSettings() }   // 726 fit 奶油底在 YUEGoalSettings 内统一
         .onAppear { library.objectWillChange.send() }
     }
 
@@ -237,25 +237,9 @@ struct YUEPhoneHome: View {
     // MARK: hero（包 .hero 高 300，图 object-position 60% 40%，底渐隐 120）
 
     private func hero612(width: CGFloat) -> some View {
+        // 720 首页背景换背景包 01 全页图：hero 不再叠旧山水图与底渐隐
+        // （叠了会双图、渐隐到纯色会在图上留色带），只留标语，高 300 不变。
         ZStack(alignment: .topLeading) {
-            if let img = BgImages467.ebookHero612 {
-                // 621 包 object-position 60% 40%：按 cover 缩放后溢出量 60%/40% 处对齐裁切
-                // （900×704 图在 440×300 框横向无溢出、纵向溢出约 44，上移约 17.6 而非居中 22）
-                let scale621 = max(width / img.size.width, 300 / img.size.height)
-                let iw621 = img.size.width * scale621, ih621 = img.size.height * scale621
-                Image(uiImage: img)
-                    .resizable()
-                    .frame(width: iw621, height: ih621)
-                    .offset(x: -(iw621 - width) * 0.6, y: -(ih621 - 300) * 0.4)
-                    .frame(width: width, height: 300, alignment: .topLeading)
-                    .clipped()
-            } else {
-                Self.card612.frame(width: width, height: 300)
-            }
-            LinearGradient(colors: ([Self.bg612.opacity(0), Self.bg612] as [Color]),
-                           startPoint: .top, endPoint: .bottom)
-                .frame(width: width, height: 120)
-                .frame(maxHeight: .infinity, alignment: .bottom)
             VStack(alignment: .leading, spacing: 0) {
                 Text("一页一页")
                     .font(YUEPkg621.brush(40))   // 621 包 Brush 书法体 40

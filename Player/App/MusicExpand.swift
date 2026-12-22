@@ -429,7 +429,11 @@ private struct MusicExpandStage: View {
             // 666 有声书整页新布局：文字稿态海报不缩（同音乐歌词态 654），落点为 390 大封面区
             let small = book ? (ex.bookText && !(ex.coverTarget.height > 1 && ex.coverTarget.height < ex.coverTarget.width)) : ex.lyrics
             let from = miniCoverRect(origin: origin, bar: bar)
+            // 719 手机竖屏音乐直接判定大海报（同 morphCover phone654），不靠 coverTarget 尺寸猜：
+            // 落点上报可能还是旧方卡尺寸，猜错时飞行封面整段带玻璃框+高光边（用户视频）
+            let phoneBig719 = !book && !radio && size.width < size.height && size.width < 700
             let to: CGRect = {
+                if phoneBig719 { return CGRect(x: 0, y: 0, width: size.width, height: 390) }
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
                 let cs = book ? min(size.width, 640) : NowPlayingChrome.cover(size.width)
                 if small {
@@ -441,7 +445,7 @@ private struct MusicExpandStage: View {
             }()
             let r = Self.lerp(from, to, radio ? 0 : cp)
             // 654/666 大封面区高 390：落点圆角 0、无玻璃框、76% 后渐隐，飞行与落定衔接（音乐+有声书）
-            let big653 = to.width > 200 && to.height < to.width
+            let big653 = phoneBig719 || (to.width > 200 && to.height < to.width)
             let corner: CGFloat = 6 + ((big653 ? 0 : (small ? 8 : (book ? 6 : NowPlayingChrome.corner))) - 6) * cp
             MusicCoverFill(cover: ex.cover(for: t))
                 .frame(width: r.width, height: big653 ? r.width : r.height)
@@ -474,7 +478,7 @@ private struct MusicExpandStage: View {
                             .frame(width: r.width + 16 * cp, height: r.height + 16 * cp)
                     }
                 }
-                .shadow(color: .black.opacity(0.25 * Double(cp)), radius: 18 * cp, y: 8 * cp)
+                .shadow(color: .black.opacity(big653 ? 0 : 0.25 * Double(cp)), radius: big653 ? 0 : 18 * cp, y: big653 ? 0 : 8 * cp)   // 719 大海报过渡全程无影无边
                 .position(x: r.midX, y: big653 ? r.minY + r.width / 2 : r.midY)
                 .opacity(radio ? Double(max(0, 1 - cp * 3)) : 1)
         }

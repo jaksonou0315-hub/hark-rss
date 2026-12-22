@@ -188,13 +188,15 @@ struct Cover: View {
     /// 593 封面内存缓存+后台解码：原 body 每帧同步 UIImage(contentsOfFile) 读盘解码，滚动/切页卡
     private static let cache593 = NSCache<NSString, UIImage>()
     @State private var loaded593: UIImage?
+    /// 725 缓存键带 coverVersion：换封面后版本+1，旧图不再命中（原只按书 id，换了封面界面永远显旧图）
+    private var cacheKey725: NSString { "\(book.id.uuidString)|\(book.coverVersion ?? 0)" as NSString }
     var body: some View {
         // 1.23.254 修：原来 scaledToFill 的图直接套 aspectRatio，封面不是 2:3 时会报出比格子大的尺寸，
         // 书架被撑宽、整页内容被推到左边；详情页封面也超出 120pt。改为 2:3 的透明底定尺寸、图片放 overlay 裁切
         Color.clear
         .aspectRatio(2/3, contentMode: .fit)
         .overlay {
-            if let img = loaded593 ?? Self.cache593.object(forKey: book.id.uuidString as NSString) {
+            if let img = loaded593 ?? Self.cache593.object(forKey: cacheKey725) {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
                 ZStack {
@@ -232,11 +234,12 @@ struct Cover: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .shadow(color: Color.black.opacity(0.18), radius: 12, y: 8)
-        .task(id: book.id) {
-            if Self.cache593.object(forKey: book.id.uuidString as NSString) != nil { return }
+        .task(id: cacheKey725 as String) {
+            if let hit = Self.cache593.object(forKey: cacheKey725) { loaded593 = hit; return }
+            loaded593 = nil   // 725 版本变了先清旧图，等新图读出
             let path = Store.cover(book.id).path
             let img = await Task.detached(priority: .utility) { UIImage(contentsOfFile: path) }.value
-            if let img { Self.cache593.setObject(img, forKey: book.id.uuidString as NSString); loaded593 = img }
+            if let img { Self.cache593.setObject(img, forKey: cacheKey725); loaded593 = img }
         }
     }
 }

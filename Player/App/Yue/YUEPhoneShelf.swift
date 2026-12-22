@@ -147,7 +147,7 @@ struct YUEPhoneShelf: View {
             }
             .padding(.horizontal, 16).padding(.top, 6)
         }
-        .background { YUEPkg621.pageBackground }   // 621 包底 #F4EBDD + 噪点
+        .background { EbookPaperBg720(image: isManage ? BgImages467.ebookShelf720 : BgImages467.ebookFav720) }   // 720 背景包 02 书架/03 收藏按 mode
         .foregroundStyle(Self.ink)
         .overlay(alignment: .bottom) { selectionBar }
         .overlay {

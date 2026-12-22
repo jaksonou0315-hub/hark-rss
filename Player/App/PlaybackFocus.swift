@@ -54,6 +54,7 @@ final class PlaybackFocus {
         owner = .none
         videoToken = nil; video = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped   // 724 释放焦点同步 stopped
         configureCommands()
         let w = DispatchWorkItem { [weak self] in
             guard let self, self.owner == .none else { return }

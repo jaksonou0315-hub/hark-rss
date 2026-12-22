@@ -153,7 +153,7 @@ struct PodAddSecondaryStyle: ButtonStyle {
 /// 发白）、黑压暗 3% 几乎不压暗；图缺失兜底奶油渐变。共用组件一处改，全部
 /// 播客页同步：通道整屏底/首页/订阅播客/源管理/添加/搜索/导入记录/OPML
 /// （podPage）等。节目详情主页走 524 封面色引擎背景，不在此列（562 先例）；
-/// 导入结果/播放列表/三点等 sheet 的 regularMaterial 呈现底不变。
+/// 导入结果/播放列表 sheet 721 起同用此奶油底（regularMaterial 深底深字已弃）。
 struct PodcastBackground: View {
     var image: UIImage? = BgImages467.podcast562
     var blur: CGFloat = 22

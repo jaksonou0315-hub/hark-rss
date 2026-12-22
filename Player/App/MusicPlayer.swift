@@ -1422,30 +1422,45 @@ final class MusicPlayer: ObservableObject {
     private func updateNowPlaying() {
         // A2 只有自己是（或没人是）当前播放者时才写锁屏，不覆盖视频 / 朗读
         guard PlaybackFocus.shared.allows(.music) else { return }
-        guard let t = current else { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; return }
+        let center = MPNowPlayingInfoCenter.default()
+        guard let t = current else {
+            center.nowPlayingInfo = nil
+            center.playbackState = .stopped   // 724 无当前项明确 stopped，不留旧状态
+            return
+        }
+        // 724 播客：标题=单集、艺人/专辑=节目名、封面单集图退节目图、时长退单集时长
+        let pod724 = PodcastStore.shared.episode(for: t)
+        let cover724: String? = t.cover ?? pod724?.episode.image ?? pod724?.show.artwork
+        let dur724: Double = duration > 0 ? duration : (pod724?.episode.duration ?? t.duration ?? 0)
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: t.title,
-            MPMediaItemPropertyArtist: t.artist,
+            MPMediaItemPropertyTitle: pod724?.episode.title ?? t.title,
+            MPMediaItemPropertyArtist: pod724?.show.title ?? t.artist,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
             MPNowPlayingInfoPropertyPlaybackRate: playing && !loading ? Double(effRate) : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(effRate),
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
+        if pod724 != nil { info[MPMediaItemPropertyGenre] = "Podcast" }
         if RadioStore.isRadio(t) {                         // A11
             info[MPNowPlayingInfoPropertyIsLiveStream] = true
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = nil
             if let n = radioNowTitle, !n.isEmpty { info[MPMediaItemPropertyTitle] = n; info[MPMediaItemPropertyArtist] = t.title }
         }
-        if !t.album.isEmpty { info[MPMediaItemPropertyAlbumTitle] = t.album }
-        if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
-        if let img = MusicCoverCache.image(t.cover) {
+        let album724: String = pod724?.show.title ?? t.album
+        if !album724.isEmpty { info[MPMediaItemPropertyAlbumTitle] = album724 }
+        if dur724 > 0 { info[MPMediaItemPropertyPlaybackDuration] = dur724 }
+        if let img = MusicCoverCache.image(cover724) {
             info[MPMediaItemPropertyArtwork] = MusicCoverCache.artwork(img)
-        } else if let c = t.cover, c.hasPrefix("http"), let u = URL(string: c) {
+        } else if let c = cover724, c.hasPrefix("http"), let u = URL(string: c) {
             let id = t.id
             Task { @MainActor in
                 if await MusicCoverCache.load(u) != nil, self.current?.id == id { self.updateNowPlaying() }
             }
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        center.nowPlayingInfo = info
+        // 724 根因修复：此前从未设 playbackState，投放/锁屏系统面板把当前项当「未在播放」
+        // （无封面无进度）；playing/paused 明确上报，暂停也保留标题封面进度。
+        center.playbackState = playing && !loading ? .playing : .paused
     }
 }
 

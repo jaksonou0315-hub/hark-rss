@@ -22,6 +22,13 @@ enum BgImages467 {
     /// 原比例 scaledToFill；679 起 PodcastBackground 模糊22压暗3% 全部播客页共用，
     /// 播放页改当前封面模糊60压暗8%，563 模糊版资产不再引用）。
     static let podcast562: UIImage? = load("podcast_cream_bg.b64")
+    /// 1.23.720 电子书纸质水墨背景包（用户 zip README 对应）：01 首页 852×1846、
+    /// 02 我的书架/03 我的收藏/04 详情约 370×1000，原图字节不压缩改尺寸，
+    /// scaledToFill 原比例铺满（不要扩大变小）；05 备用未用。
+    static let ebookHome720: UIImage? = load("ebook_home720.b64")
+    static let ebookShelf720: UIImage? = load("ebook_shelf720.b64")
+    static let ebookFav720: UIImage? = load("ebook_fav720.b64")
+    static let ebookDetail720: UIImage? = load("ebook_detail720.b64")
 
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "txt"),
@@ -29,6 +36,25 @@ enum BgImages467 {
               let data = Data(base64Encoded: text, options: .ignoreUnknownCharacters)
         else { return nil }
         return UIImage(data: data)
+    }
+}
+
+/// 1.23.720 电子书四页纸质水墨背景：原比例 scaledToFill 铺满全屏，
+/// 图缺失回退包底 #F4EBDD；不加噪点（图自带宣纸纹理）、不压暗。
+struct EbookPaperBg720: View {
+    let image: UIImage?
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                Color(red: 244/255, green: 235/255, blue: 221/255)
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height)
+                        .clipped()
+                }
+            }
+        }
+        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

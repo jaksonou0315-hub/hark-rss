@@ -182,7 +182,7 @@ struct YUEReadingGoalsCard: View {
         }
         .padding(18)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .sheet(isPresented: $editing) { YUEGoalSettings().sheetSize623(.fixed) }   // 605 同主页调用点
+        .sheet(isPresented: $editing) { YUEGoalSettings() }   // 726 fit 奶油底在 YUEGoalSettings 内统一
     }
 }
 
@@ -192,22 +192,103 @@ struct YUEGoalSettings: View {
     @EnvironmentObject var stats: YUEReadingStats
     @Environment(\.dismiss) private var dismiss
 
+    // 726 参考电子书主页三点菜单（614/621）：paperBG+噪点、平面组卡
+    // #E9DCC8、棕 #98613B、墨字，fit 贴内容；原 Form+fixed 62% 灰玻璃大空退役。
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("每日阅读") {
-                    Picker("每日目标", selection: $stats.dailyGoal) {
-                        ForEach(YUEReadingStats.dailyOptions, id: \.self) { Text("\($0) 分").tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "target")
+                    .font(.system(size: 22))
+                    .foregroundStyle(YUEPkg621.amber)
+                    .frame(width: 48, height: 48)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(YUEPkg621.card))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("调整阅读目标").font(YUEPkg621.serif(20))
+                    Text("今日已读 \(stats.todayMinutes) / \(stats.dailyGoal) 分钟")
+                        .font(.system(size: 12.5)).foregroundStyle(YUEPkg621.sub)
                 }
-                Section("年度目标") {
-                    Stepper("每年读完 \(stats.yearlyGoal) 本", value: $stats.yearlyGoal, in: 1...100)
+                Spacer(minLength: 0)
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(YUEPkg621.ink.opacity(0.08)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("关闭").hit44(7)
+            }
+            .padding(.horizontal, 4).padding(.bottom, 16)
+
+            Text("每日阅读").font(.system(size: 13)).foregroundStyle(YUEPkg621.sub)
+                .padding(.horizontal, 6).padding(.bottom, 8)
+            HStack(spacing: 8) {
+                ForEach(YUEReadingStats.dailyOptions, id: \.self) { m in
+                    let on = stats.dailyGoal == m
+                    Button { stats.dailyGoal = m } label: {
+                        Text("\(m) 分")
+                            .font(.system(size: 15, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on ? Color.white : YUEPkg621.ink)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .background(Capsule().fill(on ? YUEPkg621.amber : YUEPkg621.ink.opacity(0.06)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("每日目标 \(m) 分钟")
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            .navigationTitle("调整阅读目标")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("完成") { dismiss() } }
+            .padding(12)
+            .yuePkgGroup621()
+
+            Text("年度目标").font(.system(size: 13)).foregroundStyle(YUEPkg621.sub)
+                .padding(.horizontal, 6).padding(.top, 16).padding(.bottom, 8)
+            HStack(spacing: 12) {
+                Image(systemName: "books.vertical")
+                    .font(.system(size: 18)).foregroundStyle(YUEPkg621.amber)
+                    .frame(width: 30, alignment: .leading)
+                Text("每年读完 \(stats.yearlyGoal) 本")
+                    .font(.system(size: 16)).foregroundStyle(YUEPkg621.ink)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                step726("minus", label: "减少年度目标", disabled: stats.yearlyGoal <= 1) {
+                    stats.yearlyGoal = max(1, stats.yearlyGoal - 1)
+                }
+                step726("plus", label: "增加年度目标", disabled: stats.yearlyGoal >= 100) {
+                    stats.yearlyGoal = min(100, stats.yearlyGoal + 1)
+                }
+            }
+            .padding(.horizontal, 16).frame(height: 64)
+            .yuePkgGroup621()
         }
+        .padding(.horizontal, 18)
+        .padding(.top, 27)
+        .padding(.bottom, 24)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .foregroundStyle(YUEPkg621.ink)
+        .environment(\.colorScheme, .light)
+        .sheetSize623(.fit) {
+            ZStack {
+                Color.paperBG623
+                Image(uiImage: YUEPkg621.noiseTile621).resizable(resizingMode: .tile)
+                    .opacity(0.5)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private func step726(_ icon: String, label: String, disabled: Bool,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(disabled ? YUEPkg621.sub.opacity(0.5) : YUEPkg621.amber)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(YUEPkg621.ink.opacity(0.06)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain).disabled(disabled)
+        .accessibilityLabel(label).hit44(4)
     }
 }

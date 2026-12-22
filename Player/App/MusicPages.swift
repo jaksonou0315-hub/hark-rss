@@ -2204,7 +2204,7 @@ struct NowPlayingView: View {
             // 1.23.266 修：原来 onGeometryChange 挂在 padding 外面，量到的是「左边距+封面」整块（≈84×83，原点贴屏幕左上），
             // 小封面因此贴死左边、偏大；改为先量封面本身再加 padding
             Color.clear.frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { lyricsFrame = $0; if showLyrics && !splitWide { ex.reportCover($0) } }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { lyricsFrame = $0; if showLyrics && !splitWide && !phone654 { ex.reportCover($0) } }   // 719 手机大海报落点不被歌词小封面量测覆盖
                 .padding(.leading, LyricsMiniArt.leading).padding(.top, NowPlayingChrome.top + LyricsMiniArt.musicTop)
                 .allowsHitTesting(false)
         }
@@ -2233,7 +2233,8 @@ struct NowPlayingView: View {
         .animation(flipSpring, value: showLyrics)
         // 1.23.32：点歌词按钮 / 封面 → 直接整页歌词（不带播放器）；歌词页里点上面封面区域才把播放控制叫出来
         .onChange(of: ex.lyrics) { _, v in
-            ex.reportCover(v && !splitWide && !phone654 ? lyricsFrame : cardFrame)
+            ex.reportCover(phone654 ? CGRect(x: 0, y: 0, width: Device.windowSize.width, height: 390)
+                           : (v && !splitWide ? lyricsFrame : cardFrame))
         }
         .onAppear { shown = player.current; lastIndex = player.index }
         .onChange(of: player.current?.id) { _, _ in trackChanged() }
@@ -2391,7 +2392,7 @@ struct NowPlayingView: View {
     /// 封面卡占位（真正的封面画在 overlay 的 morphCover 里，按这里量到的位置摆放）
     private func coverSlot(_ cs: CGFloat, height654: CGFloat? = nil) -> some View {
         Color.clear.frame(width: cs, height: height654 ?? cs)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0; if phone654 || !showLyrics || splitWide { ex.reportCover($0) } }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0; if phone654 { ex.reportCover(CGRect(x: 0, y: 0, width: Device.windowSize.width, height: 390)) } else if !showLyrics || splitWide { ex.reportCover($0) } }
             .contentShape(Rectangle())
             .onTapGesture { flip(phone654 || splitWide ? !showLyrics : true) }  // 654 手机点海报进/退歌词；iPad 宽屏 B ⇄ A
             .accessibilityElement(children: .ignore)
@@ -2784,7 +2785,9 @@ struct NowPlayingView: View {
                 let big653 = phone654 || (!wide && card.width >= W - 1 && card.height < card.width)
                 let lyr = showLyrics && !wide && !big653  // 654 歌词态海报不缩
                 // 654 大封面铺满宽、区高 390：无玻璃框/高光边、圆角 0，76% 后柔和渐隐融入引擎背景
-                let r = wide ? wideCardRect(local: card, pageWidth: g.size.width) : (lyr ? small : card)
+                // 718 大海报固定屏顶（0,0,屏宽,390）：占位量到的位置带安全区顶距，海报照它摆会在状态栏下露一条引擎灰色块（截图）
+                let r = big653 ? CGRect(x: -o.x, y: -o.y, width: W, height: 390)
+                        : (wide ? wideCardRect(local: card, pageWidth: g.size.width) : (lyr ? small : card))
                 // 同一首只是信息变了（换封面）就用最新的；换歌时先显示旧的那首，下一拍再换（见 trackChanged）
                 let disp: MusicTrack = (shown?.id == t.id ? t : (shown ?? t))
                 let slide: AnyTransition = lyr
@@ -2795,7 +2798,7 @@ struct NowPlayingView: View {
                     // 在封面之下，不用 glassEffect 盖封面防折射糊图；常驻只淡透明度（364 框框教训），
                     // 尺寸跟封面同一个动画长缩，歌词态小封面不露框
                     // 714 大海报态整层不创建：glassEffect 不吃 opacity 0，底边仍露一圈玻璃边（截图根因）
-                    if !big653 {
+                    if !big653 && !coverHidden {   // 719 过渡中 morphCover 透明隐藏，glassEffect 不吃 opacity 会露边，整层不创建
                         MusicGlassSurface(shape: RoundedRectangle(cornerRadius: NowPlayingChrome.corner + 8, style: .continuous),
                                           tint: Color.white.opacity(0.10), clear: true)
                             .frame(width: r.width + 16, height: r.height + 16)
@@ -2846,7 +2849,7 @@ struct NowPlayingView: View {
                             // 封面还在从小长大，于是先冒出一个大框框等封面长进去（回大海报时视频里那个框）；
                             // 常驻后边框尺寸跟封面同一个动画一起长缩，歌词态只是透明
                             // 714 大海报态高光边整层不创建（同玻璃框），上半清晰海报无边
-                            if !big653 { Group {
+                            if !big653 && !coverHidden { Group {   // 719 同上，高光边过渡中不创建
                                 LinearGradient(stops: [.init(color: .white.opacity(0.20), location: 0),
                                                        .init(color: .white.opacity(0.04), location: 0.38),
                                                        .init(color: .clear, location: 0.55),

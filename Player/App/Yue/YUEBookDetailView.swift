@@ -43,25 +43,7 @@ struct YUEBookDetailView: View {
     private static let amber = Color(red: 152/255, green: 97/255, blue: 59/255)   // #98613B
     private static let light617 = Color(red: 181/255, green: 138/255, blue: 85/255) // #B58A55
     private static let card617 = Color(red: 233/255, green: 220/255, blue: 200/255) // #E9DCC8
-    private static let bg617 = Color(red: 244/255, green: 235/255, blue: 221/255)   // #F4EBDD
     private static let shadowBrown620 = Color(red: 80/255, green: 55/255, blue: 30/255) // rgba(80,55,30,*)
-
-    /// 620 包 body:before 噪点平铺图：180x180 棕色细噪点（feTurbulence 近似，确定性生成只做一次）
-    private static let noiseTile620: UIImage = {
-        let size = CGSize(width: 180, height: 180)
-        return UIGraphicsImageRenderer(size: size).image { ctx in
-            var seed: UInt64 = 0x9E3779B97F4A7C15
-            func rnd() -> CGFloat {
-                seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                return CGFloat((seed >> 33) & 0xFFFF) / 65535
-            }
-            for _ in 0..<9000 {
-                let a = 0.09 * (0.35 + 0.65 * rnd())
-                ctx.cgContext.setFillColor(UIColor(red: 0.35, green: 0.25, blue: 0.15, alpha: a).cgColor)
-                ctx.cgContext.fill(CGRect(x: rnd() * 180, y: rnd() * 180, width: 1, height: 1))
-            }
-        }
-    }()
 
     /// 620 包 .dbg filter blur(40) sepia(.45) saturate(1.2)：blur 在视图层，sepia+饱和预处理一次
     private static func sepia620(_ img: UIImage) -> UIImage {
@@ -107,7 +89,7 @@ struct YUEBookDetailView: View {
     /// 无封面图时纯底 #F4EBDD（不造假图）。封面只查缓存，后台读。
     private func detailBackdrop617(_ book: YUEBook) -> some View {
         ZStack(alignment: .top) {
-            Self.bg617
+            EbookPaperBg720(image: BgImages467.ebookDetail720)   // 720 背景包 04 详情图全页原比例
             if let img = backdropImg617 {
                 Image(uiImage: img).resizable().scaledToFill()
                     .frame(height: 460).frame(maxWidth: .infinity)
@@ -118,10 +100,7 @@ struct YUEBookDetailView: View {
                                                   .init(color: .clear, location: 1)],
                                          startPoint: .top, endPoint: .bottom))
             }
-            // 620 包 body:before 全页噪点：180 平铺、opacity.5、棕色 alpha.09，盖在底与封面晕上、内容之下
-            Image(uiImage: Self.noiseTile620).resizable(resizingMode: .tile)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(0.5)
+            // 720 背景图自带宣纸纹理，620 噪点层去掉防双纹理；封面 sepia 晕保留
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
         .task(id: book.coverURL?.path) {

@@ -838,6 +838,7 @@ struct PagePickerView: View {
     let book: Book
     @State private var selected = 0
     @State private var saving = false
+    @State private var failed725 = false
 
     private struct Entry: Identifiable {
         let index: Int
@@ -1035,6 +1036,9 @@ struct PagePickerView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("已选第\(entry.index + 1)页，点按定位")
             }
+            if failed725 {
+                Text("这一页没读出来，检查网络后重试，或换一页").font(Ink.caption).foregroundStyle(.red)
+            }
             HStack(spacing: 12) {
                 Button { dismiss() } label: {
                     Text("取消").font(Ink.headline).foregroundStyle(Ink.ink)
@@ -1089,12 +1093,15 @@ struct PagePickerView: View {
 
     private func confirm() {
         guard let entry = selectedEntry, !saving else { return }
-        saving = true
+        saving = true; failed725 = false
         Task {
+            // 725 原来读页失败也直接 dismiss，封面没变像没反应；失败留页报错可重试
             if let img = await MYZDrive.load(entry.item) {   // 1.23.250 网盘页等下载
                 await library.setCover(img, for: book.id)
+                dismiss()
+            } else {
+                saving = false; failed725 = true
             }
-            dismiss()
         }
     }
 }

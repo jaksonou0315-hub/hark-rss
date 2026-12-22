@@ -627,6 +627,8 @@ enum Importer {
         let size = CGSize(width: w, height: w * img.size.height / max(img.size.width, 1))
         let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
         let thumb = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+        // 725 网盘漫画目录可能还没建，write 静默失败会让换封面白换；先建目录
+        try? FileManager.default.createDirectory(at: Store.dir(id), withIntermediateDirectories: true)
         try? thumb.jpegData(compressionQuality: 0.82)?.write(to: Store.cover(id))
     }
 

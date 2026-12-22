@@ -1,7 +1,7 @@
 import SwiftUI
 
 // 1.23.676 播客导入结果按用户 SwiftUI：已订阅/重复/失败/OPML 批量统计，
-// 贴底 medium/large 圆角 26；背景不动（regularMaterial 底，卡片清玻璃 2.0）。
+// 贴底 medium/large 圆角 26；721 奶油底（原 regularMaterial 深底深字），卡片清玻璃 2.0。
 
 struct PodImportItem676: Identifiable {
     var id = UUID()   // 680 可变：OPML 重试原地更新时保留行身份
@@ -95,7 +95,8 @@ struct PodcastImportResult676View: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(26)
-        .presentationBackground(.regularMaterial)
+        // 721 同播放列表：regularMaterial 深底深字，改奶油底浅底深字
+        .presentationBackground { PodAddBackground() }
     }
 
     private func head(_ icon: String, _ c: Color, _ t: String, _ d: String) -> some View {

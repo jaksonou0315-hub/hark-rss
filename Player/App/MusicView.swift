@@ -557,7 +557,7 @@ struct MusicHomeView: View {
         .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
     }
 
-    // MARK: 675 播客三点贴底菜单（定高330圆角26，regularMaterial底转清玻璃口径）
+    // MARK: 675 播客三点贴底菜单（定高330圆角26；722 奶油底，regularMaterial 深灰底白卡 OPML 组头看不清已弃）
     private var podMoreSheet675: some View {
         List {
             Section {
@@ -577,7 +577,7 @@ struct MusicHomeView: View {
         .presentationDetents([.height(330)])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(26)
-        .presentationBackground(.regularMaterial)
+        .presentationBackground { PodAddBackground() }   // 722 同721奶油底浅底深字
     }
 
     private func podMoreRow675(_ icon: String, _ title: String, _ route: MusicRoute) -> some View {
