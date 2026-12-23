@@ -181,7 +181,7 @@ struct SettingsView: View {
                            badgeFg: Color(red: 0.004, green: 0.824, blue: 0.467),
                            badgeBg: Color(red: 0.05, green: 0.145, blue: 0.247), detail: "海报 · 评分 · 简介")
                 sourceCard(isDouban: true, badge: "豆瓣", badgeFg: .white,
-                           badgeBg: Color(red: 0.15, green: 0.50, blue: 0.20)   // 810 豆瓣绿加深，白字3.77→4.7, detail: "TMDB 海报\n豆瓣评分与简介")
+                           badgeBg: Color(red: 0.15, green: 0.50, blue: 0.20), detail: "TMDB 海报\n豆瓣评分与简介")   // 810 豆瓣绿加深
             }
             .padding(.horizontal, SettingsMetrics.hPadding)
             Text("选豆瓣时，海报、分类和剧集仍来自 TMDB，评分和简介换成豆瓣的，找不到时沿用 TMDB。后台会逐部查豆瓣资料，豆瓣类型含「同性」的会归到 BL。")
