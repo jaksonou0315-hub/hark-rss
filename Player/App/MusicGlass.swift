@@ -16,7 +16,7 @@ extension View {
             .background { Color.white.ignoresSafeArea() }
             .environment(\.colorScheme, .light)
             .environment(\.isWhitePage758, true)
-            .tint(.primary)
+            .tint(.black)   // 808 显式黑，同 whitePage758（primary 工具栏解析成白）
             .dynamicTypeSize(.large)   // 字号锁定不跟系统文字大小变
     }
 

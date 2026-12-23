@@ -476,6 +476,9 @@ struct MusicScrapeResults: View {
     @State private var applying = false
     @State private var applied: Set<String> = []
     @State private var failed = false
+    @Environment(\.colorScheme) private var scheme809   // 809 白底状态绿/橙字加深，深底原系统色
+    private var green809: Color { scheme809 == .dark ? Color.green : Color(red: 0.05, green: 0.45, blue: 0.15) }
+    private var orange809: Color { scheme809 == .dark ? Color.orange : Color(red: 0.72, green: 0.38, blue: 0) }
 
     var body: some View {
         List { Group {
@@ -486,7 +489,7 @@ struct MusicScrapeResults: View {
             }
             if !loading, (meta || cover), !hits.isEmpty, !hits.contains(where: MusicScrape.confident) {
                 Label("时长都对不上，结果不确定，请自己确认是不是同一首", systemImage: "exclamationmark.triangle")
-                    .font(.footnote).foregroundStyle(.orange)
+                    .font(.footnote).foregroundStyle(orange809)
             }
             ForEach(lyricHits) { h in
                 Button { MusicPlayer.shared.setLyrics(track.id, h.text); applied.insert(h.id); changed = true } label: {
@@ -512,8 +515,8 @@ struct MusicScrapeResults: View {
             ToolbarItem(placement: .confirmationAction) { Button("返回") { back() } }
         }
         .searchable(text: $q, prompt: "歌名、歌手")
-        // 791 手动刮削漏钉 tint：白页进时取消钮继承根部白 tint 白压白；primary 随宿主注入的浅/深环境翻色
-        .tint(.primary)
+        .tapBlankDismissKeyboard801()   // 801 点空白收键盘
+        // 808 不再 tint(.primary)（工具栏解析成白）；取消钮随 musicSheetPage785 宿主 tint：白页黑、深页白
         .onSubmit(of: .search) { search() }
         .disabled(applying)
         .overlay { if applying { ProgressView("正在写入").padding(20).background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous), clear: true) } } }
@@ -542,7 +545,7 @@ struct MusicScrapeResults: View {
                 Text(title).font(.headline).lineLimit(1)
                 Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 8) {
-                    Text(source).foregroundStyle(.green)
+                    Text(source).foregroundStyle(green809)
                     if done { Label("已写入", systemImage: "checkmark.circle.fill").foregroundStyle(Color.primary) }   // 785 随弹窗浅/深翻色（原写死白，白底刮削看不见）
                 }
                 .font(.subheadline)

@@ -120,11 +120,14 @@ struct CloudSubPickerView: View {
                         }
                     }
                 }
-            }.glassRows() }.videoHomeBackdrop685()   // 765 白底：glassRows 走浅灰卡底分支（原 glassPage 海军蓝底）
+            }.glassRows() }.videoHomeBackdrop685()
+            .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘   // 765 白底：glassRows 走浅灰卡底分支（原 glassPage 海军蓝底）
             .navigationTitle(dir?.name ?? source.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { close() } } }
         }
+        .tint(.black)   // 809 根部显式黑：工具栏取消/上一层/搜索钮不靠 List 链上 videoHome 的 tint 传递
         .dynamicTypeSize(.large)   // 765 字号锁定不跟系统文字大小变
         .task {
             guard !started else { return }

@@ -38,7 +38,11 @@ struct HarkPlayerApp: App {
                     .environmentObject(library)
                     .environmentObject(router)
                     .environmentObject(settings)
-                // 786 海报墙落位开屏：首页在下面先加载好，海报墙最后放大落在首页大图上；点按跳过
+                    .environment(\.splashActive796, showSplash)   // 796 开屏期 hero 轮播暂停
+                // 786 海报墙落位开屏：首页在下面并行加载，海报墙最后放大落在首页大图上；点按跳过。
+                // 796 冷启动第一帧就是开屏盖：图未就绪时不透明黑盖（与海报墙同色），
+                // 首页/底栏/骨架在开屏结束前不露面（791 透明占位+795 不吃点击曾让首页先露、
+                // 海报墙 5 秒后迟到盖上，真机视频实证）；盖上点按即跳过进首页。
                 if showSplash {
                     if let hero = splashHero {
                         PosterWallSplash(posters: splashPosters,
@@ -50,11 +54,11 @@ struct HarkPlayerApp: App {
                         .transition(.identity)
                         .zIndex(10)
                     } else {
-                        // 791 图还没好时不盖黑屏（空库/慢加载曾黑约 2 秒）：首页在下先露，
-                        // 海报墙就绪后淡入。795 透明占位不吃点击（原最长约 2.5 秒点首页无反应）：
-                        // 加载期间首页可正常点，海报墙就绪后仍盖上、点按跳过不变。
-                        Color.clear.ignoresSafeArea()
-                            .allowsHitTesting(false)
+                        Color(red: 0.05, green: 0.05, blue: 0.055)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture { showSplash = false }
+                            .accessibilityLabel("跳过开屏动画")
                             .zIndex(10)
                     }
                 }
@@ -72,28 +76,65 @@ struct HarkPlayerApp: App {
         }
     }
 
-    /// 786 开屏取图：hero + 16 张海报只读本地缓存；没图、海报不足或用户已点按跳过
-    /// 就直接进首页，不联网等图。791 hero 必须等完整片库 loaded 再选：用首屏快照
-    /// preview 选的 hero 会在完整片库替换后与首页轮播第一张不一致，落位时跳图；
-    /// 等待上限约 2.5 秒，超时/空库直接进首页（占位透明，不黑屏等）。
+    /// 796 开屏取图时序：海报墙解码不依赖片库，与等片库并行；hero 仍等完整片库
+    /// loaded 再选（791 口径，防落位跳图）。总等待上限约 2 秒（等片库+读图全算）：
+    /// 超时/没图/海报不足/空库直接进首页，海报墙绝不迟到再盖（795 真机 5.3 秒迟到根因：
+    /// 串行等片库 2.5 秒后才开始 16 张 800px 解码，且解码无上限）。
     @MainActor private func loadSplashImages786() async {
         guard showSplash else { return }
-        for _ in 0..<50 {
-            if library.loaded { break }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            if !showSplash { return }
+        let deadline = Date().addingTimeInterval(2.0)
+        // 海报墙与等片库并行解码
+        let postersTask = Task.detached(priority: .userInitiated) {
+            SplashImages786.verticalPosters786(16)
         }
-        guard showSplash, library.loaded, !library.items.isEmpty else { showSplash = false; return }
+        while !library.loaded, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 30_000_000)
+            if !showSplash { postersTask.cancel(); return }
+        }
+        guard showSplash, library.loaded, !library.items.isEmpty, Date() < deadline else {
+            postersTask.cancel(); showSplash = false; return
+        }
         let heroURLs = SplashImages786.heroURLs791(items: library.items)
         let frame = SplashImages786.heroFrame786()
-        let loaded = await Task.detached(priority: .userInitiated) {
-            SplashImages786.load791(heroURLs: heroURLs)
-        }.value
-        guard showSplash, let loaded else { showSplash = false; return }
-        splashPosters = loaded.posters.map { Image(uiImage: $0) }
+        // hero 读图与剩余时间竞速：超时放弃开屏，不迟到盖
+        let heroTask = Task.detached(priority: .userInitiated) {
+            SplashImages786.heroImage796(heroURLs: heroURLs)
+        }
+        let remaining = deadline.timeIntervalSinceNow
+        let hero = await withTaskGroup(of: (image: UIImage, url: URL)??.self) { group in
+            group.addTask { await heroTask.value }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(max(0, remaining) * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? nil
+        }
+        guard showSplash, let hero else {
+            postersTask.cancel(); if showSplash { showSplash = false }; return
+        }
+        // 海报墙同样受总上限约束：已并行解码多半就绪，未就绪且超时就放弃开屏
+        let posters = await withTaskGroup(of: [UIImage]?.self) { group in
+            group.addTask { await postersTask.value }
+            group.addTask {
+                let left = deadline.timeIntervalSinceNow
+                if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? nil
+        }
+        guard showSplash, let posters, posters.count >= 8 else {
+            if showSplash { showSplash = false }; return
+        }
+        // hero 图种进内存缓存：首页 hero 首帧同步命中同一张图，不出胶片占位
+        PosterCache.shared.seed796(hero.image, hero.url)
+        splashPosters = posters.map { Image(uiImage: $0) }
         splashHeroHeight = frame.height
         splashHeroTop = frame.top
-        splashHero = Image(uiImage: loaded.hero)
+        splashHero = Image(uiImage: hero.image)
     }
 }
 
@@ -231,12 +272,29 @@ private struct RootHandlers569: ViewModifier {
     @ObservedObject private var favNav = FavoritesNav.shared
     @ObservedObject private var music = MusicPresence.shared
     @ObservedObject private var router = PlaybackRouter.shared
+    @State private var captureTask813: Task<Void, Never>?
+
+    /// 813 非搜索 tab 停稳 0.8s 后抓整窗快照，作搜索右滑下层
+    private func scheduleCapture813() {
+        captureTask813?.cancel()
+        captureTask813 = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if !Task.isCancelled, tab != 4 { SwipeBack813Store.shared.capture813() }
+        }
+    }
 
     func body(content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .harkSearchSwipeBack518)) { _ in
-                if tab == 4 { tab = lastTab }
+                // 813 切 tab 关动画：原 TabView 交叉淡入/缩放与滑出叠成重影；
+                // 滑出后下层快照与目的地同图，瞬切不可见。800 取消回页同走此路。
+                if tab == 4 {
+                    var t = Transaction(); t.disablesAnimations = true
+                    withTransaction(t) { tab = lastTab }
+                }
             }
+            .task { scheduleCapture813() }
+            .onChange(of: tab) { _, new in if new != 4 { scheduleCapture813() } }
             .onReceive(NotificationCenter.default.publisher(for: .harkSwitchRootTab490)) { n in
                 if let t = n.object as? Int { forceSearch593 = (t == 4); tab = t; if t != 4 { lastTab = t } }   // 593 底栏点搜索必进搜索
             }

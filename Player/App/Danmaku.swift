@@ -542,7 +542,7 @@ struct DanmakuSearchView: View {
                         ForEach(g.hits) { a in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(a.title).font(.subheadline).foregroundStyle(.black.opacity(0.7))
-                                if !a.type.isEmpty { Text(a.type).font(.caption).foregroundStyle(.black.opacity(0.35)) }
+                                if !a.type.isEmpty { Text(a.type).font(.caption).foregroundStyle(.black.opacity(0.5)) }
                             }
                             .padding(.horizontal, 12).padding(.top, 14)
                             ForEach(a.episodes, id: \.id) { e in
@@ -555,7 +555,7 @@ struct DanmakuSearchView: View {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(e.title.isEmpty ? a.title : e.title).font(.body).lineLimit(2)
-                                            Text("#\(e.id)").font(.caption).foregroundStyle(.black.opacity(0.35))
+                                            Text("#\(e.id)").font(.caption).foregroundStyle(.black.opacity(0.5))
                                         }
                                         Spacer()
                                         if store.current?.id == cand.id { Image(systemName: "checkmark") }
@@ -582,7 +582,8 @@ struct DanmakuSearchView: View {
         .environment(\.colorScheme, .light)
         .preferredColorScheme(.light)
         .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小变
-        .searchSwipeBack518 { dismiss() }
+        .searchSwipeBackCover813 { dismiss() }   // 813 整页跟手滑出
+        .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         .onAppear { if q.isEmpty { q = store.defaultQuery(); run() } }
     }
 

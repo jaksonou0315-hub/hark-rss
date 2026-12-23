@@ -37,7 +37,7 @@ enum RadioLayout {
 
     /// 格子列数 / 边长（查看全部 / 整理网格共用）：手机 393 内容宽约 353 → 4 列、格宽约 80，
     /// 不再三列大卡贴边；iPad 按格宽上限多列（单格约 88–108），分屏变窄自动减列。
-    /// 所有格同宽（side 由整行宽均分），格高在 RadioTileLabel 里定死，不随台名长短变。
+    /// 所有格同宽（side 由整行宽均分），803 网格走 RadioGrid/RadioStationTile。
     static func grid(_ width: CGFloat, regular: Bool) -> (Int, CGFloat) {
         guard width > 0 else { return (4, 80) }
         let maxSide: CGFloat = regular ? 98 : 88
@@ -49,9 +49,6 @@ enum RadioLayout {
         return (cols, side)
     }
 
-    static func columns(_ n: Int) -> [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: n)
-    }
 }
 
 /// 轻提示（所有电台页共用一条）
@@ -319,136 +316,7 @@ enum RadioAccent {
     }
 }
 
-/// 671 分类胶囊：选中琥珀实心深字，未选黑 35% 白 85% 字，高 32（去玻璃亮边）
-struct RadioChip: View {
-    let title: String
-    let on: Bool
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-            .font(.system(size: 14, weight: on ? .bold : .regular))
-            .foregroundStyle(on ? Color(red: 0.16, green: 0.10, blue: 0.03) : .white.opacity(0.85))
-            .lineLimit(1).fixedSize()
-            .padding(.horizontal, 14)
-            .frame(height: 32)
-            .background(Capsule().fill(on ? Color(red: 0.95, green: 0.69, blue: 0.30)
-                                          : Color.black.opacity(0.35)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .hit44(6)
-    }
-}
-
-struct RadioSearchField: View {
-    @Binding var text: String
-    var placeholder: String = "搜索电台"
-    /// 暖棕页（电台收藏）：奶油字 + 暖棕玻璃；默认蓝湖页不变
-    var warm: Bool = false
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 15))
-                .foregroundStyle(warm ? RadioVintage.cream.opacity(0.85) : Color.secondary)
-            TextField(placeholder, text: $text)
-                .font(.system(size: 15))
-                .foregroundStyle(warm ? RadioVintage.cream : Color.primary)
-                .tint(warm ? RadioVintage.amberLight : Color.accentColor)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-            if !text.isEmpty {
-                Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(warm ? RadioVintage.cream.opacity(0.7) : Color.secondary)
-                        .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-                .hit44(6)
-                .accessibilityLabel("清除搜索")
-            }
-        }
-        .padding(.horizontal, 15)
-        .frame(minHeight: 46)
-        .radioGlassCapsule(tint: warm ? RadioVintage.glassTint
-                                      : Color(red: 0.72, green: 0.78, blue: 1.0).opacity(0.16))
-    }
-}
-
-/// 电台格子：台标 + 台名 + 格式。点 = 播放 / 暂停；长按 = 菜单（选了不跳页）
-struct RadioTile: View {
-    let station: RadioStation
-    let side: CGFloat
-    let playing: Bool
-    var onRename: (() -> Void)? = nil
-
-    var body: some View {
-        Button {
-            RadioToast.shared.showIf(RadioPlay.tap(station))
-        } label: {
-            RadioTileLabel(station: station, side: side, playing: playing)
-        }
-        .buttonStyle(.plain)
-        .lockedContextMenu { RadioStationMenu(station: station, onRename: onRename) }
-    }
-}
-
-struct RadioTileLabel: View {
-    let station: RadioStation
-    let side: CGFloat
-    let playing: Bool
-
-    /// 玻璃只托台标：玻璃区 = side × side 正方形，台标缩进 10（460 台标再收一档）；
-    /// 台名 / 格式文字在玻璃外（玻璃下方）。整格同宽同高定死：
-    /// side（玻璃）+ 4 + 26（台名两行占位）+ 4 + 12（格式一行占位），
-    /// 长台名缩字显示、不撑高，短台名也占满两行高，所有卡严格等高（446 不变）。
-    private var inner: CGFloat { max(side - 20, 38) }
-    static let textHeight: CGFloat = 46   // 4 + 26 + 4 + 12
-
-    var body: some View {
-        VStack(alignment: .center, spacing: 4) {
-            RadioLogo(station: station, size: inner)
-                .padding(10)
-                .frame(width: side, height: side)
-                .radioGlassLite(side * 0.18, tint: RadioVintage.glassTint)
-                .overlay { ring }
-                .overlay(alignment: .bottomTrailing) { level }
-            Text(station.name)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(RadioVintage.cream)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.75)
-                .frame(width: side, height: 26, alignment: .top)
-                .shadow(color: Color.black.opacity(0.35), radius: 3, y: 1)
-            Text(RadioStore.formatLabel(station))
-                .font(.system(size: 10))
-                .foregroundStyle(RadioVintage.cream.opacity(0.72))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(width: side, height: 12, alignment: .top)
-                .shadow(color: Color.black.opacity(0.35), radius: 3, y: 1)
-        }
-        .frame(width: side, height: side + Self.textHeight, alignment: .top)
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder private var ring: some View {
-        if playing {
-            RoundedRectangle(cornerRadius: side * 0.18, style: .continuous)
-                .stroke(RadioPalette.glacier, lineWidth: 2.5)
-        }
-    }
-
-    @ViewBuilder private var level: some View {
-        if playing {
-            RadioLevel(color: .white, on: MusicPlayer.shared.playing, bars: 4, height: 11)
-                .padding(.horizontal, 7).padding(.vertical, 6)
-                .background(RadioPalette.night.opacity(0.45), in: Capsule())
-                .padding(6)
-        }
-    }
-}
+// 803 旧 RadioChip/RadioSearchField/RadioTile/RadioTileLabel 删除，统一 RadioStyle.swift 组件
 
 /// 跳动的小电平（只在播放时动；TimelineView 暂停时不重算）
 struct RadioLevel: View {
@@ -504,6 +372,7 @@ struct RadioGridPage: View {
     /// 1.23.374 更多电台列表 / 网格切换（持久化）；1.23.393 切换入口移进右上三点菜单（竖排 / 网格）
     @AppStorage("radio.more.grid") private var moreGrid = false
     @State private var showMenu556 = false   // 1.23.556 全部电台 ⋯ 改底部弹窗
+    @FocusState private var searchFocused803: Bool
     @State private var dragging559: UUID? = nil   // 1.23.559 选择模式长按拖动排序
 
     /// 1.23.283 分类：有分组（M3U group-title 等）用分组，没有就按台名关键词归类（RadioCategory）；空分类不出现
@@ -533,7 +402,9 @@ struct RadioGridPage: View {
                         .font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
                     selectGrid559
                 } else if organize {
-                    RadioSearchField(text: $q, warm: true)
+                    RadioSearchField(text: $q, focused: $searchFocused803,
+                                     onCancel: { q = ""; searchFocused803 = false },
+                                     horizontalPadding: 0)   // 803 容器已有20边距
                     categoryRow
                     Text("共 \(list.count) 台")
                         .font(.system(size: 13, weight: .semibold))
@@ -651,8 +522,12 @@ struct RadioGridPage: View {
                     Button { showMenu556 = true } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(RadioVintage.cream)
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .smokeGlass(Circle())   // 803 顶栏圆按钮烟灰玻璃
+                            .contentShape(Circle())
                     }
+                    .buttonStyle(.plain)
                     .hit44(6)
                     .accessibilityLabel("更多操作")
                 }
@@ -707,7 +582,7 @@ struct RadioGridPage: View {
                 Spacer()
                 if checked {
                     Image(systemName: "checkmark")
-                        .foregroundStyle(Color(red: 0.95, green: 0.69, blue: 0.30))
+                        .foregroundStyle(RadioStyle.gold)
                 }
             }
             .foregroundStyle(.white)
@@ -727,9 +602,9 @@ struct RadioGridPage: View {
         if !cats.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    RadioChip(title: "全部", on: cat == "全部") { cat = "全部" }
+                    RadioChip(title: "全部", selected: cat == "全部") { cat = "全部" }
                     ForEach(cats, id: \.self) { c in
-                        RadioChip(title: c, on: cat == c) { cat = c }
+                        RadioChip(title: c, selected: cat == c) { cat = c }
                     }
                 }
                 .padding(.horizontal, 2)
@@ -745,8 +620,9 @@ struct RadioGridPage: View {
         let items: [RadioStation] = list
         let playingId: UUID? = radio.station(for: player.current)?.id
         return LazyVStack(spacing: 0) {
-            ForEach(items) { s in
-                row671(s, playing: playingId == s.id)
+            ForEach(Array(items.enumerated()), id: \.element.id) { pair in
+                if pair.offset > 0 { RadioRowDivider(leading: 64, trailing: 0) }
+                row671(pair.element, playing: playingId == pair.element.id)
             }
             if items.isEmpty {
                 Text(radio.stations.isEmpty ? "还没有电台" : "这个分类还没有电台")
@@ -757,13 +633,21 @@ struct RadioGridPage: View {
     }
 
     private var grid: some View {
+        // 803 RadioGrid+RadioStationTile：手机 4 列（RadioLayout 在 440 内容宽 400 算 4 列），
+        // iPad 按格宽上限多列（layout.0）；容器已有 20 边距，grid 边距 0
         let layout: (Int, CGFloat) = RadioLayout.grid(width, regular: hSize == .regular)
         let items: [RadioStation] = list
         let playingId: UUID? = radio.station(for: player.current)?.id
-        return LazyVGrid(columns: RadioLayout.columns(layout.0), alignment: .leading, spacing: 13) {
-            ForEach(items) { s in
-                cell(s, side: layout.1, playing: playingId == s.id)
+        return RadioGrid(items: items, columns: layout.0, horizontalPadding: 0) { s in
+            Button { RadioToast.shared.showIf(RadioPlay.tap(s)) } label: {
+                RadioStationTile(name: s.name, playing: playingId == s.id) { side in
+                    RadioLogo(station: s, size: side, corner671: 20)
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .lockedContextMenu { RadioStationMenu(station: s, onRename: { newName = s.name; renaming = s }) }
+            .accessibilityLabel(playingId == s.id && player.playing ? "暂停 \(s.name)" : "播放 \(s.name)")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
@@ -778,56 +662,15 @@ struct RadioGridPage: View {
         }
     }
 
-    @ViewBuilder private func cell(_ s: RadioStation, side: CGFloat, playing: Bool) -> some View {
-        // 671 全部电台网格：台标去厚框 + 台名居中（去格式字）；整理页原样
-        if organize {
-            RadioTile(station: s, side: side, playing: playing, onRename: { newName = s.name; renaming = s })
-        } else {
-            Button { RadioToast.shared.showIf(RadioPlay.tap(s)) } label: {
-                VStack(spacing: 6) {
-                    RadioLogo(station: s, size: side, corner671: 16)
-                        .overlay {
-                            if playing {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(Color(red: 0.95, green: 0.69, blue: 0.30), lineWidth: 2)
-                            }
-                        }
-                    Text(s.name)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(playing ? Color(red: 0.95, green: 0.69, blue: 0.30) : .white)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(width: side)
-                        .shadow(color: Color.black.opacity(0.8), radius: 3, y: 1)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .lockedContextMenu { RadioStationMenu(station: s, onRename: { newName = s.name; renaming = s }) }
-        }
-    }
-
-    /// 671 全部电台列表行：台标 48 + 台名 15 + 分类 12（去格式字/玻璃卡）
+    /// 803 全部电台列表行统一 RadioStationRow（台标50圆角12/名16/detail13/播放钮36烟灰圆/行高68；
+    /// 容器已有 20 边距，行边距 0）；点行/点播放钮同为播放暂停，长按菜单不变
     private func row671(_ s: RadioStation, playing: Bool) -> some View {
-        Button { RadioToast.shared.showIf(RadioPlay.tap(s)) } label: {
-            HStack(spacing: 12) {
-                RadioLogo(station: s, size: 48, corner671: 10)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s.name).font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(playing ? Color(red: 0.95, green: 0.69, blue: 0.30) : .white)
-                        .lineLimit(1)
-                    Text(playing ? "正在播放" : RadioCategory.of(s))
-                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if playing {
-                    RadioLevel(color: Color(red: 0.95, green: 0.69, blue: 0.30),
-                               on: player.playing, bars: 4, height: 11)
-                }
-            }
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        RadioStationRow(name: s.name,
+                        detail: playing ? "正在播放" : RadioCategory.of(s) + " · 直播",
+                        isPlaying: playing, paused: !player.playing,
+                        horizontalPadding: 0,
+                        logo: { RadioLogo(station: s, size: 50, corner671: 12) },
+                        onPlay: { RadioToast.shared.showIf(RadioPlay.tap(s)) })
         .lockedContextMenu { RadioStationMenu(station: s, onRename: { newName = s.name; renaming = s }) }
     }
 
@@ -1051,6 +894,7 @@ struct RadioOrganize557: View {
     @State private var showSort = false
     @State private var renaming: RadioStation?
     @State private var newName = ""
+    @FocusState private var searchFocused803: Bool
 
     private var categories: [String] { RadioCategory.ordered(radio.stations) }
     private var list: [RadioStation] {
@@ -1068,8 +912,10 @@ struct RadioOrganize557: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RadioSearchField(text: $q, warm: true)
-                .padding(.horizontal, 16).padding(.top, 8)
+            // 803 统一搜索框（自带横16）；整理页取消=清词收键盘，不退页（完成钮退页口径不变）
+            RadioSearchField(text: $q, focused: $searchFocused803,
+                             onCancel: { q = ""; searchFocused803 = false })
+                .padding(.top, 8)
             categoryRow
                 .padding(.vertical, 8)
             rows
@@ -1127,9 +973,9 @@ struct RadioOrganize557: View {
         ToolbarItem(placement: .topBarTrailing) {
             Button { dismiss() } label: {
                 Text("完成").font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.03))
+                    .foregroundStyle(RadioStyle.goldInk)
                     .padding(.horizontal, 18).frame(height: 40)
-                    .background(Color(red: 0.95, green: 0.69, blue: 0.30), in: Capsule())
+                    .background(RadioStyle.gold, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -1142,9 +988,9 @@ struct RadioOrganize557: View {
         if !cats.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    RadioChip(title: "全部", on: cat == "全部") { cat = "全部" }
+                    RadioChip(title: "全部", selected: cat == "全部") { cat = "全部" }
                     ForEach(cats, id: \.self) { c in
-                        RadioChip(title: c, on: cat == c) { cat = c }
+                        RadioChip(title: c, selected: cat == c) { cat = c }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -1196,7 +1042,7 @@ struct RadioOrganize557: View {
         return HStack(spacing: 12) {
             Image(systemName: on ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 22))
-                .foregroundStyle(on ? Color(red: 0.95, green: 0.69, blue: 0.30) : Color.white.opacity(0.4))
+                .foregroundStyle(on ? RadioStyle.gold : Color.white.opacity(0.4))
             RadioLogo(station: s, size: 46, corner671: 11)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
@@ -1419,10 +1265,14 @@ struct RadioFavoritesPage: View {
 
     @ToolbarContentBuilder private var toolbarItems672: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button { dismiss() } label: { Image(systemName: "chevron.left") }
-                .foregroundStyle(.white)
-                .hit44(6)
-                .accessibilityLabel("返回")
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 36, height: 36).smokeGlass(Circle()).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hit44(4)
+            .accessibilityLabel("返回")
         }
         ToolbarItem(placement: .principal) {
             Text("电台收藏").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
@@ -1448,18 +1298,18 @@ struct RadioFavoritesPage: View {
         VStack(spacing: 6) {
             Image(systemName: "heart")
                 .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(Color(red: 0.95, green: 0.69, blue: 0.30))
+                .foregroundStyle(RadioStyle.gold)
                 .frame(width: 72, height: 72)
-                .background(Color(red: 0.95, green: 0.69, blue: 0.30).opacity(0.15), in: Circle())
+                .background(RadioStyle.gold.opacity(0.15), in: Circle())
             Text("还没有收藏的电台").font(.system(size: 19, weight: .heavy))
                 .foregroundStyle(.white).padding(.top, 10)
             Text("在播放页点 ♡，或在下面点 ＋").font(.system(size: 13))
                 .foregroundStyle(.white.opacity(0.6))
             NavigationLink(value: MusicRoute.radio(.more)) {
                 Text("去逛逛电台").font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.03))
+                    .foregroundStyle(RadioStyle.goldInk)
                     .padding(.horizontal, 26).frame(height: 44)
-                    .background(Color(red: 0.95, green: 0.69, blue: 0.30), in: Capsule())
+                    .background(RadioStyle.gold, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -1474,21 +1324,19 @@ struct RadioFavoritesPage: View {
     @ViewBuilder private var hotRow672: some View {
         let hot: [RadioStation] = hot672
         if !hot.isEmpty {
-            HStack {
-                Text("热门电台").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                Spacer()
+            // 803 分区标题统一（标题20 bold，trailing 换一批14白0.45；顶距保留672的44）
+            RadioSectionHeader(title: "热门电台", topPadding: 44) {
                 Button("换一批") { withAnimation(.snappy) { shuffleHot672() } }
-                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
+                    .font(.system(size: 14)).foregroundStyle(.white.opacity(0.45))
                     .buttonStyle(.plain)
                     .hit44(6)
             }
-            .padding(.horizontal, 18).padding(.top, 44).padding(.bottom, 12)
-
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .top, spacing: 12) {
                     ForEach(hot) { st in
-                        VStack(spacing: 2) {
-                            RadioLogo(station: st, size: 84, corner671: 16)
+                        // 803 图块统一 RadioStationTile（宽92，台标右下金＋直接收藏不变）
+                        RadioStationTile(name: st.name, detail: RadioCategory.of(st)) { side in
+                            RadioLogo(station: st, size: side, corner671: 20)
                                 .overlay(alignment: .bottomTrailing) {
                                     Button {
                                         withAnimation(.snappy) { radio.toggleFav(st.id) }
@@ -1496,9 +1344,9 @@ struct RadioFavoritesPage: View {
                                     } label: {
                                         Image(systemName: "plus")
                                             .font(.system(size: 13, weight: .heavy))
-                                            .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.03))
+                                            .foregroundStyle(RadioStyle.goldInk)
                                             .frame(width: 28, height: 28)
-                                            .background(Color(red: 0.95, green: 0.69, blue: 0.30), in: Circle())
+                                            .background(RadioStyle.gold, in: Circle())
                                             .shadow(color: .black.opacity(0.4), radius: 3, y: 2)
                                             .frame(width: 44, height: 44, alignment: .bottomTrailing)
                                             .contentShape(Rectangle())
@@ -1507,63 +1355,39 @@ struct RadioFavoritesPage: View {
                                     .offset(x: 6, y: 6)
                                     .accessibilityLabel("收藏 \(st.name)")
                                 }
-                            Text(st.name)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1).padding(.top, 8)
-                            Text(RadioCategory.of(st))
-                                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
-                                .lineLimit(1)
                         }
                         .frame(width: 92)
                     }
                 }
-                .padding(.horizontal, 16).padding(.bottom, 8)
+                .padding(.horizontal, 20).padding(.bottom, 8)
             }
         }
     }
 
-    /// 672 有收藏：四列台标格（点播放，长按菜单取消收藏等照旧）
+    /// 803 有收藏：RadioGrid+RadioStationTile（手机4列，iPad cols672 多列封顶8；
+    /// 点播放，长按菜单取消收藏等照旧，播放中电平保留）
     private var favGrid672: some View {
         let playingId: UUID? = radio.station(for: player.current)?.id
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10), count: cols672),
-                         spacing: 18) {
-            ForEach(radio.favStations) { s in
-                Button { RadioToast.shared.showIf(RadioPlay.tap(s)) } label: {
-                    VStack(spacing: 6) {
-                        GeometryReader { g in
-                            RadioLogo(station: s, size: g.size.width, corner671: 16)
-                                .overlay {
-                                    if playingId == s.id {
-                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                            .stroke(Color(red: 0.95, green: 0.69, blue: 0.30), lineWidth: 2)
-                                    }
-                                }
-                                .overlay(alignment: .bottomTrailing) {
-                                    if playingId == s.id {
-                                        RadioLevel(color: .white, on: player.playing, bars: 4, height: 11)
-                                            .padding(.horizontal, 7).padding(.vertical, 6)
-                                            .background(Color.black.opacity(0.45), in: Capsule())
-                                            .padding(6)
-                                    }
-                                }
+        return RadioGrid(items: radio.favStations, columns: cols672) { s in
+            Button { RadioToast.shared.showIf(RadioPlay.tap(s)) } label: {
+                RadioStationTile(name: s.name, playing: playingId == s.id) { side in
+                    RadioLogo(station: s, size: side, corner671: 20)
+                        .overlay(alignment: .bottomTrailing) {
+                            if playingId == s.id {
+                                RadioLevel(color: .white, on: player.playing, bars: 4, height: 11)
+                                    .padding(.horizontal, 7).padding(.vertical, 6)
+                                    .background(Color.black.opacity(0.45), in: Capsule())
+                                    .padding(6)
+                            }
                         }
-                        .aspectRatio(1, contentMode: .fit)
-                        Text(s.name)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(playingId == s.id
-                                             ? Color(red: 0.95, green: 0.69, blue: 0.30) : .white)
-                            .lineLimit(1).minimumScaleFactor(0.8)
-                            .shadow(color: .black.opacity(0.8), radius: 3, y: 1)
-                    }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .lockedContextMenu { RadioStationMenu(station: s) }
-                .accessibilityLabel(playingId == s.id && player.playing ? "暂停 \(s.name)" : "播放 \(s.name)")
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .lockedContextMenu { RadioStationMenu(station: s) }
+            .accessibilityLabel(playingId == s.id && player.playing ? "暂停 \(s.name)" : "播放 \(s.name)")
         }
-        .padding(16)
+        .padding(.top, 16)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
         }
@@ -1647,10 +1471,14 @@ struct RadioSubsPage: View {
 
     @ToolbarContentBuilder private var toolbarItems672: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button { dismiss() } label: { Image(systemName: "chevron.left") }
-                .foregroundStyle(.white)
-                .hit44(6)
-                .accessibilityLabel("返回")
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 36, height: 36).smokeGlass(Circle()).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hit44(4)
+            .accessibilityLabel("返回")
         }
         ToolbarItem(placement: .principal) {
             VStack(spacing: 1) {
@@ -1660,10 +1488,14 @@ struct RadioSubsPage: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button { adding = true } label: { Image(systemName: "plus") }
-                .foregroundStyle(.white)
-                .hit44(6)
-                .accessibilityLabel("添加订阅")
+            Button { adding = true } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 36, height: 36).smokeGlass(Circle()).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hit44(4)
+            .accessibilityLabel("添加订阅")
         }
     }
 
@@ -1674,9 +1506,9 @@ struct RadioSubsPage: View {
                 .font(.footnote).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
             Button { adding = true } label: {
                 Label("添加订阅", systemImage: "plus").font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.03))
+                    .foregroundStyle(RadioStyle.goldInk)
                     .padding(.horizontal, 17).frame(minHeight: 40)
-                    .background(Color(red: 0.95, green: 0.69, blue: 0.30), in: Capsule())
+                    .background(RadioStyle.gold, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -1692,9 +1524,9 @@ struct RadioSubsPage: View {
         HStack(spacing: 12) {
             Image(systemName: "dot.radiowaves.up.forward")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color(red: 0.95, green: 0.69, blue: 0.30))
+                .foregroundStyle(RadioStyle.gold)
                 .frame(width: 44, height: 44)
-                .background(Color(red: 0.95, green: 0.69, blue: 0.30).opacity(0.18),
+                .background(RadioStyle.gold.opacity(0.18),
                             in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 3) {
                 Text(RadioStore.subTitle(s)).font(.system(size: 16, weight: .bold))
@@ -1739,7 +1571,7 @@ struct RadioSubsPage: View {
             }
             .foregroundStyle(.white)
             .frame(width: 38, height: 38)
-            .background(Color.white.opacity(0.1), in: Circle())
+            .smokeGlass(Circle())   // 803 圆按钮烟灰玻璃
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -1820,9 +1652,9 @@ private struct AddSourceSheet672: View {
                     .onSubmit { submit672() }
                 Button("粘贴") { link = UIPasteboard.general.string ?? link }
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.95, green: 0.69, blue: 0.30))
+                    .foregroundStyle(RadioStyle.gold)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color(red: 0.95, green: 0.69, blue: 0.30).opacity(0.15),
+                    .background(RadioStyle.gold.opacity(0.15),
                                 in: RoundedRectangle(cornerRadius: 10))
                     .buttonStyle(.plain)
                     .hit44(4)
@@ -1854,12 +1686,12 @@ private struct AddSourceSheet672: View {
 
             Button { submit672() } label: {
                 Group {
-                    if busy672 { ProgressView().tint(Color(red: 0.16, green: 0.10, blue: 0.03)) }
+                    if busy672 { ProgressView().tint(RadioStyle.goldInk) }
                     else { Text("添加").font(.system(size: 16, weight: .bold)) }
                 }
                 .frame(maxWidth: .infinity).frame(height: 50)
-                .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.03).opacity(url672 == nil ? 0.6 : 1))
-                .background(Color(red: 0.95, green: 0.69, blue: 0.30).opacity(url672 == nil ? 0.35 : 1),
+                .foregroundStyle(RadioStyle.goldInk.opacity(url672 == nil ? 0.6 : 1))
+                .background(RadioStyle.gold.opacity(url672 == nil ? 0.35 : 1),
                             in: Capsule())
                 .contentShape(Capsule())
             }
@@ -2055,9 +1887,9 @@ struct RadioSleepSheet: View {
             RadioSheetTitle(eyebrow: "SLEEP TIMER", title: "睡眠定时")
             RadioFlow(spacing: 10) {
                 ForEach(options, id: \.self) { m in
-                    RadioChip(title: "\(m) 分钟", on: current == m) { pick(m) }
+                    RadioChip(title: "\(m) 分钟", selected: current == m) { pick(m) }
                 }
-                RadioChip(title: "关闭", on: current == 0) { pick(0) }
+                RadioChip(title: "关闭", selected: current == 0) { pick(0) }
             }
             // 605 去 Spacer: 原靠它把取消钮顶到底, 短内容中间空一截; 改内容自然高定档
             Button { dismiss() } label: {
@@ -2872,17 +2704,23 @@ struct RadioImportSheet: View {
     }
 }
 
-// MARK: - 1.23.559 电台搜索页 / 搜索结果（代码包 11/12，沿用 557 暗色 + 琥珀）
-// 空搜：最近搜索（真历史，可清除）/ 按分类找（真实分类 + 共 N 台）/ 最近收听（真播放记录）。
-// 有词：N 个电台结果组卡（台名命中处琥珀高亮、分类 · 直播 / 正在播、右播放圆钮，
-// 点行播放、长按菜单收藏等）+ 相关分类。搜台名 / 分类 / 频率 / 格式 / 分组（支持拼音）。
+// MARK: - 804 电台搜索页布局（用户 RadioSearchView.swift，803 RadioStyle 组件）
+// VStack spacing0：搜索框顶4 + ScrollView（空状态 按分类找/最近收听四列；
+// 结果 分类横滑条 + N 个电台行）。取消接 800 回电台页（非 dismiss，本页是
+// 底栏搜索 tab 保活页）；801 点空白收键盘、518 右滑返回保留。
+// 数据口径：分类用 RadioCategory 真实分类（固定序 交通/经济/外语/曲艺·戏曲/
+// 文艺/音乐/新闻 + 真实分组 + 其他）；匹配保留既有台名/分类/分组/频率/格式/
+// 拼音（宽于用户示例的名/分类包含）；收藏心/命中金高亮/长按菜单/正在播
+// detail 保留（不丢功能）；最近搜索区块按用户布局移除，历史数据保留不删
+// （record559 仍记录）。FlowLayout 用工程已有同类 RadioFlow（spacing8 换行
+// 逻辑等价），不重复建类型。字号锁定（803 组件内已锁）。
 
 struct RadioSearchView: View {
     @Environment(\.searchActive593) private var searchActive593
     @ObservedObject private var radio = RadioStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @State private var q = ""
-    @State private var width: CGFloat = 393
+    @State private var category: String? = nil
     @State private var history: [String] = []
     @FocusState private var focused: Bool
     /// 台名拼音键缓存（台名 -> 全拼 / 首字母），台增删改名后重算
@@ -2891,6 +2729,8 @@ struct RadioSearchView: View {
     private static let historyKey = "radio.search.history559"
 
     private var trimmed: String { q.trimmingCharacters(in: .whitespaces) }
+    private var isSearching804: Bool { !trimmed.isEmpty || category != nil }
+    private var categories804: [String] { RadioCategory.ordered(radio.stations) }
 
     private func hit(_ s: RadioStation) -> Bool {
         let t: String = trimmed
@@ -2905,48 +2745,59 @@ struct RadioSearchView: View {
         return PinyinKey.match(k, qq)
     }
 
-    private var hits: [RadioStation] { radio.stations.filter(hit) }
+    private var results804: [RadioStation] {
+        radio.stations.filter { s in
+            (category == nil || RadioCategory.of(s) == category) && hit(s)
+        }
+    }
     private var playingId: UUID? { radio.station(for: player.current)?.id }
-    /// 最近收听一行四个：边距 16x2 + 列距 12x3，宽屏内容限宽居中
-    private var side: CGFloat { max((min(width - 32, 640) - 36) / 4, 64) }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    searchBar559
-                    if radio.stations.isEmpty {
-                        empty559("还没有电台", "先在电台页添加电台，再回来搜索")
-                    } else if trimmed.isEmpty {
-                        home559
-                    } else if hits.isEmpty {
-                        empty559("没有找到电台", "换个台名、频率或分类试试")
-                    } else {
-                        results559
+            VStack(spacing: 0) {
+                // 804 搜索框顶 padding 4、整行横16（组件默认）；取消接 800：
+                // 清词+清分类+收键盘+518 通知回电台页
+                RadioSearchField(text: $q, focused: $focused,
+                                 onCancel: {
+                                     q = ""
+                                     category = nil
+                                     focused = false
+                                     NotificationCenter.default.post(name: .harkSearchSwipeBack518, object: nil)
+                                 },
+                                 onSubmit: { record559(trimmed) })
+                    .padding(.top, 4)
+                    .frame(maxWidth: 640)
+                    .frame(maxWidth: .infinity)
+
+                ScrollView {
+                    Group {
+                        if isSearching804 { resultsView804 } else { emptyView804 }
                     }
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 640, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, RadioInset.bottom)
+                .scrollDismissesKeyboard(.immediately)
+                .scrollIndicators(.hidden)
+                .contentMargins(.bottom, 110, for: .scrollContent)   // 804 让出底栏
             }
-            .scrollDismissesKeyboard(.immediately)
-            .scrollIndicators(.hidden)
             .background { RadioBackground() }
             .environment(\.colorScheme, .dark)
             .toolbar(.hidden, for: .navigationBar)
             .radioToastHost()
             .searchSwipeBackRoot518()
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
-            if abs(w - width) > 0.5 { width = w }
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
+            .dynamicTypeSize(.large)
         }
         .onAppear {
             history = UserDefaults.standard.stringArray(forKey: Self.historyKey) ?? []
+            focused = true   // 804 进页弹键盘
         }
         .onChange(of: searchActive593) { _, on in
-            if on { history = UserDefaults.standard.stringArray(forKey: Self.historyKey) ?? [] }
+            // 593 保活页切回本频道搜索时 onAppear 不再触发，激活即聚焦（同 804 意图）
+            if on {
+                history = UserDefaults.standard.stringArray(forKey: Self.historyKey) ?? []
+                focused = true
+            }
         }
         .task(id: radio.stations.map(\.name).joined(separator: "\n")) {
             let names: [String] = Array(Set(radio.stations.map(\.name)))
@@ -2959,161 +2810,69 @@ struct RadioSearchView: View {
         }
     }
 
-    // MARK: 搜索栏（放大镜 + 输入 + 清除 + 取消）
+    // MARK: 空状态：按分类找（FlowLayout 胶囊）+ 最近收听四列图块
 
-    private var searchBar559: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.75))
-                TextField("电台名称、频率或分类", text: $q)
-                    .font(.system(size: 16))
-                    .foregroundStyle(.white)
-                    .tint(RadioVintage.amberLight)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .focused($focused)
-                    .onSubmit { record559(trimmed) }
-                if !q.isEmpty {
-                    Button { q = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.white.opacity(0.55))
-                            .frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.plain)
-                    .hit44(7)   // 663 清除钮 30 触控扩至 44
-                    .accessibilityLabel("清除搜索")
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .radioGlassCapsule(tint: RadioVintage.glassTint)
-            Button("取消") {
-                q = ""
-                focused = false
-            }
-            .font(.system(size: 15))
-            .foregroundStyle(RadioVintage.cream)
-            .buttonStyle(.plain)
-            .frame(minHeight: 44)
-        }
-    }
-
-    // MARK: 空搜首页：最近搜索 / 按分类找 / 最近收听
-
-    @ViewBuilder private var home559: some View {
-        if !history.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("最近搜索").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                    Spacer(minLength: 8)
-                    Button("清除") {
-                        history = []
-                        UserDefaults.standard.removeObject(forKey: Self.historyKey)
-                    }
-                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.5))
-                    .buttonStyle(.plain)
-                    .hit44(6)   // 663 清除文字钮扩命中区（同播客搜索清除先例）
-                }
+    @ViewBuilder private var emptyView804: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            RadioSectionHeader(title: "按分类找", trailing: "共 \(radio.stations.count) 台")
+            if radio.stations.isEmpty {
+                empty559("还没有电台", "先在电台页添加电台，再回来搜索")
+                    .padding(.horizontal, 20)
+            } else {
                 RadioFlow(spacing: 8) {
-                    ForEach(history, id: \.self) { h in
-                        chip559(h, icon: "clock") { q = h }
+                    ForEach(categories804, id: \.self) { c in
+                        RadioChip(title: c) { category = c }
                     }
                 }
+                .padding(.horizontal, 20)
             }
-        }
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("按分类找").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                Spacer(minLength: 8)
-                Text("共 \(radio.stations.count) 台").font(.system(size: 13))
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            RadioFlow(spacing: 8) {
-                ForEach(RadioCategory.ordered(radio.stations), id: \.self) { c in
-                    chip559(c, icon: nil) { q = c }
-                }
-            }
-        }
-        let recents: [RadioStation] = Array(radio.recentStations.prefix(8))
-        if !recents.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("最近收听").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 4),
-                          alignment: .leading, spacing: 16) {
-                    ForEach(recents) { s in
-                        Button {
-                            RadioToast.shared.showIf(RadioPlay.tap(s))
-                        } label: {
-                            VStack(spacing: 7) {
-                                RadioLogo(station: s, size: side)
-                                    .overlay {
-                                        if playingId == s.id {
-                                            RoundedRectangle(cornerRadius: side * 0.2 + 2, style: .continuous)
-                                                .stroke(RadioVintage.amberLight, lineWidth: 2)
-                                                .frame(width: side + 4, height: side + 4)
-                                        }
-                                    }
-                                Text(s.name)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(playingId == s.id ? RadioVintage.amberLight : .white.opacity(0.88))
-                                    .lineLimit(1).minimumScaleFactor(0.8)
-                                    .frame(width: side + 8)
-                            }
-                            .contentShape(Rectangle())
+
+            let recents: [RadioStation] = Array(radio.recentStations.prefix(8))
+            if !recents.isEmpty {
+                RadioSectionHeader(title: "最近收听")
+                RadioGrid(items: recents, columns: 4) { s in
+                    Button {
+                        RadioToast.shared.showIf(RadioPlay.tap(s))
+                    } label: {
+                        RadioStationTile(name: s.name, playing: playingId == s.id) { side in
+                            RadioLogo(station: s, size: side, corner671: 20)
                         }
-                        .buttonStyle(.plain)
-                        .lockedContextMenu { RadioStationMenu(station: s) }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .lockedContextMenu { RadioStationMenu(station: s) }
+                    .accessibilityLabel(playingId == s.id && player.playing ? "暂停 \(s.name)" : "播放 \(s.name)")
                 }
             }
         }
     }
 
-    private func chip559(_ title: String, icon: String?, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            HStack(spacing: 5) {
-                if let icon {
-                    Image(systemName: icon).font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                Text(title).font(.system(size: 14)).foregroundStyle(.white)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 34)
-            .radioGlassCapsule(tint: RadioVintage.glassTint)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .hit44(5)   // 663 搜索胶囊 34 触控扩至 44
-    }
+    // MARK: 结果：分类横滑条 + N 个电台行（无大卡片，行间分割线）
 
-    // MARK: 搜索结果：N 个电台组卡 + 相关分类
-
-    @ViewBuilder private var results559: some View {
-        let list: [RadioStation] = hits
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(list.count) 个电台").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-            VStack(spacing: 0) {
-                ForEach(Array(list.enumerated()), id: \.element.id) { pair in
-                    if pair.offset > 0 {
-                        Rectangle().fill(Color.white.opacity(0.12)).frame(height: 0.5)
-                            .padding(.leading, 70)
+    @ViewBuilder private var resultsView804: some View {
+        let list: [RadioStation] = results804
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    RadioChip(title: "全部", selected: category == nil) { category = nil }
+                    ForEach(categories804, id: \.self) { c in
+                        RadioChip(title: c, selected: category == c) { category = c }
                     }
-                    resultRow559(pair.element)
                 }
+                .padding(.horizontal, 20)
             }
-            .radioGlass(20, tint: RadioVintage.glassTint)
-        }
-        let related: [String] = RadioCategory.ordered(list)
-        if !related.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("相关分类").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                RadioFlow(spacing: 8) {
-                    ForEach(related, id: \.self) { c in
-                        chip559(c, icon: nil) { q = c }
+            .padding(.top, 14)
+
+            RadioSectionHeader(title: "\(list.count) 个电台")
+
+            if list.isEmpty {
+                empty559("没有找到电台", "换个台名、频率或分类试试")
+                    .padding(.horizontal, 20)
+            } else {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { pair in
+                        if pair.offset > 0 { RadioRowDivider() }
+                        resultRow559(pair.element)
                     }
                 }
             }
@@ -3122,50 +2881,14 @@ struct RadioSearchView: View {
 
     private func resultRow559(_ s: RadioStation) -> some View {
         let playing: Bool = playingId == s.id
-        return HStack(spacing: 12) {
-            Button {
-                record559(trimmed)
-                RadioToast.shared.showIf(RadioPlay.tap(s))
-            } label: {
-                HStack(spacing: 12) {
-                    RadioLogo(station: s, size: 44)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(highlight559(s.name))
-                                .font(.system(size: 15, weight: .semibold))
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                            if radio.isFav(s.id) {
-                                Image(systemName: "heart.fill").font(.system(size: 11))
-                                    .foregroundStyle(Color(red: 1, green: 0.42, blue: 0.46))
-                            }
-                        }
-                        Text(sub559(s, playing: playing))
-                            .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6))
-                            .lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    Spacer(minLength: 4)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Button {
-                record559(trimmed)
-                RadioToast.shared.showIf(RadioPlay.tap(s))
-            } label: {
-                Image(systemName: playing && player.playing ? "pause.fill" : "play.fill")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-                    .offset(x: playing && player.playing ? 0 : 1.5)
-                    .frame(width: 40, height: 40)
-                    .radioGlassCircle(tint: RadioVintage.glassTint)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .hit44(2)
-            .accessibilityLabel(playing && player.playing ? "暂停" : "播放")
-        }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+        return RadioStationRow(name: s.name, detail: sub559(s, playing: playing),
+                               isPlaying: playing, paused: !player.playing,
+                               favorite: radio.isFav(s.id), highlight: trimmed,
+                               logo: { RadioLogo(station: s, size: 50, corner671: 12) },
+                               onPlay: {
+                                   record559(trimmed)
+                                   RadioToast.shared.showIf(RadioPlay.tap(s))
+                               })
         .lockedContextMenu { RadioStationMenu(station: s) }
     }
 
@@ -3175,20 +2898,6 @@ struct RadioSearchView: View {
             return cat + " · 正在播：" + t
         }
         return cat + " · 直播"
-    }
-
-    /// 台名里命中搜索词的部分琥珀高亮（代码包 12）
-    private func highlight559(_ name: String) -> AttributedString {
-        var out = AttributedString(name)
-        out.foregroundColor = .white
-        let t: String = trimmed
-        guard !t.isEmpty, let r = name.range(of: t, options: .caseInsensitive) else { return out }
-        let lo: Int = name.distance(from: name.startIndex, to: r.lowerBound)
-        let hi: Int = name.distance(from: name.startIndex, to: r.upperBound)
-        let start: AttributedString.Index = out.index(out.startIndex, offsetByCharacters: lo)
-        let end: AttributedString.Index = out.index(out.startIndex, offsetByCharacters: hi)
-        out[start..<end].foregroundColor = RadioVintage.amberLight
-        return out
     }
 
     private func record559(_ term: String) {
@@ -3215,5 +2924,6 @@ struct RadioSearchView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 30)
         .radioGlass(19, tint: RadioVintage.glassTint)
+        .dynamicTypeSize(.large)
     }
 }

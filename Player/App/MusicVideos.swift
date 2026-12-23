@@ -125,7 +125,7 @@ struct MusicMVTile: View {
                                 }
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background { MusicRowStaticSurface(shape: Capsule(), tint: Color.black.opacity(0.25)) }
+                                .background { MusicRowStaticSurface(shape: Capsule(), tint: Color.black.opacity(0.45)) }   // 809 白字时长牌底加深，亮画面/白底页不白压白
                                 .padding(8)
                             }
                         }

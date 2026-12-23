@@ -394,6 +394,7 @@ final class LiveCaptioner: ObservableObject {
 
 struct LiveCaptionOverlay: View {
     @ObservedObject var captioner: LiveCaptioner
+    var controlsVisible: Bool = false   // 814 控件显示时字幕抬高避开底栏
     @ObservedObject private var style = SubtitleStyle.shared
     private func f(_ size: Double, _ w: Font.Weight) -> Font {
         let sz = size * style.scale / 100
@@ -419,10 +420,11 @@ struct LiveCaptionOverlay: View {
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .background(.black.opacity(style.background ? style.backgroundOpacity : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .padding(.horizontal, 24)
-                .padding(.bottom, 36)
+                .padding(.bottom, controlsVisible ? 110 : 24)   // 814 用户值
             }
         }
         .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.2), value: controlsVisible)
         .animation(.easeOut(duration: 0.15), value: captioner.original)
     }
 }

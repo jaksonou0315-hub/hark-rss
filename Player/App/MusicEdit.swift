@@ -122,13 +122,6 @@ extension MusicStore {
     }
 }
 
-/// 专辑长按菜单（顺序见 TrackMenu）
-struct MusicAlbumMenu: View {
-    var album: MusicAlbum
-    var onSelect: (() -> Void)? = nil
-    var body: some View { TrackMenu(tracks: album.tracks, onSelect: onSelect, album: album) }
-}
-
 /// 专辑编辑标签：专辑名 / 专辑艺人 / 年份
 struct MusicAlbumEditSheet: View {
     var album: MusicAlbum

@@ -355,6 +355,9 @@ struct FavoriteSourcesView: View {
             }
             .environment(\.colorScheme, .light)   // 758 文件源全线浅色外观
             .environment(\.isWhitePage758, true)   // 手动白底（SourceHomeBackground761）补标记给 glassRows
+            .tint(.black)   // 809 手动白底漏钉 tint：音乐/阅读分段扫描转圈、推入页工具栏原继承根部白 tint 白压白
+            .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/状态栏深字（同 whitePage758）
+            .preferredColorScheme(.light)   // 809 状态栏深字（主页导航栏隐藏同样）
             .dynamicTypeSize(.large)   // 759 字号锁定不跟系统文字大小
         }
     }
@@ -705,7 +708,11 @@ struct FavoriteFilesSearchView: View {
             .searchable(text: $q, prompt: "收藏文件夹里的文件名")
             // 791 白底收藏搜索漏钉 tint：系统取消钮继承根部 .tint(.white) 白压白（同 785 全局搜索修法）
             .environment(\.colorScheme, .light)
-            .tint(.primary)
+            .environment(\.isWhitePage758, true)   // 809 根部补标记（videoHome 只挂 List，toast overlay 吃不到）
+            .tint(.black)   // 808 显式黑，同全局搜索
+            .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/状态栏深字
+            .preferredColorScheme(.light)   // 809 状态栏深字
+            .dynamicTypeSize(.large)   // 809 字号锁定（videoHome 只锁 List 内，标题/搜索框漏锁）
             .onChange(of: q) { _, _ in refresh() }
             // search only what is already indexed: crawling every starred folder on open listed hundreds of
             // folders in a row and risked the drives' rate limits (风控). Re-indexing is a deliberate tap.
@@ -719,6 +726,7 @@ struct FavoriteFilesSearchView: View {
                 }
             }
             .searchSwipeBackRoot518()
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         }
     }
 

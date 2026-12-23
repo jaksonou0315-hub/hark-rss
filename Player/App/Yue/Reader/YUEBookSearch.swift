@@ -92,6 +92,7 @@ struct YUEBookSearchSheet: View {
             .onDisappear { task?.cancel() }
         }
         .searchSwipeBack518 { dismiss() }
+        .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         // 605 初始空态约180(导航栏44+搜索框+繁简开关行), 固定200档不空; 结果出来不自动长高
         // (防键盘顶起时跳动), 用户上拉 large 看结果。档位集合恒定, 无状态切换跳变。
         .sheetSize623(.fixed)   // 623 搜索结果固定62%

@@ -1,6 +1,16 @@
 import SwiftUI
 import ImageIO
 
+/// 796 开屏盖着期间为 true：首页 hero 轮播暂停自动切换、停在第一张，
+/// 落位图与下层 hero 同一张同位置，淡出不重影；开屏结束才开始轮播计时。
+private struct SplashActive796Key: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var splashActive796: Bool {
+        get { self[SplashActive796Key.self] }
+        set { self[SplashActive796Key.self] = newValue }
+    }
+}
+
 /// 786 海报墙落位开屏（按用户 PosterWallSplash 代码）：先慢 → 快 → 慢，再放大落在首页大图上。
 /// 入口 ZStack 首页在下先加载；hero = 首页轮播第一张（同 LaunchShuffle salt 1 口径），
 /// 海报只读本地 PosterCache 磁盘缓存，不联网；没图/海报不足 8 张直接进首页。点按跳过。
@@ -39,6 +49,8 @@ struct PosterWallSplash: View {
             let landY = heroTop + heroHeight / 2
 
             ZStack {
+                // 796 黑底恒不透明（原整层 opacity 跟 shown 淡入，头 0.3 秒首页透出来）；
+                // 只海报墙淡入，落位后黑底才退、露出下层同位置 hero。
                 Color(red: 0.05, green: 0.05, blue: 0.055)
                     .opacity(landed ? 0 : 1)
 
@@ -46,8 +58,9 @@ struct PosterWallSplash: View {
                     .scaleEffect(landed ? landScale : 1)
                     .rotationEffect(.degrees(landed ? 0 : tilt))
                     .position(x: screenW / 2, y: (landed ? landY : startY) + drift)
+                    .opacity(shown ? 1 : 0)
             }
-            .opacity(shown && !gone ? 1 : 0)
+            .opacity(gone ? 0 : 1)
         }
         .ignoresSafeArea()
         .contentShape(Rectangle())
@@ -134,24 +147,28 @@ enum SplashImages786 {
         return out
     }
 
-    /// 后台读图：hero 候选逐个试本地缓存，都没有就返回 nil（入口直接进首页，不联网等图）
-    nonisolated static func load791(heroURLs: [URL]) -> (hero: UIImage, posters: [UIImage])? {
-        guard let hero = heroURLs.lazy.compactMap({ PosterCache.readDisk($0) }).first else { return nil }
-        let posters = verticalPosters786(16)
-        guard posters.count >= 8 else { return nil }
-        return (hero, posters)
+    /// 796 hero 单独读：候选逐个试本地缓存，返回图与命中的 URL（入口把图种进
+    /// PosterCache 内存，首页 hero 首帧同步命中、不出胶片占位）。都没有返回 nil。
+    nonisolated static func heroImage796(heroURLs: [URL]) -> (image: UIImage, url: URL)? {
+        for u in heroURLs {
+            if let img = PosterCache.readDisk(u) { return (img, u) }
+        }
+        return nil
     }
 
-    /// 海报磁盘缓存里随机挑竖图（宽 < 高 × 0.8），缩到 800 px 并预解码（原 BootVideo.libraryPosters 口径）
+    /// 海报磁盘缓存里随机挑竖图（宽 < 高 × 0.8），缩到 480 px 并预解码。
+    /// 796：原 800px×16 张串行解码是开屏迟到主因之一；墙上 tile 显示 120pt，
+    /// 480px（@3x 360px 以上）足够，解码量约降到三分之一。不依赖片库，
+    /// 入口与等片库并行跑。
     nonisolated static func verticalPosters786(_ n: Int) -> [UIImage] {
         let files = ((try? FileManager.default.contentsOfDirectory(at: PosterCache.dir, includingPropertiesForKeys: nil)) ?? []).shuffled()
         var out: [UIImage] = []
-        for u in files.prefix(n * 4) {
+        for u in files.prefix(n * 3) {
             guard out.count < n, let src = CGImageSourceCreateWithURL(u as CFURL, nil),
                   let pr = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
                   let w = pr[kCGImagePropertyPixelWidth] as? Int, let h = pr[kCGImagePropertyPixelHeight] as? Int,
                   Double(w) < Double(h) * 0.8 else { continue }
-            let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 800]
+            let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 480]
             if let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, o as CFDictionary) {
                 let img = UIImage(cgImage: cg)
                 out.append(img.preparingForDisplay() ?? img)

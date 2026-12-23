@@ -33,8 +33,8 @@ enum YUEFollowStyle: String, CaseIterable, Identifiable {
 /// 音色目录：组装 VoiceOption、查当前音色、切换音色
 @MainActor
 enum YUEVoiceCatalog {
-    static let palette: [UInt32] = [0xE57373, 0x64B5F6, 0x81C784, 0xFFB74D, 0xBA68C8,
-                                    0x4DB6AC, 0xF06292, 0x7986CB, 0xA1887F, 0x4FC3F7]
+    static let palette: [UInt32] = [0xB45A5A, 0x437AA6, 0x538055, 0x986D2E, 0xA15AAD,
+                                    0x36817A, 0xBF4E74, 0x6772AC, 0x867169, 0x337D9E]   // 810 保色相加深，白字对比≥4.6
 
     /// 按音色标识固定取色（FNV-1a，不用 hashValue，避免每次启动变色）
     static func color(for key: String) -> UInt32 {
@@ -126,7 +126,7 @@ struct YUEVoiceAvatar: View {
             .font(.system(size: size * 0.42, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(Circle().fill(LinearGradient(colors: [Color(hex: option.avatarHex).opacity(0.75), Color(hex: option.avatarHex)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .background(Circle().fill(Color(hex: option.avatarHex)))   // 810 去0.75浅端渐变，整圆≥4.6
             .overlay(Circle().stroke(.white.opacity(0.55), lineWidth: 1.5))
             .shadow(color: Color(hex: option.avatarHex).opacity(0.35), radius: 6, y: 3)
     }
@@ -161,7 +161,7 @@ struct YUEVoicePickerView: View {
     // 1.23.417 奶油暖底照定版图
     private let ink = Color(red: 0.32, green: 0.19, blue: 0.10)
     private let subInk = Color(red: 0.55, green: 0.38, blue: 0.24)
-    private let peach = Color(red: 0.85, green: 0.52, blue: 0.38)
+    private let peach = Color(red: 0.65, green: 0.40, blue: 0.29)   // 810 peach加深，白字2.82→4.6
 
     var body: some View {
         NavigationStack {
@@ -242,7 +242,7 @@ struct YUEVoicePickerView: View {
                             .foregroundStyle(tab == t ? Color.white : ink)
                             .background {
                                 if tab == t {
-                                    Capsule().fill(LinearGradient(colors: [peach.opacity(0.85), peach], startPoint: .top, endPoint: .bottom))
+                                    Capsule().fill(peach)   // 810 去0.85浅端
                                         .shadow(color: peach.opacity(0.4), radius: 6, y: 3)
                                 }
                             }

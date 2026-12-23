@@ -112,6 +112,9 @@ struct SourcesView: View {
             } message: { Text("这个来源的收藏文件夹、媒体库/音乐/阅读条目和缓存会一起移除，登录信息也会删掉；源文件本身不受影响，之后要重新添加并登录、重新扫描。") }
             .environment(\.colorScheme, .light)   // 758 服务器/文件源浏览全线浅色外观
             .environment(\.isWhitePage758, true)   // 手动白底补标记给 glassRows
+            .tint(.black)   // 809 手动白底漏钉 tint：文件源模式工具栏＋/下拉转圈继承根部白 tint 白压白
+            .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/状态栏深字（同 whitePage758）
+            .preferredColorScheme(.light)   // 809 状态栏深字（工具栏隐藏的服务器主页同样）
             .dynamicTypeSize(.large)   // 760 字号锁定不跟系统文字大小变
         }
     }
@@ -424,6 +427,8 @@ struct FolderView: View {
         .navigationBarTitleDisplayMode(.inline)
         .environment(\.colorScheme, .light)   // 760 白底统一
         .environment(\.isWhitePage758, true)   // 手动白底补标记给 glassRows
+        .tint(.black)   // 809 sourcePage759 只挂 List 分支：工具栏⋯/返回/加载转圈/错误重试/类型胶囊 accent 原继承根部白 tint 白压白
+        .toolbarColorScheme(.light, for: .navigationBar)   // 809 导航/状态栏深字
         .dynamicTypeSize(.large)   // 760 字号锁定
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -882,6 +887,8 @@ struct SourceEditor: View {
             .navigationTitle(source.kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .environment(\.colorScheme, .light)   // 760 白底统一（sheet 不继承外层浅色）
+            .tint(.black)   // 809 sourcePage759 只挂表单内层：工具栏取消/保存/保存中转圈原继承根部白 tint 白压白
+            .toolbarColorScheme(.light, for: .navigationBar)   // 809 导航/状态栏深字
             .dynamicTypeSize(.large)   // 760 字号锁定
             .toolbar {
                 // 711 保存/登录中禁用取消，防异步落盘后提示挂已关闭的表单
@@ -1016,8 +1023,8 @@ struct SourceEditor: View {
         HStack(spacing: 12) {
             Text(label).font(.system(size: 17)).foregroundStyle(.primary).frame(width: 64, alignment: .leading)
             Group {
-                if secure { SecureField("", text: text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.3))) }
-                else { TextField("", text: text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.3))) }
+                if secure { SecureField("", text: text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.45))) }
+                else { TextField("", text: text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.45))) }
             }
             .multilineTextAlignment(.trailing)
             .foregroundStyle(.primary)

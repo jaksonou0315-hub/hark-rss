@@ -431,6 +431,8 @@ final class PosterCache {
         return nil
     }
     func cached(_ u: URL) -> UIImage? { mem.object(forKey: u as NSURL) }
+    /// 796 开屏已解码的 hero 图种进内存缓存：首页 PosterImage 首帧同步命中，不出占位
+    func seed796(_ img: UIImage, _ u: URL) { if cached(u) == nil { remember(img, u) } }
     private func remember(_ img: UIImage, _ u: URL) {
         mem.setObject(img, forKey: u as NSURL, cost: Int(img.size.width * img.size.height * img.scale * img.scale * 4))
     }

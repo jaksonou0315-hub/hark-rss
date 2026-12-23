@@ -77,17 +77,36 @@ extension View {
 
 /// 1.23.261 所有面板（抽屉 / 菜单）共用骨架：标题行固定在上，内容可滚动，可选固定底栏；内边距 16。
 /// 外层容器（CPPlayerScreen）负责固定尺寸、毛玻璃底、圆角与出现方式。
+/// 815 侧边面板内嵌旧面板内容时去掉自带标题行（容器已有标题/关闭），trailing 保留
+private struct CPPanelBare815Key: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var cpPanelBare815: Bool {
+        get { self[CPPanelBare815Key.self] }
+        set { self[CPPanelBare815Key.self] = newValue }
+    }
+}
+
 struct CPPanelPage<Content: View, Trailing: View, Footer: View>: View {
     let title: String
     let subtitle: String
     let onClose: () -> Void
     var spacing: CGFloat = 12
+    @Environment(\.cpPanelBare815) private var bare815
     @ViewBuilder var trailing: () -> Trailing
     @ViewBuilder var content: () -> Content
     @ViewBuilder var footer: () -> Footer
 
     var body: some View {
         VStack(alignment: .leading, spacing: CPLayout.headerSpacing) {
+            if bare815 {
+                HStack(spacing: 10) {
+                    Spacer(minLength: 8)
+                    trailing()
+                }
+            } else {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: CPLayout.titleSize, weight: .semibold)).lineLimit(1)
@@ -106,6 +125,7 @@ struct CPPanelPage<Content: View, Trailing: View, Footer: View>: View {
                 .accessibilityLabel("关闭面板")
                 .hit44(5)
             }
+            }
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: spacing) {
                     content()
@@ -115,7 +135,7 @@ struct CPPanelPage<Content: View, Trailing: View, Footer: View>: View {
             .scrollBounceBehavior(.basedOnSize)
             footer()
         }
-        .padding(CPLayout.padding)
+        .padding(bare815 ? 0 : CPLayout.padding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white)
     }
@@ -267,6 +287,9 @@ struct CPPanelView: View {
             cpSelectableRow(icon: "magnifyingglass", title: "搜索字幕", detail: "字幕搜索中心", selected: false) {
                 vm.togglePanel(.subtitles)
             }
+            cpSelectableRow(icon: "waveform", title: "音轨选择", detail: "当前：\(vm.audioStatus)", selected: false) {
+                vm.togglePanel(.audio)
+            }
         }
     }
 
@@ -390,8 +413,12 @@ struct CPPanelView: View {
     private var morePanel: some View {
         CPPanelPage(title: "更多功能", subtitle: "系统级播放能力", onClose: { vm.closePanel() }, spacing: 0) {
             cpSectionLabel("操作").padding(.top, 2)
-            cpSelectableRow(icon: "airplayvideo", title: "AirPlay 投屏", detail: "调用系统 AirPlay 路由", selected: false) {
-                vm.statusMessage = "AirPlay 设备选择请使用 AVRoutePickerView 系统控件。"
+            cpSelectableRow(icon: "airplayvideo", title: "AirPlay 投屏", detail: "点右上角投屏按钮选设备", selected: false) {
+                vm.closePanel()
+                vm.statusMessage = "点右上角投屏按钮选择 AirPlay 设备。"
+            }
+            cpSelectableRow(icon: "rectangle.portrait", title: "画面设置", detail: "画面比例、填充、旋转", selected: false) {
+                vm.togglePanel(.display)
             }
             if let c = vm.controller {
                 // 785 画中画只接了 VLC/MPV（SamplePiP）；原生内核没 attach，点了没反应，改成明说
@@ -459,14 +486,35 @@ struct CPSubtitleSettingsPanel: View {
     @ObservedObject var vm: CPPlayerViewModel
     @ObservedObject var c: PlayerController
     @ObservedObject var captioner: LiveCaptioner
+    /// 815 侧面板字幕页签下方只挂多出功能（副字幕 / AI 翻译 / 搜索导入），轨道与同步走用户新行式
+    var extrasOnly815 = false
     @State private var subtitleSearch = ""
 
     private var aiOn: Bool { UserDefaults.standard.object(forKey: "ai.enabled") as? Bool ?? true }
     private var aiTranslateOn: Bool { UserDefaults.standard.object(forKey: "aitr.enabled") as? Bool ?? true }
 
     var body: some View {
+        if extrasOnly815 {
+            VStack(alignment: .leading, spacing: 0) {
+                secondaryRows
+                translateRows
+                addSubtitleRows815
+            }
+            .foregroundStyle(.white)
+            .onAppear { if subtitleSearch.isEmpty { subtitleSearch = c.searchQuery } }
+        } else {
+            fullPanel815
+        }
+    }
+
+    private var fullPanel815: some View {
         CPPanelPage(title: "字幕", subtitle: "当前：\(vm.subtitleStatus)", onClose: { vm.closePanel() }, spacing: 0) {
-            cpSectionLabel("选择字幕").padding(.top, 2)
+            cpSectionLabel("音频").padding(.top, 2)
+            cpSelectableRow(icon: "waveform", title: "音轨选择", detail: "当前：\(vm.audioStatus)", selected: false) {
+                vm.togglePanel(.audio)
+            }
+            Divider().overlay(.white.opacity(0.1)).padding(.vertical, 6)
+            cpSectionLabel("选择字幕")
             cpSelectableRow(icon: "captions.bubble", title: "关闭字幕", detail: "隐藏所有字幕", selected: vm.selectedSubtitleTrackID == nil) {
                 vm.selectSubtitleTrack(nil)
             }
@@ -498,28 +546,33 @@ struct CPSubtitleSettingsPanel: View {
             cpSelectableRow(icon: "textformat", title: "字幕样式", detail: "颜色、大小、粗细、描边、背景、位置、字体", selected: false) {
                 vm.sheet = .subtitleStyle
             }
-            Divider().overlay(.white.opacity(0.1)).padding(.vertical, 6)
-            cpSectionLabel("添加字幕")
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                TextField("搜索字幕语言或片源", text: $subtitleSearch)
-                    .font(.system(size: 13))
-                    .textInputAutocapitalization(.never)
-                    .onSubmit { openSearch() }
-                Button("搜索") { openSearch() }
-                    .font(.system(size: 12, weight: .semibold))
-            }
-            .padding(12)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-            .padding(.vertical, 6)
-            if c.request.source.kind != .local, !c.request.source.kind.isMediaServer {
-                importButton("从网盘导入（视频所在文件夹）", icon: "externaldrive.badge.icloud") { CloudSubPicker.present(c) }
-            }
-            importButton(c.request.source.kind == .local ? "导入字幕（SRT / ASS / VTT …）" : "从本机文件导入（SRT / ASS / VTT …）", icon: "folder") {
-                SubFilePicker.present { u in c.loadLocalSub(u) }
-            }
+            addSubtitleRows815
         }
         .onAppear { if subtitleSearch.isEmpty { subtitleSearch = c.searchQuery } }
+    }
+
+    @ViewBuilder private var addSubtitleRows815: some View {
+        Divider().overlay(.white.opacity(0.1)).padding(.vertical, 6)
+        cpSectionLabel("添加字幕")
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+            TextField("搜索字幕语言或片源", text: $subtitleSearch)
+                .tapBlankDismissKeyboard801()   // 801 点空白收键盘
+                .font(.system(size: 13))
+                .textInputAutocapitalization(.never)
+                .onSubmit { openSearch() }
+            Button("搜索") { openSearch() }
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .padding(12)
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.vertical, 6)
+        if c.request.source.kind != .local, !c.request.source.kind.isMediaServer {
+            importButton("从网盘导入（视频所在文件夹）", icon: "externaldrive.badge.icloud") { CloudSubPicker.present(c) }
+        }
+        importButton(c.request.source.kind == .local ? "导入字幕（SRT / ASS / VTT …）" : "从本机文件导入（SRT / ASS / VTT …）", icon: "folder") {
+            SubFilePicker.present { u in c.loadLocalSub(u) }
+        }
     }
 
     private func openSearch() {
@@ -657,6 +710,7 @@ struct CPDanmakuSettingsPanel: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.55))
                 TextField("搜索弹幕内容", text: $danmakuSearch)
+                    .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                     .font(.system(size: 13))
             }
             .padding(11)

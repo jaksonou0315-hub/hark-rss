@@ -879,6 +879,7 @@ struct HomeView: View {
     @State private var buildGen = 0
     @State private var bgDirty = false
     @State private var heroSync = HeroSync()
+    @Environment(\.splashActive796) private var splashActive796   // 796 开屏期轮播暂停
     @State private var scrollTopInset: CGFloat? = nil   // 1.23.254 海报顶边贴屏幕顶
     @Namespace private var detailNS      // 1.23.252 海报 ↔ 详情页 zoom 转场
 
@@ -894,7 +895,7 @@ struct HomeView: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 26) {
-                            HeroCarousel(items: shelves.hero, sync: heroSync, topInset: scrollTopInset)
+                            HeroCarousel(items: shelves.hero, sync: heroSync, topInset: scrollTopInset, paused796: splashActive796)
                             banners
                             continueRow
                             wideRow("最近更新", shelves.recent)
@@ -1269,6 +1270,9 @@ struct HeroCarousel: View {
     /// 1.23.254：ScrollView 实际给内容加的顶部内边距（onScrollGeometryChange 量到的）。
     /// 原来固定减 safeTop，返回页面后有时内边距变成 0，海报就被多推上去一截（用户 IMG_5453）
     var topInset: CGFloat? = nil
+    /// 796 开屏盖着期间暂停自动轮播并停在第一张（落位图同张同位，淡出不重影）；
+    /// 开屏结束 paused 变 false，计时从头开始。品牌页不传、照常轮播。
+    var paused796 = false
     @State private var page = 0
     @State private var logos: [String: URL] = [:]
     @State private var metas: [String: TMDBDetails] = [:]
@@ -1328,9 +1332,16 @@ struct HeroCarousel: View {
                     if let id = TMDB.detailsId(it), let d = await TMDB.details(id: id, tv: it.isTV) { metas[it.id] = d }   // 1.23.168 本地 NFO 条目用 NFO/路径里的 tmdb id
                 }
             }
-            .task(id: items.count) {
+            .onChange(of: paused796) { _, p in
+                // 796 开屏开始/期间 items 换批（preview→完整片库）也钉回第一张，
+                // 与开屏落位图对齐；无动画，下层在黑盖下不露面
+                if p, page != 0 { var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { page = 0 } }
+            }
+            .task(id: "\(items.count)-\(paused796)") {
+                guard !paused796 else { return }   // 796 开屏期不计时，结束才从头 7 秒
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 7_000_000_000)
+                    if Task.isCancelled { return }
                     if items.count > 1 { withAnimation(.easeInOut(duration: 0.6)) { page = (page + 1) % items.count } }
                 }
             }
@@ -2284,7 +2295,7 @@ struct LibrarySearchView: View {
             // 785 白底搜索页只设了浅色环境、没钉 tint，系统取消钮继承根部
             // .tint(.white) 白压白看不见；钉深 tint（浅色环境 primary=黑）。
             // 挂在 navigationDestination 之前，推入的详情页不继承此 tint。
-            .tint(.primary)
+            .tint(.black)   // 808 显式黑（primary 工具栏解析成白，取消钮白压白）
             .onChange(of: q) { _, _ in runSearch() }
             .onSubmit(of: .search) { remember(q) }
             .onAppear { if picks.isEmpty { shuffle() } }
@@ -2308,8 +2319,13 @@ struct LibrarySearchView: View {
                 }
             }
             .searchSwipeBackRoot518()
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         }
         .environment(\.colorScheme, .light)   // 758 搜索页浅色外观
+        .environment(\.isWhitePage758, true)   // 809 手动白底补标记给 glassRows/共用件
+        .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/状态栏深字（详情页自钉 dark 不串）
+        .preferredColorScheme(.light)   // 809 状态栏深字
+        .dynamicTypeSize(.large)   // 809 字号锁定不跟系统文字大小变
         .environment(\.detailZoomNS, detailNS)
     }
 }

@@ -270,6 +270,9 @@ struct AlbumScrapeResults: View {
     @State private var searched = false
     @State private var match: [String: (Int, Int)] = [:]
     @State private var songsCache: [String: [AlbumSong]] = [:]
+    @Environment(\.colorScheme) private var scheme809   // 809 白底状态绿/橙字加深，深底原系统色
+    private var green809: Color { scheme809 == .dark ? Color.green : Color(red: 0.05, green: 0.45, blue: 0.15) }
+    private var orange809: Color { scheme809 == .dark ? Color.orange : Color(red: 0.72, green: 0.38, blue: 0) }
 
     var body: some View {
         List { Group {
@@ -285,7 +288,8 @@ struct AlbumScrapeResults: View {
         .navigationTitle("搜索专辑")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $q, prompt: "专辑名、歌手")
-        .tint(.primary)   // 791 专辑刮削同手动刮削：取消钮随浅/深环境，不白压白
+        .tapBlankDismissKeyboard801()   // 801 点空白收键盘
+        // 808 不再 tint(.primary)（工具栏解析成白）；取消钮随 musicSheetPage785 宿主 tint：白页黑、深页白
         .onSubmit(of: .search) { search() }
         .task {
             guard !searched, q.isEmpty else { return }
@@ -304,12 +308,12 @@ struct AlbumScrapeResults: View {
                 Text(h.title).font(.headline).lineLimit(1)
                 Text(([h.artist] + [h.year.map { "\($0)" }, h.count.map { "\($0) 首" }].compactMap { $0 }).joined(separator: " · "))
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                Text(h.source).font(.caption).foregroundStyle(.green)
+                Text(h.source).font(.caption).foregroundStyle(green809)
             }
             Spacer(minLength: 6)
             if let m = match[h.id] {
                 Text("\(m.0)/\(m.1) 首对上").font(.caption.weight(.semibold))
-                    .foregroundStyle(m.0 == m.1 && m.1 == album.tracks.count ? Color.green : Color.orange)
+                    .foregroundStyle(m.0 == m.1 && m.1 == album.tracks.count ? green809 : orange809)
             }
         }
     }
@@ -345,6 +349,8 @@ struct AlbumPairView: View {
     @State private var loading = true
     @State private var busy: String?
     @State private var note: String?
+    @Environment(\.colorScheme) private var scheme809   // 809 白底刮削警告黄字看不见，浅色改深橙、深底原黄
+    private var warn809: Color { scheme809 == .dark ? Color.yellow : Color(red: 0.72, green: 0.42, blue: 0) }
 
     private func local(_ id: String?) -> MusicTrack? { id.flatMap { i in album.tracks.first { $0.id == i } } }
     private func fileName(_ t: MusicTrack) -> String { t.file.name }
@@ -397,11 +403,11 @@ struct AlbumPairView: View {
                     if let d = p.song.duration { Text(MusicScrape.clock(d)).font(.caption).foregroundStyle(.secondary) }
                 }
                 Text(t.map { "← " + fileName($0) } ?? "没有对应文件").font(.caption)
-                    .foregroundStyle(warn ? Color.yellow : Color.secondary).lineLimit(1)
+                    .foregroundStyle(warn ? warn809 : Color.secondary).lineLimit(1)
             }
             Spacer()
             Image(systemName: p.ok ? "checkmark.circle.fill" : "xmark.circle")
-                .foregroundStyle(p.ok ? Color.green : warn ? Color.yellow : Color.secondary)
+                .foregroundStyle(p.ok ? (scheme809 == .dark ? Color.green : Color(red: 0.05, green: 0.45, blue: 0.15)) : warn ? warn809 : Color.secondary)
         }
         .contentShape(Rectangle())
     }

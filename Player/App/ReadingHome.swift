@@ -666,12 +666,15 @@ struct ReadingCoverView: View {
             if let img {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
-                Rectangle().fill(.clear).glassCard(16)
+                // 809 无封面占位原透明玻璃+白字，在白底全局搜索/浅纸面上白压白；
+                // 改暖瓷砖底+ink字，深底页上作浅色占位封面同样可读
+                Rectangle().fill(Color(red: 0.937, green: 0.886, blue: 0.812))
                 if book.format == .txt || book.format == .epub {
                     Text(book.title).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(4)
-                        .foregroundStyle(.white.opacity(0.9)).padding(10)
+                        .foregroundStyle(Color(red: 0.165, green: 0.122, blue: 0.09)).padding(10)
                 } else {
-                    Image(systemName: "photo.on.rectangle").font(.title2).foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "photo.on.rectangle").font(.title2)
+                        .foregroundStyle(Color(red: 0.55, green: 0.45, blue: 0.36))
                 }
             }
         }
@@ -1519,11 +1522,11 @@ struct EbookBookDetailView: View {
                 Text(p == nil ? "开始阅读" : (done ? "重新阅读" : "继续阅读"))
                     .font(.system(size: 20, weight: .semibold, design: .serif)).foregroundStyle(.white)
                 if let cur, !cur.isEmpty, !done {
-                    Text(cur).font(.caption).foregroundStyle(.white.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(cur).font(.caption).foregroundStyle(.white)   // 810 副字去0.85.lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             .frame(maxWidth: .infinity).frame(height: 62)
-            .background(Capsule().fill(LinearGradient(colors: [Color(red: 0.96, green: 0.66, blue: 0.30), ReadingHomeView.amber],
+            .background(Capsule().fill(LinearGradient(colors: [Color(red: 0.60, green: 0.41, blue: 0.19), Color(red: 0.63, green: 0.39, blue: 0.13)],   // 810 继续阅读钮橙加深，白字1.98/2.87→4.6
                                                       startPoint: .leading, endPoint: .trailing)))
             .shadow(color: ReadingHomeView.amber.opacity(0.40), radius: 14, x: 0, y: 7)
             .contentShape(Capsule())

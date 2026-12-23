@@ -555,6 +555,7 @@ struct ShelfView: View {
     @State private var managing576 = false
     @State private var selected576: Set<UUID> = []
     @State private var confirmBatchRemove576 = false
+    @State private var scrolled797 = false   // 797 滚动后顶部衬底渐显，封面残片不露状态栏/胶囊下
 
     init(mode470: MangaShelfMode470 = .home, initialTab470: Int = 0,
          initialQuery470: String = "", initialShowSearch470: Bool = false,
@@ -620,11 +621,36 @@ struct ShelfView: View {
                 if abs(w - shelfWidth442) > 0.5 { shelfWidth442 = w }
             }
         }
-        .overlay(alignment: .top) {   // 626 主页/更多顶钮固定安全区顶+6、左右16，不随滚动
-            Group {
-                if mode470 == .home { homeTopBar575 } else { moreTopBar470 }
+        .onScrollGeometryChange(for: CGFloat.self) { g in
+            min(max((g.contentOffset.y + g.contentInsets.top).rounded(), 0), 64)
+        } action: { _, y in
+            // 797 胶囊随滚动同速上移（ReadingChannel 读偏移），衬底滚过40渐显；只主页报
+            if mode470 == .home, ReadingRoot790.shared.comicScroll797 != y {
+                ReadingRoot790.shared.comicScroll797 = y
             }
-            .padding(.horizontal, 16).padding(.top, 6)
+            let scrolled = y > 40
+            if scrolled != scrolled797 { withAnimation(.easeOut(duration: 0.2)) { scrolled797 = scrolled } }
+        }
+        .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
+        .tapBlankDismissKeyboard801()   // 801 点空白收键盘
+        .overlay(alignment: .top) {   // 626 主页/更多顶钮固定安全区顶+6、左右16，不随滚动
+            ZStack(alignment: .top) {
+                // 797 滚动顶部衬底：纸面色渐隐盖住滚到状态栏/顶钮/胶囊下的封面残片；
+                // 未滚动全透明不遮页头，衬在顶钮之下（钮与胶囊清晰），不吃点击
+                LinearGradient(stops: [
+                    .init(color: Color(red: 0.985, green: 0.980, blue: 0.965).opacity(0.96), location: 0),
+                    .init(color: Color(red: 0.985, green: 0.980, blue: 0.965).opacity(0.92), location: 0.55),
+                    .init(color: Color(red: 0.985, green: 0.980, blue: 0.965).opacity(0), location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                .frame(height: 120)
+                .opacity(scrolled797 ? 1 : 0)
+                .allowsHitTesting(false)
+                .ignoresSafeArea(edges: .top)
+                Group {
+                    if mode470 == .home { homeTopBar575 } else { moreTopBar470 }
+                }
+                .padding(.horizontal, 16).padding(.top, 6)
+            }
         }
         .background(MangaPaperBackground())
         .overlay {

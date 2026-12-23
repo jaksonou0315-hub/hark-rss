@@ -770,13 +770,15 @@ struct AudiobookHome: View {
         .hit44(12)   // 663 排序小字扩命中区
     }
 
+    /// 802 五颗筛选胶囊等宽均分一屏完整露出（原横滑 fixedSize，
+    /// 系统大字体下总宽溢出、最后一颗「收藏」被屏切；440 屏内容宽 408，
+    /// 间距 8×4 后每颗 75.2，390 屏每颗 65.2，三字 15pt 约 45 不挤）
     private func filterChips() -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(AudiobookFilter.allCases) { f in filterChip(f) }
-            }
+        HStack(spacing: 8) {
+            ForEach(AudiobookFilter.allCases) { f in filterChip(f) }
         }
-        .scrollIndicators(.hidden)
+        .frame(maxWidth: 560, alignment: .leading)   // iPad 不拉成巨胶囊
+        .dynamicTypeSize(.large)   // 802 字号锁定，不跟系统文字大小变
     }
 
     private func filterChip(_ f: AudiobookFilter) -> some View {
@@ -785,13 +787,18 @@ struct AudiobookHome: View {
             withAnimation(.easeInOut(duration: 0.25)) { filter = f }
         } label: {
             Text(f.title).font(.system(size: 15, weight: on ? .semibold : .regular))   // 664 筛选胶囊
-                .fixedSize()
+                .lineLimit(1).minimumScaleFactor(0.8)
                 .foregroundStyle(on ? Color.black : Color.white.opacity(0.8))
-                .padding(.horizontal, 14).frame(height: fullLibrary ? 34 : 34 * compactK)
+                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity)
+                .frame(height: fullLibrary ? 34 : 34 * compactK)
                 .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.10)))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
         .hit44(max(1, (44 - 34 * compactK) / 2))   // 663 筛选胶囊扩命中区
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     @ViewBuilder private func shelfCard(_ b: MusicAlbum, accent: Color, row: String = "bshelf", fullStyle: Bool = false, compact: Bool = false) -> some View {
@@ -2331,6 +2338,7 @@ struct AudiobookSearchView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
             .searchSwipeBackRoot518()
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width560) > 0.5 { width560 = w }

@@ -815,7 +815,7 @@ struct MusicHomeV2: View {
                     ForEach(list) { a in
                         NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: nil) }
                             .buttonStyle(MusicHomeAlbumPressStyle(plainShadow: true))   // 644 去封面细边/白影
-                            .lockedContextMenu { MusicAlbumMenu(album: a) }
+                            .albumLongPress807(a)   // 807 长按底部弹窗
                     }
                 }
             } else {
@@ -824,7 +824,7 @@ struct MusicHomeV2: View {
                         ForEach(list) { a in
                             NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: 72) }   // 1.23.305 最近添加封面约屏宽 20%（4 张+露下一张）
                                 .buttonStyle(MusicHomeAlbumPressStyle(plainShadow: true))   // 644 去封面细边/白影
-                                .lockedContextMenu { MusicAlbumMenu(album: a) }
+                                .albumLongPress807(a)   // 807 长按底部弹窗
                         }
                     }
                     .padding(.horizontal, 16)
@@ -842,7 +842,7 @@ struct MusicHomeV2: View {
             ZStack(alignment: .bottomLeading) {
                 MusicCover(cover: a.cover, size: side, corner: 14, gen: (a.title, a.artist))
                     .musicZoomSource(a.id, row: "recent", corner: 14)
-                LinearGradient(colors: [.clear, Color.black.opacity(0.55)],
+                LinearGradient(colors: [.clear, Color.black.opacity(0.68)],   // 809 封面白字渐隐加深，亮封面不白压白
                                startPoint: .center, endPoint: .bottom)
                     .frame(width: side, height: side * 0.55)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1261,7 +1261,7 @@ struct MusicHomeFlowHero: View {
         } label: { face }
         .buttonStyle(MusicHomeAlbumPressStyle(pressedScale: 0.96, pressedOpacity: 0.88, pressedDamping: 0.65, plainShadow: true, pressFeedback: isCenter && !isDragging683))
         .disabled(isCenter && a.tracks.isEmpty)
-        .lockedContextMenu { MusicAlbumMenu(album: a) }
+        .albumLongPress807(a)   // 807 长按底部弹窗
         .accessibilityAddTraits(isCenter ? .isSelected : [])
         .accessibilityHint(isCenter ? "点按播放这张专辑" : "滑动切换到这张专辑")
         .accessibilityLabel("\(a.title)，\(a.artist)")

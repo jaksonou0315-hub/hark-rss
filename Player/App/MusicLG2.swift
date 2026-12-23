@@ -325,16 +325,24 @@ enum MusicLGAlbumSort: String, CaseIterable, Identifiable {
 
     static func latest(_ a: MusicAlbum) -> Date { a.tracks.compactMap(\.added).max() ?? .distantPast }
 
-    func apply(_ list: [MusicAlbum]) -> [MusicAlbum] {
+    /// 812 默认方向（同改前 apply 方向：名称/歌手升序，年份/最近添加降序）
+    var defaultAscending: Bool { self == .name || self == .artist }
+
+    func apply(_ list: [MusicAlbum], ascending: Bool? = nil) -> [MusicAlbum] {
+        let asc = ascending ?? defaultAscending
         switch self {
-        case .name: return list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case .name: return list.sorted { asc
+            ? $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            : $0.title.localizedStandardCompare($1.title) == .orderedDescending }
         case .artist: return list.sorted {
             let c = $0.artist.localizedStandardCompare($1.artist)
-            return c != .orderedSame ? c == .orderedAscending : $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        case .year: return list.sorted { ($0.year ?? 0) > ($1.year ?? 0) }
+            if c != .orderedSame { return asc ? c == .orderedAscending : c == .orderedDescending }
+            let t = $0.title.localizedStandardCompare($1.title)
+            return asc ? t == .orderedAscending : t == .orderedDescending }
+        case .year: return list.sorted { asc ? ($0.year ?? 0) < ($1.year ?? 0) : ($0.year ?? 0) > ($1.year ?? 0) }
         case .added:
             let keyed: [(MusicAlbum, Date)] = list.map { ($0, Self.latest($0)) }
-            return keyed.sorted { $0.1 > $1.1 }.map { $0.0 }
+            return keyed.sorted { asc ? $0.1 < $1.1 : $0.1 > $1.1 }.map { $0.0 }
         }
     }
 }
@@ -344,14 +352,24 @@ enum MusicLGSongSort: String, CaseIterable, Identifiable {
     case name = "名称", artist = "歌手", year = "年份", added = "最近添加"
     var id: String { rawValue }
 
-    func apply(_ list: [MusicTrack]) -> [MusicTrack] {
+    /// 812 默认方向（同改前 apply 方向）
+    var defaultAscending: Bool { self == .name || self == .artist }
+
+    func apply(_ list: [MusicTrack], ascending: Bool? = nil) -> [MusicTrack] {
+        let asc = ascending ?? defaultAscending
         switch self {
-        case .name: return list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case .name: return list.sorted { asc
+            ? $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            : $0.title.localizedStandardCompare($1.title) == .orderedDescending }
         case .artist: return list.sorted {
             let c = $0.artist.localizedStandardCompare($1.artist)
-            return c != .orderedSame ? c == .orderedAscending : $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        case .year: return list.sorted { ($0.year ?? 0) > ($1.year ?? 0) }
-        case .added: return list.sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
+            if c != .orderedSame { return asc ? c == .orderedAscending : c == .orderedDescending }
+            let t = $0.title.localizedStandardCompare($1.title)
+            return asc ? t == .orderedAscending : t == .orderedDescending }
+        case .year: return list.sorted { asc ? ($0.year ?? 0) < ($1.year ?? 0) : ($0.year ?? 0) > ($1.year ?? 0) }
+        case .added: return list.sorted { asc
+            ? ($0.added ?? .distantPast) < ($1.added ?? .distantPast)
+            : ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
         }
     }
 }
@@ -374,7 +392,7 @@ struct MusicLGTrackCard: View {
         HStack(spacing: 12) {
             Button { if sel { select?.toggle() } else { action() } } label: {
                 HStack(spacing: 12) {
-                    if sel { MusicCheck(on: select?.picked == true) }
+                    if sel { MusicCheck(on: select?.picked == true, ink806: ink806) }
                     MusicCover(cover: track.cover, size: MusicLG.rowCover, corner: 9).musicCoverRim(9)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(track.title).font(.system(size: 13.5, weight: .medium))  .lineLimit(1).minimumScaleFactor(0.75) // 1.23.545 定高行收一号字保垂直居中不贴边
@@ -419,11 +437,12 @@ struct AlbumTrackRow: View {
     var select: MusicSelect? = nil
     var height: CGFloat? = nil
     var albumArtist606: String? = nil   // 606 次行只在曲目歌手与专辑歌手不同时显示（Feat. 等）
+    var ink806: Color? = nil   // 806 专辑页按封面明暗显式传墨色，不只靠 colorScheme 环境
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var offline = MusicOffline.shared
     @Environment(\.colorScheme) private var scheme739   // 739 专辑页浅底黑字，其余深色页不变
-    private var ink739: Color { scheme739 == .dark ? .white : .black }
+    private var ink739: Color { ink806 ?? (scheme739 == .dark ? .white : .black) }
 
     var body: some View {
         let now: Bool = player.current?.id == track.id
@@ -450,7 +469,7 @@ struct AlbumTrackRow: View {
             if sel { MusicCheck(on: select?.picked == true) }
             Group {
                 if now {
-                    MusicLGBars(playing: player.playing)
+                    MusicLGBars(playing: player.playing, color: ink739)   // 806 正在播小柱随墨色
                 } else {
                     Text(number.map(String.init) ?? "").font(.system(size: 15)).monospacedDigit().foregroundStyle(ink739.opacity(0.45))   // 739
                 }
@@ -463,7 +482,7 @@ struct AlbumTrackRow: View {
                     Text(ArtistAlias.display(track.artist)).font(.system(size: 12)).foregroundStyle(ink739.opacity(0.55)).lineLimit(1).truncationMode(.tail)   // 739 741 恢复被注释吞的截断
                 }
                 if now {
-                    MusicClockView { e in MusicHairline(frac: e / max(player.duration, 1)) }
+                    MusicClockView { e in MusicHairline(frac: e / max(player.duration, 1), color: ink739) }   // 806 进度细线随墨色
                         .padding(.top, 2)
                 }
             }

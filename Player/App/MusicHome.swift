@@ -275,7 +275,7 @@ struct MusicChartSection: View {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.bar.xaxis").font(.system(size: 25)).foregroundStyle(.tertiary)
                     Text("\(period.rawValue)还没有播放记录").font(.system(size: 13.5, weight: .medium)).foregroundStyle(.secondary)
-                    Text("听过的歌会按次数排在这里").font(.system(size: 12)).foregroundStyle(.tertiary)
+                    Text("听过的歌会按次数排在这里").font(.system(size: 12)).foregroundStyle(full ? Color.black.opacity(0.55) : Color.secondary)   // 809 整页白底副字黑55%（原 tertiary 黑~30%太淡）
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 22)
                 .background {   // 781 整页白底浅灰卡，主页节原玻璃不变
@@ -315,6 +315,7 @@ struct MusicChartSection: View {
             Spacer(minLength: 6)
             periodBar
         }
+        .dynamicTypeSize(.large)   // 802 字号锁定，大字体下胶囊行不溢出切边
         .padding(.top, 12)
     }
 
@@ -384,7 +385,7 @@ struct MusicChartSection: View {
             if !full && list.count > 6 {
                 Button { withAnimation { expanded.toggle() } } label: {
                     Text(expanded ? "收起" : "展开前 \(min(20, list.count)) 名")
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.white)
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.black)   // 808 排行白底展开钮黑字（原白字压白胶囊）
                         .padding(.horizontal, 16).frame(height: 28).musicGlassCapsule()
                         .frame(height: 44).contentShape(Rectangle())
                 }
@@ -642,7 +643,7 @@ struct MusicRecentAlbumsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.plain)
-                        .lockedContextMenu { MusicAlbumMenu(album: a) }
+                        .albumLongPress807(a)   // 807 长按底部弹窗
                     }
                 }
             }

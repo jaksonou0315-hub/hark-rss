@@ -87,6 +87,7 @@ private struct PodSearchCore561: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
             .scrollIndicators(.hidden)
         }
         .sheet(item: $result676) { r in

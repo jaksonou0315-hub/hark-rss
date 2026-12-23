@@ -384,49 +384,85 @@ struct YUEBridgeGate<Content: View>: View {
 /// 原 App 是整个 App，没有「返回」；这里全屏弹出，在主页 / 书库根页从屏幕左边缘向右滑退出（不加任何可见控件）。
 struct YUEEbookChannel: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass799
     @ObservedObject private var bottomHide734 = YUEBottomHide734.shared   // 734 选择模式藏底栏
     @State private var showSearch752 = false   // 752 电子书内搜索，只搜电子书
+    /// 799 手机底栏真 TabView 当前项：-1 电子书（根 tab 号 0–3 与搜索 4 只作拦截动作，
+    /// 永不真选中，点按即退出全屏切根 tab / 打开电子书内搜索，行为同 490）
+    @State private var tab799 = -1
 
     var body: some View {
-        YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
-            // 1.23.490 底部菜单统一影视同款（原先电子书全屏无底部菜单、左缘右滑退出，滑动退出保留）：
-            // 电子书为当前项，媒体库/文件源/服务器/设置/搜索点按退出全屏并切根 tab。
-            // safeAreaInset 占高约 70，主页一页预算按可用高走（弹性间距吸收/小屏等比缩放），仍一页不滚动；
-            // 阅读器是 fullScreenCover 盖在上面，沉浸页无菜单不变。
-            .harkBottomMenu490(items: [
-                HarkBottomMenuItem490(id: "ebook", title: "电子书", icon: "book.fill", selected: true) {},
-                HarkBottomMenuItem490(id: "library", title: "媒体库", icon: "play.rectangle.fill", selected: false) {
-                    HarkRootMenu490.switchTab(0); dismiss()
-                },
-                HarkBottomMenuItem490(id: "files", title: "文件源", icon: "folder", selected: false) {
-                    HarkRootMenu490.switchTab(1); dismiss()
-                },
-                HarkBottomMenuItem490(id: "servers", title: "服务器", icon: "server.rack", selected: false) {
-                    HarkRootMenu490.switchTab(2); dismiss()
-                },
-                HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {
-                    HarkRootMenu490.switchTab(3); dismiss()
-                },
-], onSearch: { showSearch752 = true }, hidden: bottomHide734.hidden) // 669/734 奶油底衬+渐隐删除，只留玻璃胶囊
+        Group {
+            if sizeClass799 == .regular {
+                // 799 iPad 保留 490 自绘胶囊：系统 TabView 在 iPad 底栏浮到顶部中央，
+                // 会与阅读频道电子书/漫画胶囊重叠；影视 iPad 同为顶部栏但无此胶囊。
+                // 手机端（用户截图口径）走下面真 TabView 与影视完全同款。
+                YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
+                    .harkBottomMenu490(items: [
+                        HarkBottomMenuItem490(id: "ebook", title: "电子书", icon: "book.fill", selected: true) {},
+                        HarkBottomMenuItem490(id: "library", title: "媒体库", icon: "play.rectangle.fill", selected: false) {
+                            HarkRootMenu490.switchTab(0); dismiss()
+                        },
+                        HarkBottomMenuItem490(id: "files", title: "文件源", icon: "folder", selected: false) {
+                            HarkRootMenu490.switchTab(1); dismiss()
+                        },
+                        HarkBottomMenuItem490(id: "servers", title: "服务器", icon: "server.rack", selected: false) {
+                            HarkRootMenu490.switchTab(2); dismiss()
+                        },
+                        HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {
+                            HarkRootMenu490.switchTab(3); dismiss()
+                        },
+                    ], onSearch: { showSearch752 = true }, hidden: bottomHide734.hidden)
+            } else {
+                tabView799
+            }
+        }
             .environmentObject(YUEBridge.library)
             .environmentObject(YUEBridge.stats)
             .fullScreenCover(isPresented: $showSearch752) {
                 EbookSearch752().environmentObject(YUEBridge.library).environmentObject(YUEBridge.stats).dynamicTypeSize(.large)
             }
             .task { YUEBridge.start() }
-            .overlay(alignment: .leading) {
-                Color.clear
-                    .frame(width: 14)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global).onEnded { v in
-                        // 795 只查本频道根标记：原扫全窗口导航栈，阅读频道两态保活同挂时
-                        // 隐藏态深栈会挡住当前态根页右滑退出（串扰）
-                        if v.translation.width > 70, abs(v.translation.height) < 120,
-                           ReadingRoot790.shared.ebookAtRoot || MYZBridge.visibleAtRoot795() { dismiss() }
-                    })
-                    .ignoresSafeArea()
+            .searchSwipeBackCover813(enabled: { ReadingRoot790.shared.ebookAtRoot || MYZBridge.visibleAtRoot795() }) { dismiss() }   // 813 整页跟手滑出，根标记口径 795 不变
+    }
+
+    /// 799 手机电子书底栏与影视完全同款：不再自绘仿制胶囊，直接用根视图同款
+    /// 系统 TabView（iOS 26 液态玻璃主胶囊 + 右侧独立搜索圆、选中高亮胶囊、
+    /// expandedTabBar684 始终展开不缩小 + searchTabSelection 搜索独立圆，
+    /// noBars669 去色块/滚动边缘模糊，全部与 RootView 同一口径）。
+    /// 条目比影视多「电子书」当前项（行为不变）：媒体库/文件源/服务器/设置
+    /// 点按拦截选择、退出全屏切根 tab；搜索 role 点按拦截、打开 752 电子书内
+    /// 搜索（只搜小说，返回原页），四项与搜索永不真选中、内容为空占位。
+    /// 主页/书架/收藏/我的书籍/继续阅读在电子书 tab 的导航栈内底栏恒显；
+    /// 详情页/选择模式经 bottomHide734 计数器藏栏（详情与书架页另挂
+    /// toolbar tabBar 隐藏双保险，同影视 DetailView 口径）；阅读器 cover 无栏。
+    private var tabView799: some View {
+        TabView(selection: Binding(
+            get: { tab799 },
+            set: { new in
+                switch new {
+                case -1:
+                    tab799 = -1
+                case 4:
+                    showSearch752 = true   // 752 只搜电子书，不进全局搜索
+                default:
+                    HarkRootMenu490.switchTab(new); dismiss()
+                }
+            })) {
+            Tab("电子书", systemImage: "book.fill", value: -1) {
+                YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
             }
+            Tab("媒体库", systemImage: "play.rectangle.fill", value: 0) { Color.clear }
+            Tab("文件源", systemImage: "folder", value: 1) { Color.clear }
+            Tab("服务器", systemImage: "server.rack", value: 2) { Color.clear }
+            Tab("设置", systemImage: "gearshape", value: 3) { Color.clear }
+            Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { Color.clear }
+        }
+        .expandedTabBar684()   // 与 RootView 同：始终展开 + 搜索独立圆
+        .noBars669()           // 与 RootView 同：去顶底色块/滚动边缘模糊
+        .toolbar(bottomHide734.hidden ? .hidden : .visible, for: .tabBar)
+        .preferredColorScheme(.light)   // 奶油浅底配浅色玻璃（同影视白底页口径）
+        .tint(Color(red: 0.165, green: 0.122, blue: 0.09))   // StudyChrome ink #2A1F17，选中项深字
     }
 }
 

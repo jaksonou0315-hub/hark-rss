@@ -311,6 +311,8 @@ struct CoverPickerView: View {
             .tint(.white)
             .dynamicTypeSize(.large)
             .navigationTitle("选择封面")
+            .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
             .alert("封面保存失败", isPresented: $failed) { Button("好", role: .cancel) {} }

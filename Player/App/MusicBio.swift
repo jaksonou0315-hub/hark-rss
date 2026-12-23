@@ -262,10 +262,11 @@ private struct BioFullSheet: View {
 /// 歌手页底部「关于」卡；没有简介整块不显示
 struct ArtistAboutCard: View {
     var name: String
+    var ink806: Color? = nil   // 806 歌手页按背景明暗显式传墨色
     @State private var r: MusicBioResult?
     @State private var full = false
     @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底黑字
-    private var ink738: Color { scheme738 == .dark ? .white : .black }
+    private var ink738: Color { ink806 ?? (scheme738 == .dark ? .white : .black) }
     var body: some View {
         Group {
             if let t = r?.text {
@@ -315,10 +316,11 @@ struct ArtistAboutCard: View {
 struct AlbumBlurb: View {
     var title: String
     var artist: String
+    var ink806: Color? = nil   // 806 专辑页按封面明暗显式传墨色
     @State private var r: MusicBioResult?
     @State private var full = false
     @Environment(\.colorScheme) private var scheme739   // 739 专辑页浅底黑字
-    private var ink739: Color { scheme739 == .dark ? .white : .black }
+    private var ink739: Color { ink806 ?? (scheme739 == .dark ? .white : .black) }
     var body: some View {
         Group {
             if let t = r?.text {

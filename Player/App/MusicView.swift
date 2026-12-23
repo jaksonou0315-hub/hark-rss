@@ -107,7 +107,8 @@ struct MusicRowStaticCircle: View {
             .foregroundStyle(on && white781 ? Color.white : (white781 ? Color.black : Color.white))
             .frame(width: size, height: size)
             .contentShape(Circle())
-            .musicRowStaticCircle(on: on)
+            // 809 白底选中白图标须配深底（原 surface 白底 on 只黑10%，白压白）；深底原样
+            .musicRowStaticCircle(on: on, tint: on && white781 ? Color.black.opacity(0.85) : nil)
     }
 }
 
@@ -375,6 +376,9 @@ struct MusicHomeView: View {
     @State private var picked: Set<String> = []
     /// 1.23.114 歌手多选合并
     @State private var artistPick: Set<String>? = nil
+    @State private var artistFilter811: ArtistFilter = .all   // 811 歌手横排分类
+    @ObservedObject private var regions811 = MusicRegions.shared   // 811 地区分类（严格判定既有结果）
+    @State private var artistRegionCache811 = MusicDerivedCache<[String: MusicRegion]>()
     @State private var askMerge = false
     @State private var deleteGroups: [MusicDeleteGroup] = []
     @State private var askDelete = false
@@ -393,6 +397,9 @@ struct MusicHomeView: View {
     /// 1.23.279 参考图 08 / 09 / 10：歌曲 / 专辑 / MV 页的排序胶囊（只改显示顺序；"" = 原来的顺序）
     @AppStorage("music.songSort") private var songSortRaw = MusicLGSongSort.name.rawValue
     @AppStorage("music.albumGridSort") private var albumSortRaw = ""
+    // 812 排序方向（点已选胶囊切换升/降，点新项回该项默认方向）
+    @AppStorage("music.songSortAsc") private var songSortAsc = true
+    @AppStorage("music.albumGridSortAsc") private var albumSortAsc = true
     @State private var mvSort = "全部"
     /// 1.23.279 歌单页右上 ＋（参考图 11）：新建歌单的输入框在 MusicPlaylistsSection 里
     @State private var newPlaylist = false
@@ -514,7 +521,7 @@ struct MusicHomeView: View {
         .navigationTitle(radio ? "电台" : podcast ? "播客" : (channelKinds.contains(kind) ? kind.title : "音乐"))
         .navigationBarTitleDisplayMode(channelOn || bookPage ? .inline : .automatic)     // 1.23.272 有声书首页顶部是「晚上好」大标题，导航栏标题改小
         .toolbar(.visible, for: .navigationBar)
-        .tint(podcast ? PodAddTheme.ink : (isMusic781 ? Color.primary : Color.white))   // 781 音乐白底顶栏深字；播客深棕、电台/有声书白不变
+        .tint(podcast ? PodAddTheme.ink : (isMusic781 ? Color.black : Color.white))   // 808 音乐白底顶栏显式黑（primary 工具栏解析成白看不见）；播客深棕、电台/有声书白不变
         .modifier(MusicPageMark(light785: isMusic781 || podcast))   // 785 音乐白页/播客奶油页迷你条深字，电台/有声书深底白字
         .toolbar {
             // 1.23.282 通道胶囊放到导航栏中间（返回键和右上 ⋯ 之间），按可用宽度整体缩小
@@ -538,7 +545,7 @@ struct MusicHomeView: View {
             // 1.23.530 子页左上返回（回音乐主页）；搜索页不显示
             if !isChannelHome && !isSearchPage {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { withAnimation { tab = 5 } } label: { Image(systemName: "chevron.left") }
+                    Button { withAnimation { tab = 5 } } label: { Image(systemName: "chevron.left").foregroundStyle(isMusic781 ? Color.black : Color.white) }   // 808 白底返回黑箭头、深底白不变
                         .accessibilityLabel("返回")
                 }
             }
@@ -577,7 +584,7 @@ struct MusicHomeView: View {
                         showHomeMenu552.toggle()
                         if !showHomeMenu552 { homeExpand552 = nil }
                     }
-                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("更多")
+                } label: { Image(systemName: "ellipsis.circle").foregroundStyle(Color.black) }.accessibilityLabel("更多")   // 808 音乐白底三点黑
                 } else if bookPage {
                 // 1.23.555 有声书首页 ⋯ 改底部弹窗（深紫，HTML 1_有声书首页）
                 Button {
@@ -1213,14 +1220,16 @@ struct MusicHomeView: View {
     /// 标题下的数量（真实数）；artists/albums 每次访问都要分组排序，缓存到曲库变化为止
     private var tabCount: String? {
         let key = MusicLibKey.mix([tab, MusicLibKey.tracks(store.tracks), bookStore.tracks.count,
-                                   store.mvs.count, user.playlists.count, MusicStore.allFolders.count])
+                                   store.mvs.count, user.playlists.count, MusicStore.allFolders.count,
+                                   tab == 1 ? artistFilter811.rawValue.hashValue : 0,
+                                   tab == 1 ? regions811.regionRevision : 0, tab == 1 ? q.hashValue : 0])   // 811 歌手数量跟随筛选
         return countCache.get(key) { computeTabCount() }
     }
 
     private func computeTabCount() -> String? {
         switch tab {
         case 0: return "\(MusicLG.count(store.nonOSTAlbums643.count)) 张"   // 643 专辑页不含 OST，数量同步
-        case 1: return "\(MusicLG.count(store.artists.count)) 位"
+        case 1: return "\(MusicLG.count(artistShown811.count)) 位"   // 811 数量跟随筛选
         case 2: return "\(MusicLG.count(store.musicTracks.count)) 首"
         case 4: return "\(user.playlists.count) 个"
         case 6: return "\(MusicLG.count(store.mvs.count)) 个"
@@ -1349,12 +1358,20 @@ struct MusicHomeView: View {
         }
     }
 
-    /// 597 专辑排序胶囊：自然宽左对齐、无图标（包内四颗）；再点选中的回到原顺序，功能不变
+    /// 597 专辑排序胶囊（包内四颗）；812 居中版：放得下居中、箭头占位，
+    /// 点已选切换升/降、点新项设默认方向（原再点回原顺序改此口径，用户代码③）
     /// 638 专辑页/639 OST 页 .sort-chips 未选平淡底白10%无亮边（复用 flat637）、选中白底 #111
     private func albumSortChips597(flat638: Bool = false) -> some View {
         MusicSubChips597(items: MusicLGAlbumSort.allCases.map(\.rawValue),
-                         selected: albumSort?.rawValue, flat637: flat638) { raw in
-            albumSortRaw = albumSortRaw == raw ? "" : raw
+                         selected: albumSort?.rawValue, flat637: flat638,
+                         ascending: albumSortAsc) { raw in
+            withAnimation(.snappy(duration: 0.25)) {
+                if raw == albumSortRaw { albumSortAsc.toggle() }
+                else {
+                    albumSortRaw = raw
+                    albumSortAsc = MusicLGAlbumSort(rawValue: raw)?.defaultAscending ?? true
+                }
+            }
         }
     }
 
@@ -1362,7 +1379,7 @@ struct MusicHomeView: View {
     /// 排序胶囊/网格/点按进专辑/长按菜单与专辑页同一套
     @ViewBuilder private var ostPage585: some View {
         let list = filtered(store.ostAlbums585)
-        let sorted: [MusicAlbum] = albumSort?.apply(list) ?? list
+        let sorted: [MusicAlbum] = albumSort?.apply(list, ascending: albumSortAsc) ?? list
         // 603 按代码包 OST.html：与专辑页同款播放对 + 排序胶囊 + 两列网格
         // 639 OST 页与专辑页统一：播放全部实心白16%（solidPlay630，随机白不变）、
         // 排序未选白10%无亮边（flat638→flat637）；间距 .play-btns 下14/.sort-chips 下16
@@ -1392,10 +1409,10 @@ struct MusicHomeView: View {
     /// 专辑页派生：filter + 排序 + 系列合并，曲库/搜索词/排序/系列开关/多选任一变化才重算
     private var cachedAlbums: (list: [MusicAlbum], items: [MusicGridItem]) {
         let key = MusicLibKey.mix([MusicLibKey.albums(store.nonOSTAlbums643), q.hashValue, albumSortRaw.hashValue,   // 643
-                                   seriesOn ? 1 : 0, selecting ? 1 : 0])
+                                   seriesOn ? 1 : 0, selecting ? 1 : 0, albumSortAsc ? 1 : 0])   // 812 方向进缓存键
         return albumCache.get(key) {
             let list: [MusicAlbum] = filtered(store.nonOSTAlbums643)   // 643 专辑页过滤 OST，播放/随机/排序/系列合并都只含非 OST
-            let sorted: [MusicAlbum] = albumSort?.apply(list) ?? list
+            let sorted: [MusicAlbum] = albumSort?.apply(list, ascending: albumSortAsc) ?? list
             // 1.23.53：Pt./Vol./第N期 这种分期专辑合成「系列」卡；搜索和多选时不合并
             let items: [MusicGridItem] = (selecting || !q.isEmpty || !seriesOn) ? sorted.map { .album($0) } : MusicSeriesIndex.items(sorted)
             return (sorted, items)
@@ -1473,7 +1490,7 @@ struct MusicHomeView: View {
             NavigationLink(value: MusicZoom.route(a.id, "grid")) {
                 if sub597 { tile597 } else { tile }
             }.buttonStyle(.plain)
-                .lockedContextMenu { MusicAlbumMenu(album: a, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil) }
+                .albumLongPress807(a, onSelect: canSelect ? { picked = [a.id]; selecting = true } : nil)   // 807 长按底部弹窗
         }
     }
 
@@ -1496,20 +1513,47 @@ struct MusicHomeView: View {
 
     /// 595 歌手列表取消国家/地区分类，平铺网格（原顺序）；
     /// 642 右上三点与「选择」钮去掉，长按合并（artistTile 长按菜单）保留
+    /// 811 筛选后歌手（搜索词 + 横排分类）；地区走 MusicRegions 严格判定多数票，缓存防逐帧全库遍历
+    private var artistBase811: [MusicArtist] {
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), q.hashValue])
+        return artistCache.get(key) { store.artists.filter { match($0.name) } }
+    }
+    private var artistRegions811: [String: MusicRegion] {
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), regions811.regionRevision])
+        return artistRegionCache811.get(key) { regions811.regions(for: store.artists) }
+    }
+    private var artistFilters811: [ArtistFilter] {
+        let base = artistBase811, map = artistRegions811
+        return ArtistFilter.allCases.filter { f in
+            f == .all || base.contains { f.matches(region: map[$0.name]) }
+        }
+    }
+    private var artistShown811: [MusicArtist] {
+        let map = artistRegions811
+        return artistBase811.filter { artistFilter811.matches(region: map[$0.name]) }
+    }
+
     private var artistList: some View {
         let g = MusicLayout.artistGrid(contentW, hSize, phoneInset: 40 + 28)
         let side: CGFloat = g.side
-        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), q.hashValue])
-        let list: [MusicArtist] = artistCache.get(key) {
-            store.artists.filter { match($0.name) }
-        }
-        // 597 按代码包 2_歌手：4 列、列距 10、行距 18；636 头像去玻璃光环，
-        // 76 圆形照片（小屏按原外径 side+8 收小防溢出列宽）；595 平铺不回退，
-        // 地区标签可选且与 595 冲突，不加（地区分类页不动）；642 选择按钮已去掉。
-        let cols597 = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
+        let filters = artistFilters811
+        let list = artistShown811
+        // 811 用户代码：筛选条上 10（页顶已有 16，条内高 52 含上下留白）、网格列距 12/行距 20、上 12；
+        // 636 头像 76 圆形无环保留，iPad 列数走 artistGrid 现有适配；选择合并态与筛选共存（筛选只缩列表）
+        let cols811 = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
                             count: g.cols.count)
-        return LazyVGrid(columns: cols597, spacing: 18) {
-            ForEach(list) { a in artistTile(a, side: min(76, side + 8)) }
+        return VStack(alignment: .leading, spacing: 0) {
+            ArtistFilterBar(filters: filters, selection: $artistFilter811)
+                .padding(.top, 10)
+                .padding(.horizontal, -16)   // 811 条横滑出血到屏边，胶囊首距仍 20（16 页距+4）
+            LazyVGrid(columns: cols811, spacing: 20) {
+                ForEach(list) { a in artistTile(a, side: min(76, side + 8)) }
+            }
+            .padding(.top, 12)
+            .animation(.smooth(duration: 0.3), value: artistFilter811)
+        }
+        .onChange(of: filters) { _, fs in
+            if !fs.contains(artistFilter811) { artistFilter811 = .all }   // 811 分类无歌手被隐藏时回全部
         }
     }
 
@@ -1577,12 +1621,12 @@ struct MusicHomeView: View {
     /// 有搜索词时不缓存：拼音键是后台异步算的，算好后没有发布信号，缓存会把旧结果钉死。
     private var cachedSongs: (list: [MusicTrack], first: [String: String]) {
         if !q.isEmpty {
-            let list = songSort.apply(store.musicTracks.filter { match($0.title) || match($0.artist) || match($0.album) })
+            let list = songSort.apply(store.musicTracks.filter { match($0.title) || match($0.artist) || match($0.album) }, ascending: songSortAsc)
             return (list, [:])
         }
-        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), songSortRaw.hashValue])
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), songSortRaw.hashValue, songSortAsc ? 1 : 0])   // 812
         return songCache.get(key) {
-            let list = songSort.apply(store.musicTracks)
+            let list = songSort.apply(store.musicTracks, ascending: songSortAsc)
             var first: [String: String] = [:]
             if songSort == .name {
                 for t in list.prefix(3000) {
@@ -1617,8 +1661,18 @@ struct MusicHomeView: View {
                                 onPlay: { player.play(list) },
                                 onShuffle: { player.play(list, shuffled: true) })
                 .padding(.bottom, 14)
+            // 812 居中版排序条：点已选切换升/降、点新项设默认方向
             MusicSubChips597(items: MusicLGSongSort.allCases.map(\.rawValue),
-                             selected: songSort.rawValue, flat637: true) { songSortRaw = $0 }
+                             selected: songSort.rawValue, flat637: true,
+                             ascending: songSortAsc) { raw in
+                withAnimation(.snappy(duration: 0.25)) {
+                    if raw == songSortRaw { songSortAsc.toggle() }
+                    else {
+                        songSortRaw = raw
+                        songSortAsc = MusicLGSongSort(rawValue: raw)?.defaultAscending ?? true
+                    }
+                }
+            }
                 .padding(.bottom, 16)
             songList(list)
         }

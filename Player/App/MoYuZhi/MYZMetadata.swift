@@ -371,6 +371,7 @@ struct MatchView: View {
                 content569
             }
             .scrollDismissesKeyboard(.interactively)
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
             Text("应用后会填入封面、简介和标签，可再修改")
                 .font(.system(size: 13)).foregroundStyle(Ink.muted)
                 .frame(maxWidth: .infinity).padding(.top, 12)
@@ -391,7 +392,7 @@ struct MatchView: View {
                 if !query.isEmpty {
                     Button { query = "" } label: {
                         Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white).frame(width: 18, height: 18)
+                            .foregroundStyle(Ink.ink).frame(width: 18, height: 18)   // 809 清除×原白字压灰圆近白，改墨字
                             .background(Color(red: 0.74, green: 0.74, blue: 0.74), in: Circle())
                     }
                     .buttonStyle(.plain).hit44(13).accessibilityLabel("清除搜索")
@@ -565,6 +566,7 @@ struct MYZEditInfoView: View {
                 .frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         }
         .tint(Ink.ink)
         .onAppear { load569() }
@@ -755,7 +757,7 @@ struct MYZEditInfoView: View {
             if !text.wrappedValue.isEmpty {
                 Button { text.wrappedValue = "" } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.white).frame(width: 18, height: 18)
+                        .foregroundStyle(Ink.ink).frame(width: 18, height: 18)   // 809 清除×原白字压灰圆近白，改墨字
                         .background(Color(red: 0.74, green: 0.74, blue: 0.74), in: Circle())
                 }
                 .buttonStyle(.plain).hit44(13)

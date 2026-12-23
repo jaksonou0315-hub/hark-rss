@@ -148,14 +148,13 @@ struct ArtworkBackground: ViewModifier {
     /// 791 背景明暗回调：歌手/专辑页据此切顶栏（toolbar）深浅，亮封面不再白图标压浅底
     var onDarkChange791: ((Bool) -> Void)? = nil
 
-    @Environment(\.colorScheme) private var systemScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var assets: ArtworkBackgroundAssets?
     @State private var backgroundID = 0
     @State private var foregroundScheme: ColorScheme?
 
     private var palette: ArtworkBackgroundAssets {
-        assets ?? .fallback(dark: systemScheme == .dark)
+        assets ?? .fallback(dark: true)   // 806 兜底恒深灰（785 意图），不读外层浅色环境
     }
 
     func body(content: Content) -> some View {
@@ -164,7 +163,7 @@ struct ArtworkBackground: ViewModifier {
                 GeometryReader { geo in
                     ZStack {
                         // Opaque base so the dissolve never shows through.
-                        ArtworkBackgroundAssets.fallback(dark: systemScheme == .dark).background
+                        ArtworkBackgroundAssets.fallback(dark: true).background   // 806 同上
                         layer(palette, size: geo.size)
                             .id(backgroundID)
                             // Outgoing layer stays opaque until the new one covers it,
@@ -180,7 +179,7 @@ struct ArtworkBackground: ViewModifier {
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
             }
-            .environment(\.colorScheme, foregroundScheme ?? systemScheme)
+            .environment(\.colorScheme, foregroundScheme ?? .dark)   // 806 取色前深色字，取色后按封面明暗翻；不再被根部环境覆盖
             .task(id: artworkSource ?? "") {
                 guard let source = artworkSource, !source.isEmpty else {
                     // 745 无封面不留上一张背景/字色；791 兜底深灰，顶栏回深色档

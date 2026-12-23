@@ -96,8 +96,6 @@ enum EbookSize750 {
 }
 
 enum EbookText750 {
-    static var heroTitle: Font { Font.system(size: S750(26), weight: .bold, design: .serif) }
-    static var heroSub: Font { Font.system(size: S750(15), design: .serif).italic() }
     static var section: Font { Font.system(size: S750(20), weight: .bold, design: .serif) }
     static var cardTitle: Font { Font.system(size: S750(16), weight: .semibold) }
     static var bookTitle: Font { Font.system(size: S750(15), weight: .semibold) }
@@ -107,8 +105,6 @@ enum EbookText750 {
 
 enum HeroMetrics750 {
     static let imageAspect: CGFloat = 521.0 / 390.0
-    static var titleTop: CGFloat { S750(88) }
-    static var bellSize: CGFloat { S750(36) }
     static var shelfTop: CGFloat { S750(196) }     // 和书架页数字卡同一位置
     static var shelfHeight: CGFloat { S750(72) }    // 和书架页数字卡同高
     static var imageShift: CGFloat { S750(44) }     // 头图上移量，两页一致
@@ -139,7 +135,6 @@ struct EbookHomeView750: View {
     /// 我的收藏：真实收藏书（无收藏整区隐藏，不拿书架书冒充）
     var favorites: [YUEBook]
     var onShelf: () -> Void = {}
-    var onBell: () -> Void = {}
     var onRead: (YUEBook) -> Void = { _ in }
     var onSeeAllRecent: () -> Void = {}
     var onSeeAllFavorites: () -> Void = {}
@@ -147,11 +142,13 @@ struct EbookHomeView750: View {
     var onToggleFavorite: (YUEBook) -> Void = { _ in }
     var onRemove: (YUEBook) -> Void = { _ in }
     var footer750: () -> AnyView = { AnyView(EmptyView()) }
+    /// 797 滚动偏移上报宿主：顶部衬底渐显 + 胶囊随滚动上移消失
+    var onScrollY797: (CGFloat) -> Void = { _ in }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: EbookSize750.sectionGap) {
-                EbookHeroHeader750(shelfCount: library.shelfBookCount, onShelf: onShelf, onBell: onBell)   // 示例书不计入书架数
+                EbookHeroHeader750(shelfCount: library.shelfBookCount, onShelf: onShelf)   // 示例书不计入书架数
                 if !recent.isEmpty {
                     RecentSection750(books: recent, onRead: onRead, onSeeAll: onSeeAllRecent,
                                      onToggleFavorite: onToggleFavorite, onRemove: onRemove)
@@ -163,15 +160,19 @@ struct EbookHomeView750: View {
                 CategorySection750(categories: EbookCategory750.all, onTap: onCategory)
                 footer750().padding(.horizontal, EbookSize750.margin)
             }
-            .padding(.bottom, EbookSize750.contentBottomInset)
+            // 798 底部留白改宿主 studyChrome contentMargins 110（原 S750(110)≈124@440，去双倍）
             .frame(maxWidth: 640, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(EbookHomeInk769.bg.ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
-        .toolbar(.hidden, for: .navigationBar)
+        .onScrollGeometryChange(for: CGFloat.self) { g in
+            min(max((g.contentOffset.y + g.contentInsets.top).rounded(), 0), 64)
+        } action: { _, y in
+            onScrollY797(y)
+        }
+        // 798 隐藏导航栏/字号锁定由宿主 studyChrome 统一挂，本页不重复
         .preferredColorScheme(.light)
-        .dynamicTypeSize(.large)
         .environment(\.layoutDirection, .leftToRight)
     }
 }
@@ -179,7 +180,6 @@ struct EbookHomeView750: View {
 struct EbookHeroHeader750: View {
     var shelfCount: Int
     var onShelf: () -> Void = {}
-    var onBell: () -> Void = {}
 
     var body: some View {
         GeometryReader { geo in
@@ -215,26 +215,12 @@ struct EbookHeroHeader750: View {
                         .offset(y: S750(84))
                 }
 
-                // 标题：和书架页同一套样式（无底框，24 衬线 + 13 副标题）
-                VStack(alignment: .leading, spacing: S750(4)) {
-                    Text("阅读 · 让生活更有温度")
-                        .font(.system(size: S750(21), weight: .bold, design: .serif))
-                        .foregroundStyle(EbookHomeInk769.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text("Read More, Live Better")
-                        .font(.system(size: S750(12), design: .serif).italic())
-                        .foregroundStyle(EbookHomeInk769.secondary)
-                }
-                .padding(.leading, EbookSize750.margin)
-                .offset(y: S750(102))   // 767 标题下移到返回钮（安全区+6+44）下方，不再被压
-
-                HStack {
-                    Spacer()
-                    BellButton750(action: onBell)
-                        .padding(.trailing, ReaderTop.side791)   // 791 右边距与左上返回钮同为 16（原 bellTrailing≈10）
-                }
-                .offset(y: ReaderTop.top791)   // 791 与左上返回钮同行（安全区+6，原 offset 约 70 错位）
+                // 798 标题套 StudyHeaderTitle 左对齐 26/副题 14（文案不变）；本 hero 随滚动
+                // 贴物理顶，框架 titleInset 76 以安全区顶为原点，故外加安全区高补齐
+                // （ReaderTop.top791=安全区+6），标题顶=安全区+76，顶栏底=安全区+52，让位 24。
+                // 书架卡 offset S750(182) 不变：440 屏标题底≈安全区+130，卡顶 205，无重叠。
+                StudyHeaderTitle(title: "阅读 · 让生活更有温度", subtitle: "Read More, Live Better")
+                    .padding(.top, ReaderTop.top791 - 6)
 
                 ShelfCard750(count: shelfCount, action: onShelf)
                     .padding(.horizontal, EbookSize750.margin)
@@ -243,15 +229,6 @@ struct EbookHeroHeader750: View {
             .frame(width: w, alignment: .topLeading)
         }
         .frame(height: S750(182) + S750(60))
-    }
-}
-
-struct BellButton750: View {
-    var action: () -> Void
-    var body: some View {
-        // 789 无通知数据，铃铛会误导成消息入口；本钮实际是更多菜单，图标三点玻璃圆钮44
-        GlassCircleButton(systemName: "ellipsis", action: action)
-            .accessibilityLabel("更多")
     }
 }
 

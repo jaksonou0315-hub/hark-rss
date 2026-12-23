@@ -477,12 +477,7 @@ struct FavoriteAlbumsView: View {
             .hit44(7)
             .padding(8)
         }
-        .lockedContextMenu {
-            Button(role: .destructive) { fav.toggleAlbum(a.id) } label: {
-                Label("取消收藏专辑", systemImage: "heart.slash")
-            }
-            MusicAlbumMenu(album: a)
-        }
+        .albumLongPress807(a, unfavorite807: true)   // 807 长按底部弹窗（取消收藏专辑保留在管理组）
     }
 }
 

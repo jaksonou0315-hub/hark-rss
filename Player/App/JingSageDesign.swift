@@ -201,6 +201,8 @@ struct SageSoundLibrary: View {
             }
             .padding(.bottom, 160)
         }
+        .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
+        .tapBlankDismissKeyboard801()   // 801 点空白收键盘
     }
 
     private func chip(_ t: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {

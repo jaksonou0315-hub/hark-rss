@@ -386,7 +386,7 @@ struct YUEReadingGoalCard733: View {
                 Text(days[i]).font(.system(size: 12, weight: .bold)).foregroundStyle(ink)
             } else if i < todayIndex {
                 Circle().fill(stats.metWeek733[i] ? brown : brown.opacity(0.28))
-                Text(days[i]).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.95))
+                Text(days[i]).font(.system(size: 12, weight: .medium)).foregroundStyle(stats.metWeek733[i] ? Color.white.opacity(0.95) : ink)   // 809 未达标brown28%浅底白字近白，改ink；达标实棕保留白
             } else {
                 Circle().strokeBorder(brown.opacity(0.15), lineWidth: 1.5)
                 Text(days[i]).font(.system(size: 12)).foregroundStyle(Color(red: 0.455, green: 0.396, blue: 0.353))

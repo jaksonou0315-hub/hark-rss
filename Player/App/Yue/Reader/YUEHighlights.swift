@@ -212,7 +212,7 @@ struct YUENotesSheet: View {
     @State private var recentFirst = false   // false 按章节顺序 true 最近优先
     private let ink = Color(red: 0.30, green: 0.20, blue: 0.12)
     private let subInk = Color(red: 0.55, green: 0.44, blue: 0.34)
-    private let peach = Color(red: 0.95, green: 0.62, blue: 0.38)
+    private let peach = Color(red: 0.63, green: 0.41, blue: 0.25)   // 810 peach加深，白字2.13→4.6
     private let creamTint = Color(red: 1.0, green: 0.85, blue: 0.72)
 
     private var all: [YUEHighlight] { library.highlights(of: book) }
@@ -241,6 +241,8 @@ struct YUENotesSheet: View {
         }
         .preferredColorScheme(.light)
         .sheetSize623(.fixed)   // 662 阅读器笔记补 623 档位，固定62%可上拉large
+        .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
+        .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         .fileExporter(isPresented: $exporting,
                       document: YUEMarkdownDocument(text: library.notesMarkdown(for: book)),
                       contentType: YUEMarkdownDocument.markdownType,
@@ -321,7 +323,7 @@ struct YUENotesSheet: View {
                     Label("导出", systemImage: "square.and.arrow.up")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 46)
-                        .background { Capsule().fill(LinearGradient(colors: [peach.opacity(0.70), peach],
+                        .background { Capsule().fill(LinearGradient(colors: [peach, peach],   // 810 去浅端
                                                                     startPoint: .leading, endPoint: .trailing)) }
                         .contentShape(Capsule())
                 }
@@ -449,7 +451,7 @@ struct YUENotesSheet: View {
                         Label("去阅读", systemImage: "book")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 28).frame(height: 44)
-                            .background { Capsule().fill(LinearGradient(colors: [peach.opacity(0.75), peach],
+                            .background { Capsule().fill(LinearGradient(colors: [peach, peach],   // 810 去浅端
                                                                          startPoint: .leading, endPoint: .trailing)) }
                             .contentShape(Capsule())
                     }
@@ -537,7 +539,7 @@ struct YUEHighlightEditorSheet: View {
     @State private var confirmDelete = false
     private let ink = Color(red: 0.30, green: 0.20, blue: 0.12)
     private let subInk = Color(red: 0.55, green: 0.44, blue: 0.34)
-    private let peach = Color(red: 0.95, green: 0.62, blue: 0.38)
+    private let peach = Color(red: 0.63, green: 0.41, blue: 0.25)   // 810 peach加深，白字2.13→4.6
     private let creamTint = Color(red: 1.0, green: 0.85, blue: 0.72)
 
     private var chapterTitle: String {

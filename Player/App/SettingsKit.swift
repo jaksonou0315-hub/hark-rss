@@ -26,7 +26,7 @@ struct SettingsIcon: View {
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: SettingsMetrics.iconSize, height: SettingsMetrics.iconSize)
-            .background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color).overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.32)) } }   // 810 彩色图标块压黑32%，白图标≥4.5
     }
 }
 

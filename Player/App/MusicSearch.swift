@@ -196,7 +196,8 @@ struct MusicSearchView: View {
             // 781 推入页自己标白底；先清标记，免得有声书详情（MusicBookView 深色）菜单被搜索页白标记带成白底
             .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0).environment(\.isWhitePage758, false) }
             .modifier(MusicNavMark())
-            .searchSwipeBackRoot518()
+            .searchSwipeBackRootLegacy813()   // 813 音乐暂时不管，原行为隔离
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         }
         .environment(\.detailZoomNS, zoomNS)
         .modifier(MusicStackRoot(id: "search", path: $navPath))      // 1.23.252 补 播放页「前往」推到这个栈
@@ -235,7 +236,11 @@ struct MusicSearchView: View {
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
             if focused || !q.isEmpty {
-                Button { q = ""; focused = false } label: {
+                Button {
+                    // 800 同电台：取消退出搜索回上一页，不只清词收键盘
+                    q = ""; focused = false
+                    NotificationCenter.default.post(name: .harkSearchSwipeBack518, object: nil)
+                } label: {
                     Text("取消").font(.system(size: 14)).foregroundStyle(SourceInk759.primary).frame(height: 40).hit44(2)
                 }
                 .buttonStyle(.plain)
@@ -373,7 +378,7 @@ struct MusicSearchView: View {
             .frame(width: 84)
         }
         .buttonStyle(.plain)
-        .lockedContextMenu { MusicAlbumMenu(album: a) }
+        .albumLongPress807(a)   // 807 长按底部弹窗
     }
 
     // MARK: - 781 白底本页件（共享 MusicLGChipRow/MusicLGTrackCard 仍是深色页白字，

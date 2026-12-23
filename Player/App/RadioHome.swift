@@ -143,9 +143,9 @@ struct MusicRadioSection: View {
         if !cats.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    RadioChip(title: "全部", on: cat == "全部") { cat = "全部" }
+                    RadioChip(title: "全部", selected: cat == "全部") { cat = "全部" }
                     ForEach(cats, id: \.self) { c in
-                        RadioChip(title: c, on: cat == c) { cat = c }
+                        RadioChip(title: c, selected: cat == c) { cat = c }
                     }
                 }
                 .padding(.vertical, 2)
@@ -157,7 +157,22 @@ struct MusicRadioSection: View {
 
     private var hotSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            RadioSectionHeader(title: "热门电台", link: "查看全部", route: .more, chevron: true)
+            // 803 分区标题统一（20 bold/trailing14白0.45；容器16边距补4总20，
+            // 首页一屏布局顶6底8，查看全部跳转不变）
+            RadioSectionHeader(title: "热门电台", horizontalPadding: 4,
+                               topPadding: 6, bottomPadding: 8) {
+                NavigationLink(value: MusicRoute.radio(.more)) {
+                    HStack(spacing: 4) {
+                        Text("查看全部")
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                    }
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hit44(6)
+            }
             hotGrid
         }
     }
@@ -182,39 +197,26 @@ struct MusicRadioSection: View {
     @ViewBuilder private var recentSection671: some View {
         let items: [RadioStation] = Array(radio.recentStations.prefix(2))
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("最近收听").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
-                    Spacer()
+            // 803 分区标题+结果行统一（无大卡片，行间分割线；容器16边距补4总20）
+            VStack(alignment: .leading, spacing: 0) {
+                RadioSectionHeader(title: "最近收听", horizontalPadding: 4,
+                                   topPadding: 6, bottomPadding: 4) {
                     Button("清除") { radio.clearRecents671() }
-                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
+                        .font(.system(size: 14)).foregroundStyle(.white.opacity(0.45))
+                        .buttonStyle(.plain)
                         .hit44(6)
                 }
-                VStack(spacing: 0) {
-                    ForEach(items) { s in
-                        Button { RadioToast.shared.showIf(RadioPlay.tap(s)) } label: {
-                            HStack(spacing: 12) {
-                                RadioLogo(station: s, size: 46, corner671: 11)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(s.name).font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(.white).lineLimit(1)
-                                    Text(recentSub671(s))
-                                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-                                }
-                                Spacer(minLength: 8)
-                                Image(systemName: "play.fill").font(.system(size: 14))
-                                    .foregroundStyle(.white)
-                            }
-                            .padding(.vertical, 8)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .lockedContextMenu { RadioStationMenu(station: s) }
-                    }
+                ForEach(Array(items.enumerated()), id: \.element.id) { pair in
+                    if pair.offset > 0 { RadioRowDivider(leading: 88, trailing: 4) }
+                    RadioStationRow(name: pair.element.name,
+                                    detail: recentSub671(pair.element),
+                                    isPlaying: playingId == pair.element.id,
+                                    paused: !player.playing,
+                                    horizontalPadding: 4,
+                                    logo: { RadioLogo(station: pair.element, size: 50, corner671: 12) },
+                                    onPlay: { RadioToast.shared.showIf(RadioPlay.tap(pair.element)) })
+                    .lockedContextMenu { RadioStationMenu(station: pair.element) }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Color(red: 0.08, green: 0.05, blue: 0.04).opacity(0.55)))
             }
             .frame(maxWidth: 640, alignment: .leading)
         }
@@ -247,33 +249,7 @@ struct MusicRadioSection: View {
     }
 }
 
-struct RadioSectionHeader: View {
-    let title: String
-    let link: String
-    let route: RadioPage
-    var chevron: Bool = false
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(RadioVintage.cream)
-                .shadow(color: Color.black.opacity(0.35), radius: 6, y: 1)
-            Spacer()
-            NavigationLink(value: MusicRoute.radio(route)) {
-                HStack(spacing: 4) {
-                    Text(link)
-                    if chevron {
-                        Image(systemName: "chevron.right").font(.caption.weight(.bold))
-                    }
-                }
-                .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.7))
-                .frame(minHeight: 32)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .hit44(6)
-        }
-    }
-}
+// 803 旧 RadioSectionHeader 删除，统一 RadioStyle.swift 组件
 
 // MARK: - 正在播放大卡（收音机）
 
@@ -307,7 +283,7 @@ struct RadioNowCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(live ? "正在播放" : "待播放")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color(red: 0.95, green: 0.69, blue: 0.30))
+                        .foregroundStyle(RadioStyle.gold)
                     Button(action: openPlayer) {
                         Text(s.name)
                             .font(.system(size: 19, weight: .heavy))
@@ -338,13 +314,13 @@ struct RadioNowCard: View {
             if live { player.toggle() } else { RadioToast.shared.showIf(RadioPlay.play(s)) }
         } label: {
             ZStack {
-                Circle().fill(Color(red: 0.95, green: 0.69, blue: 0.30))
+                Circle().fill(RadioStyle.gold)
                 if busy {
-                    ProgressView().tint(Color(red: 0.16, green: 0.10, blue: 0.03))
+                    ProgressView().tint(RadioStyle.goldInk)
                 } else {
                     Image(systemName: on ? "pause.fill" : "play.fill")
                         .font(.system(size: 20))
-                        .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.03))
+                        .foregroundStyle(RadioStyle.goldInk)
                         .offset(x: on ? 0 : 2)
                 }
             }
@@ -377,7 +353,7 @@ struct RadioNowCard: View {
             RadioToast.shared.show(fav ? "已取消收藏" : "已收藏 \(s.name)")
         } label: {
             Image(systemName: fav ? "heart.fill" : "heart")
-                .foregroundStyle(fav ? Color(red: 0.95, green: 0.69, blue: 0.30) : .white.opacity(0.85))
+                .foregroundStyle(fav ? RadioStyle.gold : .white.opacity(0.85))
                 .symbolEffect(.bounce, value: fav)
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
@@ -431,11 +407,15 @@ struct RadioHotCard: View {
     @ObservedObject private var player = MusicPlayer.shared
 
     var body: some View {
+        // 803 热门横滑图块统一 RadioStationTile（圆角20/名13 medium/detail13 secondary/
+        // spacing7，LIVE 角标与长按菜单保留）
         Button {
             RadioToast.shared.showIf(RadioPlay.tap(station))
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                RadioLogo(station: station, size: width, corner671: 16)
+            RadioStationTile(name: station.name,
+                             detail: playing ? "正在播放" : RadioCategory.of(station),
+                             playing: playing) { side in
+                RadioLogo(station: station, size: side, corner671: 20)
                     .overlay(alignment: .topLeading) {
                         Text("LIVE")
                             .font(.system(size: 10, weight: .heavy))
@@ -445,29 +425,13 @@ struct RadioHotCard: View {
                                 .fill(Color(red: 0.9, green: 0.28, blue: 0.3)))
                             .padding(8)
                     }
-                    .overlay {
-                        if playing {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(Color(red: 0.95, green: 0.69, blue: 0.30), lineWidth: 2)
-                        }
-                    }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(station.name)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text(playing ? "正在播放" : RadioCategory.of(station))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .lineLimit(1)
-                }
-                .shadow(color: Color.black.opacity(0.8), radius: 3, y: 1)
             }
             .frame(width: width, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .lockedContextMenu { RadioStationMenu(station: station, onRename: onRename) }
+        .accessibilityLabel(playing && player.playing ? "暂停 \(station.name)" : "播放 \(station.name)")
     }
 }
 
@@ -490,7 +454,7 @@ struct RadioAddCapsule: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .background(Capsule().fill(Color(red: 0.08, green: 0.05, blue: 0.04).opacity(0.55)))
+            .smokeGlass(Capsule())   // 803 烟灰玻璃
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -508,7 +472,7 @@ struct RadioFavCircle: View {
                 .font(.system(size: 18))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .background(Circle().fill(Color(red: 0.08, green: 0.05, blue: 0.04).opacity(0.55)))
+                .smokeGlass(Circle())   // 803 烟灰玻璃
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

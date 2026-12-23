@@ -466,7 +466,7 @@ struct PodShelf: View {
             }
             .padding(.vertical, 2)
         }
-        .scrollClipDisabled()
+        // 802 去 scrollClipDisabled：胶囊不再画进页边距贴屏切，横滑在内容边距内裁切
     }
 
     private func capsule(_ t: String, icon: String?) -> some View {

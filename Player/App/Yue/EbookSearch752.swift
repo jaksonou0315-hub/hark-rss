@@ -38,23 +38,19 @@ struct EbookSearch752: View {
                     hero
                     content.padding(.top, S750(12))
                 }
-                .padding(.bottom, EbookSize750.contentBottomInset)
+                // 798 底部留白改 studyChrome contentMargins 110（原 contentBottomInset
+                // =S750(110)：390 宽等值、440 宽约 -14）
                 .frame(maxWidth: 640, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .top)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(EbookInk750.bg.ignoresSafeArea())
             .ignoresSafeArea(edges: .top)
-            .toolbar(.hidden, for: .navigationBar)
-            .overlay(alignment: .topLeading) {
-                // 返回钮固定不随内容滚（标题/搜索框仍在 hero 里随滚，初始位置不变）
-                if path752.isEmpty {
-                    circleButton("chevron.left") { dismiss() }
-                        .accessibilityLabel("返回")
-                        .padding(.leading, ReaderTop.side791)
-                        .padding(.top, ReaderTop.top791)   // 791 顶行与书架/首页对齐
-                }
-            }
+            // 798 套 StudyChrome 只取 contentMargins 110 + 隐藏导航栏 + 字号锁定：
+            // 518 搜索页口径无顶返回钮（现状 791 overlay 返回钮与口径冲突，本批移除，
+            // 退出只走左缘右滑 searchSwipeBack518），故 onBack nil、不显菜单，
+            // 顶栏为空不渲染按钮。推入详情/作者后走其自带返回。
+            .studyChrome(onBack: nil, showsMenu: false)
             .navigationDestination(for: YUEBook.self) { EbookDetailView751(book: $0, onRead: { reading = $0 }) }
             // 作者页点书推 YUEBookRoute，本栈必须注册，否则搜索→详情→作者→点书无响应
             .navigationDestination(for: YUEBookRoute.self) { r in
@@ -64,7 +60,8 @@ struct EbookSearch752: View {
         }
         .environment(\.detailZoomNS, zoomNS)
         // 搜索页左缘右滑退出（同 518 搜索口径）；已推详情/作者时不触发，交给系统返回
-        .searchSwipeBack518 { if path752.isEmpty { dismiss() } }
+        .searchSwipeBackCover813(enabled: { path752.isEmpty }) { dismiss() }   // 813 整页跟手滑出
+        .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         .preferredColorScheme(.light)
         .dynamicTypeSize(.large)
         .fullScreenCover(item: $reading) { YUEBookReader(book: $0).environmentObject(stats).dynamicTypeSize(.large) }
@@ -105,22 +102,15 @@ struct EbookSearch752: View {
                         .offset(y: S750(60))
                 }
 
-                // 标题行（和书架一样，右边不放按钮）
-                HStack(alignment: .center, spacing: S750(12)) {
-                    Color.clear.frame(width: 44, height: 44)   // 791 占位与玻璃钮44等宽（原 S750(40)≈45/40 规格不一）
-                    VStack(alignment: .leading, spacing: S750(4)) {
-                        Text("搜索")
-                            .font(.system(size: S750(24), weight: .bold, design: .serif))
-                            .foregroundStyle(EbookInk750.primary)
-                        Text("在书架里找书")
-                            .font(.system(size: S750(13)))
-                            .foregroundStyle(EbookInk750.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, ReaderTop.side791)
-                .padding(.top, ReaderTop.top791)   // 791 标题行与返回钮同行
-                .frame(width: w)
+                // 798 标题换 StudyHeaderTitle 左对齐（现状左对齐，文案/副题不变）：
+                // 26 粗体 ink + 副题 14（原衬线 S750(24)/S750(13)），左缘 20
+                // （原返回钮占位后约 72）。hero 贴物理顶，titleInset 76 以安全区顶
+                // 为原点外加安全区高补齐（同首页/书架 798 口径），标题顶=安全区+76、
+                // 底≈安全区+130；搜索框 S750(196) 位置不变，440 屏顶 221 与标题底
+                // 约 189 间距约 32 不遮挡（390 屏约 19）
+                StudyHeaderTitle(title: "搜索", subtitle: "在书架里找书")
+                    .padding(.top, ReaderTop.top791 - 6)
+                    .frame(width: w, alignment: .topLeading)
 
                 // 搜索框：在书架数字卡的位置，同宽同高同圆角
                 searchField
@@ -252,10 +242,6 @@ struct EbookSearch752: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, S750(60))
-    }
-
-    private func circleButton(_ systemName: String, action: @escaping () -> Void) -> some View {
-        GlassCircleButton(systemName: systemName, action: action)   // 789 玻璃圆钮44
     }
 
 }

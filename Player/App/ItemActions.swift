@@ -487,6 +487,7 @@ struct EditInfoView: View {
                 .padding(16)
             }
             .scrollDismissesKeyboard(.interactively)
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
             .whitePage758()   // 758 编辑信息白底
             .presentationBackground { Color.white }   // 758 sheet 呈现底白
             .navigationTitle("编辑信息")

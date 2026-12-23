@@ -526,6 +526,8 @@ struct ReadingMatchSheet: View {
             .scrollContentBackground(.hidden)
             .background { TimeMeshBackground() }
             .navigationTitle("手动匹配信息")
+            .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
         }

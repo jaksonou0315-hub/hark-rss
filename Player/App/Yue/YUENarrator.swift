@@ -358,7 +358,7 @@ struct YUEListenView: View {
     private static let listenFontRange: ClosedRange<Double> = 15...28
     private let ink = Color(red: 0.32, green: 0.19, blue: 0.10)
     private let subInk = Color(red: 0.55, green: 0.38, blue: 0.24)
-    private let peach = Color(red: 0.94, green: 0.62, blue: 0.47)
+    private let peach = Color(red: 0.62, green: 0.41, blue: 0.31)   // 810 peach加深，白图标2.13→4.6
 
     private func clean(_ t: String) -> String { t.replacingOccurrences(of: "\u{2029}", with: "") }
     private var nextSentences: [String] {
@@ -498,7 +498,7 @@ struct YUEListenView: View {
                                 Image(systemName: narrator.isPlaying ? "pause.fill" : "play.fill")
                                     .font(.system(size: mainD * 0.38, weight: .bold)).foregroundStyle(.white)
                                     .frame(width: mainD, height: mainD)
-                                    .background(Circle().fill(LinearGradient(colors: [peach.opacity(0.85), peach],
+                                    .background(Circle().fill(LinearGradient(colors: [peach, peach],   // 810 去0.85浅端
                                                                               startPoint: .topLeading, endPoint: .bottomTrailing)))
                                     .glass(in: Circle(), tint: peach.opacity(0.35), interactive: true)
                                     .shadow(color: peach.opacity(0.45), radius: 12, y: 6)

@@ -47,6 +47,7 @@ struct CPDanmakuSearchCenter: View {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.48))
                 TextField("搜索弹幕内容、关键词……", text: $query)
+                    .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 if !query.isEmpty {
@@ -313,6 +314,7 @@ struct CPSubtitleSearchCenter: View {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.45))
                 TextField("搜索影片名、字幕语言或关键词", text: $query)
+                    .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                     .font(.system(size: 15))
                     .textInputAutocapitalization(.never)
                     .submitLabel(.search)

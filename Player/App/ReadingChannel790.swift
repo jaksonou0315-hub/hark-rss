@@ -18,6 +18,9 @@ final class ReadingRoot790: ObservableObject {
     static let shared = ReadingRoot790()
     @Published var ebookAtRoot = false
     @Published var comicAtRoot = false
+    /// 797 两态主页滚动偏移（0…64 截断）：胶囊随滚动同速上移消失、回顶恢复
+    @Published var ebookScroll797: CGFloat = 0
+    @Published var comicScroll797: CGFloat = 0
 }
 
 struct ReadingChannel790: View {
@@ -38,6 +41,12 @@ struct ReadingChannel790: View {
     private var capsuleVisible: Bool {
         if firstFrame791 { return true }   // 791 入口必在当前态主页，先显免 onAppear 后淡入闪一下
         return mode == .ebook ? root790.ebookAtRoot : root790.comicAtRoot
+    }
+
+    /// 797 当前态主页滚动偏移：胶囊 offset y = -scrollY797 与内容同速上移，
+    /// 滚过约 52（798 顶距8+高44）整颗出屏消失，滑回顶部原样恢复；两态各自记。
+    private var scrollY797: CGFloat {
+        mode == .ebook ? root790.ebookScroll797 : root790.comicScroll797
     }
 
     var body: some View {
@@ -63,10 +72,20 @@ struct ReadingChannel790: View {
         }
         .overlay(alignment: .top) {
             if capsuleVisible {
-                capsule790
+                // 798 胶囊换 StudyChrome GlassSegmented 200×44（原 196×40 白半透明底）；
+                // 切换前逻辑走 onSelect 钩子，mode 由组件 snappy 0.28 赋值，
+                // 页面树仍同帧整页互换不动画（797 无重影不回退）
+                GlassSegmented(items: [(.ebook, "电子书"), (.comic, "漫画")],
+                               selection: $mode,
+                               onSelect: { m in select798(m) })
                     // 电子书态 iPad 右移半个侧栏宽（约160）居中于详情栏，不压侧栏分界
-                    .padding(.top, 8)
-                    .offset(x: hSize791 == .regular && mode == .ebook ? 160 : 0)
+                    .padding(.top, StudyMetrics.topBarTop)
+                    .offset(x: hSize791 == .regular && mode == .ebook ? 160 : 0,
+                            y: -min(scrollY797, 60))   // 797 随滚动同速上移出屏（798 高44+顶8=52 出屏，cap 56→60）
+                    .allowsHitTesting(scrollY797 < 26)   // 798 停触摸阈值随出屏距 48→52 同比 24→26
+                    // 797 只动画胶囊子树（选中底滑移/字色/iPad 横移），页面树同帧互换不动画；
+                    // 时长与 GlassSegmented 内 snappy 0.28 对齐
+                    .animation(.snappy(duration: 0.28), value: mode)
                     .transition(.opacity)
             }
         }
@@ -79,55 +98,29 @@ struct ReadingChannel790: View {
         .onChange(of: root790.ebookAtRoot) { _, atRoot in if !atRoot { firstFrame791 = false } }
         .onChange(of: root790.comicAtRoot) { _, atRoot in if !atRoot { firstFrame791 = false } }
         .animation(.easeInOut(duration: 0.2), value: capsuleVisible)
-        .animation(.easeInOut(duration: 0.2), value: mode)
+        // 797 切换重影根因：原 .animation(value: mode) 把两棵保活树的 opacity 1↔0
+        // 做 0.2s 交叉淡化，真机上整页半透明叠影约 1 秒（胶囊/标题/卡片/底栏全双层）。
+        // 改为页面同帧整页互换、不做任何 opacity/位移动画，任一时刻只有一页内容；
+        // 只有胶囊选中底滑移（GlassSegmented 内 snappy 0.28），与页面同帧起步。
         .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小变
         .onAppear { savedMode790 = mode.rawValue }
     }
 
-    // 预览图胶囊：宽 196、高 40，选中深棕底白字，未选白半透明底深字
-    private var capsule790: some View {
-        HStack(spacing: 0) {
-            segment790(.ebook, title: "电子书")
-            segment790(.comic, title: "漫画")
+    /// 798 GlassSegmented onSelect 钩子：原 segment790 切换前逻辑原样
+    /// （收键盘/预置根标记/visited/savedMode），mode 本体由组件赋值
+    private func select798(_ m: ReadingMode790) {
+        // 791 切态收键盘：隐藏态（opacity 0）搜索框的键盘不会自己收，切换前先 resign
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        // 791 首次切到对面先置根标记：对面主页挂载 onAppear 前胶囊不消失再闪回；
+        // 已访问过的保活栈按其真实根状态（子页不显）不预置
+        if m == .ebook {
+            if !visitedEbook { ReadingRoot790.shared.ebookAtRoot = true }
+            visitedEbook = true
+        } else {
+            if !visitedComic { ReadingRoot790.shared.comicAtRoot = true }
+            visitedComic = true
         }
-        .frame(width: 190, height: 34)
-        .padding(3)   // 总尺寸 196×40 照预览
-        .background(Color.white.opacity(0.72), in: Capsule())
-        .shadow(color: Color.black.opacity(0.10), radius: 10, y: 3)
-    }
-
-    private func segment790(_ m: ReadingMode790, title: String) -> some View {
-        Button {
-            guard mode != m else { return }
-            // 791 切态收键盘：隐藏态（opacity 0）搜索框的键盘不会自己收，切换前先 resign
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            // 791 首次切到对面先置根标记：对面主页挂载 onAppear 前胶囊不消失再闪回；
-            // 已访问过的保活栈按其真实根状态（子页不显）不预置
-            if m == .ebook {
-                if !visitedEbook { ReadingRoot790.shared.ebookAtRoot = true }
-                visitedEbook = true
-            } else {
-                if !visitedComic { ReadingRoot790.shared.comicAtRoot = true }
-                visitedComic = true
-            }
-            mode = m
-            savedMode790 = m.rawValue
-        } label: {
-            Text(title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(mode == m ? Color.white
-                                            : Color(red: 0.23, green: 0.16, blue: 0.11))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background {
-                    if mode == m {
-                        Capsule().fill(Color(red: 0.23, green: 0.16, blue: 0.11))   // #3B2A1C 深棕
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(mode == m ? [.isSelected] : [])
+        savedMode790 = m.rawValue
     }
 }
 
@@ -193,6 +186,8 @@ struct ComicSearch790: View {
                 .padding(.bottom, 40)
             }
             .background(MangaPaperBackground())
+            .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
             .overlay(alignment: .top) {
                 HStack {
                     // 791 顶钮规格与漫画各页统一：MangaTopCircle580（40白圆/1.2描边/硬影）+顶距6左16
@@ -213,6 +208,7 @@ struct ComicSearch790: View {
                 .padding(.top, 6)
             }
             .toolbar(.hidden, for: .navigationBar)
+            .searchSwipeBackCover813 { dismiss() }   // 813 原只有返回钮，补右滑跟手退出
             // 791 详情作者死钮修：本搜索是独立 NavigationStack，原没注册作者/书籍
             // value 路由，详情页作者行（MYZPersonRoute）点了无响应；栈根单份注册同漫画主页
             .navigationDestination(for: MYZPersonRoute.self) { r in MYZPersonView(name: r.name) }

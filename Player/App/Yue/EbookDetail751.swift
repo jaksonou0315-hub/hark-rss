@@ -61,7 +61,6 @@ struct EbookDetailView751: View {
 
     @State private var introExpanded = false
     @State private var tocExpanded = false
-    @State private var scrolled = false
     @State private var showOptions = false
     @State private var showEdit = false
     @State private var coverImg: UIImage?
@@ -79,31 +78,35 @@ struct EbookDetailView751: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: S750(24)) {
                     header(b)
-                        .background(GeometryReader { g in
-                            Color.clear.preference(key: ScrollOffsetKey751.self,
-                                                   value: g.frame(in: .named("detailScroll751")).minY)
-                        })
                     introCard(b)
                     progressCard(b)
                     infoSection(b)
                     chapterSection(b)
                 }
-                .padding(.bottom, S750(120))
+                // 798 底部留白改 studyChrome contentMargins 110（原 padding S750(120)，
+                // 390 宽 -10、440 宽约 -25；本页自带底部收藏/继续条高约 S750(76)，
+                // 末项仍在其上方约 24 不被压）
                 .frame(maxWidth: 640, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .top)
             }
-            .coordinateSpace(name: "detailScroll751")
-            .onPreferenceChange(ScrollOffsetKey751.self) { y in scrolled = y < -S750(200) }
+            // 798 头图模糊封面仍铺到屏顶，只让 ScrollView 忽略顶安全区；
+            // studyChrome 顶栏 overlay 落在 ZStack 安全区内（安全区顶+8），不钻状态栏
+            .ignoresSafeArea(edges: .top)
             .background(EbookInk750.bg.ignoresSafeArea())
 
-            topButtons
             bottomBar(b)
         }
-        .ignoresSafeArea(edges: .top)
-        .toolbar(.hidden, for: .navigationBar)
+        // 798 顶栏套 StudyChrome：返回 + 三点（原底部菜单 sheet 触发钮经 menuButton
+        // 接入，菜单内容/动作/呈现不变，不改系统 Menu）；书名标题在 header 内容区
+        // 与封面同排，不套 StudyHeaderTitle 居中大标题。原滚动渐变衬底随旧顶栏删除，
+        // 框架顶栏无衬底、玻璃钮自带。contentMargins 110 + 隐藏导航栏 + 字号锁定在此。
+        .studyChrome(onBack: { dismiss() },
+                     menuButton: AnyView(
+                        GlassCircleButton(systemName: "ellipsis") { showOptions = true }
+                            .accessibilityLabel("更多")))
         .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .tabBar)   // 799 详情页藏系统底栏（同影视 DetailView；734 计数器口径不变）
         .preferredColorScheme(.light)
-        .dynamicTypeSize(.large)
         .onAppear {
             if !heldBottomHide { YUEBottomHide734.shared.acquire(); heldBottomHide = true }
         }
@@ -403,28 +406,6 @@ struct EbookDetailView751: View {
         onRead(b)
     }
 
-    // MARK: 顶部按钮：只有返回和更多（不要分享）
-    private var topButtons: some View {
-        VStack {
-            HStack {
-                CircleButton751(systemName: "chevron.left") { dismiss() }
-                Spacer()
-                CircleButton751(systemName: "ellipsis") { showOptions = true }
-            }
-            .padding(.horizontal, ReaderTop.side791)
-            .padding(.top, ReaderTop.top791)   // 791 顶钮与书架/搜索/首页同行（原 S750(60) 偏上）
-            .padding(.bottom, S750(10))
-            .background(
-                LinearGradient(colors: [EbookInk750.bg, EbookInk750.bg.opacity(0.85), EbookInk750.bg.opacity(0)],
-                               startPoint: .top, endPoint: .bottom)
-                    .opacity(scrolled ? 1 : 0)
-                    .animation(.easeOut(duration: 0.2), value: scrolled)
-                    .ignoresSafeArea(edges: .top)
-            )
-            Spacer()
-        }
-    }
-
     // MARK: 底部：收藏 + 继续阅读
     private func bottomBar(_ b: YUEBook) -> some View {
         HStack(spacing: S750(12)) {
@@ -567,11 +548,6 @@ private struct OptionsSheet751: View {
 }
 
 // MARK: - 小组件
-private struct ScrollOffsetKey751: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 private struct Chip751: View {
     var text: String
     var body: some View {
@@ -606,8 +582,3 @@ private struct DetailHeader751: View {
     }
 }
 
-private struct CircleButton751: View {
-    var systemName: String
-    var action: () -> Void
-    var body: some View { GlassCircleButton(systemName: systemName, action: action) }   // 789 玻璃圆钮44
-}

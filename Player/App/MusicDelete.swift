@@ -153,13 +153,14 @@ struct MusicSelectBar: View {
 /// 选择状态下的勾
 struct MusicCheck: View {
     var on: Bool
+    var ink806: Color? = nil   // 806 专辑/歌手浅底勾显式墨色
     @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底勾翻黑
     @Environment(\.isWhitePage758) private var white781   // 781 音乐白页勾翻黑（不只靠 colorScheme）
     var body: some View {
         Image(systemName: on ? "checkmark.circle.fill" : "circle")
             .font(.system(size: 20))   // 781 原 title3 字号锁定（20pt 等值）
-            .foregroundStyle(on ? ((white781 || scheme738 != .dark) ? Color.black : Color.white)
-                                : (white781 ? SourceInk759.tertiary : Color.secondary))
+            .foregroundStyle(on ? (ink806 ?? ((white781 || scheme738 != .dark) ? Color.black : Color.white))
+                                : (ink806?.opacity(0.45) ?? (white781 ? SourceInk759.tertiary : Color.secondary)))
     }
 }
 

@@ -154,14 +154,14 @@ struct EbookShelfView753: View {
                         }
                     }
                     .padding(.top, S750(14))
-                    // 772 参考图补导入书籍卡+右侧圆形＋钮（只书架页、非选择模式；接现有导入入口）
+                    // 772 参考图补导入书籍卡（798 ＋钮删、卡撑满；只书架页、非选择模式）
                     if isManage && !isAllBooks && !selecting {
                         importCard772
                             .padding(.horizontal, S750(18))
                             .padding(.top, S750(18))
                     }
                 }
-                .padding(.bottom, EbookSize750.contentBottomInset)
+                // 798 底部留白改 studyChrome contentMargins 110（原 S750(110)≈124@440，去双倍）
                 .frame(maxWidth: 640, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .top)
             }
@@ -169,14 +169,17 @@ struct EbookShelfView753: View {
                 // 771 收藏页底色对齐769（原720全页背景图换纯底#F6EDE0）
                 EbookHomeInk769.bg.ignoresSafeArea()
             }
-            // 返回/三点固定不随内容滚（775 标题顶部中间、仍在 hero 里随滚）
-            fixedTopButtons
+            .ignoresSafeArea(edges: .top)   // 798 仅滚动内容/hero 贴物理顶，顶栏落在安全区
         }
-        .ignoresSafeArea(edges: .top)
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
+        // 798 StudyChrome 顶栏套不忽略安全区的外层：返回 chevron.left 44 接 dismiss、
+        // 右上三点经 menuButton 接原 showMenu sheet（呈现方式/菜单内容不变，不改系统 Menu）；
+        // 顶栏固定不随滚，标题在 hero 内随滚。contentMargins 底 110 + 隐藏导航栏 + 字号锁定。
+        .studyChrome(onBack: { dismiss() },
+                     menuButton: AnyView(
+                        GlassCircleButton(systemName: "ellipsis") { showMenu = true }
+                        .accessibilityLabel("更多")))
         .preferredColorScheme(.light)
-        .dynamicTypeSize(.large)
+        .toolbar(selecting ? .hidden : .visible, for: .tabBar)   // 799 选择模式藏系统底栏（734 计数器口径不变）
         .overlay(alignment: .bottom) { selectionBar }
         .sheet(isPresented: $showMenu) {
             // 三点菜单走 623 fit（高度贴内容），不再手写 400 定高
@@ -246,16 +249,17 @@ struct EbookShelfView753: View {
                                    startPoint: .leading, endPoint: .trailing)
                         .frame(width: S750(280), height: S750(100))
                         .blur(radius: S750(10))
-                        .offset(y: S750(60))
+                        .offset(y: safeTop798 + 54)   // 798 光晕随标题下移（标题顶=安全区+76）
                 }
 
-                // 775 标题行顶部中间随内容滚动；返回/三点钮在 fixedTopButtons 固定层，左右等宽占位保标题居中
-                heroTitleRow
+                // 798 标题套 StudyHeaderTitle 居中 28 随内容滚动（文案/副题不变）；
+                // hero 贴物理顶，框架 titleInset 76 以安全区顶为原点，外加安全区高补齐。
+                headerTitle798
                     .frame(width: w)
 
                 statsCard
                     .padding(.horizontal, S750(18))
-                    .offset(y: S750(158))   // 770 统计卡顶约178pt(440屏)，头图区约190
+                    .offset(y: statsTop798)   // 798 标题底(安全区+132)下让 16（原 S750(158)≈178@440 与新标题重叠）
 
                 HStack(spacing: S750(8)) {
                     Text(isManage ? "我的书籍" : "收藏书籍")
@@ -283,12 +287,18 @@ struct EbookShelfView753: View {
                     }
                 }
                 .padding(.horizontal, S750(18))
-                .offset(y: S750(232))
+                .offset(y: statsTop798 + S750(60) + 16)   // 798 分区行随统计卡下移（卡高 S750(60)+原间隙 16）
             }
             .frame(width: w, alignment: .topLeading)
         }
-        .frame(height: S750(262))
+        .frame(height: statsTop798 + S750(60) + 16 + S750(30))   // 798 hero 高随之下移（原 S750(262)）
     }
+
+    /// 798 安全区顶高（ReaderTop.top791=安全区+6）；框架 titleInset 以安全区为原点，
+    /// hero 贴物理顶时标题/统计卡落点以此换算，窄屏 S750 缩放下也不与标题重叠。
+    private var safeTop798: CGFloat { ReaderTop.top791 - 6 }
+    /// 798 统计卡顶：标题顶(安全区+76)+标题块约 56(28 行高+6+副题 14)+间隙 16
+    private var statsTop798: CGFloat { safeTop798 + 148 }
 
     private var statsCard: some View {
         HStack(spacing: 0) {
@@ -349,12 +359,12 @@ struct EbookShelfView753: View {
             .contentShape(Rectangle())
     }
 
-    // 779 我的书籍新页面头：标题顶部中间（复用heroTitleRow）+共N本，无头图统计卡
+    // 779 我的书籍新页面头：标题顶部中间（798 复用 headerTitle798）+共N本，无头图统计卡
     // 785 选择模式补全选行（原全选只在书架/收藏 hero 的分区行，新页无 hero 故缺失；
     // 已选计数已在标题副题，全选/取消全选作用当前筛选 shown，同书架口径）
     private var allBooksHeader: some View {
         VStack(spacing: 0) {
-            heroTitleRow
+            headerTitle798
             if selecting {
                 HStack(spacing: S750(8)) {
                     Spacer(minLength: S750(8))
@@ -574,55 +584,43 @@ struct EbookShelfView753: View {
         .padding(.horizontal, EbookSize750.margin)
     }
 
-    // MARK: 772 导入书籍卡 + 右侧圆形＋钮（440屏卡高约64、＋钮约52；点按接现有 importing 文件选择器）
+    // MARK: 772 导入书籍卡（798 右侧圆形＋钮删除，卡撑满整行；导入另进三点菜单，
+    // 点按接现有 importing 文件选择器）
     private var importCard772: some View {
-        HStack(spacing: S750(12)) {
-            Button { importing = true } label: {
-                HStack(spacing: S750(12)) {
-                    ZStack(alignment: .bottomTrailing) {
-                        Image(systemName: "book.closed")
-                            .font(.system(size: S750(22), weight: .medium))
-                            .foregroundStyle(EbookHomeInk769.accent)
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: S750(11), weight: .semibold))
-                            .foregroundStyle(EbookHomeInk769.accent)
-                            .background(Circle().fill(EbookHomeInk769.card).padding(1))
-                            .offset(x: S750(5), y: S750(3))
-                    }
-                    .frame(width: S750(30))
-                    VStack(alignment: .leading, spacing: S750(3)) {
-                        Text("导入书籍")
-                            .font(.system(size: S750(14), weight: .semibold))
-                            .foregroundStyle(EbookHomeInk769.primary)
-                            .lineLimit(1)
-                        Text("支持多种格式 · 轻松管理你的藏书")
-                            .font(.system(size: S750(10.5)))
-                            .foregroundStyle(EbookHomeInk769.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    Spacer(minLength: 0)
+        Button { importing = true } label: {
+            HStack(spacing: S750(12)) {
+                ZStack(alignment: .bottomTrailing) {
+                    Image(systemName: "book.closed")
+                        .font(.system(size: S750(22), weight: .medium))
+                        .foregroundStyle(EbookHomeInk769.accent)
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: S750(11), weight: .semibold))
+                        .foregroundStyle(EbookHomeInk769.accent)
+                        .background(Circle().fill(EbookHomeInk769.card).padding(1))
+                        .offset(x: S750(5), y: S750(3))
                 }
-                .padding(.horizontal, S750(16))
-                .frame(maxWidth: .infinity)
-                .frame(height: S750(57))
-                .card769(radius: S750(16))
-                .contentShape(RoundedRectangle(cornerRadius: S750(16), style: .continuous))
+                .frame(width: S750(30))
+                VStack(alignment: .leading, spacing: S750(3)) {
+                    Text("导入书籍")
+                        .font(.system(size: S750(14), weight: .semibold))
+                        .foregroundStyle(EbookHomeInk769.primary)
+                        .lineLimit(1)
+                    Text("支持多种格式 · 轻松管理你的藏书")
+                        .font(.system(size: S750(10.5)))
+                        .foregroundStyle(EbookHomeInk769.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("导入书籍")
-            Button { importing = true } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: S750(20), weight: .semibold))
-                    .foregroundStyle(EbookHomeInk769.onAccent)
-                    .frame(width: S750(46), height: S750(46))
-                    .background(Circle().fill(EbookHomeInk769.accent))
-                    .shadow(color: EbookHomeInk769.shadow, radius: S750(6), y: S750(3))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("导入书籍")
+            .padding(.horizontal, S750(16))
+            .frame(maxWidth: .infinity)
+            .frame(height: S750(57))
+            .card769(radius: S750(16))
+            .contentShape(RoundedRectangle(cornerRadius: S750(16), style: .continuous))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("导入书籍")
     }
 
     private var emptyTitle: String {
@@ -633,7 +631,7 @@ struct EbookShelfView753: View {
 
     private var emptyHint: String {
         if library.books.isEmpty {
-            return "点下方「导入书籍」或右侧＋号导入新书。支持 EPUB、PDF 和 TXT。"
+            return "点下方「导入书籍」或右上角「···」菜单导入新书。支持 EPUB、PDF 和 TXT。"
         }
         if !isManage && library.favoriteBooks.isEmpty {
             return "在书架长按一本书点「收藏」，或进书籍详情点星，这里就会出现。"
@@ -641,48 +639,18 @@ struct EbookShelfView753: View {
         return isAllBooks ? "换个筛选看看。" : (isManage ? "换个筛选看看，或点下方「导入书籍」导入新书。" : "换个时间段看看，或在书架长按一本书收藏。")
     }
 
-    // MARK: 顶部：775 标题移到顶部中间（与返回/三点同行居中，副标题居中对齐标题下）；
-    // 标题仍在 hero 内随滚，返回/三点固定层不随滚；字号标题 S750(23)≈26pt(440屏) 不变
-    private var heroTitleRow: some View {
-        HStack(alignment: .center, spacing: S750(12)) {
-            Color.clear.frame(width: 44, height: 44)   // 789 与玻璃钮44等宽保标题居中
-            Spacer(minLength: 0)
-            VStack(alignment: .center, spacing: S750(4)) {
-                Text(isAllBooks ? "我的书籍" : (isManage ? "我的书架" : "我的收藏"))
-                    .font(.system(size: S750(23), weight: .bold, design: .serif))
-                    .foregroundStyle(EbookHomeInk769.primary)
-                    .multilineTextAlignment(.center)
-                Text(isAllBooks ? (selecting ? "已选 \(selectedBooks.count) 本" : "共 \(library.shelfBookCount) 本") : (isManage ? "阅读，点亮生活" : (selecting ? "已选 \(selectedBooks.count) 本" : "共 \(library.favoriteBooks.count) 本 · 按收藏时间排序")))
-                    .font(.system(size: S750(11.5)))
-                    .foregroundStyle(EbookHomeInk769.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            Spacer(minLength: 0)
-            Color.clear.frame(width: 44, height: 44)   // 789 与玻璃钮44等宽保标题居中
-        }
-        .padding(.horizontal, ReaderTop.side791)
-        .padding(.top, ReaderTop.top791)   // 791 标题行与固定顶钮同行对齐
+    // MARK: 顶部：798 标题套 StudyHeaderTitle 居中 28（文案/副题原文不变，随内容滚动；
+    // 返回/三点在 studyChrome 固定顶栏）。hero/内容贴物理顶，框架 titleInset 76 以
+    // 安全区顶为原点，外加安全区高补齐，标题顶=安全区+76、顶栏底=安全区+52。
+    private var headerTitle798: some View {
+        StudyHeaderTitle(
+            title: isAllBooks ? "我的书籍" : (isManage ? "我的书架" : "我的收藏"),
+            subtitle: isAllBooks ? (selecting ? "已选 \(selectedBooks.count) 本" : "共 \(library.shelfBookCount) 本") : (isManage ? "阅读，点亮生活" : (selecting ? "已选 \(selectedBooks.count) 本" : "共 \(library.favoriteBooks.count) 本 · 按收藏时间排序")),
+            centered: true)
+        .padding(.top, safeTop798)
     }
 
-    private var fixedTopButtons: some View {
-        HStack(alignment: .center, spacing: S750(12)) {
-            circleButton("chevron.left") { dismiss() }
-                .accessibilityLabel("返回")
-            Spacer()
-            circleButton("ellipsis") { showMenu = true }
-                .accessibilityLabel("更多")
-        }
-        .padding(.horizontal, ReaderTop.side791)
-        .padding(.top, ReaderTop.top791)   // 791 安全区+6、左右16（原 S750(64)/18 与首页错位）
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
-    }
-
-    private func circleButton(_ systemName: String, action: @escaping () -> Void) -> some View {
-        GlassCircleButton(systemName: systemName, action: action)   // 789 玻璃圆钮44
-    }
-
-    // MARK: 三点菜单：选择/显示/联网补全（778 导入项取消，导入走772导入卡+＋钮）
+    // MARK: 三点菜单：选择/显示/导入/联网补全（798 ＋钮删，导入进菜单+底部导入卡）
     @ViewBuilder private var menu: some View {
         HStack(spacing: 12) {
             Image(systemName: isManage ? "books.vertical" : "heart")
@@ -721,8 +689,21 @@ struct EbookShelfView753: View {
                 grid.toggle()
                 showMenu = false
             }
+            if isManage {
+                menuSep
+                // 798 导入进三点菜单（与底部导入卡同一 importing/showWiFi 入口）；
+                // 先关 sheet，0.45s 收完再弹文件选择器/Wi-Fi（同主页 run613 口径）
+                menuRow("导入书籍", "folder") {
+                    showMenu = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { importing = true }
+                }
+                menuSep
+                menuRow("Wi‑Fi 传书", "wifi") {
+                    showMenu = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showWiFi = true }
+                }
+            }
             menuSep
-            // 778 导入入口已由772导入卡+＋钮承接，三点菜单取消导入书籍/Wi-Fi传书
             menuRow("导入后联网补全封面与简介", "sparkles",
                     value: autoFetchMetadata ? "开" : "关") {
                 autoFetchMetadata.toggle()

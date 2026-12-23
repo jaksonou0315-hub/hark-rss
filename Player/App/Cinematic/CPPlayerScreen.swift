@@ -84,7 +84,7 @@ struct CPPlayerScreen: View {
                 }
 
                 if let c = vm.controller {
-                    LiveCaptionOverlay(captioner: c.captioner)
+                    LiveCaptionOverlay(captioner: c.captioner, controlsVisible: vm.controlsVisible && !vm.locked)
                     if !c.secondaryLine.isEmpty {
                         VStack {
                             Text(c.secondaryLine)
@@ -129,7 +129,7 @@ struct CPPlayerScreen: View {
 
                 // 1.23.261 打开抽屉时控制层整体隐藏（选集抽屉上方单独留一条进度条）；
                 // 打开菜单时只留顶栏 / 底栏做锚点，中间三键和进度条隐藏，不出现两层叠加
-                if vm.controlsVisible && !vm.locked && vm.activePanel?.style != .drawer {
+                if vm.controlsVisible && !vm.locked && vm.activePanel?.style != .drawer && !isSidePanel815(vm.activePanel) {
                     CPControlLayer(vm: vm, backStep: backStep, fwdStep: fwdStep, menuOpen: vm.activePanel != nil, onClose: { close() })
                         .transition(.opacity)
                 }
@@ -163,16 +163,26 @@ struct CPPlayerScreen: View {
                 }
 
                 if let panel = vm.activePanel {
-                    Color.black.opacity(0.001)
-                        .ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture { vm.closePanel() }
+                    // 815 竖屏侧面板走底部 sheet（见下方 sheet 绑定），此处只画横屏右侧浮动与其余面板
+                    if !(isSidePanel815(panel) && geometry.size.height > geometry.size.width) {
+                        Color.black.opacity(0.001)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture { vm.closePanel() }
 
-                    if panel.style == .drawer {
-                        drawer(panel, size: geometry.size)
-                            .transition(.move(edge: .bottom))
-                    } else {
-                        menu(panel, size: geometry.size)
+                        if isSidePanel815(panel) {
+                            HStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                sidePanel815(panel, width: 340)
+                            }
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        } else if panel.style == .drawer {
+                            drawer(panel, size: geometry.size)
+                                .transition(.move(edge: .bottom))
+                        } else {
+                            menu(panel, size: geometry.size)
+                        }
                     }
                 }
 
@@ -213,7 +223,7 @@ struct CPPlayerScreen: View {
                 // 偏好变化总在主线程回调；iOS 18 SDK 把这个回调标成 @Sendable，这里显式回到主 actor
                 MainActor.assumeIsolated { anchors.merge(v) { $1 } }
             }
-            .animation(.spring(response: 0.34, dampingFraction: 0.88), value: vm.activePanel)
+            .animation(.snappy(duration: 0.3), value: vm.activePanel)   // 815 面板进出 snappy0.3
             .animation(.easeInOut(duration: 0.2), value: vm.controlsVisible)
             .onAppear { vm.screenSize = geometry.size }
             .onChange(of: geometry.size) { _, v in
@@ -265,8 +275,71 @@ struct CPPlayerScreen: View {
             if followVideo, d.height > d.width * 1.05, d.width > 0 { vm.landscape = false; vm.applyOrientation() }
         }
         .sheet(item: $vm.sheet) { s in CPSheetContent(kind: s, vm: vm).sheetSize623(.fixed) }
+        // 815 竖屏（iPad 竖屏同）：侧面板改底部 sheet medium/large + musicSheetGlass；横屏走右侧浮动
+        .sheet(item: sideSheetBinding815) { panel in
+            sidePanel815(panel, width: nil)
+                .presentationDetents([.medium, .large])
+                .musicSheetGlass()
+        }
         .fullScreenCover(isPresented: $vm.showDanmakuSearch) {
             DanmakuSearchView(store: vm.danmaku) { vm.danmakuEnabled = true }
+        }
+    }
+
+    // MARK: 815 侧边面板（字幕与音频 / 弹幕 / AI / 选集 + 字幕/弹幕搜索中心）
+
+    private func isSidePanel815(_ panel: CPPlayerPanel?) -> Bool {
+        switch panel {
+        case .subtitleSettings, .audio, .danmakuSettings, .ai, .episodes, .subtitles, .danmaku: return true
+        default: return false
+        }
+    }
+
+    private var sideSheetBinding815: Binding<CPPlayerPanel?> {
+        Binding(
+            get: {
+                guard let p = vm.activePanel, isSidePanel815(p),
+                      vm.screenSize.height > vm.screenSize.width, vm.screenSize.width > 0 else { return nil }
+                return p
+            },
+            set: { v in
+                // 旋转到横屏时 sheet 自动收起会回调 nil，此时不关面板（横屏浮动接手）
+                if v == nil, vm.screenSize.height > vm.screenSize.width { vm.closePanel() }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func sidePanel815(_ panel: CPPlayerPanel, width: CGFloat?) -> some View {
+        switch panel {
+        case .subtitleSettings:
+            CPSubtitleAudioSidePanel(vm: vm, width: width, initialTab: .subtitle)
+        case .audio:
+            CPSubtitleAudioSidePanel(vm: vm, width: width, initialTab: .audio)
+        case .danmakuSettings:
+            PlayerSidePanel(title: "弹幕", width: width, scrollsContent: false, onClose: { vm.closePanel() }) {
+                CPDanmakuSettingsPanel(vm: vm, store: vm.danmaku)
+                    .environment(\.cpPanelBare815, true)
+            }
+        case .ai:
+            PlayerSidePanel(title: "AI 助手", width: width, scrollsContent: false, onClose: { vm.closePanel() }) {
+                CPAIWatchAssistant(vm: vm, onClose: { vm.closePanel() })
+                    .environment(\.cpPanelBare815, true)
+            }
+        case .episodes:
+            CPEpisodeSidePanel(vm: vm, width: width)
+        case .subtitles:
+            PlayerSidePanel(title: "字幕搜索中心", width: width, scrollsContent: false, onClose: { vm.closePanel() }) {
+                CPSubtitleSearchCenter(vm: vm, onClose: { vm.closePanel() })
+                    .environment(\.cpPanelBare815, true)
+            }
+        case .danmaku:
+            PlayerSidePanel(title: "弹幕搜索中心", width: width, scrollsContent: false, onClose: { vm.closePanel() }) {
+                CPDanmakuSearchCenter(vm: vm, store: vm.danmaku, onClose: { vm.closePanel() })
+                    .environment(\.cpPanelBare815, true)
+            }
+        default:
+            EmptyView()
         }
     }
 
@@ -470,7 +543,7 @@ struct CPDanmakuLayer: View {
     }
 }
 
-// MARK: - Control layer（Phase3 PlayerControlLayer）
+// MARK: - Control layer（814 用户 VideoPlayerControls 控件层，功能接真实面板/内核）
 
 struct CPControlLayer: View {
     @ObservedObject var vm: CPPlayerViewModel
@@ -479,187 +552,87 @@ struct CPControlLayer: View {
     /// 1.23.261 有菜单开着：只留顶栏 / 底栏（锚点），中间三键与进度条隐藏
     var menuOpen: Bool = false
     let onClose: () -> Void
-    // 785 操控设置里的字幕/音轨/倍速按钮开关真接底栏（关掉就不显示对应药丸/倍速钮）
+    // 785 操控设置里的字幕/音轨/倍速按钮开关真接底栏（关掉就不显示对应按钮）
     @AppStorage("ctl.btnSub") private var btnSub = true
     @AppStorage("ctl.btnAudio") private var btnAudio = true
     @AppStorage("ctl.btnSpeed") private var btnSpeed = true
 
-    /// 竖屏手机（393 一档）：左右 42 边距 + 倍速 + 6 个图标文字药丸 + 全屏约需 720pt，远超可用宽，
-    /// 药丸会被挤压截断。竖屏改小边距、药丸横滑（倍速 / 全屏固定两端）；横屏与 iPad（宽 ≥ 600）照旧不变
+    /// 竖屏手机窄宽：底栏中间四钮横滑，倍速 / 下一集固定两端；横屏与 iPad 照用户布局
     private var compact: Bool { vm.screenSize.width > 0 && vm.screenSize.width < 600 }
 
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0.58), location: 0),
-                    .init(color: .clear, location: 0.42),
-                    .init(color: .black.opacity(0.62), location: 1)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-
-            VStack(spacing: 0) {
-                topBar
-                Spacer()
-                centerControls
-                    .opacity(menuOpen ? 0 : 1)
-                    .allowsHitTesting(!menuOpen)
-                Spacer()
-                CPTimeline(vm: vm)
-                    .padding(.bottom, 15)
-                    .opacity(menuOpen ? 0 : 1)
-                    .allowsHitTesting(!menuOpen)
-                bottomBar
-            }
-            .padding(.horizontal, compact ? 16 : 42)
-            .padding(.top, 22)
-            .padding(.bottom, 22)
-        }
-        .foregroundStyle(.white)
-    }
-
     private var subtitleLine: String {
-        var parts: [String] = []
-        if vm.isSeries, let e = vm.currentEpisode { parts.append(e.displayNumber) }
-        if !vm.resolutionLabel.isEmpty { parts.append(vm.resolutionLabel) }
-        return parts.isEmpty ? vm.backend.engineName : parts.joined(separator: " · ")
+        if vm.isSeries, let e = vm.currentEpisode { return e.displayNumber }
+        return vm.backend.engineName
     }
 
-    private var topBar: some View {
-        HStack(spacing: 13) {
-            circleButton("xmark", size: 42, action: onClose)
+    /// 真实徽标：分辨率 / 动态范围 / 杜比音频，无数据不造
+    private var badges: [String] {
+        var b: [String] = []
+        if !vm.resolutionLabel.isEmpty { b.append(vm.resolutionLabel) }
+        if let r = vm.rangeLabel { b.append(r) }
+        if let a = vm.audioBadgeLabel { b.append(a) }
+        return b
+    }
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(vm.movieTitle)
-                    .font(.system(size: 18, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Text(subtitleLine)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-
-            HStack(spacing: 6) {
-                if let range = vm.rangeLabel {
-                    Text(range)
-                        .font(.system(size: 10, weight: .bold))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(.white.opacity(0.14), in: Capsule())
-                }
-                if let audio = vm.audioBadgeLabel {
-                    Text(audio)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.72))
-                }
-            }
-
-            Spacer()
-
-            circleButton("ellipsis", size: 42) { vm.togglePanel(.source) }
+    var body: some View {
+        VideoPlayerControls(
+            title: vm.movieTitle,
+            subtitle: subtitleLine,
+            badges: badges,
+            isPlaying: vm.isPlaying,
+            current: vm.currentTime,
+            duration: vm.duration,
+            rate: vm.playbackRate,
+            hasNext: vm.backend.hasNext,
+            menuOpen: menuOpen,
+            compact: compact,
+            backIcon: PlayerView.seekIcon("gobackward", backStep),
+            fwdIcon: PlayerView.seekIcon("goforward", fwdStep),
+            showSpeed: btnSpeed,
+            showSubtitleAudio: btnSub || btnAudio,
+            onClose: onClose,
+            onTogglePlay: { vm.togglePlayback() },
+            onSeek: { dir in vm.skip(dir < 0 ? Double(-backStep) : Double(fwdStep)) },
+            onScrub: { ratio in vm.seek(to: ratio * vm.duration) },
+            onRate: { r in vm.setRate(r); vm.scheduleAutoHide() },
+            onSubtitleAudio: { vm.togglePanel(btnSub ? .subtitleSettings : .audio) },
+            onDanmaku: { vm.togglePanel(.danmakuSettings) },
+            onAI: { vm.togglePanel(.ai) },
+            onEpisodes: { vm.togglePanel(.episodes) },
+            onNext: { vm.backend.playNext(); vm.scheduleAutoHide() },
+            onPiP: { togglePiP814() },
+            onMore: { vm.togglePanel(.more) }
+        )
+        // 锚定菜单从触发按钮位置弹出（261）：三点开更多、字幕与音频/弹幕菜单锚底栏
+        .overlay(alignment: .topTrailing) {
+            Color.clear.frame(width: 44, height: 44)
+                .padding(.top, 12).padding(.trailing, 20)
                 .cpMenuAnchor(.more)
+                .allowsHitTesting(false)
         }
-    }
-
-    private var centerControls: some View {
-        HStack(spacing: 48) {
-            circleButton(PlayerView.seekIcon("gobackward", backStep), size: 58) { vm.skip(Double(-backStep)) }
-                .accessibilityLabel("后退\(backStep)秒")
-            Button { vm.togglePlayback() } label: {
-                Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 27, weight: .semibold))
-                    .frame(width: 76, height: 76)
-                    .glass(in: Circle(), interactive: true)
-                    .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(vm.isPlaying ? "暂停" : "播放")
-            circleButton(PlayerView.seekIcon("goforward", fwdStep), size: 58) { vm.skip(Double(fwdStep)) }
-                .accessibilityLabel("前进\(fwdStep)秒")
-        }
-    }
-
-    @ViewBuilder private var bottomBar: some View {
-        if compact {
-            // 竖屏：倍速、全屏固定两端，6 个药丸在中间横滑（缩小字号 / 内边距，文字不截断，功能全保留）
-            HStack(spacing: 8) {
-                if btnSpeed { speedButton(compact: true) }
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) { pills(compact: true) }
-                }
-                .scrollIndicators(.hidden)
-                .frame(height: 44)
-                fullscreenButton
-            }
-        } else {
-            HStack(spacing: 12) {
-                if btnSpeed { speedButton(compact: false) }
-
-                Spacer(minLength: 8)
-
-                pills(compact: false)
-
-                Spacer(minLength: 8)
-
-                fullscreenButton
-            }
-        }
-    }
-
-    // 1.23.261 倍速改为从按钮弹出的竖列表
-    private func speedButton(compact: Bool) -> some View {
-        Button {
-            vm.togglePanel(.speed)
-        } label: {
-            let t = Text(String(format: "%gx", Double(vm.playbackRate)))
-                .font(.system(size: compact ? 13 : 14, weight: .semibold))
-                .lineLimit(1)
-                .frame(width: compact ? 50 : 58, height: compact ? 44 : 48)
-            if vm.activePanel == .speed {
-                t.glass(in: Capsule(), tint: .white.opacity(0.2), interactive: true)
-            } else {
-                t.glass(in: Capsule(), interactive: true)
-            }
-        }
-        .buttonStyle(.plain)
-        .cpMenuAnchor(.speed)
-    }
-
-    // 字幕 / 弹幕：先弹紧凑菜单，菜单里进字幕搜索中心 / 弹幕搜索中心（抽屉）
-    @ViewBuilder private func pills(compact: Bool) -> some View {
-        if btnSub {
-            actionPill("captions.bubble", "字幕", active: vm.activePanel == .subtitleSettings, compact: compact) { vm.togglePanel(.subtitleSettings) }
+        .overlay(alignment: .bottom) {
+            Color.clear.frame(height: 36)
+                .padding(.bottom, 12)
                 .cpMenuAnchor(.subtitleSettings)
+                .cpMenuAnchor(.danmakuSettings)
+                .allowsHitTesting(false)
         }
-        if btnAudio {
-            actionPill("waveform", "音频", compact: compact) { vm.togglePanel(.audio) }
-        }
-        actionPill("text.bubble", "弹幕", active: vm.danmakuEnabled, compact: compact) { vm.togglePanel(.danmakuSettings) }
-            .cpMenuAnchor(.danmakuSettings)
-        actionPill("sparkles", "AI 助手", compact: compact) { vm.togglePanel(.ai) }
-        actionPill("list.bullet.rectangle", "选集", active: vm.activePanel == .episodes, compact: compact) { vm.togglePanel(.episodes) }
-        actionPill("rectangle.portrait", "画面", compact: compact) { vm.togglePanel(.display) }
     }
 
-    private var fullscreenButton: some View {
-        circleButton("arrow.up.left.and.arrow.down.right", size: 44) {
-            vm.togglePanel(.display)
+    /// 画中画接真实 SamplePiP（785 口径：只 VLC/MPV，原生内核明说不做假钮）
+    private func togglePiP814() {
+        guard let c = vm.controller else {
+            vm.statusMessage = "当前播放内核未接入画中画。"
+            return
         }
-        .accessibilityLabel("画面设置")
-    }
-
-    private func circleButton(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
-        CPCircleButton(symbol: symbol, size: size, action: action)
-    }
-
-    private func actionPill(_ symbol: String, _ title: String, active: Bool = false, compact: Bool = false, action: @escaping () -> Void) -> some View {
-        CPActionPill(symbol: symbol, title: title, active: active, compact: compact, action: action)
+        if c.engine is AVEngine {
+            vm.statusMessage = "画中画目前只支持 VLC / MPV 内核，原生内核暂不支持。"
+        } else if SamplePiP.supported {
+            c.pipBox.toggle()
+        } else {
+            vm.statusMessage = "这台设备不支持画中画"
+        }
+        vm.scheduleAutoHide()
     }
 }
 

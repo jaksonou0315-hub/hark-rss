@@ -50,88 +50,69 @@ struct YUEContinue612: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                // 775 标题移到顶部中间：与返回钮同行居中（标题字本身居中，棕点在右上），
-                // 副标题居中对齐标题下；标题26不变
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    HStack(alignment: .top, spacing: 5) {
-                        Text("继续阅读")
-                            .font(YUEPkg621.serif(26))   // 774 标题30→26
-                        Circle().fill(EbookHomeInk769.accent)
-                            .frame(width: 7, height: 7)
-                            .padding(.top, 6)
-                    }
-                    .offset(x: 6)   // 抵消棕点+间距占宽，标题字真居中
-                    Spacer(minLength: 0)
-                }
-                .accessibilityAddTraits(.isHeader)
-                Text("共 \(shown612.count) 本 · 按最近阅读排序")   // 621 副题计数随筛选（全部/本周/本月/更早）
-                    .font(.system(size: 13))
-                    .foregroundStyle(EbookHomeInk769.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.top, 6)
-                // 776 筛选分类胶囊整行居中
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    ForEach(Array(filters612.enumerated()), id: \.offset) { i, name in
-                        Button { filter612 = i } label: {
-                            Text(name)
-                                .font(.system(size: 14, weight: filter612 == i ? .semibold : .regular))
-                                .foregroundStyle(filter612 == i ? .white
-                                                 : EbookHomeInk769.secondary)
-                                .padding(.horizontal, 14)
-                                .frame(height: 32)
-                                .background {
-                                    Capsule().fill(filter612 == i ? EbookHomeInk769.accent
-                                                   : EbookHomeInk769.tile)
-                                }
-                                .shadow(color: EbookHomeInk769.shadow,
-                                        radius: 3, x: 0, y: 2)
-                                .contentShape(Capsule())
+                // 798 标题换 StudyHeaderTitle 居中 28（原文案/副题不变；原衬线26+棕点
+                // 随框架去掉，副题 13→14）；titleInset 76 自安全区顶计，顶栏返回钮
+                // 在安全区顶+8 高44，标题不被遮挡
+                StudyHeaderTitle(title: "继续阅读",
+                                 subtitle: "共 \(shown612.count) 本 · 按最近阅读排序",
+                                 centered: true)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 0) {
+                    // 776 筛选分类胶囊整行居中
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        ForEach(Array(filters612.enumerated()), id: \.offset) { i, name in
+                            Button { filter612 = i } label: {
+                                Text(name)
+                                    .font(.system(size: 14, weight: filter612 == i ? .semibold : .regular))
+                                    .foregroundStyle(filter612 == i ? .white
+                                                     : EbookHomeInk769.secondary)
+                                    .padding(.horizontal, 14)
+                                    .frame(height: 32)
+                                    .background {
+                                        Capsule().fill(filter612 == i ? EbookHomeInk769.accent
+                                                       : EbookHomeInk769.tile)
+                                    }
+                                    .shadow(color: EbookHomeInk769.shadow,
+                                            radius: 3, x: 0, y: 2)
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(name)
+                            .accessibilityAddTraits(filter612 == i ? .isSelected : [])
+                            .hit44(6)   // 663 筛选胶囊32扩命中区
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(name)
-                        .accessibilityAddTraits(filter612 == i ? .isSelected : [])
-                        .hit44(6)   // 663 筛选胶囊32扩命中区
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
-                }
-                .padding(.top, 16)
-                .padding(.bottom, 18)
-                if shown612.isEmpty {
-                    Text(readBooks612.isEmpty ? "还没有读过的书，从书架打开一本开始吧" : "这个时间段没有读过的书")
-                        .font(.system(size: 14))
-                        .foregroundStyle(EbookHomeInk769.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 60)
-                } else {
-                    VStack(spacing: 12) {
-                        ForEach(Array(shown612.enumerated()), id: \.element.id) { i, b in
-                            row612(b, big: i == 0)
+                    .padding(.top, 16)
+                    .padding(.bottom, 18)
+                    if shown612.isEmpty {
+                        Text(readBooks612.isEmpty ? "还没有读过的书，从书架打开一本开始吧" : "这个时间段没有读过的书")
+                            .font(.system(size: 14))
+                            .foregroundStyle(EbookHomeInk769.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.top, 60)
+                    } else {
+                        VStack(spacing: 12) {
+                            ForEach(Array(shown612.enumerated()), id: \.element.id) { i, b in
+                                row612(b, big: i == 0)
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, 20)   // 774 边距20（标题自带横边距20，不叠加）
             }
-            .padding(.horizontal, 20)   // 774 边距16→20（返回钮仍626统一左16）
-            .padding(.top, 12)   // 775 标题上移与返回钮同行（钮顶6高42中心27，标题26行高约31中心约27.5）
-            // 621 底距与首页一致 26：底栏占高约 104（菜单 70+Home 区 34），
-            // 末卡距屏底 130、距底栏胶囊顶约 30 不被压
-            .padding(.bottom, 26)
+            // 798 底部留白改 studyChrome contentMargins 110（原 padding bottom 26，+84）
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
-        .overlay(alignment: .topLeading) {   // 626 返回钮固定安全区顶+6、左16，不随滚动
-            GlassCircleButton(systemName: "chevron.left") { dismiss() }   // 789 玻璃圆钮44
-                .accessibilityLabel("返回")
-                .padding(.leading, 16).padding(.top, 6)
-        }
+        // 798 返回套 StudyChrome 顶栏（安全区顶+8、左16、玻璃圆钮44，原顶+6）；
+        // contentMargins 110 + 隐藏导航栏 + 字号锁定在此，不显菜单
+        .studyChrome(onBack: { dismiss() }, showsMenu: false)
         .background { EbookHomeInk769.bg.ignoresSafeArea() }   // 774 769底#F6EDE0
         .foregroundStyle(EbookHomeInk769.primary)
-        .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .environment(\.colorScheme, .light)
-        .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小
         .onAppear { library.objectWillChange.send() }
         .alert("从阅读库移除《\(pendingRemove?.title ?? "")》？", isPresented: Binding(
             get: { pendingRemove != nil },

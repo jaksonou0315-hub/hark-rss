@@ -476,6 +476,7 @@ struct ArtistMergeSheet: View {
                 }
             }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
             .searchable(text: $q, prompt: "搜索歌手")
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
             .navigationTitle("合并到其他歌手")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }

@@ -25,6 +25,7 @@ struct YUEPhoneHome: View {
     @State private var editingGoal = false
     @State private var showMenu613 = false
     @State private var pendingRemove737: YUEBook?   // 737 长按移除先确认
+    @State private var scrolled797 = false   // 797 滚动后顶部衬底渐显，封面残片不露状态栏/胶囊下
     /// 导入后自动联网补全（与书架「＋」菜单同一 UserDefaults 键）
     @AppStorage("autoFetchMetadata") private var autoFetchMetadata = true
 
@@ -50,20 +51,47 @@ struct YUEPhoneHome: View {
                     recent: recentBooks733,
                     favorites: favorites750,
                     onShelf: { onOpenRoute613(.shelf) },
-                    onBell: { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu613 = true } },
                     onRead: onRead,
                     onSeeAllRecent: { onOpenRoute613(.continueReading) },
                     onSeeAllFavorites: { onOpenRoute613(.favorites) },
                     onCategory: { c in onOpenRoute613(c.filterIndex == 0 ? .allBooks(0, 0) : .shelfFiltered(c.filterIndex)) },
                     onToggleFavorite: { library.toggleFavorite($0) },
                     onRemove: { pendingRemove737 = $0 },
-                    footer750: { AnyView(goalCard733) })
+                    footer750: { AnyView(goalCard733) },
+                    onScrollY797: { y in
+                        // 797 胶囊随滚动同速上移（ReadingChannel 读偏移），衬底滚过40渐显
+                        if ReadingRoot790.shared.ebookScroll797 != y {
+                            ReadingRoot790.shared.ebookScroll797 = y
+                        }
+                        let v = y > 40
+                        if v != scrolled797 { withAnimation(.easeOut(duration: 0.2)) { scrolled797 = v } }
+                    })
             }
-            topBar613
+            // 797 滚动顶部衬底：奶油底渐隐盖住滚到状态栏/返回钮/胶囊下的封面残片；
+            // 未滚动时全透明不遮 hero，衬在返回钮之下（钮与胶囊保持清晰），不吃点击
+            LinearGradient(stops: [
+                .init(color: EbookHomeInk769.bg.opacity(0.96), location: 0),
+                .init(color: EbookHomeInk769.bg.opacity(0.92), location: 0.55),
+                .init(color: EbookHomeInk769.bg.opacity(0), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+            .frame(height: 120)
+            .frame(maxWidth: .infinity, alignment: .top)
+            .opacity(scrolled797 ? 1 : 0)
+            .allowsHitTesting(false)
+            .ignoresSafeArea(edges: .top)
         }
+        // 798 StudyChrome 顶栏套在不忽略安全区的外层：返回 chevron.left 44 接 onExit613、
+        // 右上三点经 menuButton 接原 menu613 底部菜单触发（623/787 口径，不改系统 Menu）；
+        // 中间胶囊由 ReadingChannel 层负责，本页不加。studyChrome 同时给底部 contentMargins
+        // 110 + 隐藏导航栏 + 字号锁定（原 dynamicTypeSize/toolbar 重复行删除）。
+        // 空状态同套顶栏（返回/三点保留）。797 衬底在顶栏之下、滚动上报不变。
+        .studyChrome(onBack: { onExit613() },
+                     menuButton: AnyView(
+                        GlassCircleButton(systemName: "ellipsis") {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu613 = true }
+                        }
+                        .accessibilityLabel("更多")))
         .foregroundStyle(Self.ink612)
-        .dynamicTypeSize(.large)   // 750 字号锁定，不跟系统文字大小
-        .toolbar(.hidden, for: .navigationBar)
         .environment(\.colorScheme, .light)
         .overlay {
             if showMenu613 {
@@ -87,17 +115,7 @@ struct YUEPhoneHome: View {
         }
     }
 
-    // MARK: 613 顶角钮 + 三点底部弹窗（真实入口，底贴底栏上方/三分之一上拉走共用外壳）
-
-    private var topBar613: some View {
-        HStack {
-            GlassCircleButton(systemName: "chevron.left") { onExit613() } // 789 玻璃圆钮44墨#2A1F17
-            .accessibilityLabel("返回媒体库")
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-    }
+    // MARK: 613 三点底部弹窗（798 顶栏经 studyChrome menuButton 触发，弹窗本体不变）
 
     private func closeMenu613() {
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu613 = false }

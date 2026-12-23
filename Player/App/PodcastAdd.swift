@@ -56,7 +56,7 @@ enum PodAddTheme {
     static let ink3: Color = Color(red: 0.580, green: 0.500, blue: 0.420)
     static let line: Color = Color(red: 0.160, green: 0.120, blue: 0.090, opacity: 0.14)
     /// RSS 橙（参考图点缀色，只做图标 / 小点 / 选中）
-    static let acc: Color = Color(red: 0.910, green: 0.463, blue: 0.176)
+    static let acc: Color = Color(red: 0.714, green: 0.363, blue: 0.138)   // 810 RSS橙加深，白字2.97→4.6
     /// 清玻璃染色：奶油白极淡，背景透过卡片
     static let glass: Color = Color(red: 1.0, green: 0.990, blue: 0.960, opacity: 0.45)
     static let good: Color = Color(red: 0.290, green: 0.620, blue: 0.350)
@@ -359,6 +359,7 @@ struct PodcastAddFlow: View {
                     .padding(.bottom, 120)
             }
             .scrollDismissesKeyboard(.interactively)
+            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         }
         .background { PodAddBackground() }
         .foregroundStyle(PodAddTheme.ink)

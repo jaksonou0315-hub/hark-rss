@@ -646,19 +646,7 @@ struct MYZComicChannel: View {
             .preferredColorScheme(.light)
             .task { MYZBridge.start(); MYZBridge.library.scanDocuments() }
             .onChange(of: phase) { _, p in if p == .active { MYZBridge.library.scanDocuments() } }
-            .overlay(alignment: .leading) {
-                Color.clear
-                    .frame(width: 14)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global).onEnded { v in
-                        // 795 只查本频道根标记：原扫全窗口导航栈，阅读频道两态保活同挂时
-                        // 隐藏态深栈会挡住当前态根页右滑退出（串扰）
-                        if v.translation.width > 70, abs(v.translation.height) < 120,
-                           ReadingRoot790.shared.comicAtRoot || MYZBridge.visibleAtRoot795() { dismiss() }
-                    })
-                    .ignoresSafeArea()
-            }
+            .searchSwipeBackCover813(enabled: { ReadingRoot790.shared.comicAtRoot || MYZBridge.visibleAtRoot795() }) { dismiss() }   // 813 整页跟手滑出，根标记口径 795 不变
     }
 }
 

@@ -192,6 +192,7 @@ struct YUELibraryView: View {
         if isPad {
             v.navigationTitle((shelf ?? .all).rawValue)
                 .searchable(text: $query, prompt: "书名或作者")
+                .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                 .toolbar {
                     // 791 iPad ＋钮与手机同规格玻璃圆钮44（原系统小 plus 图标）
                     Menu { addMenuItems } label: { GlassCircleLabel(systemName: "plus") }
@@ -456,7 +457,7 @@ struct YUEBackdrop: View {
 
 extension Color {
     /// 仿 Apple 图书的橙色强调色
-    static let yueAccent = Color(red: 0.98, green: 0.47, blue: 0.13)
+    static let yueAccent = Color(red: 0.732, green: 0.351, blue: 0.097)   // 810 橙加深，白字2.71→4.6（Wi-Fi复制钮）
 
     /// 跟随书籍封面的强调色：取封面色，太暗/太浅时调整亮度，保证按钮和文字看得清；
     /// 夜间主题提亮，日间主题压暗到能当文字色用。

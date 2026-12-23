@@ -330,7 +330,7 @@ struct YUEEditBookInfoView: View {
             if !text.wrappedValue.isEmpty {
                 Button { text.wrappedValue = "" } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))   // 809 清除×原白字压ink18%浅圆=白压白，改深棕灰
                         .frame(width: 18, height: 18)
                         .background { Circle().fill(Self.ink.opacity(0.18)) }
                 }
@@ -510,12 +510,13 @@ struct YUEEditBookInfoView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(Self.sub)   // 621 图标18
                 TextField("书名 · 作者", text: $onlineQuery617)
+                    .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                     .font(.system(size: 15)).foregroundStyle(Self.ink)
                     .submitLabel(.search)
                     .onSubmit { startSearch621(override617: onlineQuery617) }   // 621 查找中改词也重查
                 if !onlineQuery617.isEmpty {
                     Button { onlineQuery617 = "" } label: {
-                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))   // 809 同上
                             .frame(width: 18, height: 18)
                             .background { Circle().fill(Self.ink.opacity(0.18)) }
                     }

@@ -40,7 +40,7 @@ struct MusicSubHead597<Trailing: View>: View {
                 if let sub {
                     Text(sub).font(.system(size: 14))
                         .foregroundStyle(white781 ? Color.black.opacity(0.55) : MusicSub597.sub)
-                        .monospacedDigit().lineLimit(1)
+                        .monospacedDigit().lineLimit(1).contentTransition(.numericText())   // 811 数量跟随筛选滚动数字
                 }
             }
             Spacer(minLength: 8)
@@ -143,49 +143,91 @@ struct MusicSubPlayPair597: View {
     }
 }
 
-/// 一排排序/筛选胶囊（自然宽左对齐；选中白底 #111 字，未选白 7% 清玻璃、白 72% 字）
+/// 812 LibraryChipBar 居中版（用户代码）：工程无 LibraryChip/LibrarySortBar/
+/// LibraryFilterBar/ChipMetrics，等价件是本共用排序/筛选胶囊条
+/// （专辑/OST/歌曲排序、MV/最近筛选），按用户修改落地。
+enum ChipMetrics812 {
+    static let spacing: CGFloat = 8
+    static let sideMargin: CGFloat = 16
+    static let topGap: CGFloat = 0   // 上下距由调用处既有 padding 给，不叠加
+}
+
+/// 812 通用居中容器：放得下就居中，放不下就靠左横滑（用户原样）
+struct CenteredChipRow812<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: ChipMetrics812.spacing) { content() }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, ChipMetrics812.sideMargin)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: ChipMetrics812.spacing) { content() }
+                    .padding(.horizontal, ChipMetrics812.sideMargin)
+            }
+        }
+        .padding(.top, ChipMetrics812.topGap)
+    }
+}
+
+/// 一排排序/筛选胶囊（812 居中版：放得下居中、放不下横滑；选中白底 #111 字，
+/// 未选白 7% 清玻璃、白 72% 字；781 白底选中黑底白字、未选黑字浅灰底）
 /// 637 歌曲页 flat637：未选改平淡底白 10% 无亮边无玻璃、白 75% 字，选中白底 #111 不变
+/// 812 ascending 非 nil 时为排序条：箭头始终占位（未选中隐藏），字重固定 14 medium，
+/// 切换选中宽度不变；nil 为筛选条无箭头。
 struct MusicSubChips597: View {
     var items: [String]
     var selected: String?
     var flat637 = false
+    var ascending: Bool? = nil   // 812 排序方向；nil = 筛选条
     var tap: (String) -> Void
     @Environment(\.isWhitePage758) private var white781   // 781 白底选中黑底白字、未选黑字浅灰底
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(items, id: \.self) { s in
-                    let on = s == selected
-                    Button { tap(s) } label: {
-                        Text(s).font(.system(size: 13, weight: on ? .semibold : .regular))
-                            .lineLimit(1)
-                            .foregroundStyle(on ? (white781 ? Color.white : MusicSub597.ink)
-                                             : (white781 ? Color.black : Color.white).opacity(flat637 ? 0.75 : 0.72))
-                            .padding(.horizontal, 13).padding(.vertical, 7)
-                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .background {
-                                if on {
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(white781 ? Color.black : Color.white)
-                                } else if flat637 {
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(white781 ? Color.black.opacity(0.05) : Color.white.opacity(0.10))
-                                } else {
-                                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                                                      tint: (white781 ? Color.black : Color.white).opacity(0.07),
-                                                      clear: true, interactive: true, rim: false)
-                                }
-                            }
+        CenteredChipRow812 {
+            ForEach(items, id: \.self) { s in
+                let on = s == selected
+                Button { tap(s) } label: {
+                    // 812 LibraryChip label 原样：字重固定、箭头始终占位
+                    HStack(spacing: 4) {
+                        Text(s)
+                        if let ascending {
+                            Image(systemName: ascending ? "arrow.up" : "arrow.down")
+                                .font(.system(size: 11, weight: .bold))
+                                .opacity(on ? 1 : 0)                 // 未选中隐藏但占位
+                                .contentTransition(.symbolEffect(.replace))
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .font(.system(size: 14, weight: .medium))              // 不再随选中变粗
+                    .lineLimit(1)
+                    .foregroundStyle(on ? (white781 ? Color.white : MusicSub597.ink)
+                                     : (white781 ? Color.black : Color.white).opacity(flat637 ? 0.75 : 0.72))
+                    .padding(.horizontal, 13).padding(.vertical, 7)
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background {
+                        if on {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(white781 ? Color.black : Color.white)
+                        } else if flat637 {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(white781 ? Color.black.opacity(0.05) : Color.white.opacity(0.10))
+                        } else {
+                            MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                                              tint: (white781 ? Color.black : Color.white).opacity(0.07),
+                                              clear: true, interactive: true, rim: false)
+                        }
+                    }
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
-            .padding(.horizontal, 16).padding(.vertical, 2)
         }
-        .padding(.horizontal, -16)
-        .scrollClipDisabled()
+        .padding(.vertical, 2)
+        .padding(.horizontal, -16)   // 出血到屏边，sideMargin 16 使首胶囊距屏边 16（同改前）
+        .dynamicTypeSize(.large)     // 812 字号锁定
+        .sensoryFeedback(.selection, trigger: selected)
+        .sensoryFeedback(.selection, trigger: ascending)
     }
 }
 
@@ -221,9 +263,10 @@ struct MusicSubDivider597: View {
     var leading: CGFloat = 66
     var trailing: CGFloat = 12
     var opacity: Double = 0.07
+    var ink806: Color? = nil   // 806 歌手页按背景明暗显式传墨色
     @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底时分隔线翻黑，其余深色页不变
     var body: some View {
-        Rectangle().fill((scheme738 == .dark ? Color.white : Color.black).opacity(opacity)).frame(height: 1)
+        Rectangle().fill((ink806 ?? (scheme738 == .dark ? Color.white : Color.black)).opacity(opacity)).frame(height: 1)
             .padding(.leading, leading).padding(.trailing, trailing)
     }
 }
@@ -240,13 +283,14 @@ struct MusicSubTrackRow597: View {
     var artist628 = false   // 628 歌手页 .song-row：高 56、内边距 6/14（其余页原 12/9 不变）
     var pinkHeart630 = false   // 630 仅收藏页 .fav-heart 粉 #ff6b8b（用户确认，其他音乐页不带粉）
     var playingTitle649 = false   // 649 最近播放正在播放行歌名提亮白/700（封面动画保留，其余页原样）
+    var ink806: Color? = nil   // 806 歌手页按背景明暗显式传墨色，不只靠 colorScheme 环境
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var offline = MusicOffline.shared
     @ObservedObject private var fav = FavoriteManager.shared
     @State private var heartPressed = false
     @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底黑字，其余深色页不变
-    private var ink738: Color { scheme738 == .dark ? .white : .black }
+    private var ink738: Color { ink806 ?? (scheme738 == .dark ? .white : .black) }
     private var sub738: Color { ink738.opacity(0.55) }
 
     var body: some View {
@@ -255,7 +299,7 @@ struct MusicSubTrackRow597: View {
         HStack(spacing: 12) {
             Button { if sel { select?.toggle() } else { action() } } label: {
                 HStack(spacing: 12) {
-                    if sel { MusicCheck(on: select?.picked == true) }
+                    if sel { MusicCheck(on: select?.picked == true, ink806: ink806) }
                     ZStack {
                         MusicCover(cover: track.cover, size: 44, corner: 9)
                         if now {
@@ -305,7 +349,7 @@ struct MusicSubTrackRow597: View {
             .buttonStyle(.plain)
             .accessibilityLabel(fav.isTrackFavorite(track.id) ? "取消收藏" : "收藏")
         case .formatMenu:
-            MusicSubFormatTag597(track: track)
+            MusicSubFormatTag597(track: track, ink806: ink806)
             if !sel { menuButton }
         case .menuOnly:
             if !sel { menuButton }
@@ -331,6 +375,7 @@ struct MusicSubTrackRow597: View {
 /// 格式小牌（637 .fmt：10 白 45%、白 18% 描边、圆角 5、内边距 1/5、无底；不认识的扩展名不显示）
 struct MusicSubFormatTag597: View {
     var track: MusicTrack
+    var ink806: Color? = nil   // 806 浅底格式牌翻黑
     @Environment(\.isWhitePage758) private var white781   // 781 白底格式牌翻黑
     private static let known: Set<String> = ["flac", "alac", "m4a", "mp3", "aac", "wav",
                                              "aiff", "aif", "ape", "wv", "dsf", "dff", "ogg", "opus"]
@@ -339,11 +384,11 @@ struct MusicSubFormatTag597: View {
         if Self.known.contains(e) {
             Text(e == "m4a" ? "M4A" : e.uppercased())
                 .font(.system(size: 10))
-                .foregroundStyle((white781 ? Color.black : Color.white).opacity(0.45))
+                .foregroundStyle((ink806 ?? (white781 ? Color.black : Color.white)).opacity(0.45))
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .overlay {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .stroke((white781 ? Color.black : Color.white).opacity(0.18), lineWidth: 1)
+                        .stroke((ink806 ?? (white781 ? Color.black : Color.white)).opacity(0.18), lineWidth: 1)
                 }
         }
     }

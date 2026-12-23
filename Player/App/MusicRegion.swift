@@ -895,7 +895,7 @@ struct MusicRegionView: View {
             .frame(width: 132, alignment: .leading)
         }
         .buttonStyle(.plain)
-        .lockedContextMenu { MusicAlbumMenu(album: a) }
+        .albumLongPress807(a)   // 807 长按底部弹窗
     }
 
     private func artistGrid(_ artists: [MusicArtist]) -> some View {

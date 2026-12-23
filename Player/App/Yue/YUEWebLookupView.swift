@@ -234,6 +234,8 @@ struct YUEWebLookupView: View {
         .tint(Self.peach)
         .onChange(of: site) { _, _ in load() }
         .onAppear { if model.webView?.url == nil { load() } }
+        .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
+        .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         .sheet(item: $found) { info in
             YUEWebLookupConfirmView(info: info, current: current, accent: accent) { fill in
                 onFill(fill)
@@ -321,7 +323,7 @@ struct YUEWebLookupView: View {
                 .onSubmit { load() }
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))   // 809 清除×原白字压ink18%浅圆=白压白，改深棕灰
                         .frame(width: 18, height: 18)
                         .background { Circle().fill(Self.ink.opacity(0.18)) }
                 }

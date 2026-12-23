@@ -132,7 +132,7 @@ extension View {
             .background { Color.white.ignoresSafeArea() }
             .environment(\.colorScheme, .light)
             .environment(\.isWhitePage758, true)   // 给 glassRows 认：这是白底页
-            .tint(.primary)   // 白底页工具栏/控件深字，不继承外层深色页 tint
+            .tint(.black)   // 808 显式黑，同 whitePage758（primary 工具栏解析成白）
             .preferredColorScheme(.light)
             .toolbarColorScheme(.light, for: .navigationBar, .tabBar)
             .dynamicTypeSize(.large)   // 字号锁定不跟系统文字大小变

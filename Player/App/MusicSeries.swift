@@ -201,7 +201,7 @@ struct MusicSeriesTile: View {
                         Text("\(series.albums.count)")
                             .font(.caption.bold()).foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.30)) }
+                            .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.45)) }   // 809 白字集数牌底加深，亮封面不白压白
                             .padding(6)
                     }
                     .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
@@ -229,7 +229,7 @@ struct MusicSeriesTile: View {
                         Text("\(series.albums.count)")
                             .font(.caption.bold()).foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.30)) }
+                            .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.45)) }   // 809 白字集数牌底加深，亮封面不白压白
                             .padding(6)
                     }
             }
@@ -322,7 +322,7 @@ struct MusicSeriesView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
-                                .lockedContextMenu { MusicAlbumMenu(album: a) }
+                                .albumLongPress807(a)   // 807 长按底部弹窗
                             }
                         }
                     }

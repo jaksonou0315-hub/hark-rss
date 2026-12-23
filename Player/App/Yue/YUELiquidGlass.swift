@@ -79,7 +79,7 @@ struct YUEHairline: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(YUEInk.ivory.opacity(0.18))
+                Capsule().fill(Color(red: 0.165, green: 0.122, blue: 0.09).opacity(0.14))   // 809 轨原象牙白18%压浅卡白压白，改ink14%
                 Capsule().fill(tint).frame(width: g.size.width * CGFloat(clamped))
             }
         }
