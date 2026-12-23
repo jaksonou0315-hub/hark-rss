@@ -159,6 +159,14 @@ enum SourceRoute: Hashable { case manage, addList, added }
 
 /// 文件源 tab: starred folders only.
 struct FavoriteSourcesView: View {
+    /// 816 来源页内嵌：去掉自带 NavigationStack，挂来源页栈（内部功能不变）
+    var embedded816 = false
+    /// 816 内嵌时来源页栈路径绑定，内部推入（浏览/管理）走同一栈
+    var hubPath816: Binding<NavigationPath>? = nil
+    private var effectivePath816: Binding<NavigationPath> {
+        Binding(get: { hubPath816?.wrappedValue ?? path },
+                set: { if let h = hubPath816 { h.wrappedValue = $0 } else { path = $0 } })
+    }
     @EnvironmentObject var store: SourceStore
     @ObservedObject private var favs = FolderFavorites.shared
     @ObservedObject private var addCenter705 = AddResultCenter705.shared   // 705 添加成功/重复 toast
@@ -243,7 +251,9 @@ struct FavoriteSourcesView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        if embedded816 { content816 } else { NavigationStack(path: $path) { content816 } }
+    }
+    private var content816: some View {
             ZStack {
                 SourceHomeBackground761(section: section) // 761 白底 + 分段淡光晕
                 ScrollView {
@@ -297,7 +307,7 @@ struct FavoriteSourcesView: View {
             // 705 添加成功/重复 toast：浏览/查看推入该来源根目录
             .addResultToast705(addCenter705.resultBinding711(mediaServer: false)) { r in
                 if let id = r.sourceID, let s = store.source(id), !s.kind.isMediaServer {
-                    path.append(BrowseTarget(source: s, dir: nil))
+                    effectivePath816.wrappedValue.append(BrowseTarget(source: s, dir: nil))
                 }
             }
             .confirmationDialog("取消收藏「\(pendingRemove711?.title ?? "")」？",
@@ -312,7 +322,7 @@ struct FavoriteSourcesView: View {
             .onChange(of: addCenter705.browseRequest705) { _, id in
                 // 只接网盘/文件服务器，影视服务器归服务器 tab，避免双栈同推
                 if let id, let s = store.source(id), !s.kind.isMediaServer {
-                    path.append(BrowseTarget(source: s, dir: nil))
+                    effectivePath816.wrappedValue.append(BrowseTarget(source: s, dir: nil))
                     addCenter705.browseRequest705 = nil
                 }
             }
@@ -320,17 +330,17 @@ struct FavoriteSourcesView: View {
             .confirmationDialog("选择要编辑匹配的影片", isPresented: $showPick, titleVisibility: .visible) {
                 ForEach(pickList.prefix(15)) { it in Button(it.year.map { "\(it.title) (\($0))" } ?? it.title) { editItem = it } }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(embedded816 ? .automatic : .hidden, for: .navigationBar)   // 816 内嵌时留返回钮
             // 1.23.487 本栈 BrowseTarget 只在栈根注册这一份，子文件夹递归靠它（path 传给 FolderView 供智能文件夹 append）
             .navigationDestination(for: BrowseTarget.self) {
-                FolderView(target: $0, path487: $path)
+                FolderView(target: $0, path487: effectivePath816)
                     .onAppear { FavoritesNav.shared.enter() }
                     .onDisappear { FavoritesNav.shared.leave() }
             }
             .navigationDestination(for: SourceRoute.self) { r in
                 switch r {
-                case .manage: SourceManagerView(path: $path)
-                case .addList: AddSourceListView(editing: $editing, path: $path)
+                case .manage: SourceManagerView(path: effectivePath816)
+                case .addList: AddSourceListView(editing: $editing, path: effectivePath816)
                 case .added: AddedSourcesView(editing: $editing)
                 }
             }
@@ -338,10 +348,13 @@ struct FavoriteSourcesView: View {
             .sheet(item: $editing) { SourceEditor(source: $0).sheetSize623(.large) }
             .onReceive(NotificationCenter.default.publisher(for: .showSourcesSection)) { n in
                 // 1.23.48：星标旁选了类型 → 回到文件源首页对应分段（影视 / 音乐）
-                if let sec = n.object as? Int { section = sec; path = NavigationPath() }
+                if let sec = n.object as? Int { section = sec; effectivePath816.wrappedValue = embedded816 ? NavigationPath([SourceHubRoute816.files]) : NavigationPath() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .openSourceManager)) { _ in
-                if path.isEmpty { showAddSheet = true }
+                if !embedded816, path.isEmpty { showAddSheet = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .openSourceManager816)) { _ in
+                if effectivePath816.wrappedValue.count <= 1 { showAddSheet = true }   // 816 来源页转发
             }
             .sheet(isPresented: $showAddSheet) {
                 AddSourceSheet(onPick: { k in
@@ -350,7 +363,7 @@ struct FavoriteSourcesView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { editing = MediaSource(kind: k, name: k.title) }
                 }, onManage: {
                     showAddSheet = false
-                    path.append(SourceRoute.added)
+                    effectivePath816.wrappedValue.append(SourceRoute.added)
                 })
             }
             .environment(\.colorScheme, .light)   // 758 文件源全线浅色外观
@@ -359,7 +372,6 @@ struct FavoriteSourcesView: View {
             .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/状态栏深字（同 whitePage758）
             .preferredColorScheme(.light)   // 809 状态栏深字（主页导航栏隐藏同样）
             .dynamicTypeSize(.large)   // 759 字号锁定不跟系统文字大小
-        }
     }
 }
 

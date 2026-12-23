@@ -26,6 +26,14 @@ enum SourcesMode { case all, files, servers
 
 struct SourcesView: View {
     var mode: SourcesMode = .all
+    /// 816 来源页内嵌：去掉自带 NavigationStack，挂来源页栈（内部功能不变）
+    var embedded816 = false
+    /// 816 内嵌时来源页栈路径绑定，内部推入走同一栈
+    var hubPath816: Binding<NavigationPath>? = nil
+    private var effectivePath816: Binding<NavigationPath> {
+        Binding(get: { hubPath816?.wrappedValue ?? path487 },
+                set: { if let h = hubPath816 { h.wrappedValue = $0 } else { path487 = $0 } })
+    }
     @EnvironmentObject var store: SourceStore
     @ObservedObject private var addCenter705 = AddResultCenter705.shared   // 705 添加成功/重复 toast
     @State private var editing: MediaSource?
@@ -37,7 +45,9 @@ struct SourcesView: View {
     @State private var path487 = NavigationPath()
 
     var body: some View {
-        NavigationStack(path: $path487) {
+        if embedded816 { content816 } else { NavigationStack(path: $path487) { content816 } }
+    }
+    private var content816: some View {
             ZStack {
                 Color.white.ignoresSafeArea() // 758 服务器页白底（原随主页海报）
                 if mode == .servers {
@@ -78,8 +88,8 @@ struct SourcesView: View {
                 }
             }
             .navigationTitle(mode == .servers ? "" : mode.title)
-            .toolbar(mode == .servers ? .hidden : .automatic, for: .navigationBar)
-            .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0, path487: $path487) }
+            .toolbar(mode == .servers && !embedded816 ? .hidden : .automatic, for: .navigationBar)   // 816 内嵌留返回钮
+            .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0, path487: effectivePath816) }
             .toolbar {
                 if mode != .servers {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -95,12 +105,12 @@ struct SourcesView: View {
             // 705 添加成功/重复 toast：浏览/查看推入该来源根目录
             .addResultToast705(addCenter705.resultBinding711(mediaServer: mode == .servers)) { r in
                 if let id = r.sourceID, let s = store.source(id), s.kind.isMediaServer == (mode == .servers) {
-                    path487.append(BrowseTarget(source: s, dir: nil))
+                    effectivePath816.wrappedValue.append(BrowseTarget(source: s, dir: nil))
                 }
             }
             .onChange(of: addCenter705.browseRequest705) { _, id in
                 if let id, let s = store.source(id), s.kind.isMediaServer {
-                    path487.append(BrowseTarget(source: s, dir: nil))
+                    effectivePath816.wrappedValue.append(BrowseTarget(source: s, dir: nil))
                     addCenter705.browseRequest705 = nil
                 }
             }
@@ -116,7 +126,6 @@ struct SourcesView: View {
             .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/状态栏深字（同 whitePage758）
             .preferredColorScheme(.light)   // 809 状态栏深字（工具栏隐藏的服务器主页同样）
             .dynamicTypeSize(.large)   // 760 字号锁定不跟系统文字大小变
-        }
     }
     // MARK: - 762 服务器主页新设计（710 基础上大标题状态句/空状态两卡/单台卡状态胶囊/虚线添加卡，真实功能全保留）
     private var serverList710: [MediaSource] { store.sources.filter { $0.kind.isMediaServer } }

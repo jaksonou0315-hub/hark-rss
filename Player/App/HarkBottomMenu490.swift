@@ -9,7 +9,7 @@ import SwiftUI
 // 点根菜单项 = 发通知让 RootView 切 tab + 本页 dismiss 退出全屏；各频道自己的功能项保留在主胶囊里。
 
 extension Notification.Name {
-    /// 1.23.490 电子书/漫画全屏页点底部菜单根项：object = 根 tab 号（0媒体库 1文件源 2服务器 3设置 4搜索）
+    /// 1.23.490 电子书/漫画全屏页点底部菜单根项：object = 根 tab 号（816 起：0媒体库 1直播 2来源 3设置 4搜索）
     static let harkSwitchRootTab490 = Notification.Name("hark.switchRootTab490")
 }
 

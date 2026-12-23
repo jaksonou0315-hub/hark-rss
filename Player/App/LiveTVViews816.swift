@@ -1,0 +1,659 @@
+import SwiftUI
+
+// 816 IPTV 独立通道页面（海报风设计图口径，440 屏基准量比例）：
+// 主页大海报（约 53% 屏高）+ 分类胶囊 + 频道三列网格；节目指南、
+// 频道搜索、直播源管理。字号锁定、玻璃在内容后、iPad 列数自适应+宽上限。
+
+enum LiveRoute816: Hashable {
+    case player(String, [String])   // channelID, 上下频道切换列表
+    case guide
+    case manage
+}
+
+struct LiveTVHome816: View {
+    @ObservedObject private var store = LiveTVStore816.shared
+    @State private var group: String? = nil
+    @State private var path: [LiveRoute816] = []
+    @State private var showAdd = false
+
+    private var hero: LiveChannel816? {
+        store.recentChannels.first ?? store.favoriteChannels.first ?? store.channels.first
+    }
+    private var shown: [LiveChannel816] { store.channels(in: group) }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    heroView
+                    if store.channels.isEmpty {
+                        emptyView
+                    } else {
+                        pills
+                        grid
+                    }
+                    Color.clear.frame(height: 90)
+                }
+                .frame(maxWidth: 1100)
+                .frame(maxWidth: .infinity)
+            }
+            .background(LiveBG816().ignoresSafeArea())
+            .navigationDestination(for: LiveRoute816.self) { r in
+                switch r {
+                case .player(let id, let list): LivePlayer816(channelID: id, listIDs: list)
+                case .guide: LiveGuide816(path: $path)
+                case .manage: LiveManage816()
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showAdd) { LiveSubEditor816(sub: nil) }
+            .task { if store.channels.isEmpty, !store.subscriptions.isEmpty { await store.refreshAll() } }
+        }
+        .dynamicTypeSize(.large)
+        .preferredColorScheme(.dark)
+    }
+
+    private var heroView: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h: CGFloat = Device.isPad ? 460 : 500   // 440 屏大海报约 52% 屏高
+            ZStack(alignment: .bottomLeading) {
+                LivePoster816(channel: hero, big: true)
+                    .frame(width: w, height: h)
+                    .clipped()
+                LinearGradient(colors: [.clear, .black.opacity(0.55), Color(red: 0.03, green: 0.03, blue: 0.06)],
+                               startPoint: .center, endPoint: .bottom)
+                    .frame(width: w, height: h)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("IPTV").font(.system(size: 29, weight: .bold))
+                        Spacer()
+                        Menu {
+                            Button { path.append(.guide) } label: { Label("节目指南", systemImage: "calendar") }
+                            Button { path.append(.manage) } label: { Label("直播源管理", systemImage: "antenna.radiowaves.left.and.right") }
+                            Button { Task { await store.refreshAll() } } label: { Label("刷新全部", systemImage: "arrow.clockwise") }
+                        } label: {
+                            Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold))
+                                .frame(width: 40, height: 40).contentShape(Circle())
+                        }
+                        .glass(in: Circle(), interactive: true)
+                        .accessibilityLabel("直播菜单")
+                    }
+                    Spacer()
+                    if let hero {
+                        Text("● LIVE").font(.system(size: 12, weight: .bold))
+                            .padding(.horizontal, 12).frame(height: 26)
+                            .background(Color.red, in: Capsule())
+                        Text(hero.name).font(.system(size: 32, weight: .bold)).lineLimit(1)
+                        Text(heroSubtitle(hero)).font(.system(size: 14))
+                            .foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                        HStack(spacing: 10) {
+                            Button { open(hero) } label: {
+                                Label("立即观看", systemImage: "play.fill")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 22).frame(height: 46)
+                                    .background(Color.white, in: Capsule())
+                            }.buttonStyle(.plain)
+                            Button { store.toggleFavorite(hero) } label: {
+                                Label(store.favorites.contains(hero.id) ? "已收藏" : "收藏",
+                                      systemImage: store.favorites.contains(hero.id) ? "heart.fill" : "heart")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .padding(.horizontal, 16).frame(height: 46)
+                            }
+                            .glass(in: Capsule(), interactive: true)
+                            Button { path.append(.guide) } label: {
+                                Text("节目单").font(.system(size: 14, weight: .medium))
+                                    .padding(.horizontal, 16).frame(height: 46)
+                            }
+                            .glass(in: Capsule(), interactive: true)
+                        }
+                    } else {
+                        Text("直播电视").font(.system(size: 32, weight: .bold))
+                        Text("添加 M3U / TXT 直播源开始观看").font(.system(size: 14))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 24)
+                .padding(.top, 54)
+                .padding(.bottom, 22)
+                .frame(width: w, height: h, alignment: .topLeading)
+            }
+            .frame(width: w, height: h)
+        }
+        .frame(height: Device.isPad ? 460 : 500)
+    }
+
+    private func heroSubtitle(_ c: LiveChannel816) -> String {
+        if let now = store.nowNext(for: c).now {
+            return "\(now.title) · \(LiveFmt816.time(now.start))–\(LiveFmt816.time(now.stop))"
+        }
+        return c.group
+    }
+    private func open(_ c: LiveChannel816) {
+        path.append(.player(c.id, shown.map(\.id)))
+    }
+
+    private var pills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 9) {
+                pill("全部", selected: group == nil) { group = nil }
+                ForEach(store.groups, id: \.self) { g in
+                    pill(g, selected: group == g) { group = g }
+                }
+            }
+            .padding(.horizontal, 24)
+        }
+    }
+    private func pill(_ t: String, selected: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(t).font(.system(size: 14, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? .black : .white)
+                .padding(.horizontal, 18).frame(height: 36)
+                .background(selected ? Color.white : Color.white.opacity(0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.7))
+        }.buttonStyle(.plain)
+    }
+
+    private var grid: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(group ?? "热门频道").font(.system(size: 21, weight: .bold))
+                Spacer()
+                Text("\(shown.count) 个频道").font(.system(size: 13)).foregroundStyle(.white.opacity(0.6))
+            }
+            .padding(.horizontal, 24)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Device.isPad ? 150 : 108), spacing: 14)],
+                      spacing: 18) {
+                ForEach(shown) { c in
+                    LiveCard816(channel: c) { open(c) }
+                }
+            }
+            .padding(.horizontal, 24)
+        }
+        .foregroundStyle(.white)
+    }
+
+    private var emptyView: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "tv").font(.system(size: 44)).foregroundStyle(.white.opacity(0.5))
+            Text(store.subscriptions.isEmpty ? "还没有直播源" : "直播源里没有频道")
+                .font(.system(size: 18, weight: .semibold))
+            Text("支持 M3U / TXT 订阅，XMLTV 节目单可选")
+                .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
+            Button { showAdd = true } label: {
+                Label("添加直播源", systemImage: "plus")
+                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(.black)
+                    .padding(.horizontal, 24).frame(height: 48)
+                    .background(Color.white, in: Capsule())
+            }.buttonStyle(.plain)
+            if !store.subscriptions.isEmpty {
+                Button("直播源管理") { path.append(.manage) }
+                    .font(.system(size: 14)).foregroundStyle(.white.opacity(0.8))
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 30)
+    }
+}
+
+struct LiveCard816: View {
+    let channel: LiveChannel816
+    var onTap: () -> Void
+    @ObservedObject private var store = LiveTVStore816.shared
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 7) {
+                LivePoster816(channel: channel, big: false)
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(alignment: .topLeading) {
+                        Text("LIVE").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 7).frame(height: 18)
+                            .background(Color.red.opacity(0.9), in: Capsule())
+                            .padding(8)
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if store.favorites.contains(channel.id) {
+                            Image(systemName: "heart.fill").font(.system(size: 13))
+                                .foregroundStyle(.pink).padding(8)
+                        }
+                    }
+                Text(channel.name).font(.system(size: 13.5, weight: .semibold))
+                    .lineLimit(1).frame(height: 18, alignment: .leading)
+                Text(store.nowNext(for: channel).now?.title ?? channel.group)
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(1).frame(height: 14, alignment: .leading)
+            }
+            .foregroundStyle(.white)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button { store.toggleFavorite(channel) } label: {
+                Label(store.favorites.contains(channel.id) ? "取消收藏" : "收藏频道", systemImage: "heart")
+            }
+        }
+    }
+}
+
+/// 海报面：tvg-logo 原样居中（不裁不换），无 logo 用分组色渐变+频道名首字
+struct LivePoster816: View {
+    let channel: LiveChannel816?
+    var big: Bool
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: LiveFmt816.colors(for: channel?.group ?? "直播"),
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            if let logo = channel?.logo, let url = URL(string: logo), !logo.isEmpty {
+                AsyncImage(url: url) { phase in
+                    if let img = phase.image {
+                        img.resizable().scaledToFit()
+                            .padding(big ? 90 : 18)
+                            .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+                    } else { fallback }
+                }
+            } else { fallback }
+        }
+    }
+    private var fallback: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "tv.fill").font(.system(size: big ? 64 : 30))
+                .foregroundStyle(.white.opacity(0.85))
+            if big, let n = channel?.name {
+                Text(n).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+            }
+        }
+    }
+}
+
+struct LiveBG816: View {
+    var body: some View {
+        LinearGradient(colors: [Color(red: 0.07, green: 0.08, blue: 0.14),
+                                Color(red: 0.03, green: 0.03, blue: 0.06)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+}
+
+enum LiveFmt816 {
+    static func time(_ d: Date) -> String {
+        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d)
+    }
+    static func colors(for group: String) -> [Color] {
+        let palette: [[Color]] = [
+            [.indigo, .purple], [.blue, .cyan], [.orange, .pink], [.teal, .green],
+            [.red, .orange], [.purple, .pink], [.blue, .indigo], [.brown, .orange],
+        ]
+        var h = 0
+        for u in group.unicodeScalars { h = (h &* 31 &+ Int(u.value)) % palette.count }
+        return palette[abs(h) % palette.count].map { $0.opacity(0.75) }
+    }
+}
+
+// MARK: - 节目指南
+struct LiveGuide816: View {
+    @Binding var path: [LiveRoute816]
+    @ObservedObject private var store = LiveTVStore816.shared
+    @State private var dayOffset = 0
+    private var day: Date { Calendar.current.date(byAdding: .day, value: dayOffset, to: Date()) ?? Date() }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 9) {
+                    ForEach([(0, "今天"), (1, "明天"), (2, "后天")], id: \.0) { d in
+                        Button { dayOffset = d.0 } label: {
+                            Text(d.1).font(.system(size: 14, weight: dayOffset == d.0 ? .semibold : .regular))
+                                .foregroundStyle(dayOffset == d.0 ? .black : .white)
+                                .padding(.horizontal, 18).frame(height: 36)
+                                .background(dayOffset == d.0 ? Color.white : Color.white.opacity(0.14), in: Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                    Spacer()
+                    if store.refreshingEPG { ProgressView().tint(.white) }
+                }
+                if !store.hasEPG {
+                    VStack(spacing: 12) {
+                        Image(systemName: "calendar.badge.exclamationmark")
+                            .font(.system(size: 40)).foregroundStyle(.white.opacity(0.5))
+                        Text("还没有节目单").font(.system(size: 18, weight: .semibold))
+                        Text("在直播源里填 XMLTV 节目单地址，或等订阅自带 x-tvg-url 刷新")
+                            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
+                            .multilineTextAlignment(.center)
+                        Button("去直播源管理") { path.append(.manage) }
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                            .padding(.horizontal, 22).frame(height: 44)
+                            .background(Color.white, in: Capsule())
+                    }
+                    .frame(maxWidth: .infinity).padding(.top, 60)
+                } else {
+                    ForEach(store.channels) { c in
+                        let list = store.programs(for: c, day: day)
+                        if !list.isEmpty { guideRow(c, list) }
+                    }
+                }
+                Color.clear.frame(height: 90)
+            }
+            .padding(.horizontal, 20).padding(.top, 16)
+            .frame(maxWidth: 1100).frame(maxWidth: .infinity)
+        }
+        .background(LiveBG816().ignoresSafeArea())
+        .foregroundStyle(.white)
+        .navigationTitle("节目指南")
+        .navigationBarTitleDisplayMode(.inline)
+        .dynamicTypeSize(.large)
+    }
+
+    private func guideRow(_ c: LiveChannel816, _ list: [LiveProgram816]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { path.append(.player(c.id, store.channels.map(\.id))) } label: {
+                HStack(spacing: 12) {
+                    LivePoster816(channel: c, big: false)
+                        .frame(width: 52, height: 40)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    Text(c.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    Spacer()
+                    Image(systemName: "play.circle.fill").font(.system(size: 24))
+                }
+                .foregroundStyle(.white).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(list, id: \.self) { p in
+                        let live = p.start <= Date() && Date() < p.stop
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("\(LiveFmt816.time(p.start))–\(LiveFmt816.time(p.stop))")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(live ? .red : .white.opacity(0.6))
+                            Text(p.title).font(.system(size: 13.5, weight: live ? .semibold : .regular))
+                                .lineLimit(2).frame(height: 36, alignment: .topLeading)
+                            if live {
+                                GeometryReader { g in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Color.white.opacity(0.25))
+                                        Capsule().fill(Color.red)
+                                            .frame(width: g.size.width * progress(p))
+                                    }
+                                }.frame(height: 4)
+                            }
+                        }
+                        .padding(12).frame(width: 168, alignment: .leading)
+                        .background(live ? Color.white.opacity(0.16) : Color.white.opacity(0.07),
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+    private func progress(_ p: LiveProgram816) -> Double {
+        let total = p.stop.timeIntervalSince(p.start)
+        guard total > 0 else { return 0 }
+        return min(1, max(0, Date().timeIntervalSince(p.start) / total))
+    }
+}
+
+// MARK: - 频道搜索（根搜索圆钮在直播 tab 时只搜直播，不串频道）
+struct LiveSearch816: View {
+    @ObservedObject private var store = LiveTVStore816.shared
+    @State private var query = ""
+    @State private var path: [LiveRoute816] = []
+    @State private var showAdd = false
+
+    private var results: [LiveChannel816] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        return store.channels.filter {
+            $0.name.localizedCaseInsensitiveContains(q) || $0.group.localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(spacing: 9) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.6))
+                        TextField("搜索频道或分组", text: $query)
+                            .font(.system(size: 16)).foregroundStyle(.white)
+                            .autocorrectionDisabled()
+                        if !query.isEmpty {
+                            Button { query = "" } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.5))
+                            }.accessibilityLabel("清除")
+                        }
+                    }
+                    .padding(.horizontal, 16).frame(height: 50)
+                    .glass(in: Capsule(), interactive: true)
+
+                    if query.isEmpty {
+                        if !store.favoriteChannels.isEmpty {
+                            section("我的收藏", store.favoriteChannels)
+                        }
+                        if !store.recentChannels.isEmpty {
+                            section("最近观看", store.recentChannels)
+                        }
+                        addCard
+                    } else if results.isEmpty {
+                        Text("没有找到「\(query)」").font(.system(size: 15))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    } else {
+                        section("搜索结果", results)
+                    }
+                    Color.clear.frame(height: 90)
+                }
+                .padding(.horizontal, 20).padding(.top, 18)
+                .frame(maxWidth: 1100).frame(maxWidth: .infinity)
+            }
+            .background(LiveBG816().ignoresSafeArea())
+            .foregroundStyle(.white)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: LiveRoute816.self) { r in
+                switch r {
+                case .player(let id, let list): LivePlayer816(channelID: id, listIDs: list)
+                case .guide: LiveGuide816(path: $path)
+                case .manage: LiveManage816()
+                }
+            }
+            .sheet(isPresented: $showAdd) { LiveSubEditor816(sub: nil) }
+        }
+        .dynamicTypeSize(.large)
+        .preferredColorScheme(.dark)
+        .searchSwipeBackRoot518()
+    }
+
+    private func section(_ title: String, _ list: [LiveChannel816]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.system(size: 20, weight: .bold))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Device.isPad ? 150 : 108), spacing: 14)],
+                      spacing: 18) {
+                ForEach(list) { c in
+                    LiveCard816(channel: c) { path.append(.player(c.id, list.map(\.id))) }
+                }
+            }
+        }
+    }
+
+    private var addCard: some View {
+        Button { showAdd = true } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "link").font(.system(size: 22))
+                    .frame(width: 52, height: 52)
+                    .background(LinearGradient(colors: [.orange, .pink],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("添加订阅源").font(.system(size: 16, weight: .semibold))
+                    Text("M3U / TXT 订阅地址").font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+                Spacer()
+                Text("添加").font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+                    .padding(.horizontal, 18).frame(height: 38)
+                    .background(Color.white, in: Capsule())
+            }
+            .padding(16).foregroundStyle(.white).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
+    }
+}
+
+// MARK: - 直播源管理
+struct LiveManage816: View {
+    @ObservedObject private var store = LiveTVStore816.shared
+    @State private var editing: LiveSubscription816?
+    @State private var showAdd = false
+    @State private var deleting: LiveSubscription816?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if store.subscriptions.isEmpty {
+                    Text("还没有直播源，点右上角 + 添加 M3U / TXT 订阅")
+                        .font(.system(size: 15)).foregroundStyle(.white.opacity(0.7))
+                        .frame(maxWidth: .infinity).padding(.top, 50)
+                }
+                ForEach(store.subscriptions) { s in
+                    let count = store.channels.filter { $0.subID == s.id }.count
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "antenna.radiowaves.left.and.right")
+                                .font(.system(size: 20))
+                                .frame(width: 48, height: 48)
+                                .background(LinearGradient(colors: [.orange, .pink],
+                                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                                            in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(s.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                                Text("\(count) 个频道\(s.epgURL.isEmpty ? "" : " · 带节目单")")
+                                    .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.65))
+                            }
+                            Spacer()
+                            if store.refreshing.contains(s.id) { ProgressView().tint(.white) }
+                        }
+                        Text(s.url).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                            .lineLimit(1)
+                        if let e = s.lastError {
+                            Text(e).font(.system(size: 12.5)).foregroundStyle(.orange)
+                        } else if let t = s.updatedAt {
+                            Text("上次刷新 \(t.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                        }
+                        HStack(spacing: 10) {
+                            smallBtn("刷新", "arrow.clockwise") { Task { await store.refresh(s.id) } }
+                            smallBtn("编辑", "pencil") { editing = s }
+                            smallBtn("删除", "trash", red: true) { deleting = s }
+                        }
+                    }
+                    .padding(16)
+                    .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
+                Color.clear.frame(height: 90)
+            }
+            .padding(.horizontal, 20).padding(.top, 16)
+            .frame(maxWidth: 800).frame(maxWidth: .infinity)
+        }
+        .background(LiveBG816().ignoresSafeArea())
+        .foregroundStyle(.white)
+        .navigationTitle("直播源")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showAdd = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("添加直播源")
+            }
+        }
+        .sheet(isPresented: $showAdd) { LiveSubEditor816(sub: nil) }
+        .sheet(item: $editing) { LiveSubEditor816(sub: $0) }
+        .confirmationDialog("删除直播源「\(deleting?.name ?? "")」？",
+                            isPresented: Binding(get: { deleting != nil },
+                                                 set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                if let s = deleting { store.removeSubscription(s) }; deleting = nil
+            }
+            Button("取消", role: .cancel) { deleting = nil }
+        } message: { Text("这个源的频道会一起移除，收藏和最近观看里属于它的频道也会消失。") }
+        .dynamicTypeSize(.large)
+    }
+
+    private func smallBtn(_ t: String, _ icon: String, red: Bool = false,
+                          _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Label(t, systemImage: icon).font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(red ? .red : .white)
+                .padding(.horizontal, 14).frame(height: 36)
+                .background(Color.white.opacity(0.12), in: Capsule())
+        }.buttonStyle(.plain)
+    }
+}
+
+struct LiveSubEditor816: View {
+    let sub: LiveSubscription816?
+    @ObservedObject private var store = LiveTVStore816.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var url = ""
+    @State private var epg = ""
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("订阅") {
+                    TextField("名称（可选）", text: $name).font(.system(size: 16))
+                    TextField("M3U / TXT 地址", text: $url)
+                        .font(.system(size: 16))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(.URL)
+                }
+                Section("节目单（可选）") {
+                    TextField("XMLTV 地址", text: $epg)
+                        .font(.system(size: 16))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    Text("订阅自带 x-tvg-url 时会自动带上，不填也可以。")
+                        .font(.system(size: 12.5)).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle(sub == nil ? "添加直播源" : "编辑直播源")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(busy ? "保存中…" : "保存") { save() }
+                        .disabled(busy || url.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                if let sub { name = sub.name; url = sub.url; epg = sub.epgURL }
+            }
+        }
+        .dynamicTypeSize(.large)
+        .preferredColorScheme(.dark)
+    }
+
+    private func save() {
+        busy = true
+        let n = name.trimmingCharacters(in: .whitespaces)
+        let u = url.trimmingCharacters(in: .whitespaces)
+        let e = epg.trimmingCharacters(in: .whitespaces)
+        Task {
+            if var s = sub {
+                s.name = n.isEmpty ? "直播源" : n; s.url = u; s.epgURL = e
+                await store.updateSubscription(s)
+            } else {
+                await store.addSubscription(name: n, url: u, epgURL: e)
+            }
+            busy = false
+            dismiss()
+        }
+    }
+}

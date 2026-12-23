@@ -162,13 +162,14 @@ struct MYZRootView: View {
         // 阅读器是 fullScreenCover 盖在上面，沉浸页无菜单不变；详情页推入后菜单保留（同根 tab 栏行为）
         .harkBottomMenu490(items: [
             // 1.23.589 底栏去掉书架/我的：书架即漫画主页本身，「我的」收进主页三点弹窗
-            HarkBottomMenuItem490(id: "library", title: "媒体库", icon: "play.rectangle.fill", selected: false) {
+            // 816 底栏四项统一：媒体库（阅读父级，选中）/直播/来源/设置，漫画页与功能不变
+            HarkBottomMenuItem490(id: "library", title: "媒体库", icon: "play.rectangle.fill", selected: true) {
                 HarkRootMenu490.switchTab(0); dismiss490()
             },
-            HarkBottomMenuItem490(id: "files", title: "文件源", icon: "folder", selected: false) {
+            HarkBottomMenuItem490(id: "live", title: "直播", icon: "antenna.radiowaves.left.and.right", selected: false) {
                 HarkRootMenu490.switchTab(1); dismiss490()
             },
-            HarkBottomMenuItem490(id: "servers", title: "服务器", icon: "server.rack", selected: false) {
+            HarkBottomMenuItem490(id: "sources", title: "来源", icon: "externaldrive.fill", selected: false) {
                 HarkRootMenu490.switchTab(2); dismiss490()
             },
             HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {

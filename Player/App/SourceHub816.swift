@@ -1,0 +1,140 @@
+import SwiftUI
+
+// 816 来源页（设计图口径）：文件源/服务器/直播源三张大卡，状态真实，
+// 点卡进现有真实页面（文件源 FavoriteSourcesView、服务器
+// SourcesView(.servers) 内嵌本栈、直播源 LiveManage816）。
+// 只是入口壳层，不改三页内部功能与数据。
+
+extension Notification.Name {
+    /// 816 来源页收到 openSourceManager 后推入文件源再转发，文件源页据此开添加面板
+    static let openSourceManager816 = Notification.Name("openSourceManager816")
+}
+
+@MainActor
+final class SourceHubState816: ObservableObject {
+    static let shared = SourceHubState816()
+    /// 当前是否压在白底子页（文件源/服务器）上，根迷你条据此翻深字
+    @Published var light = false
+}
+
+enum SourceHubRoute816: Hashable { case files, servers, live }
+
+struct SourceHub816: View {
+    @EnvironmentObject private var store: SourceStore
+    @ObservedObject private var favs = FolderFavorites.shared
+    @ObservedObject private var live = LiveTVStore816.shared
+    @State private var path = NavigationPath()   // 无类型路径：内嵌页的 BrowseTarget/SourceRoute 才能同栈推入
+    @State private var currentRoute816: SourceHubRoute816?
+
+    private var fileCount: Int { store.sources.filter { !$0.kind.isMediaServer }.count }
+    private var serverList: [MediaSource] { store.sources.filter { $0.kind.isMediaServer } }
+    private var serverOnline: Int { serverList.filter { $0.isLoggedIn }.count }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("来源").font(.system(size: 36, weight: .bold))
+                        Text("内容从哪里来").font(.system(size: 15))
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                    .padding(.top, 54)
+                    card(icon: "folder.fill", colors: [.blue, .cyan], title: "文件源",
+                         subtitle: fileSubtitle, route: .files)
+                    card(icon: "server.rack", colors: [.purple, .indigo], title: "服务器",
+                         subtitle: serverSubtitle, route: .servers,
+                         dot: serverList.isEmpty ? nil : (serverOnline > 0 ? .green : .orange))
+                    card(icon: "tv.fill", colors: [.orange, .pink], title: "直播源",
+                         subtitle: liveSubtitle, route: .live,
+                         badge: live.channels.isEmpty ? nil : "● LIVE")
+                    Color.clear.frame(height: 90)
+                }
+                .padding(.horizontal, 20)
+                .frame(maxWidth: 800).frame(maxWidth: .infinity)
+            }
+            .background {
+                ZStack {
+                    LiveBG816()
+                    RadialGradient(colors: [.orange.opacity(0.28), .clear],
+                                   center: .topLeading, startRadius: 40, endRadius: 420)
+                    RadialGradient(colors: [.blue.opacity(0.25), .clear],
+                                   center: .topTrailing, startRadius: 40, endRadius: 420)
+                }.ignoresSafeArea()
+            }
+            .foregroundStyle(.white)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: SourceHubRoute816.self) { r in
+                switch r {
+                case .files: FavoriteSourcesView(embedded816: true, hubPath816: $path)
+                case .servers: SourcesView(mode: .servers, embedded816: true, hubPath816: $path)
+                case .live: LiveManage816()
+                }
+            }
+            .onChange(of: path.count) { _, n in
+                if n == 0 { currentRoute816 = nil }
+                SourceHubState816.shared.light = n > 0 && (currentRoute816 == .files || currentRoute816 == .servers)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .openSourceManager)) { _ in
+                // 阅读添加来源等旧入口：推入文件源，挂载后再转发开添加面板
+                if currentRoute816 != .files { path = NavigationPath([SourceHubRoute816.files]); currentRoute816 = .files }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                    NotificationCenter.default.post(name: .openSourceManager816, object: nil)
+                }
+            }
+        }
+        .dynamicTypeSize(.large)
+        .preferredColorScheme(.dark)
+    }
+
+    private var fileSubtitle: String {
+        if fileCount == 0 { return "本地文件与导入 · 还没有文件源" }
+        return "本地文件与导入 · \(fileCount) 个文件源 · \(favs.items.count) 个收藏文件夹"
+    }
+    private var serverSubtitle: String {
+        if serverList.isEmpty { return "Emby / Jellyfin · 还没有服务器" }
+        return "Emby / Jellyfin · \(serverList.count) 台 · \(serverOnline) 台已登录"
+    }
+    private var liveSubtitle: String {
+        if live.subscriptions.isEmpty { return "M3U / TXT 订阅 · 还没有直播源" }
+        return "M3U / TXT 订阅 · \(live.channels.count) 个频道"
+    }
+
+    private func card(icon: String, colors: [Color], title: String, subtitle: String,
+                      route: SourceHubRoute816, dot: Color? = nil,
+                      badge: String? = nil) -> some View {
+        Button { currentRoute816 = route; path.append(route) } label: {
+            HStack(spacing: 18) {
+                Image(systemName: icon).font(.system(size: 34, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 84, height: 84)
+                    .background(LinearGradient(colors: colors, startPoint: .topLeading,
+                                               endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(title).font(.system(size: 25, weight: .semibold))
+                    HStack(spacing: 6) {
+                        Text(subtitle).font(.system(size: 14))
+                            .foregroundStyle(.white.opacity(0.72)).lineLimit(2)
+                        if let dot { Circle().fill(dot).frame(width: 9, height: 9) }
+                    }
+                }
+                Spacer()
+                if let badge {
+                    Text(badge).font(.system(size: 12, weight: .bold)).foregroundStyle(.red)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(Color.red.opacity(0.18), in: Capsule())
+                }
+                Image(systemName: "chevron.right").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .padding(20)
+            .frame(minHeight: 128)
+            .foregroundStyle(.white)
+            .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), interactive: true)
+        .accessibilityLabel(title)
+    }
+}

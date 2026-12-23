@@ -399,14 +399,14 @@ struct YUEEbookChannel: View {
                 // 手机端（用户截图口径）走下面真 TabView 与影视完全同款。
                 YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
                     .harkBottomMenu490(items: [
-                        HarkBottomMenuItem490(id: "ebook", title: "电子书", icon: "book.fill", selected: true) {},
-                        HarkBottomMenuItem490(id: "library", title: "媒体库", icon: "play.rectangle.fill", selected: false) {
+                        // 816 底栏四项统一：媒体库（阅读父级，选中）/直播/来源/设置，电子书页与功能不变
+                        HarkBottomMenuItem490(id: "library", title: "媒体库", icon: "play.rectangle.fill", selected: true) {
                             HarkRootMenu490.switchTab(0); dismiss()
                         },
-                        HarkBottomMenuItem490(id: "files", title: "文件源", icon: "folder", selected: false) {
+                        HarkBottomMenuItem490(id: "live", title: "直播", icon: "antenna.radiowaves.left.and.right", selected: false) {
                             HarkRootMenu490.switchTab(1); dismiss()
                         },
-                        HarkBottomMenuItem490(id: "servers", title: "服务器", icon: "server.rack", selected: false) {
+                        HarkBottomMenuItem490(id: "sources", title: "来源", icon: "externaldrive.fill", selected: false) {
                             HarkRootMenu490.switchTab(2); dismiss()
                         },
                         HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {
@@ -449,12 +449,12 @@ struct YUEEbookChannel: View {
                     HarkRootMenu490.switchTab(new); dismiss()
                 }
             })) {
-            Tab("电子书", systemImage: "book.fill", value: -1) {
+            // 816 四项：媒体库项承载电子书内容（阅读父级选中，点按拦截退出切根媒体库）
+            Tab("媒体库", systemImage: "play.rectangle.fill", value: -1) {
                 YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
             }
-            Tab("媒体库", systemImage: "play.rectangle.fill", value: 0) { Color.clear }
-            Tab("文件源", systemImage: "folder", value: 1) { Color.clear }
-            Tab("服务器", systemImage: "server.rack", value: 2) { Color.clear }
+            Tab("直播", systemImage: "antenna.radiowaves.left.and.right", value: 1) { Color.clear }
+            Tab("来源", systemImage: "externaldrive.fill", value: 2) { Color.clear }
             Tab("设置", systemImage: "gearshape", value: 3) { Color.clear }
             Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { Color.clear }
         }

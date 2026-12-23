@@ -157,8 +157,9 @@ struct RootView: View {
     @State private var searchAudiobook = false
     /// 593 搜索页保活：访问过的频道搜索页常驻不销毁，切频道回来状态/滚动不重置
     @State private var visitedSearch593: Set<String> = []
-    /// 593 漫画/电子书底栏点搜索是明确进搜索，不被文件源「添加」拦截
+    /// 593 漫画/电子书底栏点搜索是明确进搜索
     @State private var forceSearch593 = false
+    @ObservedObject private var sourceHub816 = SourceHubState816.shared   // 816 来源子页白底信号
 
     var body: some View {
         tabView569
@@ -191,22 +192,24 @@ struct RootView: View {
     /// 搜索 tab 按归属（全局/音乐/收藏文件白底、播客奶油为浅，电台/有声书深），
     /// 媒体库 tab 看音乐页标记栈（音乐白页/播客奶油浅，歌手专辑详情/电台/有声书深）。
     private var miniLight785: Bool {
+        if tab == 2 { return sourceHub816.light }   // 816 来源主页深底、文件源/服务器子页白底
         // 795 深详情让位按详情所属归属：媒体库栈详情只在媒体库 tab 让位（791 原意，
         // 切白 tab 不白压白），搜索栈详情（专辑/歌手/节目）在搜索 tab 同样让位，
         // 不再按搜索白底翻深字压深底；保活的别归属深详情不压过当前归属判定。
         if music.topDetail785, music.topDetailOwner795 == currentOwner795 { return music.miniLight785 }
         switch tab {
-        case 1, 2, 3: return true
-        case 4: return ["library", "music", "favfiles", "podcast"].contains(searchMode593)
+        case 3: return true   // 816 设置白底；直播(1)深底、来源(2)看子页信号
+        case 4: return ["library", "music", "favfiles", "podcast"].contains(searchMode593)   // live 深底不在列
         default: return music.miniLight785
         }
     }
 
     private var tabView569: some View {
         TabView(selection: $tab) {
+            // 816 底栏四项：媒体库/直播/来源/设置 + 独立搜索圆钮（文件源/服务器收进来源页）
             Tab("媒体库", systemImage: "play.rectangle.fill", value: 0) { HomeView() }
-            Tab("文件源", systemImage: "folder", value: 1) { FavoriteSourcesView() }
-            Tab("服务器", systemImage: "server.rack", value: 2) { SourcesView(mode: .servers) }
+            Tab("直播", systemImage: "antenna.radiowaves.left.and.right", value: 1) { LiveTVHome816() }
+            Tab("来源", systemImage: "externaldrive.fill", value: 2) { SourceHub816() }
             Tab("设置", systemImage: "gearshape", value: 3) { SettingsView() }
             searchTab569
         }
@@ -215,18 +218,17 @@ struct RootView: View {
 
     /// 569 compile fix 6：单个 Tab + AnyView 统一内容类型，
     /// 多分支不同 Tab 泛型在 TabContentBuilder 下冲突。
-    private var addSourceTab593: Bool { lastTab == 1 && !favSearch && !forceSearch593 }
     private var searchTab569: some TabContent<Int> {
-        Tab(addSourceTab593 ? "添加" : "搜索",
-            systemImage: addSourceTab593 ? "plus" : "magnifyingglass",
-            value: 4, role: .search) { searchContent593 }
+        // 816 搜索圆钮恒为搜索（原文件源 tab 的「添加」口径随文件源收进来源页取消，
+        // 添加入口在来源页文件源卡内原样保留）
+        Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { searchContent593 }
     }
 
     /// 593 当前搜索归属（明确点搜索=媒体库搜索；文件源文件夹内=收藏文件搜索）
     private var searchMode593: String {
         if forceSearch593 { return "library" }
-        if lastTab == 1 && favSearch { return "favfiles" }
-        if lastTab == 1 { return "clear" }
+        if lastTab == 1 { return "live" }   // 816 直播 tab 搜索只搜直播频道
+        if lastTab == 2 && favSearch { return "favfiles" }   // 816 来源内文件源文件夹=收藏文件搜索
         if searchRadio { return "radio" }
         if searchPodcast { return "podcast" }
         if searchAudiobook { return "audiobook" }
@@ -246,7 +248,7 @@ struct RootView: View {
             if modes.contains("audiobook") { searchPage593("audiobook", mode) { AudiobookSearchView() } }
             if modes.contains("music") { searchPage593("music", mode) { MusicSearchView() } }
             if modes.contains("library") { searchPage593("library", mode) { LibrarySearchView() } }
-            if mode == "clear" { Color.clear }
+            if modes.contains("live") { searchPage593("live", mode) { LiveSearch816() } }
         }
     }
 
@@ -299,7 +301,7 @@ private struct RootHandlers569: ViewModifier {
                 if let t = n.object as? Int { forceSearch593 = (t == 4); tab = t; if t != 4 { lastTab = t } }   // 593 底栏点搜索必进搜索
             }
             .onReceive(NotificationCenter.default.publisher(for: .readingAddSource)) { _ in
-                tab = 1; lastTab = 1
+                tab = 2; lastTab = 2   // 816 阅读添加来源进来源页（再推文件源开添加面板）
                 ReadAfter.run(0.4) { NotificationCenter.default.post(name: .openSourceManager, object: nil) }
             }
             .modifier(RootTabChange569(tab: $tab, lastTab: $lastTab, favSearch: $favSearch,
@@ -325,11 +327,6 @@ private struct RootTabChange569: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: tab) { _, new in
-                if new == 4 && lastTab == 1 && !favSearch && !forceSearch593 {
-                    tab = 1
-                    NotificationCenter.default.post(name: .openSourceManager, object: nil)
-                    return
-                }
                 if new != 4 {
                     forceSearch593 = false
                     lastTab = new
@@ -359,7 +356,7 @@ private struct RootTabChange569: ViewModifier {
                     searchMusic = tab == 0 && !r && !music.radioOn && !music.podcastOn && !music.pages.isEmpty
                 }
             }
-            .onChange(of: favNav.inFolder) { _, v in if tab == 1 { favSearch = v } }
+            .onChange(of: favNav.inFolder) { _, v in if tab == 2 { favSearch = v } }   // 816 文件源在来源 tab 内
             .onChange(of: router.request?.id) { _, v in if v != nil { PlaybackFocus.shared.claim(.video) } else { PlaybackFocus.shared.release(.video) } }
     }
 }

@@ -1,4 +1,4 @@
-# rerun 815 attempt 3 after runner not acquired
+# rerun 815 after runner not acquired
 name: HarkPlayer
 options:
   projectFormat: xcode16_0
@@ -23,8 +23,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.23.815"
-    CURRENT_PROJECT_VERSION: "1000"
+    MARKETING_VERSION: "1.23.816"
+    CURRENT_PROJECT_VERSION: "1001"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
