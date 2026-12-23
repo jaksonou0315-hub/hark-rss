@@ -82,3 +82,5 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_BITCODE: NO
         DEAD_CODE_STRIPPING: YES
+
+# 1.23.795 rerun trigger
