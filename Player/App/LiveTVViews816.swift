@@ -87,27 +87,7 @@ struct LiveTVHome816: View {
                         Text(hero.name).font(.system(size: 32, weight: .bold)).lineLimit(1)
                         Text(heroSubtitle(hero)).font(.system(size: 14))
                             .foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-                        HStack(spacing: 10) {
-                            Button { open(hero) } label: {
-                                Label("立即观看", systemImage: "play.fill")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 22).frame(height: 46)
-                                    .background(Color.white, in: Capsule())
-                            }.buttonStyle(.plain)
-                            Button { store.toggleFavorite(hero) } label: {
-                                Label(store.favorites.contains(hero.id) ? "已收藏" : "收藏",
-                                      systemImage: store.favorites.contains(hero.id) ? "heart.fill" : "heart")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .padding(.horizontal, 16).frame(height: 46)
-                            }
-                            .glass(in: Capsule(), interactive: true)
-                            Button { path.append(.guide) } label: {
-                                Text("节目单").font(.system(size: 14, weight: .medium))
-                                    .padding(.horizontal, 16).frame(height: 46)
-                            }
-                            .glass(in: Capsule(), interactive: true)
-                        }
+                        heroButtons818(hero)
                     } else {
                         Text("直播电视").font(.system(size: 32, weight: .bold))
                         Text("添加 M3U / TXT 直播源开始观看").font(.system(size: 14))
@@ -123,6 +103,30 @@ struct LiveTVHome816: View {
             .frame(width: w, height: h)
         }
         .frame(height: Device.isPad ? 460 : 500)
+    }
+
+    private func heroButtons818(_ hero: LiveChannel816) -> some View {
+    HStack(spacing: 10) {
+        Button { open(hero) } label: {
+            Label("立即观看", systemImage: "play.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 22).frame(height: 46)
+                .background(Color.white, in: Capsule())
+        }.buttonStyle(.plain)
+        Button { store.toggleFavorite(hero) } label: {
+            Label(store.favorites.contains(hero.id) ? "已收藏" : "收藏",
+                  systemImage: store.favorites.contains(hero.id) ? "heart.fill" : "heart")
+                .font(.system(size: 14, weight: .medium))
+                .padding(.horizontal, 16).frame(height: 46)
+        }
+        .glass(in: Capsule(), interactive: true)
+        Button { path.append(.guide) } label: {
+            Text("节目单").font(.system(size: 14, weight: .medium))
+                .padding(.horizontal, 16).frame(height: 46)
+        }
+        .glass(in: Capsule(), interactive: true)
+    }
     }
 
     private func heroSubtitle(_ c: LiveChannel816) -> String {
@@ -518,41 +522,7 @@ struct LiveManage816: View {
                         .font(.system(size: 15)).foregroundStyle(.white.opacity(0.7))
                         .frame(maxWidth: .infinity).padding(.top, 50)
                 }
-                ForEach(store.subscriptions) { s in
-                    let count = store.channels.filter { $0.subID == s.id }.count
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "antenna.radiowaves.left.and.right")
-                                .font(.system(size: 20))
-                                .frame(width: 48, height: 48)
-                                .background(LinearGradient(colors: [.orange, .pink],
-                                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                                            in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(s.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                                Text("\(count) 个频道\(s.epgURL.isEmpty ? "" : " · 带节目单")")
-                                    .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.65))
-                            }
-                            Spacer()
-                            if store.refreshing.contains(s.id) { ProgressView().tint(.white) }
-                        }
-                        Text(s.url).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
-                            .lineLimit(1)
-                        if let e = s.lastError {
-                            Text(e).font(.system(size: 12.5)).foregroundStyle(.orange)
-                        } else if let t = s.updatedAt {
-                            Text("上次刷新 \(t.formatted(date: .abbreviated, time: .shortened))")
-                                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
-                        }
-                        HStack(spacing: 10) {
-                            smallBtn("刷新", "arrow.clockwise") { Task { await store.refresh(s.id) } }
-                            smallBtn("编辑", "pencil") { editing = s }
-                            smallBtn("删除", "trash", red: true) { deleting = s }
-                        }
-                    }
-                    .padding(16)
-                    .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                }
+                ForEach(store.subscriptions) { s in subRow818(s) }
                 Color.clear.frame(height: 90)
             }
             .padding(.horizontal, 20).padding(.top, 16)
@@ -580,6 +550,42 @@ struct LiveManage816: View {
             Button("取消", role: .cancel) { deleting = nil }
         } message: { Text("这个源的频道会一起移除，收藏和最近观看里属于它的频道也会消失。") }
         .dynamicTypeSize(.large)
+    }
+
+    private func subRow818(_ s: LiveSubscription816) -> some View {
+        let count = store.channels.filter { $0.subID == s.id }.count
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.system(size: 20))
+                    .frame(width: 48, height: 48)
+                    .background(LinearGradient(colors: [.orange, .pink],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(s.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    Text("\(count) 个频道\(s.epgURL.isEmpty ? "" : " · 带节目单")")
+                        .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.65))
+                }
+                Spacer()
+                if store.refreshing.contains(s.id) { ProgressView().tint(.white) }
+            }
+            Text(s.url).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1)
+            if let e = s.lastError {
+                Text(e).font(.system(size: 12.5)).foregroundStyle(.orange)
+            } else if let t = s.updatedAt {
+                Text("上次刷新 \(t.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+            }
+            HStack(spacing: 10) {
+                smallBtn("刷新", "arrow.clockwise") { Task { await store.refresh(s.id) } }
+                smallBtn("编辑", "pencil") { editing = s }
+                smallBtn("删除", "trash", red: true) { deleting = s }
+            }
+        }
+        .padding(16)
+        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private func smallBtn(_ t: String, _ icon: String, red: Bool = false,

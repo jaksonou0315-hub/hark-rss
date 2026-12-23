@@ -222,7 +222,7 @@ final class LiveEngine816: ObservableObject {
         p.automaticallyWaitsToMinimizeStalling = true
         player = p
         state = .loading
-        statusSub = item.publisher(for: \.status).sink { [weak self] s in
+        statusSub = item.publisher(for: \.status).sink { [weak self] (s: AVPlayerItem.Status) in
             Task { @MainActor in
                 guard let self, self.player === p else { return }
                 switch s {
@@ -234,7 +234,7 @@ final class LiveEngine816: ObservableObject {
                 }
             }
         }
-        timeSub = p.publisher(for: \.timeControlStatus).sink { [weak self] s in
+        timeSub = p.publisher(for: \.timeControlStatus).sink { [weak self] (s: AVPlayer.TimeControlStatus) in
             Task { @MainActor in
                 guard let self, self.player === p else { return }
                 if s == .playing { self.state = .playing }

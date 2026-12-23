@@ -44,7 +44,7 @@ struct SourceHub816: View {
                          subtitle: fileSubtitle, route: .files)
                     card(icon: "server.rack", colors: [.purple, .indigo], title: "服务器",
                          subtitle: serverSubtitle, route: .servers,
-                         dot: serverList.isEmpty ? nil : (serverOnline > 0 ? .green : .orange))
+                         dot: serverList.isEmpty ? nil : (serverOnline > 0 ? Color.green : Color.orange))
                     card(icon: "tv.fill", colors: [.orange, .pink], title: "直播源",
                          subtitle: liveSubtitle, route: .live,
                          badge: live.channels.isEmpty ? nil : "● LIVE")
