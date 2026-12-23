@@ -244,6 +244,9 @@ func cpNote(_ text: String) -> some View {
 struct CPPanelView: View {
     @ObservedObject var vm: CPPlayerViewModel
     let panel: CPPlayerPanel
+    /// 818 搜索词上提播放页，旋转/二级呈现返回不丢
+    @Binding var subtitleSearch818: String
+    @Binding var danmakuSearch818: String
 
     @State private var selectedAspect = "自动"
     @AppStorage("ctl.shotButton") private var shotButton = true   // 785 操控设置「截图按钮」真接更多功能里的截图行
@@ -269,12 +272,12 @@ struct CPPanelView: View {
                 morePanel
             case .subtitleSettings:
                 if let c = vm.controller {
-                    CPSubtitleSettingsPanel(vm: vm, c: c, captioner: c.captioner)
+                    CPSubtitleSettingsPanel(vm: vm, c: c, captioner: c.captioner, subtitleSearch: $subtitleSearch818)
                 } else {
                     unavailablePanel("字幕", "当前内核（\(vm.backend.engineName)）只支持片源内封字幕，请在字幕搜索中心选择")
                 }
             case .danmakuSettings:
-                CPDanmakuSettingsPanel(vm: vm, store: vm.danmaku)
+                CPDanmakuSettingsPanel(vm: vm, store: vm.danmaku, danmakuSearch: $danmakuSearch818)
             case .speed:
                 speedMenu
             }
@@ -488,7 +491,8 @@ struct CPSubtitleSettingsPanel: View {
     @ObservedObject var captioner: LiveCaptioner
     /// 815 侧面板字幕页签下方只挂多出功能（副字幕 / AI 翻译 / 搜索导入），轨道与同步走用户新行式
     var extrasOnly815 = false
-    @State private var subtitleSearch = ""
+    /// 818 搜索词上提播放页（竖屏二级呈现先收面板/旋转重建不丢）
+    @Binding var subtitleSearch: String
 
     private var aiOn: Bool { UserDefaults.standard.object(forKey: "ai.enabled") as? Bool ?? true }
     private var aiTranslateOn: Bool { UserDefaults.standard.object(forKey: "aitr.enabled") as? Bool ?? true }
@@ -540,8 +544,9 @@ struct CPSubtitleSettingsPanel: View {
             }
             .padding(.vertical, 6)
             HStack(spacing: 7) {
-                chip("提前 0.5 秒") { c.shiftSubDelay(-500) }
-                chip("延后 0.5 秒") { c.shiftSubDelay(500) }
+                // 818 夹在 ±5 秒内，不再攒出滑杆范围外的存量（存量超界由侧面板滑杆扩范围承接）
+                chip("提前 0.5 秒") { if c.subDelayMs > -5000 { c.shiftSubDelay(max(-500, -5000 - c.subDelayMs)) } }
+                chip("延后 0.5 秒") { if c.subDelayMs < 5000 { c.shiftSubDelay(min(500, 5000 - c.subDelayMs)) } }
             }
             cpSelectableRow(icon: "textformat", title: "字幕样式", detail: "颜色、大小、粗细、描边、背景、位置、字体", selected: false) {
                 vm.sheet = .subtitleStyle
@@ -626,6 +631,7 @@ struct CPSubtitleSettingsPanel: View {
         }
         if aiTranslateOn {
             cpSelectableRow(icon: "key", title: "AI 翻译设置", detail: AITranslateConfig.shared.provider.title, selected: false) {
+                // 818 竖屏面板本身是 sheet：播放页拦截 vm.sheet，先收面板再呈现、关后恢复面板
                 vm.sheet = .aiTranslateSettings
             }
         }
@@ -663,7 +669,8 @@ struct CPSubtitleSettingsPanel: View {
 struct CPDanmakuSettingsPanel: View {
     @ObservedObject var vm: CPPlayerViewModel
     @ObservedObject var store: DanmakuStore
-    @State private var danmakuSearch = ""
+    /// 818 弹幕搜索词上提播放页，旋转/二级呈现返回不丢
+    @Binding var danmakuSearch: String
     @State private var filtered: [String] = []
 
     var body: some View {
@@ -700,6 +707,7 @@ struct CPDanmakuSettingsPanel: View {
                     vm.togglePanel(.danmaku)
                 }
                 cpSelectableRow(icon: "magnifyingglass", title: "搜索弹幕源…", detail: "按片名 / 集数手动匹配", selected: false) {
+                    // 818 同 AI 翻译设置：播放页拦截，先收竖屏 sheet 面板再呈现 cover、关后恢复
                     vm.showDanmakuSearch = true
                 }
             }

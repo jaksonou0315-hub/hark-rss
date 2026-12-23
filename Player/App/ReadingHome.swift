@@ -1522,7 +1522,7 @@ struct EbookBookDetailView: View {
                 Text(p == nil ? "开始阅读" : (done ? "重新阅读" : "继续阅读"))
                     .font(.system(size: 20, weight: .semibold, design: .serif)).foregroundStyle(.white)
                 if let cur, !cur.isEmpty, !done {
-                    Text(cur).font(.caption).foregroundStyle(.white)   // 810 副字去0.85.lineLimit(1).minimumScaleFactor(0.8)
+                    Text(cur).font(.system(size: 12)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)   // 818 恢复被注释吞的截断+字号锁定（810 副字去 0.85）
                 }
             }
             .frame(maxWidth: .infinity).frame(height: 62)

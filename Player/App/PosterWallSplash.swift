@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit   // 818 UIAccessibility.isVoiceOverRunning
 import ImageIO
 
 /// 796 开屏盖着期间为 true：首页 hero 轮播暂停自动切换、停在第一张，
@@ -34,6 +35,7 @@ struct PosterWallSplash: View {
     private let gap: CGFloat = 10
     private let tilt: Double = -12
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion818
     @State private var shown = false
     @State private var drift: CGFloat = 1400
     @State private var landed = false
@@ -65,7 +67,12 @@ struct PosterWallSplash: View {
         .ignoresSafeArea()
         .contentShape(Rectangle())
         .onTapGesture { finish() }
-        .allowsHitTesting(!gone)
+        // 818 淡出期（gone 后 0.4s）仍吃点击：原 allowsHitTesting(!gone) 让
+        // 点击穿到还看不见的首页；onFinish 移除本层前恒拦截，finish 自带防重入
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("跳过开屏动画")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { finish() }   // 818 VoiceOver 可跳过（原只有点按）
         .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小变
         .task { await run() }
     }
@@ -84,7 +91,10 @@ struct PosterWallSplash: View {
             }
         }
         .fixedSize()
-        .drawingGroup()   // 21×9 张合成一层，滑动更顺
+        // 818 去 drawingGroup：原把 21×9 海报墙光栅成一张约 1160×3980pt 的
+        // 离屏图（@3x 内存上百 MB），且落位放大 landScale 时 hero tile 是
+        // 放大光栅图发糊；去掉后每张图按当前变换直接绘制，hero 用原图
+        // （posterHi 高清源）落位清晰，786 动画数值（距离/时长/曲线/倾角）不变
     }
 
     private func tile(_ img: Image, isHero: Bool) -> some View {
@@ -100,6 +110,11 @@ struct PosterWallSplash: View {
     }
 
     private func run() async {
+        // 818 减弱动态效果 / VoiceOver 开启时不播漂移落位动画，直接淡出进首页
+        if reduceMotion818 || UIAccessibility.isVoiceOverRunning {
+            finish()
+            return
+        }
         withAnimation(.easeOut(duration: 0.3)) { shown = true }
         withAnimation(driftCurve) { drift = 0 }
 
@@ -151,6 +166,7 @@ enum SplashImages786 {
     /// PosterCache 内存，首页 hero 首帧同步命中、不出胶片占位）。都没有返回 nil。
     nonisolated static func heroImage796(heroURLs: [URL]) -> (image: UIImage, url: URL)? {
         for u in heroURLs {
+            if Task.isCancelled { return nil }   // 818 取图取消生效：超时/跳过后不再逐个读盘
             if let img = PosterCache.readDisk(u) { return (img, u) }
         }
         return nil
@@ -164,6 +180,7 @@ enum SplashImages786 {
         let files = ((try? FileManager.default.contentsOfDirectory(at: PosterCache.dir, includingPropertiesForKeys: nil)) ?? []).shuffled()
         var out: [UIImage] = []
         for u in files.prefix(n * 3) {
+            if Task.isCancelled { return [] }   // 818 取图取消生效：入口 cancel 后停解码，不再占满上限时间
             guard out.count < n, let src = CGImageSourceCreateWithURL(u as CFURL, nil),
                   let pr = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
                   let w = pr[kCGImagePropertyPixelWidth] as? Int, let h = pr[kCGImagePropertyPixelHeight] as? Int,

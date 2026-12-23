@@ -15,6 +15,7 @@ struct LiveTVHome816: View {
     @State private var group: String? = nil
     @State private var path: [LiveRoute816] = []
     @State private var showAdd = false
+    @State private var tick818 = Date()   // 818 当前节目随时间推进，不停在进页那一刻
 
     private var hero: LiveChannel816? {
         store.recentChannels.first ?? store.favoriteChannels.first ?? store.channels.first
@@ -47,7 +48,17 @@ struct LiveTVHome816: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAdd) { LiveSubEditor816(sub: nil) }
-            .task { if store.channels.isEmpty, !store.subscriptions.isEmpty { await store.refreshAll() } }
+            .refreshable { await store.refreshAll() }   // 818 下拉刷新口径与菜单「刷新全部」一致
+            .onChange(of: store.groups) { _, gs in
+                if let g = group, !gs.contains(g) { group = nil }   // 818 当前分组被删/刷新没了，回到全部不空网格
+            }
+            .task {
+                if store.channels.isEmpty, !store.subscriptions.isEmpty { await store.refreshAll() }
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    tick818 = Date()
+                }
+            }
         }
         .dynamicTypeSize(.large)
         .preferredColorScheme(.dark)
@@ -73,8 +84,14 @@ struct LiveTVHome816: View {
                             Button { path.append(.manage) } label: { Label("直播源管理", systemImage: "antenna.radiowaves.left.and.right") }
                             Button { Task { await store.refreshAll() } } label: { Label("刷新全部", systemImage: "arrow.clockwise") }
                         } label: {
-                            Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold))
-                                .frame(width: 40, height: 40).contentShape(Circle())
+                            Group {
+                                if !store.refreshing.isEmpty || store.refreshingEPG {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold))
+                                }
+                            }
+                            .frame(width: 40, height: 40).contentShape(Circle())
                         }
                         .glass(in: Circle(), interactive: true)
                         .accessibilityLabel("直播菜单")
@@ -130,13 +147,15 @@ struct LiveTVHome816: View {
     }
 
     private func heroSubtitle(_ c: LiveChannel816) -> String {
-        if let now = store.nowNext(for: c).now {
+        if let now = store.nowNext(for: c, at: tick818).now {
             return "\(now.title) · \(LiveFmt816.time(now.start))–\(LiveFmt816.time(now.stop))"
         }
         return c.group
     }
     private func open(_ c: LiveChannel816) {
-        path.append(.player(c.id, shown.map(\.id)))
+        // 818 hero 可能不在当前分组：列表必须含当前频道，否则上下频道假死
+        let base = shown.contains(where: { $0.id == c.id }) ? shown : store.channels
+        path.append(.player(c.id, base.map(\.id)))
     }
 
     private var pills: some View {
@@ -168,13 +187,25 @@ struct LiveTVHome816: View {
                 Text("\(shown.count) 个频道").font(.system(size: 13)).foregroundStyle(.white.opacity(0.6))
             }
             .padding(.horizontal, 24)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: Device.isPad ? 150 : 108), spacing: 14)],
-                      spacing: 18) {
-                ForEach(shown) { c in
-                    LiveCard816(channel: c) { open(c) }
+            if shown.isEmpty {
+                VStack(spacing: 12) {
+                    Text("这个分组暂时没有频道").font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.65))
+                    Button("看全部频道") { group = nil }
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                        .padding(.horizontal, 20).frame(height: 42)
+                        .background(Color.white, in: Capsule())
                 }
+                .frame(maxWidth: .infinity).padding(.vertical, 30)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: Device.isPad ? 150 : 108), spacing: 14)],
+                          spacing: 18) {
+                    ForEach(shown) { c in
+                        LiveCard816(channel: c, now818: tick818) { open(c) }
+                    }
+                }
+                .padding(.horizontal, 24)
             }
-            .padding(.horizontal, 24)
         }
         .foregroundStyle(.white)
     }
@@ -205,6 +236,7 @@ struct LiveTVHome816: View {
 
 struct LiveCard816: View {
     let channel: LiveChannel816
+    var now818: Date = Date()
     var onTap: () -> Void
     @ObservedObject private var store = LiveTVStore816.shared
     var body: some View {
@@ -227,7 +259,7 @@ struct LiveCard816: View {
                     }
                 Text(channel.name).font(.system(size: 13.5, weight: .semibold))
                     .lineLimit(1).frame(height: 18, alignment: .leading)
-                Text(store.nowNext(for: channel).now?.title ?? channel.group)
+                Text(store.nowNext(for: channel, at: now818).now?.title ?? channel.group)
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.62))
                     .lineLimit(1).frame(height: 14, alignment: .leading)
             }
@@ -251,7 +283,7 @@ struct LivePoster816: View {
         ZStack {
             LinearGradient(colors: LiveFmt816.colors(for: channel?.group ?? "直播"),
                            startPoint: .topLeading, endPoint: .bottomTrailing)
-            if let logo = channel?.logo, let url = URL(string: logo), !logo.isEmpty {
+            if let logo = channel?.logo, let url = LiveFmt816.logoURL818(logo) {
                 AsyncImage(url: url) { phase in
                     if let img = phase.image {
                         img.resizable().scaledToFit()
@@ -282,8 +314,18 @@ struct LiveBG816: View {
 }
 
 enum LiveFmt816 {
-    static func time(_ d: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d)
+    private static let timeFmt818: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f
+    }()
+    static func time(_ d: Date) -> String { timeFmt818.string(from: d) }
+    /// 818 logo 地址含空格/中文/协议相对时编码后加载（原值不改，只为能打开）
+    static func logoURL818(_ logo: String) -> URL? {
+        let t = logo.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return nil }
+        let full = t.hasPrefix("//") ? "https:" + t : t
+        if let u = URL(string: full), u.scheme != nil { return u }
+        return full.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
+            .flatMap { URL(string: $0) }
     }
     static func colors(for group: String) -> [Color] {
         let palette: [[Color]] = [
@@ -301,11 +343,12 @@ struct LiveGuide816: View {
     @Binding var path: [LiveRoute816]
     @ObservedObject private var store = LiveTVStore816.shared
     @State private var dayOffset = 0
-    private var day: Date { Calendar.current.date(byAdding: .day, value: dayOffset, to: Date()) ?? Date() }
+    @State private var tick818 = Date()   // 818 正在播/进度随时间推进
+    private var day: Date { Calendar.current.date(byAdding: .day, value: dayOffset, to: tick818) ?? tick818 }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {   // 818 指南懒加载，行不再全量构建
                 HStack(spacing: 9) {
                     ForEach([(0, "今天"), (1, "明天"), (2, "后天")], id: \.0) { d in
                         Button { dayOffset = d.0 } label: {
@@ -317,6 +360,15 @@ struct LiveGuide816: View {
                     }
                     Spacer()
                     if store.refreshingEPG { ProgressView().tint(.white) }
+                    Button { Task { await store.refreshEPG() } } label: {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 15, weight: .semibold))
+                            .frame(width: 36, height: 36).contentShape(Circle())
+                    }
+                    .glass(in: Circle(), interactive: true)
+                    .accessibilityLabel("刷新节目单")
+                }
+                if let e = store.epgLastError818 {
+                    Text(e).font(.system(size: 13)).foregroundStyle(.orange)
                 }
                 if !store.hasEPG {
                     VStack(spacing: 12) {
@@ -333,9 +385,23 @@ struct LiveGuide816: View {
                     }
                     .frame(maxWidth: .infinity).padding(.top, 60)
                 } else {
-                    ForEach(store.channels) { c in
+                    // 818 索引查询 + 只构建有节目的行；选日无节目明说不空白
+                    let rows818: [(LiveChannel816, [LiveProgram816])] = store.channels.compactMap { c in
                         let list = store.programs(for: c, day: day)
-                        if !list.isEmpty { guideRow(c, list) }
+                        return list.isEmpty ? nil : (c, list)
+                    }
+                    if rows818.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: "calendar").font(.system(size: 36))
+                                .foregroundStyle(.white.opacity(0.5))
+                            Text(dayOffset == 0 ? "今天没有节目单数据" : dayOffset == 1 ? "明天没有节目单数据" : "后天没有节目单数据")
+                                .font(.system(size: 16, weight: .semibold))
+                            Text("节目单可能只覆盖到今天，点右上角刷新试试")
+                                .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
+                        }
+                        .frame(maxWidth: .infinity).padding(.top, 50)
+                    } else {
+                        ForEach(rows818, id: \.0.id) { row in guideRow(row.0, row.1) }
                     }
                 }
                 Color.clear.frame(height: 90)
@@ -348,6 +414,12 @@ struct LiveGuide816: View {
         .navigationTitle("节目指南")
         .navigationBarTitleDisplayMode(.inline)
         .dynamicTypeSize(.large)
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                tick818 = Date()
+            }
+        }
     }
 
     private func guideRow(_ c: LiveChannel816, _ list: [LiveProgram816]) -> some View {
@@ -365,8 +437,8 @@ struct LiveGuide816: View {
             }.buttonStyle(.plain)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(list, id: \.self) { p in
-                        let live = p.start <= Date() && Date() < p.stop
+                    ForEach(list, id: \.stableID818) { p in
+                        let live = p.start <= tick818 && tick818 < p.stop
                         VStack(alignment: .leading, spacing: 5) {
                             Text("\(LiveFmt816.time(p.start))–\(LiveFmt816.time(p.stop))")
                                 .font(.system(size: 11, weight: .medium))
@@ -396,7 +468,7 @@ struct LiveGuide816: View {
     private func progress(_ p: LiveProgram816) -> Double {
         let total = p.stop.timeIntervalSince(p.start)
         guard total > 0 else { return 0 }
-        return min(1, max(0, Date().timeIntervalSince(p.start) / total))
+        return min(1, max(0, tick818.timeIntervalSince(p.start) / total))
     }
 }
 
@@ -521,6 +593,9 @@ struct LiveManage816: View {
                     Text("还没有直播源，点右上角 + 添加 M3U / TXT 订阅")
                         .font(.system(size: 15)).foregroundStyle(.white.opacity(0.7))
                         .frame(maxWidth: .infinity).padding(.top, 50)
+                }
+                if let e = store.epgLastError818 {
+                    Text(e).font(.system(size: 13)).foregroundStyle(.orange)
                 }
                 ForEach(store.subscriptions) { s in subRow818(s) }
                 Color.clear.frame(height: 90)
@@ -652,6 +727,7 @@ struct LiveSubEditor816: View {
         let u = url.trimmingCharacters(in: .whitespaces)
         let e = epg.trimmingCharacters(in: .whitespaces)
         Task {
+            // 818 保存即关页，订阅/节目单后台刷新（状态看直播源列表），不再等约 55 秒
             if var s = sub {
                 s.name = n.isEmpty ? "直播源" : n; s.url = u; s.epgURL = e
                 await store.updateSubscription(s)

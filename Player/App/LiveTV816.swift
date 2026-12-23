@@ -31,6 +31,8 @@ struct LiveProgram816: Codable, Hashable {
     var desc: String = ""
     var start: Date
     var stop: Date
+    /// 818 稳定 id：多订阅同节目去重后 ForEach 不再 id:\.self 冲突
+    var stableID818: String { "\(channelKey)|\(Int(start.timeIntervalSince1970))|\(Int(stop.timeIntervalSince1970))|\(title)" }
 }
 
 @MainActor
@@ -44,6 +46,12 @@ final class LiveTVStore816: ObservableObject {
     @Published private(set) var epgNames: [String: String] = [:]  // xmltv id -> display-name
     @Published var refreshing: Set<UUID> = []
     @Published var refreshingEPG = false
+    @Published private(set) var epgLastError818: String? = nil   // 818 EPG 刷新失败保留旧表并明说
+    /// 818 EPG 索引：channelKey -> 按 start 排序的节目；display-name -> key（重名歧义不猜，剔除）
+    private var programsByKey818: [String: [LiveProgram816]] = [:]
+    private var epgKeyByName818: [String: String] = [:]
+    /// 818 落盘串行后台队列：M3U/EPG 大 JSON 编码不占主线程
+    private let saveQueue818 = DispatchQueue(label: "live816.save", qos: .utility)
 
     private let d = UserDefaults.standard
     private init() { load() }
@@ -60,12 +68,78 @@ final class LiveTVStore816: ObservableObject {
            let v = try? JSONDecoder().decode([LiveProgram816].self, from: data) { programs = v }
         if let data = d.data(forKey: "live816.epgNames"),
            let v = try? JSONDecoder().decode([String: String].self, from: data) { epgNames = v }
+        channels = Self.dedupeChannels818(channels)
+        programs = Self.dedupePrograms818(programs)
+        rebuildEPGIndex818()
+        pruneOrphans818()   // 818 历史悬空收藏/最近清掉，不再占位
     }
-    private func saveSubs() { d.set(try? JSONEncoder().encode(subscriptions), forKey: "live816.subs") }
-    private func saveChannels() { d.set(try? JSONEncoder().encode(channels), forKey: "live816.channels") }
+    // 818 编码+落盘移后台串行队列（快照值类型，顺序入队最后一份胜出）
+    private func saveSubs() {
+        let v = subscriptions
+        saveQueue818.async { UserDefaults.standard.set(try? JSONEncoder().encode(v), forKey: "live816.subs") }
+    }
+    private func saveChannels() {
+        let v = channels
+        saveQueue818.async { UserDefaults.standard.set(try? JSONEncoder().encode(v), forKey: "live816.channels") }
+    }
     private func saveEPG() {
-        d.set(try? JSONEncoder().encode(programs), forKey: "live816.epg")
-        d.set(try? JSONEncoder().encode(epgNames), forKey: "live816.epgNames")
+        let p = programs, n = epgNames
+        saveQueue818.async {
+            UserDefaults.standard.set(try? JSONEncoder().encode(p), forKey: "live816.epg")
+            UserDefaults.standard.set(try? JSONEncoder().encode(n), forKey: "live816.epgNames")
+        }
+    }
+    /// 818 同 id 频道合并线路（多订阅/重复行不再 ForEach id 冲突）
+    static func dedupeChannels818(_ list: [LiveChannel816]) -> [LiveChannel816] {
+        var out: [LiveChannel816] = []; var idx: [String: Int] = [:]
+        for c in list {
+            if let i = idx[c.id] {
+                for u in c.urls where !out[i].urls.contains(u) { out[i].urls.append(u) }
+                if out[i].logo.isEmpty { out[i].logo = c.logo }
+            } else { idx[c.id] = out.count; out.append(c) }
+        }
+        return out
+    }
+    static func dedupePrograms818(_ list: [LiveProgram816]) -> [LiveProgram816] {
+        var seen = Set<String>(); var out: [LiveProgram816] = []
+        for p in list where seen.insert(p.stableID818).inserted { out.append(p) }
+        return out
+    }
+    private func rebuildEPGIndex818() {
+        programsByKey818 = Dictionary(grouping: programs, by: \.channelKey)
+            .mapValues { $0.sorted { $0.start < $1.start } }
+        var byName: [String: String] = [:]; var ambiguous = Set<String>()
+        for (k, name) in epgNames {
+            if let old = byName[name], old != k { ambiguous.insert(name) } else { byName[name] = k }
+        }
+        for n in ambiguous { byName.removeValue(forKey: n) }
+        epgKeyByName818 = byName
+    }
+    /// 818 收藏/最近只留仍存在的频道（删订阅/刷新换 id 后不悬空）
+    private func pruneOrphans818() {
+        let ids = Set(channels.map(\.id))
+        let f = favorites.intersection(ids)
+        if f != favorites { favorites = f; d.set(Array(f), forKey: "live816.favs") }
+        let r = recents.filter { ids.contains($0) }
+        if r != recents { recents = r; d.set(r, forKey: "live816.recents") }
+    }
+    /// 818 刷新后频道 id 可能因主线路变化而变：按 (订阅,tvg-id,频道名) 把收藏/最近迁到新 id
+    private func remapFavorites818(old: [LiveChannel816], new: [LiveChannel816]) {
+        func key(_ c: LiveChannel816) -> String { "\(c.subID.uuidString)|\(c.tvgID)|\(c.name)" }
+        var map: [String: String] = [:]
+        for c in new where map[key(c)] == nil { map[key(c)] = c.id }
+        var changed = false
+        favorites = Set(favorites.map { id in
+            guard let o = old.first(where: { $0.id == id }), let n = map[key(o)] else { return id }
+            if n != id { changed = true }; return n
+        })
+        recents = recents.map { id in
+            guard let o = old.first(where: { $0.id == id }), let n = map[key(o)] else { return id }
+            if n != id { changed = true }; return n
+        }
+        if changed {
+            d.set(Array(favorites), forKey: "live816.favs"); d.set(recents, forKey: "live816.recents")
+        }
     }
 
     var groups: [String] {
@@ -94,22 +168,44 @@ final class LiveTVStore816: ObservableObject {
 
     // MARK: 订阅增删改
     func addSubscription(name: String, url: String, epgURL: String) async {
-        var s = LiveSubscription816(name: name.isEmpty ? "直播源" : name, url: url, epgURL: epgURL)
+        let u = url.trimmingCharacters(in: .whitespaces)
+        // 818 重复订阅去重：同地址已有就刷新已有那份，不再叠一份频道/节目
+        if let i = subscriptions.firstIndex(where: { $0.url.trimmingCharacters(in: .whitespaces) == u }) {
+            if !epgURL.isEmpty { subscriptions[i].epgURL = epgURL }
+            if !name.isEmpty { subscriptions[i].name = name }
+            saveSubs()
+            refreshInBackground818(subscriptions[i].id)
+            return
+        }
+        let s = LiveSubscription816(name: name.isEmpty ? "直播源" : name, url: u, epgURL: epgURL)
         subscriptions.append(s); saveSubs()
-        await refresh(s.id)
-        s = subscriptions.first { $0.id == s.id } ?? s
-        if !s.epgURL.isEmpty { await refreshEPG() }
+        refreshInBackground818(s.id)   // 818 保存即返回，刷新后台跑，编辑页不再等约 55 秒
     }
     func updateSubscription(_ s: LiveSubscription816) async {
         guard let i = subscriptions.firstIndex(where: { $0.id == s.id }) else { return }
         subscriptions[i] = s; saveSubs()
-        await refresh(s.id)
-        if !s.epgURL.isEmpty { await refreshEPG() }
+        refreshInBackground818(s.id)
+    }
+    /// 818 后台刷新订阅 + 随后的 EPG（自带 x-tvg-url 在 refresh 里补上后再拉节目单）
+    private func refreshInBackground818(_ id: UUID) {
+        Task { @MainActor in
+            await refresh(id)
+            if subscriptions.contains(where: { !$0.epgURL.isEmpty }) { await refreshEPG() }
+        }
     }
     func removeSubscription(_ s: LiveSubscription816) {
         subscriptions.removeAll { $0.id == s.id }
         channels.removeAll { $0.subID == s.id }
+        pruneOrphans818()   // 818 该源收藏/最近一并清，不悬空
         saveSubs(); saveChannels()
+        // 818 删订阅清旧节目：没有带节目单的订阅了就清空；还有就后台重拉（失败保留旧表）
+        if subscriptions.allSatisfy({ $0.epgURL.isEmpty }) {
+            if !programs.isEmpty || !epgNames.isEmpty {
+                programs = []; epgNames = [:]; rebuildEPGIndex818(); saveEPG()
+            }
+        } else if !s.epgURL.isEmpty {
+            Task { @MainActor in await refreshEPG() }
+        }
     }
 
     func refreshAll() async {
@@ -131,11 +227,18 @@ final class LiveTVStore816: ObservableObject {
             if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 setError(id, "服务器返回 \(http.statusCode)"); return
             }
-            let text = LiveParse816.decode(data)
-            let parsed = LiveParse816.parse(text, subID: id)
+            // 818 解码+M3U/TXT 解析移后台，大订阅不卡主线程
+            let parsed = await Task.detached(priority: .userInitiated) {
+                LiveParse816.parse(LiveParse816.decode(data), subID: id)
+            }.value
             guard !parsed.channels.isEmpty else { setError(id, "没有解析到频道，确认是 M3U / TXT 直播源"); return }
+            guard subscriptions.contains(where: { $0.id == id }) else { return }   // 818 刷新中途被删，不回填频道
+            let old = channels
             channels.removeAll { $0.subID == id }
             channels.append(contentsOf: parsed.channels)
+            channels = Self.dedupeChannels818(channels)
+            remapFavorites818(old: old, new: channels)
+            pruneOrphans818()
             saveChannels()
             if let i = subscriptions.firstIndex(where: { $0.id == id }) {
                 subscriptions[i].updatedAt = Date()
@@ -155,46 +258,84 @@ final class LiveTVStore816: ObservableObject {
 
     // MARK: EPG（XMLTV）
     func refreshEPG() async {
-        let urls = subscriptions.map(\.epgURL).filter { !$0.isEmpty }
-        guard !urls.isEmpty else { return }
+        // 818 同一节目单地址只拉一次（多订阅共用/重复订阅）
+        var seen = Set<String>()
+        let urls = subscriptions.map(\.epgURL).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+        guard !urls.isEmpty, !refreshingEPG else { return }
         refreshingEPG = true
         defer { refreshingEPG = false }
         var allPrograms: [LiveProgram816] = []
         var allNames: [String: String] = [:]
+        var okCount = 0
         for u in urls {
             guard let url = URL(string: u) else { continue }
             var req = URLRequest(url: url, timeoutInterval: 30)
             req.setValue("HarkPlayer/1.23", forHTTPHeaderField: "User-Agent")
-            guard let (data, _) = try? await URLSession.shared.data(for: req) else { continue }
-            let parsed = LiveEPGParse816.parse(data)
+            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                  (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true
+            else { continue }
+            // 818 XMLTV 解析移后台（原 @MainActor 同步 XMLParser 卡界面）
+            let parsed = await Task.detached(priority: .userInitiated) {
+                LiveEPGParse816.parse(data)
+            }.value
+            guard !parsed.programs.isEmpty else { continue }
+            okCount += 1
             allPrograms.append(contentsOf: parsed.programs)
             allNames.merge(parsed.names) { a, _ in a }
         }
+        // 818 全部失败：保留旧节目单不清空、不落盘覆盖，明说失败
+        guard okCount > 0 else {
+            epgLastError818 = programs.isEmpty ? "节目单刷新失败" : "节目单刷新失败，已保留上次节目单"
+            return
+        }
+        epgLastError818 = okCount < urls.count ? "部分节目单刷新失败，已合并可用数据" : nil
         // 只留昨天到后天，防节目表无限涨
         let lo = Date().addingTimeInterval(-86400), hi = Date().addingTimeInterval(3 * 86400)
-        programs = allPrograms.filter { $0.stop > lo && $0.start < hi }
+        var merged = allPrograms
+        if okCount < urls.count {
+            // 818 部分失败：旧表中未被新数据覆盖的节目保留，不因一个源挂了丢整表
+            let freshIDs = Set(allPrograms.map(\.stableID818))
+            merged.append(contentsOf: programs.filter { !freshIDs.contains($0.stableID818) })
+            allNames.merge(epgNames) { a, _ in a }
+        }
+        programs = Self.dedupePrograms818(merged.filter { $0.stop > lo && $0.start < hi })
             .sorted { $0.start < $1.start }
         epgNames = allNames
+        rebuildEPGIndex818()
         saveEPG()
     }
 
     /// 频道匹配 EPG：tvg-id 精确 → display-name 同名 → 无（不猜、不造节目）
     func epgKey(for c: LiveChannel816) -> String? {
-        if !c.tvgID.isEmpty, programs.contains(where: { $0.channelKey == c.tvgID }) { return c.tvgID }
-        if let hit = epgNames.first(where: { $0.value == c.name })?.key { return hit }
-        return nil
+        // 818 走索引字典，不再全表 contains / first(where:)
+        if !c.tvgID.isEmpty, programsByKey818[c.tvgID] != nil { return c.tvgID }
+        return epgKeyByName818[c.name]
     }
     func nowNext(for c: LiveChannel816, at date: Date = Date()) -> (now: LiveProgram816?, next: LiveProgram816?) {
-        guard let key = epgKey(for: c) else { return (nil, nil) }
-        let list = programs.filter { $0.channelKey == key }
-        let now = list.first { $0.start <= date && date < $0.stop }
-        let next = list.first { $0.start > date }
+        guard let key = epgKey(for: c), let list = programsByKey818[key] else { return (nil, nil) }
+        // 818 只查本频道已排序列表（二分找第一个 start > date）
+        var lo = 0, hi = list.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if list[mid].start <= date { lo = mid + 1 } else { hi = mid }
+        }
+        let next = lo < list.count ? list[lo] : nil
+        var now: LiveProgram816? = nil
+        if lo > 0 {
+            // 向前找覆盖当前时刻的（节目可能重叠，取最近开始的未结束者）
+            var i = lo - 1
+            while i >= 0, list[i].start > date.addingTimeInterval(-6 * 3600) {
+                if date < list[i].stop { now = list[i]; break }
+                i -= 1
+            }
+        }
         return (now, next)
     }
     func programs(for c: LiveChannel816, day: Date) -> [LiveProgram816] {
-        guard let key = epgKey(for: c) else { return [] }
+        guard let key = epgKey(for: c), let list = programsByKey818[key] else { return [] }
         let cal = Calendar.current
-        return programs.filter { $0.channelKey == key && cal.isDate($0.start, inSameDayAs: day) }
+        return list.filter { cal.isDate($0.start, inSameDayAs: day) }
     }
     var hasEPG: Bool { !programs.isEmpty }
 }
@@ -239,7 +380,8 @@ enum LiveParse816 {
                 continue
             }
             if line.hasPrefix("#EXTINF") {
-                let name = line.components(separatedBy: ",").dropFirst().joined(separator: ",")
+                // 818 频道名取引号外第一个逗号之后（属性值里含逗号不再截错名）
+                let name = Self.extinfName818(line)
                 pending = (name, attr(line, "group-title") ?? "", attr(line, "tvg-logo") ?? "",
                            attr(line, "tvg-id") ?? "")
                 continue
@@ -260,9 +402,10 @@ enum LiveParse816 {
                 txtGroup = String(line.dropLast(8)).trimmingCharacters(in: .whitespaces)
                 continue
             }
-            if let comma = line.firstIndex(of: ",") {
-                let name = String(line[..<comma])
-                let rest = String(line[line.index(after: comma)...])
+            // 818 TXT 频道名可含逗号：以「,scheme://」定位分隔，名取 scheme 前最后一个逗号之前
+            if let sep = Self.txtSeparator818(line) {
+                let name = String(line[..<sep.comma])
+                let rest = String(line[sep.urlStart...])
                 for u in rest.components(separatedBy: "#") where u.contains("://") {
                     add(name: name, group: txtGroup, logo: "", tvgID: "", url: u)
                 }
@@ -271,6 +414,28 @@ enum LiveParse816 {
         return (out, epg)
     }
 
+    private static func extinfName818(_ line: String) -> String {
+        var inQuotes = false
+        for i in line.indices {
+            let ch = line[i]
+            if ch == "\"" { inQuotes.toggle() }
+            else if ch == ",", !inQuotes { return String(line[line.index(after: i)...]) }
+        }
+        return ""
+    }
+    private static func txtSeparator818(_ line: String) -> (comma: String.Index, urlStart: String.Index)? {
+        guard let scheme = line.range(of: "://") else { return nil }
+        var start = scheme.lowerBound
+        while start > line.startIndex {
+            let prev = line.index(before: start)
+            let ch = line[prev]
+            if ch.isLetter || ch.isNumber || ch == "+" || ch == "-" || ch == "." { start = prev } else { break }
+        }
+        guard start > line.startIndex else { return nil }
+        let comma = line.index(before: start)
+        guard line[comma] == "," || line[comma] == "，" else { return nil }
+        return (comma, start)
+    }
     private static func attr(_ line: String, _ key: String) -> String? {
         guard let r = line.range(of: "\(key)=\"") else { return nil }
         let rest = line[r.upperBound...]
@@ -332,15 +497,37 @@ enum LiveEPGParse816 {
             }
             text = ""
         }
+        /// 818 手工解析 XMLTV 时间，不再每节目新建 DateFormatter 试 4 种格式
         private static func date(_ s: String) -> Date? {
-            // XMLTV: 20261224190000 +0800（时区可缺省，按本地）
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")
-            for fmt in ["yyyyMMddHHmmss Z", "yyyyMMddHHmmssZ", "yyyyMMddHHmmss", "yyyyMMddHHmm"] {
-                f.dateFormat = fmt
-                if let d = f.date(from: s.trimmingCharacters(in: .whitespaces)) { return d }
+            // XMLTV: 20261224190000 +0800（时区可缺省，按本地；秒可缺省）
+            let t = s.trimmingCharacters(in: .whitespaces)
+            let digits = t.prefix(while: { $0.isNumber })
+            guard digits.count == 14 || digits.count == 12 else { return nil }
+            let n = Array(digits)
+            func num(_ a: Int, _ b: Int) -> Int { Int(String(n[a..<b])) ?? 0 }
+            let year = num(0, 4), month = num(4, 6), day = num(6, 8)
+            let hour = num(8, 10), minute = num(10, 12)
+            let second = digits.count == 14 ? num(12, 14) : 0
+            guard (1...12).contains(month), (1...31).contains(day), hour < 24, minute < 60, second < 61
+            else { return nil }
+            var offset = TimeZone.current.secondsFromGMT()
+            let rest = t.dropFirst(digits.count).trimmingCharacters(in: .whitespaces)
+            if rest.count >= 5, let sign = rest.first, sign == "+" || sign == "-" {
+                let d = rest.dropFirst().filter(\.isNumber)
+                if d.count >= 4, let v = Int(d.prefix(4)) {
+                    offset = (sign == "-" ? -1 : 1) * ((v / 100) * 3600 + (v % 100) * 60)
+                }
             }
-            return nil
+            // days-from-civil（Howard Hinnant）算 epoch，不依赖 formatter/calendar
+            let y = month <= 2 ? year - 1 : year
+            let era = (y >= 0 ? y : y - 399) / 400
+            let yoe = y - era * 400
+            let mp = (month + 9) % 12
+            let doy = (153 * mp + 2) / 5 + day - 1
+            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+            let days = era * 146097 + doe - 719468
+            let epoch = days * 86400 + hour * 3600 + minute * 60 + second - offset
+            return Date(timeIntervalSince1970: TimeInterval(epoch))
         }
     }
 }

@@ -112,6 +112,7 @@ struct StudyTopBar<Center: View, MenuContent: View>: View {
                 HStack {
                     if let onBack {
                         GlassCircleButton(systemName: "chevron.left", action: onBack)
+                            .accessibilityLabel("返回")   // 818 返回钮无障碍标签（原纯图标读不出）
                     }
                     Spacer()
                     if showsMenu {
@@ -119,6 +120,7 @@ struct StudyTopBar<Center: View, MenuContent: View>: View {
                             menuButton
                         } else {
                             Menu { menu() } label: { GlassCircleLabel(systemName: "ellipsis") }
+                                .accessibilityLabel("更多")   // 818 同返回钮补标签
                         }
                     }
                 }
@@ -175,6 +177,9 @@ extension View {
         @ViewBuilder menu: @escaping () -> M = { EmptyView() }
     ) -> some View {
         self
+            // 818 contentMargins 经环境渗入所有后代滚动容器：纵向主滚动吃 110
+            // 让底栏，页内横滑容器须各自显式 .contentMargins(.bottom, 0, for:
+            // .scrollContent) 覆盖（电子书主页两条横排已覆盖），否则横排多 110 空白
             .contentMargins(.bottom, StudyMetrics.tabBarClearance, for: .scrollContent)
             .overlay(alignment: .top) {
                 StudyTopBar(onBack: onBack, showsMenu: showsMenu, menuButton: menuButton,

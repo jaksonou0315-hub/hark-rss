@@ -1,14 +1,11 @@
 import SwiftUI
+import UIKit
 
 // MARK: - 815 播放器侧边面板（用户 PlayerSidePanel.swift 数值原样）
 // 横屏右侧浮动宽 340、竖屏底部 sheet；字幕与音频 / 弹幕 / AI 助手 / 选集四面板共用容器。
 // 内容接 Hark 真实数据：字幕/音轨轨道、同步延迟、样式编辑器、弹幕设置、AI 助手、选集网格。
-
-// MARK: - 面板类型
-enum PlayerPanel: String, Identifiable {
-    case subtitleAudio = "字幕与音频", danmaku = "弹幕", ai = "AI 助手", episodes = "选集"
-    var id: String { rawValue }
-}
+// 818：删未使用的 PlayerPanel 死代码（真实面板枚举是 CPPlayerPanel）；面板内状态（页签/季/分页）
+// 改 Binding 上提到 CPPlayerScreen，横竖旋转重建容器不重置。
 
 // MARK: - 容器：横屏右侧浮动，竖屏底部
 struct PlayerSidePanel<Content: View>: View {
@@ -19,7 +16,16 @@ struct PlayerSidePanel<Content: View>: View {
     /// 内容自带滚动（弹幕 / AI 旧面板）时关掉容器 ScrollView，避免双层滚动
     var scrollsContent = true
     var onClose: () -> Void
+    /// 818 横屏浮动面板键盘高度：播放页 ignoresSafeArea，键盘不会自动顶起面板，手动补底内边距
+    @State private var keyboardHeight818: CGFloat = 0
     @ViewBuilder var content: () -> Content
+
+    /// 818 底内边距 16（与横/顶一致，AI 输入框不再贴底）；横屏再加键盘避让，
+    /// 竖屏 sheet 系统自己避让键盘，不重复加。外层 padding 10 已占屏底 10，键盘高扣掉它。
+    private var bottomPadding818: CGFloat {
+        guard width != nil else { return 16 }
+        return 16 + max(0, keyboardHeight818 - 10)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -45,6 +51,7 @@ struct PlayerSidePanel<Content: View>: View {
         }
         .foregroundStyle(.white)
         .padding([.horizontal, .top], 16)
+        .padding(.bottom, bottomPadding818)
         .frame(width: width)
         .frame(maxWidth: width == nil ? .infinity : nil, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(white: 0.09).opacity(0.78), in: .rect(cornerRadius: 26, style: .continuous))
@@ -53,28 +60,65 @@ struct PlayerSidePanel<Content: View>: View {
         .environment(\.colorScheme, .dark)
         .dynamicTypeSize(.large)   // 字号锁定
         .padding(10)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard width != nil,
+                  let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            // 只认贴屏底的键盘（iPad 浮动键盘不顶面板）；frame 为屏幕坐标，与 key window 高比
+            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            let screenH = (windows.first(where: \.isKeyWindow) ?? windows.first)?.bounds.height ?? frame.maxY
+            let h = frame.maxY >= screenH - 1 ? frame.height : 0
+            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+            withAnimation(.easeOut(duration: duration)) { keyboardHeight818 = h }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+            withAnimation(.easeOut(duration: duration)) { keyboardHeight818 = 0 }
+        }
     }
 }
 
 // MARK: - 分段切换
+// 818 段数 ≤4 照用户数值等分；>4（250 集分页 / 10 季）改横滑，每段最小宽 56 不挤压截断，选中段自动滚入
 struct PanelSegment<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
     @Namespace private var ns
+
+    private func segment(_ v: T, _ t: String, fill: Bool) -> some View {
+        Text(t)
+            .font(.system(size: 13, weight: v == selection ? .semibold : .regular))
+            .foregroundStyle(.white.opacity(v == selection ? 1 : 0.7))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, fill ? 0 : 12)
+            .frame(maxWidth: fill ? .infinity : nil)
+            .frame(minWidth: fill ? nil : 56)
+            .frame(height: 30)
+            .background { if v == selection {
+                RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.18))
+                    .matchedGeometryEffect(id: "seg", in: ns) } }
+            .contentShape(.rect)
+            .onTapGesture { withAnimation(.snappy(duration: 0.25)) { selection = v } }
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(items, id: \.0) { v, t in
-                Text(t)
-                    .font(.system(size: 13, weight: v == selection ? .semibold : .regular))
-                    .foregroundStyle(.white.opacity(v == selection ? 1 : 0.7))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity).frame(height: 30)
-                    .background { if v == selection {
-                        RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.18))
-                            .matchedGeometryEffect(id: "seg", in: ns) } }
-                    .contentShape(.rect)
-                    .onTapGesture { withAnimation(.snappy(duration: 0.25)) { selection = v } }
+        Group {
+            if items.count <= 4 {
+                HStack(spacing: 0) {
+                    ForEach(items, id: \.0) { v, t in segment(v, t, fill: true) }
+                }
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 0) {
+                            ForEach(items, id: \.0) { v, t in segment(v, t, fill: false).id(v) }
+                        }
+                    }
+                    .onAppear { proxy.scrollTo(selection, anchor: .center) }
+                    .onChange(of: selection) { _, v in
+                        withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(v, anchor: .center) }
+                    }
+                }
             }
         }
         .padding(2)
@@ -89,48 +133,49 @@ struct SubtitleAudioPanel<Extras: View, StyleContent: View>: View {
     let audios: [(id: String, name: String, source: String)]
     @Binding var selectedSubtitle: String?      // nil = 关闭
     @Binding var selectedAudio: String
-    @Binding var delay: Double                  // -5...5 秒
+    @Binding var delay: Double                  // -5...5 秒（存量超界时滑杆范围临时扩到存量，见 delayRange818）
     var delayEnabled = true
     var width: CGFloat? = 340
+    /// 818 页签状态上提 CPPlayerScreen，旋转重建不重置
+    @Binding var tab: Tab
+    /// 818 操控设置 btnSub/btnAudio 真生效：关掉的页签不显示（样式随字幕）；两个都关时兜底全显
+    var showSubtitleTab = true
+    var showAudioTab = true
+    /// 818 存量延迟超 ±5（旧版 chips 无上限攒的）：滑杆范围扩到含存量，首拖不跳回 ±5，文本照实显示
+    @State private var delayRange818: ClosedRange<Double> = -5...5
     var onSearchOnline: () -> Void
     var onClose: () -> Void
     /// 原字幕面板多出的功能（副字幕 / AI 翻译 / 导入等），挂在字幕页签下方不丢
     @ViewBuilder var extras: () -> Extras
     /// 样式页签接真实字幕样式编辑器
     @ViewBuilder var styleContent: () -> StyleContent
-    @State private var tab: Tab
 
-    init(subtitles: [(id: String, name: String, source: String)],
-         audios: [(id: String, name: String, source: String)],
-         selectedSubtitle: Binding<String?>,
-         selectedAudio: Binding<String>,
-         delay: Binding<Double>,
-         delayEnabled: Bool = true,
-         width: CGFloat? = 340,
-         initialTab: Tab = .subtitle,
-         onSearchOnline: @escaping () -> Void,
-         onClose: @escaping () -> Void,
-         @ViewBuilder extras: @escaping () -> Extras,
-         @ViewBuilder styleContent: @escaping () -> StyleContent) {
-        self.subtitles = subtitles
-        self.audios = audios
-        self._selectedSubtitle = selectedSubtitle
-        self._selectedAudio = selectedAudio
-        self._delay = delay
-        self.delayEnabled = delayEnabled
-        self.width = width
-        self.onSearchOnline = onSearchOnline
-        self.onClose = onClose
-        self.extras = extras
-        self.styleContent = styleContent
-        self._tab = State(initialValue: initialTab)
+    private var visibleTabs818: [(Tab, String)] {
+        let sub = showSubtitleTab || !showAudioTab
+        let aud = showAudioTab || !showSubtitleTab
+        var items: [(Tab, String)] = []
+        if sub { items.append((.subtitle, "字幕")) }
+        if aud { items.append((.audio, "音频")) }
+        if sub { items.append((.style, "样式")) }
+        return items
+    }
+    private var effectiveTab818: Tab {
+        visibleTabs818.contains { $0.0 == tab } ? tab : (visibleTabs818.first?.0 ?? .subtitle)
+    }
+
+    private var panelTitle818: String {
+        let sub = showSubtitleTab || !showAudioTab
+        let aud = showAudioTab || !showSubtitleTab
+        if sub && aud { return "字幕与音频" }
+        return sub ? "字幕" : "音频"
     }
 
     var body: some View {
-        PlayerSidePanel(title: "字幕与音频", width: width, onClose: onClose) {
+        PlayerSidePanel(title: panelTitle818, width: width, onClose: onClose) {
             VStack(alignment: .leading, spacing: 12) {
-                PanelSegment(items: [(.subtitle, "字幕"), (.audio, "音频"), (.style, "样式")], selection: $tab)
-                switch tab {
+                PanelSegment(items: visibleTabs818,
+                             selection: Binding(get: { effectiveTab818 }, set: { tab = $0 }))
+                switch effectiveTab818 {
                 case .subtitle:
                     group {
                         optionRow("关闭", nil, selectedSubtitle == nil) { selectedSubtitle = nil }
@@ -144,9 +189,9 @@ struct SubtitleAudioPanel<Extras: View, StyleContent: View>: View {
                     }
                     Text("同步").font(.system(size: 12)).foregroundStyle(.white.opacity(0.5)).padding(.leading, 4)
                     HStack(spacing: 10) {
-                        Button("−") { delay = max(-5, delay - 0.1) }
-                        Slider(value: $delay, in: -5...5, step: 0.1).tint(.white)
-                        Button("+") { delay = min(5, delay + 0.1) }
+                        Button("−") { delay = max(delayRange818.lowerBound, delay - 0.1) }
+                        Slider(value: $delay, in: delayRange818, step: 0.1).tint(.white)
+                        Button("+") { delay = min(delayRange818.upperBound, delay + 0.1) }
                         Text(String(format: "%.1fs", delay)).font(.system(size: 13).monospacedDigit())
                             .foregroundStyle(.white.opacity(0.6)).frame(width: 40, alignment: .trailing)
                     }
@@ -170,6 +215,11 @@ struct SubtitleAudioPanel<Extras: View, StyleContent: View>: View {
                 }
             }
             .padding(.bottom, 16)
+            .onAppear {
+                // 818 存量超 ±5 时把滑杆范围扩到存量（向上取整到 0.5），首拖从真实值走不跳回
+                if delay > 5 { delayRange818 = -5...(delay * 2).rounded(.up) / 2 }
+                else if delay < -5 { delayRange818 = (delay * 2).rounded(.down) / 2...5 }
+            }
         }
     }
 
@@ -209,11 +259,11 @@ struct EpisodePanel<Header: View, Footer: View>: View {
     @ViewBuilder var header: () -> Header
     /// 选集下方进度条等原功能
     @ViewBuilder var footer: () -> Footer
-    @State private var page = 0
+    /// 818 分页上提 CPPlayerScreen，旋转/二级呈现返回不重置；新开面板时由播放页定位到当前集页
+    @Binding var page: Int
     private let perPage = 25
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: 5)
 
-    private var currentIndex: Int { items.firstIndex(where: { $0.id == currentID }) ?? 0 }
     private var pageItems: [Item] {
         let start = page * perPage
         guard start < items.count else { return [] }
@@ -253,8 +303,9 @@ struct EpisodePanel<Header: View, Footer: View>: View {
             }
             .padding(.bottom, 16)
         }
-        .onAppear { page = currentIndex / perPage }
-        .onChange(of: items.count) { _, _ in page = min(page, max(0, pages - 1)) }
+        // 818 不再 onAppear 定位（旋转重建会冲掉用户翻到的页）；只夹分页不越界
+        .onAppear { page = min(max(0, page), max(0, pages - 1)) }
+        .onChange(of: items.count) { _, _ in page = min(max(0, page), max(0, pages - 1)) }
     }
 }
 
@@ -264,7 +315,11 @@ struct EpisodePanel<Header: View, Footer: View>: View {
 struct CPSubtitleAudioSidePanel: View {
     @ObservedObject var vm: CPPlayerViewModel
     var width: CGFloat? = 340
-    var initialTab: SubtitleAudioPanel<AnyView, AnyView>.Tab = .subtitle
+    /// 818 页签/字幕搜索词上提播放页；btnSub/btnAudio 决定页签显隐
+    @Binding var tab: SubtitleAudioPanel<AnyView, AnyView>.Tab
+    @Binding var subtitleSearch: String
+    var showSubtitleTab = true
+    var showAudioTab = true
 
     var body: some View {
         SubtitleAudioPanel(
@@ -288,13 +343,16 @@ struct CPSubtitleAudioSidePanel: View {
             ),
             delayEnabled: vm.controller != nil,
             width: width,
-            initialTab: initialTab,
+            tab: $tab,
+            showSubtitleTab: showSubtitleTab,
+            showAudioTab: showAudioTab,
             onSearchOnline: { vm.togglePanel(.subtitles) },
             onClose: { vm.closePanel() },
             extras: {
                 AnyView(Group {
                     if let c = vm.controller {
-                        CPSubtitleSettingsPanel(vm: vm, c: c, captioner: c.captioner, extrasOnly815: true)
+                        CPSubtitleSettingsPanel(vm: vm, c: c, captioner: c.captioner, extrasOnly815: true,
+                                                subtitleSearch: $subtitleSearch)
                     } else {
                         Text("当前内核（\(vm.backend.engineName)）只支持片源内封字幕，在线搜索可加载外挂字幕。")
                             .font(.system(size: 11)).foregroundStyle(.white.opacity(0.42))
@@ -312,7 +370,9 @@ struct CPSubtitleAudioSidePanel: View {
 struct CPEpisodeSidePanel: View {
     @ObservedObject var vm: CPPlayerViewModel
     var width: CGFloat? = 340
-    @State private var season: String?
+    /// 818 季/分页上提播放页，旋转不重置
+    @Binding var season: String?
+    @Binding var page: Int
 
     private var seasons: [String] {
         var seen = Set<String>()
@@ -337,7 +397,13 @@ struct CPEpisodeSidePanel: View {
                 AnyView(VStack(alignment: .leading, spacing: 12) {
                     if seasons.count > 1 {
                         PanelSegment(items: seasons.map { ($0, $0) },
-                                     selection: Binding(get: { currentSeason ?? "" }, set: { season = $0 }))
+                                     selection: Binding(get: { currentSeason ?? "" }, set: { s in
+                                         season = s
+                                         // 818 换季分页定位到当前集所在页（不在该季则第 1 页），不再靠 .id 重建重置
+                                         let eps = vm.episodes.filter { $0.season == s }
+                                         let idx = eps.firstIndex(where: { $0.id == vm.selectedEpisodeID }) ?? 0
+                                         page = idx / 25
+                                     }))
                     }
                     Button { vm.isSequentialPlayback.toggle() } label: {
                         HStack(spacing: 4) {
@@ -352,8 +418,8 @@ struct CPEpisodeSidePanel: View {
             },
             footer: {
                 AnyView(CPTimeline(vm: vm).foregroundStyle(.white).padding(.top, 4))
-            }
+            },
+            page: $page
         )
-        .id(currentSeason ?? "")
     }
 }

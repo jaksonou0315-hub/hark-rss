@@ -61,6 +61,9 @@ struct EbookSearch752: View {
         .environment(\.detailZoomNS, zoomNS)
         // 搜索页左缘右滑退出（同 518 搜索口径）；已推详情/作者时不触发，交给系统返回
         .searchSwipeBackCover813(enabled: { path752.isEmpty }) { dismiss() }   // 813 整页跟手滑出
+        // 818 VoiceOver 出口：518 口径视觉不加返回钮，原只有左缘右滑 VO 用户无出口；
+        // escape（双指搓）与搜索框上的「关闭搜索」自定义动作同走 dismiss，推入详情时不误关整页
+        .accessibilityAction(.escape) { if path752.isEmpty { dismiss() } }
         .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         .preferredColorScheme(.light)
         .dynamicTypeSize(.large)
@@ -159,12 +162,14 @@ struct EbookSearch752: View {
                         .foregroundStyle(EbookInk750.tertiary)
                 }
                 .buttonStyle(.plain)
+                .hit44(11)   // 818 清除钮约 20pt 命中区扩至约 44（视觉不变）
                 .accessibilityLabel("清除")
             }
         }
         .padding(.horizontal, S750(22))
         .frame(height: HeroMetrics750.shelfHeight)
         .card750(radius: S750(20))
+        .accessibilityAction(named: "关闭搜索") { if path752.isEmpty { dismiss() } }   // 818 VO 自定义动作出口（转子「操作」里）
     }
 
     // MARK: 内容

@@ -225,6 +225,13 @@ struct RootView: View {
     }
 
     /// 593 当前搜索归属（明确点搜索=媒体库搜索；文件源文件夹内=收藏文件搜索）
+    /// 818 来源内搜索口径未接完（明说）：来源›直播源/服务器/文件源根页点搜索
+    /// 仍进全局影视搜索。根因是根层拿不到来源子页 route——SourceHubState816
+    /// 只暴露 light（文件源/服务器同为 true、来源主页/直播源同为 false，
+    /// 两两不可分），且服务器无专属搜索页。接法：SourceHub816.swift 给
+    /// SourceHubState816 加 @Published route 并在 path 变化时写入，此处按
+    /// live→"live"、files→"favfiles"、servers→新建服务器搜索或保持 library。
+    /// 在此之前不拿 light 猜路由，免服务器页误进收藏文件搜索。
     private var searchMode593: String {
         if forceSearch593 { return "library" }
         if lastTab == 1 { return "live" }   // 816 直播 tab 搜索只搜直播频道
@@ -276,12 +283,21 @@ private struct RootHandlers569: ViewModifier {
     @ObservedObject private var router = PlaybackRouter.shared
     @State private var captureTask813: Task<Void, Never>?
 
-    /// 813 非搜索 tab 停稳 0.8s 后抓整窗快照，作搜索右滑下层
+    /// 818 非搜索 tab 快照刷新（原只启动/切 tab 后 0.8s 抓一次：同 tab
+    /// 滚动/推详情/换歌后下层旧图，0.8s 内进搜索下层是上个 tab/nil 露黑）：
+    /// 切 tab 后 0.4s 抓（转场落定）+ 停留期每 4s 周期抓（自动换歌/轮播），
+    /// 触摸结束另有 SwipeBack 内防抖抓；进搜索关闸门防抓到搜索页本身。
     private func scheduleCapture813() {
         captureTask813?.cancel()
+        SwipeBack813Store.shared.captureEnabled818 = tab != 4
+        guard tab != 4 else { return }
         captureTask813 = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            try? await Task.sleep(nanoseconds: 400_000_000)
             if !Task.isCancelled, tab != 4 { SwipeBack813Store.shared.capture813() }
+            while !Task.isCancelled, tab != 4 {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if !Task.isCancelled, tab != 4 { SwipeBack813Store.shared.capture813() }
+            }
         }
     }
 
@@ -296,7 +312,7 @@ private struct RootHandlers569: ViewModifier {
                 }
             }
             .task { scheduleCapture813() }
-            .onChange(of: tab) { _, new in if new != 4 { scheduleCapture813() } }
+            .onChange(of: tab) { _, _ in scheduleCapture813() }   // 818 进搜索也走：关闸门+停周期抓
             .onReceive(NotificationCenter.default.publisher(for: .harkSwitchRootTab490)) { n in
                 if let t = n.object as? Int { forceSearch593 = (t == 4); tab = t; if t != 4 { lastTab = t } }   // 593 底栏点搜索必进搜索
             }
@@ -366,11 +382,14 @@ private struct RootOverlays569: ViewModifier {
     @Binding var request: PlayRequest?
     var miniLight785 = false   // 785 迷你条浅底深字信号（RootView 算）
     @ObservedObject private var music = MusicPresence.shared
+    @ObservedObject private var swipeStore818 = SwipeBack813Store.shared
 
     func body(content: Content) -> some View {
         content
             .expandedTabBar684() // 684 底栏始终展开，不再下滑缩成选中圆钮
-            .modifier(MusicAccessory(active: music.active && !music.hideMini672, light785: miniLight785))   // 672 整理电台时操作栏替换迷你条；785 浅底翻深字
+            // 818 根搜索右滑拖动中藏真实迷你条（底栏在 SwipeBack 内藏），
+            // 只留快照里的迷你条/底栏，消双影；滑出切 tab/回弹落定后恢复
+            .modifier(MusicAccessory(active: music.active && !music.hideMini672 && !swipeStore818.dragging818, light785: miniLight785))   // 672 整理电台时操作栏替换迷你条；785 浅底翻深字
             .overlay { MusicExpandHost().environmentObject(engine) }
             .overlay { TrackMenu550Host().environmentObject(engine) }
             .overlay { BookSheet555Host() }

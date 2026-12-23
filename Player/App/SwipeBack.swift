@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// Keeps the edge swipe-back gesture working on pages that hide the
 /// navigation bar or its back button (detail pages, collections).
@@ -43,14 +44,77 @@ extension Notification.Name {
 final class SwipeBack813Store: ObservableObject {
     static let shared = SwipeBack813Store()
     @Published var under813: UIImage?
-    /// 在非搜索 tab 停稳后抓整窗快照作搜索右滑下层；有弹窗/播放页时不抓
+    /// 818 根搜索拖动中：根层据此藏真实底栏/迷你条，只留快照里的底栏，
+    /// 不再真实 chrome 压快照 chrome 双影（收藏/全局底部搜索框随底栏一起藏）
+    @Published var dragging818 = false
+    /// 818 只在非搜索 tab 抓快照（RootHandlers 按 tab 维护）；搜索页内触摸结束
+    /// 防抖抓取靠此闸门挡住，绝不把搜索页本身抓成下层
+    var captureEnabled818 = true
+    private var lastCapture818 = Date.distantPast
+    private var pending818: DispatchWorkItem?
+    private weak var touchWindow818: UIWindow?
+    private var touchObserver818: TouchObserver818?
+
+    /// 在非搜索 tab 抓整窗快照作搜索右滑下层；有弹窗/键盘时不抓
+    /// （键盘入镜会成下层鬼影）。818 降采样：长边封顶 1400px（原整窗
+    /// @3x 约 15MB，现约 4MB），下层有暗幕、略糊不可见；0.5s 节流，
+    /// 周期/触摸防抖/切 tab 多路触发不叠抓。
     func capture813() {
+        guard captureEnabled818, !dragging818,
+              Date().timeIntervalSince(lastCapture818) > 0.5 else { return }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let win = scenes.flatMap(\.windows).first(where: \.isKeyWindow),
               win.rootViewController?.presentedViewController == nil else { return }
-        let r = UIGraphicsImageRenderer(bounds: win.bounds)
+        if let fr = TapBlank801View.firstResponder801(), fr is UITextField || fr is UITextView { return }
+        installTouchObserver818(on: win)
+        lastCapture818 = Date()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = min(2, 1400 / max(win.bounds.width, win.bounds.height))
+        format.opaque = true
+        let r = UIGraphicsImageRenderer(bounds: win.bounds, format: format)
         under813 = r.image { _ in win.drawHierarchy(in: win.bounds, afterScreenUpdates: false) }
     }
+
+    /// 818 触摸结束（滚动停稳/推详情/点换歌）后防抖刷新快照：
+    /// 原只启动/切 tab 后 0.8s 抓一次，同 tab 内滚动/推页/换歌后下层是旧图。
+    func scheduleCapture818(delay: Double = 0.7) {
+        pending818?.cancel()
+        let work = DispatchWorkItem { [weak self] in Task { @MainActor in self?.capture813() } }
+        pending818 = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// 被动触摸观察器：永不 begin 的 recognizer，只听 touchesEnded，
+    /// 不与滚动/pop/按钮抢识别（cancelsTouchesInView=false）
+    private func installTouchObserver818(on win: UIWindow) {
+        guard touchWindow818 !== win else { return }
+        if let touchObserver818 { touchObserver818.view?.removeGestureRecognizer(touchObserver818) }
+        let g = TouchObserver818(target: nil, action: nil)
+        g.cancelsTouchesInView = false
+        g.delegate = g
+        g.onEnd818 = { [weak self] in Task { @MainActor in self?.scheduleCapture818() } }
+        win.addGestureRecognizer(g)
+        touchObserver818 = g
+        touchWindow818 = win
+    }
+}
+
+private final class TouchObserver818: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    var onEnd818: (() -> Void)?
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        delegate = self
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        onEnd818?()
+        state = .failed   // 永不 begin，不挡任何真实手势
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        onEnd818?()
+        state = .failed
+    }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }
 
 enum SwipeBack813Style { case legacyMusic, root, cover, trigger }
@@ -64,11 +128,23 @@ struct SearchSwipeBack518: ViewModifier {
     @State private var width813: CGFloat = 440
     @State private var active813 = false
     @State private var resigned813 = false
+    /// 818 本次拖动已判非右滑（横滑 rail/竖滚起手）：锁存到松手，
+    /// 中途转横向不再误触发返回（原每帧重判、rail 滚动整页跟手）
+    @State private var rejected818 = false
+    /// 818 滑出/回弹延时动作的取消 token：新拖动/页面消失即作废，
+    /// 0.23s 延时期间导航不再被过期动作 yank
+    @State private var slideToken818: UUID?
     @ObservedObject private var store813 = SwipeBack813Store.shared
 
     @ViewBuilder func body(content: Content) -> some View {
         if style == .cover {
             core813(content).presentationBackground(.clear)
+        } else if style == .root {
+            // 818 拖动时藏真实底栏（含 iOS 26 底部搜索框），只留快照底栏，
+            // 消双影；滑出切 tab / 回弹落定后由 token 延时恢复，无闪。
+            // 导航栏不藏（藏了内容顶 inset 跳变），标题静止待真机看。
+            core813(content)
+                .toolbarVisibility(store813.dragging818 ? .hidden : .automatic, for: .tabBar)
         } else {
             core813(content)
         }
@@ -77,41 +153,79 @@ struct SearchSwipeBack518: ViewModifier {
     private func core813(_ content: Content) -> some View {
         content
             .background { underLayer813 }
-            .shadow(color: dragX > 0 ? .black.opacity(0.25) : .clear, radius: 12, x: -4, y: 0)
+            // 818 左缘投影改 28pt 渐变条（原整页 shadow radius 12 逐帧离屏渲染）；
+            // 音乐 legacy 保持原 shadow 不动
+            .overlay(alignment: .leading) {
+                if dragX > 0, style != .legacyMusic {
+                    LinearGradient(colors: [.clear, .black.opacity(0.22)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 28)
+                        .offset(x: -28)
+                        .allowsHitTesting(false)
+                }
+            }
+            .shadow(color: style == .legacyMusic && dragX > 0 ? .black.opacity(0.25) : .clear, radius: 12, x: -4, y: 0)
             .offset(x: dragX)
             .background(GeometryReader { g in
                 Color.clear
                     .onAppear { width813 = g.size.width }
                     .onChange(of: g.size.width) { _, w in width813 = w }
             })
-            .onDisappear { dragX = 0; active813 = false }   // 592 位移不残留
+            .onDisappear {   // 592 位移不残留；818 作废待滑出、恢复真实 chrome
+                dragX = 0; active813 = false; rejected818 = false; slideToken818 = nil
+                if style == .root { store813.dragging818 = false }
+            }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 14, coordinateSpace: .global)
                     .onChanged { v in
-                        guard v.startLocation.x <= 36,
-                              v.translation.width > 0,
-                              abs(v.translation.width) > abs(v.translation.height) * 1.4
-                        else { return }
+                        if style == .legacyMusic {
+                            // 音乐 legacy 原判定逐字保留（用户「音乐暂时不管」）
+                            guard v.startLocation.x <= 36,
+                                  v.translation.width > 0,
+                                  abs(v.translation.width) > abs(v.translation.height) * 1.4
+                            else { return }
+                            if !active813 {
+                                if let enabled813, !enabled813() { return }
+                                active813 = true
+                            }
+                            if !resigned813, v.translation.width > 8 {
+                                resigned813 = true
+                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            }
+                            dragX = min(v.translation.width * 0.55, 140)
+                            return
+                        }
+                        // 818 收紧：左缘 36→24、横竖比 1.4→2.0，起手不合规
+                        // 锁存拒绝到松手（横滑 rail/竖滚中途转横不再误退）
+                        guard !rejected818 else { return }
                         if !active813 {
-                            if let enabled813, !enabled813() { return }
+                            guard v.startLocation.x <= 24,
+                                  v.translation.width > 0,
+                                  abs(v.translation.width) > abs(v.translation.height) * 2.0
+                            else { rejected818 = true; return }
+                            if let enabled813, !enabled813() { rejected818 = true; return }
                             active813 = true
+                            slideToken818 = nil   // 新拖动作废上一次待滑出/待恢复
                         }
                         if !resigned813, v.translation.width > 8 {
                             resigned813 = true   // 键盘弹出时滑返回先收键盘
                             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                         }
                         switch style {
-                        case .legacyMusic: dragX = min(v.translation.width * 0.55, 140)
                         case .root, .cover: dragX = min(max(v.translation.width, 0), width813)
-                        case .trigger: break
+                        case .trigger, .legacyMusic: break
+                        }
+                        if style == .root {   // 只在翻转时发布，免逐帧重渲染根层
+                            let d = dragX > 2
+                            if store813.dragging818 != d { store813.dragging818 = d }
                         }
                     }
                     .onEnded { v in
-                        defer { active813 = false; resigned813 = false }
-                        let horiz = v.startLocation.x <= 36
-                            && abs(v.translation.width) > abs(v.translation.height) * 1.4
+                        defer { active813 = false; resigned813 = false; rejected818 = false }
                         switch style {
-                        case .legacyMusic, .trigger:
+                        case .legacyMusic:
+                            let horiz = v.startLocation.x <= 36
+                                && abs(v.translation.width) > abs(v.translation.height) * 1.4
                             let hit = horiz && (v.translation.width > 86 || v.predictedEndTranslation.width > 150)
                                 && (enabled813?() ?? true)
                             if hit {
@@ -121,20 +235,45 @@ struct SearchSwipeBack518: ViewModifier {
                             } else if dragX != 0 {
                                 withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { dragX = 0 }
                             }
+                        case .trigger:
+                            // 818 只认已锁存激活的拖动（起手判定同 onChanged）
+                            let hit = active813
+                                && (v.translation.width > 86 || v.predictedEndTranslation.width > 150)
+                            if hit {
+                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                                action()
+                            }
                         case .root, .cover:
-                            let hit = horiz && active813
+                            let hit = active813
                                 && (v.translation.width > width813 * 0.32
                                     || v.predictedEndTranslation.width > width813 * 0.55)
                             if hit {
                                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                                let token = UUID(); slideToken818 = token
                                 withAnimation(.easeOut(duration: 0.22)) { dragX = width813 + 40 }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.23) { action() }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.23) {
+                                    guard slideToken818 == token else { return }   // 已被新拖动/消失取消
+                                    action()
+                                    // 切 tab 后再恢复真实底栏/迷你条，与快照 chrome 同位无闪
+                                    if style == .root { store813.dragging818 = false }
+                                }
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                    guard slideToken818 == token else { return }
+                                    slideToken818 = nil
                                     var t = Transaction(); t.disablesAnimations = true
                                     withTransaction(t) { dragX = 0 }
                                 }
                             } else if dragX != 0 {
+                                let token = UUID(); slideToken818 = token
                                 withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { dragX = 0 }
+                                // 回弹落定再恢复真实 chrome，避免与快照 chrome 短暂双影
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                                    guard slideToken818 == token else { return }
+                                    slideToken818 = nil
+                                    if style == .root { store813.dragging818 = false }
+                                }
+                            } else if style == .root {
+                                store813.dragging818 = false
                             }
                         }
                     }
@@ -144,12 +283,20 @@ struct SearchSwipeBack518: ViewModifier {
     /// 根搜索下层：上一 tab 快照固定在屏幕坐标（背景随 content offset，
     /// 故按全局原点反向补偿），暗幕随进度 0.22→0
     @ViewBuilder private var underLayer813: some View {
-        if style == .root, dragX > 0, let img = store813.under813 {
+        if style == .root, dragX > 0 {
             GeometryReader { g in
                 let f = g.frame(in: .global)
                 let sw = UIScreen.main.bounds.width, sh = UIScreen.main.bounds.height
                 ZStack(alignment: .topLeading) {
-                    Image(uiImage: img).resizable().frame(width: sw, height: sh)
+                    if let img = store813.under813 {
+                        Image(uiImage: img).resizable().frame(width: sw, height: sh)
+                    } else {
+                        // 818 无快照（冷启动直进搜索等）垫深灰渐变，不露纯黑空洞；
+                        // 正常路径切 tab 0.4s + 触摸防抖 + 周期刷新，快照恒新
+                        LinearGradient(colors: [Color(white: 0.14), Color(white: 0.06)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(width: sw, height: sh)
+                    }
                     Color.black.opacity(0.22 * max(0, 1 - dragX / max(width813, 1)))
                         .frame(width: sw, height: sh)
                 }
@@ -225,18 +372,29 @@ private final class TapBlank801View: UIView, UIGestureRecognizerDelegate {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
-    /// 本页是否真在前台可见：保活隐藏页（祖先 alpha≈0 / isHidden）不响应
+    /// 本页是否真在前台可见（818 收紧，原口径比宣称宽）：保活隐藏页
+    /// （祖先 alpha≈0 / isHidden）、非 key window、整页被移出屏幕
+    /// （TabView 保活的非选 tab）、被弹窗盖住（本页不在 presented 链内）
+    /// 都不响应，不串到别的页收键盘。
     private var visible801: Bool {
+        guard let window, window.isKeyWindow else { return false }
         var v: UIView? = self
         while let cur = v {
             if cur.isHidden || cur.alpha < 0.05 { return false }
             v = cur.superview
         }
-        return window != nil
+        let frame = convert(bounds, to: window)
+        let inter = frame.intersection(window.bounds)
+        guard !inter.isNull, inter.width * inter.height > frame.width * frame.height * 0.4 else { return false }
+        if let presented = window.rootViewController?.presentedViewController,
+           !isDescendant(of: presented.view) { return false }
+        return true
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard visible801, let fr = Self.firstResponder801() as? UIView else { return false }
+        // 818 触摸须落在本页范围内（底栏/弹窗区点按不归本页收键盘）
+        if let win = window, !convert(bounds, to: win).contains(touch.location(in: win)) { return false }
         // 点在搜索框/文本框/控件上不收：点搜索框本身不误触收起
         var v = touch.view
         while let cur = v {
@@ -257,7 +415,7 @@ private final class TapBlank801View: UIView, UIGestureRecognizerDelegate {
     }
 
     private static weak var found801: UIResponder?
-    private static func firstResponder801() -> UIResponder? {
+    fileprivate static func firstResponder801() -> UIResponder? {   // 818 快照键盘守卫复用
         found801 = nil
         UIApplication.shared.sendAction(#selector(UIResponder.kbTap801Capture), to: nil, from: nil, for: nil)
         return found801

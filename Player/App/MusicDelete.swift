@@ -102,26 +102,28 @@ struct MusicSelectBar: View {
     /// 1.23.33：专辑多选时「合并为一张」（选了 2 张以上才可点）
     var mergeCount: Int = 0
     var onMerge: (() -> Void)? = nil
+    var ink806: Color? = nil   // 818 专辑/歌手页按封面明暗传墨色，accent 钮随之翻（浅封面黑、深封面白）
     @Environment(\.isWhitePage758) private var white781   // 781 音乐白页选择条白底深字；深色页原玻璃不变
 
+    private var accent818: Color { ink806 ?? (white781 ? SourceInk759.primary : Color.accentColor) }   // 818
     var body: some View {
         VStack(spacing: 6) {
-            if let r = disabledReason { Text(r).font(.system(size: 12)).foregroundStyle(white781 ? SourceInk759.secondary : Color.secondary) }
+            if let r = disabledReason { Text(r).font(.system(size: 12)).foregroundStyle(ink806?.opacity(0.65) ?? (white781 ? SourceInk759.secondary : Color.secondary)) }
             HStack(spacing: 12) {
                 Button("取消", action: onCancel)
-                    .foregroundStyle(white781 ? SourceInk759.primary : Color.accentColor)
+                    .foregroundStyle(accent818)
                 Button("全选", action: onAll)
-                    .foregroundStyle(white781 ? SourceInk759.primary : Color.accentColor)
+                    .foregroundStyle(accent818)
                 Spacer()
                 if busy {
                     ProgressView().controlSize(.small)
-                        .tint(white781 ? SourceInk759.primary : nil)
+                        .tint(ink806 ?? (white781 ? SourceInk759.primary : nil))
                     Text("正在删除…").font(.system(size: 15))
-                        .foregroundStyle(white781 ? SourceInk759.primary : Color.primary)
+                        .foregroundStyle(ink806 ?? (white781 ? SourceInk759.primary : Color.primary))
                 } else {
                     if let onMerge {
                         Button(action: onMerge) { Label("合并为一张", systemImage: "square.stack.3d.down.right") }
-                            .foregroundStyle(white781 ? SourceInk759.primary : Color.accentColor)
+                            .foregroundStyle(accent818)
                             .disabled(mergeCount < 2 || disabledReason != nil)
                     }
                     Button(role: .destructive, action: onDelete) {

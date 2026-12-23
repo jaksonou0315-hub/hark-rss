@@ -235,17 +235,15 @@ struct MusicSearchView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
-            if focused || !q.isEmpty {
-                Button {
-                    // 800 同电台：取消退出搜索回上一页，不只清词收键盘
-                    q = ""; focused = false
-                    NotificationCenter.default.post(name: .harkSearchSwipeBack518, object: nil)
-                } label: {
-                    Text("取消").font(.system(size: 14)).foregroundStyle(SourceInk759.primary).frame(height: 40).hit44(2)
-                }
-                .buttonStyle(.plain)
-                .transition(.opacity)
+            // 818 取消恒显（800 口径取消=返回）：空词收键盘后不再随 focused 消失
+            Button {
+                // 800 同电台：取消退出搜索回上一页，不只清词收键盘
+                q = ""; focused = false
+                NotificationCenter.default.post(name: .harkSearchSwipeBack518, object: nil)
+            } label: {
+                Text("取消").font(.system(size: 14)).foregroundStyle(SourceInk759.primary).frame(height: 40).hit44(2)
             }
+            .buttonStyle(.plain)
         }
         .animation(.easeInOut(duration: 0.2), value: focused)
         .padding(.top, 4)

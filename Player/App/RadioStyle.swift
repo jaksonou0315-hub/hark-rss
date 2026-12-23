@@ -18,15 +18,27 @@ enum RadioStyle {
 /// 烟灰玻璃：顶栏圆按钮、搜索框、播放钮共用
 struct SmokeGlass<S: Shape>: ViewModifier {
     var shape: S
-    func body(content: Content) -> some View {
-        content
-            .background(RadioStyle.smoke, in: shape)
-            .background(.ultraThinMaterial.opacity(0.6), in: shape)
-            .overlay(shape.stroke(.white.opacity(0.10), lineWidth: 0.5))
+    /// 818 长列表逐行 lite：只留烟灰平填+描边，不挂 ultraThinMaterial
+    /// （每行一个 backdrop blur 是滚动掉帧源；36pt 小圆在深底上与带
+    /// material 观感近乎一致，803 烟灰数值不变）
+    var lite818 = false
+    @ViewBuilder func body(content: Content) -> some View {
+        if lite818 {
+            content
+                .background(RadioStyle.smoke, in: shape)
+                .overlay(shape.stroke(.white.opacity(0.10), lineWidth: 0.5))
+        } else {
+            content
+                .background(RadioStyle.smoke, in: shape)
+                .background(.ultraThinMaterial.opacity(0.6), in: shape)
+                .overlay(shape.stroke(.white.opacity(0.10), lineWidth: 0.5))
+        }
     }
 }
 extension View {
-    func smokeGlass<S: Shape>(_ shape: S) -> some View { modifier(SmokeGlass(shape: shape)) }
+    func smokeGlass<S: Shape>(_ shape: S, lite818: Bool = false) -> some View {
+        modifier(SmokeGlass(shape: shape, lite818: lite818))
+    }
 }
 
 // MARK: - 分类标签（平面，选中金色）
@@ -56,7 +68,9 @@ struct RadioChip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .hit44(5)   // 663 胶囊 34 触控扩至 44（不改布局）
+        // 818 只纵向扩命中至 44：原 hit44(5) 四边扩，横排间距 8 时相邻胶囊
+        // 命中区横向重叠 2pt 会抢点；纵向扩不改布局、横向不越界
+        .padding(.vertical, 5).contentShape(Rectangle()).padding(.vertical, -5)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .dynamicTypeSize(.large)
     }
@@ -182,34 +196,45 @@ struct RadioStationRow<Logo: View>: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            logo()
-                .frame(width: 50, height: 50)
-                .clipShape(.rect(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(attributedName)
-                        .font(.system(size: 16, weight: .medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    if favorite {
-                        Image(systemName: "heart.fill").font(.system(size: 11))
-                            .foregroundStyle(Color(red: 1, green: 0.42, blue: 0.46))
+            // 818 整行点按与行内播放钮拆成两个不重叠的 Button（原整行
+            // onTapGesture 叠在播放 Button 之上可能双触发 toggle：点播放
+            // 播了又被整行手势暂停）；左半（台标/台名/空白）走 onTap ?? onPlay，
+            // 播放钮只走 onPlay，toggle 语义与真机现状一致、只触发一次
+            Button(action: onTap ?? onPlay) {
+                HStack(spacing: 14) {
+                    logo()
+                        .frame(width: 50, height: 50)
+                        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(attributedName)
+                                .font(.system(size: 16, weight: .medium))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            if favorite {
+                                Image(systemName: "heart.fill").font(.system(size: 11))
+                                    .foregroundStyle(Color(red: 1, green: 0.42, blue: 0.46))
+                            }
+                        }
+                        Text(detail)
+                            .font(.system(size: 13))
+                            .foregroundStyle(RadioStyle.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
+                    Spacer(minLength: 8)
                 }
-                Text(detail)
-                    .font(.system(size: 13))
-                    .foregroundStyle(RadioStyle.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                .frame(height: 68)   // 818 左半命中高与整行 68 一致（原整行手势口径）
+                .contentShape(.rect)
             }
-            Spacer(minLength: 8)
+            .buttonStyle(.plain)
             Button(action: onPlay) {
                 Image(systemName: isPlaying && !paused ? "pause.fill" : "play.fill")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.white)
                     .offset(x: isPlaying && !paused ? 0 : 1.5)
                     .frame(width: 36, height: 36)
-                    .smokeGlass(Circle())
+                    .smokeGlass(Circle(), lite818: true)   // 818 长列表逐行去 material（见 SmokeGlass）
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -218,8 +243,6 @@ struct RadioStationRow<Logo: View>: View {
         }
         .frame(height: 68)
         .padding(.horizontal, horizontalPadding)
-        .contentShape(.rect)
-        .onTapGesture { (onTap ?? onPlay)() }
         .dynamicTypeSize(.large)
     }
 

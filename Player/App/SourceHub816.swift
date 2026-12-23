@@ -23,6 +23,7 @@ struct SourceHub816: View {
     @EnvironmentObject private var store: SourceStore
     @ObservedObject private var favs = FolderFavorites.shared
     @ObservedObject private var live = LiveTVStore816.shared
+    @ObservedObject private var addCenter705 = AddResultCenter705.shared   // 818 文件源里加服务器的后续由壳层接
     @State private var path = NavigationPath()   // 无类型路径：内嵌页的 BrowseTarget/SourceRoute 才能同栈推入
     @State private var currentRoute816: SourceHubRoute816?
 
@@ -76,15 +77,48 @@ struct SourceHub816: View {
                 SourceHubState816.shared.light = n > 0 && (currentRoute816 == .files || currentRoute816 == .servers)
             }
             .onReceive(NotificationCenter.default.publisher(for: .openSourceManager)) { _ in
-                // 阅读添加来源等旧入口：推入文件源，挂载后再转发开添加面板
-                if currentRoute816 != .files { path = NavigationPath([SourceHubRoute816.files]); currentRoute816 = .files }
+                // 阅读添加来源等旧入口：818 无论当前在哪一页/多深，都退回文件源根再转发开添加面板
+                path = NavigationPath([SourceHubRoute816.files])
+                currentRoute816 = .files
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
                     NotificationCenter.default.post(name: .openSourceManager816, object: nil)
+                }
+            }
+            // 818 文件源里添加 Emby/Jellyfin 后点「浏览」：服务器页未挂载时请求无人消费，
+            // 壳层在此切到服务器页并推入该服务器根目录，不再丢失后续
+            .onChange(of: addCenter705.browseRequest705) { _, id in consumeBrowse818(id) }
+            .onAppear { consumeBrowse818(addCenter705.browseRequest705) }
+            // 818 文件源里加服务器成功/重复的 toast：不在服务器页时由壳层弹（在服务器页由该页弹，不双弹）
+            .addResultToast705(serverToastBinding818) { r in
+                if let id = r.sourceID, let s = store.source(id), s.kind.isMediaServer {
+                    currentRoute816 = .servers
+                    var p = NavigationPath()
+                    p.append(SourceHubRoute816.servers)
+                    p.append(BrowseTarget(source: s, dir: nil))
+                    path = p
                 }
             }
         }
         .dynamicTypeSize(.large)
         .preferredColorScheme(.dark)
+    }
+
+    private func consumeBrowse818(_ id: UUID?) {
+        guard let id, let s = store.source(id), s.kind.isMediaServer else { return }
+        addCenter705.browseRequest705 = nil
+        currentRoute816 = .servers
+        var p = NavigationPath()
+        p.append(SourceHubRoute816.servers)
+        p.append(BrowseTarget(source: s, dir: nil))
+        path = p
+    }
+    private var serverToastBinding818: Binding<AddResult705?> {
+        Binding(get: {
+            guard currentRoute816 != .servers,
+                  let r = addCenter705.result, let id = r.sourceID,
+                  let s = store.source(id), s.kind.isMediaServer else { return nil }
+            return r
+        }, set: { addCenter705.result = $0 })
     }
 
     private var fileSubtitle: String {

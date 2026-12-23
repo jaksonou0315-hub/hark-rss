@@ -271,7 +271,7 @@ struct RecentSection750: View {
         VStack(alignment: .leading, spacing: EbookSize750.headerToContent) {
             SectionHeader750(title: "最近阅读", action: onSeeAll)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: EbookSize750.recentSpacing) {
+                LazyHStack(spacing: EbookSize750.recentSpacing) {   // 818 最近阅读可很长，懒加载（原 HStack 全量建卡）
                     ForEach(books) { book in
                         RecentCard750(book: book, onContinue: { onRead(book) })
                             .lockedContextMenu {
@@ -288,6 +288,7 @@ struct RecentSection750: View {
                 .padding(.horizontal, EbookSize750.margin)
                 .padding(.vertical, S750(8))
             }
+            .contentMargins(.bottom, 0, for: .scrollContent)   // 818 横滑不吃宿主 studyChrome 的底 110（页底 110 只给纵向主滚动）
             .padding(.vertical, S750(-8))
         }
     }
@@ -359,7 +360,7 @@ struct FavoritesSection750: View {
         VStack(alignment: .leading, spacing: EbookSize750.headerToContent) {
             SectionHeader750(title: "我的收藏", action: onSeeAll)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: S750(14)) {   // 767 首页收藏间距（featuredSpacing 书架共用不动）
+                LazyHStack(alignment: .top, spacing: S750(14)) {   // 767 首页收藏间距（featuredSpacing 书架共用不动）；818 懒加载同最近阅读
                     ForEach(books) { book in
                         NavigationLink(value: YUEZoom.route(book, "yfeat750")) {
                             FavoriteItem750(book: book)
@@ -380,6 +381,7 @@ struct FavoritesSection750: View {
                 .padding(.horizontal, EbookSize750.margin)
                 .padding(.vertical, S750(6))
             }
+            .contentMargins(.bottom, 0, for: .scrollContent)   // 818 横滑不吃宿主底 110，同最近阅读
             .padding(.vertical, S750(-6))
         }
     }

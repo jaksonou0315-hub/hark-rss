@@ -259,9 +259,24 @@ struct FavoriteSourcesView: View {
                 ScrollView {
                     VStack(alignment: .leading) {
                         // 759 左对齐大标题（右上编辑入口仍取消，移除走星标/长按）
-                        Text("文件源").font(.system(size: S750(32), weight: .bold))
-                            .foregroundStyle(SourceInk759.primary)
-                            .padding(.horizontal, S750(20)).padding(.top, S750(64))
+                        // 818 H9 恢复添加/管理入口：有收藏时也能加网盘/进已添加管理（已添加网盘页的＋仍不恢复）
+                        HStack(alignment: .center, spacing: S750(12)) {
+                            Text("文件源").font(.system(size: S750(32), weight: .bold))
+                                .foregroundStyle(SourceInk759.primary)
+                            Spacer(minLength: 0)
+                            Button { showAddSheet = true } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: S750(18), weight: .semibold))
+                                    .foregroundStyle(SourceInk759.primary)
+                                    .frame(width: S750(44), height: S750(44))
+                                    .background(Circle().fill(SourceInk759.card))
+                                    .overlay(Circle().strokeBorder(SourceInk759.cardLine, lineWidth: 1))
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("添加或管理网盘")
+                        }
+                        .padding(.horizontal, S750(20)).padding(.top, S750(64))
                         capsuleTabs704.padding(.horizontal, S750(20)).padding(.top, S750(16))
                         if section == 1 {
                             MusicSourcesList() { toast = $0 }
@@ -277,7 +292,7 @@ struct FavoriteSourcesView: View {
                         } else if favGroups.isEmpty {
                             EmptyStateCard701(systemImage: "folder.badge.plus",
                                               title: "还没有收藏的文件夹",
-                                              message: "点右下角 + 添加网盘或服务器，再收藏文件夹",
+                                              message: "点右上角 + 添加网盘或服务器，再收藏文件夹",
                                               actionTitle: "添加 / 管理网盘") { showAddSheet = true }
                                 .padding(.top, 20)
                         } else {
@@ -320,8 +335,16 @@ struct FavoriteSourcesView: View {
                 Button("取消", role: .cancel) { pendingRemove711 = nil }
             } message: { Text("网盘里的文件不受影响，之后可以重新收藏。") }
             .onChange(of: addCenter705.browseRequest705) { _, id in
-                // 只接网盘/文件服务器，影视服务器归服务器 tab，避免双栈同推
+                // 只接网盘/文件服务器，影视服务器归服务器页（818 由来源页壳层消费，避免双栈同推）
                 if let id, let s = store.source(id), !s.kind.isMediaServer {
+                    effectivePath816.wrappedValue.append(BrowseTarget(source: s, dir: nil))
+                    addCenter705.browseRequest705 = nil
+                }
+            }
+            .onAppear {
+                // 818 请求在挂载前就已发出时 onChange 不触发，出现时补消费
+                if let id = addCenter705.browseRequest705, let s = store.source(id),
+                   !s.kind.isMediaServer {
                     effectivePath816.wrappedValue.append(BrowseTarget(source: s, dir: nil))
                     addCenter705.browseRequest705 = nil
                 }
@@ -351,10 +374,24 @@ struct FavoriteSourcesView: View {
                 if let sec = n.object as? Int { section = sec; effectivePath816.wrappedValue = embedded816 ? NavigationPath([SourceHubRoute816.files]) : NavigationPath() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .openSourceManager)) { _ in
-                if !embedded816, path.isEmpty { showAddSheet = true }
+                // 818 深栈也生效：先退回文件源根再开添加面板，不再无提示失效
+                guard !embedded816 else { return }
+                let wasDeep818 = !path.isEmpty
+                if wasDeep818 { path = NavigationPath() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (wasDeep818 ? 0.45 : 0)) {
+                    showAddSheet = true
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .openSourceManager816)) { _ in
-                if effectivePath816.wrappedValue.count <= 1 { showAddSheet = true }   // 816 来源页转发
+                // 818 来源页转发：已在文件源深层同样退回根再开
+                let wasDeep818 = effectivePath816.wrappedValue.count > 1
+                if wasDeep818 {
+                    effectivePath816.wrappedValue = embedded816
+                        ? NavigationPath([SourceHubRoute816.files]) : NavigationPath()
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (wasDeep818 ? 0.45 : 0)) {
+                    showAddSheet = true
+                }
             }
             .sheet(isPresented: $showAddSheet) {
                 AddSourceSheet(onPick: { k in
@@ -525,7 +562,7 @@ struct AddedSourcesView: View {
             if list.isEmpty {
                 EmptyStateCard701(systemImage: "externaldrive.badge.plus",
                                   title: "还没有添加网盘",
-                                  message: "在文件源主页点右下角 + 添加网盘或服务器")
+                                  message: "在文件源主页点右上角 + 添加网盘或服务器")
                     .padding(.top, 8)
             } else {
                 SettingsSection(dividerInset: 16) {

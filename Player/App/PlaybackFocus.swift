@@ -7,12 +7,13 @@ import MediaPlayer
 /// 结束时 release，延迟一下再 setActive(false, .notifyOthersOnDeactivation) 把声音还给别的 App。
 @MainActor
 final class PlaybackFocus {
-    enum Owner { case none, music, video, speech }
+    enum Owner { case none, music, video, speech, live }   // 818 直播独立 owner，与音乐/视频/朗读互斥
     static let shared = PlaybackFocus()
     private(set) var owner: Owner = .none
     /// 当前占有的视频实例（换集时旧播放器的 stop 可能晚于新播放器 start，按实例判断）
     private var videoToken: ObjectIdentifier?
     private weak var video: PlayerController?
+    private weak var live: LiveEngine816?   // 818 当前直播引擎（遥控/中断/让位都走它）
     private var releaseWork: DispatchWorkItem?
     /// 中断（来电、闹钟）开始时谁在放；结束后只恢复它
     private var interrupted: Owner = .none
@@ -35,10 +36,14 @@ final class PlaybackFocus {
         releaseWork?.cancel(); releaseWork = nil
         guard o != owner else { return }
         owner = o
-        if o != .video { videoToken = nil; video = nil }
+        if o != .video {
+            if video?.isPlaying == true { video?.toggle() }   // 818 别的播放者 claim 时视频真暂停（原只清引用会双播）
+            videoToken = nil; video = nil
+        }
+        if o != .live { live?.pauseForFocus818() }   // 818 音乐/视频/朗读 claim 时直播暂停，不再双播
         if o != .music { MusicPlayer.shared.yieldFocus() }
         if o != .speech { ReadingSpeech.shared.yieldFocus(); YUENarrator.yieldFocus() }   // 1.23.254 阅的听书也让出
-        if o != .video { interrupted = .none }
+        if o != .video && o != .live { interrupted = .none }
         configureCommands()
     }
 
@@ -47,6 +52,19 @@ final class PlaybackFocus {
         videoToken = ObjectIdentifier(instance)
         video = controller
         configureCommands()
+    }
+
+    /// 818 直播 claim：登记引擎实例，遥控/中断/让位按实例走
+    func claimLive(_ engine: LiveEngine816) {
+        live = engine
+        claim(.live)
+        live = engine   // claim(.live) 不清 live，保险再登记一次
+        configureCommands()
+    }
+    func releaseLive(_ engine: LiveEngine816) {
+        guard owner == .live, live === engine else { return }
+        live = nil
+        release(.live)
     }
 
     func release(_ o: Owner) {
@@ -76,6 +94,7 @@ final class PlaybackFocus {
             case .speech: interrupted = (ReadingSpeech.shared.active && !ReadingSpeech.shared.paused) || YUENarrator.current?.isPlaying == true ? .speech : .none
                 ReadingSpeech.shared.pause(); YUENarrator.interruption(began: true)
             case .video: interrupted = (video?.isPlaying ?? false) ? .video : .none; if video?.isPlaying == true { video?.toggle() }
+            case .live: interrupted = (live?.isPlaying ?? false) ? .live : .none; live?.pauseForFocus818()   // 818 直播中断暂停
             case .none: interrupted = .none
             }
             return
@@ -87,6 +106,7 @@ final class PlaybackFocus {
         case .music: MusicPlayer.shared.resume()
         case .speech: if ReadingSpeech.shared.active { ReadingSpeech.shared.resume() }; YUENarrator.interruption(began: false)
         case .video: if video?.isPlaying == false { video?.toggle() }
+        case .live: live?.resumeFromFocus818()   // 818 中断结束且 shouldResume 才恢复直播
         case .none: break
         }
     }
@@ -114,6 +134,22 @@ final class PlaybackFocus {
             guard let e = e as? MPChangePlaybackPositionCommandEvent, v.lengthMs > 0 else { return }
             v.seek(Float(e.positionTime * 1000 / Double(v.lengthMs)))
         }
+        // 818 直播锁屏遥控：播放/暂停/上下频道（音乐/朗读 target 已按 owner 守卫，不串）
+        func addLive(_ cmd: MPRemoteCommand, _ act: @escaping @MainActor (LiveEngine816) -> Void) {
+            cmd.addTarget { _ in
+                MainActor.assumeIsolated {
+                    let f = PlaybackFocus.shared
+                    guard f.owner == .live, let l = f.live else { return .noActionableNowPlayingItem }
+                    act(l)
+                    return .success
+                }
+            }
+        }
+        addLive(c.playCommand) { $0.remotePlay818() }
+        addLive(c.pauseCommand) { $0.pauseForFocus818() }
+        addLive(c.togglePlayPauseCommand) { $0.remoteToggle818() }
+        addLive(c.nextTrackCommand) { $0.onStep818?(1) }
+        addLive(c.previousTrackCommand) { $0.onStep818?(-1) }
     }
 
     /// 锁屏按钮随当前播放者变：视频、有声书 / 播客显示 ±秒数，其余显示上一首 / 下一首
@@ -123,7 +159,7 @@ final class PlaybackFocus {
         switch owner {
         case .video: skip = video == nil ? nil : 10
         case .music: skip = MusicPlayer.shared.spokenSkip
-        default: skip = nil
+        default: skip = nil   // 818 直播无快进快退，锁屏上下首切频道
         }
         c.skipForwardCommand.isEnabled = skip != nil
         c.skipBackwardCommand.isEnabled = skip != nil

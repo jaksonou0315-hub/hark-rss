@@ -381,6 +381,7 @@ struct MusicLGTrackCard: View {
     var heart = false
     var select: MusicSelect? = nil
     var height: CGFloat? = nil   // 1.23.320 歌手页右栏定高行（与左卡平齐均分）
+    var ink806: Color? = nil   // 818 编译修复：选择勾墨色
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var fav = FavoriteManager.shared
@@ -466,7 +467,7 @@ struct AlbumTrackRow: View {
 
     private func main(now: Bool, sel: Bool) -> some View {
         HStack(spacing: 12) {
-            if sel { MusicCheck(on: select?.picked == true) }
+            if sel { MusicCheck(on: select?.picked == true, ink806: ink806) }   // 818 勾随专辑页墨色
             Group {
                 if now {
                     MusicLGBars(playing: player.playing, color: ink739)   // 806 正在播小柱随墨色

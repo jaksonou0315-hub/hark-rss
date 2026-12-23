@@ -109,7 +109,16 @@ struct SourcesView: View {
                 }
             }
             .onChange(of: addCenter705.browseRequest705) { _, id in
-                if let id, let s = store.source(id), s.kind.isMediaServer {
+                // 818 内嵌来源页时由壳层统一消费（切页+推入），此处不重复推
+                if !embedded816, let id, let s = store.source(id), s.kind.isMediaServer {
+                    effectivePath816.wrappedValue.append(BrowseTarget(source: s, dir: nil))
+                    addCenter705.browseRequest705 = nil
+                }
+            }
+            .onAppear {
+                // 818 独立挂载时补消费挂载前发出的浏览请求
+                if !embedded816, let id = addCenter705.browseRequest705,
+                   let s = store.source(id), s.kind.isMediaServer {
                     effectivePath816.wrappedValue.append(BrowseTarget(source: s, dir: nil))
                     addCenter705.browseRequest705 = nil
                 }

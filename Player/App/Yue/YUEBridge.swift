@@ -348,12 +348,12 @@ struct YUEBridgeGate<Content: View>: View {
         } else {
             VStack(spacing: 16) {
                 if let failure {
-                    Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.secondary)
-                    Text(failure).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)   // 818 largeTitle@large=34 固定
+                    Text(failure).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)   // 818 footnote@large=13 固定
                     Button("关闭") { dismiss() }
                 } else {
                     ProgressView()
-                    Text("正在打开《\(book.title)》…").font(.footnote).foregroundStyle(.secondary)
+                    Text("正在打开《\(book.title)》…").font(.system(size: 13)).foregroundStyle(.secondary)   // 818 同上固定
                 }
             }
             .padding(32)
@@ -450,8 +450,12 @@ struct YUEEbookChannel: View {
                 }
             })) {
             // 816 四项：媒体库项承载电子书内容（阅读父级选中，点按拦截退出切根媒体库）
+            // 818 媒体库是选中项，点已选中项不触发 selection setter（原死钮）；
+            // 选中值口径不变保高亮，重 tap 由 TabReselect818 转发 delegate 的
+            // didSelect 接住退出（其余三项+搜索仍走 setter 拦截，口径不变）
             Tab("媒体库", systemImage: "play.rectangle.fill", value: -1) {
                 YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
+                    .background { TabReselect818 { HarkRootMenu490.switchTab(0); dismiss() } }
             }
             Tab("直播", systemImage: "antenna.radiowaves.left.and.right", value: 1) { Color.clear }
             Tab("来源", systemImage: "externaldrive.fill", value: 2) { Color.clear }
@@ -463,6 +467,128 @@ struct YUEEbookChannel: View {
         .toolbar(bottomHide734.hidden ? .hidden : .visible, for: .tabBar)
         .preferredColorScheme(.light)   // 奶油浅底配浅色玻璃（同影视白底页口径）
         .tint(Color(red: 0.165, green: 0.122, blue: 0.09))   // StudyChrome ink #2A1F17，选中项深字
+    }
+}
+
+// MARK: - 818 电子书底栏媒体库重 tap 拦截
+//
+// 媒体库 tab value=-1 且为选中项：点已选中项 TabView 不调用 selection
+// setter，原点媒体库无反应（死钮）。改选中值会丢选中高亮/内容对应，
+// 故选中口径不动，改在 UITabBarController delegate 层接 didSelect
+// （重 tap 已选中项 UIKit 照样回调 didSelect）：代理转发 SwiftUI 原
+// delegate 全部方法，只在选中第一项（媒体库）时额外执行退出动作。
+// 代理只装在电子书频道自己的 TabView 上（从内容视图 responder 链
+// 向上找最近的 UITabBarController），拆除时还原原 delegate；
+// 漫画/iPad 自绘底栏不走这里，不动。
+
+private final class TabReselectProxy818: NSObject, UITabBarControllerDelegate {
+    weak var original: UITabBarControllerDelegate?
+    var onReselectFirst: () -> Void = {}
+
+    func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
+        original?.tabBarController?(tabBarController, shouldSelect: viewController) ?? true
+    }
+    func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
+        original?.tabBarController?(tabBarController, didSelect: viewController)
+        if viewController === tabBarController.viewControllers?.first { onReselectFirst() }
+    }
+    func tabBarController(_ tabBarController: UITabBarController, willBeginCustomizing viewControllers: [UIViewController]) {
+        original?.tabBarController?(tabBarController, willBeginCustomizing: viewControllers)
+    }
+    func tabBarController(_ tabBarController: UITabBarController, willEndCustomizing viewControllers: [UIViewController], changed: Bool) {
+        original?.tabBarController?(tabBarController, willEndCustomizing: viewControllers, changed: changed)
+    }
+    func tabBarController(_ tabBarController: UITabBarController, didEndCustomizing viewControllers: [UIViewController], changed: Bool) {
+        original?.tabBarController?(tabBarController, didEndCustomizing: viewControllers, changed: changed)
+    }
+    func tabBarControllerSupportedInterfaceOrientations(_ tabBarController: UITabBarController) -> UIInterfaceOrientationMask {
+        original?.tabBarControllerSupportedInterfaceOrientations?(tabBarController) ?? .all
+    }
+    func tabBarControllerPreferredInterfaceOrientationForPresentation(_ tabBarController: UITabBarController) -> UIInterfaceOrientation {
+        original?.tabBarControllerPreferredInterfaceOrientationForPresentation?(tabBarController) ?? .portrait
+    }
+    func tabBarController(_ tabBarController: UITabBarController,
+                          animationControllerForTransitionFrom fromVC: UIViewController,
+                          to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        original?.tabBarController?(tabBarController, animationControllerForTransitionFrom: fromVC, to: toVC)
+    }
+    func tabBarController(_ tabBarController: UITabBarController,
+                          interactionControllerFor animationController: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
+        original?.tabBarController?(tabBarController, interactionControllerFor: animationController)
+    }
+}
+
+private struct TabReselect818: UIViewRepresentable {
+    var onReselect: () -> Void
+
+    final class Coordinator {
+        let proxy = TabReselectProxy818()
+        weak var installedOn: UITabBarController?
+        var onReselect: () -> Void = {} {
+            didSet { proxy.onReselectFirst = onReselect }
+        }
+
+        func install(from view: UIView) {
+            var responder: UIResponder? = view
+            while let current = responder {
+                if let tabController = current as? UITabBarController {
+                    if tabController.delegate === proxy { installedOn = tabController; return }
+                    var original = tabController.delegate
+                    if let stale = original as? TabReselectProxy818 { original = stale.original }
+                    proxy.original = original
+                    tabController.delegate = proxy
+                    installedOn = tabController
+                    return
+                }
+                responder = current.next
+            }
+        }
+
+        func uninstall() {
+            if let tabController = installedOn, tabController.delegate === proxy {
+                tabController.delegate = proxy.original
+            }
+            installedOn = nil
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> TabReselectHost818 {
+        let view = TabReselectHost818()
+        view.coordinator = context.coordinator
+        context.coordinator.onReselect = onReselect
+        return view
+    }
+
+    func updateUIView(_ uiView: TabReselectHost818, context: Context) {
+        uiView.coordinator = context.coordinator
+        context.coordinator.onReselect = onReselect
+        context.coordinator.install(from: uiView)   // SwiftUI 若重设 delegate，下次更新再装回
+    }
+
+    static func dismantleUIView(_ uiView: TabReselectHost818, coordinator: Coordinator) {
+        coordinator.uninstall()
+    }
+}
+
+private final class TabReselectHost818: UIView {
+    weak var coordinator: TabReselect818.Coordinator?
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        coordinator?.install(from: self)
+        // TabView 的 controller 可能晚一拍挂上 responder 链，下一 runloop 再试一次
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window != nil else { return }
+            self.coordinator?.install(from: self)
+        }
     }
 }
 

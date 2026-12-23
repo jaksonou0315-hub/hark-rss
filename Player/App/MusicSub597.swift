@@ -159,7 +159,7 @@ struct CenteredChipRow812<Content: View>: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: ChipMetrics812.spacing) { content() }
-                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: true, vertical: false)   // 818 真测宽，放不下走横滑分支
                 .padding(.horizontal, ChipMetrics812.sideMargin)
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -167,6 +167,7 @@ struct CenteredChipRow812<Content: View>: View {
                     .padding(.horizontal, ChipMetrics812.sideMargin)
             }
         }
+        .frame(maxWidth: .infinity)   // 818 居中分支靠容器居中，不撑测宽
         .padding(.top, ChipMetrics812.topGap)
     }
 }
@@ -226,8 +227,7 @@ struct MusicSubChips597: View {
         .padding(.vertical, 2)
         .padding(.horizontal, -16)   // 出血到屏边，sideMargin 16 使首胶囊距屏边 16（同改前）
         .dynamicTypeSize(.large)     // 812 字号锁定
-        .sensoryFeedback(.selection, trigger: selected)
-        .sensoryFeedback(.selection, trigger: ascending)
+        .sensoryFeedback(.selection, trigger: "\(selected ?? "")|\(ascending.map(String.init) ?? "-")")   // 818 单震
     }
 }
 

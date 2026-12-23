@@ -93,7 +93,7 @@ struct YUEContinue612: View {
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.top, 60)
                     } else {
-                        VStack(spacing: 12) {
+                        LazyVStack(spacing: 12) {   // 818 长列表懒加载
                             ForEach(Array(shown612.enumerated()), id: \.element.id) { i, b in
                                 row612(b, big: i == 0)
                             }

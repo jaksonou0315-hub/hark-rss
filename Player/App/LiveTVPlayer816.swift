@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import Combine
+import MediaPlayer
 
 // 816 IPTV 播放页（设计图口径）：16:9 直播画面 + 频道/节目信息 +
 // 上下频道 + 收藏/节目单/线路。真播走系统 AVPlayer（HLS/MP4 等），
@@ -14,9 +15,18 @@ struct LivePlayer816: View {
     @StateObject private var engine = LiveEngine816()
     @State private var currentID: String = ""
     @State private var lineIndex = 0
+    @State private var snapshot818: LiveChannel816? = nil   // 818 播放中频道被刷新/删除时保留快照，不成孤儿
+    @State private var resumeOnReturn818 = false            // 818 切 tab 离开时在播，回来自动重播
+    @State private var tick818 = Date()                     // 818 节目进度每分钟推进
     @Environment(\.dismiss) private var dismiss
 
-    private var channel: LiveChannel816? { store.channel(currentID.isEmpty ? channelID : currentID) }
+    private var channel: LiveChannel816? {
+        store.channel(currentID.isEmpty ? channelID : currentID) ?? snapshot818
+    }
+    private var isFailed818: Bool { if case .failed = engine.state { return true }; return false }
+    private var channelGone818: Bool {
+        !currentID.isEmpty && store.channel(currentID) == nil && snapshot818 != nil
+    }
     private var list: [LiveChannel816] { listIDs.compactMap { store.channel($0) } }
 
     var body: some View {
@@ -37,9 +47,35 @@ struct LivePlayer816: View {
         .navigationBarTitleDisplayMode(.inline)
         .dynamicTypeSize(.large)
         .onAppear {
-            if currentID.isEmpty { currentID = channelID; playCurrent() }
+            engine.onStep818 = { step($0) }
+            engine.onResumeRequest818 = { playCurrent() }
+            engine.onLineChange818 = { lineIndex = $0 }
+            if currentID.isEmpty {
+                currentID = channelID; snapshot818 = store.channel(channelID); playCurrent()
+            } else if resumeOnReturn818 {
+                resumeOnReturn818 = false
+                playCurrent()   // 818 切 tab 回来重播当前频道，播放键不再假死
+            }
         }
-        .onDisappear { engine.stop() }
+        .onDisappear {
+            resumeOnReturn818 = engine.isPlaying || engine.state == .loading
+            engine.stop()
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                tick818 = Date()
+            }
+        }
+        .onChange(of: store.channels) { _, _ in
+            // 818 刷新后 id 变了：按订阅+tvg+名找回同一频道；订阅被删则保留快照继续播
+            guard !currentID.isEmpty, store.channel(currentID) == nil, let snap = snapshot818 else { return }
+            if let hit = store.channels.first(where: {
+                $0.subID == snap.subID && $0.tvgID == snap.tvgID && $0.name == snap.name
+            }) {
+                currentID = hit.id; snapshot818 = hit
+            }
+        }
     }
 
     private var videoArea: some View {
@@ -102,7 +138,11 @@ struct LivePlayer816: View {
     private func info(_ c: LiveChannel816) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(c.name).font(.system(size: 26, weight: .bold)).lineLimit(1)
-            let nn = store.nowNext(for: c)
+            if channelGone818 {
+                Text("该频道已从订阅中移除，当前播放不受影响，切频道后无法再回来")
+                    .font(.system(size: 12.5)).foregroundStyle(.orange)
+            }
+            let nn = store.nowNext(for: c, at: tick818)
             if let now = nn.now {
                 Text("\(now.title) · \(LiveFmt816.time(now.start))–\(LiveFmt816.time(now.stop))")
                     .font(.system(size: 14.5)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
@@ -111,7 +151,7 @@ struct LivePlayer816: View {
                         Capsule().fill(Color.white.opacity(0.25))
                         Capsule().fill(Color.red)
                             .frame(width: g.size.width * min(1, max(0,
-                                Date().timeIntervalSince(now.start) /
+                                tick818.timeIntervalSince(now.start) /
                                 max(1, now.stop.timeIntervalSince(now.start)))))
                     }
                 }.frame(height: 5).padding(.top, 4)
@@ -124,7 +164,7 @@ struct LivePlayer816: View {
     private var controls: some View {
         HStack(spacing: 14) {
             circleBtn("backward.end.fill", "上一频道") { step(-1) }
-            Button { engine.toggle() } label: {
+            Button { if engine.player == nil || isFailed818 { playCurrent() } else { engine.toggle() } } label: {
                 Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 26, weight: .semibold)).foregroundStyle(.black)
                     .frame(width: 68, height: 68)
@@ -150,16 +190,16 @@ struct LivePlayer816: View {
     }
 
     @ViewBuilder private func programArea(_ c: LiveChannel816) -> some View {
-        let nn = store.nowNext(for: c)
+        let nn = store.nowNext(for: c, at: tick818)
         VStack(alignment: .leading, spacing: 12) {
             Text("接下来").font(.system(size: 19, weight: .bold))
             if let next = nn.next {
                 programRow(next, live: false)
             }
-            let today = store.programs(for: c, day: Date())
-                .filter { $0.start > Date() }
+            let today = store.programs(for: c, day: tick818)
+                .filter { $0.start > tick818 }
                 .dropFirst(nn.next == nil ? 0 : 1).prefix(4)
-            ForEach(Array(today), id: \.self) { p in programRow(p, live: false) }
+            ForEach(Array(today), id: \.stableID818) { p in programRow(p, live: false) }
             if nn.now == nil && nn.next == nil {
                 Text("这个频道没有节目单数据").font(.system(size: 13.5))
                     .foregroundStyle(.white.opacity(0.6))
@@ -180,17 +220,22 @@ struct LivePlayer816: View {
     }
 
     private func step(_ d: Int) {
-        let l = list
-        guard !l.isEmpty, let i = l.firstIndex(where: { $0.id == currentID }) else { return }
+        // 818 hero/收藏等不在传入分组时回退全频道列表，上下频道不再假死
+        var l = list
+        if !l.contains(where: { $0.id == currentID }) { l = store.channels }
+        guard !l.isEmpty else { return }
+        let i = l.firstIndex(where: { $0.id == currentID }) ?? (d > 0 ? -1 : 0)
         let n = (i + d + l.count) % l.count
         currentID = l[n].id
+        snapshot818 = l[n]
         lineIndex = 0
         playCurrent()
     }
     private func playCurrent() {
         guard let c = channel else { return }
-        store.markRecent(c)
-        engine.play(c, line: lineIndex)
+        snapshot818 = c
+        if store.channel(c.id) != nil { store.markRecent(c) }
+        engine.play(c, line: lineIndex, programTitle818: store.nowNext(for: c, at: tick818).now?.title)
     }
 }
 
@@ -200,26 +245,51 @@ final class LiveEngine816: ObservableObject {
     @Published var state: State816 = .idle
     @Published var player: AVPlayer?
     var isPlaying: Bool { state == .playing }
+    /// 818 锁屏上下频道 / 播放键无 player 时回调页面（切频道、重播当前频道）
+    var onStep818: ((Int) -> Void)?
+    var onResumeRequest818: (() -> Void)?
+    var onLineChange818: ((Int) -> Void)?
     private var statusSub: AnyCancellable?
     private var timeSub: AnyCancellable?
+    private var bufferSub: AnyCancellable?
+    private var keepUpSub: AnyCancellable?
+    private var channel818: LiveChannel816?
+    private var line818 = 0
+    private var programTitle818: String?
+    private var triedLines818: Set<Int> = []
+    private var stallTask818: Task<Void, Never>?
+    private var artworkCache818: [String: MPMediaItemArtwork] = [:]
 
-    func play(_ c: LiveChannel816, line: Int) {
+    func play(_ c: LiveChannel816, line: Int, programTitle818: String? = nil) {
+        triedLines818 = []
+        self.programTitle818 = programTitle818
+        start818(c, line: line)
+    }
+
+    private func start818(_ c: LiveChannel816, line: Int) {
         stop(keepState: true)
+        channel818 = c
         let idx = min(max(0, line), max(0, c.urls.count - 1))
+        line818 = idx
+        triedLines818.insert(idx)
         guard c.urls.indices.contains(idx), let url = URL(string: c.urls[idx]) else {
             state = .failed("这个频道没有可用的播放地址"); return
         }
         let scheme = (url.scheme ?? "").lowercased()
         guard scheme == "http" || scheme == "https" else {
-            state = .failed("系统内核不支持 \(scheme.uppercased()) 直播流，只支持 HLS / HTTP 流")
+            // 818 本线不支持就试下一条备线，全不支持才明说
+            if !tryNextLine818() {
+                state = .failed("系统内核不支持 \(scheme.uppercased()) 直播流，只支持 HLS / HTTP 流")
+            }
             return
         }
-        PlaybackFocus.shared.claim(.video)
+        PlaybackFocus.shared.claimLive(self)   // 818 独立 live owner：暂停音乐/视频/朗读，遥控归直播
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         let item = AVPlayerItem(url: url)
         let p = AVPlayer(playerItem: item)
         p.automaticallyWaitsToMinimizeStalling = true
+        p.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible   // 818 锁屏/后台继续出声
         player = p
         state = .loading
         statusSub = item.publisher(for: \.status).sink { [weak self] (s: AVPlayerItem.Status) in
@@ -227,9 +297,13 @@ final class LiveEngine816: ObservableObject {
                 guard let self, self.player === p else { return }
                 switch s {
                 case .readyToPlay:
-                    if self.state == .loading { self.state = .playing }
+                    if self.state == .loading { self.state = .playing; self.updateNowPlaying818() }
                 case .failed:
-                    self.state = .failed("播放失败：\(item.error?.localizedDescription ?? "流不可用或格式不受支持")")
+                    // 818 主线失败自动切备线，备线都试完才报错
+                    if !self.tryNextLine818() {
+                        self.state = .failed("播放失败：\(item.error?.localizedDescription ?? "流不可用或格式不受支持")")
+                        self.updateNowPlaying818()
+                    }
                 default: break
                 }
             }
@@ -237,24 +311,117 @@ final class LiveEngine816: ObservableObject {
         timeSub = p.publisher(for: \.timeControlStatus).sink { [weak self] (s: AVPlayer.TimeControlStatus) in
             Task { @MainActor in
                 guard let self, self.player === p else { return }
-                if s == .playing { self.state = .playing }
-                else if s == .paused, self.state == .playing { self.state = .paused }
+                if s == .playing { self.state = .playing; self.cancelStall818(); self.updateNowPlaying818() }
+                else if s == .waitingToPlayAtSpecifiedRate, self.state == .playing || self.state == .loading {
+                    self.state = .loading   // 818 缓冲中显示转圈
+                    self.armStall818()
+                } else if s == .paused, self.state == .playing || self.state == .loading {
+                    self.state = .paused; self.updateNowPlaying818()
+                }
             }
         }
+        bufferSub = item.publisher(for: \.isPlaybackBufferEmpty).sink { [weak self] (empty: Bool) in
+            Task { @MainActor in
+                guard let self, self.player === p, empty,
+                      self.state == .playing || self.state == .loading else { return }
+                self.state = .loading
+                self.armStall818()
+            }
+        }
+        keepUpSub = item.publisher(for: \.isPlaybackLikelyToKeepUp).sink { [weak self] (ok: Bool) in
+            Task { @MainActor in
+                guard let self, self.player === p, ok, self.state == .loading,
+                      p.timeControlStatus != .paused else { return }
+                self.state = .playing; self.cancelStall818(); self.updateNowPlaying818()
+            }
+        }
+        armStall818()
+        updateNowPlaying818()
         p.play()
     }
-    func toggle() {
-        guard let p = player else { return }
-        if p.timeControlStatus == .playing { p.pause(); state = .paused }
-        else { PlaybackFocus.shared.claim(.video); p.play(); state = .playing }
+
+    /// 818 卡住 15 秒自动切下一条未试备线；无备线则报错可重试，不无限转圈
+    private func armStall818() {
+        stallTask818?.cancel()
+        stallTask818 = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            guard let self, !Task.isCancelled, self.state == .loading else { return }
+            if !self.tryNextLine818() {
+                self.state = .failed("直播流长时间无数据，点重试或换一条线路")
+                self.updateNowPlaying818()
+            }
+        }
     }
+    private func cancelStall818() { stallTask818?.cancel(); stallTask818 = nil }
+    @discardableResult
+    private func tryNextLine818() -> Bool {
+        guard let c = channel818,
+              let next = c.urls.indices.first(where: { !triedLines818.contains($0) }) else { return false }
+        onLineChange818?(next)
+        start818(c, line: next)
+        return true
+    }
+
+    func toggle() {
+        guard let p = player else { onResumeRequest818?(); return }   // 818 无 player 时重播，不假死
+        if p.timeControlStatus == .playing || p.timeControlStatus == .waitingToPlayAtSpecifiedRate {
+            p.pause(); state = .paused; cancelStall818(); updateNowPlaying818()
+        } else {
+            PlaybackFocus.shared.claimLive(self)
+            try? AVAudioSession.sharedInstance().setActive(true)
+            p.play(); state = .loading; armStall818(); updateNowPlaying818()
+        }
+    }
+    /// 818 被别的播放者 claim / 中断 / 锁屏暂停时让位（保留 player，可恢复）
+    func pauseForFocus818() {
+        guard let p = player, state == .playing || state == .loading else { return }
+        p.pause(); state = .paused; cancelStall818(); updateNowPlaying818()
+    }
+    func resumeFromFocus818() {
+        guard PlaybackFocus.shared.owner == .live else { return }
+        if player == nil { onResumeRequest818?() } else if state == .paused { toggle() }
+    }
+    func remotePlay818() {
+        if player == nil { onResumeRequest818?() }
+        else if state == .paused { toggle() }
+    }
+    func remoteToggle818() { toggle() }
+
+    /// 818 锁屏/控制中心信息：频道名 + 当前节目 + LIVE 标记 + logo 封面
+    private func updateNowPlaying818() {
+        guard PlaybackFocus.shared.owner == .live, let c = channel818 else { return }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: programTitle818 ?? c.name,
+            MPMediaItemPropertyArtist: c.name,
+            MPNowPlayingInfoPropertyIsLiveStream: true,
+            MPNowPlayingInfoPropertyPlaybackRate: state == .playing ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
+        ]
+        if let art = artworkCache818[c.logo] { info[MPMediaItemPropertyArtwork] = art }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().playbackState = state == .playing ? .playing : .paused
+        loadArtwork818(c)
+    }
+    private func loadArtwork818(_ c: LiveChannel816) {
+        guard artworkCache818[c.logo] == nil, let url = LiveFmt816.logoURL818(c.logo) else { return }
+        Task { @MainActor [weak self] in
+            guard let (data, _) = try? await URLSession.shared.data(from: url),
+                  let img = UIImage(data: data), let self else { return }
+            let art = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+            self.artworkCache818[c.logo] = art
+            if self.channel818?.id == c.id { self.updateNowPlaying818() }
+        }
+    }
+
     func stop(keepState: Bool = false) {
-        statusSub?.cancel(); timeSub?.cancel()
+        cancelStall818()
+        statusSub?.cancel(); timeSub?.cancel(); bufferSub?.cancel(); keepUpSub?.cancel()
         player?.pause()
         player = nil
         if !keepState {
             state = .idle
-            PlaybackFocus.shared.release(.video)
+            channel818 = nil
+            PlaybackFocus.shared.releaseLive(self)
         }
     }
 }

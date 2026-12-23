@@ -299,12 +299,13 @@ struct MusicAlbumView: View {
                                disabledReason: store.scanning != nil ? "正在扫描或读取标签，完成后才能删除" : nil,
                                onCancel: { selecting = false; picked = [] },
                                onAll: { picked = Set(a.tracks.map(\.id)) },
-                               onDelete: { MusicDeleteCenter.shared.request(a.tracks.filter { picked.contains($0.id) }) { selecting = false; picked = [] } })
+                               onDelete: { MusicDeleteCenter.shared.request(a.tracks.filter { picked.contains($0.id) }) { selecting = false; picked = [] } },
+                               ink806: ink806)   // 818 选择条 accent 随封面明暗
             }
         }
         .overlay(alignment: .bottom) {
             if job.albumId != nil, job.albumId == aid || job.albumId == albumId {
-                Text(job.progress).font(.footnote).padding(.horizontal, 12).padding(.vertical, 6)
+                Text(job.progress).font(.system(size: 13)).foregroundStyle(ink806).padding(.horizontal, 12).padding(.vertical, 6)   // 818 刮削胶囊字随封面明暗+字号锁定
                     .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.35)) }.padding(.bottom, 90)
             }
         }
@@ -338,6 +339,7 @@ struct MusicAlbumView: View {
         .environment(\.isWhitePage758, false)
         // 806 不再根部钉死深色环境（会盖过 artworkBackground 的明暗翻字，浅封面曲目行白字压浅卡）；兜底深灰由 ArtworkBackground 自带
         .toolbarColorScheme(darkArt791 ? .dark : .light, for: .navigationBar)   // 791 亮封面顶栏黑图标，不再钉死深色白压浅
+        .tint(ink806)   // 818 H7 返回钮随封面/背景明暗翻（浅黑深白），不再吃共享 accent
     }
 
     // MARK: 1.23.275 抽出来的标题块 / 按钮行 / 曲目卡（手机单栏和 iPad 两栏共用）
@@ -988,10 +990,12 @@ struct MusicArtistView: View {
                     .overlay(alignment: .bottom) {
                         Text(ArtistAlias.display(name))
                             .font(.system(size: 34, weight: .heavy))
-                            .foregroundStyle(Color.white)   // 745 名字压歌手照恒白字，恒白字
+                            // 818 名字压照片底部渐隐区：按背景明暗翻墨（浅照黑字），影取反色保边缘
+                            .foregroundStyle(ink806)
                             .multilineTextAlignment(.center)
                             .lineLimit(2).minimumScaleFactor(0.6)
-                            .shadow(color: .black.opacity(0.45), radius: 12, y: 2)
+                            .shadow(color: (darkArt791 ? Color.black : Color.white).opacity(0.55), radius: 12, y: 2)
+                            .shadow(color: (darkArt791 ? Color.black : Color.white).opacity(0.35), radius: 3, y: 1)
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, 16).padding(.bottom, 14)
                             .modifier(MusicHeaderTitle())
@@ -1063,7 +1067,8 @@ struct MusicArtistView: View {
                                disabledReason: store.scanning != nil ? "正在扫描或读取标签，完成后才能删除" : nil,
                                onCancel: { selecting = false; picked = [] },
                                onAll: { picked = Set(albums.map { "album:" + $0.id }) },
-                               onDelete: { MusicDeleteCenter.shared.request(pickedTracks(albums)) { selecting = false; picked = [] } })
+                               onDelete: { MusicDeleteCenter.shared.request(pickedTracks(albums)) { selecting = false; picked = [] } },
+                               ink806: ink806)   // 818 选择条 accent 随背景明暗
             }
         }
         .onAppear { if !shown { shown = true } }
@@ -1074,6 +1079,7 @@ struct MusicArtistView: View {
         .environment(\.isWhitePage758, false)
         // 806 不再根部钉死深色环境（会盖过 artworkBackground 的明暗翻字，浅封面曲目行白字压浅卡）；兜底深灰由 ArtworkBackground 自带
         .toolbarColorScheme(darkArt791 ? .dark : .light, for: .navigationBar)   // 791 亮封面顶栏黑图标，不再钉死深色白压浅
+        .tint(ink806)   // 818 H7 返回钮随封面/背景明暗翻（浅黑深白），不再吃共享 accent
     }
 
     // MARK: 1.23.552 歌手页 ⋯ 底部弹窗（用户代码包 2_歌手页 / 3_编辑歌手信息）
@@ -2069,6 +2075,7 @@ struct PlainIconLabel: View {
 
     var body: some View {
         Image(systemName: systemName)
+            .contentTransition(.symbolEffect(.replace))   // 818 805 symbolEffect 挂 Image 本体，挂按钮容器不生效
             .font(.system(size: size, weight: weight))
             .foregroundStyle(tint)
             .shadow(color: .black.opacity(0.18), radius: 4, y: 1)
@@ -2706,13 +2713,18 @@ struct NowPlayingView: View {
                 .accessibilityLabel("上一首")
                 Spacer()
                 if player.loading {
-                    ProgressView().tint(.white)
-                        .frame(minWidth: 72, minHeight: 72)
+                    Button { player.toggle() } label: {
+                        ProgressView().tint(.white)
+                            .frame(minWidth: 72, minHeight: 72)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(PressFade())
+                    .accessibilityLabel(player.playing ? "暂停" : "播放")
+                    .accessibilityValue("加载中")
                 } else {
                     PlainIconButton(systemName: player.playing ? "pause.fill" : "play.fill", size: 40, hitSize: 72) {
                         player.toggle()
                     }
-                    .contentTransition(.symbolEffect(.replace))
                     .animation(MusicMotion.swap, value: player.playing)
                     .accessibilityLabel(player.playing ? "暂停" : "播放")
                 }

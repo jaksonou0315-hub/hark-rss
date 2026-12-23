@@ -21,12 +21,31 @@ enum SettingsMetrics {
 struct SettingsIcon: View {
     let symbol: String
     let color: Color
+    @Environment(\.colorScheme) private var scheme818
+    /// 818 810 压黑 32% 时黄色块白图标对比仅约 3.25（深色约 3.05），未达 4.5；
+    /// 按底色亮度自适应加深：从 32% 起逐档加到白图标对比 ≥4.6 为止（黄约 47%），
+    /// 其余颜色维持原 32% 不连带变深。共享 accent 色块同理只加深图标块本身。
+    private var darken818: Double {
+        let trait = UITraitCollection(userInterfaceStyle: scheme818 == .dark ? .dark : .light)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(color).resolvedColor(with: trait).getRed(&r, green: &g, blue: &b, alpha: &a) else { return 0.32 }
+        func lum(_ k: Double) -> Double {
+            func f(_ c: CGFloat) -> Double {
+                let v = Double(c) * (1 - k)
+                return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+        }
+        var k = 0.32
+        while k < 0.65, 1.05 / (lum(k) + 0.05) < 4.6 { k += 0.01 }
+        return k
+    }
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: SettingsMetrics.iconSize, height: SettingsMetrics.iconSize)
-            .background { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color).overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.32)) } }   // 810 彩色图标块压黑32%，白图标≥4.5
+            .background { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color).overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(darken818)) } }   // 818 自适应压黑，白图标对比≥4.6
     }
 }
 

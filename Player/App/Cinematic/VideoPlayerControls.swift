@@ -23,6 +23,12 @@ struct VideoPlayerControls: View {
     var fwdIcon: String = "goforward.10"
     var showSpeed: Bool = true
     var showSubtitleAudio: Bool = true
+    /// 818 btnSub/btnAudio 只开一个时按钮文案跟着改（字幕 / 音频 / 字幕与音频）
+    var subtitleAudioLabel: String = "字幕与音频"
+    /// 818 任意控件交互：重置自动隐藏计时（倍速 Menu 打开期间由 onSpeedMenuOpen 保活）
+    var onInteract: () -> Void = {}
+    /// 818 倍速 Menu 打开/关闭通知：打开暂停自动隐藏，关闭恢复计时
+    var onSpeedMenuOpen: (Bool) -> Void = { _ in }
 
     var onClose: () -> Void
     var onTogglePlay: () -> Void
@@ -60,6 +66,10 @@ struct VideoPlayerControls: View {
         }
         .foregroundStyle(.white)
         .dynamicTypeSize(.large)   // 字号锁定
+        .onDisappear {   // 818 控件层消失（开面板/关播放）时停倍速保活
+            speedMenuItemCount818 = 0
+            onSpeedMenuOpen(false)
+        }
     }
 
     // MARK: 顶部
@@ -67,25 +77,31 @@ struct VideoPlayerControls: View {
         HStack(spacing: 14) {
             iconButton("xmark", size: 20, action: onClose)
                 .accessibilityLabel("关闭")
+            // 818 标题占满剩余宽优先截断，副标题次之，徽标 fixedSize 不被挤压
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 20, weight: .bold)).lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .truncationMode(.tail)
                 HStack(spacing: 6) {
                     if !subtitle.isEmpty {
                         Text(subtitle).font(.system(size: 13)).foregroundStyle(.white.opacity(0.75))
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .layoutPriority(0)
                     }
-                    ForEach(badges, id: \.self) { b in
+                    // 818 徽标可能重名（分辨率/范围/音频同串），用下标作 id 防重复
+                    ForEach(Array(badges.enumerated()), id: \.offset) { _, b in
                         Text(b)
                             .font(.system(size: 10, weight: .bold))
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(.white.opacity(0.6), lineWidth: 1))
                             .foregroundStyle(.white.opacity(0.85))
                             .fixedSize()
+                            .layoutPriority(1)
                     }
                 }
             }
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
             AirPlayButton814().frame(width: 44, height: 44)
             iconButton("pip.enter", size: 20, action: onPiP)
                 .accessibilityLabel("画中画")
@@ -132,10 +148,11 @@ struct VideoPlayerControls: View {
                 .contentShape(.rect)
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { v in
+                        if !dragging { onInteract() }   // 818 拖动开始重置自动隐藏
                         dragging = true
                         dragProgress = min(max(0, v.location.x / max(w, 1)), 1)
                     }
-                    .onEnded { _ in dragging = false; onScrub(dragProgress) })
+                    .onEnded { _ in dragging = false; onInteract(); onScrub(dragProgress) })
                 .animation(.snappy(duration: 0.15), value: dragging)
             }
             .frame(height: 20)
@@ -151,20 +168,49 @@ struct VideoPlayerControls: View {
     }
 
     // MARK: 底部
+    /// 818 Menu 内容出现计数：系统 Menu 无打开/关闭回调，靠内容 onAppear/onDisappear + 点按手势通知保活
+    @State private var speedMenuItemCount818 = 0
+    /// 818 补 1.75 档（与 CPLayout.speedOptions 一致）；长按滑出的 2.5/3/4 等非档位倍速
+    /// 动态插入一档当前值带勾（禁用，点选仍走档位；VM setRate 上限 2.0，2.5 不能真设，见报告）
+    private var speedRates818: [Double] {
+        var rates = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+        let cur = Double(rate)
+        if cur.isFinite, !rates.contains(where: { abs($0 - cur) < 0.01 }) {
+            rates.append(cur)
+            rates.sort()
+        }
+        return rates
+    }
+    private func isPresetRate818(_ r: Double) -> Bool {
+        [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0].contains { abs($0 - r) < 0.01 }
+    }
+
     private var bottomBar: some View {
         HStack(spacing: compact ? 8 : 0) {
             if showSpeed {
                 Menu {
-                    ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in
+                    ForEach(speedRates818, id: \.self) { r in
                         Button {
+                            onSpeedMenuOpen(false)
                             onRate(Float(r))
                         } label: {
-                            if abs(Double(rate) - r) < 0.01 {
-                                Label("\(r.formatted())x", systemImage: "checkmark")
-                            } else {
-                                Text("\(r.formatted())x")
+                            Group {
+                                if abs(Double(rate) - r) < 0.01 {
+                                    Label("\(r.formatted())x", systemImage: "checkmark")
+                                } else {
+                                    Text("\(r.formatted())x")
+                                }
+                            }
+                            .onAppear {
+                                if speedMenuItemCount818 == 0 { onSpeedMenuOpen(true) }
+                                speedMenuItemCount818 += 1
+                            }
+                            .onDisappear {
+                                speedMenuItemCount818 = max(0, speedMenuItemCount818 - 1)
+                                if speedMenuItemCount818 == 0 { onSpeedMenuOpen(false) }
                             }
                         }
+                        .disabled(!isPresetRate818(r))
                     }
                 } label: {
                     Text("\(Double(rate).formatted())x")
@@ -174,6 +220,7 @@ struct VideoPlayerControls: View {
                         .frame(minWidth: 44, minHeight: 36)
                         .contentShape(.rect)
                 }
+                .simultaneousGesture(TapGesture().onEnded { onSpeedMenuOpen(true) })
                 .accessibilityLabel("倍速")
             }
 
@@ -191,7 +238,7 @@ struct VideoPlayerControls: View {
             Spacer(minLength: compact ? 0 : 8)
 
             if hasNext {
-                Button(action: onNext) {
+                Button { onInteract(); onNext() } label: {
                     HStack(spacing: 8) {
                         Text("下一集").font(.system(size: 14, weight: .semibold))
                         Image(systemName: "forward.end.fill").font(.system(size: 12))
@@ -210,7 +257,7 @@ struct VideoPlayerControls: View {
 
     @ViewBuilder private var middleButtons: some View {
         if showSubtitleAudio {
-            textButton("captions.bubble", "字幕与音频", onSubtitleAudio)
+            textButton("captions.bubble", subtitleAudioLabel, onSubtitleAudio)
         }
         textButton("text.bubble", "弹幕", onDanmaku)
         textButton("sparkles", "AI 助手", onAI)
@@ -220,7 +267,7 @@ struct VideoPlayerControls: View {
     // MARK: 工具
     private func iconButton(_ name: String, size: CGFloat, weight: Font.Weight = .semibold,
                             hit: CGFloat = 44, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button { onInteract(); action() } label: {
             Image(systemName: name).font(.system(size: size, weight: weight))
                 .frame(width: hit, height: hit).contentShape(.rect)
         }
@@ -228,7 +275,7 @@ struct VideoPlayerControls: View {
     }
 
     private func textButton(_ icon: String, _ text: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button { onInteract(); action() } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 17))
                 Text(text).font(.system(size: 14, weight: .medium))

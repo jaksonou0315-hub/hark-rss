@@ -30,6 +30,7 @@ struct ReadingChannel790: View {
     @ObservedObject private var root790 = ReadingRoot790.shared
     @Environment(\.horizontalSizeClass) private var hSize791
     @State private var firstFrame791 = true   // 791 首次胶囊不闪：根页 onAppear 前先显，落定后按真实根状态
+    @State private var didResetScroll818 = false   // 818 本次呈现只清一次残留偏移（cover 返回不误清）
     @AppStorage("reading.mode790") private var savedMode790 = ReadingMode790.ebook.rawValue
 
     init(initial: ReadingMode790) {
@@ -97,13 +98,27 @@ struct ReadingChannel790: View {
         // 胶囊只在主页出现，不悬在子页上等 0.4s 到期
         .onChange(of: root790.ebookAtRoot) { _, atRoot in if !atRoot { firstFrame791 = false } }
         .onChange(of: root790.comicAtRoot) { _, atRoot in if !atRoot { firstFrame791 = false } }
+        // 818 分屏/尺寸类切换：iPad 侧主页不走手机滚动上报，旧偏移残留会把胶囊顶出屏，清零
+        .onChange(of: hSize791) { _, _ in
+            root790.ebookScroll797 = 0
+            root790.comicScroll797 = 0
+        }
         .animation(.easeInOut(duration: 0.2), value: capsuleVisible)
         // 797 切换重影根因：原 .animation(value: mode) 把两棵保活树的 opacity 1↔0
         // 做 0.2s 交叉淡化，真机上整页半透明叠影约 1 秒（胶囊/标题/卡片/底栏全双层）。
         // 改为页面同帧整页互换、不做任何 opacity/位移动画，任一时刻只有一页内容；
         // 只有胶囊选中底滑移（GlassSegmented 内 snappy 0.28），与页面同帧起步。
         .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小变
-        .onAppear { savedMode790 = mode.rawValue }
+        .onAppear {
+            savedMode790 = mode.rawValue
+            // 818 偏移是单例跨呈现残留：上次滚着退出、这次根页重进，胶囊会被顶出屏点不到；
+            // 本次呈现首次出现清零（主页在顶部），之后 cover 返回不重复清、保活滚动一致
+            if !didResetScroll818 {
+                didResetScroll818 = true
+                root790.ebookScroll797 = 0
+                root790.comicScroll797 = 0
+            }
+        }
     }
 
     /// 798 GlassSegmented onSelect 钩子：原 segment790 切换前逻辑原样
@@ -114,12 +129,19 @@ struct ReadingChannel790: View {
         // 791 首次切到对面先置根标记：对面主页挂载 onAppear 前胶囊不消失再闪回；
         // 已访问过的保活栈按其真实根状态（子页不显）不预置
         if m == .ebook {
-            if !visitedEbook { ReadingRoot790.shared.ebookAtRoot = true }
+            if !visitedEbook {
+                ReadingRoot790.shared.ebookAtRoot = true
+                ReadingRoot790.shared.ebookScroll797 = 0   // 818 首次切到主页在顶部，不吃残留偏移
+            }
             visitedEbook = true
         } else {
-            if !visitedComic { ReadingRoot790.shared.comicAtRoot = true }
+            if !visitedComic {
+                ReadingRoot790.shared.comicAtRoot = true
+                ReadingRoot790.shared.comicScroll797 = 0   // 818 同电子书
+            }
             visitedComic = true
         }
+        // 818 已访问保活态不重置：其主页滚动位置还在，偏移与胶囊保持一致
         savedMode790 = m.rawValue
     }
 }
@@ -238,6 +260,7 @@ struct ComicSearch790: View {
                         .foregroundStyle(Ink.muted)
                 }
                 .buttonStyle(.plain)
+                .hit44(12)   // 818 清除钮命中区扩至约 44（视觉不变，同电子书搜索）
                 .accessibilityLabel("清空")
             }
         }

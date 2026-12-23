@@ -423,6 +423,7 @@ struct RadioGridPage: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.immediately)
+        .tapBlankDismissKeyboard801()   // 818 801 漏网：整理电台搜索框点空白收键盘（全部电台无搜索框时无副作用）
         .sheet(isPresented: $showMenu556) { menu671 }   // 671 三点贴底 290
         .background { RadioBackground() }   // 674 选择/浏览同一背景
         // 669 顶栏暖棕渐隐罩删除，背景透到顶
@@ -610,6 +611,7 @@ struct RadioGridPage: View {
                 .padding(.horizontal, 2)
                 .padding(.vertical, 4)
             }
+            .contentMargins(.bottom, 0, for: .scrollContent)   // 818 横滑不吃祖先底边距（同搜索页）
         }
     }
 
@@ -923,6 +925,7 @@ struct RadioOrganize557: View {
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .scrollDismissesKeyboard(.immediately)
+        .tapBlankDismissKeyboard801()   // 818 801 漏网：整理电台搜索框点空白收键盘
         .background { RadioBackground() }
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -995,6 +998,7 @@ struct RadioOrganize557: View {
                 }
                 .padding(.horizontal, 16)
             }
+            .contentMargins(.bottom, 0, for: .scrollContent)   // 818 横滑不吃祖先底边距
         }
     }
 
@@ -1361,6 +1365,7 @@ struct RadioFavoritesPage: View {
                 }
                 .padding(.horizontal, 20).padding(.bottom, 8)
             }
+            .contentMargins(.bottom, 0, for: .scrollContent)   // 818 横滑不吃祖先底边距
         }
     }
 
@@ -1503,7 +1508,7 @@ struct RadioSubsPage: View {
         VStack(spacing: 10) {
             Text("还没有订阅").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
             Text("添加一个 M3U / M3U8 链接，台名、台标和分组会一起读进来，之后可以随时刷新。")
-                .font(.footnote).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
+                .font(.system(size: 13)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)   // 818 footnote@large=13 固定字号
             Button { adding = true } label: {
                 Label("添加订阅", systemImage: "plus").font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(RadioStyle.goldInk)
@@ -2370,7 +2375,7 @@ struct RadioImportSheet: View {
     private var batchPage557: some View {
         VStack(spacing: 14) {
             TextEditor(text: $batchText)
-                .font(.footnote.monospaced())
+                .font(.system(size: 13, design: .monospaced))   // 818 footnote 等宽固定
                 .foregroundStyle(.white)
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 220)
@@ -2378,7 +2383,7 @@ struct RadioImportSheet: View {
                 .overlay(alignment: .topLeading) {
                     if batchText.isEmpty {
                         Text("每行一个：台名,地址\n或直接粘贴 M3U 内容")
-                            .font(.footnote).foregroundStyle(.white.opacity(0.45))
+                            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.45))   // 818 同上固定
                             .padding(.horizontal, 15).padding(.top, 18).allowsHitTesting(false)
                     }
                 }
@@ -2464,7 +2469,7 @@ struct RadioImportSheet: View {
                     Spacer(minLength: 8)
                     Text(cat).foregroundStyle(RadioVintage.cream.opacity(0.72))
                     Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
+                        .font(.system(size: 13, weight: .semibold))   // 818 footnote semibold 固定
                         .foregroundStyle(RadioVintage.cream.opacity(0.6))
                 }
             }
@@ -2789,15 +2794,24 @@ struct RadioSearchView: View {
             .dynamicTypeSize(.large)
         }
         .onAppear {
+            // 818 804 分类/关键词残留：保活页重进重置回空状态（原只能点「全部」恢复）
+            q = ""
+            category = nil
             history = UserDefaults.standard.stringArray(forKey: Self.historyKey) ?? []
             focused = true   // 804 进页弹键盘
         }
         .onChange(of: searchActive593) { _, on in
             // 593 保活页切回本频道搜索时 onAppear 不再触发，激活即聚焦（同 804 意图）
             if on {
+                q = ""            // 818 切回本频道搜索同样重置，不留上次分类残留
+                category = nil
                 history = UserDefaults.standard.stringArray(forKey: Self.historyKey) ?? []
                 focused = true
             }
+        }
+        .onChange(of: radio.stations.count) { _, _ in
+            // 818 当前分类被删空时自动回全部，不停在无结果的残留分类
+            if let c = category, !categories804.contains(c) { category = nil }
         }
         .task(id: radio.stations.map(\.name).joined(separator: "\n")) {
             let names: [String] = Array(Set(radio.stations.map(\.name)))
@@ -2861,6 +2875,7 @@ struct RadioSearchView: View {
                 }
                 .padding(.horizontal, 20)
             }
+            .contentMargins(.bottom, 0, for: .scrollContent)   // 818 横滑胶囊条不吃外层底 110（原胶囊与「N 个电台」间多 110 空白；页底 110 保留）
             .padding(.top, 14)
 
             RadioSectionHeader(title: "\(list.count) 个电台")

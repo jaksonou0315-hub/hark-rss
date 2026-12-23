@@ -2167,6 +2167,7 @@ struct LibrarySearchView: View {
     @EnvironmentObject var library: LibraryStore
     @Namespace private var detailNS      // 1.23.252 海报 ↔ 详情页 zoom 转场
     @State private var q = ""
+    @State private var path818 = NavigationPath()   // 818 推入页恢复原（深）环境判定
     @AppStorage("search.history") private var historyRaw = ""
     @State private var picks: [String] = []          // 推荐观看 item ids
 
@@ -2222,7 +2223,7 @@ struct LibrarySearchView: View {
     private var tileWidth: CGFloat { Device.isPad ? 130 : max(90, (UIScreen.main.bounds.width - 32 - 24) / 3) }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path818) {
             ZStack {
                 Color.white.ignoresSafeArea()   // 758 全局搜索白底（影视主页海报底不动；电子书搜索奶油另入口不动）
                 ScrollView {
@@ -2296,35 +2297,50 @@ struct LibrarySearchView: View {
             // .tint(.white) 白压白看不见；钉深 tint（浅色环境 primary=黑）。
             // 挂在 navigationDestination 之前，推入的详情页不继承此 tint。
             .tint(.black)   // 808 显式黑（primary 工具栏解析成白，取消钮白压白）
+            // 818 浅色环境只挂搜索根页（原挂整个 NavigationStack，推入的
+            // 详情/品牌/音乐全继承 light+白底标记串色）；推入页在 destination
+            // 处显式重置 dark/false 恢复原环境，preferred 按 path 切换见栈外
+            .environment(\.colorScheme, .light)   // 758 搜索页浅色外观
+            .environment(\.isWhitePage758, true)   // 809 手动白底补标记给 glassRows/共用件
+            .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/底栏深字
             .onChange(of: q) { _, _ in runSearch() }
             .onSubmit(of: .search) { remember(q) }
             .onAppear { if picks.isEmpty { shuffle() } }
             .onChange(of: library.items.count) { _, _ in if picks.isEmpty { shuffle() } }
             .fullScreenCover(item: $readOpen) { o in ReadingReaderHost(open: o) }
-            .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
+            // 818 推入页显式恢复原深色环境（详情自钉 preferred dark；
+            // 品牌/网格/音乐原被栈级 light 串色，音乐页内自覆环境不受影响）
+            .navigationDestination(for: LibraryItem.self) {
+                DetailView(itemId: $0.id)
+                    .environment(\.colorScheme, .dark)
+                    .environment(\.isWhitePage758, false)
+            }
             .detailRouteDestination()
             .navigationDestination(for: ShelfRoute.self) { r in
-                switch r {
-                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影" || t.hasSuffix(" · 电影") || t.hasSuffix(" · 动画电影")))
-                case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
-                case .buckets(let t, let b): BucketListView(title: t, buckets: b)
-                case .bl: ItemGridView(title: "BL", ids: [], bl: true)
-                case .marvel: ItemGridView(title: "漫威", ids: [], disney: true, studio: .marvel)
-                case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
-                case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
-                case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
-                case .short: BrandPageView(studio: .short)     // 1.23.172 和迪斯尼一样：大海报 + 分类行 + 顶部 logo
-                case .music: MusicHomeView()
-                case .brand(let b): BrandPageView(studio: b)
+                Group {
+                    switch r {
+                    case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影" || t.hasSuffix(" · 电影") || t.hasSuffix(" · 动画电影")))
+                    case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
+                    case .buckets(let t, let b): BucketListView(title: t, buckets: b)
+                    case .bl: ItemGridView(title: "BL", ids: [], bl: true)
+                    case .marvel: ItemGridView(title: "漫威", ids: [], disney: true, studio: .marvel)
+                    case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
+                    case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
+                    case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
+                    case .short: BrandPageView(studio: .short)     // 1.23.172 和迪斯尼一样：大海报 + 分类行 + 顶部 logo
+                    case .music: MusicHomeView()
+                    case .brand(let b): BrandPageView(studio: b)
+                    }
                 }
+                .environment(\.colorScheme, .dark)
+                .environment(\.isWhitePage758, false)
             }
             .searchSwipeBackRoot518()
             .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         }
-        .environment(\.colorScheme, .light)   // 758 搜索页浅色外观
-        .environment(\.isWhitePage758, true)   // 809 手动白底补标记给 glassRows/共用件
-        .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/状态栏深字（详情页自钉 dark 不串）
-        .preferredColorScheme(.light)   // 809 状态栏深字
+        // 818 preferred 是呈现级：根页在顶才 light（状态栏深字），推入页
+        // 切回 dark 恢复原环境；字号锁定/detailZoomNS 仍整栈（推入页也要）
+        .preferredColorScheme(path818.isEmpty ? .light : .dark)
         .dynamicTypeSize(.large)   // 809 字号锁定不跟系统文字大小变
         .environment(\.detailZoomNS, detailNS)
     }

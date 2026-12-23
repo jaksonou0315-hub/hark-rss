@@ -55,7 +55,7 @@ struct ArtistFilterBar: View {
                                 withAnimation(.snappy(duration: 0.28)) { selection = f }
                                 withAnimation { proxy.scrollTo(f, anchor: .center) }
                             }
-                            .accessibilityAddTraits(on ? .isSelected : [])
+                            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)   // 818
                     }
                 }
                 .padding(.horizontal, 20)   // 811 调用方负边距出血，首胶囊距屏边 20（用户原值）

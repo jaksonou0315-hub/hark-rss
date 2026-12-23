@@ -23,6 +23,7 @@ struct AlbumActionSheet: View {
     @ObservedObject private var regions = MusicRegions.shared
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var prefs = BookPrefs.shared
+    @State private var radioCacheNote818 = false   // 818 电台直播流不能缓存，点缓存给提示不静默失败
 
     private var tracks: [MusicTrack] { album.tracks }
     private var isRadio: Bool { tracks.contains(where: RadioStore.isRadio) }
@@ -110,6 +111,9 @@ struct AlbumActionSheet: View {
         .tint(.white)   // 809 二级页返回/标题白字（白页黑 tint 继承进来会黑压玻璃）
         .preferredColorScheme(.dark)
         .dynamicTypeSize(.large)   // 字号锁定
+        .alert("电台不能缓存", isPresented: $radioCacheNote818) {
+            Button("好", role: .cancel) {}
+        } message: { Text("电台是直播流，没有可下载的源文件，无法缓存到本机。") }
     }
 
     // MARK: 管理组（多选/移到/删除为用户原样；其余为原菜单条件功能件）
@@ -203,6 +207,10 @@ struct AlbumActionSheet: View {
                 .buttonStyle(.plain)
             if allCached {
                 quick("arrow.down.circle.dotted", "删缓存") { tracks.forEach { offline.remove($0) } }
+            } else if isRadio {
+                // 818 电台 download 会静默失败（无源文件），改提示且不关弹窗
+                Button { radioCacheNote818 = true } label: { quickLabel("arrow.down.circle", "缓存") }
+                    .buttonStyle(.plain)
             } else {
                 quick("arrow.down.circle", "缓存") { offline.download(tracks) }
             }
@@ -339,6 +347,9 @@ private struct AlbumLongPress807: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // 818 H6 同漫画 572：长按触发（弹窗已开）后禁用底层，手指松开不再
+            // 穿透推页/CoverFlow 播放暂停/取消收藏/勾选；弹窗关掉自动恢复
+            .disabled(actionAlbum != nil)
             .simultaneousGesture(
                 LongPressGesture(minimumDuration: 0.35, maximumDistance: 12)
                     .onEnded { _ in
@@ -346,6 +357,7 @@ private struct AlbumLongPress807: ViewModifier {
                         actionAlbum = album
                     }
             )
+            .accessibilityAction(named: "专辑操作") { actionAlbum = album }   // 818 VoiceOver 无长按等价动作补齐
             .sheet(item: $actionAlbum) { a in
                 AlbumActionSheet(album: a, onSelect: onSelect,
                                  unfavorite807: unfavorite807,

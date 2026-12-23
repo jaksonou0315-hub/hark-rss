@@ -235,8 +235,8 @@ private struct BioFullSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(text).font(.body).lineSpacing(5).textSelection(.enabled)
-                    if let source { Text("来源：" + source).font(.caption).foregroundStyle(.secondary) }
+                    Text(text).font(.system(size: 17)).lineSpacing(5).textSelection(.enabled)
+                    if let source { Text("来源：" + source).font(.system(size: 12)).foregroundStyle(.secondary) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20)
@@ -275,10 +275,10 @@ struct ArtistAboutCard: View {
                     Text("关于").musicSubSection597().padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 12)   // 606 .sec
                     VStack(alignment: .leading, spacing: 12) {
                         Button { full = true } label: {
-                            Text(t).font(.subheadline).lineSpacing(4).lineLimit(4).multilineTextAlignment(.leading)
+                            Text(t).font(.system(size: 15)).lineSpacing(4).lineLimit(4).multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .overlay(alignment: .bottomTrailing) {
-                                    Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(ink738)
+                                    Text("更多").font(.system(size: 15, weight: .semibold)).foregroundStyle(ink738)
                                         .padding(.leading, 18)
                                         .background(LinearGradient(colors: [.clear, scheme738 == .dark ? Color(white: 0.12) : Color(white: 0.88)], startPoint: .leading, endPoint: UnitPoint(x: 0.3, y: 0.5)))
                                 }
@@ -296,7 +296,7 @@ struct ArtistAboutCard: View {
                     .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: ink738.opacity(0.06), clear: true, rim: false) }   // 606 .list 同款
                     .padding(.horizontal, 16)
                     Text("来源：" + ([r?.source].compactMap { $0 } + (f.born != nil || f.genres != nil ? ["MusicBrainz"] : [])).joined(separator: " · "))
-                        .font(.caption2).foregroundStyle(ink738.opacity(0.45)).padding(.horizontal, 20).padding(.top, 8)
+                        .font(.system(size: 11)).foregroundStyle(ink738.opacity(0.45)).padding(.horizontal, 20).padding(.top, 8)
                 }
                 .sheet(isPresented: $full) { BioFullSheet(title: ArtistAlias.display(name), text: t, source: r?.source).sheetSize623(.fixed, corner787: 38) }
             }
@@ -305,8 +305,8 @@ struct ArtistAboutCard: View {
     }
     private func fact(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(k).font(.caption).foregroundStyle(ink738.opacity(0.5))
-            Text(v).font(.subheadline.weight(.medium))
+            Text(k).font(.system(size: 12)).foregroundStyle(ink738.opacity(0.5))
+            Text(v).font(.system(size: 15, weight: .medium))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -326,9 +326,9 @@ struct AlbumBlurb: View {
             if let t = r?.text {
                 Button { full = true } label: {
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
-                        Text(t).font(.subheadline).foregroundStyle(ink739.opacity(0.8)).lineLimit(2).lineSpacing(3)   // 739 741 恢复被注释吞的截断
+                        Text(t).font(.system(size: 15)).foregroundStyle(ink739.opacity(0.8)).lineLimit(2).lineSpacing(3)   // 739 741 恢复被注释吞的截断
                             .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                        Text("更多").font(.subheadline.weight(.semibold)).foregroundStyle(ink739)   // 739
+                        Text("更多").font(.system(size: 15, weight: .semibold)).foregroundStyle(ink739)   // 739
                     }
                 }
                 .buttonStyle(.plain)

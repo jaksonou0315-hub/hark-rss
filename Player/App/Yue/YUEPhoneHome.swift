@@ -60,8 +60,11 @@ struct YUEPhoneHome: View {
                     footer750: { AnyView(goalCard733) },
                     onScrollY797: { y in
                         // 797 胶囊随滚动同速上移（ReadingChannel 读偏移），衬底滚过40渐显
-                        if ReadingRoot790.shared.ebookScroll797 != y {
-                            ReadingRoot790.shared.ebookScroll797 = y
+                        // 818 节流：偏移已取整到 pt，再只在变化 ≥2pt 或到顶/全出屏时写
+                        // Published（原逐 pt 写触发整页重绘）；停在奇数 pt 时胶囊差 1pt 不可见
+                        let cur = ReadingRoot790.shared.ebookScroll797
+                        if y == 0 || y >= 52 || abs(y - cur) >= 2 {
+                            if cur != y { ReadingRoot790.shared.ebookScroll797 = y }
                         }
                         let v = y > 40
                         if v != scrolled797 { withAnimation(.easeOut(duration: 0.2)) { scrolled797 = v } }
@@ -101,7 +104,15 @@ struct YUEPhoneHome: View {
         }
         .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
         .sheet(isPresented: $editingGoal) { YUEGoalSettings().dynamicTypeSize(.large) }   // 726 fit 奶油底在 YUEGoalSettings 内统一
-        .onAppear { library.objectWillChange.send() }
+        .onAppear {
+            library.objectWillChange.send()
+            // 818 空态不走滚动上报：滚后删空/空态进页时偏移残留会把胶囊顶出屏点不到，空态上报 0
+            if library.books.isEmpty { resetScroll818() }
+        }
+        .onChange(of: library.books.isEmpty) { _, empty in
+            if empty { resetScroll818() }   // 818 滚后删空同上，胶囊回顶
+        }
+        .onDisappear { resetScroll818() }   // 818 分屏切 iPad/推子页/退出时不留残留偏移（回主页滚动一动即按真实偏移恢复）
         .alert("从阅读库移除《\(pendingRemove737?.title ?? "")》？", isPresented: Binding(
             get: { pendingRemove737 != nil },
             set: { if !$0 { pendingRemove737 = nil } })) {
@@ -113,6 +124,12 @@ struct YUEPhoneHome: View {
         } message: {
             Text("只从阅读库移除，不删源文件。")
         }
+    }
+
+    /// 818 滚动偏移清零：胶囊回顶 + 顶部衬底收起
+    private func resetScroll818() {
+        if ReadingRoot790.shared.ebookScroll797 != 0 { ReadingRoot790.shared.ebookScroll797 = 0 }
+        if scrolled797 { scrolled797 = false }
     }
 
     // MARK: 613 三点底部弹窗（798 顶栏经 studyChrome menuButton 触发，弹窗本体不变）
@@ -250,21 +267,21 @@ struct YUEPhoneHome: View {
     private var emptyCard: some View {
         VStack(spacing: 12) {
             Image(systemName: "books.vertical").font(.system(size: 46)).foregroundStyle(Self.accent612)
-            Text("还没有电子书").font(.headline)
+            Text("还没有电子书").font(.system(size: 17, weight: .semibold))   // 818 语义字号改固定（headline@large=17 semibold，字号锁定）
             Text("从「文件」导入，或到「文件源」里长按放电子书的文件夹，选「添加到阅读库」→「电子书」。支持 EPUB、PDF 和 TXT。")
-                .font(.footnote)
+                .font(.system(size: 13))   // 818 footnote@large=13 固定
                 .foregroundStyle(Self.sub612)
                 .multilineTextAlignment(.center)
             HStack(spacing: 10) {
                 Button { importing = true } label: {
                     Label("从「文件」导入", systemImage: "folder")
-                        .font(.footnote.weight(.medium))
+                        .font(.system(size: 13, weight: .medium))   // 818 footnote medium 固定
                         .padding(.horizontal, 14).padding(.vertical, 9)
                 }
                 .glass(in: Capsule(), interactive: true).hit44(4)   // 663 空态胶囊约36扩命中区
                 Button { showWiFi = true } label: {
                     Label("Wi‑Fi 传书", systemImage: "wifi")
-                        .font(.footnote.weight(.medium))
+                        .font(.system(size: 13, weight: .medium))   // 818 footnote medium 固定
                         .padding(.horizontal, 14).padding(.vertical, 9)
                 }
                 .glass(in: Capsule(), interactive: true).hit44(4)   // 663 空态胶囊约36扩命中区
