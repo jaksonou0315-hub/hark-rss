@@ -2039,15 +2039,15 @@ struct MangaFavoritesView: View {
         .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
     }
 
-    private func favGridCell(_ b: Book) -> some View {
-        Group {
-            if managing {
-                Button { toggleSelect(b) } label: { favGridLabel(b) }.buttonStyle(.plain)
-            } else {
-                NavigationLink(value: MYZZoom.route(b.id, "mfavpage")) { favGridLabel(b) }.buttonStyle(.plain)
-            }
+    @ViewBuilder private func favGridCell(_ b: Book) -> some View {
+        // D批：选择（管理）模式不挂长按菜单——「移出收藏」与底部管理条重复，
+        // 同书架批量管理/影视多选/电台选择口径；退出管理后长按菜单照旧
+        if managing {
+            Button { toggleSelect(b) } label: { favGridLabel(b) }.buttonStyle(.plain)
+        } else {
+            NavigationLink(value: MYZZoom.route(b.id, "mfavpage")) { favGridLabel(b) }.buttonStyle(.plain)
+                .contextMenu { favMenu(b) }
         }
-        .contextMenu { favMenu(b) }
     }
 
     private func favGridLabel(_ b: Book) -> some View {
@@ -2105,14 +2105,13 @@ struct MangaFavoritesView: View {
     private var favList: some View {
         VStack(spacing: 10) {
             ForEach(shown) { b in
-                Group {
-                    if managing {
-                        Button { toggleSelect(b) } label: { favListLabel(b) }.buttonStyle(.plain)
-                    } else {
-                        NavigationLink(value: MYZZoom.route(b.id, "mfavlist")) { favListLabel(b) }.buttonStyle(.plain)
-                    }
+                // D批：选择（管理）模式不挂长按菜单（同 favGridCell）
+                if managing {
+                    Button { toggleSelect(b) } label: { favListLabel(b) }.buttonStyle(.plain)
+                } else {
+                    NavigationLink(value: MYZZoom.route(b.id, "mfavlist")) { favListLabel(b) }.buttonStyle(.plain)
+                        .contextMenu { favMenu(b) }
                 }
-                .contextMenu { favMenu(b) }
             }
         }
     }

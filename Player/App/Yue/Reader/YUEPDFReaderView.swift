@@ -115,6 +115,7 @@ struct YUEPDFReaderView: View {
                         bottomButton("list.bullet", "目录") { showTOC = true }
                             .popover(isPresented: $showTOC, arrowEdge: .bottom) {
                                 outline
+                                    .dynamicTypeSize(.large)
                                     .yueReaderPopover446(idealWidth: 400, minHeight: 520)
                                     .sheetSize623(.fixed)   // 623 固定62%可上拉large
                             }

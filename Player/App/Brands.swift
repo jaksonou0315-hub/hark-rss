@@ -61,28 +61,6 @@ struct ShortDramaLogoCard: View {
     }
 }
 
-/// 斜条：把宽度平均分成 count 段，顶边比底边向右错开 slant
-struct DiagonalBand: Shape {
-    let index: Int
-    let count: Int
-    let slant: CGFloat
-    static func centerX(index: Int, count: Int, width: CGFloat) -> CGFloat {
-        width / CGFloat(count) * (CGFloat(index) + 0.5)
-    }
-    func path(in r: CGRect) -> Path {
-        let seg = r.width / CGFloat(count)
-        func x(_ i: Int) -> CGFloat { r.minX + seg * CGFloat(i) }
-        let l = index == 0 ? r.minX - slant : x(index)
-        let rt = index == count - 1 ? r.maxX + slant : x(index + 1)
-        var p = Path()
-        p.move(to: CGPoint(x: l + slant / 2, y: r.minY))
-        p.addLine(to: CGPoint(x: rt + slant / 2, y: r.minY))
-        p.addLine(to: CGPoint(x: rt - slant / 2, y: r.maxY))
-        p.addLine(to: CGPoint(x: l - slant / 2, y: r.maxY))
-        p.closeSubpath()
-        return p
-    }
-}
 
 /// 品牌专属页
 struct BrandPageView: View {

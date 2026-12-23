@@ -8,16 +8,20 @@ import SwiftUI
 // 390 设计宽等比缩放 S750（原 S 改名防撞，Ink 与漫画 Ink 撞名改 EbookInk750，
 // Size/TextStyle/HeroMetrics/各 Section 同加 750 后缀；Color(hex:) 工程已有不重复定义）。
 // 数据真实：书架数=library.books、最近阅读=lastRead 倒序、精选=收藏优先否则书架书、
-// 无评分字段不造星级（收藏显已收藏）、无通知不造角标（铃铛接原三点菜单：导入/Wi-Fi/
-// 刷新/书架/收藏/继续/阅读目标/联网补全，功能不丢）；分类无字段，点按进书架。
-// 旧主页 hero733/EbookHero736 主页调用删除（书架仍用 EbookHero736 猫图，不动）。
+// 无评分字段不造星级（收藏显已收藏）、无通知不造铃铛（右上三点接原菜单：导入/Wi-Fi/
+// 刷新/书架/收藏/继续/阅读目标/联网补全，功能不丢）；四格为阅读状态筛选，带筛选进书架。
+// 旧主页 hero733/736 猫图与 720 三图零调用已清理（收藏页 720 图保留）。
 
 enum EbookScale750 {
     static let designWidth: CGFloat = 390
-    static var factor: CGFloat = {
-        let w = UIScreen.main.bounds.width
-        return min(max(w / designWidth, 0.82), 1.15)
-    }()
+    /// 按当前窗口宽算（iPad 分屏/台前调度时 UIScreen 是整屏宽，会把 320 窄窗按
+    /// 全屏比例放大溢出）；每次取都重算，窗口尺寸变了比例跟着变。
+    /// S750 只在主线程 UI 里调用，assumeIsolated 取 Device.windowSize。
+    static var factor: CGFloat {
+        let w = MainActor.assumeIsolated { Device.windowSize.width }
+        let width = w > 0 ? w : UIScreen.main.bounds.width
+        return min(max(width / designWidth, 0.82), 1.15)
+    }
 }
 @inline(__always) func S750(_ v: CGFloat) -> CGFloat { v * EbookScale750.factor }
 
@@ -36,59 +40,63 @@ enum EbookInk750 {
 }
 
 enum EbookSize750 {
-    static let margin: CGFloat = S750(20)
-    static let sectionGap: CGFloat = S750(28)
-    static let headerToContent: CGFloat = S750(12)
-    static let shelfIcon: CGFloat = S750(44)
-    static let shelfRadius: CGFloat = S750(20)
-    static let recentCard = CGSize(width: S750(300), height: S750(176))
-    static let recentCover = CGSize(width: S750(100), height: S750(144))
-    static let recentRadius: CGFloat = S750(20)
-    static let recentSpacing: CGFloat = S750(12)
-    static let progressHeight: CGFloat = S750(4)
-    static let pillButton = CGSize(width: S750(128), height: S750(36))
-    static let featuredCover = CGSize(width: S750(104), height: S750(156))
-    static let featuredSpacing: CGFloat = S750(19)
-    static let coverRadius: CGFloat = S750(8)
-    static let categoryTile = CGSize(width: S750(77), height: S750(84))
-    static let categorySpacing: CGFloat = S750(14)
-    static let categoryIcon: CGFloat = S750(26)
-    static let tileRadius: CGFloat = S750(18)
-    static let contentBottomInset: CGFloat = S750(110)
+    static var margin: CGFloat { S750(20) }
+    static var sectionGap: CGFloat { S750(28) }
+    static var headerToContent: CGFloat { S750(12) }
+    static var shelfIcon: CGFloat { S750(44) }
+    static var shelfRadius: CGFloat { S750(20) }
+    static var recentCard: CGSize { CGSize(width: S750(300), height: S750(176)) }
+    static var recentCover: CGSize { CGSize(width: S750(100), height: S750(144)) }
+    static var recentRadius: CGFloat { S750(20) }
+    static var recentSpacing: CGFloat { S750(12) }
+    static var progressHeight: CGFloat { S750(4) }
+    static var pillButton: CGSize { CGSize(width: S750(128), height: S750(36)) }
+    static var featuredCover: CGSize { CGSize(width: S750(104), height: S750(156)) }
+    static var featuredSpacing: CGFloat { S750(19) }
+    static var coverRadius: CGFloat { S750(8) }
+    static var categoryTile: CGSize { CGSize(width: S750(77), height: S750(84)) }
+    static var categorySpacing: CGFloat { S750(14) }
+    static var categoryIcon: CGFloat { S750(26) }
+    static var tileRadius: CGFloat { S750(18) }
+    static var contentBottomInset: CGFloat { S750(110) }
 }
 
 enum EbookText750 {
-    static let heroTitle = Font.system(size: S750(26), weight: .bold, design: .serif)
-    static let heroSub   = Font.system(size: S750(15), design: .serif).italic()
-    static let section   = Font.system(size: S750(20), weight: .bold, design: .serif)
-    static let cardTitle = Font.system(size: S750(18), weight: .semibold)
-    static let bookTitle = Font.system(size: S750(15), weight: .semibold)
-    static let meta      = Font.system(size: S750(13))
-    static let button    = Font.system(size: S750(15), weight: .semibold)
+    static var heroTitle: Font { Font.system(size: S750(26), weight: .bold, design: .serif) }
+    static var heroSub: Font { Font.system(size: S750(15), design: .serif).italic() }
+    static var section: Font { Font.system(size: S750(20), weight: .bold, design: .serif) }
+    static var cardTitle: Font { Font.system(size: S750(18), weight: .semibold) }
+    static var bookTitle: Font { Font.system(size: S750(15), weight: .semibold) }
+    static var meta: Font { Font.system(size: S750(13)) }
+    static var button: Font { Font.system(size: S750(15), weight: .semibold) }
 }
 
 enum HeroMetrics750 {
     static let imageAspect: CGFloat = 521.0 / 390.0
-    static let titleTop: CGFloat = S750(88)
-    static let bellCenterY: CGFloat = S750(82)
-    static let bellSize: CGFloat = S750(36)
-    static let bellTrailing: CGFloat = S750(9)
-    static let shelfTop: CGFloat = S750(196)     // 和书架页数字卡同一位置
-    static let shelfHeight: CGFloat = S750(72)    // 和书架页数字卡同高
-    static let imageShift: CGFloat = S750(44)     // 头图上移量，两页一致
-    static let fadeStart: CGFloat = S750(230)     // 从这里开始渐变成底色，两页一致
-    static let fadeLength: CGFloat = S750(80)
+    static var titleTop: CGFloat { S750(88) }
+    static var bellCenterY: CGFloat { S750(82) }
+    static var bellSize: CGFloat { S750(36) }
+    static var bellTrailing: CGFloat { S750(9) }
+    static var shelfTop: CGFloat { S750(196) }     // 和书架页数字卡同一位置
+    static var shelfHeight: CGFloat { S750(72) }    // 和书架页数字卡同高
+    static var imageShift: CGFloat { S750(44) }     // 头图上移量，两页一致
+    static var fadeStart: CGFloat { S750(230) }     // 从这里开始渐变成底色，两页一致
+    static var fadeLength: CGFloat { S750(80) }
 }
 
+/// 首页四格：书模型没有文学/小说/历史分类字段，原四格点哪格都进同一书架是假入口；
+/// 改成书架真实存在的阅读状态筛选（filterIndex 与书架 shelfFilters 同序：
+/// 0全部/1在读/2已读/3想读），点按带筛选进书架。
 struct EbookCategory750: Identifiable, Hashable {
     let id: String
     var name: String
     var systemImage: String
+    var filterIndex: Int
     static let all: [EbookCategory750] = [
-        .init(id: "lit", name: "文学", systemImage: "book.closed"),
-        .init(id: "novel", name: "小说", systemImage: "star"),
-        .init(id: "history", name: "历史", systemImage: "graduationcap"),
-        .init(id: "all", name: "全部", systemImage: "square.grid.2x2")
+        .init(id: "all", name: "全部", systemImage: "square.grid.2x2", filterIndex: 0),
+        .init(id: "reading", name: "在读", systemImage: "book", filterIndex: 1),
+        .init(id: "done", name: "已读", systemImage: "checkmark.circle", filterIndex: 2),
+        .init(id: "want", name: "想读", systemImage: "book.closed", filterIndex: 3)
     ]
 }
 
@@ -97,6 +105,8 @@ struct EbookHomeView750: View {
     @EnvironmentObject var library: YUELibrary
     var recent: [YUEBook]
     var featured: [YUEBook]
+    /// 精选区真标题：有收藏显「我的收藏」，否则只是书架书显「书架书籍」，不冒充精选推荐
+    var featuredTitle: String = "书架书籍"
     var onShelf: () -> Void = {}
     var onBell: () -> Void = {}
     var onRead: (YUEBook) -> Void = { _ in }
@@ -110,13 +120,13 @@ struct EbookHomeView750: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: EbookSize750.sectionGap) {
-                EbookHeroHeader750(shelfCount: library.books.count, onShelf: onShelf, onBell: onBell)
+                EbookHeroHeader750(shelfCount: library.shelfBookCount, onShelf: onShelf, onBell: onBell)   // 示例书不计入书架数
                 if !recent.isEmpty {
                     RecentSection750(books: recent, onRead: onRead, onSeeAll: onSeeAllRecent,
                                      onToggleFavorite: onToggleFavorite, onRemove: onRemove)
                 }
                 if !featured.isEmpty {
-                    FeaturedSection750(books: featured, onSeeAll: onSeeAllFeatured,
+                    FeaturedSection750(title: featuredTitle, books: featured, onSeeAll: onSeeAllFeatured,
                                        onToggleFavorite: onToggleFavorite, onRemove: onRemove)
                 }
                 CategorySection750(categories: EbookCategory750.all, onTap: onCategory)
@@ -209,7 +219,8 @@ struct BellButton750: View {
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: "bell")
+            // 无通知数据，铃铛会误导成消息入口；本钮实际是更多菜单，图标改三点
+            Image(systemName: "ellipsis")
                 .font(.system(size: S750(16), weight: .medium))
                 .foregroundStyle(EbookInk750.primary)
                 .frame(width: HeroMetrics750.bellSize, height: HeroMetrics750.bellSize)
@@ -339,6 +350,7 @@ struct ProgressBar750: View {
 }
 
 struct FeaturedSection750: View {
+    var title: String = "书架书籍"
     var books: [YUEBook]
     var onSeeAll: () -> Void
     var onToggleFavorite: (YUEBook) -> Void
@@ -346,7 +358,7 @@ struct FeaturedSection750: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: EbookSize750.headerToContent) {
-            SectionHeader750(title: "精选推荐", action: onSeeAll)
+            SectionHeader750(title: title, action: onSeeAll)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: EbookSize750.featuredSpacing) {
                     ForEach(books) { book in
@@ -403,7 +415,7 @@ struct CategorySection750: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: EbookSize750.headerToContent) {
-            SectionHeader750(title: "分类导航", action: nil)
+            SectionHeader750(title: "阅读状态", action: nil)
             HStack(spacing: EbookSize750.categorySpacing) {
                 ForEach(categories.prefix(4)) { c in
                     Button { onTap(c) } label: {

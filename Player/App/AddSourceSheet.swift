@@ -69,9 +69,9 @@ struct AddSourceSheet: View {
             }
             .containerBackground(.clear, for: .navigation)
         }
-        .background { VideoSharedBackdrop565() }   // 686 背景随影视主页
+        .whitePage758()   // 758 添加来源白底
         .sheetSize623(.fixed)   // 623 固定62%可上拉large
-        .presentationBackground { VideoSharedBackdrop565() }   // 686 呈现底随影视主页
+        .presentationBackground { Color.white }   // 758 sheet 呈现底白
     }
 
     @ViewBuilder private func rows(_ ks: [SourceKind]) -> some View {

@@ -58,7 +58,7 @@ struct SubpageScaffold696<Content: View>: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title)
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                         .padding(.top, 8)
@@ -78,7 +78,7 @@ struct SubpageScaffold696<Content: View>: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .glass(in: Circle(), interactive: true)
                     .contentShape(Circle())
@@ -135,10 +135,10 @@ struct MetadataSettingsView: View {
                     PlainRow687(title: "缓存大小") {
                         HStack(spacing: 6) {
                             Text(ByteCountFormatter.string(fromByteCount: cacheBytes, countStyle: .file))
-                                .foregroundStyle(.white.opacity(0.5))
+                                .foregroundStyle(.primary.opacity(0.5))
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.35))
+                                .foregroundStyle(.primary.opacity(0.35))
                         }
                     }
                     .contentShape(Rectangle())

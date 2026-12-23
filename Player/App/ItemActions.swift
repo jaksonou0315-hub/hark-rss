@@ -205,7 +205,7 @@ struct DownloadsView: View {
     // record/progress key（LibraryFile.id）→ 海报与季集，真实片库反查
     @State private var meta702: [String: (poster: URL?, label: String)] = [:]
 
-    private let cardFill702 = Color(white: 0.16).opacity(0.85)
+    private let cardFill702 = Color(white: 0.96)   // 758 白底浅灰卡
     private var records702: [DownloadRecord] { dl.records.values.sorted { $0.at > $1.at } }
     private var freeBytes702: Int64 {
         let v = try? URL(fileURLWithPath: NSHomeDirectory())
@@ -219,7 +219,7 @@ struct DownloadsView: View {
             List {
                 Text("下载管理")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(maxWidth: .infinity)
                     .frame(height: 56)
                     .padding(.top, 8)
@@ -231,18 +231,18 @@ struct DownloadsView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text("已下载").font(.system(size: 17)).foregroundStyle(.white)
+                            Text("已下载").font(.system(size: 17)).foregroundStyle(.primary)
                             Spacer()
                             Text(fmt702(dl.totalBytes))
                                 .font(.system(size: 17).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.6))
+                                .foregroundStyle(.primary.opacity(0.6))
                         }
                         ProgressView(value: Double(dl.totalBytes),
                                      total: Double(max(dl.totalBytes + freeBytes702, 1)))
                             .tint(.green)
                         Text("\(UIDevice.current.model) 可用 \(fmt702(freeBytes702))")
                             .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.45))
+                            .foregroundStyle(.primary.opacity(0.45))
                             .frame(maxWidth: .infinity)
                     }
                     .padding(.vertical, 6)
@@ -265,16 +265,16 @@ struct DownloadsView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(meta702[k]?.label ?? "正在下载")
                                         .font(.system(size: 16, weight: .medium))
-                                        .foregroundStyle(.white).lineLimit(1)
+                                        .foregroundStyle(.primary).lineLimit(1)
                                     ProgressView(value: dl.progress[k] ?? 0).tint(.green)
                                 }
                                 Spacer(minLength: 8)
                                 Text("\(Int((dl.progress[k] ?? 0) * 100))%")
                                     .font(.system(size: 14).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.5))
+                                    .foregroundStyle(.primary.opacity(0.5))
                                 Button(role: .destructive) { dl.cancel(k) } label: {
                                     Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(.white.opacity(0.5))
+                                        .foregroundStyle(.primary.opacity(0.5))
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("取消下载")
@@ -286,9 +286,9 @@ struct DownloadsView: View {
                             }
                         }
                         .listRowBackground(cardFill702)
-                        .listRowSeparatorTint(.white.opacity(0.08))
+                        .listRowSeparatorTint(.black.opacity(0.08))
                     } header: {
-                        Text("下载中").foregroundStyle(.white.opacity(0.55))
+                        Text("下载中").foregroundStyle(.primary.opacity(0.55))
                     }
                 }
 
@@ -311,24 +311,24 @@ struct DownloadsView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(r.title)
                                         .font(.system(size: 16, weight: .medium))
-                                        .foregroundStyle(.white).lineLimit(1)
+                                        .foregroundStyle(.primary).lineLimit(1)
                                     Text(subtitle702(r))
                                         .font(.system(size: 13))
-                                        .foregroundStyle(.white.opacity(0.5))
+                                        .foregroundStyle(.primary.opacity(0.5))
                                         .lineLimit(1)
                                 }
                                 Spacer(minLength: 8)
                                 Text(fmt702(r.size))
                                     .font(.system(size: 14).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.5))
+                                    .foregroundStyle(.primary.opacity(0.5))
                             }
                             .padding(.vertical, 4)
                         }
                         .onDelete { idx in idx.map { records702[$0].id }.forEach { dl.delete($0) } }
                         .listRowBackground(cardFill702)
-                        .listRowSeparatorTint(.white.opacity(0.08))
+                        .listRowSeparatorTint(.black.opacity(0.08))
                     } header: {
-                        Text("已下载 · \(records702.count) 个").foregroundStyle(.white.opacity(0.55))
+                        Text("已下载 · \(records702.count) 个").foregroundStyle(.primary.opacity(0.55))
                     } footer: { footer702 }
                 }
 
@@ -352,7 +352,7 @@ struct DownloadsView: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .glass(in: Circle(), interactive: true)
                     .contentShape(Circle())
@@ -371,7 +371,7 @@ struct DownloadsView: View {
     private var footer702: some View {
         Text("播放进度和在线播放共用。左滑可删除。")
             .font(.system(size: 13))
-            .foregroundStyle(.white.opacity(0.45))
+            .foregroundStyle(.primary.opacity(0.45))
     }
 
     private func poster702(_ id: String, title: String) -> some View {
@@ -487,8 +487,8 @@ struct EditInfoView: View {
                 .padding(16)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background { VideoSharedBackdrop565() }   // 689 编辑信息背景随影视主页（686 漏网，原海军蓝 VideoBackdrop）
-            .presentationBackground { VideoSharedBackdrop565() }   // 689 sheet 呈现底同随主页
+            .whitePage758()   // 758 编辑信息白底
+            .presentationBackground { Color.white }   // 758 sheet 呈现底白
             .navigationTitle("编辑信息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -579,7 +579,7 @@ struct EditInfoView: View {
     }
 
     private func chip(_ t: String) -> some View {
-        Text(t).font(.subheadline.weight(.medium)).foregroundStyle(.white)
+        Text(t).font(.subheadline.weight(.medium)).foregroundStyle(.white)   // 758 绿钮白字保留
             .lineLimit(1).minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity).frame(height: 32)
             .background(Color.green, in: RoundedRectangle(cornerRadius: 6))
@@ -643,7 +643,7 @@ struct NumberGridPicker: View {
                                 Text(n == 0 && unit == "季" ? "特别篇" : "\(n)").lineLimit(1).minimumScaleFactor(0.7).font(.body.monospacedDigit().weight(n == current ? .bold : .regular))
                                     .frame(maxWidth: .infinity).frame(height: 44)
                                     .foregroundStyle(n == current ? .white : .primary)
-                                    .background(n == current ? Color.green : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                                    .background(n == current ? Color.green : SourceInk759.card, in: RoundedRectangle(cornerRadius: 8))   // 白底未选格浅灰卡
                             }
                             .buttonStyle(.plain).id(n)
                         }
@@ -652,13 +652,13 @@ struct NumberGridPicker: View {
                 }
                 .onAppear { proxy.scrollTo(current, anchor: .center) }
             }
-            .background { VideoSharedBackdrop565() }   // 689 选季/选集背景随影视主页（原无背景系统底）
+            .whitePage758()   // 选季/选集改白底（原随影视主页海报底）
             .navigationTitle(title + " · 共 \(max(count, 1)) " + unit)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
         }
         .sheetSize623(.fixed)   // 623 含导航栈/列表归fixed   // 605 选季1行约140不再空190
-        .presentationBackground { VideoSharedBackdrop565() }   // 689 sheet 呈现底随影视主页
+        .presentationBackground(.white)   // sheet 呈现底白
     }
 }
 
@@ -685,7 +685,7 @@ struct NamingRulesView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }.glassRows() }.videoHomeBackdrop685()   // 689 命名规则背景随影视主页（686 漏网）
-            .presentationBackground { VideoSharedBackdrop565() }   // 689 sheet 呈现底同随主页
+            .presentationBackground { Color.white }   // 758 命名规则呈现底白
             .navigationTitle("命名规则")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

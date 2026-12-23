@@ -118,6 +118,8 @@ struct DriveFolderPicker: View {
                 }
                 .safeAreaInset(edge: .bottom) { bottomBar }
         }
+        .whitePage758()   // backdrop 提根部：整栈白底/浅色/字号锁定，子目录页不再各挂
+        .presentationBackground(.white)   // sheet 呈现底白
         .environmentObject(model)
         .environmentObject(SourceStore.shared)
         .interactiveDismissDisabled(!model.picked.isEmpty)
@@ -154,7 +156,7 @@ struct DriveFolderPicker: View {
             .padding(.horizontal, 16)
         }
         .padding(.vertical, 10)
-        .glass(in: Rectangle(), tint: NeutralNavy447.top.opacity(0.35)) // 液态玻璃 2.0 清玻璃底栏（原 .bar Material）
+        .glass(in: Rectangle(), tint: Color.black.opacity(0.05))   // 758 白底底栏淡灰玻璃 // 液态玻璃 2.0 清玻璃底栏（原 .bar Material）
     }
 }
 
@@ -181,7 +183,7 @@ private struct PickerDirList: View {
                     ForEach(dirs) { d in row(d) }
                 }
             }
-        }.glassRows() }.videoHomeBackdrop685()
+        }.glassRows() }.scrollContentBackground(.hidden)   // 白底由根部 whitePage758 提供
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task { if dirs.isEmpty { await load() } }
@@ -247,7 +249,7 @@ private struct PickerDirList: View {
                 }
             }
         }
-        .listRowBackground(on ? Color.accentColor.opacity(0.08) : nil)
+        .listRowBackground(on ? Color.accentColor.opacity(0.08) : SourceInk759.card)   // 未选态浅灰卡（原 nil 露系统底）
     }
 
     private func load() async {

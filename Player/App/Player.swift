@@ -747,7 +747,6 @@ struct PlayerView: View {
     @AppStorage("ctl.btnSub") private var btnSub = true
     @AppStorage("ctl.btnAudio") private var btnAudio = true
     @AppStorage("ctl.btnSpeed") private var btnSpeed = true
-    @AppStorage("ctl.btnSkipMarks") private var btnMarks = true
     @AppStorage("av.fill") private var fillMode = 0
     @AppStorage("av.followVideo") private var followVideo = true
     @State private var locked = false
@@ -1261,21 +1260,6 @@ struct PlayerView: View {
         .font(.system(size: 13)).padding(.horizontal, 12).frame(minHeight: 36).contentShape(Rectangle())
     }
 
-    private var subtitleMenu: some View {
-        Button { trackSheet = .subtitle; hideTask?.cancel() } label: {
-            Image(systemName: "captions.bubble").frame(width: 40, height: 40)
-        }
-        .glass(in: Circle(), interactive: true)
-        .accessibilityLabel("字幕").hit44(2)
-    }
-
-    private var audioMenu: some View {
-        Button { trackSheet = .audio; hideTask?.cancel() } label: {
-            Image(systemName: "waveform").frame(width: 40, height: 40)
-        }
-        .glass(in: Circle(), interactive: true)
-        .accessibilityLabel("音轨").hit44(2)
-    }
 
     private var speedMenu: some View {
         LockedMenu {
@@ -1381,23 +1365,6 @@ struct PlayerView: View {
         c.engine.saveSnapshot { ok in flash(ok ? "截图已保存到相册" : "截图失败") }
     }
 
-    private var marksMenu: some View {
-        LockedMenu {
-            Button { ManualSegments.setIntroEnd(c.segKey, c.timeMs); c.reloadSegments(); flash("已把当前位置设为片头结束") } label: {
-                Label("当前位置设为片头结束", systemImage: "forward.frame")
-            }
-            Button { ManualSegments.setCreditsFromEnd(c.segKey, max(0, c.lengthMs - c.timeMs)); c.reloadSegments(); flash("已把当前位置设为片尾开始") } label: {
-                Label("当前位置设为片尾开始", systemImage: "backward.frame")
-            }
-            Button(role: .destructive) { ManualSegments.clear(c.segKey); c.reloadSegments(); flash("已清除手动片头片尾") } label: {
-                Label("清除手动片头片尾", systemImage: "xmark.circle")
-            }
-        } label: {
-            Image(systemName: "forward.end.alt").frame(width: 40, height: 40)
-        }
-        .glass(in: Circle(), interactive: true)
-        .accessibilityLabel("跳过片头片尾").hit44(2)
-    }
     static func seekIcon(_ base: String, _ s: Int) -> String {
         [5, 10, 15, 30, 45, 60].contains(s) ? "\(base).\(s)" : base
     }

@@ -392,7 +392,7 @@ struct PodcastAddFlow: View {
                 .accessibilityLabel("如何获取链接")
             }
         }
-        .sheet(isPresented: $showHelp) { PodLinkHelpSheet().sheetSize623(.fixed) }
+        .sheet(isPresented: $showHelp) { PodLinkHelpSheet() }   // 档位只在 PodLinkHelpSheet 内 .fit 一处（原外层 .fixed 与内层 .fit 双档冲突）
         .sheet(item: $result676) { r in
             PodcastImportResult676View(result: r,
                 onPlay: { result676 = nil; startListening() },

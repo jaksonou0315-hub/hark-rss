@@ -15,11 +15,6 @@ enum HomeStyle {
 
 // MARK: - Groupings
 
-struct Shelf: Identifiable, Hashable {
-    var id: String { title }
-    var title: String
-    var items: [LibraryItem]
-}
 
 struct Bucket: Identifiable, Hashable {
     var id: String { name }
@@ -53,7 +48,6 @@ struct ContinueEntry: Identifiable {
 enum Groupings {
     static func isDoc(_ i: LibraryItem) -> Bool { (i.genres ?? []).contains { $0.contains("纪录") || $0 == "Documentary" } }
     static func isVariety(_ i: LibraryItem) -> Bool { (i.genres ?? []).contains { ["真人秀", "脱口秀", "Reality", "Talk"].contains($0) } }
-    static func isOther(_ i: LibraryItem) -> Bool { category(i) == .other }
     static func isAnimation(_ i: LibraryItem) -> Bool { (i.genres ?? []).contains { $0 == "动画" || $0 == "Animation" || $0 == "動畫" } }
 
     /// 首页分类。用户长按 / 详情页 ⋯ 手动指定的分类优先，其次自动判断。
@@ -119,10 +113,6 @@ enum Groupings {
     // MARK: 1.23.34 合集归厂牌：同一个 TMDB 合集里过半（按库里有的片算）归某厂牌时，整个合集都归它
     nonisolated(unsafe) private static var collStudio: [Int: Category] = [:]
     nonisolated(unsafe) private static var collVersion = 0
-    /// 全库变化后（防抖）调用；结果有变才清缓存、通知首页
-    @MainActor static func refreshCollections(_ items: [LibraryItem]) {
-        applyCollections(computeCollections(items))
-    }
     /// 1.23.63：纯计算（正则多），可在后台线程跑；以前在主线程每次片库变化都全量跑一遍，扫描时卡、发烫。
     static func computeCollections(_ items: [LibraryItem]) -> [Int: Category] {
         var votes: [Int: [Category: Int]] = [:]
@@ -363,7 +353,6 @@ enum Groupings {
         let c = (UserDefaults.standard.dictionary(forKey: disneySubKey) as? [String: String]) ?? [:]
         disneyCache = c; return c
     }
-    static func isDisney(_ i: LibraryItem) -> Bool { category(i) == .disney }
     static func autoDisneySub(_ i: LibraryItem) -> DisneySub {
         switch autoCategory(i, ignoreBL: true) {
         case .animeMovie: return i.isTV ? .anime : .animeMovie
@@ -467,8 +456,6 @@ enum Groupings {
         let c = (UserDefaults.standard.dictionary(forKey: st.subKey) as? [String: String]) ?? [:]
         studioCache[st.subKey] = c; return c
     }
-    static func isNick(_ i: LibraryItem) -> Bool { category(i) == .nick }
-    static func isCN(_ i: LibraryItem) -> Bool { category(i) == .cn }
     static func studioSub(_ i: LibraryItem, _ st: Studio) -> DisneySub {
         if st == .disney { return disneySub(i) }
         if let s = studioDict(st)[i.id].flatMap(DisneySub.init(rawValue:)), st.subs.contains(s) { return s }
@@ -754,33 +741,6 @@ enum Groupings {
         return map.map { Bucket(name: $0.key, items: $0.value) }.sorted { $0.items.count > $1.items.count }
     }
 
-    static func ratings(_ items: [LibraryItem]) -> [Bucket] {
-        let defs: [(String, (Double) -> Bool)] = [("9分", { $0 >= 9 }), ("8分", { $0 >= 8 && $0 < 9 }), ("7分", { $0 >= 7 && $0 < 8 }),
-                                                  ("6分", { $0 >= 6 && $0 < 7 }), ("5分", { $0 >= 5 && $0 < 6 }), ("0-5分", { $0 > 0 && $0 < 5 })]
-        return defs.compactMap { name, f in
-            let xs = items.filter { f($0.shownRating ?? 0) }
-            return xs.isEmpty ? nil : Bucket(name: name, items: xs)
-        }
-    }
-
-    static func decades(_ items: [LibraryItem]) -> [Bucket] {
-        let thisYear = Calendar.current.component(.year, from: Date())
-        var map: [String: [LibraryItem]] = [:]
-        var order: [String: Int] = [:]
-        for i in items {
-            guard let y = i.year else { continue }
-            let key = y >= thisYear ? String(y) : "\(y / 10 * 10)年代"
-            map[key, default: []].append(i)
-            order[key] = y >= thisYear ? y * 10 : y / 10 * 10
-        }
-        return map.map { Bucket(name: $0.key, items: $0.value) }.sorted { (order[$0.name] ?? 0) > (order[$1.name] ?? 0) }
-    }
-
-    static func certifications(_ items: [LibraryItem]) -> [Bucket] {
-        var map: [String: [LibraryItem]] = [:]
-        for i in items { if let c = i.certification, !c.isEmpty { map[c, default: []].append(i) } }
-        return map.map { Bucket(name: $0.key, items: $0.value) }.sorted { $0.items.count > $1.items.count }
-    }
 
     static func continueWatching(_ items: [LibraryItem]) -> [ContinueEntry] {
         var out: [ContinueEntry] = []
@@ -1636,7 +1596,7 @@ struct PosterTile: View {
                 }
             Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
             Text(item.isTV ? "共\(max(1, item.seasons.count))季" : (item.year.map { String($0) } ?? "电影"))
-                .font(.caption).foregroundStyle(.white.opacity(0.6))
+                .font(.caption).foregroundStyle(.secondary)   // 758 搜索白底/主页深底都可读
         }
         .frame(width: width)
         .contentShape(Rectangle())        // taps land on this tile only
@@ -2043,67 +2003,6 @@ struct ItemGridView: View {
         .padding(.bottom, 120)
     }
 
-    private var blTabs: some View {
-        let all = pool.filter(Groupings.isBL)
-        let counts = Dictionary(grouping: all, by: Groupings.blSub).mapValues(\.count)
-        let tabs: [(Groupings.BLSub?, String, Int)] = [(nil, "全部", all.count)] + Groupings.BLSub.allCases.map { ($0, $0.name, counts[$0] ?? 0) }
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(tabs, id: \.1) { t in
-                    Button { withAnimation(.easeInOut(duration: 0.2)) { blTab = t.0; selected = [] } } label: {
-                        Text("\(t.1) \(t.2)").font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14).frame(height: 36)
-                            .foregroundStyle(blTab == t.0 ? Color.black : Color.white)
-                            .background(blTab == t.0 ? Color.white : HomeStyle.card, in: Capsule())
-                    }
-                    .buttonStyle(.plain).hit44(4)   // 663 tab胶囊36扩命中44
-                }
-            }
-            .padding(.horizontal, 16).padding(.top, 10)
-        }
-    }
-
-    private var disneyTabs: some View {
-        let all = pool.filter { Groupings.category($0) == studio.category }
-        let counts = Dictionary(grouping: all, by: { Groupings.studioSub($0, studio) }).mapValues(\.count)
-        let tabs: [(Groupings.DisneySub?, String, Int)] = [(nil, "全部", all.count)] + studio.subs.map { ($0, studio.subName($0), counts[$0] ?? 0) }
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(tabs, id: \.1) { t in
-                    Button { withAnimation(.easeInOut(duration: 0.2)) { disneyTab = t.0; selected = [] } } label: {
-                        Text("\(t.1) \(t.2)").font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14).frame(height: 36)
-                            .foregroundStyle(disneyTab == t.0 ? Color.black : Color.white)
-                            .background(disneyTab == t.0 ? Color.white : HomeStyle.card, in: Capsule())
-                    }
-                    .buttonStyle(.plain).hit44(4)   // 663 tab胶囊36扩命中44
-                }
-            }
-            .padding(.horizontal, 16).padding(.top, 10)
-        }
-    }
-
-    private var regionTabs: some View {
-        let byId = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let base = ids.compactMap { byId[$0] }
-        let regs = base.map { Groupings.region($0, title: title) }
-        let defs = Groupings.regionTabs(title) ?? []
-        let tabs: [(String?, String, Int)] = [(nil, "全部", base.count)] + defs.map { d in (d.0, d.0, regs.filter { d.1.contains($0) }.count) }.filter { $0.2 > 0 }
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(tabs, id: \.1) { t in
-                    Button { withAnimation(.easeInOut(duration: 0.2)) { regionTab = t.0; selected = [] } } label: {
-                        Text("\(t.1) \(t.2)").font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14).frame(height: 36)
-                            .foregroundStyle(regionTab == t.0 ? Color.black : Color.white)
-                            .background(regionTab == t.0 ? Color.white : HomeStyle.card, in: Capsule())
-                    }
-                    .buttonStyle(.plain).hit44(4)   // 663 tab胶囊36扩命中44
-                }
-            }
-            .padding(.horizontal, 16).padding(.top, 10)
-        }
-    }
 
     private func toggle(_ id: String) {
         if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
@@ -2259,7 +2158,7 @@ struct LibrarySearchView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                VideoBackdrop()
+                Color.white.ignoresSafeArea()   // 758 全局搜索白底（影视主页海报底不动；电子书搜索奶油另入口不动）
                 ScrollView {
                     if q.isEmpty {
                         VStack(alignment: .leading, spacing: 14) {
@@ -2277,7 +2176,7 @@ struct LibrarySearchView: View {
                                         Button { q = h; remember(h) } label: {
                                             Text(h).font(.subheadline).lineLimit(1)
                                                 .padding(.horizontal, 16).frame(height: 38)
-                                                .background(HomeStyle.card, in: Capsule())
+                                                .background(Color.black.opacity(0.06), in: Capsule())   // 758 白底历史 chip 浅灰
                                         }
                                         .buttonStyle(.plain).hit44(3)   // 663 历史chip38扩命中44
                                     }
@@ -2351,6 +2250,7 @@ struct LibrarySearchView: View {
             }
             .searchSwipeBackRoot518()
         }
+        .environment(\.colorScheme, .light)   // 758 搜索页浅色外观
         .environment(\.detailZoomNS, detailNS)
     }
 }
@@ -2375,22 +2275,6 @@ struct ChipFlow: Layout {
             if x > bounds.minX && x + sz.width > bounds.maxX { x = bounds.minX; y += rowH + spacing; rowH = 0 }
             v.place(at: CGPoint(x: x, y: y), proposal: .init(sz))
             x += sz.width + spacing; rowH = max(rowH, sz.height)
-        }
-    }
-}
-
-struct FlowChips: View {
-    let items: [String]
-    let tap: (String) -> Void
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10)], alignment: .leading, spacing: 10) {
-            ForEach(items, id: \.self) { s in
-                Button { tap(s) } label: {
-                    Text(s).font(.subheadline).lineLimit(1).padding(.horizontal, 14).frame(height: 38).frame(maxWidth: .infinity)
-                        .background(HomeStyle.card, in: Capsule())
-                }
-                .buttonStyle(.plain).hit44(3)   // 663 FlowChips38扩命中44
-            }
         }
     }
 }

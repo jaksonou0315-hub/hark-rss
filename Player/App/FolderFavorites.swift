@@ -188,22 +188,15 @@ struct FavoriteSourcesView: View {
     @ViewBuilder private func favRow(_ f: FavoriteFolder, showPath: Bool = false) -> some View {
         if let s = store.source(f.sourceId) {
             NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) {
-                HStack(spacing: 12) {
-                    Image(systemName: "folder.fill").font(.headline).foregroundStyle(s.kind.tint)
-                        .frame(width: 34, height: 34)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(s.kind.tint.opacity(0.22)))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(f.title).font(.system(size: 17)).foregroundStyle(.white).lineLimit(1)
-                        Text(showPath ? (f.dir?.path ?? "收藏文件夹") : "收藏文件夹")
-                            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    Button { pendingRemove711 = f } label: {
-                        Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 38, height: 38).contentShape(Rectangle())
-                    }
+                HStack(spacing: S750(14)) {
+                    SourceIconTile759(symbol: "folder.fill", tint: driveTint761(s.kind))
+                    SourceRowText759(title: f.title, subtitle: showPath ? (f.dir?.path ?? "收藏文件夹") : "收藏文件夹")
+                    Spacer(minLength: S750(8))
+                    Button { pendingRemove711 = f } label: { SourceStar759() }
                     .buttonStyle(.borderless).accessibilityLabel("取消收藏").hit44(3)
                 }
-                .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
+                .padding(.leading, S750(16)).padding(.trailing, S750(8))
+                .frame(height: S750(64)).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .lockedContextMenu {
@@ -227,44 +220,50 @@ struct FavoriteSourcesView: View {
 
     // 704 胶囊分段（影视/音乐/阅读）
     private var capsuleTabs704: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: S750(4)) {
             ForEach([(0, "影视"), (1, "音乐"), (2, "阅读")], id: \.0) { t in
                 Button { withAnimation(.easeInOut(duration: 0.25)) { section = t.0 } } label: {
-                    Text(t.1).font(.system(size: 15, weight: section == t.0 ? .semibold : .regular))
-                        .foregroundStyle(section == t.0 ? .black : .white.opacity(0.75))
-                        .frame(maxWidth: .infinity).frame(height: 36)
-                        .background(Capsule().fill(section == t.0 ? Color.white : Color.clear))
+                    Text(t.1).font(.system(size: S750(15), weight: section == t.0 ? .semibold : .regular))
+                        .foregroundStyle(section == t.0 ? SourceInk759.primary : SourceInk759.secondary)   // 761 白选中胶囊深字
+                        .frame(maxWidth: .infinity).frame(height: S750(36))
+                        .background {
+                            if section == t.0 {
+                                Capsule().fill(Color.white)
+                                    .shadow(color: .black.opacity(0.08), radius: S750(6), y: S750(2))
+                            }
+                        }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(4)
-        .background(Capsule().fill(Color(white: 0.16).opacity(0.85)))
-        .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+        .padding(S750(4))
+        .background(Capsule().fill(SourceInk759.segTrack))   // 761 分段轨道黑 5%
+        .overlay(Capsule().strokeBorder(SourceInk759.cardLine, lineWidth: 1))
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
-                VideoSharedBackdrop565() // 565/686 背景随影视主页大海报
+                SourceHomeBackground761(section: section) // 761 白底 + 分段淡光晕
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        // 709 标题居中（右上编辑入口取消，移除走黄星/长按）
-                        Text("文件源").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity).frame(height: 56).padding(.horizontal, 16).padding(.top, 8)
-                        capsuleTabs704.padding(.horizontal, 16).padding(.top, 8)
+                        // 759 左对齐大标题（右上编辑入口仍取消，移除走星标/长按）
+                        Text("文件源").font(.system(size: S750(32), weight: .bold))
+                            .foregroundStyle(SourceInk759.primary)
+                            .padding(.horizontal, S750(20)).padding(.top, S750(64))
+                        capsuleTabs704.padding(.horizontal, S750(20)).padding(.top, S750(16))
                         if section == 1 {
                             MusicSourcesList() { toast = $0 }
                         } else if section == 2 {
                             ReadingSourcesList(kind: .ebook) { toast = $0 }
-                            HStack(spacing: 4) {
-                                Text("漫画文件夹在漫画主页「我的」里管理").foregroundStyle(.white.opacity(0.5))
+                            HStack(spacing: S750(4)) {
+                                Text("漫画文件夹在漫画主页「我的」里管理").foregroundStyle(SourceInk759.tertiary)
                                 Button("前往 ›") {
                                     NotificationCenter.default.post(name: .harkSwitchRootTab490, object: 0)
-                                }.foregroundStyle(.green)
+                                }.foregroundStyle(SourceInk759.link)
                             }
-                            .font(.system(size: 13)).padding(.horizontal, 32).padding(.top, 10)
+                            .font(.system(size: S750(13))).padding(.horizontal, S750(24)).padding(.top, S750(24))
                         } else if favGroups.isEmpty {
                             EmptyStateCard701(systemImage: "folder.badge.plus",
                                               title: "还没有收藏的文件夹",
@@ -274,12 +273,10 @@ struct FavoriteSourcesView: View {
                         } else {
                             ForEach(favGroups, id: \.0) { g in
                                 if let src = store.source(g.0) {
-                                    SectionHeader684(src.name)
-                                    Card684 {
+                                    SourceSectionHeader759(title: src.name, count: g.1.count)
+                                    SourceCard759 {
                                         ForEach(Array(g.1.enumerated()), id: \.element) { i, idx in
-                                            if i > 0 {
-                                                Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 62)
-                                            }
+                                            if i > 0 { SourceDivider759() }
                                             favRow(favs.items[idx],
                                                    showPath: g.1.filter { favs.items[$0].title == favs.items[idx].title }.count > 1)
                                         }
@@ -287,7 +284,7 @@ struct FavoriteSourcesView: View {
                                 }
                             }
                         }
-                        Color.clear.frame(height: 180)
+                        Color.clear.frame(height: S750(180))
                     }
                     .animation(.easeInOut(duration: 0.25), value: section)
                 }
@@ -356,6 +353,9 @@ struct FavoriteSourcesView: View {
                     path.append(SourceRoute.added)
                 })
             }
+            .environment(\.colorScheme, .light)   // 758 文件源全线浅色外观
+            .environment(\.isWhitePage758, true)   // 手动白底（SourceHomeBackground761）补标记给 glassRows
+            .dynamicTypeSize(.large)   // 759 字号锁定不跟系统文字大小
         }
     }
 }
@@ -433,7 +433,7 @@ struct AddSourceListView: View {
     }
 
     private var divider706: some View {
-        Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 58)
+        Rectangle().fill(.black.opacity(0.12)).frame(height: 0.5).padding(.leading, 58)
     }
 
     private func row706(_ k: SourceKind, added: MediaSource?) -> some View {
@@ -444,14 +444,14 @@ struct AddSourceListView: View {
             HStack(spacing: 14) {
                 Image(systemName: glyph706(k)).font(.system(size: 20)).foregroundStyle(tint706(k))
                     .frame(width: 28)
-                Text(k.title).font(.system(size: 17)).foregroundStyle(.white)
+                Text(k.title).font(.system(size: 17)).foregroundStyle(.primary)
                 Spacer()
                 if added != nil {
                     Text("已添加")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(.primary.opacity(0.6))
                         .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Capsule().fill(.white.opacity(0.1)))
+                        .background(Capsule().fill(.black.opacity(0.1)))
                     Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.green)
                 } else {
@@ -487,7 +487,7 @@ struct AddedSourcesView: View {
             let n = favs707.items.filter { $0.sourceId == s.id }.count
                 + music707.folders.filter { $0.sourceId == s.id }.count
                 + reading707.folders.filter { $0.sourceId == s.id }.count
-            return ("\(n) 个文件夹", .white.opacity(0.5))
+            return ("\(n) 个文件夹", .primary.opacity(0.5))
         }
         if [.smb, .webdav, .cd2].contains(s.kind), s.host.trimmed.isEmpty {
             return ("地址未填写，请点修改补全", .red)
@@ -499,7 +499,7 @@ struct AddedSourcesView: View {
            Date().timeIntervalSince1970 - t < 600 {
             return ("刚刚添加", .green)
         }
-        return ("已连接", .white.opacity(0.5))
+        return ("已连接", .primary.opacity(0.5))
     }
 
     // 图标/颜色与 706 添加文件源同口径（阿里 cloud、百度蓝、Box shippingbox，其余真实 icon/tint）
@@ -524,7 +524,7 @@ struct AddedSourcesView: View {
                 Card684 {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
                         if i > 0 {
-                            Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 58)
+                            Rectangle().fill(.black.opacity(0.12)).frame(height: 0.5).padding(.leading, 58)
                         }
                         row707(s)
                     }
@@ -553,13 +553,13 @@ struct AddedSourcesView: View {
                     .foregroundStyle(s.kind == .baidu ? .blue : s.kind.tint)
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(s.name).font(.system(size: 17)).foregroundStyle(.white).lineLimit(1)
+                    Text(s.name).font(.system(size: 17)).foregroundStyle(.primary).lineLimit(1)
                     Text(st.0).font(.system(size: 13)).foregroundStyle(st.1).lineLimit(1)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.3))
+                    .foregroundStyle(.primary.opacity(0.3))
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 64)
@@ -668,26 +668,23 @@ struct FavoriteFilesSearchView: View {
     var body: some View {
         NavigationStack(path: $path487) {
             ZStack {
-                AuroraBackground()
                 List { Group {
                     if let indexing {
                         HStack(spacing: 10) { ProgressView().controlSize(.small); Text(indexing).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
-                            .listRowBackground(Color.clear)
                     }
                     if q.trimmingCharacters(in: .whitespaces).isEmpty {
                         Text("只搜索「文件源」里收藏的文件夹，不包含媒体库刮削的影片。")
-                            .font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
+                            .font(.footnote).foregroundStyle(.secondary)
                     } else if hits.isEmpty && indexing == nil {
-                        ContentUnavailableView.search(text: q).listRowBackground(Color.clear)
+                        ContentUnavailableView.search(text: q)
                     }
                     ForEach(hits) { h in
                         if h.file.isDir {
                             NavigationLink(value: BrowseTarget(source: h.source, dir: h.file)) { row(h) }
-                                .listRowBackground(Color.clear)
                                 .lockedContextMenu { hitMenu(h) }
                         } else {
                             Button { router.play(PlayRequest(source: h.source, file: h.file, siblings: h.siblings)) } label: { row(h) }
-                                .buttonStyle(.plain).listRowBackground(Color.clear)
+                                .buttonStyle(.plain)
                                 .lockedContextMenu { hitMenu(h) }
                         }
                     }
@@ -819,14 +816,14 @@ struct FrostPane: View {
         let r = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Group {
             if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(Glass.clear.tint(Color.white.opacity(0.12)), in: r)
+                Color.clear.glassEffect(Glass.clear.tint(Color.black.opacity(0.04)), in: r)   // 758 白底清玻璃淡灰 tint
             } else {
                 r.fill(.ultraThinMaterial)
-                    .overlay(r.fill(Color.white.opacity(0.12)))
+                    .overlay(r.fill(Color.black.opacity(0.04)))
             }
         }
-        .overlay(r.strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
-        .environment(\.colorScheme, .dark)
+        .overlay(r.strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5))   // 758 白底细灰边
+        .environment(\.colorScheme, .light)   // 758 白底浅色玻璃
     }
 }
 
@@ -836,7 +833,7 @@ struct NonStickyHeader<C: View>: View {
     @ViewBuilder var content: C
     var body: some View {
         content
-            .font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.7)).textCase(nil)
+            .font(.subheadline.weight(.semibold)).foregroundStyle(.primary.opacity(0.7)).textCase(nil)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 10)
             .listRowBackground(Color.clear)
@@ -882,10 +879,10 @@ struct ReadingSourcesList: View {
                 }
                 ForEach(groups, id: \.0) { g in
                     if let src = sources.source(g.0) {
-                        SectionHeader684(src.name)
-                        Card684 {
+                        SourceSectionHeader759(title: src.name, count: g.1.count)
+                        SourceCard759 {
                             ForEach(Array(g.1.enumerated()), id: \.element.id) { i, f in
-                                if i > 0 { Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 62) }
+                                if i > 0 { SourceDivider759() }
                                 row(f)
                             }
                         }
@@ -905,24 +902,18 @@ struct ReadingSourcesList: View {
     }
 
     @ViewBuilder private func card(_ f: ReadFolder, _ s: MediaSource) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: f.kind.icon).font(.headline).foregroundStyle(s.kind.tint)
-                .frame(width: 34, height: 34)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(s.kind.tint.opacity(0.22)))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(f.dir == nil ? "\(s.name) 全部" : f.name).font(.system(size: 17)).foregroundStyle(.white).lineLimit(1)
-                Text("\(f.kind.title) · \(reading.books.filter { $0.folderId == f.id }.count) 本").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            Button { pendingRemove711 = f } label: {
-                Image(systemName: "star.fill")
-                    .foregroundStyle(.yellow).frame(width: 38, height: 38).contentShape(Rectangle())
-            }
+        HStack(spacing: S750(14)) {
+            SourceIconTile759(symbol: f.kind.icon, tint: Color(red: 232/255, green: 166/255, blue: 76/255))
+            SourceRowText759(title: f.dir == nil ? "\(s.name) 全部" : f.name,
+                             subtitle: "\(f.kind.title) · \(reading.books.filter { $0.folderId == f.id }.count) 本")
+            Spacer(minLength: S750(8))
+            Button { pendingRemove711 = f } label: { SourceStar759() }
             .buttonStyle(.borderless)
             .accessibilityLabel("移出阅读库")
             .hit44(3)
         }
-        .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
+        .padding(.leading, S750(16)).padding(.trailing, S750(8))
+        .frame(height: S750(64)).contentShape(Rectangle())
     }
 
     @ViewBuilder private func row(_ f: ReadFolder) -> some View {

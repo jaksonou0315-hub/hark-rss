@@ -69,8 +69,6 @@ enum SourceKind: String, Codable, CaseIterable, Identifiable {
     }
     var needsQRLogin: Bool { self == .aliyun || self == .pan115 || self == .baidu || self == .quark }
     var isMediaServer: Bool { self == .emby || self == .jellyfin }
-    /// Signs in through a web page (OpenList token service / own OAuth app).
-    var needsWebLogin: Bool { self == .onedrive || self == .dropbox || self == .yandex || self == .box }
     /// Signs in with account + password on save.
     var needsPasswordLogin: Bool { self == .pan123 || self == .pcloud }
 }

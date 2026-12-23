@@ -22,7 +22,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("设置")
                             .font(.system(size: 34, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                             .padding(.horizontal, 20)
                             .padding(.top, 8)
                             .padding(.bottom, 14)
@@ -61,7 +61,7 @@ struct SettingsView: View {
                         .padding(.horizontal, 16)
                         Text("选豆瓣时，海报、分类和剧集仍来自 TMDB，评分和简介换成豆瓣的（找不到时沿用 TMDB）。后台会逐部查豆瓣资料，豆瓣类型含「同性」的会归到 BL。")
                             .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(.primary.opacity(0.55))
                             .padding(.horizontal, 20)
                             .padding(.top, 10)
 
@@ -79,7 +79,7 @@ struct SettingsView: View {
                                 IconTile684(icon: "key.fill", tint: .yellow)
                                 SecureField("TMDB API Key 或 Read Access Token", text: $settings.tmdbKey)
                                     .font(.system(size: 15))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.primary)
                                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                             }
                             .padding(.horizontal, 16).frame(minHeight: 56)
@@ -92,7 +92,7 @@ struct SettingsView: View {
                                 }
                             } label: {
                                 Row684(icon: "point.3.connected.trianglepath.dotted", tint: .teal, title: "测试 TMDB 连接") {
-                                    if testing { ProgressView().tint(.white) }
+                                    if testing { ProgressView().tint(.primary) }
                                     else { chevron684 }
                                 }
                             }
@@ -100,13 +100,13 @@ struct SettingsView: View {
                             if let tmdbStatus {
                                 Divider684()
                                 Text(tmdbStatus)
-                                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
+                                    .font(.system(size: 13)).foregroundStyle(.primary.opacity(0.7))
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 16).padding(.vertical, 10)
                             }
                         }
                         Text("在 themoviedb.org › 设置 › API 免费申请。Key 只保存在本机钥匙串中。")
-                            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                            .font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55))
                             .padding(.horizontal, 20).padding(.top, 10)
 
                         SectionHeader684("资料")
@@ -163,7 +163,7 @@ struct SettingsView: View {
                         Card684 {
                             Text("版本 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") · VLCKit 3.6 (FFmpeg)")
                                 .font(.system(size: 15))
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(.primary.opacity(0.55))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 22)
                         }
@@ -185,12 +185,12 @@ struct SettingsView: View {
 
                 Text("设置")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .padding(.top, 8)
                     .opacity(scrollY684 < -30 ? 1 : 0)
                     .animation(.easeOut(duration: 0.2), value: scrollY684 < -30)
             }
-            .background { VideoSharedBackdrop565() }
+            .whitePage758()   // 758 设置主页白底（原随主页海报）
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $page) { p in
                 switch p {
@@ -220,10 +220,10 @@ struct SettingsView: View {
     private var chevron684: some View {
         Image(systemName: "chevron.right")
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.35))
+            .foregroundStyle(.primary.opacity(0.35))
     }
     private func value684(_ s: String) -> some View {
-        Text(s).font(.system(size: 17)).foregroundStyle(.white.opacity(0.6)).monospacedDigit()
+        Text(s).font(.system(size: 17)).foregroundStyle(.primary.opacity(0.6)).monospacedDigit()
     }
     private func navRow684<D: View>(_ icon: String, _ tint: Color, _ title: String,
                                     @ViewBuilder destination: @escaping () -> D) -> some View {
@@ -239,17 +239,15 @@ private struct ScrollYKey684: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-private let cardFill684 = Color(white: 0.16).opacity(0.85)
-
 struct SectionHeader684: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.55))
-            .padding(.horizontal, 20)
-            .padding(.top, 26)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(SourceInk759.header)
+            .padding(.horizontal, 24)
+            .padding(.top, 24)
             .padding(.bottom, 10)
     }
 }
@@ -258,10 +256,10 @@ struct Card684<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(cardFill684))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
-            .padding(.horizontal, 16)
+            .background(RoundedRectangle(cornerRadius: SourceInk759.radius, style: .continuous).fill(SourceInk759.card))
+            .overlay(RoundedRectangle(cornerRadius: SourceInk759.radius, style: .continuous)
+                        .strokeBorder(SourceInk759.cardLine, lineWidth: 1))
+            .padding(.horizontal, SourceInk759.inset)
     }
 }
 
@@ -275,7 +273,7 @@ struct IconTile684: View {
             .frame(width: size, height: size)
             .overlay(Image(systemName: icon)
                         .font(.system(size: size * 0.5, weight: .semibold))
-                        .foregroundStyle(.white))
+                        .foregroundStyle(.white))   // 758 彩色图标块上白图标保留
     }
 }
 
@@ -289,9 +287,9 @@ struct Row684<Trailing: View>: View {
         HStack(spacing: 14) {
             IconTile684(icon: icon, tint: tint)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 17)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.85).layoutPriority(1)
+                Text(title).font(.system(size: 17)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.85).layoutPriority(1)
                 if let subtitle {
-                    Text(subtitle).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(subtitle).font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55)).lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
@@ -312,13 +310,13 @@ struct MenuValue684: View {
             Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold))
         }
         .font(.system(size: 17))
-        .foregroundStyle(.white.opacity(0.6))
+        .foregroundStyle(.primary.opacity(0.6))
     }
 }
 
 struct Divider684: View {
     var body: some View {
-        Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5)
+        Rectangle().fill(.black.opacity(0.12)).frame(height: 0.5)
             .padding(.leading, 60)
     }
 }
@@ -331,10 +329,10 @@ struct PillButton684: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, minHeight: 50)
-                .background(Capsule().fill(cardFill684))
-                .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+                .background(Capsule().fill(SourceInk759.card))
+                .overlay(Capsule().strokeBorder(.black.opacity(0.08), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
     }
@@ -352,13 +350,13 @@ struct SettingsTile715: View {
             VStack(spacing: 10) {
                 Image(systemName: icon)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.white)   // 758 渐变图标块上白图标保留
                     .frame(width: 34, height: 34)
                     .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(LinearGradient(colors: gradient, startPoint: .top, endPoint: .bottom)))
                 Text(title)
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
@@ -366,7 +364,7 @@ struct SettingsTile715: View {
             .frame(maxWidth: .infinity)
             .aspectRatio(1, contentMode: .fit)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255)))
+                .fill(Color(white: 0.96)))   // 758 白底简洁：四格浅灰底（原 #1C1C1E）
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(TilePressStyle715())
@@ -413,7 +411,7 @@ struct PlaybackSettingsPage: View {
                     // 标题：在 ScrollView 里，和返回键同一行居中，上滑时一起滑走
                     Text("播放")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                         .padding(.top, 8)
@@ -459,7 +457,7 @@ struct PlaybackSettingsPage: View {
                                 PlainRow687(title: "导出 MPV 日志") {
                                     Image(systemName: "chevron.right")
                                         .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.35))
+                                        .foregroundStyle(.primary.opacity(0.35))
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -501,7 +499,7 @@ struct PlaybackSettingsPage: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .glass(in: Circle(), interactive: true)
                     .contentShape(Circle())
@@ -524,11 +522,11 @@ struct PlainRow687<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 17)).foregroundStyle(.white)
+                Text(title).font(.system(size: 17)).foregroundStyle(.primary)
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(.primary.opacity(0.5))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -554,7 +552,7 @@ struct PlainToggleRow687: View {
 
 struct CardDivider687: View {
     var body: some View {
-        Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5)
+        Rectangle().fill(.black.opacity(0.12)).frame(height: 0.5)
             .padding(.leading, 16)
     }
 }
@@ -565,7 +563,7 @@ struct Caption687: View {
     var body: some View {
         Text(text)
             .font(.system(size: 13))
-            .foregroundStyle(.white.opacity(0.55))
+            .foregroundStyle(.primary.opacity(0.55))
             .padding(.horizontal, 20)
             .padding(.top, 10)
     }
@@ -593,7 +591,7 @@ struct SubtitleSettingsPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("音画")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                         .padding(.top, 8)
@@ -673,12 +671,12 @@ struct SubtitleSettingsPage: View {
 
                     Card684 {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("字幕颜色").font(.system(size: 17)).foregroundStyle(.white)
+                            Text("字幕颜色").font(.system(size: 17)).foregroundStyle(.primary)
                             HStack(spacing: 12) {
                                 ForEach(swatches692, id: \.self) { c in
                                     Circle().fill(color692(c))
                                         .frame(width: 30, height: 30)
-                                        .overlay(Circle().strokeBorder(.white, lineWidth: c == style.color ? 3 : 0).padding(-4))
+                                        .overlay(Circle().strokeBorder(.primary, lineWidth: c == style.color ? 3 : 0).padding(-4))   // 758 白底选中环改深色
                                         .contentShape(Circle())
                                         .onTapGesture { style.color = c }
                                 }
@@ -717,7 +715,7 @@ struct SubtitleSettingsPage: View {
                             PlainRow687(title: "导入字体", subtitle: ".ttf / .otf") {
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.35))
+                                    .foregroundStyle(.primary.opacity(0.35))
                             }
                             .contentShape(Rectangle())
                         }
@@ -756,7 +754,7 @@ struct SubtitleSettingsPage: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .glass(in: Circle(), interactive: true)
                     .contentShape(Circle())
@@ -846,7 +844,7 @@ struct SubtitleSettingsPage: View {
         }
         .frame(height: 110)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.black.opacity(0.08), lineWidth: 0.5))
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
         .animation(.easeOut(duration: 0.15), value: style.scale)
@@ -869,9 +867,9 @@ struct SliderRow692: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Text(title).font(.system(size: 17)).foregroundStyle(.white)
+                Text(title).font(.system(size: 17)).foregroundStyle(.primary)
                 Spacer()
-                Text(format(value)).font(.system(size: 17).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                Text(format(value)).font(.system(size: 17).monospacedDigit()).foregroundStyle(.primary.opacity(0.6))
             }
             Slider(value: $value, in: range, step: step).tint(.green)
         }
@@ -886,7 +884,7 @@ struct SegmentRow692: View {
     @Binding var selection: Int
     var body: some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 17)).foregroundStyle(.white)
+            Text(title).font(.system(size: 17)).foregroundStyle(.primary)
             Spacer(minLength: 12)
             Picker(title, selection: $selection) {
                 ForEach(Array(options.enumerated()), id: \.offset) { i, o in Text(o).tag(i) }
@@ -905,11 +903,11 @@ struct KeyFieldRow692: View {
     @Binding var text: String
     var body: some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 17)).foregroundStyle(.white)
+            Text(title).font(.system(size: 17)).foregroundStyle(.primary)
                 .frame(width: 120, alignment: .leading)
-            SecureField("", text: $text, prompt: Text(placeholder).foregroundStyle(.white.opacity(0.3)))
+            SecureField("", text: $text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.3)))
                 .font(.system(size: 16))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             if !text.isEmpty {
@@ -935,7 +933,7 @@ struct AISettingsPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("AI 字幕")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                         .padding(.top, 8)
@@ -965,7 +963,7 @@ struct AISettingsPage: View {
                         SectionHeader684("字幕翻译")
                         Card684 {
                             HStack {
-                                Text("翻译方式").font(.system(size: 17)).foregroundStyle(.white)
+                                Text("翻译方式").font(.system(size: 17)).foregroundStyle(.primary)
                                 Spacer(minLength: 12)
                                 Picker("翻译方式", selection: $aiTrOn) {
                                     Text("AI 大模型").tag(true)
@@ -1002,10 +1000,10 @@ struct AISettingsPage: View {
                                 VStack(spacing: 10) {
                                     Image(systemName: "chart.line.uptrend.xyaxis")
                                         .font(.system(size: 26, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.35))
+                                        .foregroundStyle(.primary.opacity(0.35))
                                     Text("还没有翻译记录")
                                         .font(.system(size: 16))
-                                        .foregroundStyle(.white.opacity(0.5))
+                                        .foregroundStyle(.primary.opacity(0.5))
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 28)
@@ -1016,7 +1014,7 @@ struct AISettingsPage: View {
                                                 subtitle: "输入 \(r.input.formatted()) · 输出 \(r.output.formatted()) · \(r.calls) 次") {
                                         Text("\((r.input + r.output).formatted()) tokens")
                                             .font(.system(size: 17).monospacedDigit())
-                                            .foregroundStyle(.white.opacity(0.6))
+                                            .foregroundStyle(.primary.opacity(0.6))
                                     }
                                 }
                                 CardDivider687()
@@ -1050,7 +1048,7 @@ struct AISettingsPage: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .glass(in: Circle(), interactive: true)
                     .contentShape(Circle())
@@ -1103,7 +1101,7 @@ struct ControlSettingsPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("操控")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                         .padding(.top, 8)
@@ -1210,7 +1208,7 @@ struct ControlSettingsPage: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .glass(in: Circle(), interactive: true)
                     .contentShape(Circle())
@@ -1227,7 +1225,7 @@ struct ControlSettingsPage: View {
     private var chevron693: some View {
         Image(systemName: "chevron.right")
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.35))
+            .foregroundStyle(.primary.opacity(0.35))
     }
     private func secondsRow693(title: String, value: Binding<Int>, options: [Int]) -> some View {
         PlainRow687(title: title) {
@@ -1257,7 +1255,7 @@ struct PlayerButtonsPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("播放器按钮")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                         .padding(.top, 8)
@@ -1286,7 +1284,7 @@ struct PlayerButtonsPage: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .glass(in: Circle(), interactive: true)
                     .contentShape(Circle())
@@ -1324,14 +1322,14 @@ struct SourceCard: View {
                     }
                 }
                 Spacer(minLength: 16)
-                Text(detail).font(.system(size: 14)).foregroundStyle(.white.opacity(0.9))
+                Text(detail).font(.system(size: 14)).foregroundStyle(.white.opacity(0.9))   // 758 品牌深色卡上白字保留
                     .multilineTextAlignment(.leading).lineLimit(2)
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(color))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(.white, lineWidth: selected ? 3 : 0))
+                        .strokeBorder(.primary, lineWidth: selected ? 3 : 0))   // 758 白底上选中框改深色
         }
         .buttonStyle(.plain)
         .animation(.easeOut(duration: 0.15), value: selected)
@@ -1351,9 +1349,9 @@ struct StorageCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("空间占用").font(.system(size: 17)).foregroundStyle(.white.opacity(0.6))
+                Text("空间占用").font(.system(size: 17)).foregroundStyle(.primary.opacity(0.6))
                 Spacer()
-                Text(parts.isEmpty ? "计算中…" : fmt(total)).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).monospacedDigit()
+                Text(parts.isEmpty ? "计算中…" : fmt(total)).font(.system(size: 17, weight: .semibold)).foregroundStyle(.primary).monospacedDigit()
             }
             GeometryReader { g in
                 HStack(spacing: 3) {
@@ -1373,7 +1371,7 @@ struct StorageCard: View {
                     if i > 0 { Spacer(minLength: 6) }
                     HStack(spacing: 4) {
                         Circle().fill(p.color).frame(width: 8, height: 8)
-                        Text(p.id).font(.system(size: 13)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).fixedSize()
+                        Text(p.id).font(.system(size: 13)).foregroundStyle(.primary.opacity(0.85)).lineLimit(1).fixedSize()
                     }
                 }
             }
@@ -1381,7 +1379,7 @@ struct StorageCard: View {
         }
         .padding(18)
         .contentShape(Rectangle())
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(white: 0.09)))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(white: 0.96)))   // 758 白底简洁：空间卡浅灰底
         .padding(.horizontal, 16)
         .task { await measure() }
     }
@@ -1411,7 +1409,7 @@ struct StorageCard: View {
             let other = max(0, all - video - images - downloads - ai - lib)
             return [Part(id: "视频", color: Color(red: 0.42, green: 0.40, blue: 0.95), bytes: video), Part(id: "图片", color: Color(red: 0.96, green: 0.60, blue: 0.26), bytes: images),
                     Part(id: "资源库", color: Color(red: 0.25, green: 0.52, blue: 0.98), bytes: lib), Part(id: "下载", color: Color(red: 0.30, green: 0.80, blue: 0.40), bytes: downloads),
-                    Part(id: "AI 模型", color: Color(red: 0.35, green: 0.78, blue: 0.98), bytes: ai), Part(id: "其他", color: .white.opacity(0.35), bytes: other)]
+                    Part(id: "AI 模型", color: Color(red: 0.35, green: 0.78, blue: 0.98), bytes: ai), Part(id: "其他", color: Color(white: 0.75), bytes: other)]   // 758 白底图例灰
         }.value
         parts = r
     }
@@ -1488,7 +1486,7 @@ struct StorageDetailView: View {
                         PlainRow687(title: r.id) {
                             Text(fmt(r.bytes))
                                 .font(.system(size: 17).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.6))
+                                .foregroundStyle(.primary.opacity(0.6))
                         }
                         .contentShape(Rectangle())
                         .onTapGesture { ask = r }
@@ -1655,7 +1653,7 @@ struct SyncSettingsView: View {
                                     .foregroundStyle(.green)
                                 Text(busy ? "正在同步…" : (sync.status.isEmpty ? "还没有同步记录" : sync.status))
                                     .font(.system(size: 13))
-                                    .foregroundStyle(.white.opacity(0.45))
+                                    .foregroundStyle(.primary.opacity(0.45))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.7)
                             }
@@ -1682,7 +1680,7 @@ struct SyncSettingsView: View {
     private var chevron699: some View {
         Image(systemName: "chevron.right")
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.35))
+            .foregroundStyle(.primary.opacity(0.35))
     }
 }
 
@@ -1703,7 +1701,7 @@ struct SupportedDrivesView699: View {
                 ForEach(Array(rows699.enumerated()), id: \.offset) { i, r in
                     if i > 0 { CardDivider687() }
                     PlainRow687(title: r.0) {
-                        Text(r.1).foregroundStyle(.white.opacity(0.5))
+                        Text(r.1).foregroundStyle(.primary.opacity(0.5))
                     }
                 }
             }

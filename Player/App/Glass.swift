@@ -58,18 +58,32 @@ extension View {
     func noBars669() -> some View { modifier(NoBars669()) }
 }
 
+/// glass(in:) 本体：要读 colorScheme 分浅/深，所以走 ViewModifier。
+private struct GlassMod758<S: Shape>: ViewModifier {
+    let shape: S
+    var tint: Color?
+    var interactive: Bool
+    @Environment(\.colorScheme) private var scheme758
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            // 1.23.322 透明清玻璃不要毛玻璃；浅色页无显式 tint 补淡灰，免得白底上看不见玻璃
+            content.glassEffect(Glass.clear.tint(tint ?? (scheme758 == .light ? Color.black.opacity(0.04) : nil)).interactive(interactive), in: shape)
+        } else {
+            // 旧系统回退：深色页无 tint 用中性深海军蓝压住 material 不发白（1.23.447）；
+            // 浅色页淡灰面 + 灰边（同 GlassPane flat 口径）；显式 tint 保持原 0.16 压法
+            content.background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(scheme758 == .light ? Color.black.opacity(0.10) : Color.white.opacity(0.18), lineWidth: 0.7))
+                .background(shape.fill(tint.map { $0.opacity(0.16) } ?? (scheme758 == .light ? Color.black.opacity(0.04) : NeutralNavy447.mid.opacity(0.16))))
+        }
+    }
+}
+
 extension View {
     /// 液态玻璃 2.0：iOS 26 真 Glass.clear 透明清玻璃（玻璃在内容之下），旧系统才回退 Material。
-    @ViewBuilder
+    /// 浅色页（白底/奶油底）无显式 tint 时补淡灰 tint + 灰边（同 GlassPane/FrostPane 口径），
+    /// 深色页保持原样（无 tint 清玻璃 / 回退海军蓝压底）。
     func glass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(Glass.clear.tint(tint).interactive(interactive), in: shape) // 1.23.322 透明清玻璃不要毛玻璃
-        } else {
-            // 旧系统回退：无 tint 时用中性深海军蓝 tint 压住 material，不发白（1.23.447）
-            self.background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(Color.white.opacity(0.18), lineWidth: 0.7))
-                .background(shape.fill((tint ?? NeutralNavy447.mid).opacity(0.16)))
-        }
+        modifier(GlassMod758(shape: shape, tint: tint, interactive: interactive))
     }
 
     @ViewBuilder
@@ -216,8 +230,9 @@ struct GlassGroup<Content: View>: View {
     var body: some View { content }
 }
 
-/// 1.23.447 全 App 背景统一：中性深海军蓝（#171937 → 更深），不再跟封面色、不再极光渐变/光晕。
-/// 封面/海报本体、粉色重点、漫画纸底、电子书奶油底不受影响（不在这里）。
+/// 1.23.447 深色页背景统一：中性深海军蓝（#171937 → 更深），不再跟封面色、不再极光渐变/光晕。
+/// 白底统一后文件源/服务器/设置等浅色页走 whitePage758/sourcePage759 纯白，不再用它；
+/// 这里只剩深色页兜底/占位底。封面/海报本体、漫画纸底、电子书奶油底不受影响（不在这里）。
 enum NeutralNavy447 {
     static let top = Color(red: 0.090, green: 0.098, blue: 0.216)    // #171937
     static let mid = Color(red: 0.063, green: 0.071, blue: 0.169)    // #10122B
@@ -241,7 +256,7 @@ struct NeutralNavyBackdrop: View {
 }
 
 struct AuroraBackground: View {
-    // 1.23.447 极光背景全清：统一中性深海军蓝渐变（名字保留，调用点不变）
+    // 1.23.447 极光背景全清：深色页中性深海军蓝渐变（名字保留；白底页勿挂，会盖白底）
     var body: some View { NeutralNavyBackdrop() }
 }
 
@@ -622,20 +637,21 @@ extension View {
 }
 
 // MARK: - 1.23.122 全局玻璃（液态玻璃 2.0 真清玻璃，旧系统才回退 Material）
-// 新写的 Form / List 一律：Form { Group { … }.glassRows() }.glassPage()
+// 新写的 Form / List：Group { … }.glassRows()，白底页配 whitePage758()/sourcePage759()，
+// 深色页才配 glassPage()（海军蓝底）。
 extension View {
-    /// 列表行：透明玻璃底（1.23.140 改成和「添加来源」一样的 Liquid Glass；行自己写了 listRowBackground 的以行为准）
+    /// 763 列表行：浅灰卡底 #F6F6F9 + 细分隔线（行自己写了 listRowBackground 的以行为准）
     func glassRows() -> some View {
         modifier(GlassRowsMod())
     }
-    /// 1.23.129 统一页面背景：所有 Form / List 页铺统一深色背景，去掉系统灰底。
+    /// 1.23.129 深色 Form / List 页背景：铺深色底，去掉系统灰底。
     /// 1.23.447 默认分支极光/封面色全清，改中性深海军蓝；music / unified 路由保留
-    /// （音乐背景本体在音乐文件里统一处理），影视详情/首页 hero 背景同改海军蓝。
+    /// （音乐背景本体在音乐文件里统一处理）。白底页不要用它，走 whitePage758/sourcePage759。
     func glassPage(music: Bool = false, unified: Bool = false) -> some View {
         scrollContentBackground(.hidden)
             .background { if unified { MusicUnifiedBackdrop() } else if music { MusicBackdrop() } else { NeutralNavyBackdrop() } }
     }
-    /// 1.23.129 公用页面背景（ScrollView / VStack 页面用）：新页面默认用它 + glassCard
+    /// 1.23.129 深色页公用背景（ScrollView / VStack 页面用）：海军蓝底；白底页走 whitePage758
     func appBackground() -> some View {
         background { AuroraBackground() }
     }
@@ -647,39 +663,49 @@ extension View {
 struct GlassPane<S: Shape>: View {
     var shape: S
     var stroke = true
+    @Environment(\.colorScheme) private var scheme758   // 758 白底页玻璃改淡灰 tint/灰边，深色页不变
     // 独立卡片加细白渐变边 + 中性投影（Form 分组行 stroke: false 不加，免得每行一条光边）；
     // 行玻璃同为真 Glass.clear，只是不加边/投影。
     var body: some View {
         ZStack {
             if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(Glass.clear.tint(NeutralNavy447.top.opacity(0.10)), in: shape) // 1.23.447 玻璃染色中性海军蓝
+                Color.clear.glassEffect(Glass.clear.tint(scheme758 == .light ? Color.black.opacity(0.04) : NeutralNavy447.top.opacity(0.10)), in: shape) // 758 浅色淡灰/深色海军蓝
             } else { flat }
         }
         .overlay {
             if stroke {
-                shape.stroke(LinearGradient(colors: [.white.opacity(0.30), .white.opacity(0.06), .white.opacity(0.18)],
+                shape.stroke(LinearGradient(colors: scheme758 == .light
+                                                ? [.black.opacity(0.10), .black.opacity(0.04), .black.opacity(0.08)]
+                                                : [.white.opacity(0.30), .white.opacity(0.06), .white.opacity(0.18)],
                                             startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.7)
             }
         }
-        .shadow(color: stroke ? Color.black.opacity(0.18) : .clear, radius: 14) // 1.23.447 去青色光晕，改中性投影
+        .shadow(color: stroke ? Color.black.opacity(scheme758 == .light ? 0.06 : 0.18) : .clear, radius: 14) // 1.23.447 去青色光晕，改中性投影
     }
     @ViewBuilder private var flat: some View {
         // 仅 iOS<26 回退：静态深色面，不用 Material 模拟（长列表逐行采样贵且雾面）
         // 1.23.447 改中性海军蓝 + 一点白，保证在海军蓝底上仍有层次
-        shape.fill(NeutralNavy447.top.opacity(0.32))
-        shape.fill(Color.white.opacity(0.05))
+        if scheme758 == .light { shape.fill(Color.black.opacity(0.04)) }
+        else {
+            shape.fill(NeutralNavy447.top.opacity(0.32))
+            shape.fill(Color.white.opacity(0.05))
+        }
     }
 }
 
-/// 1.23.154 设置页（及其子页面）列表卡片改透明：SettingsView 注入 clearListRows
-private struct ClearListRowsKey: EnvironmentKey { static let defaultValue = false }
-extension EnvironmentValues {
-    var clearListRows: Bool { get { self[ClearListRowsKey.self] } set { self[ClearListRowsKey.self] = newValue } }
-}
+/// 763 列表行：白底页（isWhitePage758 标记）浅灰卡底 #F6F6F9 + 细分隔线（和文件源卡片同色）；
+/// 深色页保持玻璃底。行自己写了 listRowBackground 的以行为准。
 struct GlassRowsMod: ViewModifier {
-    @Environment(\.clearListRows) private var clear
+    @Environment(\.isWhitePage758) private var whitePage
     func body(content: Content) -> some View {
-        if clear { content.listRowBackground(Color.clear) }
-        else { content.listRowBackground(GlassPane(shape: Rectangle(), stroke: false)) }
+        if whitePage {
+            // 白底页：浅灰卡底 + 细分隔线
+            content
+                .listRowBackground(SourceInk759.card)
+                .listRowSeparatorTint(SourceInk759.divider)
+        } else {
+            // 深色页（音乐、有声书等）：原来的玻璃底
+            content.listRowBackground(GlassPane(shape: Rectangle(), stroke: false))
+        }
     }
 }

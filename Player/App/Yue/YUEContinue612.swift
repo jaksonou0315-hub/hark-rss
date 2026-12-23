@@ -14,6 +14,7 @@ struct YUEContinue612: View {
     var onRead: (YUEBook) -> Void
 
     @State private var filter612 = 0
+    @State private var pendingRemove: YUEBook?   // 长按移除先二次确认，同首页/书架口径
     private let filters612 = ["全部", "本周", "本月", "更早"]
 
     private var readBooks612: [YUEBook] {
@@ -129,7 +130,17 @@ struct YUEContinue612: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .environment(\.colorScheme, .light)
+        .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小
         .onAppear { library.objectWillChange.send() }
+        .alert("从阅读库移除《\(pendingRemove?.title ?? "")》？", isPresented: Binding(
+            get: { pendingRemove != nil },
+            set: { if !$0 { pendingRemove = nil } })) {
+            Button("取消", role: .cancel) { pendingRemove = nil }
+            Button("移除", role: .destructive) {
+                if let b = pendingRemove { library.remove(b) }
+                pendingRemove = nil
+            }
+        } message: { Text("只从阅读库移除，不删源文件。") }
     }
 
     private func row612(_ b: YUEBook, big: Bool) -> some View {
@@ -191,7 +202,7 @@ struct YUEContinue612: View {
                 Label(b.isFavorite ? "取消收藏" : "收藏",
                       systemImage: b.isFavorite ? "heart.slash" : "heart")
             }
-            Button(role: .destructive) { library.remove(b) } label: {
+            Button(role: .destructive) { pendingRemove = b } label: {
                 Label("从阅读库移除", systemImage: "trash")
             }
         }

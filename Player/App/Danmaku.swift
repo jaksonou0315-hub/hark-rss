@@ -308,131 +308,6 @@ struct DanmakuLook {
     }
 }
 
-// MARK: - Overlay
-
-/// Draws the comments on a Canvas, driven by the display clock between the player's 0.4 s time updates.
-struct DanmakuOverlay: View {
-    let comments: [DanmakuComment]
-    let timeMs: Int32
-    let playing: Bool
-    let rate: Float
-    @State private var anchor = (ms: Int32(0), at: Date())
-    @State private var layout: [Int: Int] = [:]      // comment index → lane
-    @State private var layoutKey = ""
-
-    private let look = DanmakuLook.current
-
-    var body: some View {
-        GeometryReader { g in
-            TimelineView(.animation(paused: !playing)) { tl in
-                Canvas { ctx, size in
-                    draw(ctx, size, now: playhead(tl.date))
-                }
-            }
-            .onAppear { relayout(g.size) }
-            .onChange(of: g.size) { _, s in relayout(s) }
-            .onChange(of: comments.count) { _, _ in relayout(g.size) }
-        }
-        .opacity(look.opacity)
-        .onChange(of: timeMs) { _, t in anchor = (t, Date()) }
-        .onAppear { anchor = (timeMs, Date()) }
-        .allowsHitTesting(false)
-    }
-
-    private var font: CGFloat { 22 * look.size }
-    private var lineH: CGFloat { font * (1.25 + look.spacing) }
-    private var duration: Double { 8 / look.speed }
-
-    private func playhead(_ d: Date) -> Double {
-        let base = Double(anchor.ms) / 1000
-        guard playing else { return base }
-        return base + min(1.5, d.timeIntervalSince(anchor.at)) * Double(rate)
-    }
-
-    private func width(_ s: String) -> CGFloat { CGFloat(s.count) * font * 0.98 + 8 }
-
-    private func lanes(_ size: CGSize) -> Int {
-        let usable = size.height * look.area * (look.protectSubs ? 0.82 : 1)
-        return max(1, min(look.maxOnScreen, Int(usable / lineH)))
-    }
-
-    /// Greedy lanes: a scrolling comment takes the first lane whose previous comment has fully entered the screen
-    /// and won't be caught up with; top/bottom comments take a lane free for 4 s. Comments with no free lane are dropped.
-    private func relayout(_ size: CGSize) {
-        let key = "\(Int(size.width))x\(Int(size.height))-\(comments.count)"
-        guard size.width > 0, key != layoutKey else { return }
-        layoutKey = key
-        let n = lanes(size), W = Double(size.width)
-        var scrollFree = [Double](repeating: -1e9, count: n)     // time the lane's tail clears the right edge
-        var scrollArrive = [Double](repeating: -1e9, count: n)   // time the lane's last comment leaves the left edge
-        var fixedTop = [Double](repeating: -1e9, count: n), fixedBot = [Double](repeating: -1e9, count: n)
-        var out: [Int: Int] = [:]
-        for (i, c) in comments.enumerated() {
-            switch c.mode {
-            case 4, 5:
-                var arr = c.mode == 5 ? fixedTop : fixedBot
-                if let l = arr.firstIndex(where: { $0 <= c.t }) {
-                    arr[l] = c.t + 4; out[i] = l
-                    if c.mode == 5 { fixedTop = arr } else { fixedBot = arr }
-                }
-            default:
-                let w = Double(width(c.text))
-                let v = (W + w) / duration
-                for l in 0..<n where scrollFree[l] <= c.t {
-                    // the new one (faster if longer) must not reach the old one's tail before it leaves
-                    let reachLeft = c.t + W / v
-                    if reachLeft >= scrollArrive[l] {
-                        scrollFree[l] = c.t + w / v + 0.3
-                        scrollArrive[l] = c.t + duration
-                        out[i] = l
-                        break
-                    }
-                }
-            }
-        }
-        layout = out
-    }
-
-    private func draw(_ ctx: GraphicsContext, _ size: CGSize, now: Double) {
-        guard !comments.isEmpty else { return }
-        // first comment that could still be on screen
-        var lo = 0, hi = comments.count
-        let from = now - duration
-        while lo < hi { let m = (lo + hi) / 2; if comments[m].t < from { lo = m + 1 } else { hi = m } }
-        let W = Double(size.width)
-        var i = lo
-        while i < comments.count, comments[i].t <= now {
-            defer { i += 1 }
-            let c = comments[i]
-            guard let lane = layout[i] else { continue }
-            let col = Color(red: Double((c.color >> 16) & 0xFF) / 255, green: Double((c.color >> 8) & 0xFF) / 255, blue: Double(c.color & 0xFF) / 255)
-            let text = Text(c.text).font(.system(size: font, weight: .semibold)).foregroundColor(col)
-            let age = now - c.t
-            let pt: CGPoint
-            switch c.mode {
-            case 5:
-                guard age <= 4 else { continue }
-                pt = CGPoint(x: W / 2, y: Double(lineH) * (Double(lane) + 0.5) + 6)
-            case 4:
-                guard age <= 4 else { continue }
-                let bottom = Double(size.height) * (look.protectSubs ? 0.82 : 1)
-                pt = CGPoint(x: W / 2, y: bottom - Double(lineH) * (Double(lane) + 0.5))
-            default:
-                let w = Double(width(c.text))
-                let x = W - (W + w) * age / duration
-                pt = CGPoint(x: x + w / 2, y: Double(lineH) * (Double(lane) + 0.5) + 6)
-            }
-            if look.outline {
-                var shadow = ctx
-                shadow.addFilter(.shadow(color: .black.opacity(0.9), radius: 1.2))
-                shadow.draw(text, at: pt)
-            } else {
-                ctx.draw(text, at: pt)
-            }
-        }
-    }
-}
-
 // MARK: - Settings
 
 // MARK: - 698 弹幕设置（按用户 SwiftUI，骨架 SubpageScaffold696 背景随主页，真实功能全保留）
@@ -460,8 +335,8 @@ struct DanmakuSettingsView: View {
                 NavigationLink { DanmakuSourcesView() } label: {
                     PlainRow687(title: "编辑来源") {
                         HStack(spacing: 6) {
-                            Text("\(sourceCount) 个").foregroundStyle(.white.opacity(0.5))
-                            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.35))
+                            Text("\(sourceCount) 个").foregroundStyle(.primary.opacity(0.5))
+                            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.primary.opacity(0.35))
                         }
                     }
                     .contentShape(Rectangle())
@@ -537,7 +412,7 @@ struct DanmakuSourcesView: View {
                 .opacity(appId.isEmpty || appSecret.isEmpty ? 0.4 : 1)
                 if let status {
                     CardDivider687()
-                    Text(status).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                    Text(status).font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
@@ -558,7 +433,7 @@ struct DanmakuSourcesView: View {
                 if !servers.isEmpty { CardDivider687() }
                 Button { adding = true } label: {
                     PlainRow687(title: "添加服务器") {
-                        Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.35))
+                        Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(.primary.opacity(0.35))
                     }
                     .contentShape(Rectangle())
                 }
@@ -579,11 +454,11 @@ struct DanmakuSourcesView: View {
 
     private func fieldRow698(_ title: String, text: Binding<String>, secure: Bool) -> some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 17)).foregroundStyle(.white).frame(width: 110, alignment: .leading)
+            Text(title).font(.system(size: 17)).foregroundStyle(.primary).frame(width: 110, alignment: .leading)
             Group {
                 if secure { SecureField("", text: text) } else { TextField("", text: text) }
             }
-            .font(.system(size: 16)).foregroundStyle(.white)
+            .font(.system(size: 16)).foregroundStyle(.primary)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
         }
         .padding(.horizontal, 16).frame(minHeight: 56)
@@ -617,7 +492,7 @@ struct AddDanmakuServerView: View {
                 .buttonStyle(.plain)
                 if let status {
                     CardDivider687()
-                    Text(status).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                    Text(status).font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
@@ -635,12 +510,13 @@ struct AddDanmakuServerView: View {
             }
             .padding(.top, 16)
         }
+        .presentationBackground(.white)   // sheet 呈现底白
     }
     private func field698(_ title: String, text: Binding<String>, url: Bool = false) -> some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 17)).foregroundStyle(.white).frame(width: 110, alignment: .leading)
+            Text(title).font(.system(size: 17)).foregroundStyle(.primary).frame(width: 110, alignment: .leading)
             TextField("", text: text)
-                .font(.system(size: 16)).foregroundStyle(.white)
+                .font(.system(size: 16)).foregroundStyle(.primary)
                 .keyboardType(url ? .URL : .default)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
         }
@@ -669,23 +545,24 @@ struct DanmakuSearchView: View {
             HStack(spacing: 12) {
                 TextField("片名 S01E01", text: $q)
                     .textFieldStyle(.plain).padding(.horizontal, 14).frame(height: 44)
-                    .background(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.25)))
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 246/255, green: 246/255, blue: 249/255)))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.black.opacity(0.06), lineWidth: 1))
                     .submitLabel(.search).onSubmit { run() }
                 Button("搜索") { run() }
                     .foregroundStyle(.orange).padding(.horizontal, 18).frame(height: 40)
-                    .background(Capsule().fill(.white.opacity(0.12)))
+                    .background(Capsule().fill(.black.opacity(0.05)))
                     .disabled(q.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             }
             .padding(.horizontal, 20).padding(.vertical, 16)
-            if busy { ProgressView().tint(.white).padding() }
+            if busy { ProgressView().tint(.black.opacity(0.55)).padding() }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(groups) { g in
-                        Text(DanmakuPrefs.name(g.base)).font(.headline).foregroundStyle(.white.opacity(0.6)).padding(.top, 12).padding(.horizontal, 12)
+                        Text(DanmakuPrefs.name(g.base)).font(.headline).foregroundStyle(.black.opacity(0.55)).padding(.top, 12).padding(.horizontal, 12)
                         ForEach(g.hits) { a in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(a.title).font(.subheadline).foregroundStyle(.white.opacity(0.7))
-                                if !a.type.isEmpty { Text(a.type).font(.caption).foregroundStyle(.white.opacity(0.45)) }
+                                Text(a.title).font(.subheadline).foregroundStyle(.black.opacity(0.7))
+                                if !a.type.isEmpty { Text(a.type).font(.caption).foregroundStyle(.black.opacity(0.35)) }
                             }
                             .padding(.horizontal, 12).padding(.top, 14)
                             ForEach(a.episodes, id: \.id) { e in
@@ -698,13 +575,13 @@ struct DanmakuSearchView: View {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(e.title.isEmpty ? a.title : e.title).font(.body).lineLimit(2)
-                                            Text("#\(e.id)").font(.caption).foregroundStyle(.white.opacity(0.45))
+                                            Text("#\(e.id)").font(.caption).foregroundStyle(.black.opacity(0.35))
                                         }
                                         Spacer()
                                         if store.current?.id == cand.id { Image(systemName: "checkmark") }
                                     }
                                     .padding(.horizontal, 16).padding(.vertical, 12)
-                                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(store.current?.id == cand.id ? .white.opacity(0.1) : .clear))
+                                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(store.current?.id == cand.id ? Color(red: 246/255, green: 246/255, blue: 249/255) : .clear))
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -713,15 +590,18 @@ struct DanmakuSearchView: View {
                     }
                     if searched, !busy, groups.isEmpty {
                         Text(DanmakuPrefs.activeBases.isEmpty ? "还没有弹幕来源，去 设置 › 弹幕 › 编辑来源 添加" : "没搜到，换个片名试试")
-                            .font(.subheadline).foregroundStyle(.white.opacity(0.6)).frame(maxWidth: .infinity).padding(.top, 30)
+                            .font(.subheadline).foregroundStyle(.black.opacity(0.55)).frame(maxWidth: .infinity).padding(.top, 30)
                     }
                 }
                 .padding(.horizontal, 20).padding(.bottom, 30)
             }
         }
-        .foregroundStyle(.white)
-        .background(Color.black.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        // D批：758 白底范围本次全修包含弹幕搜索（原黑底深色），与文件源/设置白底同值
+        .foregroundStyle(.black.opacity(0.9))
+        .background(Color.white.ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+        .preferredColorScheme(.light)
+        .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小变
         .searchSwipeBack518 { dismiss() }
         .onAppear { if q.isEmpty { q = store.defaultQuery(); run() } }
     }

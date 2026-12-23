@@ -14,10 +14,16 @@ import UniformTypeIdentifiers
 // 收藏页（原同文件 .favorites）口径不变：03 全页背景、收藏时间筛选、取消收藏，
 // 随旧书架文件删除一并迁入本文件。旧 YUEPhoneShelf.swift 已删。
 
-/// 734 选择模式藏底栏（书架回调→频道层底栏 hidden；753 随旧文件迁入）
+/// 734 藏频道底栏（书架选择模式/详情页→频道层底栏 hidden；753 随旧文件迁入）。
+/// 引用计数：详情↔作者↔详情嵌套、书架选择模式下推详情时，多层同时要求藏底栏，
+/// 任一层 onDisappear 直接置 false 会把底栏放出来悬在上层页下；改为 acquire/release
+/// 配对（每层用自己的 held 标记防重复），计数归零才恢复。
 final class YUEBottomHide734: ObservableObject {
     static let shared = YUEBottomHide734()
-    @Published var hidden = false
+    @Published private(set) var hidden = false
+    private var count = 0
+    func acquire() { count += 1; hidden = true }
+    func release() { count = max(0, count - 1); hidden = count > 0 }
 }
 
 struct EbookShelfView753: View {
@@ -32,7 +38,15 @@ struct EbookShelfView753: View {
     @State private var showMenu = false
     @State private var selected: Set<UUID> = []
     @State private var selecting = false
-    @State private var shelfFilter = 0
+    @State private var shelfFilter: Int
+    @State private var heldBottomHide = false   // 本页是否已 acquire 藏底栏（选择模式）
+
+    init(grid: Binding<Bool>, query: Binding<String>, mode: YUEShelfRoute = .shelf) {
+        _grid = grid
+        _query = query
+        self.mode = mode
+        _shelfFilter = State(initialValue: mode.initialShelfFilter)
+    }
     @State private var favFilter = 0
     @State private var sort = 0
     @State private var confirmDelete = false
@@ -43,7 +57,7 @@ struct EbookShelfView753: View {
     private let favFilters = ["全部", "本周收藏", "本月收藏", "更早"]
     private let sorts = ["书名", "作者", "最近阅读", "最近添加"]
 
-    private var isManage: Bool { mode == .shelf }
+    private var isManage: Bool { mode.isShelfManage }
     private var selectedShownBooks: [YUEBook] { shown.filter { selected.contains($0.id) } }
     private var shown: [YUEBook] { isManage ? manageShown : favoritesShown }
 
@@ -126,7 +140,8 @@ struct EbookShelfView753: View {
                 if isManage { EbookInk750.bg.ignoresSafeArea() }
                 else { EbookPaperBg720(image: BgImages467.ebookFav720) }
             }
-            if !isManage { topButtons }
+            // 返回/三点固定不随内容滚（标题仍在 hero 里随滚，位置不变）
+            fixedTopButtons
         }
         .ignoresSafeArea(edges: .top)
         .toolbar(.hidden, for: .navigationBar)
@@ -135,18 +150,24 @@ struct EbookShelfView753: View {
         .dynamicTypeSize(.large)
         .overlay(alignment: .bottom) { selectionBar }
         .sheet(isPresented: $showMenu) {
-            VStack(spacing: 0) { menu; Spacer(minLength: 0) }
+            // 三点菜单走 623 fit（高度贴内容），不再手写 400 定高
+            VStack(spacing: 0) { menu }
                 .padding(.horizontal, 20)
-                .presentationDetents([.height(400)])
-                .presentationCornerRadius(28)
-                .presentationBackground(.ultraThinMaterial)
-                .presentationDragIndicator(.visible)
+                .padding(.bottom, 20)
+                .dynamicTypeSize(.large)
+                .sheetSize623(.fit) { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea() }
         }
         .animation(.snappy(duration: 0.25), value: selected)
         .animation(.snappy(duration: 0.25), value: selecting)
         .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
-        .onAppear { if !query.isEmpty { query = "" } }
-        .onDisappear { YUEBottomHide734.shared.hidden = false }
+        .onAppear {
+            if !query.isEmpty { query = "" }
+            if selecting && !heldBottomHide { YUEBottomHide734.shared.acquire(); heldBottomHide = true }
+        }
+        .onDisappear {
+            // 推详情时本页 disappear 先 release、详情 acquire 顶上；真退出时计数归零恢复底栏
+            if heldBottomHide { YUEBottomHide734.shared.release(); heldBottomHide = false }
+        }
         .alert("从阅读库移除已选的 \(selectedShownBooks.count) 本？", isPresented: $confirmDelete) {
             Button("取消", role: .cancel) {}
             Button("移除", role: .destructive) {
@@ -199,8 +220,8 @@ struct EbookShelfView753: View {
                         .offset(y: S750(60))
                 }
 
-                // 顶部一行（跟着内容一起滚动，不会压住下面的字）
-                topButtons
+                // 标题行随内容滚动；返回/三点钮在 fixedTopButtons 固定层，左右留 40 占位保标题位置
+                heroTitleRow
                     .frame(width: w)
 
                 statsCard
@@ -229,11 +250,16 @@ struct EbookShelfView753: View {
 
     private var statsCard: some View {
         HStack(spacing: 0) {
-            statItem(icon: "book", value: library.books.count, label: "全部书籍") { shelfFilter = 0 }
+            statItem(icon: "book", value: library.shelfBookCount, label: "全部书籍") {
+                withAnimation(.snappy) { shelfFilter = 0 }
+            }
             Rectangle().fill(EbookInk750.border).frame(width: 1, height: S750(36))
             statItem(icon: "bookmark",
-                     value: library.books.filter { library.progress[$0.id]?.lastRead != nil }.count,
-                     label: "最近阅读") { sort = 2 }
+                     value: library.books.filter { !library.isSample($0) && library.progress[$0.id]?.lastRead != nil }.count,
+                     label: "最近阅读") {
+                // 点按生效：先回全部筛选再按最近阅读排，否则在已读/想读筛选下点了看不出变化
+                withAnimation(.snappy) { shelfFilter = 0; sort = 2 }
+            }
         }
         .frame(height: HeroMetrics750.shelfHeight)
         .card750(radius: S750(20))
@@ -484,27 +510,37 @@ struct EbookShelfView753: View {
         return isManage ? "换个筛选看看，或点右上角三点导入新书。" : "换个时间段看看，或在书架长按一本书收藏。"
     }
 
-    // MARK: 顶部一行：返回 + 标题（无底框，书架）……右边“更多”（没有搜索）
-    private var topButtons: some View {
+    // MARK: 顶部：标题随滚（hero 内），返回/三点固定层不随滚，初始位置与原设计一致
+    private var heroTitleRow: some View {
+        HStack(alignment: .center, spacing: S750(12)) {
+            Color.clear.frame(width: S750(40), height: S750(40))
+            VStack(alignment: .leading, spacing: S750(4)) {
+                Text("我的书架")
+                    .font(.system(size: S750(24), weight: .bold, design: .serif))
+                    .foregroundStyle(EbookInk750.primary)
+                Text("阅读，点亮生活")
+                    .font(.system(size: S750(13)))
+                    .foregroundStyle(EbookInk750.secondary)
+            }
+            Spacer()
+            Color.clear.frame(width: S750(40), height: S750(40))
+        }
+        .padding(.horizontal, S750(16))
+        .padding(.top, S750(64))
+    }
+
+    private var fixedTopButtons: some View {
         HStack(alignment: .center, spacing: S750(12)) {
             circleButton("chevron.left") { dismiss() }
                 .accessibilityLabel("返回")
-            if isManage {
-                VStack(alignment: .leading, spacing: S750(4)) {
-                    Text("我的书架")
-                        .font(.system(size: S750(24), weight: .bold, design: .serif))
-                        .foregroundStyle(EbookInk750.primary)
-                    Text("阅读，点亮生活")
-                        .font(.system(size: S750(13)))
-                        .foregroundStyle(EbookInk750.secondary)
-                }
-            }
             Spacer()
             circleButton("ellipsis") { showMenu = true }
                 .accessibilityLabel("更多")
         }
         .padding(.horizontal, S750(16))
         .padding(.top, S750(isManage ? 64 : 60))
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
     }
 
     private func circleButton(_ systemName: String, action: @escaping () -> Void) -> some View {
@@ -532,7 +568,7 @@ struct EbookShelfView753: View {
                 Text(isManage ? "我的书架" : "我的收藏")
                     .font(.system(size: 20, weight: .semibold, design: .serif))
                     .foregroundStyle(EbookInk750.primary)
-                Text(isManage ? "共 \(library.books.count) 本" : "共 \(library.favoriteBooks.count) 本")
+                Text(isManage ? "共 \(library.shelfBookCount) 本" : "共 \(library.favoriteBooks.count) 本")
                     .font(.system(size: 12.5)).foregroundStyle(EbookInk750.secondary)
             }
             Spacer(minLength: 0)
@@ -661,7 +697,8 @@ struct EbookShelfView753: View {
             selecting = on
             if !on { selected.removeAll() }
         }
-        YUEBottomHide734.shared.hidden = on
+        if on && !heldBottomHide { YUEBottomHide734.shared.acquire(); heldBottomHide = true }
+        if !on && heldBottomHide { YUEBottomHide734.shared.release(); heldBottomHide = false }
     }
 
     @ViewBuilder private func bookMenuItems(_ b: YUEBook) -> some View {
@@ -765,7 +802,7 @@ struct YUEImportHandling: ViewModifier {
         alerts(intake(content))
             .overlay(alignment: .bottom) { progressBadge }
             .animation(.easeOut(duration: 0.2), value: library.importingCount)
-            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().sheetSize623(.fixed) }
+            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().dynamicTypeSize(.large).sheetSize623(.fixed) }
     }
 
     private func intake<V: View>(_ v: V) -> some View {

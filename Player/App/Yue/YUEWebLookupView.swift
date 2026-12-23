@@ -238,8 +238,10 @@ struct YUEWebLookupView: View {
             YUEWebLookupConfirmView(info: info, current: current, accent: accent) { fill in
                 onFill(fill)
                 found = nil
-                dismiss()
+                // 等确认 sheet 收完再退网页查找页，不与关闭动画同帧叠跑
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { dismiss() }
             }
+            .dynamicTypeSize(.large)
             .sheetSize623(.fixed)   // 623 固定62%可上拉large
         }
         .alert("提示", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {

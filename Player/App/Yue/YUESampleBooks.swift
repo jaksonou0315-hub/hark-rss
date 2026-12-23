@@ -2,7 +2,9 @@ import Foundation
 
 // 内置示例：均为公版古文，方便第一次打开就能读
 enum YUESampleBooks {
-    static let all: [YUEBook] = [
+    /// sourceKey 打示例标记，书架数统计不计入（旧包已持久化的示例书靠书名+作者识别，见 YUELibrary.isSample）
+    static let all: [YUEBook] = raw.map { var b = $0; b.sourceKey = "yue-sample"; return b }
+    private static let raw: [YUEBook] = [
         YUEBook(title: "古文小辑", author: "陶渊明 等", coverHex: 0x6B8F71, chapters: [
             YUEChapter(id: 0, title: "桃花源记", text: """
 晋太元中，武陵人捕鱼为业。缘溪行，忘路之远近。忽逢桃花林，夹岸数百步，中无杂树，芳草鲜美，落英缤纷。渔人甚异之，复前行，欲穷其林。

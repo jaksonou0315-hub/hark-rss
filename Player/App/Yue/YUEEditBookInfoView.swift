@@ -118,6 +118,7 @@ struct YUEEditBookInfoView: View {
                              current: YUEWebLookupFill(title: title, author: author, publisher: publisher, summary: summary),
                              accent: Self.orange) { fill in applyWeb(fill) }
                 .environment(\.colorScheme, .light)
+                .dynamicTypeSize(.large)
                 .sheetSize623(.large)   // 623 网页查找整页 large（清底/隐抓手保留整页设计）
                 .presentationBackground(.clear)
                 .presentationDragIndicator(.hidden)
@@ -484,7 +485,7 @@ struct YUEEditBookInfoView: View {
                 Image(uiImage: YUEPkg621.noiseTile621).resizable(resizingMode: .tile).opacity(0.5)
             }.ignoresSafeArea()
         }, onClose: { closeOnline() }) {
-            onlineSheet
+            onlineSheet.dynamicTypeSize(.large)
         }
     }
 

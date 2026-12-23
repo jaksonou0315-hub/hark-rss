@@ -2004,6 +2004,17 @@ enum NowPlayingChrome {
     @MainActor static func cover(_ width: CGFloat) -> CGFloat {
         width >= 700 ? 300 : min(width, Device.windowSize.height * 0.55)
     }
+
+    /// 大海报判定唯一口径（播放页 phone654 与 MusicExpand 飞行封面共用，
+    /// 两处不再各写一套尺寸/电台/有声书条件）：手机竖屏、非电台非有声书。
+    static func bigPoster654(width: CGFloat, height: CGFloat, isRadio: Bool, isBook: Bool = false) -> Bool {
+        !isRadio && !isBook && width < height && width < 700
+    }
+
+    /// 宽矮封面区（高 < 宽的 390 区）判定唯一口径，morphCover 与飞行封面共用。
+    static func bigPosterZone654(_ r: CGRect) -> Bool {
+        r.width > 200 && r.height < r.width
+    }
 }
 
 /// 651 播放队列正在播放三柱动画（.q-eq：宽 3 粉 #ff6b8b、高 4↔14、错峰 0/.2/.4s）
@@ -2060,8 +2071,9 @@ struct NowPlayingView: View {
     /// 654 手机竖屏非电台：封面区固定高 390，下半控件/歌词同页切换（iPad/横屏/电台原样）
     private var phone654: Bool {
         player.current != nil && !splitWide && hSize != .regular
-            && Device.windowSize.width < Device.windowSize.height
-            && player.current.map { radioStation($0) == nil } == true
+            && NowPlayingChrome.bigPoster654(width: Device.windowSize.width,
+                                             height: Device.windowSize.height,
+                                             isRadio: player.current.map { radioStation($0) != nil } ?? true)
     }
 
     var body: some View {
@@ -2179,6 +2191,22 @@ struct NowPlayingView: View {
         // 文字控件在 VStack 里恒为最上层；把手仍 overlay 在最上面
         .clipped()   // 749 先裁内容再挂背景封面，封面伸到屏顶不被裁掉
         .background(alignment: .topLeading) { morphCover.opacity(coverHidden ? 0 : 1).zIndex(0) }
+        // 封面点按/拖动区与视觉对齐：749 视觉封面在全局 (0,0,W,W)（顶到屏顶），
+        // 但布局 slot 在安全区下方（y=safeTop 起高 W），原手势挂 slot 时顶部
+        // safeTop 一条点不到、底部多出 safeTop 压到歌名区。手势改挂与视觉
+        // 同矩形的透明 overlay（ignoresSafeArea 顶到屏顶），slot 只占布局不再接手势；
+        // 749 规格不动（清晰方形顶屏顶、顶部无模糊、中间 0.72 渐隐），把手 overlay 在其后仍最上。
+        .overlay(alignment: .topLeading) {
+            if big653 {
+                Color.clear.frame(width: box.width > 0 ? box.width : Device.windowSize.width,
+                                  height: box.width > 0 ? box.width : Device.windowSize.width)
+                    .contentShape(Rectangle())
+                    .onTapGesture { flip(!showLyrics) }
+                    .gesture(cardDrag)   // 左右滑切歌 / 竖向拖收起，同原 slot 手势
+                    .accessibilityHidden(true)   // 无障碍入口保留在 coverSlot，不重复
+                    .ignoresSafeArea()
+            }
+        }
         .overlay(alignment: .top) {
             // 653 下拉把手叠大封面顶部（安全区顶 +8），点按收起同旧顶栏
             if big653 {
@@ -2394,6 +2422,9 @@ struct NowPlayingView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { flip(phone654 || splitWide ? !showLyrics : true) }
             .gesture(cardDrag)   // 1.23.252 左右滑 = 下一首 / 上一首；覆盖层里往下拖收起
+            // 大海报态（height654 非空）slot 在安全区下、与视觉 (0,0,W,W) 错位，
+            // 点按/拖动改由同矩形 overlay 接（见 body），slot 只占布局+无障碍
+            .allowsHitTesting(height654 == nil)
     }
 
     // MARK: 1.23.275 iPad 横屏 / 宽窗口：B（默认，居中单栏）⇄ A（左半 封面 + 控制，右半 完整歌词）
@@ -2777,7 +2808,7 @@ struct NowPlayingView: View {
                 // 1.23.275 iPad 宽屏：一直是大封面（A / B 只是横向位置不同）
                 let wide = splitWide
                 // 714 phone654 直接判定大海报（不等 cardFrame 量到）：点海报只切下半控件/歌词，海报不缩不变
-                let big653 = phone654 || (!wide && card.width >= W - 1 && card.height < card.width)
+                let big653 = phone654 || (!wide && NowPlayingChrome.bigPosterZone654(card))
                 let lyr = showLyrics && !wide && !big653  // 654 歌词态海报不缩
                 // 749 清晰封面 W×W 正方形顶部移到屏最上方（全局 y=0），状态栏/灵动岛压在封面上，
                 // 顶部不要模糊层、不要空块；正方形框完整不拉伸不裁。歌词/控制器 zIndex2 最上层不变。

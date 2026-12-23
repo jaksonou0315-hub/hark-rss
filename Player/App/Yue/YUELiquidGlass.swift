@@ -357,6 +357,19 @@ enum YUEShelfRoute: Hashable {
     case shelf
     case favorites
     case continueReading // 612 继续阅读页（8.html）
+    /// 首页阅读状态四格带筛选进书架（值与书架 shelfFilters 同序 1在读/2已读/3想读）
+    case shelfFiltered(Int)
+
+    var isShelfManage: Bool {
+        switch self {
+        case .shelf, .shelfFiltered: return true
+        case .favorites, .continueReading: return false
+        }
+    }
+    var initialShelfFilter: Int {
+        if case .shelfFiltered(let i) = self { return min(max(i, 0), 3) }
+        return 0
+    }
 }
 
 /// 书架网格的一行（3 本）

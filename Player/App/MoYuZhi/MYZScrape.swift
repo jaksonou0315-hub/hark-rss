@@ -55,12 +55,6 @@ struct MYZScraped {
     var bangumiID: Int?
     var from: [String: String] = [:]            // 字段 → 来源（local / bangumi / mangaupdates / anilist / mangadex）
 
-    /// 标签 + 连载状态（墨与纸界面不改：状态作为最后一个标签胶囊显示）
-    var tagsWithStatus: [String]? {
-        var t = tags ?? []
-        if let s = status, !t.contains(s) { t.append(s) }
-        return t.isEmpty ? nil : t
-    }
 }
 
 /// 一本书的一次刮削请求

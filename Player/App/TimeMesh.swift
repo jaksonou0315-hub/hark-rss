@@ -22,14 +22,3 @@ struct TimeMeshBackground: View {
     }
 }
 
-/// 1.23.447 统一环境光：极淡白晕（原蓝青色 glow 已改白，GlassPane 等调用方自动中性）
-struct AmbientLight: View {
-    static let glow = Color.white
-    var body: some View {
-        ZStack {
-            RadialGradient(colors: [Self.glow.opacity(0.08), .clear], center: UnitPoint(x: 0.18, y: -0.05), startRadius: 0, endRadius: 620)
-            LinearGradient(colors: [.white.opacity(0.03), .clear, .black.opacity(0.18)], startPoint: .top, endPoint: .bottom)
-        }
-        .ignoresSafeArea().allowsHitTesting(false)
-    }
-}

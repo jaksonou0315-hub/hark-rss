@@ -6,7 +6,7 @@ import SwiftUI
 // 三列92×128书格（列距29、边距28、行距22）；依赖750 EbookInk750/EbookSize750/
 // EbookText750/HeroMetrics750/S750/card750/BookCover750不重复定义；
 // 不含底栏（频道底栏搜索打开的fullScreenCover内无底栏）、字号锁定dynamicTypeSize(.large)、
-// 390等比缩放。只搜电子书书名和作者（本地，不区分大小写/全半角/重音，忽略空格），
+// 390等比缩放。只搜电子书书名和作者（本地，简繁/全半角/标点空格折叠 YUEZhFold），
 // 不退出频道、不进全局搜索，其他分类不出现；无搜索历史/热门/网络搜索。
 // 进页面自动弹键盘，空关键词显提示，无结果显“没有找到”，点书进751详情。
 struct EbookSearch752: View {
@@ -15,15 +15,15 @@ struct EbookSearch752: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var reading: YUEBook?
+    @State private var path752 = NavigationPath()   // 右滑退出只在搜索根页生效，推了详情/作者走系统返回
     @FocusState private var focused: Bool
+    @Namespace private var zoomNS   // 作者页封面 zoom 转场（本栈自己的 Namespace）
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var results: [YUEBook] {
         guard !trimmed.isEmpty else { return [] }
-        let q = normalize(trimmed)
-        return library.books.filter {
-            normalize($0.title).contains(q) || normalize($0.author).contains(q)
-        }
+        // 简繁/全半角/标点空格折叠，同书库搜索口径（YUEZhFold），繁体书名搜简体能中
+        return library.books.filter { YUEZhFold.contains([$0.title, $0.author], query: trimmed) }
     }
 
     private var columns: [GridItem] {
@@ -31,7 +31,7 @@ struct EbookSearch752: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path752) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     hero
@@ -45,12 +45,28 @@ struct EbookSearch752: View {
             .background(EbookInk750.bg.ignoresSafeArea())
             .ignoresSafeArea(edges: .top)
             .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .topLeading) {
+                // 返回钮固定不随内容滚（标题/搜索框仍在 hero 里随滚，初始位置不变）
+                if path752.isEmpty {
+                    circleButton("chevron.left") { dismiss() }
+                        .accessibilityLabel("返回")
+                        .padding(.leading, S750(16))
+                        .padding(.top, S750(64))
+                }
+            }
             .navigationDestination(for: YUEBook.self) { EbookDetailView751(book: $0, onRead: { reading = $0 }) }
+            // 作者页点书推 YUEBookRoute，本栈必须注册，否则搜索→详情→作者→点书无响应
+            .navigationDestination(for: YUEBookRoute.self) { r in
+                EbookDetailView751(book: r.book, onRead: { reading = $0 }).readingZoomDestination(r.src)
+            }
             .navigationDestination(for: YUEAuthorRoute.self) { YUEAuthorView(name: $0.name) }
         }
+        .environment(\.detailZoomNS, zoomNS)
+        // 搜索页左缘右滑退出（同 518 搜索口径）；已推详情/作者时不触发，交给系统返回
+        .searchSwipeBack518 { if path752.isEmpty { dismiss() } }
         .preferredColorScheme(.light)
         .dynamicTypeSize(.large)
-        .fullScreenCover(item: $reading) { YUEBookReader(book: $0).environmentObject(stats) }
+        .fullScreenCover(item: $reading) { YUEBookReader(book: $0).environmentObject(stats).dynamicTypeSize(.large) }
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true }
         }
@@ -90,8 +106,7 @@ struct EbookSearch752: View {
 
                 // 标题行（和书架一样，右边不放按钮）
                 HStack(alignment: .center, spacing: S750(12)) {
-                    circleButton("chevron.left") { dismiss() }
-                        .accessibilityLabel("返回")
+                    Color.clear.frame(width: S750(40), height: S750(40))   // 返回钮在固定层，占位保标题位置
                     VStack(alignment: .leading, spacing: S750(4)) {
                         Text("搜索")
                             .font(.system(size: S750(24), weight: .bold, design: .serif))
@@ -165,7 +180,7 @@ struct EbookSearch752: View {
     @ViewBuilder
     private var content: some View {
         if trimmed.isEmpty {
-            hint(icon: "books.vertical", title: "输入书名或作者", subtitle: "共 \(library.books.count) 本书")
+            hint(icon: "books.vertical", title: "输入书名或作者", subtitle: "共 \(library.shelfBookCount) 本书")
         } else if results.isEmpty {
             hint(icon: "magnifyingglass", title: "没有找到“\(trimmed)”", subtitle: "换个书名或作者试试")
         } else {
@@ -251,8 +266,4 @@ struct EbookSearch752: View {
         .buttonStyle(.plain)
     }
 
-    private func normalize(_ s: String) -> String {
-        s.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive], locale: .current)
-            .replacingOccurrences(of: " ", with: "")
-    }
 }

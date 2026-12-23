@@ -307,8 +307,6 @@ final class JingMixer: ObservableObject {
     }
     private func applyVolumes() { players.forEach { id, p in p.volume = target(id) } }
 
-    /// 定时停止的时刻（给锁屏 / 灵动岛倒计时用）
-    var stopDate: Date? { isPlaying ? endDate : nil }
 
     var remainingText: String {
         guard timerMinutes != nil else { return "未定时" }

@@ -35,8 +35,6 @@ enum CPPlayerPanel: String, Identifiable {
     case speed
     var id: String { rawValue }
 
-    /// Phase3 的三个横屏大面板工作区
-    var isWorkspace: Bool { self == .danmaku || self == .subtitles || self == .ai }
 
     /// 1.23.261 面板只有两种容器：底部升起抽屉 / 锚定在触发按钮旁的紧凑菜单
     var style: CPPanelStyle {

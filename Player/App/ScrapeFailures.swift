@@ -60,10 +60,6 @@ final class ScrapeFailures: @unchecked Sendable {
         if had { ScanLog.log(.info, "刮削失败账本已清零"); scheduleSave() }
     }
 
-    var gaveUpCount: Int {
-        lock.lock(); defer { lock.unlock() }
-        return counts.values.filter { $0 >= Self.limit }.count
-    }
 
     /// Batched: a pass can record hundreds of failures; write UserDefaults at most every 3 s.
     private func scheduleSave() {

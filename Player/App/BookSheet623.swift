@@ -41,7 +41,10 @@ struct SheetSizeModifier623<Background: View>: ViewModifier {
     let size: SheetSize623
     let background: (() -> Background)?
     var cornerRadius623: CGFloat = 28
-    @State private var fitHeight623: CGFloat = 360
+    /// fit 量到的内容高；nil = 还没量到。原初值写死 360：短菜单先以 360
+    /// 弹出再缩、长菜单先 360 再长，落定跳一下。改未量到时只给极小占位档，
+    /// 首帧布局量到内容高即换成内容档，展开动画里一并到位（见 detents623）。
+    @State private var fitHeight623: CGFloat?
 
     func body(content: Content) -> some View {
         Group {
@@ -55,7 +58,7 @@ struct SheetSizeModifier623<Background: View>: ViewModifier {
                         })
                 }
                 .onPreferenceChange(SheetHeightKey623.self) { h in
-                    if h > 0, abs(h - fitHeight623) > 0.5 { fitHeight623 = h }
+                    if h > 0, fitHeight623.map({ abs(h - $0) > 0.5 }) ?? true { fitHeight623 = h }
                 }
             } else {
                 content
@@ -72,10 +75,12 @@ struct SheetSizeModifier623<Background: View>: ViewModifier {
     private var detents623: Set<PresentationDetent> {
         switch size {
         case .fit:
+            // 未量到内容高：极小占位档，首帧量到即换内容档（不再写死 360 先弹后跳）
+            guard let h = fitHeight623 else { return [.height(10)] }
             // 长菜单（如专辑菜单约 700）封顶 720 并给 large 上拉档，
             // 避免 height 档超屏被系统钳制后最后一项够不着
-            return fitHeight623 > 640 ? [.height(min(fitHeight623, 720)), .large]
-                                      : [.height(fitHeight623)]
+            return h > 640 ? [.height(min(h, 720)), .large]
+                           : [.height(h)]
         case .fixed: return [.fraction(0.62), .large]
         case .large: return [.large]
         case .height667(let h): return [.height(h)]

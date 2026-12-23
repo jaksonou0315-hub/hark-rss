@@ -844,14 +844,14 @@ struct EmptyStateCard701: View {
             VStack(spacing: 12) {
                 Image(systemName: systemImage)
                     .font(.system(size: 44, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.4))
+                    .foregroundStyle(.primary.opacity(0.4))
                     .padding(.bottom, 4)
                 Text(title)
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                 Text(message)
                     .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.primary.opacity(0.5))
                     .multilineTextAlignment(.center)
                 if let actionTitle, let action {
                     Button(action: action) {
@@ -896,7 +896,7 @@ struct ScanDiagnosticsView: View {
                 if let lastScan = library.lastScan {
                     Text("上次扫描 \(lastScan.formatted(.dateTime.month().day().hour().minute()))")
                         .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.primary.opacity(0.45))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                 }
@@ -904,15 +904,15 @@ struct ScanDiagnosticsView: View {
                     let st = center.stats[s.id] ?? GateStats()
                     SectionHeader684(s.name)
                     Card684 {
-                        statRow701("请求数", st.requests.formatted(), .white.opacity(0.6))
+                        statRow701("请求数", st.requests.formatted(), .primary.opacity(0.6))
                         CardDivider687()
-                        statRow701("失败", st.errors.formatted(), st.errors > 0 ? .red : .white.opacity(0.6))
+                        statRow701("失败", st.errors.formatted(), st.errors > 0 ? .red : .primary.opacity(0.6))
                         CardDivider687()
-                        statRow701("被限流", st.throttled.formatted(), st.throttled > 0 ? .orange : .white.opacity(0.6))
+                        statRow701("被限流", st.throttled.formatted(), st.throttled > 0 ? .orange : .primary.opacity(0.6))
                         CardDivider687()
-                        statRow701("平均耗时", "\(st.avgMs) ms", .white.opacity(0.6))
+                        statRow701("平均耗时", "\(st.avgMs) ms", .primary.opacity(0.6))
                         CardDivider687()
-                        statRow701("当前请求间隔", "\(st.delayMs) ms", .white.opacity(0.6))
+                        statRow701("当前请求间隔", "\(st.delayMs) ms", .primary.opacity(0.6))
                         if let u = st.suspendedUntil {
                             CardDivider687()
                             statRow701("暂停到", u.formatted(date: .omitted, time: .shortened), .orange)

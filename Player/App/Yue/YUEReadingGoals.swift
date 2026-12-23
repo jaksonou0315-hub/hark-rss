@@ -189,7 +189,9 @@ struct YUEReadingGoalsCard: View {
         }
         .padding(18)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .sheet(isPresented: $editing) { YUEGoalSettings() }   // 726 fit 奶油底在 YUEGoalSettings 内统一
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onTapGesture { editing = true }   // 统计卡整卡点按生效（卡内按钮优先）
+        .sheet(isPresented: $editing) { YUEGoalSettings().dynamicTypeSize(.large) }   // 726 fit 奶油底在 YUEGoalSettings 内统一
     }
 }
 
@@ -362,6 +364,8 @@ struct YUEReadingGoalCard733: View {
             Text("每天阅读，创造新记录。").font(.system(size: 13)).foregroundStyle(sub).padding(.top, 2)
         }
         .padding(.horizontal, 18).padding(.vertical, 22).glass733(24)
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .onTapGesture { onEdit() }   // 阅读目标统计卡整卡点按生效（继续阅读按钮优先）
         .onAppear { animate733() }
         .onChange(of: stats.dailyGoal) { shown = 0; animate733() }
         .onChange(of: stats.todaySeconds733) { animate733() }

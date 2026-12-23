@@ -226,6 +226,15 @@ final class YUELibrary: ObservableObject {
         YUEBridge.didSetProgress(b, chapter: chapter, offset: offset)   // Hark 影音：写回原来的电子书进度
     }
 
+    /// 内置示例书（首启自动进书库）：新数据 sourceKey 标记，旧持久化数据靠书名+作者+无来源无封面识别
+    func isSample(_ b: YUEBook) -> Bool {
+        if b.sourceKey == "yue-sample" { return true }
+        return b.sourceKey == nil && b.coverFile == nil
+            && YUESampleBooks.all.contains { $0.title == b.title && $0.author == b.author }
+    }
+    /// 书架数（示例书不计入）：首页书架卡/书架统计/搜索提示等计数统一走这里
+    var shelfBookCount: Int { books.filter { !isSample($0) }.count }
+
     var currentlyReading: YUEBook? {
         books.filter { progress[$0.id]?.lastRead != nil }
             .max { (progress[$0.id]?.lastRead ?? .distantPast) < (progress[$1.id]?.lastRead ?? .distantPast) }

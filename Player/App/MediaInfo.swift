@@ -59,19 +59,6 @@ final class MediaInfoStore: ObservableObject {
         infos[fileId] = m
         persist()
     }
-    /// 补上文件名里的信息（大小 / 容器 / Atmos）后写回
-    func recordMerged(_ f: LibraryFile, _ live: MediaInfo) {
-        var g = Self.guess(f)
-        if !live.resolution.isEmpty { g.resolution = live.resolution }
-        if !live.codec.isEmpty { g.codec = live.codec }
-        if !live.colorRange.isEmpty { g.colorRange = live.colorRange }
-        if !live.fps.isEmpty { g.fps = live.fps }
-        if !live.audios.isEmpty { g.audios = live.audios }
-        if !live.subs.isEmpty { g.subs = live.subs + g.subs.filter(\.external) }
-        g.probed = true
-        infos[f.id] = g
-        persist()
-    }
     func isProbing(_ id: String) -> Bool { running.contains(id) }
 
     func probe(_ f: LibraryFile) async {

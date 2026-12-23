@@ -40,14 +40,14 @@ final class ArtworkBackgroundAssets: @unchecked Sendable {
 actor ArtworkBackgroundProvider {
     static let shared = ArtworkBackgroundProvider()
 
-    private let context = CIContext(options: [.cacheIntermediates: false])
-    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-
     private final class Box: NSObject {
         let assets: ArtworkBackgroundAssets
         init(_ a: ArtworkBackgroundAssets) { assets = a }
     }
-    private let cache: NSCache<NSString, Box> = {
+    /// NSCache 线程安全，nonisolated 让缓存先行可同步查（不排 actor 队列）；
+    /// actor 只管 inflight 表，CI 取色/模糊计算移出 actor（见 compute），
+    /// 原同步计算在 actor 内跑，一张图算完前其它页的缓存查询全堵住。
+    private nonisolated(unsafe) let cache: NSCache<NSString, Box> = {
         let c = NSCache<NSString, Box>()
         c.countLimit = 80
         c.totalCostLimit = 12 * 1_024 * 1_024
@@ -55,27 +55,46 @@ actor ArtworkBackgroundProvider {
     }()
     private var inflight: [String: Task<ArtworkBackgroundAssets?, Never>] = [:]
 
-    func cachedAssets(for source: String) -> ArtworkBackgroundAssets? {
-        cache.object(forKey: source as NSString)?.assets
+    /// 缓存键 = 来源 + 图指纹：同来源换图（同名文件替换/同 URL 更新）不命中旧色。
+    private nonisolated func cacheKey(_ source: String, _ cg: CGImage) -> String {
+        source + "|" + ArtworkFingerprint.of(cg)
+    }
+
+    /// 同步缓存先行：thumb 已在内存才有图可校验指纹；不在内存返回 nil，
+    /// 调用方走 assets(for:) 先拿图再查缓存，不拿未校验的旧色。
+    nonisolated func cachedAssets(for source: String) -> ArtworkBackgroundAssets? {
+        guard let cg = ArtworkManager.cached(source, .thumb)?.cgImage else { return nil }
+        return cache.object(forKey: cacheKey(source, cg) as NSString)?.assets
     }
 
     func assets(for source: String) async -> ArtworkBackgroundAssets? {
-        if let hit = cache.object(forKey: source as NSString) { return hit.assets }
-        if let running = inflight[source] { return await running.value }
-        let task = Task<ArtworkBackgroundAssets?, Never> { await compute(source) }
-        inflight[source] = task
+        // 先拿图算指纹再查缓存（校验同 key 是否已换图），缓存命中不重算 CI
+        guard let cg = await loadThumbnail(source), !Task.isCancelled else { return nil }
+        let key = cacheKey(source, cg)
+        if let hit = cache.object(forKey: key as NSString) { return hit.assets }
+        if let running = inflight[key] { return await running.value }
+        // 计算在 detached 里跑，不占 actor；actor 只登记/清理 inflight 与写缓存
+        let task = Task.detached(priority: .utility) { Self.compute(cg) }
+        inflight[key] = task
         let result = await task.value
-        inflight[source] = nil
+        inflight[key] = nil
+        if let result {
+            cache.setObject(Box(result), forKey: key as NSString,
+                            cost: result.blurredImage.map { $0.width * $0.height * 4 } ?? 0)
+        }
         return result
     }
 
     /// 745 真图：走 ArtworkManager（本地封面文件/网络地址统一、已有缓存），不造 URL。
-    private func loadThumbnail(_ source: String) async -> CGImage? {
+    private nonisolated func loadThumbnail(_ source: String) async -> CGImage? {
         await ArtworkManager.shared.image(source, .thumb)?.cgImage
     }
 
-    private func compute(_ source: String) async -> ArtworkBackgroundAssets? {
-        guard let cg = await loadThumbnail(source), !Task.isCancelled else { return nil }
+    /// 纯同步计算，nonisolated static：只在 detached 任务里跑，不阻塞 actor。
+    /// CIContext 本地新建（原 actor 持有一个，移出后不跨线程共享）。
+    private nonisolated static func compute(_ cg: CGImage) -> ArtworkBackgroundAssets? {
+        let context = CIContext(options: [.cacheIntermediates: false])
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         var image = CIImage(cgImage: cg)
         let dimension = max(image.extent.width, image.extent.height)
         if dimension > 160 {
@@ -113,13 +132,11 @@ actor ArtworkBackgroundProvider {
                                   format: .RGBA8, colorSpace: colorSpace)
         }
 
-        let assets = ArtworkBackgroundAssets(red: r * weight + neutral,
-                                             green: g * weight + neutral,
-                                             blue: b * weight + neutral,
-                                             isDark: isDark, blurredImage: blurred)
-        cache.setObject(Box(assets), forKey: source as NSString,
-                        cost: blurred.map { $0.width * $0.height * 4 } ?? 0)
-        return assets
+        // 写缓存由 assets(for:) 在 actor 侧做，这里只算不存
+        return ArtworkBackgroundAssets(red: r * weight + neutral,
+                                       green: g * weight + neutral,
+                                       blue: b * weight + neutral,
+                                       isDark: isDark, blurredImage: blurred)
     }
 }
 
@@ -169,7 +186,7 @@ struct ArtworkBackground: ViewModifier {
                     return
                 }
                 let provider = ArtworkBackgroundProvider.shared
-                let cached = await provider.cachedAssets(for: source)
+                let cached = provider.cachedAssets(for: source)   // 同步缓存先行（指纹校验过），不排 actor
                 let loaded: ArtworkBackgroundAssets?
                 if let cached { loaded = cached } else { loaded = await provider.assets(for: source) }
                 guard !Task.isCancelled else { return }

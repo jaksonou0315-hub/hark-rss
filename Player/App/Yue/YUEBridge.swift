@@ -411,7 +411,7 @@ struct YUEEbookChannel: View {
             .environmentObject(YUEBridge.library)
             .environmentObject(YUEBridge.stats)
             .fullScreenCover(isPresented: $showSearch752) {
-                EbookSearch752().environmentObject(YUEBridge.library).environmentObject(YUEBridge.stats)
+                EbookSearch752().environmentObject(YUEBridge.library).environmentObject(YUEBridge.stats).dynamicTypeSize(.large)
             }
             .task { YUEBridge.start() }
             .overlay(alignment: .leading) {
@@ -444,6 +444,7 @@ struct YUEBridgeReader: View {
         }
         .environmentObject(YUEBridge.library)
         .environmentObject(YUEBridge.stats)
+        .dynamicTypeSize(.large)   // 二级呈现（阅读器）字号锁定
         .task {
             guard book == nil else { return }
             if let b = YUEBridge.book(for: readBook, chapter: chapter) { book = b } else { dismiss() }

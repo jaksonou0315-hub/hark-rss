@@ -101,6 +101,7 @@ struct YUEAuthorView: View {
             // （ArtistTopGlass 本体保留，音乐歌手/漫画作者页照旧）
         }
         .environment(\.colorScheme, .dark) // 1.23.447 作者页背景海军蓝，文字翻白
+        .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .hideTopEdge()

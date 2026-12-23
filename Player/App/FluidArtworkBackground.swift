@@ -513,7 +513,8 @@ actor ArtworkFlowTextureCache {
     private var order: [String] = []
 
     func texture(for image: CGImage, key: String?, renderer: ArtworkFlowRenderer) async -> MTLTexture? {
-        let key = key.map { "\($0):\(image.width)x\(image.height)" }
+        // 键拼图指纹：同 key 同尺寸换图不命中旧纹理
+        let key = key.map { "\($0):\(ArtworkFingerprint.of(image))" }
         if let key, let task = tasks[key] { return await task.value }
         let task = Task.detached(priority: .userInitiated) {
             ArtworkFlowPreparation.texture(image, renderer: renderer)

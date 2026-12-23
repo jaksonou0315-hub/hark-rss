@@ -432,7 +432,8 @@ private struct MusicExpandStage: View {
             let from = miniCoverRect(origin: origin, bar: bar)
             // 719 手机竖屏音乐直接判定大海报（同 morphCover phone654），不靠 coverTarget 尺寸猜：
             // 落点上报可能还是旧方卡尺寸，猜错时飞行封面整段带玻璃框+高光边（用户视频）
-            let phoneBig719 = !book && !radio && size.width < size.height && size.width < 700
+            let phoneBig719 = NowPlayingChrome.bigPoster654(width: size.width, height: size.height,
+                                                            isRadio: radio, isBook: book)
             let to: CGRect = {
                 if phoneBig719 { return CGRect(x: 0, y: 0, width: size.width, height: size.width) }   // 749 飞行落点屏顶 y=0 正方形，状态栏压封面上、顶部无模糊
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
@@ -446,8 +447,28 @@ private struct MusicExpandStage: View {
             }()
             let r = Self.lerp(from, to, radio ? 0 : cp)
             // 654/666 大封面区高 390：落点圆角 0、无玻璃框、76% 后渐隐，飞行与落定衔接（音乐+有声书）
-            let big653 = phoneBig719 || (to.width > 200 && to.height < to.width)
+            let big653 = phoneBig719 || NowPlayingChrome.bigPosterZone654(to)
             let corner: CGFloat = 6 + ((big653 ? 0 : (small ? 8 : (book ? 6 : NowPlayingChrome.corner))) - 6) * cp
+            ZStack(alignment: .topLeading) {
+                // 落定平滑：morphCover 大海报有一层模糊封面向下溢出 50（blur 26，
+                // mask 0.70→0.84→1），飞行封面原来没有，落定瞬间下沿突然多一层
+                // 模糊晕。飞行途中同参数带上（尺寸/位置同 morphCover 公式按 r 算，
+                // 透明度/模糊随 cp 长，cp=1 与落定层完全重合，交接不跳）
+                if phoneBig719 {
+                    MusicCoverFill(cover: ex.cover(for: t))
+                        .frame(width: r.width, height: r.height + 50)
+                        .clipped()
+                        .blur(radius: 26 * cp)
+                        .mask {
+                            LinearGradient(stops: [.init(color: .clear, location: 0.70),
+                                                   .init(color: .white, location: 0.84),
+                                                   .init(color: .clear, location: 1)],
+                                           startPoint: .top, endPoint: .bottom)
+                        }
+                        .opacity(Double(cp))
+                        .position(x: r.midX, y: r.minY + (r.height + 50) / 2)
+                        .allowsHitTesting(false)
+                }
             MusicCoverFill(cover: ex.cover(for: t))
                 .frame(width: r.width, height: phoneBig719 ? r.height : (big653 ? r.width : r.height))   // 749 手机飞行封面落点正方形
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
@@ -485,7 +506,8 @@ private struct MusicExpandStage: View {
                 }
                 .shadow(color: .black.opacity(big653 ? 0 : 0.25 * Double(cp)), radius: big653 ? 0 : 18 * cp, y: big653 ? 0 : 8 * cp)   // 719 大海报过渡全程无影无边
                 .position(x: r.midX, y: phoneBig719 ? r.midY : (big653 ? r.minY + r.width / 2 : r.midY))
-                .opacity(radio ? Double(max(0, 1 - cp * 3)) : 1)
+            }
+            .opacity(radio ? Double(max(0, 1 - cp * 3)) : 1)
         }
     }
 

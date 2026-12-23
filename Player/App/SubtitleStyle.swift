@@ -31,7 +31,6 @@ final class SubtitleStyle: ObservableObject {
     /// Ignore the subtitle file's own placement ({\an8} / ASS styles) so the position above always applies.
     @Published var forcePosition: Bool { didSet { d.set(forcePosition, forKey: "subStyle.forcePos") } }
 
-    static let presetColors: [(String, Int)] = [("白", 0xFFFFFF), ("黄", 0xFFE14D), ("浅蓝", 0x7FD4FF), ("绿", 0x8CFF9E), ("粉", 0xFF8FC7), ("橙", 0xFFAE5C)]
     static let curatedFonts: [(String, String)] = [
         ("苹方", "PingFang SC"), ("黑体", "Heiti SC"), ("宋体", "Songti SC"), ("楷体", "Kaiti SC"), ("圆体", "Yuanti SC"),
         ("翩翩体", "HanziPen SC"), ("冬青黑体", "Hiragino Sans GB"), ("Helvetica Neue", "Helvetica Neue"),

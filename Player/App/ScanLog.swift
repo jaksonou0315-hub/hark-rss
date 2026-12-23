@@ -74,7 +74,6 @@ final class ScanLog: @unchecked Sendable {
 struct ScanLogView: View {
     @State private var lines: [String] = []
     @State private var onlyFail = false
-    @State private var shareURL: URL?
     @State private var askClear = false
 
     private var shown: [String] { (onlyFail ? lines.filter { $0.contains(" ✗ ") } : lines).reversed() }

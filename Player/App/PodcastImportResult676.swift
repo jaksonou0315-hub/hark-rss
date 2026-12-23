@@ -1,7 +1,7 @@
 import SwiftUI
 
 // 1.23.676 播客导入结果按用户 SwiftUI：已订阅/重复/失败/OPML 批量统计，
-// 贴底 medium/large 圆角 26；721 奶油底（原 regularMaterial 深底深字），卡片清玻璃 2.0。
+// 贴底 623 fit 档（短结果贴内容、长列表封顶 720 上拉 large）；721 奶油底（原 regularMaterial 深底深字），卡片清玻璃 2.0。
 
 struct PodImportItem676: Identifiable {
     var id = UUID()   // 680 可变：OPML 重试原地更新时保留行身份
@@ -37,7 +37,8 @@ struct PodcastImportResult676View: View {
     private let red = Color(red: 0.75, green: 0.22, blue: 0.17)
 
     var body: some View {
-        ScrollView {
+        // 623 fit 统一档位：短结果贴内容高、批量长列表封顶 720 可上拉 large；
+        // 滚动由 fit 外壳的 ScrollView 提供，这里不再套一层 ScrollView（嵌套量高不准）
             VStack(spacing: 0) {
                 switch result.kind {
                 case let .success(showId, t, c, info):
@@ -88,13 +89,9 @@ struct PodcastImportResult676View: View {
                 }
             }
             .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 12)
-        }
-        .scrollBounceBehavior(.basedOnSize)
         .foregroundStyle(ink)
         .environment(\.colorScheme, .light)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(26)
+        .sheetSize623(.fit)   // 623 fit（原 medium/large 短结果空半截）；圆角/把手随 623，奶油底不变
         // 721 同播放列表：regularMaterial 深底深字，改奶油底浅底深字
         .presentationBackground { PodAddBackground() }
     }

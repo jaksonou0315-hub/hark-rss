@@ -824,7 +824,7 @@ struct PodEditSheet: View {
         }
         .foregroundStyle(PodAddTheme.ink)
         .tint(PodAddTheme.acc)
-        .sheetSize623(.fixed)   // 623 固定62%可上拉large
+        .sheetSize623(.fixed)   // 623 固定62%可上拉large；编辑表单带 NavigationStack+键盘，fit 外壳 ScrollView 会撑坏导航栏高度，故不 fit
         .presentationDragIndicator(.visible)
         .presentationBackground { PodAddBackground() }
         .environment(\.colorScheme, .light)

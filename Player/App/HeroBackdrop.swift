@@ -94,11 +94,27 @@ struct VideoPosterBackdrop566: View {
 }
 
 extension View {
-    /// 685 影视设置及子页：与影视主页共用大海报引擎背景（跟随主页轮播），
-    /// Form/List 隐藏系统滚动底，玻璃行保留；无海报时引擎层透明露深色兜底。
-    func videoHomeBackdrop685() -> some View {
+    /// 758 文件源/服务器/设置全线（含子页/弹窗）白底简洁：纯白底 + 浅色外观，
+    /// 系统字色/玻璃/Form 自动深字；影视主页海报底不动（HeroBlurBackdrop 仍走引擎）。
+    /// 685 旧名保留兼容全部调用点，语义已改为白底。
+    func videoHomeBackdrop685() -> some View { whitePage758() }
+    func whitePage758() -> some View {
         scrollContentBackground(.hidden)
-            .background { VideoSharedBackdrop565() }
+            .background { Color.white.ignoresSafeArea() }
+            .environment(\.colorScheme, .light)
+            .environment(\.isWhitePage758, true)   // 764 给 glassRows 认：这是白底页
+            .tint(.primary)   // 白底页工具栏/控件深字，不继承外层深色页 tint
+            .preferredColorScheme(.light)
+            .toolbarColorScheme(.light, for: .navigationBar, .tabBar)
+            .dynamicTypeSize(.large)   // 字号锁定不跟系统文字大小变（scaffold 经 videoHomeBackdrop685 同享）
+    }
+}
+
+private struct WhitePage758Key: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var isWhitePage758: Bool {
+        get { self[WhitePage758Key.self] }
+        set { self[WhitePage758Key.self] = newValue }
     }
 }
 

@@ -21,7 +21,7 @@ enum CloudSubPicker {
         let vc = UIHostingController(rootView: view)
         host = vc
         vc.modalPresentationStyle = .formSheet
-        vc.overrideUserInterfaceStyle = .dark
+        vc.overrideUserInterfaceStyle = .light   // 765 白底页：呈现层同步浅色，导航栏/文字深色可读
         top.present(vc, animated: true)
     }
 
@@ -120,11 +120,12 @@ struct CloudSubPickerView: View {
                         }
                     }
                 }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.videoHomeBackdrop685()   // 765 白底：glassRows 走浅灰卡底分支（原 glassPage 海军蓝底）
             .navigationTitle(dir?.name ?? source.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { close() } } }
         }
+        .dynamicTypeSize(.large)   // 765 字号锁定不跟系统文字大小变
         .task {
             guard !started else { return }
             started = true

@@ -173,16 +173,18 @@ struct YUEReaderView: View {
         .sheet(item: $selecting) { sel in
             YUEPassageSelectSheet(selection: sel, book: book, theme: theme, font: font,
                                fontSize: fontSize, lineSpacing: lineSpacing, accent: accent)
+                .dynamicTypeSize(.large)
         }
         .sheet(isPresented: $showNotes) {
-            YUENotesSheet(book: book) { h in locate(chapter: h.chapter, snippet: h.text) }
+            YUENotesSheet(book: book) { h in locate(chapter: h.chapter, snippet: h.text) }.dynamicTypeSize(.large)
         }
         .sheet(isPresented: $showSearch) {
-            YUEBookSearchSheet(book: book) { hit in locate(chapter: hit.chapter, snippet: hit.anchor) }
+            YUEBookSearchSheet(book: book) { hit in locate(chapter: hit.chapter, snippet: hit.anchor) }.dynamicTypeSize(.large)
         }
         .animation(.spring(duration: 0.25), value: isBookmarked)
         .sheet(isPresented: $showListen) {
             YUEListenView(narrator: narrator, book: book, chapterTitle: current.displayTitle491)
+                .dynamicTypeSize(.large)
                 .sheetSize623(.fixed)   // 623 固定62%可上拉large
         }
         .onChange(of: narrator.index) { _, _ in followNarrator(); syncListenProgress519() }
@@ -354,6 +356,7 @@ struct YUEReaderView: View {
                             YUETOCSheet(book: book, current: chapter,
                                      go: { go(to: $0, page: 0) },
                                      open: { open($0) })
+                                .dynamicTypeSize(.large)
                                 .yueReaderPopover446(idealWidth: 400, minHeight: 520)
                                 .sheetSize623(.fixed)   // 623 固定62%可上拉large
                         }
@@ -366,6 +369,7 @@ struct YUEReaderView: View {
                         .popover(isPresented: $showSettings, arrowEdge: .bottom) {
                             YUEReaderSettings(fontSize: $fontSize, lineSpacing: $lineSpacing, theme: $theme, mode: $mode, font: $font, conversion: $conversion, accent: accent)
                                 .tint(accent)
+                                .dynamicTypeSize(.large)
                                 .yueReaderPopover446(idealWidth: 420, minHeight: 560)
                                 .sheetSize623(.fixed)   // 623 固定62%可上拉large
                                 .presentationDragIndicator(.visible)

@@ -245,7 +245,7 @@ struct YUENotesSheet: View {
                       document: YUEMarkdownDocument(text: library.notesMarkdown(for: book)),
                       contentType: YUEMarkdownDocument.markdownType,
                       defaultFilename: "\(book.title)-笔记") { _ in }
-        .sheet(item: $editing) { h in YUEHighlightEditorSheet(highlight: h, book: book).sheetSize623(.large) }
+        .sheet(item: $editing) { h in YUEHighlightEditorSheet(highlight: h, book: book).dynamicTypeSize(.large).sheetSize623(.large) }
     }
 
     // 日期 + 衬线大标题 + 副题；右上完成/导出玻璃钮（图中加号/三点无对应功能，不做假按钮）

@@ -21,7 +21,7 @@ struct LibraryManageView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("资源库")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                         .padding(.top, 8)
@@ -36,7 +36,7 @@ struct LibraryManageView: View {
 
                     Text("共 \(fileCount.formatted()) 个视频文件" + (library.lastScan.map { " · 更新于 \($0.formatted(.dateTime.month().day().hour().minute()))" } ?? ""))
                         .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.primary.opacity(0.45))
                         .frame(maxWidth: .infinity)
                         .padding(.top, 10)
                         .padding(.bottom, 16)
@@ -81,7 +81,7 @@ struct LibraryManageView: View {
                         SectionHeader684("文件源")
                         Card684 {
                             Text("还没有添加到媒体库的文件夹。到「文件源」里长按文件夹，选择「添加到媒体库」。")
-                                .font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                                .font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(16)
                         }
@@ -103,7 +103,7 @@ struct LibraryManageView: View {
             Button { dismiss695() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .glass(in: Circle(), interactive: true)
                     .contentShape(Circle())
@@ -134,7 +134,7 @@ struct LibraryManageView: View {
     private var chevron695: some View {
         Image(systemName: "chevron.right")
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.35))
+            .foregroundStyle(.primary.opacity(0.35))
     }
 
     private func isDuplicate695(_ f: LibraryFolder, in folders: [LibraryFolder]) -> Bool {
@@ -219,12 +219,12 @@ struct StatTile695: View {
                 .lineLimit(1)
             Text(label)
                 .font(.system(size: 14))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.primary.opacity(0.55))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 16)
-        .background(Color(white: 0.16).opacity(0.85), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.06), lineWidth: 0.5))
+        .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 20, style: .continuous))   // 758 白底浅灰卡
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.black.opacity(0.06), lineWidth: 0.5))
     }
 }
 
@@ -256,14 +256,14 @@ struct CacheRow695: View {
     let onClear: () -> Void
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).font(.system(size: 17)).foregroundStyle(.white)
+            Text(title).font(.system(size: 17)).foregroundStyle(.primary)
             Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
                 .font(.system(size: 17).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(.primary.opacity(0.45))
             Spacer()
             Button("清除", action: onClear)
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(bytes > 0 ? Color.green : Color.white.opacity(0.25))
+                .foregroundStyle(bytes > 0 ? Color.green : Color.primary.opacity(0.25))
                 .disabled(bytes == 0)
         }
         .padding(.horizontal, 16)

@@ -31,6 +31,7 @@ struct YUELibraryView: View {
     @State private var homeReading: YUEBook?   // 主页标签单独的阅读器状态，避免两个 fullScreenCover 抢同一状态
     @State private var phonePath613 = NavigationPath()   // 613 首页三点弹窗推页（书架管理/收藏/继续阅读）
     @State private var importError: String?
+    @State private var pendingRemove: YUEBook?   // 长按删除先二次确认，同首页/书架口径
     @State private var showWiFi = false
     /// 导入后自动联网补全封面与简介（与 Library.autoFetchMetadata 同一个 UserDefaults 键）
     @AppStorage("autoFetchMetadata") private var autoFetchMetadata = true
@@ -70,6 +71,7 @@ struct YUELibraryView: View {
             }
         }
         .tint(.yueAccent)
+        .dynamicTypeSize(.large)   // 字号锁定（含 iPad 书架/侧边栏），不跟系统文字大小
     }
 
     // MARK: iPad 侧边栏
@@ -79,7 +81,7 @@ struct YUELibraryView: View {
             Section("书架") {
                 ForEach(YUEShelf.allCases) { s in
                     Label(s.rawValue, systemImage: s.icon)
-                        .badge(books(in: s).count)
+                        .badge(books(in: s).filter { !library.isSample($0) }.count)   // 示例书不计入
                         .tag(s)
                 }
             }
@@ -145,6 +147,15 @@ struct YUELibraryView: View {
                 set: { if !$0 { importError = nil; library.importError = nil } })) {
                 Button("好") { importError = nil; library.importError = nil }
             } message: { Text(importError ?? library.importError ?? "") }
+            .alert("从阅读库移除《\(pendingRemove?.title ?? "")》？", isPresented: Binding(
+                get: { pendingRemove != nil },
+                set: { if !$0 { pendingRemove = nil } })) {
+                Button("取消", role: .cancel) { pendingRemove = nil }
+                Button("移除", role: .destructive) {
+                    if let b = pendingRemove { library.remove(b) }
+                    pendingRemove = nil
+                }
+            } message: { Text("只从阅读库移除，不删源文件。") }
             .overlay(alignment: .bottom) {
                 if library.importingCount > 0 {
                     HStack(spacing: 8) {
@@ -158,8 +169,8 @@ struct YUELibraryView: View {
                 }
             }
             .animation(.easeOut(duration: 0.2), value: library.importingCount)
-            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
-            .fullScreenCover(item: $reading) { YUEBookReader(book: $0).environmentObject(stats) }
+            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().dynamicTypeSize(.large).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
+            .fullScreenCover(item: $reading) { YUEBookReader(book: $0).environmentObject(stats).dynamicTypeSize(.large) }
     }
 
     /// 「＋」菜单内容（导入 / Wi‑Fi 传书 / 自动补全开关），iPad 工具栏与 iPhone 顶栏共用
@@ -241,7 +252,7 @@ struct YUELibraryView: View {
                 }
         }
         .environment(\.detailZoomNS, zoomNS)
-        .fullScreenCover(item: $homeReading) { YUEBookReader(book: $0).environmentObject(stats) }
+        .fullScreenCover(item: $homeReading) { YUEBookReader(book: $0).environmentObject(stats).dynamicTypeSize(.large) }
     }
 
     private func continueCard(_ b: YUEBook) -> some View {
@@ -287,7 +298,7 @@ struct YUELibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.lift)                       // iPad 触控板/鼠标悬停浮起
-                .contextMenu { Button("删除", role: .destructive) { library.remove(b) } }
+                .contextMenu { Button("删除", role: .destructive) { pendingRemove = b } }
             }
         }
     }
@@ -309,7 +320,7 @@ struct YUELibraryView: View {
                     .padding(.vertical, 8)
                 }
                 .buttonStyle(.plain)
-                .contextMenu { Button("删除", role: .destructive) { library.remove(b) } }
+                .contextMenu { Button("删除", role: .destructive) { pendingRemove = b } }
                 Divider()
             }
         }

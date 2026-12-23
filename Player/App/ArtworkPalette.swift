@@ -19,6 +19,29 @@ struct ArtworkColors: Equatable {
     )
 }
 
+/// 图内容指纹：8×8 缩略像素 FNV-1a 哈希 + 原尺寸。缓存键只用封面字符串时，
+/// 同 key 换图（同名文件被替换/同 URL 内容更新）会命中旧色/旧纹理；
+/// 键里拼上指纹，换图即新键。8×8 绘制极便宜，可在查缓存前算。
+enum ArtworkFingerprint {
+    static func of(_ cgImage: CGImage) -> String {
+        let size = 8
+        var raw = [UInt8](repeating: 0, count: size * size * 4)
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        guard let ctx = CGContext(data: &raw, width: size, height: size, bitsPerComponent: 8,
+                                  bytesPerRow: 4 * size, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: info) else {
+            return "\(cgImage.width)x\(cgImage.height)"
+        }
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in raw {
+            hash ^= UInt64(byte)
+            hash &*= 0x0000_0100_0000_01b3
+        }
+        return "\(cgImage.width)x\(cgImage.height)-\(String(hash, radix: 16))"
+    }
+}
+
 enum ArtworkPalette {
     private final class Box: NSObject {
         let colors: ArtworkColors
@@ -33,9 +56,11 @@ enum ArtworkPalette {
     /// Pass the artwork as a CGImage (UIImage.cgImage / NSImage.cgImage(forProposedRect:...)).
     @MainActor
     static func extract(from image: CGImage, cacheKey: String) -> ArtworkColors {
-        if let hit = cache.object(forKey: cacheKey as NSString) { return hit.colors }
+        // 键拼图指纹：同 cacheKey 换图不命中旧色
+        let key = cacheKey + "|" + ArtworkFingerprint.of(image)
+        if let hit = cache.object(forKey: key as NSString) { return hit.colors }
         let colors = compute(from: image)
-        cache.setObject(Box(colors), forKey: cacheKey as NSString)
+        cache.setObject(Box(colors), forKey: key as NSString)
         return colors
     }
 

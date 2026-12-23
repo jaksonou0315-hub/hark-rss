@@ -164,6 +164,11 @@ final class SpectrumStore: @unchecked Sendable {
     private let rise: UnsafeMutablePointer<Float>
     private let detectors: UnsafeMutablePointer<SpectrumOnsetDetector>
     let onsets = SpectrumOnsetMailbox()
+    /// 外部 reset 请求标志：reset() 可能在主线程调，而 ringFill/detectors/
+    /// previousMagnitudes/窗口等结构状态正被音频线程 ingest 改写，直接清零
+    /// 会竞态（清一半被写回、ringFill 与 ring 内容对不上）。外部只置标志，
+    /// 真正清零由音频线程在下一块 buffer 开头做（见 ingest/performReset）。
+    private let resetPending = OSAllocatedUnfairLock(initialState: false)
     private var pendingBass: Float = 0
     private var pendingMelody: Float = 0
     private var hopCounter = 0
@@ -250,7 +255,18 @@ final class SpectrumStore: @unchecked Sendable {
         return levels[index]
     }
 
+    /// 任意线程可调：只置标志 + 立即清发布值（levels/liveFlag 是单字槽，
+    /// UI 马上归零不等下一块音频；音频线程随后 performReset 再清一遍兜底）。
+    /// 结构状态不在这里动，避免与 ingest 竞态。Dolby 不挂 tap 的规则在调用方，不受影响。
     func reset() {
+        resetPending.withLock { $0 = true }
+        for i in 0..<Self.totalBands { levels[i] = 0 }
+        liveFlag.pointee = 0
+    }
+
+    /// 真正清零：只在音频线程（ingest 开头消费标志 / adopt 格式变化）执行，
+    /// 与 process/analyze 同线程，无竞态。
+    private func performReset() {
         for i in 0..<Self.totalBands {
             levels[i] = 0
             // Start each track from the calibrated window rather than inheriting
@@ -277,6 +293,13 @@ final class SpectrumStore: @unchecked Sendable {
     /// first buffer of the list either way, which is the left channel there and
     /// the interleaved frames if the format ever changes under us.
     func ingest(_ buffer: AVAudioPCMBuffer) {
+        // 音频线程消费外部 reset 标志并清零（锁被占就下一块再清，不阻塞音频）；
+        // 采样关闭时也消费，免得重开采样先吃上一首尾巴
+        if resetPending.withLockIfAvailable({ pending -> Bool in
+            let was = pending; pending = false; return was
+        }) == true {
+            performReset()
+        }
         guard SpectrumStore.isSamplingEnabled else { return }
         adoptIfNeeded(buffer.format.streamDescription.pointee)
         process(buffer.mutableAudioBufferList, frames: Int(buffer.frameLength))
@@ -294,7 +317,7 @@ final class SpectrumStore: @unchecked Sendable {
         adopt(format: format)
     }
     private func adopt(format: AudioStreamBasicDescription) {
-        reset()
+        performReset()   // 已在音频线程，直接清零（不走标志，免得下一块把刚重设的窗口再清）
         sampleRate = format.mSampleRate > 0 ? format.mSampleRate : 44_100
         channelCount = max(1, Int(format.mChannelsPerFrame))
         isInterleaved = (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) == 0

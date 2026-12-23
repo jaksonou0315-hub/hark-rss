@@ -74,26 +74,6 @@ extension View {
 
 // MARK: Phase3 面板组件（尺寸改用 CPLayout）
 
-@MainActor
-func cpPanelHeader(_ title: String, subtitle: String, onClose: @escaping () -> Void) -> some View {
-    HStack(alignment: .center, spacing: 10) {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: CPLayout.titleSize, weight: .semibold)).lineLimit(1)
-            Text(subtitle).font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-        }
-        Spacer(minLength: 8)
-        Button(action: onClose) {
-            Image(systemName: "xmark")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.65))
-                .frame(width: 28, height: 28)
-                .background(.white.opacity(0.08), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("关闭面板")
-        .hit44(5)
-    }
-}
 
 /// 1.23.261 所有面板（抽屉 / 菜单）共用骨架：标题行固定在上，内容可滚动，可选固定底栏；内边距 16。
 /// 外层容器（CPPlayerScreen）负责固定尺寸、毛玻璃底、圆角与出现方式。

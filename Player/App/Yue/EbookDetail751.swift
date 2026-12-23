@@ -64,6 +64,8 @@ struct EbookDetailView751: View {
     @State private var showOptions = false
     @State private var showEdit = false
     @State private var coverImg: UIImage?
+    @State private var heldBottomHide = false   // 本页是否已 acquire 藏底栏（引用计数配对）
+    @State private var fileSize751: String?     // 文件大小后台算好缓存，不在 body 里同步遍历目录
     private let previewChapterCount = 3
 
     private var current: YUEBook { library.books.first { $0.id == book.id } ?? book }
@@ -101,22 +103,28 @@ struct EbookDetailView751: View {
         .navigationBarBackButtonHidden(true)
         .preferredColorScheme(.light)
         .dynamicTypeSize(.large)
-        .onAppear { YUEBottomHide734.shared.hidden = true }
-        .onDisappear { YUEBottomHide734.shared.hidden = false }
+        .onAppear {
+            if !heldBottomHide { YUEBottomHide734.shared.acquire(); heldBottomHide = true }
+        }
+        .onDisappear {
+            // 嵌套详情/作者页多层 acquire，逐层 release，计数归零才恢复频道底栏，
+            // 不再一层 disappear 就把底栏放出来悬在上层页下
+            if heldBottomHide { YUEBottomHide734.shared.release(); heldBottomHide = false }
+        }
         .task(id: b.coverURL?.path) {
             coverImg = YUECoverArt.cachedImage(for: b)
             if coverImg == nil { coverImg = await YUECoverArt.loadImage(for: b) }
         }
         .sheet(isPresented: $showOptions) {
+            // 三点菜单走 623 fit（高度贴内容），不再手写 330 定高
             optionsSheet(b)
-                .presentationDetents([.height(330)])
-                .presentationCornerRadius(28)
-                .presentationBackground(.ultraThinMaterial)
-                .presentationDragIndicator(.visible)
+                .sheetSize623(.fit) { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea() }
         }
         .sheet(isPresented: $showEdit) {
-            YUEEditBookInfoView(book: current).environmentObject(library).sheetSize623(.large)
+            YUEEditBookInfoView(book: current).environmentObject(library)
+                .dynamicTypeSize(.large).sheetSize623(.large)
         }
+        .task(id: b.id) { await loadFileSize751(b) }
     }
 
     // MARK: 顶部：模糊封面背景 + 封面 + 书名
@@ -189,10 +197,16 @@ struct EbookDetailView751: View {
         }
     }
 
-    // MARK: 简介（无简介退开篇，同 735 口径）
+    // MARK: 简介（无简介退开篇节选并标注，不冒充简介）
     private func introCard(_ b: YUEBook) -> some View {
+        let hasSummary = !(b.summary?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         let text = summaryText(b)
-        return VStack(spacing: S750(8)) {
+        return VStack(alignment: .leading, spacing: S750(8)) {
+            if !text.isEmpty {
+                Text(hasSummary ? "简介" : "开篇节选")
+                    .font(.system(size: S750(13), weight: .semibold))
+                    .foregroundStyle(EbookInk750.accent)
+            }
             Text(text.isEmpty ? "暂无简介，可在编辑信息里联网补全。" : text)
                 .font(.system(size: S750(15)))
                 .foregroundStyle(EbookInk750.primary)
@@ -212,6 +226,7 @@ struct EbookDetailView751: View {
                     .foregroundStyle(EbookInk750.accent)
                 }
                 .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
             }
         }
         .padding(S750(16))
@@ -262,7 +277,7 @@ struct EbookDetailView751: View {
             ("作者", b.author),
             ("出版社", b.publisher ?? ""),
             ("格式", b.format.displayName),
-            ("文件大小", fileSizeText(b)),
+            ("文件大小", fileSize751 ?? "计算中…"),
             ("加入时间", b.addedAt.formatted(date: .abbreviated, time: .omitted))
         ]
         return VStack(alignment: .leading, spacing: S750(10)) {
@@ -288,16 +303,24 @@ struct EbookDetailView751: View {
         }
     }
 
-    private func fileSizeText(_ b: YUEBook) -> String {
-        let fm = FileManager.default
-        var total: Int64 = 0
-        if let en = fm.enumerator(at: b.directoryURL, includingPropertiesForKeys: [.fileSizeKey]) {
-            for case let url as URL in en {
-                total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    /// 文件大小：后台遍历书目录算一次缓存到 State，body 只读缓存（原 body 同步遍历，
+    /// EPUB 解压目录文件多时每次重绘都卡）
+    private func loadFileSize751(_ b: YUEBook) async {
+        fileSize751 = nil
+        let dir = b.directoryURL
+        let text = await Task.detached(priority: .utility) { () -> String in
+            let fm = FileManager.default
+            var total: Int64 = 0
+            if let en = fm.enumerator(at: dir, includingPropertiesForKeys: [.fileSizeKey]) {
+                for case let url as URL in en {
+                    total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                }
             }
-        }
-        guard total > 0 else { return "" }
-        return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+            guard total > 0 else { return "" }
+            return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+        }.value
+        guard !Task.isCancelled else { return }
+        fileSize751 = text
     }
 
     // MARK: 目录（点章直达，查看全部展开）
@@ -448,11 +471,16 @@ struct EbookDetailView751: View {
 
     // MARK: 三点面板（编辑/收藏/移除真功能，同 735）
     private func optionsSheet(_ b: YUEBook) -> some View {
+        // sheet 关闭后推页/弹新 sheet/退页都等关闭动画走完（0.45，同首页菜单口径），
+        // 不与关闭同帧叠跑（原移除是关 sheet+删书+dismiss 同帧，竞态会丢退页或闪底栏）
         OptionsSheet751(book: b, cover: coverImg,
                         onEdit: { showOptions = false
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showEdit = true } },
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showEdit = true } },
                         onFavorite: { showOptions = false; library.toggleFavorite(b) },
-                        onRemove: { showOptions = false; library.remove(b); dismiss() })
+                        onRemove: { showOptions = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                library.remove(b); dismiss()
+                            } })
     }
 }
 
@@ -504,9 +532,9 @@ private struct OptionsSheet751: View {
             row751("trash", "从书架移除", tint: Color(red: 0.75, green: 0.22, blue: 0.17),
                    chevron: false) { confirmRemove = true }
                 .background(EbookInk750.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
+        .padding(.bottom, 20)
         .dynamicTypeSize(.large)
         .confirmationDialog("从书架移除「\(book.title)」？", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("移除", role: .destructive, action: onRemove)

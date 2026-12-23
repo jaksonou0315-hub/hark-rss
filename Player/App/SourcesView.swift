@@ -1,3 +1,8 @@
+// 1.23.760 按用户 SourcesView 代码只改样式（白底 + 新卡片），功能一行没动。
+// 共用件与 759 主页统一：SourceInk759 / SourceCard759 / SourceIconTile759 /
+// sourceRows759() / sourcePage759()（用户代码无后缀名 SourceCard 与设置页撞名，统一 759 后缀）。
+// Card684 换 SourceCard759；glass 行换浅灰卡；List/Form 圆角分组卡 + 细分隔线；图标淡色底块。
+// FolderView Aurora→白底、SourceEditor 紫底→白底、QRLoginView 紫底→白底，均强制浅色+字号锁定。
 import SwiftUI
 import CoreImage.CIFilterBuiltins
 
@@ -34,7 +39,7 @@ struct SourcesView: View {
     var body: some View {
         NavigationStack(path: $path487) {
             ZStack {
-                VideoSharedBackdrop565() // 1.23.565 与影视主页共用大海报色
+                Color.white.ignoresSafeArea() // 758 服务器页白底（原随主页海报）
                 if mode == .servers {
                     servers710
                 } else {
@@ -43,9 +48,7 @@ struct SourcesView: View {
                         ForEach(store.sources.filter { mode.includes($0.kind) }) { s in
                             NavigationLink(value: BrowseTarget(source: s, dir: nil)) {
                                 HStack(spacing: 14) {
-                                    Image(systemName: s.kind.icon).font(.title3).foregroundStyle(s.kind.tint)
-                                        .frame(width: 40, height: 40)
-                                        .glass(in: Circle(), tint: s.kind.tint.opacity(0.25))
+                                    SourceIconTile759(symbol: s.kind.icon, tint: s.kind.tint)   // 760 新卡片样式
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(s.name).font(.subheadline.weight(.semibold))
                                         Text(s.kind == .local ? "通过「文件」App 或电脑共享导入" : (s.host.isEmpty ? s.kind.title : s.host))
@@ -53,12 +56,13 @@ struct SourcesView: View {
                                     }
                                     Spacer()
                                     if !s.isLoggedIn {
-                                        Text("未登录").font(.caption2).padding(.horizontal, 8).padding(.vertical, 4).glass(in: Capsule(), tint: .orange.opacity(0.4))
+                                        Text("未登录").font(.caption2.weight(.medium)).foregroundStyle(.orange).padding(.horizontal, 8).padding(.vertical, 4).background(Color.orange.opacity(0.14), in: Capsule())
                                     }
                                     Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                                 }
                                 .padding(12)
-                                .glass(in: RoundedRectangle(cornerRadius: 19, style: .continuous), interactive: true)
+                                .background(SourceInk759.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SourceInk759.cardLine, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                             .lockedContextMenu {
@@ -106,9 +110,12 @@ struct SourcesView: View {
                 Button("删除来源", role: .destructive) { if let s = deleting660 { store.remove(s) }; deleting660 = nil }
                 Button("取消", role: .cancel) { deleting660 = nil }
             } message: { Text("这个来源的收藏文件夹、媒体库/音乐/阅读条目和缓存会一起移除，登录信息也会删掉；源文件本身不受影响，之后要重新添加并登录、重新扫描。") }
+            .environment(\.colorScheme, .light)   // 758 服务器/文件源浏览全线浅色外观
+            .environment(\.isWhitePage758, true)   // 手动白底补标记给 glassRows
+            .dynamicTypeSize(.large)   // 760 字号锁定不跟系统文字大小变
         }
     }
-    // MARK: - 710 服务器页按用户 SwiftUI（背景随主页，空状态/分组/状态点，真实功能全保留）
+    // MARK: - 762 服务器主页新设计（710 基础上大标题状态句/空状态两卡/单台卡状态胶囊/虚线添加卡，真实功能全保留）
     private var serverList710: [MediaSource] { store.sources.filter { $0.kind.isMediaServer } }
 
     private func brokenReason710(_ s: MediaSource) -> String? {
@@ -122,46 +129,77 @@ struct SourcesView: View {
         return Date().timeIntervalSince1970 - t < 600
     }
 
+    // MARK: 762 服务器主页新设计（功能全保留：＋菜单、空状态添加、分组、在线/离线、长按编辑删除、下拉真实登录检测）
+    private var onlineCount710: Int { serverList710.filter { brokenReason710($0) == nil }.count }
+    private var summary710: String {
+        let n = serverList710.count
+        if n == 0 { return "连接 Emby 或 Jellyfin，直接播放服务器里的影片" }
+        let off = n - onlineCount710
+        return off == 0 ? "\(n) 台服务器 · 全部在线" : "\(n) 台服务器 · \(off) 台离线"
+    }
+
+    private func addMenu710<L: View>(@ViewBuilder label: () -> L) -> some View {
+        LockedMenu {
+            Button { editing = MediaSource(kind: .emby, name: SourceKind.emby.title) } label: { Label("Emby", systemImage: SourceKind.emby.icon) }
+            Button { editing = MediaSource(kind: .jellyfin, name: SourceKind.jellyfin.title) } label: { Label("Jellyfin", systemImage: SourceKind.jellyfin.icon) }
+        } label: { label() }
+    }
+
     @ViewBuilder private var servers710: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // 标题居中、右上 ＋ 菜单同行（左 56 占位）
-                HStack(spacing: 0) {
-                    Color.clear.frame(width: 56, height: 56)
-                    Text("服务器").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).frame(height: 56)
-                    LockedMenu {
-                        Button { editing = MediaSource(kind: .emby, name: SourceKind.emby.title) } label: { Label("Emby", systemImage: SourceKind.emby.icon) }
-                        Button { editing = MediaSource(kind: .jellyfin, name: SourceKind.jellyfin.title) } label: { Label("Jellyfin", systemImage: SourceKind.jellyfin.icon) }
-                    } label: {
+                // 大标题 + 状态一句话 + 右侧＋
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("服务器").font(.system(size: 32, weight: .bold)).foregroundStyle(SourceInk759.primary)
+                        Text(summary710).font(.system(size: 14)).foregroundStyle(SourceInk759.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    addMenu710 {
                         Image(systemName: "plus")
-                            .font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
-                            .frame(width: 56, height: 56)
-                            .background(Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark))
-                            .overlay(Circle().strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+                            .font(.system(size: 18, weight: .semibold)).foregroundStyle(SourceInk759.primary)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(SourceInk759.card))
+                            .overlay(Circle().strokeBorder(SourceInk759.cardLine, lineWidth: 1))
                     }
                     .accessibilityLabel("添加服务器")
                 }
-                .padding(.horizontal, 16).padding(.top, 8)
+                .padding(.horizontal, 20).padding(.top, 64).padding(.bottom, 24)
 
                 if serverList710.isEmpty {
-                    empty710.padding(.top, 8)
+                    empty710
                 } else {
-                    ForEach([SourceKind.emby, .jellyfin], id: \.self) { kind in
-                        let group = serverList710.filter { $0.kind == kind }
-                        if !group.isEmpty {
-                            SectionHeader684(kind.title)
-                            Card684 {
-                                ForEach(Array(group.enumerated()), id: \.element.id) { i, srv in
-                                    if i > 0 {
-                                        Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 66)
+                    VStack(alignment: .leading, spacing: 24) {
+                        ForEach([SourceKind.emby, .jellyfin], id: \.self) { kind in
+                            let group = serverList710.filter { $0.kind == kind }
+                            if !group.isEmpty {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text("\(kind.title) · \(group.count)")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(SourceInk759.secondary)
+                                        .padding(.horizontal, 24)
+                                    VStack(spacing: 10) {
+                                        ForEach(group) { srv in serverRow710(srv) }
                                     }
-                                    serverRow710(srv)
                                 }
                             }
                         }
+                        // 再加一台
+                        addMenu710 {
+                            HStack(spacing: 14) {
+                                SourceIconTile759(symbol: "plus", tint: SourceInk759.secondary)
+                                Text("添加服务器").font(.system(size: 16, weight: .semibold)).foregroundStyle(SourceInk759.primary)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 16).frame(height: 68)
+                            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                        .strokeBorder(SourceInk759.cardLine, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+                            .padding(.horizontal, 20)
+                        }
+                        Text("长按服务器可编辑或删除，下拉重新检测连接。离线的服务器点进去会重新连接。")
+                            .font(.system(size: 13)).foregroundStyle(SourceInk759.tertiary)
+                            .padding(.horizontal, 24)
                     }
-                    Caption687("长按服务器可编辑或删除。离线的服务器点进去会重新连接。")
                 }
                 Color.clear.frame(height: 180)
             }
@@ -169,64 +207,66 @@ struct SourcesView: View {
         }
         .scrollIndicators(.hidden)
         .refreshable { await refresh710() }
+        .ignoresSafeArea(edges: .top)
     }
 
-    // 空状态：直接给两个添加入口
+    // 空状态：两张大入口卡，点哪个就添加哪个
     private var empty710: some View {
-        Card684 {
-            VStack(spacing: 12) {
-                Image(systemName: "server.rack")
-                    .font(.system(size: 44)).foregroundStyle(.white.opacity(0.4)).padding(.bottom, 4)
-                Text("还没有媒体服务器").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
-                Text("连接 Emby 或 Jellyfin，直接播放服务器里的影片")
-                    .font(.system(size: 14)).foregroundStyle(.white.opacity(0.5))
-                    .multilineTextAlignment(.center)
-                HStack(spacing: 12) {
-                    Button { editing = MediaSource(kind: .emby, name: SourceKind.emby.title) } label: {
-                        Text("添加 Emby").font(.system(size: 16, weight: .semibold)).foregroundStyle(.black)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Capsule().fill(.green))
-                    }
-                    Button { editing = MediaSource(kind: .jellyfin, name: SourceKind.jellyfin.title) } label: {
-                        Text("添加 Jellyfin").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Capsule().fill(.white.opacity(0.12)))
-                            .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
-                    }
-                }
-                .buttonStyle(.plain).padding(.top, 8)
-            }
-            .frame(maxWidth: .infinity).padding(.horizontal, 20).padding(.vertical, 32)
+        VStack(alignment: .leading, spacing: 12) {
+            emptyOption710(.emby, desc: "填地址和账号即可连接")
+            emptyOption710(.jellyfin, desc: "开源媒体服务器，连接方式同 Emby")
         }
     }
 
+    private func emptyOption710(_ kind: SourceKind, desc: String) -> some View {
+        Button { editing = MediaSource(kind: kind, name: kind.title) } label: {
+            HStack(spacing: 16) {
+                SourceIconTile759(symbol: kind.icon, tint: kind.tint, size: 56)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("连接 \(kind.title)").font(.system(size: 17, weight: .semibold)).foregroundStyle(SourceInk759.primary)
+                    Text(desc).font(.system(size: 13)).foregroundStyle(SourceInk759.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(SourceInk759.tertiary)
+            }
+            .padding(16)
+            .background(SourceInk759.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SourceInk759.cardLine, lineWidth: 1))
+            .padding(.horizontal, 20)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // 一台服务器一张卡：图标、名称、地址 / 出错原因、状态胶囊
     private func serverRow710(_ s: MediaSource) -> some View {
         let broken = brokenReason710(s)
         let just = justAdded710(s)
+        let color: Color = broken != nil ? .red : .green
         return NavigationLink(value: BrowseTarget(source: s, dir: nil)) {
             HStack(spacing: 14) {
-                Image(systemName: s.kind.icon)
-                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(s.kind.tint.gradient))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s.name).font(.system(size: 17, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                SourceIconTile759(symbol: s.kind.icon, tint: s.kind.tint, size: 48)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(s.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(SourceInk759.primary).lineLimit(1)
                     Text(broken ?? (s.host.isEmpty ? s.kind.title : s.host))
                         .font(.system(size: 13))
-                        .foregroundStyle(broken != nil ? Color.red.opacity(0.85) : .white.opacity(0.5))
-                        .lineLimit(1)
+                        .foregroundStyle(broken != nil ? Color.red.opacity(0.85) : SourceInk759.secondary)
+                        .lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 8)
-                HStack(spacing: 6) {
-                    Circle().fill(broken != nil ? Color.red : .green).frame(width: 7, height: 7)
+                HStack(spacing: 5) {
+                    Circle().fill(color).frame(width: 6, height: 6)
                     Text(broken != nil ? "离线" : (just ? "刚刚添加" : "在线"))
-                        .font(.system(size: 14))
-                        .foregroundStyle(broken != nil ? Color.red : .white.opacity(0.5))
+                        .font(.system(size: 12, weight: .medium))
                 }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.3))
+                .foregroundStyle(broken != nil ? Color.red : Color.green.opacity(0.9))
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(color.opacity(0.12), in: Capsule())
             }
-            .padding(.horizontal, 14).frame(minHeight: 66).contentShape(Rectangle())
+            .padding(.horizontal, 16).frame(minHeight: 76)
+            .background(SourceInk759.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SourceInk759.cardLine, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, 20)
         }
         .buttonStyle(.plain)
         .lockedContextMenu {
@@ -312,7 +352,7 @@ struct FolderView: View {
 
     var body: some View {
         ZStack {
-            AuroraBackground()
+            Color.white.ignoresSafeArea()   // 760 白底统一（原 AuroraBackground 紫色）
             if loading {
                 ProgressView("加载中…")
             } else if let error {
@@ -321,7 +361,7 @@ struct FolderView: View {
                     Text(error).multilineTextAlignment(.center).font(.subheadline)
                     Button("重试") { Task { await load() } }.glassButton(prominent: true)
                 }
-                .padding(20).glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous)).padding()
+                .padding(20).background(SourceInk759.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous)).padding()
             } else if posterMode {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 150), spacing: 12)], spacing: 15) {
@@ -348,9 +388,9 @@ struct FolderView: View {
                                 if let p = f.posterURL ?? smartItem(f)?.poster {
                                     PosterImage(url: p, title: "").frame(width: 36, height: 50).clipShape(RoundedRectangle(cornerRadius: 6))
                                 } else {
-                                    Image(systemName: f.isDir ? "folder.fill" : (f.isVideo ? "film" : (f.isAudio ? "music.note" : (f.isSubtitle ? "captions.bubble" : "doc"))))
-                                        .font(.headline).foregroundStyle(f.isDir ? Color.blue : (f.isVideo ? Color.pink : (f.isAudio ? Color.orange : Color.secondary)))
-                                        .frame(width: 36)
+                                    SourceIconTile759(symbol: f.isDir ? "folder.fill" : (f.isVideo ? "film" : (f.isAudio ? "music.note" : (f.isSubtitle ? "captions.bubble" : "doc"))),
+                                                   tint: f.isDir ? Color.blue : (f.isVideo ? Color.pink : (f.isAudio ? Color.orange : Color.gray)),
+                                                   size: 36)   // 760 新卡片样式
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
                                     if let it = smartItem(f) {
@@ -368,9 +408,10 @@ struct FolderView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: .trailing) { trailing(f, grid: false) }
-                        .listRowBackground(Color.clear)
+                        .listRowBackground(SourceInk759.card)
+                        .listRowSeparatorTint(SourceInk759.divider)
                     }
-                }.glassRows() }.videoHomeBackdrop685()
+                } }.listStyle(.insetGrouped).sourcePage759()   // 760 新卡片样式：一张圆角卡 + 细分隔线
                 .scrollContentBackground(.hidden)
                 .refreshable { await load() }
             }
@@ -381,6 +422,9 @@ struct FolderView: View {
         }
         .navigationTitle(target.dir?.name ?? target.source.name)
         .navigationBarTitleDisplayMode(.inline)
+        .environment(\.colorScheme, .light)   // 760 白底统一
+        .environment(\.isWhitePage758, true)   // 手动白底补标记给 glassRows
+        .dynamicTypeSize(.large)   // 760 字号锁定
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 LockedMenu {
@@ -828,11 +872,13 @@ struct SourceEditor: View {
                     }
                 }
                 if let message { Section { Text(message).font(.footnote).foregroundStyle(.secondary) } }
-            }.glassRows() }.videoHomeBackdrop685()
+            }.sourceRows759() }.formStyle(.grouped).sourcePage759()   // 760 新卡片样式
             }
             }
             .navigationTitle(source.kind.title)
             .navigationBarTitleDisplayMode(.inline)
+            .environment(\.colorScheme, .light)   // 760 白底统一（sheet 不继承外层浅色）
+            .dynamicTypeSize(.large)   // 760 字号锁定
             .toolbar {
                 // 711 保存/登录中禁用取消，防异步落盘后提示挂已关闭的表单
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy || smsBusy) }
@@ -868,6 +914,7 @@ struct SourceEditor: View {
                 }.sheetSize623(.large)
             }
         }
+        .presentationBackground(.white)   // sheet 呈现底白
         // 705 表单内成功 toast（扫码/网页/短信登录刚添加时）；点浏览关表单由宿主页推入
         .addResultToast705($addResult705) { r in
             dismiss()
@@ -884,10 +931,10 @@ struct SourceEditor: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 SectionHeader684("名称")
-                Card684 { field708(.name, "名称", source.kind.title, $source.name) }
+                SourceCard759 { field708(.name, "名称", source.kind.title, $source.name) }
 
                 SectionHeader684(source.kind.title)
-                Card684 {
+                SourceCard759 {
                     field708(.host, source.kind == .smb ? "主机" : "地址",
                              source.kind == .smb ? "如 192.168.1.10" : (source.kind == .webdav ? "如 https://nas.local:5006/dav" : "如 http://192.168.1.10:8096"),
                              $source.host, keyboard: .URL)
@@ -909,7 +956,7 @@ struct SourceEditor: View {
                            : source.kind == .webdav ? "同样适用于 Alist、群晖、坚果云等 WebDAV 服务。"
                            : "填服务器地址和账号，保存时会先登录验证。")
 
-                Card684 {
+                SourceCard759 {
                     DisclosureGroup(isExpanded: $showAdvanced) {
                         PlainToggleRow687(title: "自动扫描", isOn: flag("autoScan", false))
                         CardDivider687()
@@ -920,25 +967,25 @@ struct SourceEditor: View {
                         PlainToggleRow687(title: "智能文件夹", isOn: flag("smartFolders", false))
                         CardDivider687()
                         HStack(spacing: 12) {
-                            Text("QPS 限制").font(.system(size: 17)).foregroundStyle(.white)
+                            Text("QPS 限制").font(.system(size: 17)).foregroundStyle(.primary)
                             Spacer(minLength: 8)
                             TextField("不限", text: binding("qps"))
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                                 .frame(maxWidth: 120)
                         }
                         .padding(.horizontal, 16)
                         .frame(minHeight: 52)
                     } label: {
                         HStack(spacing: 12) {
-                            Text("高级").font(.system(size: 17)).foregroundStyle(.white)
+                            Text("高级").font(.system(size: 17)).foregroundStyle(.primary)
                             Spacer(minLength: 8)
                         }
                         .frame(minHeight: 52)
                         .contentShape(Rectangle())
                     }
-                    .tint(.white.opacity(0.5))
+                    .tint(.primary.opacity(0.5))
                     .padding(.horizontal, 16)
                 }
                 .padding(.top, 16)
@@ -952,19 +999,19 @@ struct SourceEditor: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .videoHomeBackdrop685()
+        .sourcePage759()   // 760 白底统一
     }
 
     private func field708(_ f: FormField708, _ label: String, _ placeholder: String, _ text: Binding<String>,
                           secure: Bool = false, keyboard: UIKeyboardType = .default) -> some View {
         HStack(spacing: 12) {
-            Text(label).font(.system(size: 17)).foregroundStyle(.white).frame(width: 64, alignment: .leading)
+            Text(label).font(.system(size: 17)).foregroundStyle(.primary).frame(width: 64, alignment: .leading)
             Group {
-                if secure { SecureField("", text: text, prompt: Text(placeholder).foregroundStyle(.white.opacity(0.3))) }
-                else { TextField("", text: text, prompt: Text(placeholder).foregroundStyle(.white.opacity(0.3))) }
+                if secure { SecureField("", text: text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.3))) }
+                else { TextField("", text: text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.3))) }
             }
             .multilineTextAlignment(.trailing)
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .keyboardType(keyboard)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
@@ -1176,12 +1223,15 @@ struct QRLoginView: View {
                 Spacer()
             }
             .padding()
-            .videoHomeBackdrop685()
+            .sourcePage759()   // 760 白底统一
             .navigationTitle("\(source.kind.title) 扫码登录")
             .navigationBarTitleDisplayMode(.inline)
+            .environment(\.colorScheme, .light)   // 760 白底统一
+            .dynamicTypeSize(.large)   // 760 字号锁定
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
             .task { await run() }
         }
+        .presentationBackground(.white)   // sheet 呈现底白
     }
 
     static func qr(_ s: String) -> UIImage? {

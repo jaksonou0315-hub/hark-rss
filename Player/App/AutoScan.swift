@@ -64,7 +64,7 @@ struct AutoScanPicker: View {
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold))
             }
             .font(.system(size: 17))
-            .foregroundStyle(.white.opacity(0.55))
+            .foregroundStyle(.primary.opacity(0.55))
             .fixedSize()
         }
     }

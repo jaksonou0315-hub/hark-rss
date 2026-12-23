@@ -136,6 +136,7 @@ struct YUEEPUBReaderView: View {
         }
         .sheet(isPresented: $showListen) {
             YUEListenView(narrator: narrator, book: book, chapterTitle: current.displayTitle491)
+                .dynamicTypeSize(.large)
                 .sheetSize623(.fixed)   // 623 固定62%可上拉large
         }
         .sheet(isPresented: $showSearch) {
@@ -145,6 +146,7 @@ struct YUEEPUBReaderView: View {
                 findText = hit.anchor.trimmingCharacters(in: .whitespaces)
                 jumpToken += 1
             }
+            .dynamicTypeSize(.large)
         }
         .sheet(isPresented: $showNotes) {
             YUENotesSheet(book: book) { h in
@@ -153,6 +155,7 @@ struct YUEEPUBReaderView: View {
                 findText = String((h.text.components(separatedBy: "\n").first ?? h.text).prefix(16))
                 jumpToken += 1
             }
+            .dynamicTypeSize(.large)
         }
         .onReceive(tick) { _ in
             if scenePhase == .active || narrator.isPlaying { stats.add(seconds: 15) }
@@ -205,6 +208,7 @@ struct YUEEPUBReaderView: View {
                             YUETOCSheet(book: book, current: chapter,
                                      go: { go(to: $0) },
                                      open: { go(to: $0.chapter) })
+                                .dynamicTypeSize(.large)
                                 .yueReaderPopover446(idealWidth: 400, minHeight: 520)
                                 .sheetSize623(.fixed)   // 623 固定62%可上拉large
                         }
@@ -217,6 +221,7 @@ struct YUEEPUBReaderView: View {
                             YUEReaderSettings(fontSize: $fontSize, lineSpacing: $lineSpacing, theme: $theme, mode: $mode,
                                            font: $font, conversion: $conversion, accent: accent)
                                 .tint(accent)
+                                .dynamicTypeSize(.large)
                                 .yueReaderPopover446(idealWidth: 420, minHeight: 560)
                                 .sheetSize623(.fixed)   // 623 固定62%可上拉large
                                 .presentationDragIndicator(.visible)

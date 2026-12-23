@@ -100,5 +100,4 @@ enum Douban {
 
 extension LibraryItem {
     var shownRating: Double? { MetaSource.douban && (dbRating ?? 0) > 0 ? dbRating : rating }
-    var shownOverview: String? { MetaSource.douban && dbIntro?.isEmpty == false ? dbIntro : overview }
 }

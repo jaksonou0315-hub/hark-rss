@@ -529,25 +529,23 @@ struct PodIntroCard678: View {
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $open) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("节目简介").font(.title3.bold())
-                    Text(text).font(.body).foregroundStyle(PodAddTheme.ink2)
-                        .lineSpacing(4).textSelection(.enabled)
-                }
-                .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            // 623 fit 统一档位：简介短贴内容高、长封顶 720 可上拉 large，
+            // 滚动由 fit 外壳提供，不再自套 ScrollView；奶油底不变
+            VStack(alignment: .leading, spacing: 12) {
+                Text("节目简介").font(.title3.bold())
+                Text(text).font(.body).foregroundStyle(PodAddTheme.ink2)
+                    .lineSpacing(4).textSelection(.enabled)
             }
+            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
             .foregroundStyle(PodAddTheme.ink)
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .presentationCornerRadius(26)
+            .sheetSize623(.fit)
             .presentationBackground { PodAddBackground() }
             .environment(\.colorScheme, .light)
         }
     }
 }
 
-// MARK: - 678 播放列表贴底 70%：正在播放卡 + 接下来拖排序/左滑删除/清空确认
+// MARK: - 678 播放列表贴底 623 fixed 62%：正在播放卡 + 接下来拖排序/左滑删除/清空确认
 
 struct PodQueueSheet: View {
     @ObservedObject private var player = MusicPlayer.shared
@@ -635,9 +633,10 @@ struct PodQueueSheet: View {
             .environment(\.editMode, $editMode680)
         }
         .foregroundStyle(PodAddTheme.ink)
-        .presentationDetents([.fraction(0.7), .large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(26)
+        // 623 档位统一：队列是长 List（拖排序/左滑删除），fit 外壳 ScrollView+fixedSize
+        // 会把 List 撑成全高、滚动/手势打架，故用 623 fixed（62% 可上拉 large）而非 fit；
+        // 原自写 fraction(0.7)/圆角26 退役，奶油底不变
+        .sheetSize623(.fixed)
         // 721 regularMaterial 跟随呈现方深色环境变深底，深棕字看不清（截图）；
         // 改奶油底 PodAddBackground，同简介/编辑/链接说明弹窗，浅底深字。
         .presentationBackground { PodAddBackground() }

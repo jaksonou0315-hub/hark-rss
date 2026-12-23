@@ -423,10 +423,10 @@ struct MusicSourcesList: View {
                 ForEach(MusicKind.allCases) { k in
                     let fs = MusicStore.allFolders.filter { $0.k == k }
                     if !fs.isEmpty {
-                        SectionHeader684(k.title)
-                        Card684 {
+                        SourceSectionHeader759(title: k.title, count: fs.count)
+                        SourceCard759 {
                             ForEach(Array(fs.enumerated()), id: \.element.id) { i, f in
-                                if i > 0 { Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 62) }
+                                if i > 0 { SourceDivider759() }
                                 folderRow(f)
                             }
                         }
@@ -448,24 +448,19 @@ struct MusicSourcesList: View {
     @ViewBuilder private func folderRow(_ f: MusicFolder) -> some View {
         if let s = sources.source(f.sourceId) {
             NavigationLink(value: BrowseTarget(source: s, dir: f.dir, music: true)) {
-                HStack(spacing: 14) {
-                    Image(systemName: f.k.icon).font(.headline).foregroundStyle(s.kind.tint)
-                        .frame(width: 34, height: 34)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(s.kind.tint.opacity(0.22)))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(f.dir?.name ?? "\(s.name) 全部").font(.system(size: 17)).foregroundStyle(.white).lineLimit(1)
-                        Text("\(s.name) · \(MusicStore.store(for: f).tracks.filter { $0.folderId == f.id }.count) 个音频").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    // 1.23.160 收藏标：实心星 = 已收藏；点一下取消收藏，从列表消失（同影视）
-                    Button { pendingRemove711 = f } label: {
-                        Image(systemName: "star.fill")
-                            .foregroundStyle(.yellow).frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
+                HStack(spacing: S750(14)) {
+                    SourceIconTile759(symbol: f.k.icon,
+                                      tint: f.k == .audiobook ? Color(red: 232/255, green: 166/255, blue: 76/255)
+                                                              : Color(red: 155/255, green: 123/255, blue: 255/255))
+                    SourceRowText759(title: f.dir?.name ?? "\(s.name) 全部",
+                                     subtitle: "\(s.name) · \(MusicStore.store(for: f).tracks.filter { $0.folderId == f.id }.count) 个音频")
+                    Spacer(minLength: S750(8))
+                    Button { pendingRemove711 = f } label: { SourceStar759() }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("取消收藏")
                 }
-                .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
+                .padding(.leading, S750(16)).padding(.trailing, S750(8))
+                .frame(height: S750(64)).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .lockedContextMenu {

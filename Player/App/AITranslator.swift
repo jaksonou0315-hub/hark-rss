@@ -407,7 +407,7 @@ extension AITranslateSettings {
     private var chevron694: some View {
         Image(systemName: "chevron.right")
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.35))
+            .foregroundStyle(.primary.opacity(0.35))
     }
     private var targetName694: String {
         AILanguages.targets.first { $0.0 == settings.translateTarget }?.1 ?? settings.translateTarget
@@ -431,7 +431,7 @@ extension AITranslateSettings {
                     TextField(cfg.provider.defaultModel, text: $cfg.model)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .multilineTextAlignment(.trailing)
-                        .font(.system(size: 15)).foregroundStyle(.white.opacity(0.85))
+                        .font(.system(size: 15)).foregroundStyle(.primary.opacity(0.85))
                         .frame(minWidth: 120)
                     LockedMenu {
                         if models.isEmpty { Text("点「获取模型列表」") }
@@ -439,7 +439,7 @@ extension AITranslateSettings {
                     } label: {
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(.primary.opacity(0.6))
                     }.accessibilityLabel("选择模型").hit44(10)
                 }
             }
@@ -469,7 +469,7 @@ extension AITranslateSettings {
             .opacity(URL(string: cfg.baseURL) == nil ? 0.4 : 1)
             if let n = modelNote {
                 CardDivider687()
-                Text(n).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                Text(n).font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 10)
             }
@@ -478,7 +478,7 @@ extension AITranslateSettings {
                 TextField(cfg.provider.defaultBase, text: $cfg.baseURL)
                     .multilineTextAlignment(.trailing)
                     .font(.system(size: 15))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(.primary.opacity(0.6))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -502,7 +502,7 @@ extension AITranslateSettings {
             NavigationLink { AITranslateRules694() } label: {
                 PlainRow687(title: "自定义翻译规则") {
                     HStack(spacing: 6) {
-                        Text(cfg.extraPrompt.isEmpty ? "默认" : "已设置").foregroundStyle(.white.opacity(0.5))
+                        Text(cfg.extraPrompt.isEmpty ? "默认" : "已设置").foregroundStyle(.primary.opacity(0.5))
                         chevron694
                     }
                 }
@@ -519,11 +519,11 @@ extension AITranslateSettings {
                         Text("测试翻译服务").font(.system(size: 17, weight: .medium)).foregroundStyle(accent694)
                         Text(testResult ?? (cfg.isReady ? "发送一句测试字幕，确认当前配置可以完成翻译" : "先填写 API Key"))
                             .font(.system(size: 13))
-                            .foregroundStyle(testResult?.hasPrefix("连接成功") == true ? .green : .white.opacity(0.45))
+                            .foregroundStyle(testResult?.hasPrefix("连接成功") == true ? .green : .primary.opacity(0.45))
                     }
                     Spacer()
                     if testing { ProgressView().tint(accent694) }
-                    else { Image(systemName: "globe").foregroundStyle(.white.opacity(0.5)) }
+                    else { Image(systemName: "globe").foregroundStyle(.primary.opacity(0.5)) }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -545,11 +545,11 @@ struct StepperRow694: View {
     var step: Int = 1
     var body: some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 17)).foregroundStyle(.white)
+            Text(title).font(.system(size: 17)).foregroundStyle(.primary)
             Spacer()
             Text("\(value) \(unit)")
                 .font(.system(size: 17).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(.primary.opacity(0.6))
             Stepper("", value: $value, in: range, step: step).labelsHidden()
         }
         .padding(.horizontal, 16)
@@ -568,7 +568,7 @@ struct AITranslateRules694: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("自定义翻译规则")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                         .padding(.top, 8)
@@ -577,11 +577,11 @@ struct AITranslateRules694: View {
                     Card684 {
                         TextField("", text: $cfg.extraPrompt,
                                   prompt: Text("如：人名保留英文、口语化、粤语对白翻成普通话")
-                                      .foregroundStyle(.white.opacity(0.3)),
+                                      .foregroundStyle(.primary.opacity(0.3)),
                                   axis: .vertical)
                             .lineLimit(4...12)
                             .font(.system(size: 16))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                             .padding(16)
                     }
                     Caption687("会附加在 AI 翻译的提示词后面。留空用默认规则。")
@@ -602,7 +602,7 @@ struct AITranslateRules694: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .glass(in: Circle(), interactive: true)
                     .contentShape(Circle())

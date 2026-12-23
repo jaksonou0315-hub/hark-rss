@@ -585,6 +585,7 @@ struct OAuthLoginSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
         }
+        .presentationBackground(.white)   // sheet 呈现底白
         .task {
             do {
                 if source.kind == .box {

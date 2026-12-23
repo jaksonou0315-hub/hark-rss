@@ -20,7 +20,6 @@ enum EngineChooser {
         if remuxExts.contains(ext), AppSettings.shared.nativeRemux, !badRemux.contains(r.file.id) { return .remux }
         return .other
     }
-    static func useNative(_ r: PlayRequest) -> Bool { mode(r) != .other }
     /// Files AVPlayer opened but could not draw (e.g. HEVC tagged hev1): next time go straight to the remux path.
     static var badNative: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "native.bad") ?? [])
     static var badRemux: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "remux.bad") ?? [])
@@ -259,106 +258,4 @@ final class NativePlayerModel: ObservableObject {
     }
 }
 
-struct AVPlayerVC: UIViewControllerRepresentable {
-    let player: AVPlayer
-    let onDone: () -> Void
-    var onTap: () -> Void = {}
-    func makeCoordinator() -> Coord { Coord(onDone, onTap) }
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let vc = AVPlayerViewController()
-        vc.player = player
-        let d = UserDefaults.standard
-        vc.allowsPictureInPicturePlayback = d.object(forKey: "av.pip") as? Bool ?? true
-        vc.canStartPictureInPictureAutomaticallyFromInline = vc.allowsPictureInPicturePlayback && (d.object(forKey: "av.pipAuto") as? Bool ?? true)
-        vc.delegate = context.coordinator
-        // watch taps (without stealing them) so our close button shows/hides together with the system controls
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coord.tapped))
-        tap.cancelsTouchesInView = false
-        tap.delegate = context.coordinator
-        vc.view.addGestureRecognizer(tap)
-        return vc
-    }
-    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {}
-    static func dismantleUIViewController(_ vc: AVPlayerViewController, coordinator: Coord) {
-        vc.player?.pause()
-        vc.delegate = nil
-    }
-    final class Coord: NSObject, AVPlayerViewControllerDelegate, UIGestureRecognizerDelegate {
-        let done: () -> Void
-        let tap: () -> Void
-        init(_ d: @escaping () -> Void, _ t: @escaping () -> Void) { done = d; tap = t }
-        @objc func tapped() { tap() }
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
-        func playerViewController(_ vc: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator c: UIViewControllerTransitionCoordinator) { done() }
-        func playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(_ vc: AVPlayerViewController) -> Bool { false }
-        func playerViewController(_ vc: AVPlayerViewController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) { completionHandler(true) }
-    }
-}
 
-struct NativePlayerView: View {
-    @StateObject private var m: NativePlayerModel
-    @Environment(\.dismiss) private var dismiss
-    var onFallback: () -> Void = {}
-    init(request: PlayRequest, remux: Bool = false, onFallback: @escaping () -> Void = {}) {
-        _m = StateObject(wrappedValue: NativePlayerModel(request, remux: remux)); self.onFallback = onFallback
-    }
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()
-            AVPlayerVC(player: m.player, onDone: { close() }, onTap: { toggleClose() }).ignoresSafeArea()
-            if m.showBadges, !m.badges.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(m.badges, id: \.self) { b in
-                        Text(b).font(.caption.weight(.bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 10).padding(.vertical, 6).glass(in: Capsule())
-                    }
-                }
-                .padding(.top, 64).allowsHitTesting(false).transition(.opacity)
-            }
-            if let n = m.note, m.errorText == nil {
-                Text(n).font(.footnote.weight(.semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 14).padding(.vertical, 8).glass(in: Capsule())
-                    .padding(.top, 64).allowsHitTesting(false).transition(.opacity)
-            }
-            if let e = m.errorText {
-                VStack(spacing: 12) {
-                    Text(e).foregroundStyle(.white).multilineTextAlignment(.center)
-                    Button("关闭") { close() }.glassButton(prominent: true)
-                }.padding(24).glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous)).padding(.top, 200)
-            }
-            // AVPlayerViewController already shows its own close X in a full-screen cover; ours only on error
-            if m.errorText != nil {
-                HStack {
-                    Button { close() } label: { Image(systemName: "xmark").frame(width: 40, height: 40) }.accessibilityLabel("关闭").hit44(2)
-                        .glass(in: Circle(), interactive: true).foregroundStyle(.white)
-                    Spacer()
-                }.padding(.horizontal, 16).padding(.top, 8).transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.25), value: showClose)
-        .onAppear { scheduleHide(); OrientationLock.set(.allButUpsideDown, force: .landscapeRight) }
-        .preferredColorScheme(.dark)
-        .animation(.easeInOut, value: m.showBadges)
-        .task { await m.start() }
-        .onChange(of: m.needsFallback) { _, v in if v { onFallback() } }
-        .onDisappear { let fb = m.needsFallback; m.stop(); if !fb { OrientationLock.set(.portrait, force: .portrait) } }
-    }
-    private func close() { m.stop(); OrientationLock.leavePlayer { dismiss() } }
-
-    @State private var showClose = true
-    @State private var hideTask: Task<Void, Never>?
-    /// The system controls toggle on tap and fade after a few seconds; mirror that for the close button.
-    private func toggleClose() {
-        showClose.toggle()
-        if showClose { scheduleHide() } else { hideTask?.cancel() }
-    }
-    private func scheduleHide() {
-        hideTask?.cancel()
-        hideTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(3.5))
-            guard !Task.isCancelled else { return }
-            if m.player.rate > 0 { showClose = false }
-        }
-    }
-}
