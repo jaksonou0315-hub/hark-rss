@@ -28,6 +28,9 @@ struct MusicSheet552<Content: View>: View {
     var neutral667: Bool = false   // 667 有声书播放页弹窗中性深底不用紫、圆角22
     var onClose: () -> Void
     @ViewBuilder var content: () -> Content
+    @Environment(\.isWhitePage758) private var whitePage758
+    /// 781 音乐白页菜单白底深字；电子书 cream614 奶油、有声书 neutral667 深底优先，不被白标记带偏
+    private var white781: Bool { whitePage758 && !cream614 && !neutral667 }
 
     var body: some View {
         SystemSheet623(size: size623, background: {
@@ -38,6 +41,8 @@ struct MusicSheet552<Content: View>: View {
                     EbookHomeInk769.bg   // 777 电子书三点菜单纸纹暖米底#F6EDE0（cream614仅电子书首页用）
                     Image(uiImage: YUEPkg621.noiseTile621).resizable(resizingMode: .tile)
                         .opacity(0.5)
+                } else if white781 {
+                    Color.white   // 781 音乐白页菜单纯白底，分组浅灰卡在子组件
                 } else {
                     Color.black.opacity(0.52)
                     tint.opacity(0.42)
@@ -46,15 +51,29 @@ struct MusicSheet552<Content: View>: View {
             }
             .ignoresSafeArea()
         }, cornerRadius623: neutral667 ? 22 : 28, onClose: onClose) {
-            VStack(spacing: 0) { content() }
-                .padding(.horizontal, neutral667 ? 16 : 14)
-                .padding(.top, neutral667 ? 8 : (cream614 ? 27 : 25))   // 原抓手区高，系统 dragIndicator 在其上方
-                .padding(.bottom, neutral667 ? 16 : 20)   // 600 内容底距，最后一项不贴底
-                .frame(maxWidth: 560)   // iPad 菜单宽封顶居中（系统 sheet 本就居中收窄）
-                .frame(maxWidth: .infinity)
-                .environment(\.colorScheme, cream614 ? .light : .dark)
-                .foregroundStyle(cream614 ? Color.ink623 : Color.white)
+            sheetContent781
         }
+    }
+
+    @ViewBuilder private var sheetContent781: some View {
+        // 781 白/奶油菜单字号锁定不跟系统文字大小变；深底（有声书/电台）保持原缩放不锁
+        if cream614 || white781 {
+            sheetStack781.dynamicTypeSize(.large)
+        } else {
+            sheetStack781
+        }
+    }
+
+    private var sheetStack781: some View {
+        VStack(spacing: 0) { content() }
+            .padding(.horizontal, neutral667 ? 16 : 14)
+            .padding(.top, neutral667 ? 8 : (cream614 ? 27 : 25))   // 原抓手区高，系统 dragIndicator 在其上方
+            .padding(.bottom, neutral667 ? 16 : 20)   // 600 内容底距，最后一项不贴底
+            .frame(maxWidth: 560)   // iPad 菜单宽封顶居中（系统 sheet 本就居中收窄）
+            .frame(maxWidth: .infinity)
+            .environment(\.colorScheme, (cream614 || white781) ? .light : .dark)
+            .environment(\.isWhitePage758, white781)   // 781 把白分支明确传给菜单子组件；奶油/深底传 false 不串色
+            .foregroundStyle(cream614 ? Color.ink623 : (white781 ? SourceInk759.primary : Color.white))
     }
 }
 
@@ -64,16 +83,17 @@ struct MusicSheetHead552<Leading: View>: View {
     var subtitle: String
     var onBack: (() -> Void)? = nil
     @ViewBuilder var leading: () -> Leading
-
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    
     var body: some View {
         HStack(spacing: 12) {
             if let onBack {
                 Button(action: onBack) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(white781 ? SourceInk759.primary : Color.white)
                         .frame(width: 34, height: 34)
-                        .background { Circle().fill(Color.white.opacity(0.14)) }
+                        .background { Circle().fill(white781 ? Color.black.opacity(0.06) : Color.white.opacity(0.14)) }
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -82,11 +102,11 @@ struct MusicSheetHead552<Leading: View>: View {
             leading()
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.white)
+                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(white781 ? SourceInk759.primary : Color.white)
                     .lineLimit(1).minimumScaleFactor(0.7)
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.6))
+                        .font(.system(size: 13)).foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(0.6))
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
@@ -106,21 +126,26 @@ struct MusicSheetQuick552: View {
     var flat652 = false
     var pinkHeart652 = false
     var action: () -> Void
-
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    
     var body: some View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 21))
                     .foregroundStyle(pinkHeart652
-                        ? Color(red: 0xFF / 255, green: 0x6B / 255, blue: 0x8B / 255)
-                        : Color.white)
+                        ? Color(red: 0xFF / 255, green: 0x6B / 255, blue: 0x8B / 255)   // 781 粉心例外保留
+                        : (white781 ? SourceInk759.primary : Color.white))
                 Text(title).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundStyle(Color.white)
+            .foregroundStyle(white781 ? SourceInk759.primary : Color.white)
             .frame(maxWidth: .infinity)
             .frame(height: 64)
             .background {
-                if flat652 {
+                if white781 {
+                    // 781 白底快捷格浅灰实底，展开态略深，无玻璃
+                    RoundedRectangle(cornerRadius: flat652 ? 14 : 16, style: .continuous)
+                        .fill(open ? Color.black.opacity(0.08) : SourceInk759.card)
+                } else if flat652 {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(Color.white.opacity(open ? 0.14 : 0.08))
                 } else {
@@ -129,7 +154,10 @@ struct MusicSheetQuick552: View {
                 }
             }
             .overlay {
-                if !flat652 {
+                if white781 {
+                    RoundedRectangle(cornerRadius: flat652 ? 14 : 16, style: .continuous)
+                        .strokeBorder(SourceInk759.cardLine, lineWidth: 0.5)
+                } else if !flat652 {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(Color.white.opacity(0.18), lineWidth: 0.5)
                 }
@@ -145,8 +173,9 @@ struct MusicSheetQuick552: View {
 /// 组题：13 白 55%
 struct MusicSheetGroupTitle552: View {
     var text: String
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
     var body: some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.55))
+        Text(text).font(.system(size: 13)).foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(0.55))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 6).padding(.bottom, 6)
     }
@@ -158,10 +187,16 @@ struct MusicSheetGroup552<Content: View>: View {
     var last = false
     var flat652 = false
     @ViewBuilder var content: () -> Content
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    
     var body: some View {
         VStack(spacing: 0) { content() }
             .background {
-                if flat652 {
+                if white781 {
+                    // 781 白底分组浅灰卡 #F6F6F9，无玻璃
+                    RoundedRectangle(cornerRadius: flat652 ? 14 : 16, style: .continuous)
+                        .fill(SourceInk759.card)
+                } else if flat652 {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(Color.white.opacity(0.08))
                 } else {
@@ -170,7 +205,10 @@ struct MusicSheetGroup552<Content: View>: View {
                 }
             }
             .overlay {
-                if !flat652 {
+                if white781 {
+                    RoundedRectangle(cornerRadius: flat652 ? 14 : 16, style: .continuous)
+                        .strokeBorder(SourceInk759.cardLine, lineWidth: 0.5)
+                } else if !flat652 {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(Color.white.opacity(0.14), lineWidth: 0.5)
                 }
@@ -183,8 +221,9 @@ struct MusicSheetGroup552<Content: View>: View {
 /// 组内分隔：0.5 白 13% 左距 54；652 flat652 白8%
 struct MusicSheetSep552: View {
     var flat652 = false
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
     var body: some View {
-        Rectangle().fill(Color.white.opacity(flat652 ? 0.08 : 0.13))
+        Rectangle().fill(white781 ? SourceInk759.divider : Color.white.opacity(flat652 ? 0.08 : 0.13))
             .frame(height: flat652 ? 1 : 0.5)
             .padding(.leading, 54)
     }
@@ -202,7 +241,8 @@ struct MusicSheetRow552: View {
     var disabled = false
     var flat652 = false   // 652 播放页菜单行高 48（默认 46 不变）
     var action: () -> Void
-
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    
     var body: some View {
         Button(action: action) {
             HStack(spacing: 0) {
@@ -214,24 +254,26 @@ struct MusicSheetRow552: View {
                     Text(title).font(.system(size: 16)).lineLimit(1).minimumScaleFactor(0.7)
                     if !subtitle.isEmpty {
                         Text(subtitle).font(.system(size: 11.5))
-                            .foregroundStyle(Color.white.opacity(0.55)).lineLimit(1)
+                            .foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(0.55)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
                 if !value.isEmpty {
                     Text(value).font(.system(size: 14))
-                        .foregroundStyle(Color.white.opacity(0.6))
+                        .foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(0.6))
                         .lineLimit(1)
                 }
                 if chevron {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .foregroundStyle(white781 ? SourceInk759.tertiary : Color.white.opacity(0.55))
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .padding(.leading, 6)
                 }
             }
-            .foregroundStyle(red ? Color(red: 1, green: 0.54, blue: 0.5) : Color.white)
+            // 781 白底删除红加深（原 #FF8A80 在白底太淡），普通行深字
+            .foregroundStyle(red ? (white781 ? Color.red : Color(red: 1, green: 0.54, blue: 0.5))
+                                 : (white781 ? SourceInk759.primary : Color.white))
             .padding(.horizontal, 16)
             .frame(height: subtitle.isEmpty ? (flat652 ? 48 : 46) : 56)
             .contentShape(Rectangle())
@@ -247,7 +289,8 @@ struct MusicSheetSubRow552: View {
     var title: String
     var icon: String
     var action: () -> Void
-
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    
     var body: some View {
         Button(action: action) {
             HStack(spacing: 0) {
@@ -258,7 +301,7 @@ struct MusicSheetSubRow552: View {
                 Text(title).font(.system(size: 15)).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
             }
-            .foregroundStyle(Color.white.opacity(0.9))
+            .foregroundStyle(white781 ? Color.black.opacity(0.85) : Color.white.opacity(0.9))
             .padding(.leading, 54).padding(.trailing, 16)
             .frame(height: 44)
             .contentShape(Rectangle())
@@ -270,8 +313,9 @@ struct MusicSheetSubRow552: View {
 /// 说明小字：12 白 50%（删除组下「共 N 首…」）
 struct MusicSheetNote552: View {
     var text: String
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
     var body: some View {
-        Text(text).font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.5))
+        Text(text).font(.system(size: 12)).foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(0.5))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8).padding(.top, -4).padding(.bottom, 10)
     }
