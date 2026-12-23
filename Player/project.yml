@@ -1,4 +1,4 @@
-# rerun 815 after runner not acquired
+# rerun 815 attempt 3 after runner not acquired
 name: HarkPlayer
 options:
   projectFormat: xcode16_0
