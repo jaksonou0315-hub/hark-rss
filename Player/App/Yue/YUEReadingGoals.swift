@@ -329,41 +329,41 @@ struct YUEReadingGoalCard733: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("阅读目标").font(YUEPkg621.serif(20)).foregroundStyle(ink)
+            Text("阅读目标").font(YUEPkg621.serif(18)).foregroundStyle(ink)   // 767 目标卡压缩约82%，一屏看完
             Text("找一本好书，设定一个目标，养成每天阅读的习惯。")
-                .font(.system(size: 13)).foregroundStyle(sub).multilineTextAlignment(.center).padding(.top, 6)
+                .font(.system(size: 12)).foregroundStyle(sub).multilineTextAlignment(.center).padding(.top, 4)
             ZStack {
                 SemiArc733(progress: 1).stroke(track, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                 SemiArc733(progress: shown).stroke(brown, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                 VStack(spacing: 2) {
-                    Text("今日阅读进度").font(.system(size: 14, weight: .semibold)).foregroundStyle(ink)
-                    Text(todayText).font(.system(size: 56, weight: .light)).monospacedDigit()
+                    Text("今日阅读进度").font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
+                    Text(todayText).font(.system(size: 44, weight: .light)).monospacedDigit()
                         .foregroundStyle(ink).contentTransition(.numericText())
                     Button(action: onEdit) {
                         HStack(spacing: 2) {
                             Text("（目标 \(stats.dailyGoal) 分钟）")
                             Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(sub)
                         }
-                        .font(.system(size: 14)).foregroundStyle(ink).frame(minHeight: 32)
+                        .font(.system(size: 13)).foregroundStyle(ink).frame(minHeight: 28)
                     }.buttonStyle(.plain)
-                }.offset(y: 22)
+                }.offset(y: 16)
             }
-            .frame(width: 240, height: 130).padding(.top, 22)
+            .frame(width: 200, height: 104).padding(.top, 14)
             Button(action: onContinue) {
-                Text("继续阅读").font(.system(size: 16, weight: .semibold)).foregroundStyle(cream)
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                Text("继续阅读").font(.system(size: 15, weight: .semibold)).foregroundStyle(cream)
+                    .frame(maxWidth: .infinity, minHeight: 42)
                     .background(Color(red: 0.129, green: 0.102, blue: 0.078), in: Capsule())
-            }.buttonStyle(.plain).padding(.top, 22)
+            }.buttonStyle(.plain).padding(.top, 14)
             HStack(spacing: 0) {
                 ForEach(0..<7, id: \.self) { i in
                     dayCircle733(i).frame(maxWidth: .infinity)
                 }
-            }.padding(.top, 20)
+            }.padding(.top, 14)
             Text(stats.streak > 0 ? "已连续阅读 \(stats.streak) 天 · 最长 \(stats.longestStreak) 天" : "开启连续阅读新记录")
-                .font(.system(size: 14, weight: .medium)).foregroundStyle(ink).padding(.top, 16)
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(ink).padding(.top, 12)
             Text("每天阅读，创造新记录。").font(.system(size: 13)).foregroundStyle(sub).padding(.top, 2)
         }
-        .padding(.horizontal, 18).padding(.vertical, 22).glass733(24)
+        .padding(.horizontal, 16).padding(.vertical, 16).glass733(24)
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .onTapGesture { onEdit() }   // 阅读目标统计卡整卡点按生效（继续阅读按钮优先）
         .onAppear { animate733() }
@@ -391,7 +391,7 @@ struct YUEReadingGoalCard733: View {
                 Circle().strokeBorder(brown.opacity(0.15), lineWidth: 1.5)
                 Text(days[i]).font(.system(size: 12)).foregroundStyle(Color(red: 0.455, green: 0.396, blue: 0.353))
             }
-        }.frame(width: 38, height: 38)
+        }.frame(width: 34, height: 34)
     }
 }
 

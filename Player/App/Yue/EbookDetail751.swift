@@ -1,5 +1,6 @@
 import SwiftUI
 
+// 771 详情颜色对齐769色板（EbookInk750改等值：底#F6EDE0/卡#FBF4E9/主字#3B2A20/副字#8A7663/棕#9A6A45/格#F3E7D7）。
 // 1.23.751 电子书详情按用户 EbookDetail.zip 换样式（只改样式不加新功能）：
 // 依赖 750 首页 EbookInk750/EbookSize750/EbookText750/S750/card750/ProgressBar750，
 // 不重复定义；符号防撞加 751 后缀（EbookDetailView→EbookDetailView751，

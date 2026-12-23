@@ -41,20 +41,19 @@ struct YUEPhoneHome: View {
                 ScrollView(showsIndicators: false) {
                     emptyCard.padding(.top, 120).padding(.bottom, 26)
                 }
-                .background(EbookInk750.bg.ignoresSafeArea())
+                .background(EbookHomeInk769.bg.ignoresSafeArea())   // 769 首页空状态底色随首页色板
                 .ignoresSafeArea(edges: .top)
             } else {
-                // 750 整换：EbookHomeView750（头图/书架/最近/精选/分类），真实数据映射；
+                // 750 整换：EbookHomeView750（头图/书架/最近/我的收藏/分类），真实数据映射；
                 // 右上三点接原菜单保导入等入口，阅读目标卡留分类下方，底栏用现有频道底栏
                 EbookHomeView750(
                     recent: recentBooks733,
-                    featured: featured750,
-                    featuredTitle: library.favoriteBooks.isEmpty ? "书架书籍" : "我的收藏",
+                    favorites: favorites750,
                     onShelf: { onOpenRoute613(.shelf) },
                     onBell: { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu613 = true } },
                     onRead: onRead,
                     onSeeAllRecent: { onOpenRoute613(.continueReading) },
-                    onSeeAllFeatured: { onOpenRoute613(library.favoriteBooks.isEmpty ? .shelf : .favorites) },
+                    onSeeAllFavorites: { onOpenRoute613(.favorites) },
                     onCategory: { c in onOpenRoute613(c.filterIndex == 0 ? .shelf : .shelfFiltered(c.filterIndex)) },
                     onToggleFavorite: { library.toggleFavorite($0) },
                     onRemove: { pendingRemove737 = $0 },
@@ -211,19 +210,15 @@ struct YUEPhoneHome: View {
         .buttonStyle(.plain)
     }
 
-    private var shelfBooks612: [YUEBook] {
-        library.books.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    }
-
-    // MARK: 750 数据映射（最近阅读 lastRead 倒序/精选收藏优先，阅读目标卡 733 保留）
+    // MARK: 750 数据映射（最近阅读 lastRead 倒序/我的收藏真实收藏，阅读目标卡 733 保留）
 
     private var recentBooks733: [YUEBook] {
         library.books.filter { library.progress[$0.id]?.lastRead != nil }
             .sorted { (library.progress[$0.id]?.lastRead ?? .distantPast) > (library.progress[$1.id]?.lastRead ?? .distantPast) }
     }
-    /// 750 书架书籍/我的收藏真实数据：收藏优先，否则书架书（无评分不造星级，不冒充精选）
-    private var featured750: [YUEBook] {
-        Array((library.favoriteBooks.isEmpty ? shelfBooks612 : library.favoriteBooks).prefix(12))
+    /// 768 我的收藏真实数据：只取真实收藏（无评分不造星级，无收藏整区隐藏）
+    private var favorites750: [YUEBook] {
+        Array(library.favoriteBooks.prefix(12))
     }
 
     private var goalCard733: some View {

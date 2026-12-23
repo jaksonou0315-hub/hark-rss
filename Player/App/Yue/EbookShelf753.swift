@@ -1,6 +1,11 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// 775 我的书架/我的收藏标题移到顶部中间（与返回/三点同行居中、副标题居中标题下，标题26不变）；
+// 773 收藏页比例按770书架（头图约190/标题26副13/统计卡68/分区标题20/封面100×142/边距20列距16/胶囊高32）；
+// 772 书架补参考图导入书籍卡+右侧圆形＋钮（440屏卡高约64、＋钮约52棕底白＋，
+// 点按接现有 importing→YUEImportHandling 文件选择器，与三点菜单导入同一入口）；
+// 770 书架按参考图比例收尺寸+769色值对齐（440屏：头图约190、统计卡68、封面100×142）；
 // 1.23.754 我的书架按用户新版 EbookShelfView 代码整换 753（只改页面设计，不加新功能）：
 // 头图复用首页 ebook_hero（BgImages467.ebookHero750）上移44、230pt以下渐隐纯底色，
 // 标题行与返回/更多同行随内容滚动（无底框）、全部书籍/最近阅读两数字、我的书籍、
@@ -11,7 +16,7 @@ import UniformTypeIdentifiers
 // 筛选/排序/加载逻辑与书模型不动：沿用原 shelfFilter Int 状态与 manageShown 口径，
 // 用户文件里的 ShelfFilter 枚举不引入。真实功能保留在三点菜单：选择书籍/网格↔列表/
 // 导入书籍/Wi-Fi 传书/导入后联网补全；长按收藏/移除二次确认、选择玻璃条、全选保留。
-// 收藏页（原同文件 .favorites）口径不变：03 全页背景、收藏时间筛选、取消收藏，
+// 收藏页（原同文件 .favorites）：771 底色对齐769纯底（原03全页背景图去掉）、收藏时间筛选、取消收藏，
 // 随旧书架文件删除一并迁入本文件。旧 YUEPhoneShelf.swift 已删。
 
 /// 734 藏频道底栏（书架选择模式/详情页→频道层底栏 hidden；753 随旧文件迁入）。
@@ -115,12 +120,8 @@ struct EbookShelfView753: View {
         ZStack(alignment: .top) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if isManage {
-                        hero
-                    } else {
-                        favHeader.padding(.top, S750(110))
-                    }
-                    filterBar.padding(.top, S750(isManage ? 12 : 14))
+                    hero
+                    filterBar.padding(.top, S750(8))
                     Group {
                         if shown.isEmpty {
                             emptyCard
@@ -130,17 +131,23 @@ struct EbookShelfView753: View {
                             listBody
                         }
                     }
-                    .padding(.top, S750(18))
+                    .padding(.top, S750(14))
+                    // 772 参考图补导入书籍卡+右侧圆形＋钮（只书架页、非选择模式；接现有导入入口）
+                    if isManage && !selecting {
+                        importCard772
+                            .padding(.horizontal, S750(18))
+                            .padding(.top, S750(18))
+                    }
                 }
                 .padding(.bottom, EbookSize750.contentBottomInset)
                 .frame(maxWidth: 640, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .top)
             }
             .background {
-                if isManage { EbookInk750.bg.ignoresSafeArea() }
-                else { EbookPaperBg720(image: BgImages467.ebookFav720) }
+                // 771 收藏页底色对齐769（原720全页背景图换纯底#F6EDE0）
+                EbookHomeInk769.bg.ignoresSafeArea()
             }
-            // 返回/三点固定不随内容滚（标题仍在 hero 里随滚，位置不变）
+            // 返回/三点固定不随内容滚（775 标题顶部中间、仍在 hero 里随滚）
             fixedTopButtons
         }
         .ignoresSafeArea(edges: .top)
@@ -195,43 +202,43 @@ struct EbookShelfView753: View {
                     if let img = BgImages467.ebookHero750 {
                         Image(uiImage: img).resizable().scaledToFill()
                     } else {
-                        EbookInk750.tile
+                        EbookHomeInk769.tile
                     }
                 }
                 .frame(width: w, height: w * HeroMetrics750.imageAspect, alignment: .top)
                 .clipped()
-                .offset(y: -HeroMetrics750.imageShift)      // 和首页一致
+                .offset(y: -S750(70))      // 770 头图上移更多，猫落在统计卡上方（首页共用值不动）
                 // 230pt 以下渐变成纯底色，“我的书籍”和筛选不会压在桌子纹理上
                 .overlay(alignment: .top) {
                     VStack(spacing: 0) {
-                        Color.clear.frame(height: HeroMetrics750.fadeStart)
-                        LinearGradient(colors: [EbookInk750.bg.opacity(0), EbookInk750.bg],
+                        Color.clear.frame(height: S750(150))   // 770 头图区约190pt(440屏)后渐隐
+                        LinearGradient(colors: [EbookHomeInk769.bg.opacity(0), EbookHomeInk769.bg],
                                        startPoint: .top, endPoint: .bottom)
-                            .frame(height: HeroMetrics750.fadeLength)
-                        EbookInk750.bg
+                            .frame(height: S750(40))
+                        EbookHomeInk769.bg
                     }
                 }
-                // 标题后面一层左浓右淡的奶油光晕，文字在任何背景上都清楚（两页一致）
-                .overlay(alignment: .topLeading) {
-                    LinearGradient(colors: [EbookInk750.bg.opacity(0.7), EbookInk750.bg.opacity(0)],
+                // 标题后面一层奶油光晕（775 标题居中后光晕同步居中），文字在任何背景上都清楚（两页一致）
+                .overlay(alignment: .top) {
+                    LinearGradient(colors: [EbookHomeInk769.bg.opacity(0), EbookHomeInk769.bg.opacity(0.7), EbookHomeInk769.bg.opacity(0)],
                                    startPoint: .leading, endPoint: .trailing)
-                        .frame(width: S750(300), height: S750(120))
+                        .frame(width: S750(280), height: S750(100))
                         .blur(radius: S750(10))
                         .offset(y: S750(60))
                 }
 
-                // 标题行随内容滚动；返回/三点钮在 fixedTopButtons 固定层，左右留 40 占位保标题位置
+                // 775 标题行顶部中间随内容滚动；返回/三点钮在 fixedTopButtons 固定层，左右等宽占位保标题居中
                 heroTitleRow
                     .frame(width: w)
 
                 statsCard
-                    .padding(.horizontal, EbookSize750.margin)
-                    .offset(y: HeroMetrics750.shelfTop)   // 和首页书架卡同一位置
+                    .padding(.horizontal, S750(18))
+                    .offset(y: S750(158))   // 770 统计卡顶约178pt(440屏)，头图区约190
 
                 HStack(spacing: S750(8)) {
-                    Text("我的书籍")
-                        .font(EbookText750.section)
-                        .foregroundStyle(EbookInk750.primary)
+                    Text(isManage ? "我的书籍" : "收藏书籍")
+                        .font(.system(size: S750(18), weight: .bold, design: .serif))
+                        .foregroundStyle(EbookHomeInk769.primary)
                     if selecting {
                         Text("已选 \(selectedShownBooks.count) 本")
                             .font(EbookText750.meta)
@@ -240,113 +247,115 @@ struct EbookShelfView753: View {
                         selectAllButton
                     }
                 }
-                .padding(.horizontal, EbookSize750.margin)
-                .offset(y: S750(288))
+                .padding(.horizontal, S750(18))
+                .offset(y: S750(232))
             }
             .frame(width: w, alignment: .topLeading)
         }
-        .frame(height: S750(316))
+        .frame(height: S750(262))
     }
 
     private var statsCard: some View {
         HStack(spacing: 0) {
-            statItem(icon: "book", value: library.shelfBookCount, label: "全部书籍") {
-                withAnimation(.snappy) { shelfFilter = 0 }
-            }
-            Rectangle().fill(EbookInk750.border).frame(width: 1, height: S750(36))
-            statItem(icon: "bookmark",
-                     value: library.books.filter { !library.isSample($0) && library.progress[$0.id]?.lastRead != nil }.count,
-                     label: "最近阅读") {
-                // 点按生效：先回全部筛选再按最近阅读排，否则在已读/想读筛选下点了看不出变化
-                withAnimation(.snappy) { shelfFilter = 0; sort = 2 }
+            if isManage {
+                statItem(icon: "book", value: library.shelfBookCount, label: "全部书籍") {
+                    withAnimation(.snappy) { shelfFilter = 0 }
+                }
+                Rectangle().fill(EbookHomeInk769.border).frame(width: 1, height: S750(28))
+                statItem(icon: "bookmark",
+                         value: library.books.filter { !library.isSample($0) && library.progress[$0.id]?.lastRead != nil }.count,
+                         label: "最近阅读") {
+                    // 点按生效：先回全部筛选再按最近阅读排，否则在已读/想读筛选下点了看不出变化
+                    withAnimation(.snappy) { shelfFilter = 0; sort = 2 }
+                }
+            } else {
+                // 773 收藏页统计卡同书架尺寸：全部收藏/本月收藏，点按切收藏时间筛选
+                statItem(icon: "heart", value: library.favoriteBooks.count, label: "全部收藏") {
+                    withAnimation(.snappy) { favFilter = 0 }
+                }
+                Rectangle().fill(EbookHomeInk769.border).frame(width: 1, height: S750(28))
+                statItem(icon: "calendar",
+                         value: library.favoriteBooks.filter {
+                             Calendar.current.isDate($0.favoritedAt ?? $0.addedAt, equalTo: Date(), toGranularity: .month)
+                         }.count,
+                         label: "本月收藏") {
+                    withAnimation(.snappy) { favFilter = 2 }
+                }
             }
         }
-        .frame(height: HeroMetrics750.shelfHeight)
-        .card750(radius: S750(20))
+        .frame(height: S750(60))
+        .card769(radius: S750(16))
     }
 
     private func statItem(icon: String, value: Int, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: S750(12)) {
+            HStack(spacing: S750(10)) {
                 Image(systemName: icon)
-                    .font(.system(size: S750(22), weight: .medium))
-                    .foregroundStyle(EbookInk750.accent)
-                    .frame(width: S750(28))
+                    .font(.system(size: S750(18), weight: .medium))
+                    .foregroundStyle(EbookHomeInk769.accent)
+                    .frame(width: S750(24))
                 VStack(alignment: .leading, spacing: S750(2)) {
                     Text("\(value)")
-                        .font(.system(size: S750(22), weight: .bold))
-                        .foregroundStyle(EbookInk750.primary)
+                        .font(.system(size: S750(18), weight: .bold))
+                        .foregroundStyle(EbookHomeInk769.primary)
                     Text(label)
-                        .font(EbookText750.meta)
-                        .foregroundStyle(EbookInk750.secondary)
+                        .font(.system(size: S750(11)))
+                        .foregroundStyle(EbookHomeInk769.secondary)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.leading, S750(22))
+            .padding(.leading, S750(18))
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    private var favHeader: some View {
-        VStack(alignment: .leading, spacing: S750(6)) {
-            HStack(spacing: S750(8)) {
-                Text("我的收藏")
-                    .font(.system(size: S750(28), weight: .bold, design: .serif))
-                    .foregroundStyle(EbookInk750.primary)
-                if selecting {
-                    Spacer(minLength: S750(8))
-                    selectAllButton
-                }
-            }
-            Text(selecting ? "已选 \(selectedShownBooks.count) 本"
-                 : "共 \(library.favoriteBooks.count) 本 · 按收藏时间排序")
-                .font(EbookText750.meta)
-                .foregroundStyle(EbookInk750.secondary)
-        }
-        .padding(.horizontal, EbookSize750.margin)
-    }
-
     // MARK: 筛选 + 排序
     private var filterBar: some View {
-        HStack(spacing: S750(8)) {
-            if isManage {
-                ForEach(shelfFilters.indices, id: \.self) { i in
-                    filterCapsule(shelfFilters[i], on: shelfFilter == i, fixed: true) { shelfFilter = i }
+        // 776 筛选胶囊整行居中；书架排序钮 overlay 保留右侧，不挤胶囊居中
+        ZStack {
+            HStack(spacing: S750(8)) {
+                Spacer(minLength: 0)
+                if isManage {
+                    ForEach(shelfFilters.indices, id: \.self) { i in
+                        filterCapsule(shelfFilters[i], on: shelfFilter == i, fixed: true) { shelfFilter = i }
+                    }
+                } else {
+                    ForEach(favFilters.indices, id: \.self) { i in
+                        filterCapsule(favFilters[i], on: favFilter == i, fixed: false) { favFilter = i }
+                    }
                 }
                 Spacer(minLength: 0)
+            }
+            if isManage {
                 Button { withAnimation(.snappy) { sort = (sort + 1) % sorts.count } } label: {
                     HStack(spacing: S750(4)) {
                         Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: S750(12), weight: .semibold))
+                            .font(.system(size: S750(11), weight: .semibold))
                         Text(sorts[sort])
                     }
-                    .font(.system(size: S750(14)))
-                    .foregroundStyle(EbookInk750.tertiary)
+                    .font(.system(size: S750(12.5)))
+                    .foregroundStyle(EbookHomeInk769.tertiary)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("排序，当前\(sorts[sort])")
-            } else {
-                ForEach(favFilters.indices, id: \.self) { i in
-                    filterCapsule(favFilters[i], on: favFilter == i, fixed: false) { favFilter = i }
-                }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .padding(.horizontal, EbookSize750.margin)
+        .padding(.horizontal, S750(18))
     }
 
     private func filterCapsule(_ title: String, on: Bool, fixed: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: S750(14), weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? EbookInk750.onAccent : EbookInk750.secondary)
+                .font(.system(size: S750(12.5), weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? EbookHomeInk769.onAccent : EbookHomeInk769.secondary)
                 .lineLimit(1)
-                .frame(width: fixed ? S750(56) : nil, height: S750(32))
-                .padding(.horizontal, fixed ? 0 : S750(14))
-                .background(on ? EbookInk750.accent : EbookInk750.tile, in: Capsule())
+                .frame(width: fixed ? S750(50) : nil, height: S750(28))
+                .padding(.horizontal, fixed ? 0 : S750(12))
+                .background(on ? EbookHomeInk769.accent : EbookHomeInk769.tile, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -354,18 +363,14 @@ struct EbookShelfView753: View {
         .accessibilityAddTraits(on ? AccessibilityTraits.isSelected : AccessibilityTraits())
     }
 
-    // MARK: 三列书格（书架按设计稿 92×3 + 29×2 = 334，左右各 28；收藏页不变）
-    private var coverSize: CGSize {
-        isManage ? CGSize(width: S750(92), height: S750(128)) : EbookSize750.featuredCover
-    }
+    // MARK: 三列书格（773 收藏页同770书架：89×3 + 14×2 = 295，左右各 18，440屏封面约100×142）
+    private var coverSize: CGSize { CGSize(width: S750(89), height: S750(126)) }
     private var columns: [GridItem] {
-        Array(repeating: GridItem(.fixed(coverSize.width),
-                                  spacing: isManage ? S750(29) : EbookSize750.featuredSpacing,
-                                  alignment: .top), count: 3)
+        Array(repeating: GridItem(.fixed(coverSize.width), spacing: S750(14), alignment: .top), count: 3)
     }
 
     private var gridBody: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: S750(isManage ? 22 : 20)) {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: S750(18)) {
             ForEach(shown) { b in
                 if selecting {
                     Button { toggle(b) } label: { shelfItem(b) }
@@ -380,7 +385,7 @@ struct EbookShelfView753: View {
                 }
             }
         }
-        .padding(.horizontal, isManage ? S750(28) : EbookSize750.margin)
+        .padding(.horizontal, S750(18))
     }
 
     private func shelfItem(_ b: YUEBook) -> some View {
@@ -408,13 +413,13 @@ struct EbookShelfView753: View {
                 if selecting { selectMark(selected.contains(b.id)).padding(S750(6)) }
             }
             Text(b.title)
-                .font(isManage ? .system(size: S750(14), weight: .semibold) : EbookText750.bookTitle)
-                .foregroundStyle(EbookInk750.primary)
+                .font(.system(size: S750(12.5), weight: .semibold))
+                .foregroundStyle(EbookHomeInk769.primary)
                 .lineLimit(1)
-                .padding(.top, S750(isManage ? 8 : 10))
+                .padding(.top, S750(7))
             Text(isManage ? statusText(b) : favLine(b))
-                .font(isManage ? .system(size: S750(12)) : EbookText750.meta)
-                .foregroundStyle(EbookInk750.secondary)
+                .font(.system(size: S750(10.5)))
+                .foregroundStyle(EbookHomeInk769.secondary)
                 .lineLimit(1)
                 .padding(.top, S750(2))
         }
@@ -494,6 +499,57 @@ struct EbookShelfView753: View {
         .padding(.horizontal, EbookSize750.margin)
     }
 
+    // MARK: 772 导入书籍卡 + 右侧圆形＋钮（440屏卡高约64、＋钮约52；点按接现有 importing 文件选择器）
+    private var importCard772: some View {
+        HStack(spacing: S750(12)) {
+            Button { importing = true } label: {
+                HStack(spacing: S750(12)) {
+                    ZStack(alignment: .bottomTrailing) {
+                        Image(systemName: "book.closed")
+                            .font(.system(size: S750(22), weight: .medium))
+                            .foregroundStyle(EbookHomeInk769.accent)
+                        Image(systemName: "plus.circle.fill")
+                            .font(.system(size: S750(11), weight: .semibold))
+                            .foregroundStyle(EbookHomeInk769.accent)
+                            .background(Circle().fill(EbookHomeInk769.card).padding(1))
+                            .offset(x: S750(5), y: S750(3))
+                    }
+                    .frame(width: S750(30))
+                    VStack(alignment: .leading, spacing: S750(3)) {
+                        Text("导入书籍")
+                            .font(.system(size: S750(14), weight: .semibold))
+                            .foregroundStyle(EbookHomeInk769.primary)
+                            .lineLimit(1)
+                        Text("支持多种格式 · 轻松管理你的藏书")
+                            .font(.system(size: S750(10.5)))
+                            .foregroundStyle(EbookHomeInk769.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, S750(16))
+                .frame(maxWidth: .infinity)
+                .frame(height: S750(57))
+                .card769(radius: S750(16))
+                .contentShape(RoundedRectangle(cornerRadius: S750(16), style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("导入书籍")
+            Button { importing = true } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: S750(20), weight: .semibold))
+                    .foregroundStyle(EbookHomeInk769.onAccent)
+                    .frame(width: S750(46), height: S750(46))
+                    .background(Circle().fill(EbookHomeInk769.accent))
+                    .shadow(color: EbookHomeInk769.shadow, radius: S750(6), y: S750(3))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("导入书籍")
+        }
+    }
+
     private var emptyTitle: String {
         if library.books.isEmpty { return "还没有电子书" }
         if !isManage && library.favoriteBooks.isEmpty { return "还没有收藏" }
@@ -502,27 +558,31 @@ struct EbookShelfView753: View {
 
     private var emptyHint: String {
         if library.books.isEmpty {
-            return "点右上角三点导入书籍或用 Wi-Fi 传书。支持 EPUB、PDF 和 TXT。"
+            return "点下方「导入书籍」或右上角三点用 Wi-Fi 传书。支持 EPUB、PDF 和 TXT。"
         }
         if !isManage && library.favoriteBooks.isEmpty {
             return "在书架长按一本书点「收藏」，或进书籍详情点星，这里就会出现。"
         }
-        return isManage ? "换个筛选看看，或点右上角三点导入新书。" : "换个时间段看看，或在书架长按一本书收藏。"
+        return isManage ? "换个筛选看看，或点下方「导入书籍」导入新书。" : "换个时间段看看，或在书架长按一本书收藏。"
     }
 
-    // MARK: 顶部：标题随滚（hero 内），返回/三点固定层不随滚，初始位置与原设计一致
+    // MARK: 顶部：775 标题移到顶部中间（与返回/三点同行居中，副标题居中对齐标题下）；
+    // 标题仍在 hero 内随滚，返回/三点固定层不随滚；字号标题 S750(23)≈26pt(440屏) 不变
     private var heroTitleRow: some View {
         HStack(alignment: .center, spacing: S750(12)) {
             Color.clear.frame(width: S750(40), height: S750(40))
-            VStack(alignment: .leading, spacing: S750(4)) {
-                Text("我的书架")
-                    .font(.system(size: S750(24), weight: .bold, design: .serif))
-                    .foregroundStyle(EbookInk750.primary)
-                Text("阅读，点亮生活")
-                    .font(.system(size: S750(13)))
-                    .foregroundStyle(EbookInk750.secondary)
+            Spacer(minLength: 0)
+            VStack(alignment: .center, spacing: S750(4)) {
+                Text(isManage ? "我的书架" : "我的收藏")
+                    .font(.system(size: S750(23), weight: .bold, design: .serif))
+                    .foregroundStyle(EbookHomeInk769.primary)
+                    .multilineTextAlignment(.center)
+                Text(isManage ? "阅读，点亮生活" : (selecting ? "已选 \(selectedShownBooks.count) 本" : "共 \(library.favoriteBooks.count) 本 · 按收藏时间排序"))
+                    .font(.system(size: S750(11.5)))
+                    .foregroundStyle(EbookHomeInk769.secondary)
+                    .multilineTextAlignment(.center)
             }
-            Spacer()
+            Spacer(minLength: 0)
             Color.clear.frame(width: S750(40), height: S750(40))
         }
         .padding(.horizontal, S750(16))
@@ -538,7 +598,7 @@ struct EbookShelfView753: View {
                 .accessibilityLabel("更多")
         }
         .padding(.horizontal, S750(16))
-        .padding(.top, S750(isManage ? 64 : 60))
+        .padding(.top, S750(64))
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
     }
