@@ -35,7 +35,7 @@ struct MusicSheet552<Content: View>: View {
                 if neutral667 {
                     Color(red: 0.11, green: 0.11, blue: 0.12)
                 } else if cream614 {
-                    Color.paperBG623
+                    EbookHomeInk769.bg   // 777 电子书三点菜单纸纹暖米底#F6EDE0（cream614仅电子书首页用）
                     Image(uiImage: YUEPkg621.noiseTile621).resizable(resizingMode: .tile)
                         .opacity(0.5)
                 } else {

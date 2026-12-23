@@ -119,7 +119,7 @@ struct EbookDetailView751: View {
         .sheet(isPresented: $showOptions) {
             // 三点菜单走 623 fit（高度贴内容），不再手写 330 定高
             optionsSheet(b)
-                .sheetSize623(.fit) { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea() }
+                .sheetSize623(.fit) { EbookMenuBg777() }   // 777 三点菜单统一图三纸纹暖米底（原灰毛玻璃底不匹配）
         }
         .sheet(isPresented: $showEdit) {
             YUEEditBookInfoView(book: current).environmentObject(library)
@@ -528,11 +528,11 @@ private struct OptionsSheet751: View {
                 row751(book.isFavorite ? "star.fill" : "star",
                        book.isFavorite ? "取消收藏" : "收藏", action: onFavorite)
             }
-            .background(EbookInk750.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(EbookInk750.tile, in: RoundedRectangle(cornerRadius: 20, style: .continuous))   // 777 分组卡奶茶圆角20
 
             row751("trash", "从书架移除", tint: Color(red: 0.75, green: 0.22, blue: 0.17),
                    chevron: false) { confirmRemove = true }
-                .background(EbookInk750.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(EbookInk750.tile, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
@@ -560,7 +560,7 @@ private struct OptionsSheet751: View {
                         .foregroundStyle(EbookInk750.secondary)
                 }
             }
-            .padding(.horizontal, 16).frame(minHeight: 52).contentShape(Rectangle())
+            .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())   // 777 行高56字16图标棕
         }
         .buttonStyle(.plain)
     }

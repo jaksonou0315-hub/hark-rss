@@ -54,7 +54,7 @@ struct YUEPhoneHome: View {
                     onRead: onRead,
                     onSeeAllRecent: { onOpenRoute613(.continueReading) },
                     onSeeAllFavorites: { onOpenRoute613(.favorites) },
-                    onCategory: { c in onOpenRoute613(c.filterIndex == 0 ? .shelf : .shelfFiltered(c.filterIndex)) },
+                    onCategory: { c in onOpenRoute613(c.filterIndex == 0 ? .allBooks(0, 0) : .shelfFiltered(c.filterIndex)) },
                     onToggleFavorite: { library.toggleFavorite($0) },
                     onRemove: { pendingRemove737 = $0 },
                     footer750: { AnyView(goalCard733) })
@@ -121,20 +121,20 @@ struct YUEPhoneHome: View {
         HStack(spacing: 12) {
             Image(systemName: "books.vertical")
                 .font(.system(size: 22))
-                .foregroundStyle(Self.accent612)
+                .foregroundStyle(EbookHomeInk769.accent)
                 .frame(width: 48, height: 48)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Self.card612))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(EbookHomeInk769.tile))   // 777 标题图标格奶茶
             VStack(alignment: .leading, spacing: 3) {
                 Text("电子书").font(YUEPkg621.serif(20))
                 Text("共 \(library.shelfBookCount) 本 · 收藏 \(library.favoriteBooks.count) 本")
-                    .font(.system(size: 12.5)).foregroundStyle(Self.sub612)
+                    .font(.system(size: 12.5)).foregroundStyle(EbookHomeInk769.secondary)
             }
             Spacer(minLength: 0)
             Button { closeMenu613() } label: {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))   // 621 包关闭图标 #7D6A57
                     .frame(width: 30, height: 30)
-                    .background(Circle().fill(Self.ink612.opacity(0.08)))
+                    .background(Circle().fill(EbookHomeInk769.primary.opacity(0.08)))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain).accessibilityLabel("关闭").hit44(7)   // 663 菜单关闭钮30扩命中区
@@ -162,20 +162,20 @@ struct YUEPhoneHome: View {
                 autoFetchMetadata.toggle()
             }
         }
-        .yuePkgGroup621()   // 621 平面组卡+双影，去玻璃
+        .yuePkgGroup621(radius: 20, fill: EbookHomeInk769.tile)   // 777 分组卡奶茶#F3E7D7圆角20
     }
 
     private func quick614(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 22)).foregroundStyle(Self.accent612)
-                Text(title).font(.system(size: 13.5)).foregroundStyle(Self.ink612).lineLimit(1)
+                Image(systemName: icon).font(.system(size: 22)).foregroundStyle(EbookHomeInk769.accent)
+                Text(title).font(.system(size: 13.5)).foregroundStyle(EbookHomeInk769.primary).lineLimit(1)
             }
             .frame(maxWidth: .infinity).frame(height: 84)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Self.card612))
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(EbookHomeInk769.tile))   // 777 快捷卡奶茶圆角20
             // 621 包快捷卡影 0 6 16 rgba(80,55,30,.08)（CSS blur16→radius8）
             .shadow(color: YUEPkg621.shadowBrown.opacity(0.08), radius: 8, x: 0, y: 6)
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -183,7 +183,7 @@ struct YUEPhoneHome: View {
     private var sep614: some View {
         // 615 包内分隔是 ::before 叠加不占高；负 padding 抵掉布局高，
         // 组卡 6 行回到 312（原分隔多占 5）
-        Rectangle().fill(Self.ink612.opacity(0.09)).frame(height: 1)
+        Rectangle().fill(EbookHomeInk769.primary.opacity(0.09)).frame(height: 1)
             .padding(.leading, 16).padding(.vertical, -0.5)
     }
 
@@ -192,19 +192,19 @@ struct YUEPhoneHome: View {
         Button(action: action) {
             HStack(spacing: 0) {
                 Image(systemName: icon).font(.system(size: 18))
-                    .foregroundStyle(Self.accent612).frame(width: 30, alignment: .leading)
-                Text(title).font(.system(size: 16)).foregroundStyle(Self.ink612)
+                    .foregroundStyle(EbookHomeInk769.accent).frame(width: 30, alignment: .leading)
+                Text(title).font(.system(size: 16)).foregroundStyle(EbookHomeInk769.primary)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
                 if let value {
-                    Text(value).font(.system(size: 13)).foregroundStyle(Self.sub612).lineLimit(1)
+                    Text(value).font(.system(size: 13)).foregroundStyle(EbookHomeInk769.secondary).lineLimit(1)
                 }
                 if chevron {
                     Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold))   // 621 包行尾箭头 15
-                        .foregroundStyle(Self.sub612).padding(.leading, 6)
+                        .foregroundStyle(EbookHomeInk769.secondary).padding(.leading, 6)
                 }
             }
-            .padding(.horizontal, 16).frame(height: 52)
+            .padding(.horizontal, 16).frame(height: 56)   // 777 行高56字16图标棕
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

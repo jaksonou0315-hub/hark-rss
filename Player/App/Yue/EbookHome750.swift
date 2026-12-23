@@ -61,6 +61,18 @@ enum EbookHomeInk769 {
     static let track     = EbookInk750.track
 }
 
+/// 777 电子书三点菜单统一底（图三正确样式）：纸纹暖米#F6EDE0+噪点，
+/// 详情/书架/收藏共用；首页经 MusicSheet552 cream614 同底同噪点。
+struct EbookMenuBg777: View {
+    var body: some View {
+        ZStack {
+            EbookHomeInk769.bg
+            Image(uiImage: YUEPkg621.noiseTile621).resizable(resizingMode: .tile).opacity(0.5)
+        }
+        .ignoresSafeArea()
+    }
+}
+
 enum EbookSize750 {
     static var margin: CGFloat { S750(20) }
     static var sectionGap: CGFloat { S750(20) }

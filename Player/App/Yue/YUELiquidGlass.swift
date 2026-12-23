@@ -359,16 +359,26 @@ enum YUEShelfRoute: Hashable {
     case continueReading // 612 继续阅读页（8.html）
     /// 首页阅读状态四格带筛选进书架（值与书架 shelfFilters 同序 1在读/2已读/3想读）
     case shelfFiltered(Int)
+    /// 779 我的书籍新页面（全部书籍；筛选/排序初始值与书架同序）
+    case allBooks(Int, Int)
 
     var isShelfManage: Bool {
         switch self {
-        case .shelf, .shelfFiltered: return true
+        case .shelf, .shelfFiltered, .allBooks: return true
         case .favorites, .continueReading: return false
         }
     }
     var initialShelfFilter: Int {
         if case .shelfFiltered(let i) = self { return min(max(i, 0), 3) }
+        if case .allBooks(let i, _) = self { return min(max(i, 0), 3) }
         return 0
+    }
+    var initialSort: Int {
+        if case .allBooks(_, let i) = self { return min(max(i, 0), 3) }
+        return 0
+    }
+    var isAllBooksPage: Bool {
+        switch self { case .allBooks, .shelfFiltered: return true; default: return false }
     }
 }
 
