@@ -478,7 +478,7 @@ struct SubtitleSettingsPage: View {
                 }
             }
 
-            SettingsSection(title: "画中画", footer: "画中画目前只支持 VLC / MPV 内核播放的视频（MKV 等）。苹果原生内核（MP4 / MOV / M4V）暂不支持。"   // 785 原说明与实现相反（setupPiP 只给非 AVEngine attach），改对, dividerInset: 16) {
+            SettingsSection(title: "画中画", footer: "画中画目前只支持 VLC / MPV 内核播放的视频（MKV 等）。苹果原生内核（MP4 / MOV / M4V）暂不支持。", dividerInset: 16) {   // 785 原说明与实现相反，改对
                 PlainToggleRow687(title: "画中画", subtitle: "播放时可缩成小窗口", isOn: $pip)
                 PlainToggleRow687(title: "回到桌面自动画中画", subtitle: "播放中上滑回到桌面，视频以小画面继续播放", isOn: $pipAuto)
                     .disabled(!pip)
@@ -1075,7 +1075,7 @@ struct StorageDetailView: View {
             Row(id: "阅读翻译缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate")]),
             // 1.23.193 漫画 Bangumi 封面图（信息本身在 Application Support/Reading/meta.json，不算缓存）
             // 1.23.198 阅读的全部缓存一次清（文件、封面、在线封面、翻译、上色）；平时按 3 GB / 300 MB 上限自动清最久没用的
-            Row(id: "清除阅读缓存（合计）", dirs:   // 785 合计行 = 下面阅读封面/文件/翻译/在线封面/漫画上色之和，不是额外一份 [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-files"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-covers"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),
+            Row(id: "清除阅读缓存（合计）", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-files"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-covers"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),   // 785 合计行
             Row(id: "阅读在线封面", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm")]),
             // 1.23.197 漫画 AI 上色后的页面
             Row(id: "漫画上色缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),
@@ -1160,7 +1160,7 @@ struct StorageDetailView: View {
             if r.id == "阅读封面" { ReadingCovers.clearMemory() }
             if r.id == "音乐封面缓存" { ArtworkManager.clearMemory() }
             if r.id == "阅读在线封面" { BgmImages.clearMemory() }
-            if r.id == "清除阅读缓存（合计）" { ReadingCovers.clearMemory(); BgmImages.clearMemory(); ReadingCache.clearAll(); continue }
+            if r.id == "清除阅读缓存（合计）" { ReadingCovers.clearMemory(); BgmImages.clearMemory(); ReadingCache.clearAll(); continue }   // 785 合计行
             if r.id == "朗读人声模型" { ReadingKokoro.shared.deleteModel(); continue }
             if r.id == "漫画 AI 模型" { for m in MYZModel.allCases { MYZModels.shared.delete(m) }; continue }
             if r.id == "漫画 AI 处理缓存" { MYZAICache.clear(); continue }
