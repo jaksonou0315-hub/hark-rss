@@ -338,6 +338,9 @@ struct MusicHomeView: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var podStore553 = PodcastStore.shared   // 1.23.553 顶部三点播客菜单（失败数/刷新态）
     @State private var tab = 5
+    /// 785 Cover Flow 中心专辑 id 放本层持有：进分类 tab 主页分支销毁也不丢，
+    /// 回主页中心停在上次浏览位置，不重置到第 3 张
+    @State private var flowId785: String?
     @State private var q = ""
     @State private var kind: MusicKind = .music
     @State private var radio = false
@@ -512,7 +515,7 @@ struct MusicHomeView: View {
         .navigationBarTitleDisplayMode(channelOn || bookPage ? .inline : .automatic)     // 1.23.272 有声书首页顶部是「晚上好」大标题，导航栏标题改小
         .toolbar(.visible, for: .navigationBar)
         .tint(podcast ? PodAddTheme.ink : (isMusic781 ? Color.primary : Color.white))   // 781 音乐白底顶栏深字；播客深棕、电台/有声书白不变
-        .modifier(MusicPageMark())
+        .modifier(MusicPageMark(light785: isMusic781 || podcast))   // 785 音乐白页/播客奶油页迷你条深字，电台/有声书深底白字
         .toolbar {
             // 1.23.282 通道胶囊放到导航栏中间（返回键和右上 ⋯ 之间），按可用宽度整体缩小
             if channelOn && isChannelHome && !isSearchPage {
@@ -1251,7 +1254,7 @@ struct MusicHomeView: View {
 
     @ViewBuilder private var musicTabBody: some View {
         switch tab == 5 && !q.isEmpty ? 2 : tab {
-        case 5: MusicHomeV2(openTab: { t in withAnimation { tab = t } })   // 1.23.288 主页重写；1.23.323 自绘标题行已取消
+        case 5: MusicHomeV2(flowId: $flowId785, openTab: { t in withAnimation { tab = t } })   // 1.23.288 主页重写；1.23.323 自绘标题行已取消；785 flowId 父层持有防进分类回来重置
         case 0: albumPage
         case 1: artistList
         case 2: songPage
@@ -1815,12 +1818,24 @@ struct MusicRouteView: View {
         // 1.23.275 iPad：列表 / 网格页很宽时限宽居中（专辑 / 歌手详情自己分两栏，不加）；量内容宽给里面的格子 / 两栏用
         .modifier(MusicReadableMargins(on: route.musicReadableList))
         .musicWidthProbe()
-        .modifier(MusicPageMark())
+        .modifier(MusicPageMark(light785: route.miniLight785, detail785: !route.miniLight785))   // 785 推入页浅/深决定迷你条字色，深详情让根层白 tab 判定让位
         .modifier(MusicZoomDestination(route: route))      // 1.23.252 专辑封面 → 专辑页 / 歌手头像 → 歌手页 zoom 转场；1.23.268 有声书 / 播客封面 → 详情页
     }
 }
 
 extension MusicRoute {
+    /// 785 迷你播放条浅底深字判定：音乐白二级页（收藏/最近/缓存/歌单/歌手二级/
+    /// 最近专辑/排行/系列/地区/列表页）与播客奶油子页为浅；专辑/歌手详情取色页、
+    /// 有声书、播客节目封面页、电台页为深（迷你条保持白字）。
+    var miniLight785: Bool {
+        switch self {
+        case .album, .artist, .book, .bookPerson, .radioManage, .radio, .podcast:
+            return false
+        default:
+            return true
+        }
+    }
+
     /// 1.23.275 iPad 很宽时限宽居中的音乐列表 / 网格页（专辑 / 歌手详情自己分两栏；有声书 / 播客 / 电台页不动）
     var musicReadableList: Bool {
         switch self {
@@ -1928,6 +1943,8 @@ struct TrackMenu: View {
     @ObservedObject private var offline = MusicOffline.shared
     /// 1.23.550 前往歌手推入所在导航栈
     @Environment(\.musicStackID) private var stack550
+    /// 785 长按所在页是否白页：编辑/刮削弹窗据此翻白底/海军蓝（宿主在根部，环境传不进）
+    @Environment(\.isWhitePage758) private var white785
 
     private var isRadio: Bool { tracks.contains(where: RadioStore.isRadio) }
     private var single: MusicTrack? { tracks.count == 1 ? tracks.first : nil }
@@ -1994,7 +2011,7 @@ struct TrackMenu: View {
         if !isRadio {
             Section {
                 if let album {
-                    Button { MusicEditCenter.shared.show(.album(album)) } label: { Label("编辑专辑标签", systemImage: "pencil") }
+                    Button { MusicEditCenter.shared.show(.album(album), white785: white785) } label: { Label("编辑专辑标签", systemImage: "pencil") }
                     // 1.23.62 地区分类：手动改这张专辑
                     if let f = album.tracks.first, MusicStore.shared.kind(of: f) == .music {
                         RegionPickMenu(current: MusicRegions.shared.manualTag(album: album.id)) { MusicRegions.shared.setAlbum(album.id, $0) }
@@ -2002,29 +2019,29 @@ struct TrackMenu: View {
                     if MusicScrapeJob.shared.albumId == album.id {
                         Button(role: .destructive) { MusicScrapeJob.shared.cancel() } label: { Label("停止刮削", systemImage: "stop.circle") }
                     } else {
-                        Button { MusicEditCenter.shared.show(.scrapeAlbum(album)) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
+                        Button { MusicEditCenter.shared.show(.scrapeAlbum(album), white785: white785) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
                             .disabled(MusicScrapeJob.shared.albumId != nil)
                     }
                     // 1.23.209（用户要求）：专辑 ⋯ 里也能单独手动刮削某一首
                     if album.tracks.count == 1, let t = album.tracks.first {
-                        Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削元数据（手动选）", systemImage: "magnifyingglass") }
+                        Button { MusicEditCenter.shared.show(.scrape(t), white785: white785) } label: { Label("刮削元数据（手动选）", systemImage: "magnifyingglass") }
                     } else if !album.tracks.isEmpty {
                         Menu {
                             ForEach(album.tracks, id: \.id) { t in
-                                Button(t.title.isEmpty ? "未知歌曲" : t.title) { MusicEditCenter.shared.show(.scrape(t)) }
+                                Button(t.title.isEmpty ? "未知歌曲" : t.title) { MusicEditCenter.shared.show(.scrape(t), white785: white785) }
                             }
                         } label: { Label("刮削单曲元数据（手动选）", systemImage: "magnifyingglass") }
                     }
                     Button { MusicEditCenter.shared.pickCover(album.id) } label: { Label("更换封面（相册）", systemImage: "photo") }
-                    Button { MusicEditCenter.shared.show(.onlineCover(album)) } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
+                    Button { MusicEditCenter.shared.show(.onlineCover(album), white785: white785) } label: { Label("在线找封面", systemImage: "photo.on.rectangle") }
                 } else if let t = single {
                     // 1.23.550 单曲编辑/刮削/重新读取收进「标签与元数据 ›」
                     Menu {
                         if let onEdit {
                             Button(action: onEdit) { Label("编辑标签", systemImage: "pencil") }
                         } else {
-                            Button { MusicEditCenter.shared.show(.track(t)) } label: { Label("编辑标签", systemImage: "pencil") }
-                            Button { MusicEditCenter.shared.show(.scrape(t)) } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
+                            Button { MusicEditCenter.shared.show(.track(t), white785: white785) } label: { Label("编辑标签", systemImage: "pencil") }
+                            Button { MusicEditCenter.shared.show(.scrape(t), white785: white785) } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
                         }
                         Button {
                             Task { await MusicStore.shared.readTags(tracks: [t], title: "「\(t.title)」") }
@@ -2664,6 +2681,8 @@ struct MiniPlayerBar: View {
     var embedded = false
     /// 1.23.65：标签栏收起时附件和「视频」「搜索」两个浮钮挤在一行：只留封面、歌名、播放/暂停
     var compact = false
+    /// 785 当前页浅底（白页/奶油页）：字/图标/进度线翻深色，免白字压浅玻璃；深页原白字
+    var light785 = false
     var open: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     /// 1.23.252 第四阶段：展开进度在这里（这里只读 presented，不读逐帧进度）
@@ -2694,7 +2713,7 @@ struct MiniPlayerBar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title).font(compact ? .footnote.weight(.medium) : .subheadline.weight(.medium)).lineLimit(1)
                     if !compact {
-                        Text(player.error ?? t.artist).font(.caption).foregroundStyle(player.error == nil ? Color.secondary : Color.red).lineLimit(1)
+                        Text(player.error ?? t.artist).font(.caption).foregroundStyle(player.error == nil ? (light785 ? Color.black.opacity(0.55) : Color.secondary) : Color.red).lineLimit(1)   // 785 浅底次字翻黑55%（secondary 在根部深色环境是浅灰）
                     }
                 }
                 .layoutPriority(1)
@@ -2707,12 +2726,13 @@ struct MiniPlayerBar: View {
                         .accessibilityLabel("下一首").hit44(2)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(light785 ? Color.black : Color.white)   // 785 白页深字、深页白字（原写死白）
+            .tint(light785 ? Color.black : Color.white)   // 785 加载圈/按钮 tint 同翻
             .padding(.horizontal, 10).padding(.vertical, embedded ? 2 : 8)
             .overlay(alignment: .bottom) {
                 MusicClockView { e in
                     GeometryReader { g in
-                        Capsule().fill(MusicGlassTone.accent.opacity(0.55))
+                        Capsule().fill((light785 ? Color.black : MusicGlassTone.accent).opacity(0.55))   // 785 浅底进度线翻黑
                             .frame(width: g.size.width * min(1, e / max(player.duration, 1)), height: 1.5)
                     }
                 }

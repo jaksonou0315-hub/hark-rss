@@ -693,6 +693,10 @@ struct SourceEditor: View {
     @State private var pickDirs = false
     @AppStorage("sources.section") private var sourcesSection = 0
     @State private var showAdvanced = false
+    // 785 打开表单时的自动扫描/是否新建快照：扫码/网页/短信登录会先落盘，
+    // 保存时再看 store 就分不清「本次新打开」和「以前假开关就开着」了
+    @State private var initialAutoScan785: Bool?
+    @State private var initialWasNew785: Bool?
     // 705 添加结果：失败卡（带重试）/ 表单内成功 toast / 选目录后待弹的成功 toast
     @State private var addError705: String?
     @State private var addRetry705: () -> Void = {}
@@ -859,7 +863,7 @@ struct SourceEditor: View {
                         }
                     } footer: {
                         if showAdvanced {
-                            Text("自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个网盘加入媒体库并扫描。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。")
+                            Text("自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个来源加入媒体库并扫描（已开着的要关掉再打开保存才会重新整盘加入）。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。")
                         }
                     }
                 }
@@ -887,6 +891,10 @@ struct SourceEditor: View {
                 }
             }
             .onAppear {
+                if initialAutoScan785 == nil {
+                    initialAutoScan785 = source.extra["autoScan"] == "1"
+                    initialWasNew785 = store.source(source.id) == nil
+                }
                 if (source.kind == .quark || source.kind == .guangya), (source.extra["deviceId"] ?? "").count != 32 {
                     source.extra["deviceId"] = Hash.randomHex32()
                 }
@@ -958,7 +966,7 @@ struct SourceEditor: View {
                 // 高级折叠卡：DisclosureGroup 内部行不是 SettingsSection 直接子视图，
                 // 自动分隔线够不到，内部 CardDivider687 保留
                 SettingsSection(footer: showAdvanced
-                                    ? "自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个网盘加入媒体库并扫描。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。"
+                                    ? "自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个来源加入媒体库并扫描（已开着的要关掉再打开保存才会重新整盘加入）。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。"
                                     : nil,
                                 dividerInset: 16) {
                     DisclosureGroup(isExpanded: $showAdvanced) {
@@ -1160,17 +1168,23 @@ struct SourceEditor: View {
             }
         }
         addError705 = nil
-        errorField708 = nil
+        addResult705 = nil
         store.upsert(source)
-        // 1.23.102：网盘不再自动整盘加入（重新扫码登录 115 后被整盘扫了）；只有 Emby/Jellyfin/Plex 这类媒体服务器才整库加入
-        if source.kind.isMediaServer, source.extra["autoScan"] == "1", source.isLoggedIn,
-           isNew || !LibraryStore.shared.folders.contains(where: { $0.sourceId == source.id }) {
+        // 785 高级「自动扫描」真接所有类型（以前只有 Emby/Jellyfin 生效，SMB/WebDAV/网盘是假开关）：
+        // 本次保存时新打开（或新建来源时打开）→ 把整个来源加入媒体库并扫描（addRoot 对所有类型通用，重复加自动跳过）。
+        // 只认「本次新打开」：以前假开关时期就开着的存量来源，改名/改高级项保存时不会突然整盘扫描，
+        // 要整盘扫就关掉再打开保存一次。1.23.102「网盘不自动整盘」指的是没打开开关时不自动加，仍成立。
+        let autoScanNow = source.extra["autoScan"] == "1" && source.isLoggedIn && source.kind != .local
+            && ((initialWasNew785 ?? isNew) || initialAutoScan785 == false
+                || (initialAutoScan785 == nil && existing708?.extra["autoScan"] != "1"))
+        if autoScanNow {
             LibraryStore.shared.addRoot(source: source)
         }
         // 1.23.47：网盘还没有选过任何目录 → 先选目录（参考用户录屏），选完再关
+        // 785 本次已整盘加入自动扫描的，不再弹选目录
         let picked = FolderFavorites.shared.items.contains { $0.sourceId == source.id && $0.dir != nil }
             || MusicStore.allFolders.contains { $0.sourceId == source.id }
-        if !source.kind.isMediaServer, source.kind != .local, source.isLoggedIn, !picked {
+        if !autoScanNow, !source.kind.isMediaServer, source.kind != .local, source.isLoggedIn, !picked {
             if isNew { pendingSuccess705 = .success(name: source.name, sourceID: source.id) }
             pickDirs = true
             return

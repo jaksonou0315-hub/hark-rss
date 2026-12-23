@@ -333,7 +333,7 @@ struct PlaybackSettingsPage: View {
                 PlainToggleRow687(title: "在线匹配片头片尾", subtitle: "使用 TheIntroDB，需要影片已刮削到 TMDB", isOn: $onlineSegs)
                 PlainToggleRow687(title: "自动跳过片尾", subtitle: "按片尾区间跳过，保留已识别的彩蛋", isOn: $skipCredits)
                 PlainToggleRow687(title: "自动跳过预告", subtitle: "仅在匹配到可靠时间时自动跳过", isOn: $skipPreview)
-                PlainToggleRow687(title: "开机动画", subtitle: "冷启动时播放 6 秒动画，轻点可跳过", isOn: $bootVideo)
+                PlainToggleRow687(title: "开机动画", subtitle: "冷启动海报墙落位动画，轻点可跳过", isOn: $bootVideo)
             }
 
             SettingsSection(title: "播放内核", dividerInset: 16) {
@@ -478,7 +478,7 @@ struct SubtitleSettingsPage: View {
                 }
             }
 
-            SettingsSection(title: "画中画", footer: "画中画目前只支持苹果原生内核（MP4 / MOV / M4V，需在「播放」里打开原生内核）。VLC / MPV 播放的 MKV 等格式暂不支持。", dividerInset: 16) {
+            SettingsSection(title: "画中画", footer: "画中画目前只支持 VLC / MPV 内核播放的视频（MKV 等）。苹果原生内核（MP4 / MOV / M4V）暂不支持。"   // 785 原说明与实现相反（setupPiP 只给非 AVEngine attach），改对, dividerInset: 16) {
                 PlainToggleRow687(title: "画中画", subtitle: "播放时可缩成小窗口", isOn: $pip)
                 PlainToggleRow687(title: "回到桌面自动画中画", subtitle: "播放中上滑回到桌面，视频以小画面继续播放", isOn: $pipAuto)
                     .disabled(!pip)
@@ -827,7 +827,7 @@ struct AISettingsPage: View {
 
 // MARK: - 操控设置页（784 SettingsKit 外壳/分组，真实功能全保留）
 struct ControlSettingsPage: View {
-    @AppStorage("ctl.followRotation") private var followRotation = true
+    @AppStorage("ctl.followRotation") private var followRotation = false   // 785 默认关=保持以前实际的锁定横/竖轴；打开才跟随设备转
     @AppStorage("ctl.rotateButton") private var rotateButton = true
     @AppStorage("ctl.nextButton") private var nextButton = true
     @AppStorage("ctl.seekButtons") private var seekButtons = true
@@ -1012,6 +1012,13 @@ struct StorageCard: View {
             let fm = FileManager.default
             func size(_ u: URL) -> Int64 {
                 var t: Int64 = 0
+                // 785 单个文件（library.json 等）enumerator 列不出自己，以前资源库少算这两个文件
+                var isDir: ObjCBool = false
+                guard fm.fileExists(atPath: u.path, isDirectory: &isDir) else { return 0 }
+                if !isDir.boolValue {
+                    let v = try? u.resourceValues(forKeys: [.totalFileAllocatedSizeKey])
+                    return Int64(v?.totalFileAllocatedSize ?? 0)
+                }
                 guard let e = fm.enumerator(at: u, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey]) else { return 0 }
                 for case let f as URL in e {
                     let v = try? f.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey])
@@ -1028,7 +1035,6 @@ struct StorageCard: View {
             let downloads = size(sup.appendingPathComponent("Downloads"))
             let ai = size(sup.appendingPathComponent("Models")) + size(sup.appendingPathComponent("Fonts")) + size(sup.appendingPathComponent("Reading/tts"))
             let lib = ["library.json", "tmdb-cache.json", "scan"].reduce(Int64(0)) { $0 + size(sup.appendingPathComponent($1)) }
-                + ((try? fm.attributesOfItem(atPath: sup.appendingPathComponent("library.json").path)[.size] as? Int64) ?? 0) * 0
             let other = max(0, all - video - images - downloads - ai - lib)
             return [Part(id: "视频", color: Color(red: 0.42, green: 0.40, blue: 0.95), bytes: video), Part(id: "图片", color: Color(red: 0.96, green: 0.60, blue: 0.26), bytes: images),
                     Part(id: "资源库", color: Color(red: 0.25, green: 0.52, blue: 0.98), bytes: lib), Part(id: "下载", color: Color(red: 0.30, green: 0.80, blue: 0.40), bytes: downloads),
@@ -1069,7 +1075,7 @@ struct StorageDetailView: View {
             Row(id: "阅读翻译缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate")]),
             // 1.23.193 漫画 Bangumi 封面图（信息本身在 Application Support/Reading/meta.json，不算缓存）
             // 1.23.198 阅读的全部缓存一次清（文件、封面、在线封面、翻译、上色）；平时按 3 GB / 300 MB 上限自动清最久没用的
-            Row(id: "清除阅读缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-files"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-covers"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),
+            Row(id: "清除阅读缓存（合计）", dirs:   // 785 合计行 = 下面阅读封面/文件/翻译/在线封面/漫画上色之和，不是额外一份 [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-files"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-covers"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-translate"), fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),
             Row(id: "阅读在线封面", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-bgm")]),
             // 1.23.197 漫画 AI 上色后的页面
             Row(id: "漫画上色缓存", dirs: [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("reading-colorize")]),
@@ -1094,7 +1100,9 @@ struct StorageDetailView: View {
     }
     private static let cacheKinds: Set<String> = ["海报缓存", "图片缓存", "MV 缩略图", "视频缓存", "字幕缓存", "数据请求缓存", "阅读封面", "阅读文件缓存", "阅读翻译缓存", "阅读在线封面", "漫画上色缓存", "漫画 AI 处理缓存", "漫画元数据缓存", "阅读元数据缓存", "歌手与专辑简介", "音乐封面缓存"]
     /// 图片缓存（整个 Caches）里不算、不清这些自己有一行的目录
-    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize", "music-artwork", "music-blur", "myz-models", "myz-ai", "myz-scrape", "colorized"]
+    // 785 补 mvthumbs / reading-net / music-bio：它们各有自己一行，以前漏了——
+    // 图片缓存计数把它们重复算进去，清「图片缓存」还会顺手把这三家删掉
+    private static let ownRows: Set<String> = ["reading-covers", "reading-files", "reading-translate", "reading-bgm", "reading-colorize", "music-artwork", "music-blur", "myz-models", "myz-ai", "myz-scrape", "colorized", "mvthumbs", "reading-net", "music-bio"]
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     // 784 SettingsKit 外壳/分组，真实测量/单项清理/清理全部全保留
@@ -1152,7 +1160,7 @@ struct StorageDetailView: View {
             if r.id == "阅读封面" { ReadingCovers.clearMemory() }
             if r.id == "音乐封面缓存" { ArtworkManager.clearMemory() }
             if r.id == "阅读在线封面" { BgmImages.clearMemory() }
-            if r.id == "清除阅读缓存" { ReadingCovers.clearMemory(); BgmImages.clearMemory(); ReadingCache.clearAll(); continue }
+            if r.id == "清除阅读缓存（合计）" { ReadingCovers.clearMemory(); BgmImages.clearMemory(); ReadingCache.clearAll(); continue }
             if r.id == "朗读人声模型" { ReadingKokoro.shared.deleteModel(); continue }
             if r.id == "漫画 AI 模型" { for m in MYZModel.allCases { MYZModels.shared.delete(m) }; continue }
             if r.id == "漫画 AI 处理缓存" { MYZAICache.clear(); continue }
@@ -1196,11 +1204,13 @@ struct StorageDetailView: View {
             let readBgm = size(caches.appendingPathComponent("reading-bgm")), readTr = size(caches.appendingPathComponent("reading-translate")), readCol = size(caches.appendingPathComponent("reading-colorize"))
             let musicArt = size(caches.appendingPathComponent("music-artwork")), musicBlur = size(caches.appendingPathComponent("music-blur"))
             let myzModels = size(caches.appendingPathComponent("myz-models")), myzAI = size(caches.appendingPathComponent("myz-ai")), myzOld = size(caches.appendingPathComponent("colorized")), myzScrape = size(caches.appendingPathComponent("myz-scrape"))
+            // 785 这三家各有自己一行，从图片缓存里减掉（以前漏减，重复计数）
+            let mvThumbs = size(caches.appendingPathComponent("mvthumbs")), readNet = size(caches.appendingPathComponent("reading-net")), musicBio = size(caches.appendingPathComponent("music-bio"))
             for i in out.indices {
                 for d in out[i].dirs { let (b, n) = size(d); out[i].bytes += b; out[i].count += n }
                 if out[i].id == "视频缓存" { out[i].bytes = max(0, out[i].bytes - subs) }
                 if out[i].id == "图片缓存" {
-                    let own: [(Int64, Int)] = [posters, readCovers, readFiles, readBgm, readTr, readCol, musicArt, musicBlur, myzModels, myzAI, myzOld, myzScrape]
+                    let own: [(Int64, Int)] = [posters, readCovers, readFiles, readBgm, readTr, readCol, musicArt, musicBlur, myzModels, myzAI, myzOld, myzScrape, mvThumbs, readNet, musicBio]
                     let ownBytes: Int64 = own.reduce(Int64(0)) { $0 + $1.0 }
                     let ownCount: Int = own.reduce(0) { $0 + $1.1 }
                     out[i].bytes = max(0, out[i].bytes - ownBytes)

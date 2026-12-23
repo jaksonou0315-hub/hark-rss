@@ -22,8 +22,12 @@ final class MusicEditCenter: ObservableObject {
     @Published var sheet: Sheet?
     @Published var photoFor: String?
     @Published var pickPhoto = false
+    /// 785 打开时所在页是否音乐白页（宿主在根部/播放层，入口页环境传不进来，
+    /// 调用方按钮处捕获；白页进编辑/刮削弹窗白底深字，深页进原海军蓝）
+    @Published private(set) var white785 = false
 
-    func show(_ s: Sheet) {
+    func show(_ s: Sheet, white785: Bool = false) {
+        self.white785 = white785
         // 等长按菜单收起再弹
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.sheet = s }
     }
@@ -56,12 +60,24 @@ struct MusicEditHost: ViewModifier {
             .onAppear { stack.push(me) }
             .onDisappear { stack.pop(me) }
             .sheet(item: Binding(get: { stack.isTop(me) ? c.sheet : nil }, set: { if $0 == nil { c.sheet = nil } })) { s in
+                // 785 把入口捕获的白页标记+浅/深环境注入弹窗（musicSheetPage785 据此翻色）；
+                // 在线找封面不在本批范围，恒深色原样，不随白页翻
                 switch s {
                 case .album(let a): MusicAlbumEditSheet(album: a).sheetSize623(.large)
+                        .environment(\.isWhitePage758, c.white785)
+                        .environment(\.colorScheme, c.white785 ? .light : .dark)
                 case .track(let t): MusicTrackEditSheet(track: t).sheetSize623(.large)
+                        .environment(\.isWhitePage758, c.white785)
+                        .environment(\.colorScheme, c.white785 ? .light : .dark)
                 case .scrape(let t): MusicScrapeSheet(track: t).sheetSize623(.fixed)
+                        .environment(\.isWhitePage758, c.white785)
+                        .environment(\.colorScheme, c.white785 ? .light : .dark)
                 case .onlineCover(let a): CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).sheetSize623(.fixed)
+                        .environment(\.isWhitePage758, false)
+                        .environment(\.colorScheme, .dark)
                 case .scrapeAlbum(let a): MusicAlbumScrapeSheet(album: a).sheetSize623(.large)
+                        .environment(\.isWhitePage758, c.white785)
+                        .environment(\.colorScheme, c.white785 ? .light : .dark)
                 }
             }
             .photosPicker(isPresented: Binding(get: { stack.isTop(me) && c.pickPhoto }, set: { c.pickPhoto = $0 }), selection: $item, matching: .images)
@@ -129,7 +145,7 @@ struct MusicAlbumEditSheet: View {
                     TextField("专辑艺人", text: $artist)
                     TextField("年份", text: $year).keyboardType(.numberPad)
                 } header: { Text("\(album.tracks.count) 首") } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
-            }.glassRows() }.glassPage(music: true)
+            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
             .navigationTitle("编辑专辑标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -156,6 +172,7 @@ struct MusicAlbumEditSheet: View {
 struct MusicTrackEditSheet: View {
     var track: MusicTrack
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isWhitePage758) private var white785   // 785 转刮削弹窗保持同一浅/深
     @State private var title = ""
     @State private var artist = ""
     @State private var album = ""
@@ -188,9 +205,9 @@ struct MusicTrackEditSheet: View {
                     row("流派", $genre)
                 } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
                 Section {
-                    Button { MusicEditCenter.shared.show(.scrape(track)); dismiss() } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
+                    Button { MusicEditCenter.shared.show(.scrape(track), white785: white785); dismiss() } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
                 }
-            }.glassRows() }.glassPage(music: true)
+            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
             .navigationTitle("编辑标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

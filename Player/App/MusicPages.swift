@@ -326,7 +326,13 @@ struct MusicAlbumView: View {
         }
         // 781 专辑详情是 ArtworkBackground 取色页（非白页）：根部显式清白页标记，
         // 从白页推入也不串色——背景/文字/⋯菜单/选择条/行菜单保持原样（白二级页自挂 whitePage758）
+        // 785 只清标记不够：白页浅色环境漏进来，ArtworkBackground 兜底按浅色取
+        // 0.88 浅灰（进页闪浅灰、无封面整页浅灰）、顶栏 tint primary 也翻黑。
+        // 根部同时清浅色环境回深色：兜底恢复深灰、顶栏白字；封面取色后
+        // artworkBackground 仍按封面明暗覆写内容 colorScheme，背景设计不动。
         .environment(\.isWhitePage758, false)
+        .environment(\.colorScheme, .dark)
+        .toolbarColorScheme(.dark, for: .navigationBar)
     }
 
     // MARK: 1.23.275 抽出来的标题块 / 按钮行 / 曲目卡（手机单栏和 iPad 两栏共用）
@@ -1053,7 +1059,11 @@ struct MusicArtistView: View {
         .onAppear { if !shown { shown = true } }
         // 781 歌手详情是 ArtworkBackground 取色页（非白页）：根部显式清白页标记，
         // 从白页推入也不串色——背景/文字/⋯菜单/选择条/行菜单保持原样（常听歌曲等白二级页自挂 whitePage758）
+        // 785 同专辑页：连浅色环境一起清回深色，免兜底浅灰闪/整页浅灰与顶栏黑字；
+        // 歌手照取色后 artworkBackground 按明暗覆写内容 colorScheme，背景设计不动。
         .environment(\.isWhitePage758, false)
+        .environment(\.colorScheme, .dark)
+        .toolbarColorScheme(.dark, for: .navigationBar)
     }
 
     // MARK: 1.23.552 歌手页 ⋯ 底部弹窗（用户代码包 2_歌手页 / 3_编辑歌手信息）

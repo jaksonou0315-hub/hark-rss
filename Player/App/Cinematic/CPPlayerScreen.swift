@@ -218,6 +218,8 @@ struct CPPlayerScreen: View {
             .onAppear { vm.screenSize = geometry.size }
             .onChange(of: geometry.size) { _, v in
                 vm.screenSize = v
+                // 785 跟随旋转转到竖屏/横屏后同步 landscape，画面设置里的旋转行文案/下一次旋转方向才对
+                if !Device.isPad, v.width > 0, v.height > 0 { vm.landscape = v.width >= v.height }
                 vm.backend.applyFill(vm.fillMode, screen: v)
             }
         }
@@ -239,14 +241,14 @@ struct CPPlayerScreen: View {
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) { swipeY = 0 }
             }
             vm.landscape = true
-            if !CPPlayerScreen.switching { OrientationLock.set(.landscape, force: .landscapeRight) }
+            if !CPPlayerScreen.switching { vm.applyOrientation() }   // 785 进页先横屏，跟随旋转开着之后转手机跟着转
             // 旧页面的 onDisappear 可能晚于新页面的 onAppear（换内核 / 下一集）：稍后再清标记
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { CPPlayerScreen.switching = false }
             vm.scheduleAutoHide()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            // 切回 App 后保持原来的方向，并重新铺一次画面
-            vm.applyOrientation()
+            // 切回 App 后保持原来的方向，并重新铺一次画面（785 跟随旋转开着时不强制，跟设备当前方向）
+            vm.applyOrientation(force: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { vm.backend.applyFill(vm.fillMode, screen: vm.screenSize) }
         }
         .onDisappear {
@@ -477,6 +479,10 @@ struct CPControlLayer: View {
     /// 1.23.261 有菜单开着：只留顶栏 / 底栏（锚点），中间三键与进度条隐藏
     var menuOpen: Bool = false
     let onClose: () -> Void
+    // 785 操控设置里的字幕/音轨/倍速按钮开关真接底栏（关掉就不显示对应药丸/倍速钮）
+    @AppStorage("ctl.btnSub") private var btnSub = true
+    @AppStorage("ctl.btnAudio") private var btnAudio = true
+    @AppStorage("ctl.btnSpeed") private var btnSpeed = true
 
     /// 竖屏手机（393 一档）：左右 42 边距 + 倍速 + 6 个图标文字药丸 + 全屏约需 720pt，远超可用宽，
     /// 药丸会被挤压截断。竖屏改小边距、药丸横滑（倍速 / 全屏固定两端）；横屏与 iPad（宽 ≥ 600）照旧不变
@@ -583,7 +589,7 @@ struct CPControlLayer: View {
         if compact {
             // 竖屏：倍速、全屏固定两端，6 个药丸在中间横滑（缩小字号 / 内边距，文字不截断，功能全保留）
             HStack(spacing: 8) {
-                speedButton(compact: true)
+                if btnSpeed { speedButton(compact: true) }
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) { pills(compact: true) }
                 }
@@ -593,7 +599,7 @@ struct CPControlLayer: View {
             }
         } else {
             HStack(spacing: 12) {
-                speedButton(compact: false)
+                if btnSpeed { speedButton(compact: false) }
 
                 Spacer(minLength: 8)
 
@@ -627,9 +633,13 @@ struct CPControlLayer: View {
 
     // 字幕 / 弹幕：先弹紧凑菜单，菜单里进字幕搜索中心 / 弹幕搜索中心（抽屉）
     @ViewBuilder private func pills(compact: Bool) -> some View {
-        actionPill("captions.bubble", "字幕", active: vm.activePanel == .subtitleSettings, compact: compact) { vm.togglePanel(.subtitleSettings) }
-            .cpMenuAnchor(.subtitleSettings)
-        actionPill("waveform", "音频", compact: compact) { vm.togglePanel(.audio) }
+        if btnSub {
+            actionPill("captions.bubble", "字幕", active: vm.activePanel == .subtitleSettings, compact: compact) { vm.togglePanel(.subtitleSettings) }
+                .cpMenuAnchor(.subtitleSettings)
+        }
+        if btnAudio {
+            actionPill("waveform", "音频", compact: compact) { vm.togglePanel(.audio) }
+        }
         actionPill("text.bubble", "弹幕", active: vm.danmakuEnabled, compact: compact) { vm.togglePanel(.danmakuSettings) }
             .cpMenuAnchor(.danmakuSettings)
         actionPill("sparkles", "AI 助手", compact: compact) { vm.togglePanel(.ai) }

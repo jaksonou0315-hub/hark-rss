@@ -1666,6 +1666,18 @@ struct GenreCard: View {
                 Spacer(minLength: 0)
             }
 
+            // 785 底部压暗 scrim（782 补）：亮海报时卡底模糊层仍浅、白字看不清，
+            // 在海报层与文字层之间加底部渐变压暗，上部海报不受影响，尺寸/网格不变
+            LinearGradient(stops: [
+                .init(color: .clear, location: 0.0),
+                .init(color: .clear, location: 0.34),
+                .init(color: .black.opacity(0.38), location: 0.62),
+                .init(color: .black.opacity(0.68), location: 1.0)
+            ], startPoint: .top, endPoint: .bottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+
             // 名称 + 数量
             HStack(alignment: .firstTextBaseline) {
                 Text(bucket.name)
@@ -1676,7 +1688,8 @@ struct GenreCard: View {
                 Text(bucket.items.count.formatted())
                     .font(.system(size: 12.5, weight: .semibold))
                     .monospacedDigit()
-                    .opacity(0.75)
+                    .opacity(0.92)
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 1)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
@@ -2274,6 +2287,10 @@ struct LibrarySearchView: View {
             .navigationTitle("搜索")
             .navigationBarBackButtonHidden(true)   // 518 无返回键，右滑返回
             .searchable(text: $q, prompt: "影片、剧集、类型、文件名")
+            // 785 白底搜索页只设了浅色环境、没钉 tint，系统取消钮继承根部
+            // .tint(.white) 白压白看不见；钉深 tint（浅色环境 primary=黑）。
+            // 挂在 navigationDestination 之前，推入的详情页不继承此 tint。
+            .tint(.primary)
             .onChange(of: q) { _, _ in runSearch() }
             .onSubmit(of: .search) { remember(q) }
             .onAppear { if picks.isEmpty { shuffle() } }

@@ -19,6 +19,34 @@ extension View {
             .tint(.primary)
             .dynamicTypeSize(.large)   // 字号锁定不跟系统文字大小变
     }
+
+    /// 785 编辑标签/刮削/歌手合并等 Form/List 弹窗按入口上下文翻色：
+    /// 白页进（isWhitePage758 标记，宿主捕获注入）走白底深字，
+    /// 深页进（歌手/专辑/播放/有声书）保持原海军蓝深底。
+    /// 两分支都把 colorScheme/标记/tint 强制钉死，不继承入口页的
+    /// 浅/深环境串色（原 glassPage 写死海军蓝、白页浅色字压深底，
+    /// 浅封面歌手页进合并弹窗还会黑字压海军蓝）。字号锁定。
+    func musicSheetPage785() -> some View {
+        modifier(MusicSheetPage785())
+    }
+}
+
+private struct MusicSheetPage785: ViewModifier {
+    @Environment(\.isWhitePage758) private var white785
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if white785 {
+            content.whitePage758()   // 纯白+浅色+标记+深 tint+字号锁定
+                .presentationBackground { Color.white }   // sheet 呈现底白，拖动区不露深灰
+        } else {
+            content.glassPage(music: true)   // 原海军蓝深底不变
+                .environment(\.colorScheme, .dark)
+                .environment(\.isWhitePage758, false)
+                .toolbarColorScheme(.dark, for: .navigationBar)
+                .tint(.white)
+                .dynamicTypeSize(.large)   // 字号锁定不跟系统文字大小变
+        }
+    }
 }
 
 enum MusicGlassTone {

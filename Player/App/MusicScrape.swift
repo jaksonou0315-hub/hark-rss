@@ -411,7 +411,7 @@ struct MusicScrapeSheet: View {
                 } footer: {
                     if let note { Text(note) }
                 }
-            }.glassRows() }.glassPage(music: true)
+            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
             .navigationTitle("刮削元数据")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(changed ? "完成" : "取消") { dismiss() } } }
@@ -503,7 +503,7 @@ struct MusicScrapeResults: View {
                 }
                 .buttonStyle(.plain)
             }
-        }.glassRows() }.glassPage(music: true)
+        }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
         .navigationTitle("刮削元数据")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -541,7 +541,7 @@ struct MusicScrapeResults: View {
                 Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 8) {
                     Text(source).foregroundStyle(.green)
-                    if done { Label("已写入", systemImage: "checkmark.circle.fill").foregroundStyle(Color.white) }
+                    if done { Label("已写入", systemImage: "checkmark.circle.fill").foregroundStyle(Color.primary) }   // 785 随弹窗浅/深翻色（原写死白，白底刮削看不见）
                 }
                 .font(.subheadline)
             }

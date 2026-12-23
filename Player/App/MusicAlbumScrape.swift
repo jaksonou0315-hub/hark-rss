@@ -247,7 +247,7 @@ struct MusicAlbumScrapeSheet: View {
                 } footer: {
                     Text("自动刮削逐首匹配，时长对不上的不改，封面只补缺；手动选专辑后可逐首调整配对，封面会替换。")
                 }
-            }.glassRows() }.glassPage(music: true)
+            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
             .navigationTitle("刮削整张专辑")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(changed ? "完成" : "取消") { dismiss() } } }
@@ -281,7 +281,7 @@ struct AlbumScrapeResults: View {
                 } label: { row(h) }
                 .task(id: h.id) { await count(h) }
             }
-        }.glassRows() }.glassPage(music: true)
+        }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
         .navigationTitle("搜索专辑")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $q, prompt: "专辑名、歌手")
@@ -365,7 +365,7 @@ struct AlbumPairView: View {
                 } label: { pairRow(pairs[i]) }
                 .buttonStyle(.plain)
             }
-        }.glassRows() }.glassPage(music: true)
+        }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
         .navigationTitle("配对曲目")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -475,6 +475,35 @@ final class MusicPresence: ObservableObject {
     @Published private(set) var pages: Set<UUID> = []
     func enter(_ id: UUID) { pages.insert(id) }
     func leave(_ id: UUID) { pages.remove(id) }
+    /// 785 迷你播放条浅/深字信号：标记栈按进页顺序叠，栈顶（当前页）决定。
+    /// 迷你条挂根部附件位、拿不到页面环境，原写死白字在音乐白页/播客奶油页
+    /// 压浅玻璃看不见；白页标记 light=true 时翻深字，深页原白字。
+    @Published private(set) var miniLight785 = false
+    /// 785 栈顶是推入的深色详情页（专辑/歌手/书/电台/播客节目）：根层 tab 白底
+    /// 判定要让位给它，如从音乐搜索白页推专辑详情，迷你条仍白字压取色底
+    @Published private(set) var topDetail785 = false
+    private var lightMarks785: [(id: UUID, light: Bool, detail: Bool)] = []
+    func enterLight785(_ id: UUID, light: Bool, detail: Bool = false) {
+        lightMarks785.removeAll { $0.id == id }
+        lightMarks785.append((id, light, detail))
+        syncMiniLight785()
+    }
+    func leaveLight785(_ id: UUID) {
+        lightMarks785.removeAll { $0.id == id }
+        syncMiniLight785()
+    }
+    /// 同一页浅/深变了（音乐通道切播客/电台）原地更新，不改栈序
+    func updateLight785(_ id: UUID, light: Bool) {
+        guard let i = lightMarks785.firstIndex(where: { $0.id == id }) else { return }
+        lightMarks785[i].light = light
+        syncMiniLight785()
+    }
+    private func syncMiniLight785() {
+        let v = lightMarks785.last?.light ?? false
+        if miniLight785 != v { miniLight785 = v }
+        let d = lightMarks785.last?.detail ?? false
+        if topDetail785 != d { topDetail785 = d }
+    }
     /// 1.23.399 当前停在电台通道：右下角搜索只搜电台，不显示音乐 / 其他内容
     @Published private(set) var radioOn = false
     func setRadio(_ v: Bool) { if radioOn != v { radioOn = v } }
@@ -495,28 +524,41 @@ final class MusicPresence: ObservableObject {
 
 /// 给音乐页面打标记，让标签栏的搜索知道现在在音乐里
 struct MusicPageMark: ViewModifier {
+    /// 785 当前页是否浅底（音乐白页/播客奶油）：迷你播放条据此翻深/白字
+    var light785 = false
+    /// 785 推入的深色详情页标记（根层白 tab 判定让位，见 MusicPresence.topDetail785）
+    var detail785 = false
     @State private var id = UUID()
     @Environment(\.musicStackID) private var stack      // 1.23.252 补 播放页「前往」推到这个栈
     func body(content: Content) -> some View {
         content
-            .onAppear { MusicPresence.shared.enter(id); MusicNav.enter(id, stack) }
-            .onDisappear { MusicPresence.shared.leave(id); MusicNav.leave(id) }
+            .onAppear {
+                MusicPresence.shared.enter(id); MusicNav.enter(id, stack)
+                MusicPresence.shared.enterLight785(id, light: light785, detail: detail785)
+            }
+            .onDisappear {
+                MusicPresence.shared.leave(id); MusicNav.leave(id)
+                MusicPresence.shared.leaveLight785(id)
+            }
+            .onChange(of: light785) { _, v in MusicPresence.shared.updateLight785(id, light: v) }
     }
 }
 
 /// 全局迷你播放条：iOS 26.1+ 放在标签栏上方的系统附件位，更早的系统浮在标签栏上方
 struct MusicAccessory: ViewModifier {
     var active: Bool
+    /// 785 当前页浅底（根层 tab/搜索归属 + MusicPresence 标记栈算出）：迷你条翻深字
+    var light785 = false
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.1, *) {
             content.tabViewBottomAccessory(isEnabled: active) {
-                MusicAccessoryBar()
+                MusicAccessoryBar(light785: light785)
             }
         } else {
             content.overlay(alignment: .bottom) {
                 if active {
-                    MiniPlayerBar { MusicPresence.shared.showNowPlaying = true }
+                    MiniPlayerBar(light785: light785) { MusicPresence.shared.showNowPlaying = true }
                         .padding(.horizontal, 12).padding(.bottom, 56)
                 }
             }
@@ -527,9 +569,10 @@ struct MusicAccessory: ViewModifier {
 /// 附件位：展开时整条，收起（和视频、搜索浮钮并排）时紧凑版
 @available(iOS 26.1, *)
 private struct MusicAccessoryBar: View {
+    var light785 = false
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     var body: some View {
-        MiniPlayerBar(embedded: true, compact: placement == .inline) { MusicPresence.shared.showNowPlaying = true }
+        MiniPlayerBar(embedded: true, compact: placement == .inline, light785: light785) { MusicPresence.shared.showNowPlaying = true }
     }
 }
 

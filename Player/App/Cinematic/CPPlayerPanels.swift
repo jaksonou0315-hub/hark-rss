@@ -226,6 +226,7 @@ struct CPPanelView: View {
     let panel: CPPlayerPanel
 
     @State private var selectedAspect = "自动"
+    @AppStorage("ctl.shotButton") private var shotButton = true   // 785 操控设置「截图按钮」真接更多功能里的截图行
 
     var body: some View {
         Group {
@@ -393,8 +394,13 @@ struct CPPanelView: View {
                 vm.statusMessage = "AirPlay 设备选择请使用 AVRoutePickerView 系统控件。"
             }
             if let c = vm.controller {
-                cpSelectableRow(icon: "pip", title: "画中画", detail: SamplePiP.supported ? "小窗继续播放" : "这台设备不支持画中画", selected: c.pipActive) {
-                    if SamplePiP.supported { c.pipBox.toggle() } else { vm.statusMessage = "这台设备不支持画中画" }
+                // 785 画中画只接了 VLC/MPV（SamplePiP）；原生内核没 attach，点了没反应，改成明说
+                let pipOK = !(c.engine is AVEngine)
+                cpSelectableRow(icon: "pip", title: "画中画",
+                                detail: !pipOK ? "原生内核暂不支持，VLC / MPV 可用" : (SamplePiP.supported ? "小窗继续播放" : "这台设备不支持画中画"),
+                                selected: c.pipActive) {
+                    if !pipOK { vm.statusMessage = "画中画目前只支持 VLC / MPV 内核，原生内核暂不支持。" }
+                    else if SamplePiP.supported { c.pipBox.toggle() } else { vm.statusMessage = "这台设备不支持画中画" }
                 }
             } else {
                 cpSelectableRow(icon: "pip", title: "画中画", detail: "当前内核未接入", selected: false) {
@@ -435,10 +441,12 @@ struct CPPanelView: View {
                 cpSelectableRow(icon: "xmark.circle", title: "清除手动片头片尾", detail: "恢复在线 / 自动识别", selected: false) {
                     ManualSegments.clear(c.segKey); c.reloadSegments(); vm.statusMessage = "已清除手动片头片尾"
                 }
-                Divider().overlay(.white.opacity(0.1)).padding(.vertical, 6)
-                cpSelectableRow(icon: "camera", title: "截图", detail: "保存当前画面到相册", selected: false) {
-                    vm.closePanel()
-                    c.engine.saveSnapshot { ok in vm.statusMessage = ok ? "截图已保存到相册" : "截图失败" }
+                if shotButton {
+                    Divider().overlay(.white.opacity(0.1)).padding(.vertical, 6)
+                    cpSelectableRow(icon: "camera", title: "截图", detail: "保存当前画面到相册", selected: false) {
+                        vm.closePanel()
+                        c.engine.saveSnapshot { ok in vm.statusMessage = ok ? "截图已保存到相册" : "截图失败" }
+                    }
                 }
             }
         }

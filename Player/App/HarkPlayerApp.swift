@@ -8,7 +8,12 @@ struct HarkPlayerApp: App {
     @StateObject private var router = PlaybackRouter.shared
     @StateObject private var settings = AppSettings.shared
     @ObservedObject private var catPick = CategoryPicker.shared
-    @State private var showIntro = true
+    /// 786 海报墙开屏：设置里「开机动画」关掉就直接进主页
+    @State private var showSplash = UserDefaults.standard.object(forKey: "boot.video") as? Bool ?? true
+    @State private var splashPosters: [Image] = []
+    @State private var splashHero: Image?
+    @State private var splashHeroHeight: CGFloat = 560
+    @State private var splashHeroTop: CGFloat = 0
 
     init() {
         ClearBars669.apply() // 669 全局导航/Tab/工具栏透明，无顶底色块
@@ -27,11 +32,26 @@ struct HarkPlayerApp: App {
                     .environmentObject(library)
                     .environmentObject(router)
                     .environmentObject(settings)
-                // 1.23.76：开机动画改为 boot.mp4；设置里「开机动画」关掉就直接进主页
-                if showIntro && UserDefaults.standard.object(forKey: "boot.video") as? Bool ?? true {
-                    BootVideo { showIntro = false }.zIndex(10)
+                // 786 海报墙落位开屏：首页在下面先加载好，海报墙最后放大落在首页大图上；点按跳过
+                if showSplash {
+                    if let hero = splashHero {
+                        PosterWallSplash(posters: splashPosters,
+                                         hero: hero,
+                                         heroHeight: splashHeroHeight,
+                                         heroTop: splashHeroTop) {
+                            showSplash = false
+                        }
+                        .transition(.identity)
+                        .zIndex(10)
+                    } else {
+                        Color.black.ignoresSafeArea()   // 图还没好时的占位，点按直接进首页
+                            .contentShape(Rectangle())
+                            .onTapGesture { showSplash = false }
+                            .zIndex(10)
+                    }
                 }
             }
+            .task { await loadSplashImages786() }
             .preferredColorScheme(.dark)
             .sheet(item: $catPick.pick) { CategorySheet(pick: $0) }
             .tint(.white) // 1.23.447 粉只留随机/收藏/正在播放等重点，全局控件中性
@@ -42,6 +62,28 @@ struct HarkPlayerApp: App {
                 YUEBridge.library.importBooks([url])
             }
         }
+    }
+
+    /// 786 开屏取图：等片库首屏快照/完整片库就绪（最多约 2 秒），
+    /// hero + 16 张海报只读本地缓存；没图、海报不足或用户已点按跳过就直接进首页，不联网等图。
+    @MainActor private func loadSplashImages786() async {
+        guard showSplash else { return }
+        for _ in 0..<40 {
+            if library.preview || library.loaded || !library.items.isEmpty { break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            if !showSplash { return }
+        }
+        guard showSplash, !library.items.isEmpty else { showSplash = false; return }
+        let heroURL = SplashImages786.heroURL786(items: library.items)
+        let frame = SplashImages786.heroFrame786()
+        let loaded = await Task.detached(priority: .userInitiated) {
+            SplashImages786.load786(heroURL: heroURL)
+        }.value
+        guard showSplash, let loaded else { showSplash = false; return }
+        splashPosters = loaded.posters.map { Image(uiImage: $0) }
+        splashHeroHeight = frame.height
+        splashHeroTop = frame.top
+        splashHero = Image(uiImage: loaded.hero)
     }
 }
 
@@ -75,7 +117,20 @@ struct RootView: View {
                                       forceSearch593: $forceSearch593))
             .onChange(of: tab) { _, t in if t == 4 { visitedSearch593.insert(searchMode593) } }
             .onChange(of: searchMode593) { _, m in if tab == 4 { visitedSearch593.insert(m) } }
-            .modifier(RootOverlays569(engine: artworkEngine, request: $router.request))
+            .modifier(RootOverlays569(engine: artworkEngine, request: $router.request,
+                                      miniLight785: miniLight785))
+    }
+
+    /// 785 迷你播放条是否压在浅底页上（深字）：文件源/服务器/设置白底，
+    /// 搜索 tab 按归属（全局/音乐/收藏文件白底、播客奶油为浅，电台/有声书深），
+    /// 媒体库 tab 看音乐页标记栈（音乐白页/播客奶油浅，歌手专辑详情/电台/有声书深）。
+    private var miniLight785: Bool {
+        if music.topDetail785 { return music.miniLight785 }   // 785 推入深色详情页优先于 tab 白底判定
+        switch tab {
+        case 1, 2, 3: return true
+        case 4: return ["library", "music", "favfiles", "podcast"].contains(searchMode593)
+        default: return music.miniLight785
+        }
     }
 
     private var tabView569: some View {
@@ -226,12 +281,13 @@ private struct RootTabChange569: ViewModifier {
 private struct RootOverlays569: ViewModifier {
     let engine: CinematicArtworkBackgroundEngine
     @Binding var request: PlayRequest?
+    var miniLight785 = false   // 785 迷你条浅底深字信号（RootView 算）
     @ObservedObject private var music = MusicPresence.shared
 
     func body(content: Content) -> some View {
         content
             .expandedTabBar684() // 684 底栏始终展开，不再下滑缩成选中圆钮
-            .modifier(MusicAccessory(active: music.active && !music.hideMini672))   // 672 整理电台时操作栏替换迷你条
+            .modifier(MusicAccessory(active: music.active && !music.hideMini672, light785: miniLight785))   // 672 整理电台时操作栏替换迷你条；785 浅底翻深字
             .overlay { MusicExpandHost().environmentObject(engine) }
             .overlay { TrackMenu550Host().environmentObject(engine) }
             .overlay { BookSheet555Host() }

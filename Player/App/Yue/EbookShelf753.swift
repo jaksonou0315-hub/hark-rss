@@ -1,6 +1,13 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// 785 三列书格等宽撑满容器(封面宽=(容器宽-左右边距-两列距)/3,高按126/89比例,440屏约123×174,
+// 原固定89×126在440屏总宽约373右侧空约67靠左;书架/收藏/我的书籍同视图一处覆盖);
+// 我的书籍新页选择模式补全选(原全选只在hero行,新页无hero故缺失);书架列表模式预览只显两行
+// (原prefix(6)在列表成六行,两排失效;网格仍两排6本,选择模式仍显全部);
+// 已选按全集计数/操作(原按当前筛选shown计,改筛选已选被藏计数缩水删不到,现管理页按library.books、
+// 收藏页按favoriteBooks,全选/取消全选仍只作用当前筛选shown,取消选择清全部已选)。
+// 字号锁定、不含底栏、769颜色均不动。
 // 779 书架我的书籍只显两排(6本)+标题对面全部›新开我的书籍页(全部书籍,四胶囊移新页居中,排序右);
 // 775 我的书架/我的收藏标题移到顶部中间（与返回/三点同行居中、副标题居中标题下，标题26不变）；
 // 773 收藏页比例按770书架（头图约190/标题26副13/统计卡68/分区标题20/封面100×142/边距20列距16/胶囊高32）；
@@ -66,11 +73,16 @@ struct EbookShelfView753: View {
 
     private var isManage: Bool { mode.isShelfManage }
     private var isAllBooks: Bool { mode.isAllBooksPage }  // 779 我的书籍新页面
-    private var selectedShownBooks: [YUEBook] { shown.filter { selected.contains($0.id) } }
+    /// 785 已选按全集（管理页全部书/收藏页全部收藏），不按当前筛选 shown：
+    /// 改筛选/排序/网格列表只换可见集，已选计数与删除/取消收藏范围不缩水、不丢。
+    private var selectedBooks: [YUEBook] {
+        (isManage ? library.books : library.favoriteBooks).filter { selected.contains($0.id) }
+    }
     private var shown: [YUEBook] {
         if !isManage { return favoritesShown }
-        // 779 书架页只显两排6本（选择模式显全部以便批量选）；我的书籍新页面显全部
-        return (isAllBooks || selecting) ? manageShown : Array(manageShown.prefix(6))
+        // 779 书架页只显两排（选择模式显全部以便批量选）；我的书籍新页面显全部
+        // 785 两排按当前显示模式算：网格两排=6本，列表两行=2本（原列表 prefix(6) 成六行）
+        return (isAllBooks || selecting) ? manageShown : Array(manageShown.prefix(grid ? 6 : 2))
     }
 
     /// 原筛选/排序口径不动：想读=进度0，在读0<p<0.99，已读p>=0.99
@@ -185,10 +197,10 @@ struct EbookShelfView753: View {
             // 推详情时本页 disappear 先 release、详情 acquire 顶上；真退出时计数归零恢复底栏
             if heldBottomHide { YUEBottomHide734.shared.release(); heldBottomHide = false }
         }
-        .alert("从阅读库移除已选的 \(selectedShownBooks.count) 本？", isPresented: $confirmDelete) {
+        .alert("从阅读库移除已选的 \(selectedBooks.count) 本？", isPresented: $confirmDelete) {
             Button("取消", role: .cancel) {}
             Button("移除", role: .destructive) {
-                for b in selectedShownBooks { library.remove(b); selected.remove(b.id) }
+                for b in selectedBooks { library.remove(b); selected.remove(b.id) }
                 setSelecting(false)
             }
         } message: { Text("只从阅读库移除，不删源文件。") }
@@ -250,7 +262,7 @@ struct EbookShelfView753: View {
                         .font(.system(size: S750(18), weight: .bold, design: .serif))
                         .foregroundStyle(EbookHomeInk769.primary)
                     if selecting {
-                        Text("已选 \(selectedShownBooks.count) 本")
+                        Text("已选 \(selectedBooks.count) 本")
                             .font(EbookText750.meta)
                             .foregroundStyle(EbookInk750.secondary)
                         Spacer(minLength: S750(8))
@@ -338,8 +350,21 @@ struct EbookShelfView753: View {
     }
 
     // 779 我的书籍新页面头：标题顶部中间（复用heroTitleRow）+共N本，无头图统计卡
+    // 785 选择模式补全选行（原全选只在书架/收藏 hero 的分区行，新页无 hero 故缺失；
+    // 已选计数已在标题副题，全选/取消全选作用当前筛选 shown，同书架口径）
     private var allBooksHeader: some View {
-        heroTitleRow.padding(.bottom, S750(6))
+        VStack(spacing: 0) {
+            heroTitleRow
+            if selecting {
+                HStack(spacing: S750(8)) {
+                    Spacer(minLength: S750(8))
+                    selectAllButton
+                }
+                .padding(.horizontal, S750(18))
+                .padding(.top, S750(8))
+            }
+        }
+        .padding(.bottom, S750(6))
     }
 
     // MARK: 筛选 + 排序
@@ -394,8 +419,17 @@ struct EbookShelfView753: View {
         .accessibilityAddTraits(on ? AccessibilityTraits.isSelected : AccessibilityTraits())
     }
 
-    // MARK: 三列书格（773 收藏页同770书架：89×3 + 14×2 = 295，左右各 18，440屏封面约100×142）
-    private var coverSize: CGSize { CGSize(width: S750(89), height: S750(126)) }
+    // MARK: 三列书格（785 等宽撑满：原固定 S750(89)×S750(126) 在440屏
+    // 封面约100×142、总宽 20.3×2+100.4×3+15.8×2≈373，右侧空约67靠左；
+    // 现封面宽=(容器宽-左右边距S750(18)×2-列距S750(14)×2)/3 三等分，
+    // 高按原 126/89 比例，440屏约123×174、390屏约109×154；容器宽与正文
+    // maxWidth 640 同帽，书架/收藏/我的书籍同走 gridBody 一处覆盖）
+    private var coverSize: CGSize {
+        let win = Device.windowSize.width
+        let container = min(win > 0 ? win : UIScreen.main.bounds.width, 640)
+        let w = max(0, (container - S750(18) * 2 - S750(14) * 2) / 3)
+        return CGSize(width: w, height: w * 126 / 89)
+    }
     private var columns: [GridItem] {
         Array(repeating: GridItem(.fixed(coverSize.width), spacing: S750(14), alignment: .top), count: 3)
     }
@@ -608,7 +642,7 @@ struct EbookShelfView753: View {
                     .font(.system(size: S750(23), weight: .bold, design: .serif))
                     .foregroundStyle(EbookHomeInk769.primary)
                     .multilineTextAlignment(.center)
-                Text(isAllBooks ? (selecting ? "已选 \(selectedShownBooks.count) 本" : "共 \(library.shelfBookCount) 本") : (isManage ? "阅读，点亮生活" : (selecting ? "已选 \(selectedShownBooks.count) 本" : "共 \(library.favoriteBooks.count) 本 · 按收藏时间排序")))
+                Text(isAllBooks ? (selecting ? "已选 \(selectedBooks.count) 本" : "共 \(library.shelfBookCount) 本") : (isManage ? "阅读，点亮生活" : (selecting ? "已选 \(selectedBooks.count) 本" : "共 \(library.favoriteBooks.count) 本 · 按收藏时间排序")))
                     .font(.system(size: S750(11.5)))
                     .foregroundStyle(EbookHomeInk769.secondary)
                     .multilineTextAlignment(.center)
@@ -675,7 +709,7 @@ struct EbookShelfView753: View {
         .padding(.horizontal, 4).padding(.top, 24).padding(.bottom, 16)
         VStack(spacing: 0) {
             menuRow(selecting ? "退出选择" : "选择书籍", "checkmark.circle",
-                    value: selecting ? "已选 \(selectedShownBooks.count) 本" : nil) {
+                    value: selecting ? "已选 \(selectedBooks.count) 本" : nil) {
                 showMenu = false
                 setSelecting(!selecting)
             }
@@ -798,12 +832,12 @@ struct EbookShelfView753: View {
     @ViewBuilder private var selectionBar: some View {
         if selecting {
             HStack(spacing: 14) {
-                Text("已选 \(selectedShownBooks.count) 本")
+                Text("已选 \(selectedBooks.count) 本")
                     .font(.footnote)
                     .foregroundStyle(EbookInk750.primary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Button { selected.subtract(shown.map { $0.id }) } label: {
+                Button { selected.removeAll() } label: {
                     VStack(spacing: 3) {
                         Image(systemName: "xmark.circle").font(.system(size: 17))
                         Text("取消选择").font(.caption2)
@@ -824,11 +858,11 @@ struct EbookShelfView753: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(selectedShownBooks.isEmpty)
-                    .opacity(selectedShownBooks.isEmpty ? 0.4 : 1)
+                    .disabled(selectedBooks.isEmpty)
+                    .opacity(selectedBooks.isEmpty ? 0.4 : 1)
                 } else {
                     Button {
-                        for b in selectedShownBooks { library.toggleFavorite(b) }
+                        for b in selectedBooks { library.toggleFavorite(b) }
                         selected.removeAll()
                     } label: {
                         VStack(spacing: 3) {
@@ -840,8 +874,8 @@ struct EbookShelfView753: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(selectedShownBooks.isEmpty)
-                    .opacity(selectedShownBooks.isEmpty ? 0.4 : 1)
+                    .disabled(selectedBooks.isEmpty)
+                    .opacity(selectedBooks.isEmpty ? 0.4 : 1)
                 }
                 Button { setSelecting(false) } label: {
                     VStack(spacing: 3) {

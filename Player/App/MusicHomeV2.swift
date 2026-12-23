@@ -418,7 +418,10 @@ struct MusicHomeV2: View {
     @State private var flowCache = MusicDerivedCache<[MusicAlbum]>()
     @State private var artistCache = MusicDerivedCache<[ArtistStat]>()
     @State private var recentCache = MusicDerivedCache<[MusicAlbum]>()
-    @State private var flowId: String?
+    /// 785 Cover Flow 中心专辑 id 上提到 MusicHomeView 持有（本页只收绑定）：
+    /// 进分类 tab 时本页 switch 分支销毁、@State 全丢，回主页中心重置到第 3 张；
+    /// 父层状态不随 tab 分支销毁，进分类回来停在上次浏览中心（780 口径不变）。
+    @Binding var flowId: String?
     // 1.23.511 不订阅引擎发布：预览色变化只该重绘背景层，
     // 环境对象订阅会让整页（含继续听/收藏玻璃胶囊）跟着重绘抖动。
     @State private var fallbackEngine: CinematicArtworkBackgroundEngine?
@@ -1050,6 +1053,26 @@ struct MusicHomeFlowHero: View {
     /// 拖动预览不震、首次出现不震（初始 0 不触发）。
     @State private var centerHapticTrigger = 0
     @GestureState private var dragActive711 = false   // 711 手势取消时自动复位
+
+    /// 785 进分类回来 hero 重建时，首帧就落在父层保存的中心（current），
+    /// 不先闪第 3 张再靠 onAppear sync 拽回；current 无效才第 3 张起步（原口径）。
+    init(albums: [MusicAlbum], current: Binding<String?>, width: CGFloat, wide: Bool,
+         onPreviewAlbum: ((String) -> Void)? = nil,
+         onPlayAlbum: ((MusicAlbum) -> Void)? = nil) {
+        self.albums = albums
+        self._current = current
+        self.width = width
+        self.wide = wide
+        self.onPreviewAlbum = onPreviewAlbum
+        self.onPlayAlbum = onPlayAlbum
+        let idx = current.wrappedValue.flatMap { id in albums.firstIndex { $0.id == id } }
+            ?? min(2, max(0, albums.count - 1))
+        _position683 = State(initialValue: CGFloat(idx))
+        _titlePreviewID = State(initialValue: albums.indices.contains(idx) ? albums[idx].id : nil)
+        let box = FlowPreviewBox511()
+        box.id = albums.indices.contains(idx) ? albums[idx].id : nil
+        _previewBox = State(initialValue: box)
+    }
 
     private var cardWidth: CGFloat { wide ? 272 : width * 0.52 }   // 683 封面占屏宽 52%（586 的 62% 作废），iPad wide 封顶 272 不超屏
     private var step683: CGFloat { cardWidth * 0.60 }   // 683 相邻封面间距 0.60 卡宽

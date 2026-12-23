@@ -192,9 +192,14 @@ final class CPPlayerViewModel: ObservableObject {
         scheduleAutoHide()
     }
 
-    /// 跟随重力只在左右横屏之间切换；竖屏只能用旋转或竖版视频进入
-    func applyOrientation() {
-        OrientationLock.set(landscape ? .landscape : .portrait, force: landscape ? .landscapeRight : .portrait)
+    /// 785 跟随设备旋转（ctl.followRotation，默认关保以前的锁定行为，设置里打开才跟随）：开 = 横竖都跟随设备（进播放页/点旋转/竖版视频时才强制方向，
+    /// 之后转手机就跟着转）；关 = 锁在当前横/竖轴（左右横屏之间仍可翻），竖屏只能用旋转或竖版视频进入。
+    /// force=false（切回 App）时跟随开着不强制，免得把用户已转好的方向拽回去；关着照旧强制回锁定方向。
+    func applyOrientation(force: Bool = true) {
+        let follow = UserDefaults.standard.object(forKey: "ctl.followRotation") as? Bool ?? false   // 785 默认关保现状
+        let mask: UIInterfaceOrientationMask = follow ? .allButUpsideDown : (landscape ? .landscape : .portrait)
+        let forced: UIInterfaceOrientationMask? = (follow && !force) ? nil : (landscape ? .landscapeRight : .portrait)
+        OrientationLock.set(mask, force: forced)
     }
 
     func togglePanel(_ panel: CPPlayerPanel) {

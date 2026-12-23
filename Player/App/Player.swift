@@ -738,7 +738,7 @@ struct PlayerView: View {
     @AppStorage("ctl.longSlide") private var longSlide = true
     @AppStorage("ctl.longLock") private var longLockOn = true
     @AppStorage("ctl.longRestore") private var longRestore = "prev"  // prev | one
-    @AppStorage("ctl.followRotation") private var followRotation = true
+    @AppStorage("ctl.followRotation") private var followRotation = false   // 785 默认关保现状（见设置页）
     @AppStorage("ctl.rotateButton") private var rotateButton = true
     @AppStorage("ctl.nextButton") private var nextButton = true
     @State private var subPosStart: Double = 100
@@ -895,7 +895,7 @@ struct PlayerView: View {
             }
             curFill = fillMode
             landscape = true
-            if !PlayerView.switching { OrientationLock.set(.landscape, force: .landscapeRight) }
+            if !PlayerView.switching { setOrientation(portrait: false) }   // 785 跟随旋转开着时进页横屏后可跟设备转
             // the old view's onDisappear can run after this onAppear (engine fallback / next episode):
             // clear the flag only later, or it forces portrait and a landscape film opens 竖屏
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { PlayerView.switching = false }
@@ -1091,7 +1091,7 @@ struct PlayerView: View {
                     Spacer()
                     progressRow
                     ZStack {
-                        HStack(spacing: 24) { speedMenu; listBtn; Spacer(); audioBtn; subBtn }
+                        HStack(spacing: 24) { if btnSpeed { speedMenu }; listBtn; Spacer(); if btnAudio { audioBtn }; if btnSub { subBtn } }
                         playRow
                     }
                     .padding(.top, 6)
@@ -1101,12 +1101,12 @@ struct PlayerView: View {
                     HStack(alignment: .center) {
                         VStack(spacing: 24) { if rotateButton && !Device.isPad { rotateBtn }; fillBtn }
                         Spacer()
-                        VStack(spacing: 0) { audioBtn; Spacer(minLength: 16); lockBtn; Spacer(minLength: 16); subBtn }
+                        VStack(spacing: 0) { if btnAudio { audioBtn }; Spacer(minLength: 16); lockBtn; Spacer(minLength: 16); if btnSub { subBtn } }
                     }
                     .frame(height: max(180, min(screenSize.height * 0.4, screenSize.height - 2 * videoInset.height - 120)))
                     Spacer(minLength: 0)
                     progressRow
-                    HStack { speedMenu; Spacer(); playRow; Spacer(); listBtn.frame(minWidth: 44) }
+                    HStack { if btnSpeed { speedMenu }; Spacer(); playRow; Spacer(); listBtn.frame(minWidth: 44) }
                         .padding(.top, 10)
                 }
             }
@@ -1205,7 +1205,7 @@ struct PlayerView: View {
                     } label: { moreRow("forward.end", "跳过片头片尾") { Image(systemName: "chevron.down").foregroundStyle(.white.opacity(0.7)) } }
                     moreRow("backward.end", "上一集 / 下一集按钮") { Toggle("", isOn: $nextButton).labelsHidden().accessibilityLabel("上一集 / 下一集按钮") }
                     moreRow("arrow.clockwise", "快退 / 快进按钮") { Toggle("", isOn: $seekButtons).labelsHidden().accessibilityLabel("快退 / 快进按钮") }
-                    Button { closePanel(); snapshot() } label: { moreRow("camera", "截图") { EmptyView() } }
+                    if shotButton { Button { closePanel(); snapshot() } label: { moreRow("camera", "截图") { EmptyView() } } }   // 785
                 }
             }
         }
@@ -1380,8 +1380,9 @@ struct PlayerView: View {
     private func close() { c.stop(); OrientationLock.leavePlayer { dismiss() } }
 
     private func setOrientation(portrait: Bool) {
-        // 跟随重力只在左右横屏之间切换；竖屏只能用旋转按钮或竖版视频进入，切回 App 时不会被手机方向带成竖屏
-        let allowed: UIInterfaceOrientationMask = portrait ? .portrait : .landscape
+        // 785 跟随设备旋转开：横竖都跟随（这里只强制到目标方向，之后转手机跟着转）；
+        // 关：锁在当前横/竖轴，竖屏只能用旋转按钮或竖版视频进入
+        let allowed: UIInterfaceOrientationMask = followRotation ? .allButUpsideDown : (portrait ? .portrait : .landscape)
         OrientationLock.set(allowed, force: portrait ? .portrait : .landscapeRight)
     }
 }

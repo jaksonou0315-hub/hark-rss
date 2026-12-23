@@ -374,10 +374,10 @@ struct TrackMenu550Host: View {
                     MusicSheetSubRow552(title: "编辑标签", icon: "pencil") { center.run(onEdit) }
                 } else {
                     MusicSheetSubRow552(title: "编辑标签", icon: "pencil") {
-                        center.run { MusicEditCenter.shared.show(.track(t)) }
+                        center.run { MusicEditCenter.shared.show(.track(t), white785: item.white781) }   // 785 白页行菜单进编辑弹窗白底，播放页菜单恒深
                     }
                     MusicSheetSubRow552(title: "刮削元数据", icon: "wand.and.stars") {
-                        center.run { MusicEditCenter.shared.show(.scrape(t)) }
+                        center.run { MusicEditCenter.shared.show(.scrape(t), white785: item.white781) }   // 785 同上刮削弹窗
                     }
                 }
                 MusicSheetSubRow552(title: "重新读取标签", icon: "tag") {
