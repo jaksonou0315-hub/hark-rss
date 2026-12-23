@@ -250,7 +250,7 @@ private struct BioFullSheet: View {
         .environment(\.colorScheme, .dark)
         // 605 短简介初始档贴合内容(内层高+导航栏44+底部20, 封顶屏高/3), 长简介先1/3上拉 large;
         // 未量到先屏高/3, 量到后系统动画收紧
-        .sheetSize623(.fixed)   // 623 含导航栈/列表归fixed
+        .sheetSize623(.fixed, corner787: 38)   // 623 含导航栈/列表归fixed
     }
 
     private var detentH605: CGFloat {
@@ -297,7 +297,7 @@ struct ArtistAboutCard: View {
                     Text("来源：" + ([r?.source].compactMap { $0 } + (f.born != nil || f.genres != nil ? ["MusicBrainz"] : [])).joined(separator: " · "))
                         .font(.caption2).foregroundStyle(ink738.opacity(0.45)).padding(.horizontal, 20).padding(.top, 8)
                 }
-                .sheet(isPresented: $full) { BioFullSheet(title: ArtistAlias.display(name), text: t, source: r?.source) }
+                .sheet(isPresented: $full) { BioFullSheet(title: ArtistAlias.display(name), text: t, source: r?.source).sheetSize623(.fixed, corner787: 38) }
             }
         }
         .task(id: name) { r = await MusicBio.artist(name) }
@@ -331,7 +331,7 @@ struct AlbumBlurb: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 20).padding(.top, 16)
-                .sheet(isPresented: $full) { BioFullSheet(title: title, text: t, source: r?.source) }
+                .sheet(isPresented: $full) { BioFullSheet(title: title, text: t, source: r?.source).sheetSize623(.fixed, corner787: 38) }
             }
         }
         .task(id: title + "|" + artist) { r = await MusicBio.album(title, artist: artist) }

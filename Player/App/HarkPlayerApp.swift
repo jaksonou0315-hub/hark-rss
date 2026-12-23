@@ -16,6 +16,12 @@ struct HarkPlayerApp: App {
     @State private var splashHeroTop: CGFloat = 0
 
     init() {
+        // 791 存量跟随旋转迁移：785 前该开关是假开关且旧默认 true，存量 true 不是
+        // 用户为真功能做的选择；首次启动重置为关（保锁定现状），之后用户再打开才生效。
+        if !UserDefaults.standard.bool(forKey: "ctl.followRotation.migrated791") {
+            UserDefaults.standard.set(false, forKey: "ctl.followRotation")
+            UserDefaults.standard.set(true, forKey: "ctl.followRotation.migrated791")
+        }
         ClearBars669.apply() // 669 全局导航/Tab/工具栏透明，无顶底色块
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 800 << 20)
         _ = AppActivity.shared
@@ -44,7 +50,9 @@ struct HarkPlayerApp: App {
                         .transition(.identity)
                         .zIndex(10)
                     } else {
-                        Color.black.ignoresSafeArea()   // 图还没好时的占位，点按直接进首页
+                        // 791 图还没好时不盖黑屏（空库/慢加载曾黑约 2 秒）：首页在下先露，
+                        // 海报墙就绪后淡入；点按仍可跳过开屏。
+                        Color.clear.ignoresSafeArea()
                             .contentShape(Rectangle())
                             .onTapGesture { showSplash = false }
                             .zIndex(10)
@@ -64,20 +72,22 @@ struct HarkPlayerApp: App {
         }
     }
 
-    /// 786 开屏取图：等片库首屏快照/完整片库就绪（最多约 2 秒），
-    /// hero + 16 张海报只读本地缓存；没图、海报不足或用户已点按跳过就直接进首页，不联网等图。
+    /// 786 开屏取图：hero + 16 张海报只读本地缓存；没图、海报不足或用户已点按跳过
+    /// 就直接进首页，不联网等图。791 hero 必须等完整片库 loaded 再选：用首屏快照
+    /// preview 选的 hero 会在完整片库替换后与首页轮播第一张不一致，落位时跳图；
+    /// 等待上限约 2.5 秒，超时/空库直接进首页（占位透明，不黑屏等）。
     @MainActor private func loadSplashImages786() async {
         guard showSplash else { return }
-        for _ in 0..<40 {
-            if library.preview || library.loaded || !library.items.isEmpty { break }
+        for _ in 0..<50 {
+            if library.loaded { break }
             try? await Task.sleep(nanoseconds: 50_000_000)
             if !showSplash { return }
         }
-        guard showSplash, !library.items.isEmpty else { showSplash = false; return }
-        let heroURL = SplashImages786.heroURL786(items: library.items)
+        guard showSplash, library.loaded, !library.items.isEmpty else { showSplash = false; return }
+        let heroURLs = SplashImages786.heroURLs791(items: library.items)
         let frame = SplashImages786.heroFrame786()
         let loaded = await Task.detached(priority: .userInitiated) {
-            SplashImages786.load786(heroURL: heroURL)
+            SplashImages786.load791(heroURLs: heroURLs)
         }.value
         guard showSplash, let loaded else { showSplash = false; return }
         splashPosters = loaded.posters.map { Image(uiImage: $0) }
@@ -125,7 +135,9 @@ struct RootView: View {
     /// 搜索 tab 按归属（全局/音乐/收藏文件白底、播客奶油为浅，电台/有声书深），
     /// 媒体库 tab 看音乐页标记栈（音乐白页/播客奶油浅，歌手专辑详情/电台/有声书深）。
     private var miniLight785: Bool {
-        if music.topDetail785 { return music.miniLight785 }   // 785 推入深色详情页优先于 tab 白底判定
+        // 791 深详情标记只在媒体库 tab 生效：详情留在媒体库栈里切到文件源/服务器/设置/搜索白 tab 时，
+        // 原判定仍按深详情给白字，迷你条白压白；切回媒体库详情仍在栈顶，恢复详情判定。
+        if tab == 0, music.topDetail785 { return music.miniLight785 }
         switch tab {
         case 1, 2, 3: return true
         case 4: return ["library", "music", "favfiles", "podcast"].contains(searchMode593)

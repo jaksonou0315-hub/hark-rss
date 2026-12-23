@@ -98,7 +98,7 @@ struct BookSheet555Host: View {
     var body: some View {
         ZStack {
             if let item = center.item {
-                MusicSheet552(tint: AudiobookSheet555.tint, onClose: { center.close() }) {
+                MusicSheet552(tint: AudiobookSheet555.tint, glass787: true, onClose: { center.close() }) {
                     BookSheet555(book: item.book,
                                  onEdit: item.onEdit, onCover: item.onCover,
                                  onOnlineCover: item.onOnlineCover,
@@ -168,15 +168,8 @@ struct BookSheet555: View {
                 .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 64)
-                .background {
-                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                                      tint: Color.white.opacity(0.12), clear: true)
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.white.opacity(0.18), lineWidth: 0.5)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .sheetGroupGlass()   // 788 白7.5%圆角22无描边（与快捷格一致）
+                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             .buttonStyle(.plain)
         }
@@ -561,9 +554,8 @@ struct Group14_667<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(spacing: 0) { content() }
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(0.08)))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .sheetGroupGlass()   // 788 白7.5%圆角22无描边
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -577,17 +569,17 @@ struct SheetRow667: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon).frame(width: 20)
-                    .foregroundStyle(Color.white.opacity(0.75))
+                    .foregroundStyle(Color.white)
                 Text(title).foregroundStyle(Color.white).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
                 if let trailing {
                     Text(trailing).font(.system(size: 13))
-                        .foregroundStyle(Color.white.opacity(0.45)).lineLimit(1)
+                        .foregroundStyle(Color.white.opacity(0.5)).lineLimit(1)
                 }
                 if chevron {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.35))
+                        .foregroundStyle(Color.white.opacity(0.3))
                 }
             }
             .font(.system(size: 15))
@@ -600,7 +592,7 @@ struct SheetRow667: View {
 
 struct SheetSep667: View {
     var body: some View {
-        Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 46)
+        SheetDivider()   // 788 白10%左距52
     }
 }
 
@@ -617,7 +609,7 @@ struct SleepSheet555: View {
 
     var body: some View {
         MusicSheet552(tint: AudiobookSheet555.tint, size623: .height667(380),
-                      neutral667: true, onClose: onClose) {
+                      neutral667: true, glass787: true, onClose: onClose) {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
                     // 定时进行中副题显示真实剩余（原大倒计时收进副题，380 定高放得下）
@@ -698,9 +690,9 @@ struct SleepSheet555: View {
             }
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity, minHeight: 60)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(on ? 0.16 : 0.08)))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Color.white.opacity(on ? 0.12 : 0.075)))   // 788 sheetGroupGlass 同值
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -749,7 +741,7 @@ struct TocSheet555: View {
             ? Array(book.tracks.indices.reversed())
             : Array(book.tracks.indices)
         MusicSheet552(tint: AudiobookSheet555.tint, size623: .large,
-                      neutral667: true, onClose: onClose) {
+                      neutral667: true, glass787: true, onClose: onClose) {
             SheetHeader667(title: "目录",
                            sub: "\(book.tracks.count) 集 · 已听 " + BookStats.percentText(st.fraction),
                            onDone: onClose) {
@@ -785,7 +777,7 @@ struct TocSheet555: View {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(order.enumerated()), id: \.element) { pos, i in
                                 if pos > 0 {
-                                    Divider().overlay(Color.white.opacity(0.07))
+                                    SheetDivider(inset: 0)
                                         .padding(.leading, 42)
                                 }
                                 tocRow667(i).id(book.tracks[i].id)
@@ -837,7 +829,7 @@ struct TocSheet555: View {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { pos, r in
                         if pos > 0 {
-                            Divider().overlay(Color.white.opacity(0.07)).padding(.leading, 42)
+                            SheetDivider()
                         }
                         markRow667(r.idx, sec: r.sec)
                     }

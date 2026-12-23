@@ -595,7 +595,7 @@ struct MusicHomeView: View {
             }
         }
         .navigationBarBackButtonHidden(!isChannelHome)   // 1.23.530 子页用左上返回回主页、搜索页无返回键(右滑返回)；主页保留系统返回
-        .sheet(isPresented: $showAPI) { MusicAPISettingsView().sheetSize623(.large) }
+        .sheet(isPresented: $showAPI) { MusicAPISettingsView().sheetSize623(.large, corner787: 38) }
         .sheet(isPresented: $showPodMore675) { podMoreSheet675 }
         .navigationDestination(item: $podRoute675) { MusicRouteView(route: $0) }
         // 1.23.556 电台首页弹窗的导入 / 排序 / 播放页（原由电台主页呈现，菜单上移本层后同移）
@@ -676,7 +676,7 @@ struct MusicHomeView: View {
                 > Date().addingTimeInterval(-30 * 86400)
         }.count
         return MusicSheet552(tint: AudiobookSheet555.tint,
-                             onClose: { closeBookHome555() }) {
+                             glass787: true, onClose: { closeBookHome555() }) {
             MusicSheetHead552(title: "有声书",
                               subtitle: "\(Self.countText552(books.count)) 本 · 最近导入 \(recent) 本") {
                 Image(systemName: "book.closed.fill")
@@ -795,7 +795,7 @@ struct MusicHomeView: View {
     private var homeMenuSheet552: some View {
         MusicSheet552(tint: artworkEngine552.current?.primary
                         ?? Color(red: 130 / 255, green: 105 / 255, blue: 82 / 255),
-                      onClose: { closeHomeMenu552() }) {
+                      glass787: true, onClose: { closeHomeMenu552() }) {
             MusicSheetHead552(title: "音乐库",
                               subtitle: "\(Self.countText552(store.musicTracks.count)) 首 · \(Self.countText552(store.albums.count)) 张专辑") {
                 Image(systemName: "music.note")
@@ -917,7 +917,7 @@ struct MusicHomeView: View {
             .filter { !$0.isEmpty }.joined(separator: " · ")
         return MusicSheet552(tint: artworkEngine552.current?.primary
                                ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
-                             onClose: { closeFolderMenu554() }) {
+                             glass787: true, onClose: { closeFolderMenu554() }) {
             MusicSheetHead552(title: folder.title, subtitle: sub) {
                 Image(systemName: folder.k == .music ? "folder.fill" : folder.k.icon)
                     .font(.system(size: 22, weight: .semibold))
@@ -2170,11 +2170,12 @@ struct MusicPlaylistsSection: View {
         .onChange(of: naming) { _, v in if v { name = "" } }
         // 641 新建歌单底部弹窗（623 fit 机制，底 #1f1f22、系统抓手/下滑关闭、
         // 键盘上移系统 sheet 自带）；原 alert 输入功能不变
-        .bookSheet623(isPresented: $naming, size: .fit,
-                      background: { Color.white }) {   // 781 新建歌单弹窗白底深字
+        .bookSheetGlass787(isPresented: $naming, size: .fit) {   // 787 玻璃底圆角38白字
             newSheet641
-                .environment(\.colorScheme, .light)
-                .environment(\.isWhitePage758, true)
+                .environment(\.colorScheme, .dark)
+                .environment(\.isWhitePage758, false)
+                .environment(\.isSheetGlass787, true)
+                .preferredColorScheme(.dark)
                 .dynamicTypeSize(.large)   // 字号锁定
         }
     }
@@ -2184,27 +2185,26 @@ struct MusicPlaylistsSection: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Button("取消") { naming = false }
-                    .font(.system(size: 16)).foregroundStyle(Color.primary.opacity(0.7))
+                    .font(.system(size: 16)).foregroundStyle(Color.white.opacity(0.5))
                     .frame(width: 64, alignment: .leading)
                 Text("新建歌单").font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Color.primary).frame(maxWidth: .infinity)
+                    .foregroundStyle(Color.white).frame(maxWidth: .infinity)
                 Button("创建") {
                     guard !name.trimmed.isEmpty else { return }
                     user.newPlaylist(name)
                     naming = false
                 }
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(name.trimmed.isEmpty ? Color.primary.opacity(0.3) : Color.primary)
+                .foregroundStyle(name.trimmed.isEmpty ? Color.white.opacity(0.3) : Color.white)
                 .disabled(name.trimmed.isEmpty)
                 .frame(width: 64, alignment: .trailing)
             }
             .frame(height: 44)
             TextField("", text: $name,
-                      prompt: Text("歌单名").foregroundStyle(Color.primary.opacity(0.4)))
-                .font(.system(size: 16)).foregroundStyle(Color.primary)
+                      prompt: Text("歌单名").foregroundStyle(Color.white.opacity(0.5)))
+                .font(.system(size: 16)).foregroundStyle(Color.white)
                 .padding(.horizontal, 14).frame(height: 48)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(SourceInk759.card))
+                .sheetGroupGlass()   // 787 白7.5%圆角22无描边
                 .focused($nameFocused641)
                 .submitLabel(.done)
                 .onSubmit {
@@ -2544,7 +2544,7 @@ struct MusicListView: View {
         let hasRed = route == .recent || playlist != nil
         return MusicSheet552(tint: artworkEngine554.current?.primary
                                ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
-                             onClose: { closeMenu554() }) {
+                             glass787: true, onClose: { closeMenu554() }) {
             MusicSheetHead552(title: title, subtitle: meta) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)

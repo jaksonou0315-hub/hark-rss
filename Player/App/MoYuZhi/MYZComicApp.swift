@@ -139,15 +139,21 @@ struct MYZRootView: View {
     /// 书架/我的功能项保留，另加媒体库/文件源/搜索根项（点按退出全屏切根 tab；服务器/设置经媒体库进根菜单）
     @State private var tab490 = 0
     @ObservedObject private var popup579 = MangaPopup579.shared   // 579 弹窗开时藏底栏
+    @State private var showComicSearch790 = false   // 790 底栏搜索按当前态：漫画态只搜漫画
     @Environment(\.dismiss) private var dismiss490
     // 1.23.490 原 TabView 的 UITabBarAppearance 设置随 TabView 一并删除（底部菜单已换共享玻璃胶囊）
     var body: some View {
         Group {
             if tab490 == 0 {
                 // 1.23.575 首页左上返回钮：退出漫画全屏回媒体库（同底栏媒体库项）
-                NavigationStack { ShelfView(onExit575: { HarkRootMenu490.switchTab(0); dismiss490() },
-                                            onOpenMe589: { tab490 = 1 }) }
-                    .environment(\.detailZoomNS, zoomNS)
+                NavigationStack {
+                    ShelfView(onExit575: { HarkRootMenu490.switchTab(0); dismiss490() },
+                              onOpenMe589: { tab490 = 1 })
+                        // 790 阅读频道胶囊只在漫画主页显示，推入子页/切我的页藏
+                        .onAppear { ReadingRoot790.shared.comicAtRoot = true }
+                        .onDisappear { ReadingRoot790.shared.comicAtRoot = false }
+                }
+                .environment(\.detailZoomNS, zoomNS)
             } else {
                 NavigationStack { MeView(onBack589: { tab490 = 0 }) }
             }
@@ -169,8 +175,11 @@ struct MYZRootView: View {
                 HarkRootMenu490.switchTab(3); dismiss490()
             },
         ], dark: popup579.darkBar659,   // 659 我的/作者深底页白字，纸面页深字
-           onSearch: { HarkRootMenu490.switchTab(4); dismiss490() },
+           onSearch: { showComicSearch790 = true },   // 790 漫画态底栏搜索只搜漫画（原跳全局搜索）
            hidden: popup579.bottomBarHidden)   // 579 弹窗+暗幕盖过底栏
+        .fullScreenCover(isPresented: $showComicSearch790) {
+            ComicSearch790().environment(MYZBridge.library)
+        }
         // 574 漫画底栏改影视同款透明清玻璃：去掉 533 纸色70%底衬+上方渐隐（backing 不传），
         // 主胶囊/搜索圆钮只剩 Glass.clear，纸面透过玻璃；659 前恒深字，
         // 我的（海军蓝）/作者（引擎取色）深底上近乎不可见，现按当前页切白字，

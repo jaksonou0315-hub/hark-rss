@@ -91,10 +91,7 @@ struct YUEPhoneHome: View {
 
     private var topBar613: some View {
         HStack {
-            Button { onExit613() } label: {
-                YUECircleIcon(systemName: "chevron.left", foreground: Self.ink612)
-            }
-            .buttonStyle(.plain)
+            GlassCircleButton(systemName: "chevron.left") { onExit613() } // 789 玻璃圆钮44墨#2A1F17
             .accessibilityLabel("返回媒体库")
             Spacer()
         }

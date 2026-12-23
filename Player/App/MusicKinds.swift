@@ -218,7 +218,7 @@ struct MusicBookView: View {
         .overlay {
             if showMenu555, let a = store.album(bid) {
                 MusicSheet552(tint: AudiobookSheet555.tint,
-                              onClose: { closeMenu555() }) {
+                              glass787: true, onClose: { closeMenu555() }) {
                     BookSheet555(book: a,
                                  onEdit: { edit = a },
                                  onCover: { pickPhoto = true },
@@ -228,7 +228,7 @@ struct MusicBookView: View {
             }
             if let t = episode555, let a = store.album(bid) {
                 MusicSheet552(tint: AudiobookSheet555.tint,
-                              onClose: { closeEpisode555() }) {
+                              glass787: true, onClose: { closeEpisode555() }) {
                     EpisodeSheet555(track: t, bookTitle: a.title,
                                     onEdit: { editTrack = t },
                                     run: { runEpisode555($0) })
@@ -236,10 +236,10 @@ struct MusicBookView: View {
                 .id(t.id)
             }
         }
-        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in }.sheetSize623(.large) }
-        .sheet(item: $editTrack) { t in TrackEditSheet(track: t).sheetSize623(.large) }
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in }.sheetSize623(.large, corner787: 38) }
+        .sheet(item: $editTrack) { t in TrackEditSheet(track: t).sheetSize623(.large, corner787: 38) }
         .sheet(isPresented: $onlineCover) {
-            if let a = store.album(bid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
+            if let a = store.album(bid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).sheetSize623(.fixed, corner787: 38) } // 608 无档位短列表补三分之一可上拉
         }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: bid))
         .ignoresSafeArea(edges: .top)
@@ -384,7 +384,7 @@ struct MusicAPISettingsView: View {
                     if let r = result { Text(r).font(.footnote).foregroundStyle(.secondary) }
                 } footer: { Text("正在播放时用当前这首测试，否则用「晴天 - 周杰伦」。") }
             }.glassRows() }.whitePage758()   // 781 自定义接口白底深字（glassRows 认 isWhitePage758 给浅灰行）+字号锁定
-            .presentationBackground { Color.white }   // 781 sheet 呈现底白
+            // 787 不设 presentationBackground（musicSheetGlass），内容白底不变
             .navigationTitle("自定义接口")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

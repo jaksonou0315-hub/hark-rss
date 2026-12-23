@@ -105,8 +105,7 @@ struct TrackMenu550Host: View {
                 if item.playerSheet {
                     // 652 播放页三点菜单按新 HTML：623 fixed 62% 贴底盖底栏、底 #1c1c1f，
                     // 内容内部滚动可上拉 large；歌曲行菜单仍走 MusicSheet552 fit 不变
-                    SystemSheet623(size: .fixed,
-                                   background: Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255),
+                    SystemSheet623(size: .fixed, glass787: true,   // 787 玻璃底圆角38无presentationBackground
                                    onClose: { center.close() }) {
                         ScrollView(showsIndicators: false) {
                             VStack(spacing: 0) { playerContent552(item) }
@@ -117,13 +116,16 @@ struct TrackMenu550Host: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .environment(\.colorScheme, .dark)
-                        .environment(\.isWhitePage758, false)   // 781 播放页菜单恒深底 #1c1c1f，不随打开前白页翻白
+                        .environment(\.isWhitePage758, false)   // 787 玻璃底白字，不随打开前白页翻白
+                        .environment(\.isSheetGlass787, true)
+                        .preferredColorScheme(.dark)
+                        .dynamicTypeSize(.large)   // 字号锁定
                         .foregroundStyle(Color.white)
                     }
                 } else {
                     // 781 把打开时捕获的白页标记传给 MusicSheet552：白页白底深字、深页原深底；
                     // 菜单内头/快捷/分组/行/子行走 MusicSheet552 组件的白分支（粉心见 rowContent552）
-                    MusicSheet552(tint: tint552, onClose: { center.close() }) {
+                    MusicSheet552(tint: tint552, glass787: true, onClose: { center.close() }) {
                         rowContent552(item)
                     }
                     .environment(\.isWhitePage758, item.white781)

@@ -411,8 +411,8 @@ struct EbookDetailView751: View {
                 Spacer()
                 CircleButton751(systemName: "ellipsis") { showOptions = true }
             }
-            .padding(.horizontal, S750(16))
-            .padding(.top, S750(60))
+            .padding(.horizontal, ReaderTop.side791)
+            .padding(.top, ReaderTop.top791)   // 791 顶钮与书架/搜索/首页同行（原 S750(60) 偏上）
             .padding(.bottom, S750(10))
             .background(
                 LinearGradient(colors: [EbookInk750.bg, EbookInk750.bg.opacity(0.85), EbookInk750.bg.opacity(0)],
@@ -609,15 +609,5 @@ private struct DetailHeader751: View {
 private struct CircleButton751: View {
     var systemName: String
     var action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: S750(16), weight: .semibold))
-                .foregroundStyle(EbookInk750.primary)
-                .frame(width: S750(40), height: S750(40))
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.6), lineWidth: 0.5))
-        }
-        .buttonStyle(.plain)
-    }
+    var body: some View { GlassCircleButton(systemName: systemName, action: action) }   // 789 玻璃圆钮44
 }

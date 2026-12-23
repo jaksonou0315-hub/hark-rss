@@ -64,16 +64,4 @@ struct YUECapsuleButtonStyle: ButtonStyle {
     }
 }
 
-/// 44×44 圆形图标钮（详情页返回、书库「＋」），玻璃底
-struct YUECircleIcon: View {
-    let systemName: String
-    var foreground: Color = .primary
-    var body: some View {
-        Image(systemName: systemName)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(foreground)
-            .frame(width: YUECapsuleMetrics.circle, height: YUECapsuleMetrics.circle)
-            .glass(in: Circle())
-            .contentShape(Circle())
-    }
-}
+// 789 YUECircleIcon 已无调用删除，顶钮统一 GlassCircleLabel

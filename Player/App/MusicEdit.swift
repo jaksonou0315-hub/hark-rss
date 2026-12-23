@@ -63,19 +63,19 @@ struct MusicEditHost: ViewModifier {
                 // 785 把入口捕获的白页标记+浅/深环境注入弹窗（musicSheetPage785 据此翻色）；
                 // 在线找封面不在本批范围，恒深色原样，不随白页翻
                 switch s {
-                case .album(let a): MusicAlbumEditSheet(album: a).sheetSize623(.large)
+                case .album(let a): MusicAlbumEditSheet(album: a).sheetSize623(.large, corner787: 38)
                         .environment(\.isWhitePage758, c.white785)
                         .environment(\.colorScheme, c.white785 ? .light : .dark)
-                case .track(let t): MusicTrackEditSheet(track: t).sheetSize623(.large)
+                case .track(let t): MusicTrackEditSheet(track: t).sheetSize623(.large, corner787: 38)
                         .environment(\.isWhitePage758, c.white785)
                         .environment(\.colorScheme, c.white785 ? .light : .dark)
-                case .scrape(let t): MusicScrapeSheet(track: t).sheetSize623(.fixed)
+                case .scrape(let t): MusicScrapeSheet(track: t).sheetSize623(.fixed, corner787: 38)
                         .environment(\.isWhitePage758, c.white785)
                         .environment(\.colorScheme, c.white785 ? .light : .dark)
-                case .onlineCover(let a): CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).sheetSize623(.fixed)
+                case .onlineCover(let a): CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).sheetSize623(.fixed, corner787: 38)
                         .environment(\.isWhitePage758, false)
                         .environment(\.colorScheme, .dark)
-                case .scrapeAlbum(let a): MusicAlbumScrapeSheet(album: a).sheetSize623(.large)
+                case .scrapeAlbum(let a): MusicAlbumScrapeSheet(album: a).sheetSize623(.large, corner787: 38)
                         .environment(\.isWhitePage758, c.white785)
                         .environment(\.colorScheme, c.white785 ? .light : .dark)
                 }

@@ -285,6 +285,7 @@ struct AlbumScrapeResults: View {
         .navigationTitle("搜索专辑")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $q, prompt: "专辑名、歌手")
+        .tint(.primary)   // 791 专辑刮削同手动刮削：取消钮随浅/深环境，不白压白
         .onSubmit(of: .search) { search() }
         .task {
             guard !searched, q.isEmpty else { return }

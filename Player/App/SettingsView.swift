@@ -1159,6 +1159,7 @@ struct StorageDetailView: View {
             if r.id == "海报缓存" { PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset(); continue }
             if r.id == "阅读封面" { ReadingCovers.clearMemory() }
             if r.id == "音乐封面缓存" { ArtworkManager.clearMemory() }
+            if r.id == "MV 缩略图" { MVThumbs.clear(); continue }   // 791 连内存缓存一起清（原只删目录，图还留在内存显）
             if r.id == "阅读在线封面" { BgmImages.clearMemory() }
             if r.id == "清除阅读缓存（合计）" { ReadingCovers.clearMemory(); BgmImages.clearMemory(); ReadingCache.clearAll(); continue }   // 785 合计行
             if r.id == "朗读人声模型" { ReadingKokoro.shared.deleteModel(); continue }

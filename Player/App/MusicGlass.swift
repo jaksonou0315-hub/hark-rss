@@ -37,7 +37,7 @@ private struct MusicSheetPage785: ViewModifier {
     func body(content: Content) -> some View {
         if white785 {
             content.whitePage758()   // 纯白+浅色+标记+深 tint+字号锁定
-                .presentationBackground { Color.white }   // sheet 呈现底白，拖动区不露深灰
+                // 787 不设 presentationBackground（musicSheetGlass），内容白底不变
         } else {
             content.glassPage(music: true)   // 原海军蓝深底不变
                 .environment(\.colorScheme, .dark)

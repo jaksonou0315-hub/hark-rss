@@ -121,16 +121,22 @@ enum SplashImages786 {
         return (min(s.width, s.height) * 1.5, 0)
     }
 
-    @MainActor static func heroURL786(items: [LibraryItem]) -> URL? {
+    /// 791 hero 候选与首页轮播 slide 同口径同顺序：手机 posterHi（TMDB 缓存有才用）
+    /// 优先、poster 兜底；iPad backdrop 优先。原只取 poster，落位后首页换 posterHi 跳图。
+    @MainActor static func heroURLs791(items: [LibraryItem]) -> [URL] {
         let recent = items.sorted { $0.added > $1.added }
         let withArt = recent.filter { $0.poster != nil || $0.backdrop != nil }
-        guard let first = LaunchShuffle.shuffled(withArt.isEmpty ? recent : withArt, salt: 1).first else { return nil }
-        return Device.isPad ? (first.backdrop ?? first.poster) : (first.poster ?? first.backdrop)
+        guard let first = LaunchShuffle.shuffled(withArt.isEmpty ? recent : withArt, salt: 1).first else { return [] }
+        let hi = TMDB.detailsId(first).flatMap { TMDB.cachedDetails(id: $0, tv: first.isTV)?.posterHi }
+        let ordered: [URL?] = Device.isPad ? [first.backdrop, hi, first.poster] : [hi, first.poster, first.backdrop]
+        var out: [URL] = []
+        for u in ordered { if let u, !out.contains(u) { out.append(u) } }
+        return out
     }
 
-    /// 后台读图：hero 本地缓存没有就返回 nil（入口直接进首页，不联网等图）
-    nonisolated static func load786(heroURL: URL?) -> (hero: UIImage, posters: [UIImage])? {
-        guard let heroURL, let hero = PosterCache.readDisk(heroURL) else { return nil }
+    /// 后台读图：hero 候选逐个试本地缓存，都没有就返回 nil（入口直接进首页，不联网等图）
+    nonisolated static func load791(heroURLs: [URL]) -> (hero: UIImage, posters: [UIImage])? {
+        guard let hero = heroURLs.lazy.compactMap({ PosterCache.readDisk($0) }).first else { return nil }
         let posters = verticalPosters786(16)
         guard posters.count >= 8 else { return nil }
         return (hero, posters)

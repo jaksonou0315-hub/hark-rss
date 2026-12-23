@@ -122,21 +122,9 @@ struct YUEContinue612: View {
             .frame(maxWidth: .infinity)
         }
         .overlay(alignment: .topLeading) {   // 626 返回钮固定安全区顶+6、左16，不随滚动
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(EbookHomeInk769.primary)
-                    .frame(width: 42, height: 42)
-                    .background { Circle().fill(.white.opacity(0.45)) }
-                    .overlay(Circle().stroke(.white.opacity(0.8), lineWidth: 1))
-                    .glass(in: Circle(), interactive: true)
-                    .shadow(color: Color(red: 0.314, green: 0.216, blue: 0.118).opacity(0.10),
-                            radius: 6, x: 0, y: 4)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("返回").hit44(1)   // 663 返回钮42扩命中区
-            .padding(.leading, 16).padding(.top, 6)
+            GlassCircleButton(systemName: "chevron.left") { dismiss() }   // 789 玻璃圆钮44
+                .accessibilityLabel("返回")
+                .padding(.leading, 16).padding(.top, 6)
         }
         .background { EbookHomeInk769.bg.ignoresSafeArea() }   // 774 769底#F6EDE0
         .foregroundStyle(EbookHomeInk769.primary)

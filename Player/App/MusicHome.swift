@@ -656,7 +656,7 @@ struct MusicRecentAlbumsView: View {
             if showMenu554 {
                 MusicSheet552(tint: artworkEngine554.current?.primary
                                 ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
-                              onClose: { closeMenu554() }) {
+                              glass787: true, onClose: { closeMenu554() }) {
                     MusicSheetHead552(title: "最近添加专辑",
                                       subtitle: "\(list.count) 张专辑 · 按\(sort.rawValue)排序") {
                         MusicCover(cover: list.first(where: { $0.cover?.isEmpty == false })?.cover,

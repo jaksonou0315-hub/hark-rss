@@ -339,7 +339,7 @@ struct MusicSeriesView: View {
             if showMenu554, let s = MusicSeriesIndex.find(seriesId, in: store.albums) {
                 MusicSheet552(tint: artworkEngine554.current?.primary
                                 ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
-                              onClose: { closeMenu554() }) {
+                              glass787: true, onClose: { closeMenu554() }) {
                     MusicSheetHead552(title: s.title, subtitle: Self.summary(s)) {
                         MusicCover(cover: s.cover, size: 50, corner: 10)
                     }

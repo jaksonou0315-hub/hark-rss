@@ -129,7 +129,7 @@ struct LibraryManageView: View {
     nonisolated private static let protected711: Set<String> = [
         "reading-covers", "reading-files", "reading-translate", "reading-bgm",
         "reading-colorize", "reading-net", "music-artwork", "music-blur", "music-bio",
-        "myz-models", "myz-ai", "myz-scrape", "colorized",
+        "myz-models", "myz-ai", "myz-scrape", "colorized", "mvthumbs",   // 791 补 MV 缩略图（785 只补了存储页 ownRows，这里漏了会重复计数+连带删）
     ]
     nonisolated private static func mediaCacheSize711(_ caches: URL) -> Int64 {
         let fm = FileManager.default

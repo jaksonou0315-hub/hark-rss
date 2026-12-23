@@ -119,7 +119,7 @@ struct BookSheetModifier623<SheetContent: View, Background: View>: ViewModifier 
             sheetContent()
                 .padding(.horizontal, 16)
                 .padding(.top, 24)
-                .modifier(SheetSizeModifier623(size: .fit, background: background))
+                .modifier(SheetSizeModifier623(size: .fit, background: background, cornerRadius623: cornerRadius623))
         case .fixed, .large, .height667:
             sheetContent()
                 .padding(.horizontal, 16)
@@ -144,9 +144,17 @@ extension View {
         modifier(BookSheetModifier623(isPresented: isPresented, size: size,
                                       background: background, sheetContent: content))
     }
+    /// 787 玻璃底 bookSheet：不设 presentationBackground、圆角 38（队列/新建歌单）。
+    func bookSheetGlass787<C: View>(isPresented: Binding<Bool>, size: SheetSize623 = .fit,
+                                    @ViewBuilder content: @escaping () -> C) -> some View {
+        modifier(BookSheetModifier623(isPresented: isPresented, size: size,
+                                      background: Optional<() -> Color>.none,
+                                      sheetContent: content, cornerRadius623: 38))
+    }
     /// 存量 .sheet 内容套三模式（不改呈现点，只换档位口径）。
-    func sheetSize623(_ size: SheetSize623) -> some View {
-        modifier(SheetSizeModifier623<Color>(size: size, background: nil))
+    /// 787 corner787：音乐/有声书弹窗圆角 38（musicSheetGlass），其余默认 28 不变。
+    func sheetSize623(_ size: SheetSize623, corner787: CGFloat = 28) -> some View {
+        modifier(SheetSizeModifier623<Color>(size: size, background: nil, cornerRadius623: corner787))
     }
     func sheetSize623<B: View>(_ size: SheetSize623,
                                @ViewBuilder background: @escaping () -> B) -> some View {
@@ -191,6 +199,15 @@ extension SystemSheet623 where Background == Color {
          @ViewBuilder content: @escaping () -> Content) {
         self.size = size
         self.background = { background }
+        self.onClose = onClose
+        self.content = content
+    }
+    /// 787 玻璃底：不设 presentationBackground（系统液态玻璃）、圆角 38。
+    init(size: SheetSize623, glass787: Bool, onClose: @escaping () -> Void,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.size = size
+        self.background = nil
+        self.cornerRadius623 = 38
         self.onClose = onClose
         self.content = content
     }

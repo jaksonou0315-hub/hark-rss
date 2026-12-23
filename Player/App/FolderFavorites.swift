@@ -703,6 +703,9 @@ struct FavoriteFilesSearchView: View {
             .navigationBarBackButtonHidden(true)   // 518 无返回键，右滑返回
             .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0, path487: $path487) }
             .searchable(text: $q, prompt: "收藏文件夹里的文件名")
+            // 791 白底收藏搜索漏钉 tint：系统取消钮继承根部 .tint(.white) 白压白（同 785 全局搜索修法）
+            .environment(\.colorScheme, .light)
+            .tint(.primary)
             .onChange(of: q) { _, _ in refresh() }
             // search only what is already indexed: crawling every starred folder on open listed hundreds of
             // folders in a row and risked the drives' rate limits (风控). Re-indexing is a deliberate tap.

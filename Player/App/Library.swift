@@ -444,6 +444,13 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// 791 自动扫描关闭保存时撤下整盘 root（收藏的文件夹保留）；root 只由自动扫描加入
+    func removeRoot791(sourceId: UUID) {
+        for f in folders.filter({ $0.sourceId == sourceId && $0.dir.meta["root"] == "1" }) {
+            removeFolder(f)
+        }
+    }
+
     func removeFolder(_ f: LibraryFolder) {
         folders.removeAll { $0.id == f.id }
         items = items.compactMap { item in

@@ -51,8 +51,8 @@ struct EbookSearch752: View {
                 if path752.isEmpty {
                     circleButton("chevron.left") { dismiss() }
                         .accessibilityLabel("返回")
-                        .padding(.leading, S750(16))
-                        .padding(.top, S750(64))
+                        .padding(.leading, ReaderTop.side791)
+                        .padding(.top, ReaderTop.top791)   // 791 顶行与书架/首页对齐
                 }
             }
             .navigationDestination(for: YUEBook.self) { EbookDetailView751(book: $0, onRead: { reading = $0 }) }
@@ -107,7 +107,7 @@ struct EbookSearch752: View {
 
                 // 标题行（和书架一样，右边不放按钮）
                 HStack(alignment: .center, spacing: S750(12)) {
-                    Color.clear.frame(width: S750(40), height: S750(40))   // 返回钮在固定层，占位保标题位置
+                    Color.clear.frame(width: 44, height: 44)   // 791 占位与玻璃钮44等宽（原 S750(40)≈45/40 规格不一）
                     VStack(alignment: .leading, spacing: S750(4)) {
                         Text("搜索")
                             .font(.system(size: S750(24), weight: .bold, design: .serif))
@@ -118,8 +118,8 @@ struct EbookSearch752: View {
                     }
                     Spacer()
                 }
-                .padding(.horizontal, S750(16))
-                .padding(.top, S750(64))
+                .padding(.horizontal, ReaderTop.side791)
+                .padding(.top, ReaderTop.top791)   // 791 标题行与返回钮同行
                 .frame(width: w)
 
                 // 搜索框：在书架数字卡的位置，同宽同高同圆角
@@ -255,16 +255,7 @@ struct EbookSearch752: View {
     }
 
     private func circleButton(_ systemName: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: S750(16), weight: .semibold))
-                .foregroundStyle(EbookInk750.primary)
-                .frame(width: S750(40), height: S750(40))
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.6), lineWidth: 0.5))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
+        GlassCircleButton(systemName: systemName, action: action)   // 789 玻璃圆钮44
     }
 
 }

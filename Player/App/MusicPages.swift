@@ -195,6 +195,7 @@ struct MusicAlbumView: View {
     @ObservedObject private var job = MusicScrapeJob.shared
     @State private var pickCover = false
     @State private var shown = false
+    @State private var darkArt791 = true   // 791 封面背景明暗（顶栏/迷你条跟随，亮封面黑图标）
     @State private var scroll = ArtistHeaderScroll()      // 1.23.252 补 和歌手页同一套滚动 / 收起组件
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selecting = false
@@ -268,7 +269,10 @@ struct MusicAlbumView: View {
         // 745 用户接入：一行 artworkBackground(封面字符串)，本地封面走 ArtworkManager 真图；
         // colorScheme 由它覆盖，字色用 .primary。
         .foregroundStyle(.primary)
-        .artworkBackground(store.album(aid)?.cover)
+        .artworkBackground(store.album(aid)?.cover) { dark in
+            darkArt791 = dark
+            MusicPresence.shared.setDetailLight791(light: !dark)   // 791 亮封面迷你条深字
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .hideTopEdge()
@@ -307,7 +311,7 @@ struct MusicAlbumView: View {
             Button("好", role: .cancel) {}
         } message: { Text(job.result ?? "") }
         .sheet(isPresented: $pickCover) {
-            if let a = store.album(aid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
+            if let a = store.album(aid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).sheetSize623(.fixed, corner787: 38) } // 608 无档位短列表补三分之一可上拉
         }
         .overlay {
             // 1.23.552 专辑页 ⋯ 统一底部弹窗（原系统 sheet）
@@ -332,7 +336,7 @@ struct MusicAlbumView: View {
         // artworkBackground 仍按封面明暗覆写内容 colorScheme，背景设计不动。
         .environment(\.isWhitePage758, false)
         .environment(\.colorScheme, .dark)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarColorScheme(darkArt791 ? .dark : .light, for: .navigationBar)   // 791 亮封面顶栏黑图标，不再钉死深色白压浅
     }
 
     // MARK: 1.23.275 抽出来的标题块 / 按钮行 / 曲目卡（手机单栏和 iPad 两栏共用）
@@ -630,7 +634,7 @@ struct MusicAlbumMoreSheet: View {
     // 552 统一浮动弹窗：圆角 38、左右底距 8、抓手下滑关闭，一屏看完。
     var body: some View {
         MusicSheet552(tint: Color(white: 0.16),   // 745 不再读引擎主色（会是上一页颜色），菜单仍深底
-                      onClose: onClose) {
+                      glass787: true, onClose: onClose) {
                 header549
                 quickRow549
                 if open == "playlist" { playlistExpand549 }
@@ -890,6 +894,7 @@ struct MusicArtistView: View {
 
     /// 1.23.25 仿 Apple Music：热门歌曲 / 专辑 / 单曲·EP 三个分段
     @State private var photo: String?
+    @State private var darkArt791 = true   // 791 歌手照背景明暗（顶栏/迷你条跟随）
     // 1.23.252 补 歌手页 Cinematic：滚动位置放独立小对象（只有背景 / 顶栏读它，整页不跟着每帧重算）；模糊背景按图片缓存
     @State private var scroll = ArtistHeaderScroll()
     @State private var shown = false
@@ -1015,7 +1020,10 @@ struct MusicArtistView: View {
         // 745 用户接入：一行 artworkBackground(歌手照字符串，缺失兜底首张专辑封面)；
         // colorScheme 由它覆盖，字色用 .primary。
         .foregroundStyle(.primary)
-        .artworkBackground(heroCover)
+        .artworkBackground(heroCover) { dark in
+            darkArt791 = dark
+            MusicPresence.shared.setDetailLight791(light: !dark)   // 791 亮歌手照迷你条深字
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1038,8 +1046,8 @@ struct MusicArtistView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .hideTopEdge()
         .task(id: name) { photo = await ArtistPhotoStore.photo(ArtistAlias.canon(name)) }
-        .sheet(isPresented: $merging) { ArtistMergeSheet(name: name).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
-        .sheet(isPresented: $photoPick) { ArtistPhotoSheet(name: ArtistAlias.display(name)) { u in ArtistPhotoStore.set(ArtistAlias.canon(name), u); photo = u }.sheetSize623(.fixed) }
+        .sheet(isPresented: $merging) { ArtistMergeSheet(name: name).sheetSize623(.fixed, corner787: 38) } // 608 无档位短列表补三分之一可上拉
+        .sheet(isPresented: $photoPick) { ArtistPhotoSheet(name: ArtistAlias.display(name)) { u in ArtistPhotoStore.set(ArtistAlias.canon(name), u); photo = u }.sheetSize623(.fixed, corner787: 38) }
         // 1.23.548 取消合并确认：名字串放弹窗正文（菜单行只写「取消合并…」白字，不删文件）
         .confirmationDialog("取消合并？", isPresented: $confirmUnmerge548, titleVisibility: .visible) {
             Button("取消合并") { alias.split(name) }
@@ -1063,7 +1071,7 @@ struct MusicArtistView: View {
         // 歌手照取色后 artworkBackground 按明暗覆写内容 colorScheme，背景设计不动。
         .environment(\.isWhitePage758, false)
         .environment(\.colorScheme, .dark)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarColorScheme(darkArt791 ? .dark : .light, for: .navigationBar)   // 791 亮封面顶栏黑图标，不再钉死深色白压浅
     }
 
     // MARK: 1.23.552 歌手页 ⋯ 底部弹窗（用户代码包 2_歌手页 / 3_编辑歌手信息）
@@ -1073,7 +1081,7 @@ struct MusicArtistView: View {
     // 「N 个名字」，名字串进确认弹窗），删除全部源文件唯一红字垫底+说明小字。
     private func menuSheet552(name: String, all: [MusicTrack], albumCount: Int, cover: String?) -> some View {
         // 745 不再喂共享引擎，菜单 tint 不读引擎主色（会是上一页颜色），改中性深灰
-        return MusicSheet552(tint: Color(white: 0.16), onClose: { closeMenu548() }) {
+        return MusicSheet552(tint: Color(white: 0.16), glass787: true, onClose: { closeMenu548() }) {
             if editOpen548 {
                 editSheet552(name: name, all: all, cover: cover)
             } else {
@@ -1678,7 +1686,7 @@ struct MusicArtistSongsView: View {
             ?? Color(red: 70 / 255, green: 88 / 255, blue: 60 / 255)
         let isRadio = list.contains(where: RadioStore.isRadio)
         let allCached = !list.isEmpty && list.allSatisfy { offline546.isCached($0) }
-        return MusicSheet552(tint: tint552, onClose: { closeMenu546() }) {
+        return MusicSheet552(tint: tint552, glass787: true, onClose: { closeMenu546() }) {
             MusicSheetHead552(title: played ? "常听歌曲" : "热门歌曲",
                               subtitle: "\(ArtistAlias.display(name)) · \(list.count) 首") {
                 MusicCover(cover: cover, size: 50, corner: 10, gen: (name, ""))
@@ -2261,14 +2269,17 @@ struct NowPlayingView: View {
             }
             .modifier(MusicDeleteHost())
             .modifier(MusicEditHost())
-            .sheetSize623(.large)   // 623 前往页大弹窗
+            .sheetSize623(.large, corner787: 38)   // 623 前往页大弹窗
         }
-        .sheet(item: $scrape) { MusicScrapeSheet(track: $0).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
+        .sheet(item: $scrape) { MusicScrapeSheet(track: $0).sheetSize623(.fixed, corner787: 38) } // 608 无档位短列表补三分之一可上拉
         // 651 播放队列弹窗按 HTML：623 fixed 62% 贴底盖底栏、底 #1c1c1f，
         // 粉色仅此弹窗（用户 2026-12-21 批准照加，不扩散到其他音乐页）
-        .bookSheet623(isPresented: $showQueue, size: .fixed,
-                      background: { Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255) }) {
+        .bookSheetGlass787(isPresented: $showQueue, size: .fixed) {   // 787 玻璃底圆角38
             queueSheet651
+                .environment(\.colorScheme, .dark)
+                .environment(\.isSheetGlass787, true)
+                .preferredColorScheme(.dark)
+                .dynamicTypeSize(.large)   // 字号锁定
                 .modifier(MusicDeleteHost())
                 .modifier(MusicEditHost())
         }
@@ -2348,7 +2359,7 @@ struct NowPlayingView: View {
                         .lineLimit(1)
                     Text([ArtistAlias.display(t.artist), t.album]
                             .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.55))
+                        .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.5))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
@@ -2358,8 +2369,8 @@ struct NowPlayingView: View {
             .frame(minHeight: 60)
             .background {
                 if playing651 {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(Color.white.opacity(0.075))   // 787 sheetGroupGlass 同值
                 }
             }
             .contentShape(Rectangle())

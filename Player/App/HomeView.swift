@@ -837,8 +837,8 @@ struct HomeView: View {
     @EnvironmentObject var router: PlaybackRouter
     @ObservedObject private var marks = ItemMarks.shared
     @State private var showFolders = false
-    @State private var showMYZComic = false   // 1.23.250 墨与纸漫画
-    @State private var showYue = false        // 1.23.251 阅（电子书）
+    @State private var showReading790 = false   // 790 阅读频道（电子书/漫画共用入口，顶部胶囊切换）
+    @AppStorage("reading.mode790") private var readingMode790 = ReadingMode790.ebook.rawValue
     @State private var showPending = false
     @State private var resumeTick = 0
     @State private var contDirty = false
@@ -955,8 +955,8 @@ struct HomeView: View {
             }
             .navigationDestination(for: ReadingRoute.self) { r in
                 switch r {
-                case .home: YUEEbookChannel()    // 1.23.251 阅原版（正常从右上角按钮全屏打开，不走这里）
-                case .comic: MYZComicChannel()   // 1.23.250 墨与纸原版（正常从右上角按钮全屏打开，不走这里）
+                case .home: ReadingChannel790(initial: .ebook)   // 790 阅读频道电子书态（功能数据与漫画分开）
+                case .comic: ReadingChannel790(initial: .comic)  // 790 阅读频道漫画态
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readingOpenMusic)) { _ in
@@ -965,8 +965,9 @@ struct HomeView: View {
                 path.append(ShelfRoute.music)
             }
             .sheet(isPresented: $showFolders) { LibraryFoldersView().sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
-            .fullScreenCover(isPresented: $showMYZComic) { MYZComicChannel() }
-            .fullScreenCover(isPresented: $showYue) { YUEEbookChannel() }
+            .fullScreenCover(isPresented: $showReading790) {
+                ReadingChannel790(initial: ReadingMode790(rawValue: readingMode790) ?? .ebook)
+            }
             .sheet(isPresented: $showPending) { PendingMatchView().environmentObject(library).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
             // progress only feeds the 继续观看 row: refresh that row alone, and not at all while the player is up
             .onReceive(NotificationCenter.default.publisher(for: .resumeChanged).throttle(for: .seconds(3), scheduler: RunLoop.main, latest: true)) { _ in
@@ -1027,20 +1028,13 @@ struct HomeView: View {
             }
             .glass(in: Circle(), interactive: true)
             .accessibilityLabel("音乐")
-            // 1.23.185 阅读（漫画 + 电子书）：单独的通道，进出不重排媒体库首页
-            // 1.23.251 「阅」原版电子书 App：全屏打开（它自带 TabView + NavigationStack）
-            Button { ReadingNav.fromReading = true; showYue = true } label: {
+            // 790 阅读频道：电子书/漫画共用一个入口全屏打开，里面顶部胶囊切换，
+            // 两边功能/数据/搜索/收藏/阅读器全分开不合并；打开回到上次看的那一态。
+            Button { ReadingNav.fromReading = true; showReading790 = true } label: {
                 Image(systemName: "book").font(.headline).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)
-            .accessibilityLabel("电子书")
-            // 1.23.248 漫画：单独的分类，和电子书分开
-            // 1.23.250 墨与纸原版漫画 App：全屏打开（它自带 TabView + NavigationStack，不能压进媒体库的导航栈）
-            Button { showMYZComic = true } label: {
-                Image(systemName: "book.pages").font(.headline).frame(width: 44, height: 44)
-            }
-            .glass(in: Circle(), interactive: true)
-            .accessibilityLabel("漫画")
+            .accessibilityLabel("阅读")
             LockedMenu {
                 // 1.23.50 整理：扫描 → 整理
                 Section {

@@ -779,7 +779,13 @@ struct PlayerView: View {
                 }.allowsHitTesting(false)
             }
             GeometryReader { g in
-                gestures.onAppear { screenSize = g.size }.onChange(of: g.size) { _, v in screenSize = v; c.engine.applyFill(curFill, screen: v) }
+                gestures.onAppear { screenSize = g.size }.onChange(of: g.size) { _, v in
+                    screenSize = v
+                    // 791 旧播放器跟随旋转半接补齐（同 CPPlayerScreen 785）：转到竖/横后同步 landscape，
+                    // 旋转钮文案/下一次方向才对；原只改了 setOrientation 的 mask 没同步状态
+                    if followRotation, !Device.isPad, v.width > 0, v.height > 0 { landscape = v.width >= v.height }
+                    c.engine.applyFill(curFill, screen: v)
+                }
             }
             .ignoresSafeArea()
             if let h = levelHUD {
@@ -901,8 +907,9 @@ struct PlayerView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { PlayerView.switching = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            // 切回 App（控制中心/通知中心/其他 App）后保持原来的方向，并重新铺一次画面
-            setOrientation(portrait: !landscape)
+            // 切回 App 后保持原来的方向，并重新铺一次画面；791 跟随旋转开着时不强制
+            // （原半接：回 App 无条件 setOrientation 把已转好的竖屏拽回横屏，同 CP force:false 口径）
+            setOrientation(portrait: !landscape, force: !followRotation)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { c.engine.applyFill(curFill, screen: screenSize) }
         }
         .onDisappear { c.stop(); if !PlayerView.switching { OrientationLock.set(.portrait, force: .portrait) } }
@@ -1379,11 +1386,12 @@ struct PlayerView: View {
     private func flash(_ s: String) { c.toast = s }
     private func close() { c.stop(); OrientationLock.leavePlayer { dismiss() } }
 
-    private func setOrientation(portrait: Bool) {
+    private func setOrientation(portrait: Bool, force: Bool = true) {
         // 785 跟随设备旋转开：横竖都跟随（这里只强制到目标方向，之后转手机跟着转）；
-        // 关：锁在当前横/竖轴，竖屏只能用旋转按钮或竖版视频进入
+        // 关：锁在当前横/竖轴，竖屏只能用旋转按钮或竖版视频进入。
+        // 791 force=false（切回 App 且跟随开）只放开 mask 不强制方向。
         let allowed: UIInterfaceOrientationMask = followRotation ? .allButUpsideDown : (portrait ? .portrait : .landscape)
-        OrientationLock.set(allowed, force: portrait ? .portrait : .landscapeRight)
+        OrientationLock.set(allowed, force: force ? (portrait ? .portrait : .landscapeRight) : nil)
     }
 }
 

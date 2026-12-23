@@ -863,7 +863,7 @@ struct SourceEditor: View {
                         }
                     } footer: {
                         if showAdvanced {
-                            Text("自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个来源加入媒体库并扫描（已开着的要关掉再打开保存才会重新整盘加入）。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。")
+                            Text("自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个来源加入媒体库并扫描（已开着的要关掉再打开保存才会重新整盘加入；关掉保存会把整盘从媒体库撤下，收藏的文件夹保留）。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。")
                         }
                     }
                 }
@@ -966,7 +966,7 @@ struct SourceEditor: View {
                 // 高级折叠卡：DisclosureGroup 内部行不是 SettingsSection 直接子视图，
                 // 自动分隔线够不到，内部 CardDivider687 保留
                 SettingsSection(footer: showAdvanced
-                                    ? "自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个来源加入媒体库并扫描（已开着的要关掉再打开保存才会重新整盘加入）。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。"
+                                    ? "自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个来源加入媒体库并扫描（已开着的要关掉再打开保存才会重新整盘加入；关掉保存会把整盘从媒体库撤下，收藏的文件夹保留）。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。"
                                     : nil,
                                 dividerInset: 16) {
                     DisclosureGroup(isExpanded: $showAdvanced) {
@@ -1180,11 +1180,18 @@ struct SourceEditor: View {
         if autoScanNow {
             LibraryStore.shared.addRoot(source: source)
         }
+        // 791 自动扫描关不撤整盘修：本次由开改关保存，撤下整盘 root（原只改开关，
+        // 整盘仍在媒体库继续被扫）；收藏的文件夹不受影响。存量假开关开着但从没
+        // 整盘加入的，关掉时无 root 可撤、无副作用。
+        let autoScanOff791 = initialAutoScan785 == true && source.extra["autoScan"] != "1"
+        if autoScanOff791 {
+            LibraryStore.shared.removeRoot791(sourceId: source.id)
+        }
         // 1.23.47：网盘还没有选过任何目录 → 先选目录（参考用户录屏），选完再关
         // 785 本次已整盘加入自动扫描的，不再弹选目录
         let picked = FolderFavorites.shared.items.contains { $0.sourceId == source.id && $0.dir != nil }
             || MusicStore.allFolders.contains { $0.sourceId == source.id }
-        if !autoScanNow, !source.kind.isMediaServer, source.kind != .local, source.isLoggedIn, !picked {
+        if !autoScanNow, !autoScanOff791, !source.kind.isMediaServer, source.kind != .local, source.isLoggedIn, !picked {   // 791 刚关自动扫描不弹选目录
             if isNew { pendingSuccess705 = .success(name: source.name, sourceID: source.id) }
             pickDirs = true
             return

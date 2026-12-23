@@ -235,6 +235,7 @@ struct BookEditSheet: View {
                 year = book.year.map(String.init) ?? ""
             }
         }
+        .dynamicTypeSize(.large)   // 791 有声书表单字号锁定，不跟系统文字大小变
     }
 }
 
@@ -296,6 +297,7 @@ struct BookInfoSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
+        .dynamicTypeSize(.large)   // 791 字号锁定
     }
 }
 
@@ -431,7 +433,7 @@ struct AudiobookHome: View {
         }
         .onAppear { Task { await AudiobookTint.shared.update(hero?.cover) } }
         .onChange(of: hero?.cover) { _, c in Task { await AudiobookTint.shared.update(c) } }
-        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in }.sheetSize623(.large) }
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in }.sheetSize623(.large, corner787: 38) }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: coverFor ?? ""))
         .task { await AudiobookImport.autoCheck() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -993,7 +995,7 @@ struct AudiobookNowPlayingView: View {
             if showMore555 {
                 MusicSheet552(tint: AudiobookSheet555.tint, size623: .height667(330),
                               neutral667: true,
-                              onClose: { closeMore555() }) {
+                              glass787: true, onClose: { closeMore555() }) {
                     playerSheet555(t, book: book, idx: idx, total: total)
                 }
             }
@@ -1023,10 +1025,10 @@ struct AudiobookNowPlayingView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: toastTrack667)
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto555, bookId: book?.id ?? ""))
-        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t).sheetSize623(.fixed) } } // 608 无档位短列表补三分之一可上拉
+        .sheet(isPresented: $showTranscript) { if let t { TranscriptSheet(track: t).sheetSize623(.fixed, corner787: 38) } } // 608 无档位短列表补三分之一可上拉
         .task(id: jobKey) { savedLines = t.flatMap { TranscriptJob.saved($0.id) } ?? [] }
-        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book).sheetSize623(.fixed) } } // 608 无档位短列表补三分之一可上拉
-        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in }.sheetSize623(.large) }
+        .sheet(isPresented: $showInfo) { if let book { BookInfoSheet(book: book).sheetSize623(.fixed, corner787: 38) } } // 608 无档位短列表补三分之一可上拉
+        .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in }.sheetSize623(.large, corner787: 38) }
         .sheet(item: $goto) { g in
             NavigationStack {
                 MusicRouteView(route: g.route)
@@ -1035,7 +1037,7 @@ struct AudiobookNowPlayingView: View {
             }
             .modifier(MusicDeleteHost())
             .modifier(MusicEditHost())
-            .sheetSize623(.large)   // 623 前往页大弹窗
+            .sheetSize623(.large, corner787: 38)   // 623 前往页大弹窗
         }
     }
 
@@ -1961,6 +1963,7 @@ struct TranscriptSheet: View {
             }
             .task { saved = TranscriptJob.saved(track.id) }
         }
+        .dynamicTypeSize(.large)   // 791 字号锁定
     }
 }
 
@@ -2036,6 +2039,7 @@ struct TrackEditSheet: View {
                 narrator = track.artist == "未知歌手" ? "" : track.artist
             }
         }
+        .dynamicTypeSize(.large)   // 791 字号锁定
     }
 }
 

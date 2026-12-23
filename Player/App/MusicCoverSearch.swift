@@ -304,6 +304,12 @@ struct CoverPickerView: View {
                 }
                 .padding(16)
             }
+            // 791 表单弹窗不透明底：787 起不设 presentationBackground 露系统玻璃，
+            // 本页原无任何背景、内容浮在玻璃上透出下层；补海军蓝不透明底（恒深色原口径）+字号锁定
+            .glassPage(music: true)
+            .environment(\.colorScheme, .dark)
+            .tint(.white)
+            .dynamicTypeSize(.large)
             .navigationTitle("选择封面")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }

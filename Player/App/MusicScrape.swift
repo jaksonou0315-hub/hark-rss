@@ -512,6 +512,8 @@ struct MusicScrapeResults: View {
             ToolbarItem(placement: .confirmationAction) { Button("返回") { back() } }
         }
         .searchable(text: $q, prompt: "歌名、歌手")
+        // 791 手动刮削漏钉 tint：白页进时取消钮继承根部白 tint 白压白；primary 随宿主注入的浅/深环境翻色
+        .tint(.primary)
         .onSubmit(of: .search) { search() }
         .disabled(applying)
         .overlay { if applying { ProgressView("正在写入").padding(20).background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous), clear: true) } } }

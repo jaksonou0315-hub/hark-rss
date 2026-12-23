@@ -108,9 +108,7 @@ enum EbookText750 {
 enum HeroMetrics750 {
     static let imageAspect: CGFloat = 521.0 / 390.0
     static var titleTop: CGFloat { S750(88) }
-    static var bellCenterY: CGFloat { S750(82) }
     static var bellSize: CGFloat { S750(36) }
-    static var bellTrailing: CGFloat { S750(9) }
     static var shelfTop: CGFloat { S750(196) }     // 和书架页数字卡同一位置
     static var shelfHeight: CGFloat { S750(72) }    // 和书架页数字卡同高
     static var imageShift: CGFloat { S750(44) }     // 头图上移量，两页一致
@@ -234,9 +232,9 @@ struct EbookHeroHeader750: View {
                 HStack {
                     Spacer()
                     BellButton750(action: onBell)
-                        .padding(.trailing, HeroMetrics750.bellTrailing)
+                        .padding(.trailing, ReaderTop.side791)   // 791 右边距与左上返回钮同为 16（原 bellTrailing≈10）
                 }
-                .offset(y: S750(82) - S750(17))
+                .offset(y: ReaderTop.top791)   // 791 与左上返回钮同行（安全区+6，原 offset 约 70 错位）
 
                 ShelfCard750(count: shelfCount, action: onShelf)
                     .padding(.horizontal, EbookSize750.margin)
@@ -251,17 +249,9 @@ struct EbookHeroHeader750: View {
 struct BellButton750: View {
     var action: () -> Void
     var body: some View {
-        Button(action: action) {
-            // 无通知数据，铃铛会误导成消息入口；本钮实际是更多菜单，图标改三点
-            Image(systemName: "ellipsis")
-                .font(.system(size: S750(16), weight: .medium))
-                .foregroundStyle(EbookHomeInk769.primary)
-                .frame(width: S750(34), height: S750(34))
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.6), lineWidth: 0.5))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("更多")
+        // 789 无通知数据，铃铛会误导成消息入口；本钮实际是更多菜单，图标三点玻璃圆钮44
+        GlassCircleButton(systemName: "ellipsis", action: action)
+            .accessibilityLabel("更多")
     }
 }
 

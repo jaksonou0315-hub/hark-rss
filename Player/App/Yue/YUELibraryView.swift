@@ -61,8 +61,13 @@ struct YUELibraryView: View {
                 NavigationSplitView {
                     sidebar
                 } detail: {
-                    NavigationStack { content }
-                        .environment(\.detailZoomNS, zoomNS)
+                    NavigationStack {
+                        content
+                            // 790 iPad 同口径：胶囊只在书架根页显示，推入详情藏
+                            .onAppear { ReadingRoot790.shared.ebookAtRoot = true }
+                            .onDisappear { ReadingRoot790.shared.ebookAtRoot = false }
+                    }
+                    .environment(\.detailZoomNS, zoomNS)
                 }
                 .environment(\.colorScheme, .light)   // 1.23.444 奶油底配浅色（详情页自带深色覆盖）
             } else {
@@ -188,7 +193,8 @@ struct YUELibraryView: View {
             v.navigationTitle((shelf ?? .all).rawValue)
                 .searchable(text: $query, prompt: "书名或作者")
                 .toolbar {
-                    Menu { addMenuItems } label: { Image(systemName: "plus") }
+                    // 791 iPad ＋钮与手机同规格玻璃圆钮44（原系统小 plus 图标）
+                    Menu { addMenuItems } label: { GlassCircleLabel(systemName: "plus") }
                         .accessibilityLabel("添加书籍")
                 }
         } else {
@@ -220,7 +226,7 @@ struct YUELibraryView: View {
             .frame(height: YUECapsuleMetrics.height)
             .background(Color(.tertiarySystemFill), in: Capsule())
             Menu { addMenuItems } label: {
-                YUECircleIcon(systemName: "plus", foreground: .yueAccent)
+                GlassCircleLabel(systemName: "plus")   // 789 玻璃圆钮44
             }
             .accessibilityLabel("添加书籍")
         }
@@ -237,6 +243,9 @@ struct YUELibraryView: View {
             YUEPhoneHome(onRead: { homeReading = $0 },
                          onExit613: onExit613,
                          onOpenRoute613: { phonePath613.append($0) })
+                // 790 阅读频道胶囊只在电子书主页显示，推入子页藏
+                .onAppear { ReadingRoot790.shared.ebookAtRoot = true }
+                .onDisappear { ReadingRoot790.shared.ebookAtRoot = false }
                 .navigationDestination(for: YUEBook.self) { EbookDetailView751(book: $0, onRead: { homeReading = $0 }) }
                 .navigationDestination(for: YUEBookRoute.self) { r in
                     EbookDetailView751(book: r.book, onRead: { homeReading = $0 }).readingZoomDestination(r.src)
@@ -279,7 +288,7 @@ struct YUELibraryView: View {
     private var gridView: some View {
         // 1.23.258：iPhone 固定一行 3 本（三等分），iPad 仍为自适应列
         let columns = isPad
-            ? [GridItem(.adaptive(minimum: 124), spacing: 24)]
+            ? [GridItem(.adaptive(minimum: 124, maximum: 150), spacing: 24)]   // 791 iPad 封面封顶150，不随容器撑大
             : Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3)
         return LazyVGrid(columns: columns, alignment: .leading, spacing: isPad ? 25 : 16) {
             ForEach(shown) { b in

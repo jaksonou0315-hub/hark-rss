@@ -26,13 +26,20 @@ struct MusicSheet552<Content: View>: View {
     var cream614: Bool = false   // 614 电子书三点菜单奶油实底（2.html），默认深色不变
     var size623: SheetSize623 = .fit
     var neutral667: Bool = false   // 667 有声书播放页弹窗中性深底不用紫、圆角22
+    var glass787: Bool = false     // 787 音乐/788 有声书：MusicSheetStyle 玻璃底（无 presentationBackground、圆角38、白字）
     var onClose: () -> Void
     @ViewBuilder var content: () -> Content
     @Environment(\.isWhitePage758) private var whitePage758
     /// 781 音乐白页菜单白底深字；电子书 cream614 奶油、有声书 neutral667 深底优先，不被白标记带偏
-    private var white781: Bool { whitePage758 && !cream614 && !neutral667 }
+    private var white781: Bool { whitePage758 && !cream614 && !neutral667 && !glass787 }
 
     var body: some View {
+        if glass787 {
+            // 787/788 玻璃底：不设 presentationBackground，系统液态玻璃；深色环境保白字可读
+            SystemSheet623(size: size623, glass787: true, onClose: onClose) {
+                sheetContent781
+            }
+        } else {
         SystemSheet623(size: size623, background: {
             ZStack {
                 if neutral667 {
@@ -53,12 +60,13 @@ struct MusicSheet552<Content: View>: View {
         }, cornerRadius623: neutral667 ? 22 : 28, onClose: onClose) {
             sheetContent781
         }
+        }
     }
 
     @ViewBuilder private var sheetContent781: some View {
         // 781 白/奶油菜单字号锁定不跟系统文字大小变；深底（有声书/电台）保持原缩放不锁
-        if cream614 || white781 {
-            sheetStack781.dynamicTypeSize(.large)
+        if cream614 || white781 || glass787 {
+            sheetStack781.dynamicTypeSize(.large)   // 字号锁定不跟系统文字大小变
         } else {
             sheetStack781
         }
@@ -73,6 +81,8 @@ struct MusicSheet552<Content: View>: View {
             .frame(maxWidth: .infinity)
             .environment(\.colorScheme, (cream614 || white781) ? .light : .dark)
             .environment(\.isWhitePage758, white781)   // 781 把白分支明确传给菜单子组件；奶油/深底传 false 不串色
+            .environment(\.isSheetGlass787, glass787)   // 787 子组件切玻璃分组/分隔/字色
+            .preferredColorScheme(glass787 ? .dark : nil)   // 787 白页上玻璃也走深色，白字可读
             .foregroundStyle(cream614 ? Color.ink623 : (white781 ? SourceInk759.primary : Color.white))
     }
 }
@@ -84,6 +94,7 @@ struct MusicSheetHead552<Leading: View>: View {
     var onBack: (() -> Void)? = nil
     @ViewBuilder var leading: () -> Leading
     @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    @Environment(\.isSheetGlass787) private var glass787   // 787 玻璃分组白7.5%无描边/分隔SheetDivider/副字白50箭头白30
     
     var body: some View {
         HStack(spacing: 12) {
@@ -106,7 +117,7 @@ struct MusicSheetHead552<Leading: View>: View {
                     .lineLimit(1).minimumScaleFactor(0.7)
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 13)).foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(0.6))
+                        .font(.system(size: 13)).foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(glass787 ? 0.5 : 0.6))
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
@@ -127,6 +138,7 @@ struct MusicSheetQuick552: View {
     var pinkHeart652 = false
     var action: () -> Void
     @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    @Environment(\.isSheetGlass787) private var glass787   // 787 玻璃分组白7.5%无描边/分隔SheetDivider/副字白50箭头白30
     
     var body: some View {
         Button(action: action) {
@@ -141,7 +153,10 @@ struct MusicSheetQuick552: View {
             .frame(maxWidth: .infinity)
             .frame(height: 64)
             .background {
-                if white781 {
+                if glass787 {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(Color.white.opacity(open ? 0.12 : 0.075))   // 787 sheetGroupGlass 同值无描边
+                } else if white781 {
                     // 781 白底快捷格浅灰实底，展开态略深，无玻璃
                     RoundedRectangle(cornerRadius: flat652 ? 14 : 16, style: .continuous)
                         .fill(open ? Color.black.opacity(0.08) : SourceInk759.card)
@@ -154,7 +169,9 @@ struct MusicSheetQuick552: View {
                 }
             }
             .overlay {
-                if white781 {
+                if glass787 {
+                    EmptyView()   // 787 分组无描边
+                } else if white781 {
                     RoundedRectangle(cornerRadius: flat652 ? 14 : 16, style: .continuous)
                         .strokeBorder(SourceInk759.cardLine, lineWidth: 0.5)
                 } else if !flat652 {
@@ -162,7 +179,7 @@ struct MusicSheetQuick552: View {
                         .stroke(Color.white.opacity(0.18), lineWidth: 0.5)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: flat652 ? 14 : 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: glass787 ? 22 : (flat652 ? 14 : 16), style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -174,8 +191,9 @@ struct MusicSheetQuick552: View {
 struct MusicSheetGroupTitle552: View {
     var text: String
     @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    @Environment(\.isSheetGlass787) private var glass787   // 787 玻璃分组白7.5%无描边/分隔SheetDivider/副字白50箭头白30
     var body: some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(0.55))
+        Text(text).font(.system(size: 13)).foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(glass787 ? 0.5 : 0.55))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 6).padding(.bottom, 6)
     }
@@ -188,11 +206,15 @@ struct MusicSheetGroup552<Content: View>: View {
     var flat652 = false
     @ViewBuilder var content: () -> Content
     @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    @Environment(\.isSheetGlass787) private var glass787   // 787 玻璃分组白7.5%无描边/分隔SheetDivider/副字白50箭头白30
     
     var body: some View {
         VStack(spacing: 0) { content() }
             .background {
-                if white781 {
+                if glass787 {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(Color.white.opacity(0.075))   // 787 sheetGroupGlass 同值
+                } else if white781 {
                     // 781 白底分组浅灰卡 #F6F6F9，无玻璃
                     RoundedRectangle(cornerRadius: flat652 ? 14 : 16, style: .continuous)
                         .fill(SourceInk759.card)
@@ -205,7 +227,9 @@ struct MusicSheetGroup552<Content: View>: View {
                 }
             }
             .overlay {
-                if white781 {
+                if glass787 {
+                    EmptyView()   // 787 分组无描边
+                } else if white781 {
                     RoundedRectangle(cornerRadius: flat652 ? 14 : 16, style: .continuous)
                         .strokeBorder(SourceInk759.cardLine, lineWidth: 0.5)
                 } else if !flat652 {
@@ -213,7 +237,7 @@ struct MusicSheetGroup552<Content: View>: View {
                         .stroke(Color.white.opacity(0.14), lineWidth: 0.5)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: flat652 ? 14 : 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: glass787 ? 22 : (flat652 ? 14 : 16), style: .continuous))
             .padding(.bottom, last ? 0 : 10)
     }
 }
@@ -222,10 +246,15 @@ struct MusicSheetGroup552<Content: View>: View {
 struct MusicSheetSep552: View {
     var flat652 = false
     @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    @Environment(\.isSheetGlass787) private var glass787   // 787 玻璃分组白7.5%无描边/分隔SheetDivider/副字白50箭头白30
     var body: some View {
-        Rectangle().fill(white781 ? SourceInk759.divider : Color.white.opacity(flat652 ? 0.08 : 0.13))
-            .frame(height: flat652 ? 1 : 0.5)
-            .padding(.leading, 54)
+        if glass787 {
+            SheetDivider()   // 787 白10% 左距52
+        } else {
+            Rectangle().fill(white781 ? SourceInk759.divider : Color.white.opacity(flat652 ? 0.08 : 0.13))
+                .frame(height: flat652 ? 1 : 0.5)
+                .padding(.leading, 54)
+        }
     }
 }
 
@@ -242,6 +271,7 @@ struct MusicSheetRow552: View {
     var flat652 = false   // 652 播放页菜单行高 48（默认 46 不变）
     var action: () -> Void
     @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    @Environment(\.isSheetGlass787) private var glass787   // 787 玻璃分组白7.5%无描边/分隔SheetDivider/副字白50箭头白30
     
     var body: some View {
         Button(action: action) {
@@ -254,19 +284,19 @@ struct MusicSheetRow552: View {
                     Text(title).font(.system(size: 16)).lineLimit(1).minimumScaleFactor(0.7)
                     if !subtitle.isEmpty {
                         Text(subtitle).font(.system(size: 11.5))
-                            .foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(0.55)).lineLimit(1)
+                            .foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(glass787 ? 0.5 : 0.55)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
                 if !value.isEmpty {
                     Text(value).font(.system(size: 14))
-                        .foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(0.6))
+                        .foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(glass787 ? 0.5 : 0.6))
                         .lineLimit(1)
                 }
                 if chevron {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(white781 ? SourceInk759.tertiary : Color.white.opacity(0.55))
+                        .foregroundStyle(white781 ? SourceInk759.tertiary : Color.white.opacity(glass787 ? 0.3 : 0.55))
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .padding(.leading, 6)
                 }
@@ -290,6 +320,7 @@ struct MusicSheetSubRow552: View {
     var icon: String
     var action: () -> Void
     @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    @Environment(\.isSheetGlass787) private var glass787   // 787 玻璃分组白7.5%无描边/分隔SheetDivider/副字白50箭头白30
     
     var body: some View {
         Button(action: action) {
@@ -301,7 +332,7 @@ struct MusicSheetSubRow552: View {
                 Text(title).font(.system(size: 15)).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
             }
-            .foregroundStyle(white781 ? Color.black.opacity(0.85) : Color.white.opacity(0.9))
+            .foregroundStyle(white781 ? Color.black.opacity(0.85) : Color.white.opacity(glass787 ? 1 : 0.9))
             .padding(.leading, 54).padding(.trailing, 16)
             .frame(height: 44)
             .contentShape(Rectangle())
@@ -314,6 +345,7 @@ struct MusicSheetSubRow552: View {
 struct MusicSheetNote552: View {
     var text: String
     @Environment(\.isWhitePage758) private var white781   // 781 音乐白页菜单深字/浅灰分组；深底与奶油菜单为 false 原样
+    @Environment(\.isSheetGlass787) private var glass787   // 787 玻璃分组白7.5%无描边/分隔SheetDivider/副字白50箭头白30
     var body: some View {
         Text(text).font(.system(size: 12)).foregroundStyle(white781 ? SourceInk759.secondary : Color.white.opacity(0.5))
             .frame(maxWidth: .infinity, alignment: .leading)

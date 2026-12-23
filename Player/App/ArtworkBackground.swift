@@ -145,6 +145,8 @@ actor ArtworkBackgroundProvider {
 struct ArtworkBackground: ViewModifier {
     /// 封面字符串（本地文件名或网络地址），nil/空 = 无封面退兜底
     let artworkSource: String?
+    /// 791 背景明暗回调：歌手/专辑页据此切顶栏（toolbar）深浅，亮封面不再白图标压浅底
+    var onDarkChange791: ((Bool) -> Void)? = nil
 
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -181,8 +183,9 @@ struct ArtworkBackground: ViewModifier {
             .environment(\.colorScheme, foregroundScheme ?? systemScheme)
             .task(id: artworkSource ?? "") {
                 guard let source = artworkSource, !source.isEmpty else {
-                    // 745 无封面不留上一张背景/字色
+                    // 745 无封面不留上一张背景/字色；791 兜底深灰，顶栏回深色档
                     assets = nil; foregroundScheme = nil; backgroundID += 1
+                    onDarkChange791?(true)
                     return
                 }
                 let provider = ArtworkBackgroundProvider.shared
@@ -192,6 +195,7 @@ struct ArtworkBackground: ViewModifier {
                 guard !Task.isCancelled else { return }
                 guard let loaded else {
                     assets = nil; foregroundScheme = nil; backgroundID += 1
+                    onDarkChange791?(true)   // 791 加载失败同无封面兜底
                     return
                 }
 
@@ -206,6 +210,7 @@ struct ArtworkBackground: ViewModifier {
                 var t = Transaction(animation: nil)
                 t.disablesAnimations = true
                 withTransaction(t) { foregroundScheme = loaded.isDark ? .dark : .light }
+                onDarkChange791?(loaded.isDark)   // 791 顶栏/迷你条跟背景明暗
             }
     }
 
@@ -231,7 +236,7 @@ struct ArtworkBackground: ViewModifier {
 extension View {
     /// Album or artist page background tinted from its artwork.
     /// source：封面字符串（本地文件名或网络地址）
-    func artworkBackground(_ source: String?) -> some View {
-        modifier(ArtworkBackground(artworkSource: source))
+    func artworkBackground(_ source: String?, onDarkChange791: ((Bool) -> Void)? = nil) -> some View {
+        modifier(ArtworkBackground(artworkSource: source, onDarkChange791: onDarkChange791))
     }
 }

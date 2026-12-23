@@ -492,6 +492,12 @@ final class MusicPresence: ObservableObject {
         lightMarks785.removeAll { $0.id == id }
         syncMiniLight785()
     }
+    /// 791 歌手/专辑亮封面：栈顶详情标记原地翻浅，迷你条深字不压浅底（暗封面翻回白字）
+    func setDetailLight791(light: Bool) {
+        guard let i = lightMarks785.lastIndex(where: { $0.detail }) else { return }
+        lightMarks785[i].light = light
+        syncMiniLight785()
+    }
     /// 同一页浅/深变了（音乐通道切播客/电台）原地更新，不改栈序
     func updateLight785(_ id: UUID, light: Bool) {
         guard let i = lightMarks785.firstIndex(where: { $0.id == id }) else { return }

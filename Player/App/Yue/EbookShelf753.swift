@@ -424,14 +424,24 @@ struct EbookShelfView753: View {
     // 现封面宽=(容器宽-左右边距S750(18)×2-列距S750(14)×2)/3 三等分，
     // 高按原 126/89 比例，440屏约123×174、390屏约109×154；容器宽与正文
     // maxWidth 640 同帽，书架/收藏/我的书籍同走 gridBody 一处覆盖）
+    /// 791 iPad 封面过大修：785 三列撑满 640 容器时封面约 190×269；宽容器改列数
+    /// （≥560 五列、≥460 四列），封面回到约 107–135，手机三列口径不变。
+    private var columnCount791: Int {
+        let win = Device.windowSize.width
+        let container = min(win > 0 ? win : UIScreen.main.bounds.width, 640)
+        if container >= 560 { return 5 }
+        if container >= 460 { return 4 }
+        return 3
+    }
     private var coverSize: CGSize {
         let win = Device.windowSize.width
         let container = min(win > 0 ? win : UIScreen.main.bounds.width, 640)
-        let w = max(0, (container - S750(18) * 2 - S750(14) * 2) / 3)
+        let n = CGFloat(columnCount791)
+        let w = max(0, (container - S750(18) * 2 - S750(14) * (n - 1)) / n)
         return CGSize(width: w, height: w * 126 / 89)
     }
     private var columns: [GridItem] {
-        Array(repeating: GridItem(.fixed(coverSize.width), spacing: S750(14), alignment: .top), count: 3)
+        Array(repeating: GridItem(.fixed(coverSize.width), spacing: S750(14), alignment: .top), count: columnCount791)
     }
 
     private var gridBody: some View {
@@ -635,7 +645,7 @@ struct EbookShelfView753: View {
     // 标题仍在 hero 内随滚，返回/三点固定层不随滚；字号标题 S750(23)≈26pt(440屏) 不变
     private var heroTitleRow: some View {
         HStack(alignment: .center, spacing: S750(12)) {
-            Color.clear.frame(width: S750(40), height: S750(40))
+            Color.clear.frame(width: 44, height: 44)   // 789 与玻璃钮44等宽保标题居中
             Spacer(minLength: 0)
             VStack(alignment: .center, spacing: S750(4)) {
                 Text(isAllBooks ? "我的书籍" : (isManage ? "我的书架" : "我的收藏"))
@@ -648,10 +658,10 @@ struct EbookShelfView753: View {
                     .multilineTextAlignment(.center)
             }
             Spacer(minLength: 0)
-            Color.clear.frame(width: S750(40), height: S750(40))
+            Color.clear.frame(width: 44, height: 44)   // 789 与玻璃钮44等宽保标题居中
         }
-        .padding(.horizontal, S750(16))
-        .padding(.top, S750(64))
+        .padding(.horizontal, ReaderTop.side791)
+        .padding(.top, ReaderTop.top791)   // 791 标题行与固定顶钮同行对齐
     }
 
     private var fixedTopButtons: some View {
@@ -662,23 +672,14 @@ struct EbookShelfView753: View {
             circleButton("ellipsis") { showMenu = true }
                 .accessibilityLabel("更多")
         }
-        .padding(.horizontal, S750(16))
-        .padding(.top, S750(64))
+        .padding(.horizontal, ReaderTop.side791)
+        .padding(.top, ReaderTop.top791)   // 791 安全区+6、左右16（原 S750(64)/18 与首页错位）
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
     }
 
     private func circleButton(_ systemName: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: S750(16), weight: .semibold))
-                .foregroundStyle(EbookInk750.primary)
-                .frame(width: S750(40), height: S750(40))
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.6), lineWidth: 0.5))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
+        GlassCircleButton(systemName: systemName, action: action)   // 789 玻璃圆钮44
     }
 
     // MARK: 三点菜单：选择/显示/联网补全（778 导入项取消，导入走772导入卡+＋钮）
