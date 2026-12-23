@@ -24,6 +24,9 @@ final class TrackMenu550Center: ObservableObject {
         var onEdit: (() -> Void)? = nil
         /// 播放页 ⋯：快捷排与分组走播放页版（睡眠定时/歌曲信息）
         var playerSheet = false
+        /// 781 打开时所在页是否音乐白页（宿主在根部 overlay，环境传不进来，按钮打开时捕获）；
+        /// 白页行菜单白底深字，播放页/深色页原深底（playerSheet 时宿主强制忽略）
+        var white781 = false
     }
 
     @Published private(set) var item: Item?
@@ -56,6 +59,7 @@ struct TrackMenu550Button<L: View>: View {
     var playerSheet = false
     private let labelContent: L
     @Environment(\.musicStackID) private var stack
+    @Environment(\.isWhitePage758) private var white781   // 781 打开时捕获白页标记传给根部宿主
 
     init(track: MusicTrack, hideArtist: Bool = false,
          onGoto: ((MusicRoute) -> Void)? = nil, onLyrics: (() -> Void)? = nil,
@@ -75,7 +79,8 @@ struct TrackMenu550Button<L: View>: View {
             TrackMenu550Center.shared.show(.init(track: track, hideArtist: hideArtist,
                                                  stack: stack, onGoto: onGoto,
                                                  onLyrics: onLyrics, onEdit: onEdit,
-                                                 playerSheet: playerSheet))
+                                                 playerSheet: playerSheet,
+                                                 white781: white781 && !playerSheet))
         } label: { labelContent }
             .buttonStyle(.plain)
     }
@@ -112,12 +117,16 @@ struct TrackMenu550Host: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .environment(\.colorScheme, .dark)
+                        .environment(\.isWhitePage758, false)   // 781 播放页菜单恒深底 #1c1c1f，不随打开前白页翻白
                         .foregroundStyle(Color.white)
                     }
                 } else {
+                    // 781 把打开时捕获的白页标记传给 MusicSheet552：白页白底深字、深页原深底；
+                    // 菜单内头/快捷/分组/行/子行走 MusicSheet552 组件的白分支（粉心见 rowContent552）
                     MusicSheet552(tint: tint552, onClose: { center.close() }) {
                         rowContent552(item)
                     }
+                    .environment(\.isWhitePage758, item.white781)
                 }
             }
         }
@@ -193,7 +202,8 @@ struct TrackMenu550Host: View {
                 }
             }
             MusicSheetQuick552(title: fav.isTrackFavorite(t.id) ? "已收藏" : "收藏",
-                               icon: fav.isTrackFavorite(t.id) ? "heart.fill" : "heart") {
+                               icon: fav.isTrackFavorite(t.id) ? "heart.fill" : "heart",
+                               pinkHeart652: item.white781 && fav.isTrackFavorite(t.id)) {   // 781 白菜单已收藏粉心保留（深底行菜单原白心不变）
                 center.run { FavoriteManager.shared.toggleTrack(t.id) }
             }
         }

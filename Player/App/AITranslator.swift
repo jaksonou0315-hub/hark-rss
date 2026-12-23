@@ -414,18 +414,17 @@ extension AITranslateSettings {
     }
 
     @ViewBuilder var cardBody694: some View {
-        SectionHeader684("AI 翻译")
-        Card684 {
+        SettingsSection(title: "AI 翻译",
+                        footer: "用大模型翻译外挂字幕，比系统翻译更懂影视口语。Key 获取：\(cfg.provider.keyHint)。Key 只保存在本机钥匙串。",
+                        dividerInset: 16) {
             PlainRow687(title: "厂商") {
                 Menu {
                     ForEach(AIProvider.allCases) { v in Button(v.title) { cfg.provider = v } }
                 } label: { MenuValue684(cfg.provider.title) }
             }
-            CardDivider687()
             KeyFieldRow692(title: "API Key",
                            placeholder: cfg.provider == .custom ? "API Key（可留空）" : "粘贴 Key",
                            text: $cfg.apiKey)
-            CardDivider687()
             PlainRow687(title: "模型") {
                 HStack(spacing: 8) {
                     TextField(cfg.provider.defaultModel, text: $cfg.model)
@@ -443,7 +442,6 @@ extension AITranslateSettings {
                     }.accessibilityLabel("选择模型").hit44(10)
                 }
             }
-            CardDivider687()
             Button {
                 fetching = true; modelNote = nil
                 Task {
@@ -468,12 +466,10 @@ extension AITranslateSettings {
             .disabled(fetching || URL(string: cfg.baseURL) == nil)
             .opacity(URL(string: cfg.baseURL) == nil ? 0.4 : 1)
             if let n = modelNote {
-                CardDivider687()
                 Text(n).font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 10)
             }
-            CardDivider687()
             PlainRow687(title: "接口地址") {
                 TextField(cfg.provider.defaultBase, text: $cfg.baseURL)
                     .multilineTextAlignment(.trailing)
@@ -484,7 +480,6 @@ extension AITranslateSettings {
                     .keyboardType(.URL)
                     .frame(minWidth: 170)
             }
-            CardDivider687()
             PlainRow687(title: "翻译成") {
                 Menu {
                     ForEach(AILanguages.targets, id: \.0) { l in
@@ -492,13 +487,9 @@ extension AITranslateSettings {
                     }
                 } label: { MenuValue684(targetName694) }
             }
-            CardDivider687()
             PlainToggleRow687(title: "保留原文（双语）", isOn: $settings.bilingualSubs)
-            CardDivider687()
             StepperRow694(title: "每次请求", unit: "句", value: $cfg.batchSize, range: 10...120, step: 10)
-            CardDivider687()
             StepperRow694(title: "同时请求", unit: "个", value: $cfg.concurrency, range: 1...8, step: 1)
-            CardDivider687()
             NavigationLink { AITranslateRules694() } label: {
                 PlainRow687(title: "自定义翻译规则") {
                     HStack(spacing: 6) {
@@ -509,7 +500,6 @@ extension AITranslateSettings {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            CardDivider687()
             Button {
                 testing = true; testResult = nil
                 Task { testResult = await AITranslator.test(); testing = false }
@@ -533,7 +523,6 @@ extension AITranslateSettings {
             .disabled(testing || !cfg.isReady)
             .opacity(cfg.isReady ? 1 : 0.5)
         }
-        Caption687("用大模型翻译外挂字幕，比系统翻译更懂影视口语。Key 获取：\(cfg.provider.keyHint)。Key 只保存在本机钥匙串。")
     }
 }
 
@@ -560,59 +549,22 @@ struct StepperRow694: View {
 // MARK: - 694 自定义翻译规则子页（同设计，背景随主页）
 struct AITranslateRules694: View {
     @ObservedObject private var cfg = AITranslateConfig.shared
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("自定义翻译规则")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 56)
-                        .padding(.top, 8)
-
-                    SectionHeader684("翻译规则")
-                    Card684 {
-                        TextField("", text: $cfg.extraPrompt,
-                                  prompt: Text("如：人名保留英文、口语化、粤语对白翻成普通话")
-                                      .foregroundStyle(.primary.opacity(0.3)),
-                                  axis: .vertical)
-                            .lineLimit(4...12)
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                            .padding(16)
-                    }
-                    Caption687("会附加在 AI 翻译的提示词后面。留空用默认规则。")
-
-                    Color.clear.frame(height: 120)
-                }
-            }
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .mask(
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 40)
-                    Color.black
-                }
-            )
-
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 20, weight: .semibold))
+        SettingsPage(title: "自定义翻译规则") {
+            SettingsSection(title: "翻译规则",
+                            footer: "会附加在 AI 翻译的提示词后面。留空用默认规则。",
+                            dividerInset: 16) {
+                TextField("", text: $cfg.extraPrompt,
+                          prompt: Text("如：人名保留英文、口语化、粤语对白翻成普通话")
+                              .foregroundStyle(.primary.opacity(0.3)),
+                          axis: .vertical)
+                    .lineLimit(4...12)
+                    .font(.system(size: 16))
                     .foregroundStyle(.primary)
-                    .frame(width: 56, height: 56)
-                    .glass(in: Circle(), interactive: true)
-                    .contentShape(Circle())
+                    .padding(16)
             }
-            .buttonStyle(.plain)
-            .padding(.leading, 16)
-            .padding(.top, 8)
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
-        .videoHomeBackdrop685()
+        .scrollDismissesKeyboard(.interactively)
     }
 }

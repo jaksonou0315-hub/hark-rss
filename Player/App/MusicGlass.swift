@@ -7,6 +7,20 @@ import SwiftUI
 // - 玻璃一律做 background，内容在玻璃之上，不盖字
 // - 进度细线 MusicHairline：1.5pt（播放页进度条 / 音量条不用它，保持原样）
 
+extension View {
+    /// 781 音乐白底语义（whitePage758 去 preferredColorScheme 版）：纯白底 + 浅色环境 +
+    /// isWhitePage758 标记（共用件/菜单/选择条据此翻深字浅卡）+ 深 tint + 字号锁定。
+    /// 通道分页里不用 preferredColorScheme，免得滑到电台/播客/有声书时整窗外观被带偏。
+    func musicWhite781() -> some View {
+        scrollContentBackground(.hidden)
+            .background { Color.white.ignoresSafeArea() }
+            .environment(\.colorScheme, .light)
+            .environment(\.isWhitePage758, true)
+            .tint(.primary)
+            .dynamicTypeSize(.large)   // 字号锁定不跟系统文字大小变
+    }
+}
+
 enum MusicGlassTone {
     /// 1.23.464 音乐白色全删：重点色改纯白（随机/收藏/正在播放/进度/胶囊全白灰），
     /// 次按钮透明深海军蓝玻璃，文字白+浅灰。辉光软/热两档。
@@ -46,6 +60,7 @@ struct MusicGlassSurface<S: Shape>: View {
     var interactive: Bool = false
     /// 顶栏那种贴边玻璃不要描边
     var rim: Bool = true
+    @Environment(\.isWhitePage758) private var white781   // 781 白底页玻璃翻淡灰 tint/灰边，深色页不变
 
     var body: some View {
         // 1.23.344 无辉光时不挂 shadow 修饰（radius 0 也多一层合成，长列表/多卡片累积）
@@ -58,18 +73,26 @@ struct MusicGlassSurface<S: Shape>: View {
 
     private var rimmed: some View {
         base
-            .overlay { if rim { shape.stroke(tint == nil ? MusicGlassTone.rim : MusicGlassTone.rimOn, lineWidth: 0.8) } }
+            .overlay { if rim { shape.stroke(white781 ? Self.rim781 : (tint == nil ? MusicGlassTone.rim : MusicGlassTone.rimOn), lineWidth: 0.8) } }
+    }
+
+    /// 781 白底玻璃细边：黑 10%→4%→8%（同 GlassPane 白底口径）
+    private static var rim781: LinearGradient {
+        LinearGradient(colors: [.black.opacity(0.10), .black.opacity(0.04), .black.opacity(0.08)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     private var glowColor: Color {
         guard glow else { return Color.clear }
-        return (tint ?? Color.white).opacity(MusicGlassTone.glowHotOpacity)
+        // 781 白底白辉光看不见，改淡黑影保层次
+        return white781 ? Color.black.opacity(0.14)
+            : (tint ?? Color.white).opacity(MusicGlassTone.glowHotOpacity)
     }
 
     /// 1.23.322 透明清玻璃：默认 tint 极淡（0.14），极光透过卡片清晰可见、不雾面；
     /// 文字靠深蓝紫底+白字对比。玻璃只做 background，内容在玻璃之上不被折射。
     private var glassTint: Color {
-        tint ?? MusicGlassTone.glassTint.opacity(0.14)
+        tint ?? (white781 ? Color.black.opacity(0.04) : MusicGlassTone.glassTint.opacity(0.14))   // 781 白底默认淡灰玻璃
     }
 
     @ViewBuilder private var base: some View {
@@ -87,7 +110,7 @@ struct MusicGlassSurface<S: Shape>: View {
 
     private var fallbackFill: Color {
         if let tint { return tint.opacity(0.30) }
-        return MusicGlassTone.glassTint.opacity(0.16)
+        return white781 ? Color.black.opacity(0.04) : MusicGlassTone.glassTint.opacity(0.16)   // 781
     }
 }
 
@@ -96,9 +119,12 @@ struct MusicGlassSurface<S: Shape>: View {
 struct MusicGlassLite<S: Shape>: View {
     var shape: S
     var on: Bool = false
+    @Environment(\.isWhitePage758) private var white781   // 781 白底选中态改黑染色（原白 tint 在白底看不见）
     var body: some View {
         // 1.23.322 行卡/小格透明清玻璃（用户：不要毛玻璃）
-        MusicGlassSurface(shape: shape, tint: on ? Color.white.opacity(0.28) : nil, clear: true, glow: on)
+        MusicGlassSurface(shape: shape,
+                          tint: on ? (white781 ? Color.black.opacity(0.85) : Color.white.opacity(0.28)) : nil,
+                          clear: true, glow: on)
     }
 }
 
@@ -190,18 +216,14 @@ extension View {
         background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: r, style: .continuous), tint: tint, clear: true) }
     }
 
-    /// 玻璃胶囊；on = 白色染色 + 发光（字用黑）
+    /// 玻璃胶囊；on = 白色染色 + 发光（字用黑）；781 白底页 on 改黑底（字用白，调用方按标记分支）
     func musicGlassCapsule(_ on: Bool = false, tint: Color = Color.white) -> some View {
-        background {
-            MusicGlassSurface(shape: Capsule(), tint: on ? tint.opacity(0.62) : nil, glow: on, interactive: true)
-        }
+        modifier(MusicGlassCapsule781(on: on, tint: tint))
     }
 
-    /// 玻璃圆钮；on = 白色染色 + 发光（图标用黑）
+    /// 玻璃圆钮；on = 白色染色 + 发光（图标用黑）；781 白底页 on 改黑底（图标用白）
     func musicGlassCircle(_ on: Bool = false, tint: Color = Color.white) -> some View {
-        background {
-            MusicGlassSurface(shape: Circle(), tint: on ? tint.opacity(0.50) : nil, glow: on, interactive: true)
-        }
+        modifier(MusicGlassCircle781(on: on, tint: tint))
     }
 
     /// 轻玻璃（圆角矩形）
@@ -229,20 +251,47 @@ extension View {
     }
 }
 
+private struct MusicGlassCapsule781: ViewModifier {
+    var on: Bool
+    var tint: Color
+    @Environment(\.isWhitePage758) private var white781
+    func body(content: Content) -> some View {
+        content.background {
+            MusicGlassSurface(shape: Capsule(),
+                              tint: on ? (white781 ? Color.black.opacity(0.88) : tint.opacity(0.62)) : nil,
+                              glow: on, interactive: true)
+        }
+    }
+}
+
+private struct MusicGlassCircle781: ViewModifier {
+    var on: Bool
+    var tint: Color
+    @Environment(\.isWhitePage758) private var white781
+    func body(content: Content) -> some View {
+        content.background {
+            MusicGlassSurface(shape: Circle(),
+                              tint: on ? (white781 ? Color.black.opacity(0.88) : tint.opacity(0.50)) : nil,
+                              glow: on, interactive: true)
+        }
+    }
+}
+
 /// 1.5pt 细进度线（播放页以外）
 struct MusicHairline: View {
     var frac: Double
     var color: Color = MusicGlassTone.accent
     var track: Bool = true
     var trackOpacity644: Double = 0.12   // 644 继续听 .bar 底白15%
+    @Environment(\.isWhitePage758) private var white781   // 781 白底进度线翻黑（原白填充/白底轨看不见）
 
     var body: some View {
         GeometryReader { g in
             let f: Double = min(max(frac, 0), 1)
             let w: CGFloat = max(3, g.size.width * CGFloat(f))
             ZStack(alignment: .leading) {
-                if track { Capsule().fill(Color.white.opacity(trackOpacity644)) }
-                Capsule().fill(color).frame(width: w)
+                if track { Capsule().fill((white781 ? Color.black : Color.white).opacity(trackOpacity644)) }
+                Capsule().fill(white781 ? Color.black.opacity(0.85) : color).frame(width: w)
             }
         }
         .frame(height: 1.5)

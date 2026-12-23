@@ -188,6 +188,6 @@ struct MusicArtistMVsView: View {
             MusicMVGrid(list: list, showArtist: false).padding(14).padding(.bottom, 120)
         }
         .navigationTitle("\(ArtistAlias.display(name)) 的 MV")
-        .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一
+        .whitePage758()   // 781 歌手 MV 二级页白底+light+字号锁定（MV 格已随 scheme 翻深字）
     }
 }

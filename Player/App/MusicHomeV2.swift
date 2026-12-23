@@ -91,7 +91,7 @@ struct MusicHomeScrollFade<Content: View>: View {
         let p = active ? scroll.progress : 0
         content
             .background {
-                MusicHomeGlass(shape: Capsule(), tint: Color.black.opacity(0.55), clear: false)
+                MusicHomeGlass(shape: Capsule(), tint: Color.black.opacity(0.08), clear: false)   // 781 白底主页淡灰底（只音乐主页 active）
                     .padding(.horizontal, -8).padding(.vertical, -4)
                     .opacity(p)
             }
@@ -228,8 +228,9 @@ struct MusicHomeChannelBackdrop: View {
         if on, let index, drift.width > 0 {
             let d: CGFloat = CGFloat(index) - drift.position
             if abs(d) < 1 {
-                // 1.23.447 artistCover 只为 API 兼容保留：歌手页背景也不再用歌手图放大，统一海军蓝
-                MusicHomeBackdrop()
+                // 781 音乐通道整页白底（主页/专辑/歌手/歌曲/歌单/MV/OST/文件夹同一张，跟着分页滑）；
+                // artistCover 不再喂背景。歌手/专辑详情、播放页走各自背景，不用这层。
+                Color.white.ignoresSafeArea()
                 .offset(x: d * drift.width)
             }
         }
@@ -255,10 +256,11 @@ struct MusicHomeGlass<S: Shape>: View {
     /// 1.23.391 领奖台透明光滑玻璃不要任何线段：rim=false 时不画高光描边
     var rim: Bool = true
     var shadow604: Bool = true   // 604 Cover Flow 玻璃框关自带影，防与卡面影双层黑框
+    @Environment(\.isWhitePage758) private var white781   // 781 白底玻璃淡灰 tint/灰边/淡影
 
     private var glassTint: Color {
-        // 默认深紫+电光蓝混合 tint（色板 token），与子页 MusicGlassSurface 同一档
-        tint ?? MusicHomePalette.glassTint.opacity(0.14)
+        // 默认深紫+电光蓝混合 tint（色板 token），与子页 MusicGlassSurface 同一档；781 白底淡灰
+        tint ?? (white781 ? Color.black.opacity(0.04) : MusicHomePalette.glassTint.opacity(0.14))
     }
 
     var body: some View {
@@ -267,13 +269,15 @@ struct MusicHomeGlass<S: Shape>: View {
                 if rim {
                     // 边框白→灰高光渐变、亮度克制（约 12%→5%），玻璃更通透不塑料
                     // 1.23.315 高光边向子页靠拢一半（粉 0.28/白 0.16/蓝 0.24），两套玻璃质感汇合
-                    shape.stroke(LinearGradient(colors: [Color.white.opacity(0.42),
-                                                         Color.white.opacity(0.16),
-                                                         Color.white.opacity(0.28)],
+                    shape.stroke(LinearGradient(colors: white781
+                                                 ? [.black.opacity(0.10), .black.opacity(0.04), .black.opacity(0.08)]
+                                                 : [Color.white.opacity(0.42),
+                                                    Color.white.opacity(0.16),
+                                                    Color.white.opacity(0.28)],
                                                 startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
                 }
             }
-            .shadow(color: Color.black.opacity(shadow604 ? 0.28 : 0), radius: shadow604 ? 10 : 0, y: shadow604 ? 5 : 0)
+            .shadow(color: Color.black.opacity(shadow604 ? (white781 ? 0.08 : 0.28) : 0), radius: shadow604 ? 10 : 0, y: shadow604 ? 5 : 0)
     }
 
     @ViewBuilder private var base: some View {
@@ -284,9 +288,11 @@ struct MusicHomeGlass<S: Shape>: View {
             // 旧系统回退与真玻璃同 tint：深紫+电光蓝压住 material，不发白
             ZStack {
                 shape.fill(.ultraThinMaterial).opacity(0.22)
-                shape.fill(MusicHomePalette.glassTint.opacity(0.16))
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.07), Color.white.opacity(0.015),
-                                                   Color.white.opacity(0.05)],
+                shape.fill(white781 ? Color.black.opacity(0.04) : MusicHomePalette.glassTint.opacity(0.16))
+                shape.fill(LinearGradient(colors: white781
+                                          ? [.black.opacity(0.03), .black.opacity(0.01), .black.opacity(0.02)]
+                                          : [Color.white.opacity(0.07), Color.white.opacity(0.015),
+                                             Color.white.opacity(0.05)],
                                           startPoint: .topLeading, endPoint: .bottomTrailing))
                 if let tint { shape.fill(tint) }
             }
@@ -302,9 +308,20 @@ extension View {
     func musicHomeGlassCapsule(tint: Color? = nil) -> some View {
         background { MusicHomeGlass(shape: Capsule(), tint: tint, clear: false, interactive: true) }
     }
-    /// 586 玻璃只留顶栏/底栏/大封面：主页列表卡改淡底（644 白 8%）、无描边无阴影
+    /// 586 玻璃只留顶栏/底栏/大封面：主页列表卡改淡底（644 白 8%）、无描边无阴影；781 白底浅灰卡 #F6F6F9
     func musicHomeFlat586(_ r: CGFloat = 16) -> some View {
-        background { RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color.white.opacity(0.08)) }   // 644 .flat 白 8%
+        modifier(MusicHomeFlat586Mod781(r: r))
+    }
+}
+
+private struct MusicHomeFlat586Mod781: ViewModifier {
+    var r: CGFloat
+    @Environment(\.isWhitePage758) private var white781
+    func body(content: Content) -> some View {
+        content.background {
+            RoundedRectangle(cornerRadius: r, style: .continuous)
+                .fill(white781 ? SourceInk759.card : Color.white.opacity(0.08))
+        }
     }
 }
 
@@ -336,10 +353,10 @@ struct MusicHomeAlbumPressStyle: ButtonStyle {
             .overlay {
                 if border {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.white.opacity(pressed ? 0.35 : 0), lineWidth: 1)
+                        .stroke(Color.primary.opacity(pressed ? 0.35 : 0), lineWidth: 1)   // 781 白底按压边翻黑
                 }
             }
-            .shadow(color: Color.white.opacity(plainShadow ? 0 : (pressed ? 0.24 : 0.08)),
+            .shadow(color: Color.primary.opacity(plainShadow ? 0 : (pressed ? 0.24 : 0.08)),   // 781 白底淡黑影
                     radius: plainShadow ? 0 : (pressed ? 5 : 15))
             .animation(.spring(response: 0.28, dampingFraction: pressedDamping), value: pressed)
     }
@@ -365,9 +382,9 @@ struct MusicHomePlayCircle: View {
     var body: some View {
         Image(systemName: icon)
             .font(.system(size: size * 0.42, weight: .bold))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Color.primary)   // 781 白底黑图标（深底 primary=白不变）
             .frame(width: size, height: size)
-            .background { Circle().fill(Color.white.opacity(0.16)) }   // 586 列表小钮淡底，不用玻璃
+            .background { Circle().fill(Color.primary.opacity(0.08)) }   // 586 列表小钮淡底；781 白底黑8%
             .frame(width: size + 10, height: size + 10)
             .contentShape(Circle())
     }
@@ -447,12 +464,9 @@ struct MusicHomeV2: View {
                                           } else {
                                               player.play(album.tracks)
                                           }
-                                      },
-                                      // 播放过程中 Cover Flow 显示当前播放专辑
-                                      // （只音乐类；电台/有声书不抢首页中心）
-                                      playingAlbumID: (player.playing && player.current.map {
-                                          store.kind(of: $0) == .music
-                                      } == true) ? player.current?.albumKey : nil)
+                                      })
+                                      // 780 播放只锁背景跟播放专辑（syncPlaybackLock），
+                                      // Cover Flow 中心不跟播放走，滑动浏览自由停留不跳回
                         .padding(.horizontal, -16)
                 }
             }
@@ -476,7 +490,7 @@ struct MusicHomeV2: View {
             }
             MusicRegionRow()
         }
-        .foregroundStyle(Color.white)
+        .foregroundStyle(Color.primary)   // 781 白底深字（浅色环境 primary=黑）
         // 1.23.499 统一状态：滑动中 previewAlbum 只更新已缓存预览颜色不切图，
         // 停稳（flowId 变化防抖 350ms）selectAlbum 正式切封面；
         // 播放中背景锁定正在播放专辑，首页滑动不改背景。
@@ -593,10 +607,10 @@ struct MusicHomeV2: View {
                     Text(t.title).font(.system(size: MusicHomeSongTitle.size, weight: .semibold))
                         .lineLimit(1).truncationMode(.tail)
                         .frame(height: MusicHomeSongTitle.height, alignment: .leading)
-                        .foregroundStyle(now ? MusicGlassTone.accent : Color.white)
+                        .foregroundStyle(Color.primary)   // 781 白底深字（正在放不再靠白提亮）
                     // 1.23.350 歌手名缩小一档并提亮：雾紫白在亮白灰卡面上看不清
                     Text(t.artist).font(.system(size: 9))
-                        .foregroundStyle(Color.white.opacity(0.85))
+                        .foregroundStyle(Color.primary.opacity(0.65))
                         .lineLimit(1).truncationMode(.tail)
                         .frame(height: 12, alignment: .leading) // 511 小一档+固定行高单行截断
                     continueProgress(t, now: now)
@@ -621,9 +635,9 @@ struct MusicHomeV2: View {
         if now {
             MusicClockView { e in
                 HStack(spacing: 6) {   // 586 时长挪进度条右边同行
-                    MusicHairline(frac: e / max(player.duration, 1), color: Color.white, trackOpacity644: 0.15)   // 644 .bar 白15%底/白填充
+                    MusicHairline(frac: e / max(player.duration, 1), color: Color.white, trackOpacity644: 0.15)   // 644 .bar；781 白底 Hairline 内翻黑
                     Text("\(MusicTime.text(e)) / \(MusicTime.text(player.duration))")
-                        .font(.system(size: 9)).monospacedDigit().foregroundStyle(Color.white.opacity(0.85))
+                        .font(.system(size: 9)).monospacedDigit().foregroundStyle(Color.primary.opacity(0.65))
                         .fixedSize()
                 }
             }
@@ -631,7 +645,7 @@ struct MusicHomeV2: View {
         } else if let d = t.duration {
             HStack(spacing: 6) {   // 586 时长与进度条同行右端
                 MusicHairline(frac: 0, color: Color.white, trackOpacity644: 0.15)
-                Text(MusicTime.text(d)).font(.system(size: 9)).monospacedDigit().foregroundStyle(Color.white.opacity(0.85))
+                Text(MusicTime.text(d)).font(.system(size: 9)).monospacedDigit().foregroundStyle(Color.primary.opacity(0.65))
                     .fixedSize()
             }
             .padding(.top, 1)
@@ -675,16 +689,16 @@ struct MusicHomeV2: View {
         Button { open(e.0) } label: {
             VStack(spacing: 1) {
                 // 1.23.342 我的收藏标志图标与字体调小（满了）：图标 17→14、名 12→11、数量 11→10
-                Image(systemName: e.2).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.white)
+                Image(systemName: e.2).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.primary)
                     .frame(height: 16)
                 Text(e.1).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                Text(e.3).font(.system(size: 10)).foregroundStyle(Color.white.opacity(0.55))   // 634 .my-music-tile .count 白 55%
+                Text(e.3).font(.system(size: 10)).foregroundStyle(Color.primary.opacity(0.55))   // 634 count；781 白底黑55%
                     .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity).frame(height: height)
             .contentShape(Rectangle())
-            .background {   // 634 六小格 .my-music-tile 平淡底白 8%、圆角 20、无玻璃无描边无影
-                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.08))
+            .background {   // 634 六小格平淡底圆角 20；781 白底浅灰卡 #F6F6F9
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SourceInk759.card)
             }
         }
         .buttonStyle(MusicHomeCardPressStyle())
@@ -698,7 +712,7 @@ struct MusicHomeV2: View {
                     Text("我喜欢的").font(.system(size: compact ? 11 : 12, weight: .semibold)).lineLimit(1)
                     Text("\(MusicLG.count(user.favorites.count)) 首")
                         .font(.system(size: 10))
-                        .foregroundStyle(Color.white.opacity(0.6)).lineLimit(1)   // 634 .my-music-liked .count 白 60%
+                        .foregroundStyle(Color.primary.opacity(0.6)).lineLimit(1)   // 634 count；781 粉底上深字（粉心/粉底 #ff6b8b 不变）
                 }
                 .frame(maxWidth: .infinity).frame(height: height)
                 .contentShape(Rectangle())
@@ -727,10 +741,10 @@ struct MusicHomeV2: View {
                                 // 点进歌手页走普通推入；头像本身改用 MusicCover，保证必然显示
                                 MusicHomeArtistAvatar(name: a.name, candidates: a.covers, side: 76, noRing633: true, shadow644: true)   // 647 .t10 img 76 圆、无环、影 0/6/16 黑30%
                                 Text(ArtistAlias.display(a.name)).font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Color.white)
+                                    .foregroundStyle(Color.primary)
                                     .lineLimit(1).truncationMode(.tail)
                                     .padding(.top, 8)   // 647 .t10 .name 上距 8
-                                Text("\(a.plays) 次").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.55))
+                                Text("\(a.plays) 次").font(.system(size: 11)).foregroundStyle(Color.primary.opacity(0.55))
                                     .padding(.top, 2)   // 647 .t10 .plays 上距 2
                             }
                             .frame(width: 76)
@@ -842,7 +856,7 @@ struct MusicHomeV2: View {
             Text(a.tracks.first?.title ?? a.title).font(.system(size: 12, weight: .medium))
                 .lineLimit(1).truncationMode(.tail)
             Text(ArtistAlias.display(a.artist)).font(.system(size: 11.5))
-                .foregroundStyle(MusicHomePalette.textSecondary)
+                .foregroundStyle(Color.secondary)   // 781 白底次要灰
                 .lineLimit(1).truncationMode(.tail)
         }
         .frame(width: outer, alignment: .leading)
@@ -919,7 +933,7 @@ struct MusicHomeArtistAvatar: View {
         .clipShape(Circle())
         .padding(ring)
         // 深紫透明清玻璃厚环（真 Glass.clear，极光透过环身；玻璃只做 background 不盖头像）
-        .background { if !noRing633 { Circle().fill(Color.white.opacity(0.10)) } }   // 586 头像环淡底；633 无环不铺底
+        .background { if !noRing633 { Circle().fill(Color.primary.opacity(0.08)) } }   // 586 头像环淡底；781 白底淡灰环
         .shadow(color: Color.black.opacity(shadow644 ? 0.3 : 0), radius: shadow644 ? 8 : 0, y: shadow644 ? 6 : 0)
         .task(id: name + "|" + candidates.joined(separator: ",")) { await load() }
     }
@@ -999,13 +1013,6 @@ final class FlowPreviewBox511 {
     var id: String?
 }
 
-/// 511 浏览状态盒：拖动浏览中记下待同步的播放专辑，
-/// 停稳后再同步；同为非发布盒，不触发重绘。
-final class FlowBrowseBox511 {
-    var isBrowsing = false
-    var pendingPlayingID: String?
-}
-
 /// Cover Flow 自绘拖动容器（683 按用户 CoverFlowView 代码，取代
 /// 505 ScrollView+viewAligned 与 681 打开居中定位）：
 /// ZStack 按连续位置 p 排卡，封面占屏宽 52%（iPad wide 封顶 272），
@@ -1013,8 +1020,9 @@ final class FlowBrowseBox511 {
 /// 弹簧 response 0.42 / damping 0.86；只渲染中心 ±3.5 张。
 /// preview（拖动最近中心）与 selected（吸附定版 current）分离，
 /// 背景预览/标题/圆点跟最近中心，中心点按播放/暂停、侧卡点按
-/// 不动作（515）、长按菜单、播放锁定中心均保留。
-/// 511 非发布状态盒：预览/浏览变化不触发 SwiftUI 重绘整棵 hero。
+/// 不动作（515）、长按菜单均保留。780 播放不锁中心：滑动浏览
+/// 自由停留不跳回播放专辑，背景仍由播放锁定跟播放专辑。
+/// 511 非发布状态盒：预览变化不触发 SwiftUI 重绘整棵 hero。
 struct MusicHomeFlowHero: View {
     let albums: [MusicAlbum]
     @Binding var current: String?
@@ -1025,10 +1033,6 @@ struct MusicHomeFlowHero: View {
     var onPreviewAlbum: ((String) -> Void)? = nil
     /// 点击中央专辑播放（父层复用 MusicPlayer 真实播放逻辑）。
     var onPlayAlbum: ((MusicAlbum) -> Void)? = nil
-    /// 正在播放的专辑 id：播放中中心同步到它（拖动浏览时不抢，
-    /// 松手吸附停稳后再同步）。
-    var playingAlbumID: String? = nil
-
     /// 683 自绘拖动状态：position 为已吸附位置（张），dragX 跟手位移，
     /// 当前连续位置 = rubber(position - dragX / step)
     @State private var position683: CGFloat = 2
@@ -1036,9 +1040,7 @@ struct MusicHomeFlowHero: View {
     @State private var isDragging683 = false
     /// 拖动松手后短暂抑制中心点按，防 Button 把拖动误报成点击播放
     @State private var suppressTapUntil683 = Date.distantPast
-    /// 吸附代次：新拖动/新吸附作废旧的「停稳回播放专辑」延迟任务
-    @State private var snapGen683 = 0
-    // 511 preview/浏览状态放非发布盒子：最近中心变化只回调预览色，
+    // 511 preview 状态放非发布盒子：最近中心变化只回调预览色，
     // 不触发 hero（卡片+标题+圆点）整棵重算造成跳变/残影。
     @State private var previewBox = FlowPreviewBox511()
     /// 543 标题跟随最近中心：拖动中最近中心变化即换标题/圆点
@@ -1047,8 +1049,6 @@ struct MusicHomeFlowHero: View {
     /// 吸附定版触觉计数：只在中心专辑真正切换并停稳时 +1，
     /// 拖动预览不震、首次出现不震（初始 0 不触发）。
     @State private var centerHapticTrigger = 0
-    /// 用户正在拖动浏览：播放专辑变化先记下，不抢中心。
-    @State private var browseBox = FlowBrowseBox511()
     @GestureState private var dragActive711 = false   // 711 手势取消时自动复位
 
     private var cardWidth: CGFloat { wide ? 272 : width * 0.52 }   // 683 封面占屏宽 52%（586 的 62% 作废），iPad wide 封顶 272 不超屏
@@ -1082,7 +1082,7 @@ struct MusicHomeFlowHero: View {
                         Text(ArtistAlias.display(a.artist))
                             .contentTransition(.identity)
                             .font(.system(size: 13))
-                            .foregroundStyle(MusicHomePalette.textSecondary)
+                            .foregroundStyle(Color.secondary)   // 781 白底歌手灰字
                             .lineLimit(1).truncationMode(.tail)
                             .frame(height: 16)
                     }
@@ -1097,11 +1097,8 @@ struct MusicHomeFlowHero: View {
                 .padding(.top, 4)
             }
         }
-        .foregroundStyle(Color.white)
-        .onAppear {
-            sync(animated: false)
-            if let playingAlbumID { syncToPlaying(playingAlbumID) }
-        }
+        .foregroundStyle(Color.primary)   // 781 白底标题深字，封面卡本体不变
+        .onAppear { sync(animated: false) }   // 780 进页中心停在上次浏览位置，不跳播放专辑
         .onChange(of: current) { _, newID in
             // 外部改中心（非本页吸附写回）：弹簧滑过去；拖动中不抢
             guard let newID, !isDragging683,
@@ -1110,17 +1107,9 @@ struct MusicHomeFlowHero: View {
             snap683(to: idx, commit: false)
         }
         .onChange(of: albums.map(\.id)) { _, _ in sync(animated: false) }
-        .onChange(of: playingAlbumID) { _, newID in
-            guard let newID, albums.contains(where: { $0.id == newID }) else { return }
-            if browseBox.isBrowsing {
-                browseBox.pendingPlayingID = newID   // 拖动浏览中不抢，停稳再同步
-            } else {
-                syncToPlaying(newID)
-            }
-        }
         .onDisappear {
             // 711 离页兜底复位，防拖动状态残留锁通道翻页
-            isDragging683 = false; browseBox.isBrowsing = false; dragX683 = 0
+            isDragging683 = false; dragX683 = 0
             MusicPagerGate.shared.set(false)
         }
         .onChange(of: dragActive711) { _, active in
@@ -1160,8 +1149,6 @@ struct MusicHomeFlowHero: View {
                     guard abs(v.translation.width) > abs(v.translation.height) || isDragging683 else { return }
                     if !isDragging683 {
                         isDragging683 = true
-                        browseBox.isBrowsing = true
-                        snapGen683 += 1   // 作废停稳回播放专辑的延迟任务
                         MusicPagerGate.shared.set(true)
                     }
                     dragX683 = v.translation.width
@@ -1170,7 +1157,6 @@ struct MusicHomeFlowHero: View {
                 .onEnded { v in
                     guard isDragging683 else { return }
                     isDragging683 = false
-                    browseBox.isBrowsing = false
                     MusicPagerGate.shared.set(false)
                     suppressTapUntil683 = Date().addingTimeInterval(0.35)
                     let base = currentPos683
@@ -1190,7 +1176,6 @@ struct MusicHomeFlowHero: View {
     /// 711 拖动取消复位：清 gate/浏览态，弹簧吸附回最近中心
     private func cancelDrag711() {
         isDragging683 = false
-        browseBox.isBrowsing = false
         MusicPagerGate.shared.set(false)
         suppressTapUntil683 = Date().addingTimeInterval(0.35)
         let base = currentPos683
@@ -1219,13 +1204,11 @@ struct MusicHomeFlowHero: View {
         onPreviewAlbum?(nearestID)
     }
 
-    /// 683 弹簧吸附到第 index 张并定版中心（背景跟随中心）。
-    /// 播放锁定时停稳后回到正在播放的专辑（原 idle 口径不变）。
+    /// 683 弹簧吸附到第 index 张并定版中心（未播放时背景跟随中心；
+    /// 播放中背景锁定播放专辑，中心停在浏览位置不跳回，780）。
     private func snap683(to index: Int, commit: Bool = true) {
         guard !albums.isEmpty else { return }
         let i = min(max(index, 0), albums.count - 1)
-        snapGen683 += 1
-        let gen = snapGen683
         withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
             position683 = CGFloat(i)
         }
@@ -1237,17 +1220,6 @@ struct MusicHomeFlowHero: View {
         if commit, current != id {
             current = id
             centerHapticTrigger += 1   // 中心真正切换才轻震
-        }
-        // 停稳后同步播放专辑：拖动期间记下的 pending 优先，
-        // 或播放锁定中浏览到了别张，停稳回到正在播放的专辑
-        let target = browseBox.pendingPlayingID ?? playingAlbumID
-        browseBox.pendingPlayingID = nil
-        if let target, target != id, albums.contains(where: { $0.id == target }) {
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(550))
-                guard !Task.isCancelled, gen == snapGen683, !isDragging683 else { return }
-                syncToPlaying(target)
-            }
         }
     }
 
@@ -1282,7 +1254,7 @@ struct MusicHomeFlowHero: View {
                     let on = i == pos
                     let edge = (i == lo && lo > 0) || (i == hi && hi < count - 1)
                     Capsule()
-                        .fill(Color.white.opacity(on ? 0.9 : 0.35))
+                        .fill(Color.primary.opacity(on ? 0.9 : 0.35))   // 781 白底圆点翻黑
                         .frame(width: on ? 12 : (edge ? 3 : 4), height: edge && !on ? 3 : 4)
                 }
             }
@@ -1290,14 +1262,6 @@ struct MusicHomeFlowHero: View {
         .frame(height: 5)
         .transaction { $0.animation = nil }   // 591 圆点跟随中心瞬时切换
         .accessibilityHidden(true)
-    }
-
-    /// 中心同步到正在播放专辑（不在轮播里则不动中心，
-    /// 背景仍由播放锁定跟随播放专辑）。
-    private func syncToPlaying(_ id: String) {
-        guard let idx = albums.firstIndex(where: { $0.id == id }) else { return }
-        if Int(position683.rounded()) == idx, current == id { return }
-        snap683(to: idx)
     }
 
     /// 首次 / 列表变化：current 没定就从第 3 张起步，定位到选中专辑
@@ -1420,13 +1384,13 @@ struct MusicHomeChart: View {
                     Text("\(period.rawValue)还没有播放记录，听过的歌会按次数排在这里")
                         .font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
                 }
-                .foregroundStyle(MusicHomePalette.textSecondary)
+                .foregroundStyle(Color.secondary)
                 .frame(maxWidth: .infinity).frame(height: 44)
                 .musicHomeFlat586(14).padding(.top, 8)
             } else {
                 podium(Array(list.prefix(3))).padding(.top, 8)
                 rows(list)
-                Text("根据本机的播放记录统计。").font(.system(size: 11)).foregroundStyle(MusicHomePalette.textSecondary)
+                Text("根据本机的播放记录统计。").font(.system(size: 11)).foregroundStyle(Color.secondary)
                     .frame(maxWidth: .infinity).padding(.top, 6)
             }
         }
@@ -1441,9 +1405,9 @@ struct MusicHomeChart: View {
                     Button { kind = k; expanded = false } label: {
                         Text(k.rawValue).font(.system(size: 12, weight: on ? .semibold : .regular))
                             .lineLimit(1).minimumScaleFactor(0.8)
-                            .foregroundStyle(on ? Color(white: 0.067) : Color.white.opacity(0.75))   // 644 .rank-tabs 选中白底#111/未选白75%
+                            .foregroundStyle(on ? Color.white : Color.primary.opacity(0.75))   // 781 选中黑底白字/未选深字
                             .padding(.horizontal, 9).frame(height: 24)
-                            .background { Capsule().fill(on ? Color.white : Color.white.opacity(0.10)) }   // 644 未选白10%无亮边
+                            .background { Capsule().fill(on ? Color.black : Color.primary.opacity(0.05)) }
                             .frame(height: 40).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1455,17 +1419,17 @@ struct MusicHomeChart: View {
                 ForEach(Array(ChartPeriod.allCases.enumerated()), id: \.element.id) { i, p in
                     let on: Bool = period == p
                     if i > 0 {
-                        Rectangle().fill(Color.white.opacity(on || period == ChartPeriod.allCases[i - 1] ? 0 : 0.15))
+                        Rectangle().fill(Color.primary.opacity(on || period == ChartPeriod.allCases[i - 1] ? 0 : 0.15))
                             .frame(width: 0.5, height: 13)
                     }
                     Button { period = p; expanded = false } label: {
                         Text(p.rawValue).font(.system(size: 12, weight: on ? .semibold : .regular))
                             .lineLimit(1).minimumScaleFactor(0.8)
-                            .foregroundStyle(on ? Color(white: 0.067) : Color.white.opacity(0.75))
+                            .foregroundStyle(on ? Color.white : Color.primary.opacity(0.75))   // 781 选中黑底白字
                             .padding(.horizontal, 7).frame(height: 22)
                             .background {
                                 if on {
-                                    Capsule().fill(Color.white)   // 644 选中白底，无辉光
+                                    Capsule().fill(Color.black)
                                 }
                             }
                             .frame(height: 40).contentShape(Rectangle())
@@ -1476,7 +1440,7 @@ struct MusicHomeChart: View {
             }
             .padding(.horizontal, 3)
             .frame(height: 26)
-            .background { Capsule().fill(Color.white.opacity(0.10)) }   // 644 分段底白10%
+            .background { Capsule().fill(Color.primary.opacity(0.05)) }   // 781 分段底黑5%
             .frame(height: 40)
             .fixedSize()
         }
@@ -1524,12 +1488,12 @@ struct MusicHomeChart: View {
             // 不再三列共用预留行高——一行歌名不再被两行歌名拉开与歌手的间距
             VStack(spacing: 3) {
                 Text(e.title).font(.system(size: MusicHomeSongTitle.size, weight: .semibold))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Color.primary)   // 781 白底深字，领奖台本体锁定不变
                     .multilineTextAlignment(.center)
                     .lineLimit(2).truncationMode(.tail)
                 Text(e.sub.isEmpty ? "\(e.count) 次" : "\(e.sub) · \(e.count) 次")
                     .font(.caption2).monospacedDigit()
-                    .foregroundStyle(Color.white.opacity(0.72))
+                    .foregroundStyle(Color.primary.opacity(0.65))
                     .lineLimit(1).truncationMode(.tail)
             }
             .padding(.top, 10) // 713 封面到歌名10，歌名歌手间距3
@@ -1556,9 +1520,9 @@ struct MusicHomeChart: View {
             if list.count > 6 {
                 Button { withAnimation { expanded.toggle() } } label: {
                     Text(expanded ? "收起" : "展开前 \(min(20, list.count)) 名")
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.white)
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.primary)
                         .padding(.horizontal, 14).frame(height: 27)
-                        .background { Capsule().fill(Color.white.opacity(0.10)) }
+                        .background { Capsule().fill(Color.primary.opacity(0.05)) }
                         .frame(height: 42).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1574,7 +1538,7 @@ struct MusicHomeChart: View {
             tap(e) {
                 HStack(spacing: 10) {
                     Text("\(rank)").font(.system(size: 13.5, weight: .medium)).monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.85)).frame(width: 22)
+                        .foregroundStyle(Color.primary.opacity(0.85)).frame(width: 22)
                     MusicCover(cover: e.cover, size: MusicLG.rowCover, corner: round ? MusicLG.rowCover / 2 : 9, gen: (e.title, e.sub))
                         .musicCoverRim(round ? MusicLG.rowCover / 2 : 9, enabled: false)   // 644 去玻璃亮边
                     VStack(alignment: .leading, spacing: 2) {
@@ -1584,20 +1548,20 @@ struct MusicHomeChart: View {
                                 .frame(height: MusicHomeSongTitle.height, alignment: .leading)
                             if e.isNew {
                                 Text("新上榜").font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.75))   // 644 .badge-new 白12%底/白75%字
+                                    .foregroundStyle(Color.primary.opacity(0.75))   // 781 新上榜深字淡底
                                     .padding(.horizontal, 6).padding(.vertical, 1)
-                                    .background { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.12)) }
+                                    .background { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.06)) }
                             }
                         }
                         if !e.sub.isEmpty {
-                            Text(e.sub).font(.system(size: 10.5)).foregroundStyle(MusicHomePalette.textSecondary)
+                            Text(e.sub).font(.system(size: 10.5)).foregroundStyle(Color.secondary)
                                 .lineLimit(1).truncationMode(.tail)
                                 .frame(height: 14, alignment: .leading) // 511 小一档固定行高
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text("\(e.count) 次").font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(Color.white.opacity(0.88)).lineLimit(1).fixedSize()
+                        .foregroundStyle(Color.primary.opacity(0.88)).lineLimit(1).fixedSize()
                 }
                 .contentShape(Rectangle())
             }

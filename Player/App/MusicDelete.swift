@@ -102,32 +102,50 @@ struct MusicSelectBar: View {
     /// 1.23.33：专辑多选时「合并为一张」（选了 2 张以上才可点）
     var mergeCount: Int = 0
     var onMerge: (() -> Void)? = nil
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页选择条白底深字；深色页原玻璃不变
 
     var body: some View {
         VStack(spacing: 6) {
-            if let r = disabledReason { Text(r).font(.caption).foregroundStyle(.secondary) }
+            if let r = disabledReason { Text(r).font(.system(size: 12)).foregroundStyle(white781 ? SourceInk759.secondary : Color.secondary) }
             HStack(spacing: 12) {
                 Button("取消", action: onCancel)
+                    .foregroundStyle(white781 ? SourceInk759.primary : Color.accentColor)
                 Button("全选", action: onAll)
+                    .foregroundStyle(white781 ? SourceInk759.primary : Color.accentColor)
                 Spacer()
                 if busy {
                     ProgressView().controlSize(.small)
-                    Text("正在删除…").font(.subheadline)
+                        .tint(white781 ? SourceInk759.primary : nil)
+                    Text("正在删除…").font(.system(size: 15))
+                        .foregroundStyle(white781 ? SourceInk759.primary : Color.primary)
                 } else {
                     if let onMerge {
                         Button(action: onMerge) { Label("合并为一张", systemImage: "square.stack.3d.down.right") }
+                            .foregroundStyle(white781 ? SourceInk759.primary : Color.accentColor)
                             .disabled(mergeCount < 2 || disabledReason != nil)
                     }
                     Button(role: .destructive, action: onDelete) {
                         Label(count == 0 ? "删除源文件" : "删除源文件（\(count) 首）", systemImage: "trash")
+                            .foregroundStyle(Color.red)   // 781 白页 tint 深色会压掉 destructive 红，显式给红（深底原也是红）
                     }
                     .disabled(count == 0 || disabledReason != nil)
                 }
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
-        .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), clear: true) }
+        .background {
+            if white781 {
+                // 781 白页选择条纯白浮条 + 细边 + 淡影（原清玻璃在白底上无边界）
+                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white)
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(SourceInk759.cardLine, lineWidth: 0.5))
+                    .shadow(color: Color.black.opacity(0.08), radius: 12, y: 4)
+            } else {
+                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), clear: true)
+            }
+        }
         .padding(.horizontal, 12).padding(.bottom, 6)
+        .dynamicTypeSize(.large)   // 781 字号锁定（白页本已锁，选择条自带防挂在未锁容器）
         .disabled(busy)
     }
 }
@@ -136,10 +154,12 @@ struct MusicSelectBar: View {
 struct MusicCheck: View {
     var on: Bool
     @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底勾翻黑
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页勾翻黑（不只靠 colorScheme）
     var body: some View {
         Image(systemName: on ? "checkmark.circle.fill" : "circle")
-            .font(.title3)
-            .foregroundStyle(on ? (scheme738 == .dark ? Color.white : Color.black) : Color.secondary)
+            .font(.system(size: 20))   // 781 原 title3 字号锁定（20pt 等值）
+            .foregroundStyle(on ? ((white781 || scheme738 != .dark) ? Color.black : Color.white)
+                                : (white781 ? SourceInk759.tertiary : Color.secondary))
     }
 }
 
@@ -189,6 +209,7 @@ final class MusicDeleteCenter: ObservableObject {
 }
 
 struct MusicDeleteHost: ViewModifier {
+    @Environment(\.isWhitePage758) private var white781   // 781 白页删除中胶囊白底深字
     @ObservedObject private var c = MusicDeleteCenter.shared
     @ObservedObject private var stack = HostStack.delete
     @State private var me = UUID()
@@ -205,9 +226,21 @@ struct MusicDeleteHost: ViewModifier {
             } message: { Text(c.result ?? "") }
             .overlay(alignment: .top) {
                 if c.busy {
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在删除源文件…").font(.footnote) }
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.35)) }.padding(.top, 6)
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small).tint(white781 ? SourceInk759.primary : Color.white)
+                        Text("正在删除源文件…").font(.system(size: 13))
+                            .foregroundStyle(white781 ? SourceInk759.primary : Color.white)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background {
+                        if white781 {
+                            Capsule().fill(Color.white)
+                                .overlay(Capsule().strokeBorder(SourceInk759.cardLine, lineWidth: 0.5))
+                                .shadow(color: Color.black.opacity(0.08), radius: 10, y: 3)
+                        } else {
+                            MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.35))
+                        }
+                    }.padding(.top, 6)
                 }
             }
     }

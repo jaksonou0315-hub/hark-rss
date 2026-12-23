@@ -6,11 +6,6 @@ import Combine
 enum HomeStyle {
     static let bg = Color(red: 0.090, green: 0.098, blue: 0.224) // 1.23.447 中性深海军蓝
     static let card = Color.white.opacity(0.10)
-    // 1.23.447 取消极光/粉彩色块：分类卡只用深海军蓝明暗
-    static let gradients: [[Color]] = [
-        [Color(red: 0.090, green: 0.098, blue: 0.224), Color(red: 0.137, green: 0.165, blue: 0.302)],
-        [Color(red: 0.071, green: 0.078, blue: 0.180), Color(red: 0.106, green: 0.118, blue: 0.200)],
-    ]
 }
 
 // MARK: - Groupings
@@ -1194,9 +1189,9 @@ struct HomeView: View {
                 header(title, count: buckets.count, route: .buckets(title, buckets))
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
-                        ForEach(Array(buckets.enumerated()), id: \.element.id) { i, b in
+                        ForEach(buckets) { b in
                             NavigationLink(value: ShelfRoute.items(b.name, b.items.map(\.id))) {
-                                BucketCard(bucket: b, colors: HomeStyle.gradients[(i + title.count) % HomeStyle.gradients.count])
+                                GenreCard(bucket: b).frame(width: 198)
                             }
                             .buttonStyle(.plain)
                         }
@@ -1211,10 +1206,11 @@ struct HomeView: View {
         let movies = shelves.nMovies, shows = shelves.nShows, other = shelves.nOther
         return VStack(spacing: 14) {
             HStack(spacing: 10) {
-                statTile("电影", movies, Color(red: 0.137, green: 0.165, blue: 0.302), "film")
-                statTile("电视剧", shows, Color(red: 0.137, green: 0.165, blue: 0.302), "tv")
-                statTile("其他", other, Color(red: 0.137, green: 0.165, blue: 0.302), "square.grid.2x2")
+                LibraryStatCard(title: "电影", count: movies, symbol: "film")
+                LibraryStatCard(title: "电视剧", count: shows, symbol: "tv")
+                LibraryStatCard(title: "其他", count: other, symbol: "square.grid.2x2")
             }
+            .padding(.horizontal, 16)
             Text("共 \(library.items.count) 部影片 · \(library.items.reduce(0) { $0 + $1.files.count }) 个视频文件")
                 .font(.footnote).foregroundStyle(.white.opacity(0.6)).monospacedDigit()
             // 1.23.102：按网盘分开显示
@@ -1247,19 +1243,6 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 6)
-    }
-
-    private func statTile(_ title: String, _ n: Int, _ color: Color, _ icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption)
-            Text("\(n)").font(.title3.weight(.semibold).monospacedDigit())
-        }
-        .frame(width: 92, height: 58, alignment: .leading)
-        .padding(.leading, 12)
-        .background(alignment: .trailing) {
-            Image(systemName: icon).font(.system(size: 34)).foregroundStyle(.white.opacity(0.15)).padding(.trailing, 6)
-        }
-        .background(color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var emptyState: some View {
@@ -1642,37 +1625,102 @@ struct ContinueCard: View {
     }
 }
 
-struct BucketCard: View {
+// 1.23.782 类型卡（用户代码）：去掉藏青底，海报横排 + 首张海报模糊取色当卡底
+struct GenreCard: View {
     let bucket: Bucket
-    let colors: [Color]
+    var height: CGFloat = 123
+
     var body: some View {
         let posters = Array(bucket.items.compactMap(\.poster).prefix(3))
-        ZStack(alignment: .bottom) {
-            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-            ZStack {
-                ForEach(Array(Array(posters.enumerated()).reversed()), id: \.offset) { i, u in
-                    PosterImage(url: u, title: "")
-                        .frame(width: 58, height: 84)
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .shadow(color: .black.opacity(0.3), radius: 4, x: 2)
-                        .rotationEffect(.degrees(Double(i - 1) * -7))
-                        .offset(x: CGFloat(i - 1) * 40, y: i == 1 ? -26 : -22)
-                }
-                if posters.isEmpty {
-                    RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.6)).frame(width: 58, height: 84).offset(y: -24)
-                }
+        ZStack(alignment: .bottomLeading) {
+            // 卡底：第一张海报放大模糊
+            if let first = posters.first {
+                PosterImage(url: first, title: "")
+                    .scaleEffect(1.6)
+                    .blur(radius: 22)
+                    .saturation(1.5)
+                    .brightness(-0.22)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+            } else {
+                Color.white.opacity(0.08)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack {
-                Text(bucket.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Spacer()
-                Text("\(bucket.items.count)").font(.caption.weight(.bold).monospacedDigit())
+
+            // 海报横排，下沿渐隐
+            VStack(spacing: 0) {
+                HStack(spacing: 2) {
+                    ForEach(Array(posters.enumerated()), id: \.offset) { _, u in
+                        PosterImage(url: u, title: "")
+                            .frame(maxWidth: .infinity)
+                            .frame(height: height * 0.7)
+                            .clipped()
+                    }
+                }
+                .mask(
+                    LinearGradient(stops: [
+                        .init(color: .black, location: 0.0),
+                        .init(color: .black, location: 0.55),
+                        .init(color: .clear, location: 1.0)
+                    ], startPoint: .top, endPoint: .bottom)
+                )
+                Spacer(minLength: 0)
+            }
+
+            // 名称 + 数量
+            HStack(alignment: .firstTextBaseline) {
+                Text(bucket.name)
+                    .font(.system(size: 15, weight: .bold))
+                    .lineLimit(1)
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 1)
+                Spacer(minLength: 6)
+                Text(bucket.items.count.formatted())
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .monospacedDigit()
+                    .opacity(0.75)
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 12).padding(.bottom, 9)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 9)
         }
-        .frame(width: 168, height: 118)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(height: height)
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
+    }
+}
+
+// 1.23.782 电影 / 电视剧 / 其他 统计卡：玻璃（走全应用 glass() 清玻璃，旧系统回退）
+struct LibraryStatCard: View {
+    let title: String
+    let count: Int
+    let symbol: String            // "film" / "tv" / "square.grid.2x2"
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12))
+                    .opacity(0.7)
+                Text(count.formatted())
+                    .font(.system(size: 20, weight: .bold))
+                    .monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Image(systemName: symbol)
+                .font(.system(size: 26, weight: .regular))
+                .opacity(0.18)
+                .offset(y: 4)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(height: 62)
+        .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -2077,10 +2125,10 @@ struct BucketListView: View {
         ZStack {
             VideoPosterBackdrop566(url: bgURL566)   // 1.23.566 类型等桶列表页背景按代表海报取色
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
-                    ForEach(Array(buckets.enumerated()), id: \.element.id) { i, b in
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 11), GridItem(.flexible())], spacing: 11) {
+                    ForEach(buckets) { b in
                         NavigationLink(value: ShelfRoute.items(b.name, b.items.map(\.id))) {
-                            BucketCard(bucket: b, colors: HomeStyle.gradients[(i + title.count) % HomeStyle.gradients.count])
+                            GenreCard(bucket: b)
                         }
                         .buttonStyle(.plain)
                     }

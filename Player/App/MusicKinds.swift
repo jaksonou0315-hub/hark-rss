@@ -383,7 +383,8 @@ struct MusicAPISettingsView: View {
                     .disabled(testing || (lyrics.trimmed.isEmpty && cover.trimmed.isEmpty))
                     if let r = result { Text(r).font(.footnote).foregroundStyle(.secondary) }
                 } footer: { Text("正在播放时用当前这首测试，否则用「晴天 - 周杰伦」。") }
-            }.glassRows() }.glassPage(music: true)
+            }.glassRows() }.whitePage758()   // 781 自定义接口白底深字（glassRows 认 isWhitePage758 给浅灰行）+字号锁定
+            .presentationBackground { Color.white }   // 781 sheet 呈现底白
             .navigationTitle("自定义接口")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -417,7 +418,7 @@ struct MusicSourcesList: View {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 if let sc = store.scanning ?? bookStore.scanning {
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(sc)").font(.footnote).lineLimit(1) }
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(sc)").font(.system(size: 13)).foregroundStyle(SourceInk759.primary).lineLimit(1) }   // 781 白底深字+字号锁定
                         .padding(.horizontal, 20).padding(.top, 12)
                 }
                 ForEach(MusicKind.allCases) { k in

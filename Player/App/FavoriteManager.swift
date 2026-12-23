@@ -235,6 +235,7 @@ struct FavoriteButton: View {
     let action: () -> Void
 
     @State private var pressed = false
+    @Environment(\.colorScheme) private var scheme781   // 781 白底页未收藏心翻深色，深色页（歌手/专辑/播放）不变
 
     var body: some View {
         Button {
@@ -249,7 +250,7 @@ struct FavoriteButton: View {
         } label: {
             Image(systemName: isFavorite ? "heart.fill" : "heart")
                 .font(.system(size: size))
-                .foregroundStyle(isFavorite ? (pinkHeart633 ? Color(red: 1, green: 107/255, blue: 139/255) : Color.black) : Color.white)   // 1.23.464 黑心；633 收藏歌手页粉心
+                .foregroundStyle(isFavorite ? (pinkHeart633 ? Color(red: 1, green: 107/255, blue: 139/255) : Color.black) : (scheme781 == .dark ? Color.white : Color.black.opacity(0.75)))   // 1.23.464 黑心；633 粉心保留；781 白底未收藏深色心
                 .scaleEffect(pressed ? 1.35 : 1)
                 .frame(width: frameSize, height: frameSize)
                 .contentShape(Circle())
@@ -293,7 +294,7 @@ struct MyFavoritesView: View {
         let all = resolvedTracks
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                MusicSubPlayPair597(disabled: all.isEmpty, solidPlay630: true,
+                MusicWhitePlayPair781(disabled: all.isEmpty,   // 781 白底播放对（597 共用件白字白底不可见，本地版同尺寸）
                                     onPlay: { player.play(all) },
                                     onShuffle: { player.play(all, shuffled: true) })
                     .padding(.bottom, 14)
@@ -319,7 +320,7 @@ struct MyFavoritesView: View {
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 11, weight: .semibold))
                             }
-                            .foregroundStyle(Color.white.opacity(0.5))
+                            .foregroundStyle(Color.black.opacity(0.5))   // 781 白底深字
                             .frame(minHeight: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -336,14 +337,14 @@ struct MyFavoritesView: View {
                     }
                     .padding(.vertical, 2)
                     .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color.white.opacity(0.08)))   // 630 .fav-recent-list 平淡底无玻璃
+                        .fill(SourceInk759.card))   // 781 白底浅灰卡（原 630 白8%）
                 } else if fav.totalCount == 0 {
                     VStack(spacing: 10) {
                         Image(systemName: "heart").font(.system(size: 34))
-                            .foregroundStyle(.white.opacity(0.35))
+                            .foregroundStyle(.black.opacity(0.35))   // 781 白底深字
                         Text("还没有收藏").font(.system(size: 15, weight: .semibold))
                         Text("在播放页、专辑页、歌手页点爱心，歌曲、专辑、歌手都会收进这里。")
-                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                            .font(.system(size: 12)).foregroundStyle(.black.opacity(0.55))
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
@@ -354,13 +355,13 @@ struct MyFavoritesView: View {
             .padding(.top, 16)   // 635 内容起点紧接顶栏下方 16（HTML safe-area+64+16）
             .padding(.bottom, 120)
         }
-        .glassPage(unified: true)   // 1.23.348 与主页统一
+        .whitePage758()   // 781 我的收藏白底+light+字号锁定（原统一深底）
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
         .toolbar {
             // 635 标题居中顶栏中间；无右上三点，左右 44 位对称标题不偏
             ToolbarItem(placement: .principal) {
-                MusicNavTitle635(title: "我的收藏",
+                MusicWhiteNavTitle781(title: "我的收藏",   // 781 635 共用标题写死白字，白底换本地深字版
                                  sub: "共 \(MusicLG.count(fav.totalCount)) 项")
             }
         }
@@ -371,12 +372,12 @@ struct MyFavoritesView: View {
         NavigationLink(value: route) {
             VStack(alignment: .leading, spacing: 3) {
                 Image(systemName: icon).font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.85))
+                    .foregroundStyle(Color.black.opacity(0.85))   // 781 白底深字
                     .padding(.bottom, 3)
                 Text(title).font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white).lineLimit(1)
+                    .foregroundStyle(Color.primary).lineLimit(1)   // 781 白底深字
                 Text(count).font(.system(size: 12))
-                    .foregroundStyle(MusicSub597.sub).monospacedDigit().lineLimit(1)
+                    .foregroundStyle(Color.black.opacity(0.55)).monospacedDigit().lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
@@ -384,8 +385,8 @@ struct MyFavoritesView: View {
             .background {
                 // 630 .fav-cat 平淡底白8%圆角20无玻璃；有内容块粉底（仅收藏页）
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(hasItems ? Color(red: 1, green: 107 / 255, blue: 139 / 255).opacity(0.16)
-                                   : Color.white.opacity(0.08))
+                    .fill(hasItems ? Color(red: 1, green: 107 / 255, blue: 139 / 255).opacity(0.16)   // 781 粉底例外保留
+                                   : SourceInk759.card)   // 781 空分类浅灰卡
             }
         }
         .buttonStyle(.plain)
@@ -430,10 +431,7 @@ struct FavoriteAlbumsView: View {
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
         }
-        // 1.23.390 背景按播放页那一套（放大封面中度模糊 blur15 + 晕开 blur36 + 深压），
-        // 背景图片用收藏专辑的封面（首张）；无收藏 / 无封面时中性深底
-        .background { MusicCoverBackdrop(cover: albums.first(where: { $0.cover?.isEmpty == false })?.cover,
-                                         playerStyle: true) }
+        .whitePage758()   // 781 收藏专辑白底+light+字号锁定（原封面深底撤）
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
     }
@@ -446,13 +444,13 @@ struct FavoriteAlbumsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     MusicCover(cover: a.cover, corner: 14, gen: (a.title, a.artist))
                         .frame(maxWidth: .infinity)
-                        .shadow(color: .black.opacity(0.35), radius: 10, y: 8)
+                        .shadow(color: .black.opacity(0.18), radius: 10, y: 8)   // 781 白底影收浅
                     Text(a.title.isEmpty ? "未知专辑" : a.title)
-                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.white)
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.primary)   // 781 白底深字
                         .lineLimit(1).truncationMode(.tail)
                         .padding(.top, 9)
                     Text("\(ArtistAlias.display(a.artist)) · \(a.tracks.count) 首")
-                        .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.55))
+                        .font(.system(size: 12)).foregroundStyle(Color.black.opacity(0.55))
                         .lineLimit(1).truncationMode(.tail).monospacedDigit()
                         .padding(.top, 2)
                 }
@@ -522,20 +520,14 @@ struct FavoriteArtistsView: View {
                     LazyVStack(spacing: 0) {
                         ForEach(artists) { a in row(a) }
                     }
-                    .background(Color.white.opacity(0.08),
+                    .background(SourceInk759.card,   // 781 白底浅灰卡（原白8%）
                                 in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
         }
-        // 1.23.390 背景用播放页那一套（放大图轻中度模糊 + 晕开 + 深压），
-        // 图换成收藏歌手的（首位收藏歌手人物照优先、封面兜底）；无收藏时中性深底
-        .background {
-            MusicCoverBackdrop(cover: artists.first.flatMap {
-                MusicHomeArtistAvatar.candidateCovers(for: $0).first
-            }, playerStyle: true)
-        }
+        .whitePage758()   // 781 收藏歌手白底+light+字号锁定（原封面深底撤）
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
     }
@@ -553,7 +545,7 @@ struct FavoriteArtistsView: View {
                             .minimumScaleFactor(0.75)
                         Text("\(a.albums.count) 张专辑 · \(tracks.count) 首")
                             .font(.system(size: 12))
-                            .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
+                            .foregroundStyle(Color.black.opacity(0.55))   // 781 白底深字
                             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                     }
                     Spacer(minLength: 0)
@@ -576,18 +568,73 @@ private func header(_ title: String, _ sub: String) -> some View {
     VStack(alignment: .leading, spacing: 2) {
         Text(title).font(.system(size: 24, weight: .heavy))
         Text(sub).font(.system(size: 12))
-            .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70)).monospacedDigit()
+            .foregroundStyle(Color.black.opacity(0.55)).monospacedDigit()   // 781 白底深字
     }
 }
 
 @MainActor
 private func empty(_ title: String, _ hint: String) -> some View {
     VStack(spacing: 10) {
-        Image(systemName: "heart").font(.system(size: 34)).foregroundStyle(.white.opacity(0.35))
+        Image(systemName: "heart").font(.system(size: 34)).foregroundStyle(.black.opacity(0.35))   // 781 白底深字
         Text(title).font(.system(size: 15, weight: .semibold))
-        Text(hint).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+        Text(hint).font(.system(size: 12)).foregroundStyle(.black.opacity(0.55))
             .multilineTextAlignment(.center)
     }
     .frame(maxWidth: .infinity)
     .padding(.vertical, 48)
+}
+
+// MARK: - 781 音乐白底共用件（597/635 共用件写死白字，文件不在本批范围，白底页用本地版）
+
+/// 781 顶栏居中标题：同 MusicNavTitle635 尺寸（17/700 + 12 上距2），改深字
+struct MusicWhiteNavTitle781: View {
+    var title: String
+    var sub: String?
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(title).font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Color.primary).lineLimit(1).truncationMode(.tail)
+            if let sub {
+                Text(sub).font(.system(size: 12))
+                    .foregroundStyle(Color.black.opacity(0.55))
+                    .monospacedDigit().lineLimit(1)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(minWidth: 120)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 781 白底播放对：同 MusicSubPlayPair597 尺寸（高44 间距10 字15/600 图标17/15），
+/// 随机黑实心白字、播放全部浅灰底黑字（原白胶囊/白16%在白底不可见）
+struct MusicWhitePlayPair781: View {
+    var disabled = false
+    var onPlay: () -> Void
+    var onShuffle: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            pill("随机播放", "shuffle", iconSize: 17, dark: true, action: onShuffle)
+            pill("播放全部", "play.fill", iconSize: 15, dark: false, action: onPlay)
+        }
+        .disabled(disabled)
+        .opacity(disabled ? 0.5 : 1)
+    }
+
+    private func pill(_ title: String, _ icon: String, iconSize: CGFloat,
+                      dark: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: icon).font(.system(size: iconSize, weight: .semibold))
+                Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(dark ? Color.white : Color.primary)
+            .frame(maxWidth: .infinity).frame(height: 44)
+            .contentShape(Capsule())
+            .background { Capsule().fill(dark ? Color.black : Color.black.opacity(0.06)) }
+        }
+        .buttonStyle(MusicHomeCardPressStyle())
+    }
 }

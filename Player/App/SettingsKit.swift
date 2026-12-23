@@ -1,0 +1,258 @@
+import SwiftUI
+
+// 783 设置页共用组件（按用户 SettingsKit 代码；glassEffect 适配全应用 glass() 清玻璃，字号锁定）
+enum SettingsMetrics {
+    static let titleSize: CGFloat = 16
+    static let valueSize: CGFloat = 15
+    static let subtitleSize: CGFloat = 12
+    static let headerSize: CGFloat = 13
+    static let footerSize: CGFloat = 12.5
+    static let pageTitleSize: CGFloat = 17
+    static let largeTitleSize: CGFloat = 32
+    static let rowHeight: CGFloat = 52
+    static let rowHeightWithSubtitle: CGFloat = 58
+    static let iconSize: CGFloat = 30
+    static let cardRadius: CGFloat = 22
+    static let hPadding: CGFloat = 16
+    static let bottomInset: CGFloat = 170
+    static let cardFill = Color(.secondarySystemBackground)
+}
+
+struct SettingsIcon: View {
+    let symbol: String
+    let color: Color
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: SettingsMetrics.iconSize, height: SettingsMetrics.iconSize)
+            .background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+struct SettingsSection<Content: View>: View {
+    var title: String? = nil
+    var footer: String? = nil
+    var dividerInset: CGFloat = 58
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let title {
+                Text(title)
+                    .font(.system(size: SettingsMetrics.headerSize, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, SettingsMetrics.hPadding + 16)
+                    .padding(.bottom, 8)
+            }
+            Group(subviews: content) { rows in
+                VStack(spacing: 0) {
+                    ForEach(rows) { row in
+                        row
+                        if row.id != rows.last?.id {
+                            Divider().padding(.leading, dividerInset)
+                        }
+                    }
+                }
+            }
+            .background(SettingsMetrics.cardFill,
+                        in: RoundedRectangle(cornerRadius: SettingsMetrics.cardRadius, style: .continuous))
+            .padding(.horizontal, SettingsMetrics.hPadding)
+            if let footer {
+                Text(footer)
+                    .font(.system(size: SettingsMetrics.footerSize))
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(2)
+                    .padding(.horizontal, SettingsMetrics.hPadding + 16)
+                    .padding(.top, 8)
+            }
+        }
+    }
+}
+
+struct SettingsRowLayout<Trailing: View>: View {
+    var icon: (String, Color)? = nil
+    let title: String
+    var subtitle: String? = nil
+    var titleColor: Color = .primary
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let icon { SettingsIcon(symbol: icon.0, color: icon.1) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: SettingsMetrics.titleSize))
+                    .foregroundStyle(titleColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: SettingsMetrics.subtitleSize))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+            }
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.horizontal, SettingsMetrics.hPadding)
+        .frame(minHeight: subtitle == nil ? SettingsMetrics.rowHeight : SettingsMetrics.rowHeightWithSubtitle)
+        .contentShape(Rectangle())
+    }
+}
+
+struct SettingsChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.tertiary)
+    }
+}
+
+struct SettingsNavRow: View {
+    var icon: (String, Color)? = nil
+    let title: String
+    var subtitle: String? = nil
+    var value: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            SettingsRowLayout(icon: icon, title: title, subtitle: subtitle) {
+                HStack(spacing: 6) {
+                    if let value {
+                        Text(value)
+                            .font(.system(size: SettingsMetrics.valueSize))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    SettingsChevron()
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SettingsToggleRow: View {
+    var icon: (String, Color)? = nil
+    let title: String
+    var subtitle: String? = nil
+    @Binding var isOn: Bool
+
+    var body: some View {
+        SettingsRowLayout(icon: icon, title: title, subtitle: subtitle) {
+            Toggle("", isOn: $isOn)
+                .labelsHidden()
+                .tint(.green)
+        }
+    }
+}
+
+struct SettingsPickerRow<T: Hashable>: View {
+    var icon: (String, Color)? = nil
+    let title: String
+    var subtitle: String? = nil
+    @Binding var selection: T
+    let options: [(T, String)]
+
+    private var currentLabel: String {
+        options.first { $0.0 == selection }?.1 ?? ""
+    }
+
+    var body: some View {
+        SettingsRowLayout(icon: icon, title: title, subtitle: subtitle) {
+            Menu {
+                Picker(title, selection: $selection) {
+                    ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(currentLabel)
+                        .font(.system(size: SettingsMetrics.valueSize))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct SettingsValueRow: View {
+    var icon: (String, Color)? = nil
+    let title: String
+    let value: String
+    var body: some View {
+        SettingsRowLayout(icon: icon, title: title) {
+            Text(value)
+                .font(.system(size: SettingsMetrics.valueSize))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+    }
+}
+
+struct SettingsDestructiveRow: View {
+    let title: String
+    let confirmTitle: String
+    let confirmMessage: String
+    let action: () -> Void
+    @State private var asking = false
+
+    var body: some View {
+        Button { asking = true } label: {
+            SettingsRowLayout(title: title, titleColor: .red) { EmptyView() }
+        }
+        .buttonStyle(.plain)
+        .confirmationDialog(confirmTitle, isPresented: $asking, titleVisibility: .visible) {
+            Button(title, role: .destructive, action: action)
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(confirmMessage)
+        }
+    }
+}
+
+struct SettingsPage<Content: View>: View {
+    let title: String
+    var spacing: CGFloat = 24
+    @ViewBuilder var content: Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: spacing) {
+                content
+            }
+            .padding(.top, 8)
+            .padding(.bottom, SettingsMetrics.bottomInset)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ZStack {
+                Text(title)
+                    .font(.system(size: SettingsMetrics.pageTitleSize, weight: .semibold))
+                HStack {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 44, height: 44)
+                            .glass(in: Circle(), interactive: true)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, SettingsMetrics.hPadding)
+            .padding(.vertical, 4)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .whitePage758()
+        .dynamicTypeSize(.large)
+    }
+}

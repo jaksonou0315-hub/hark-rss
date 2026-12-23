@@ -247,7 +247,7 @@ struct FavoriteSourcesView: View {
             ZStack {
                 SourceHomeBackground761(section: section) // 761 白底 + 分段淡光晕
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading) {
                         // 759 左对齐大标题（右上编辑入口仍取消，移除走星标/长按）
                         Text("文件源").font(.system(size: S750(32), weight: .bold))
                             .foregroundStyle(SourceInk759.primary)
@@ -408,18 +408,14 @@ struct AddSourceListView: View {
     }
 
     var body: some View {
-        SubpageScaffold696(title: "添加文件源") {
-            SectionHeader684("网盘")
-            Card684 {
-                ForEach(Array(drives706.enumerated()), id: \.element) { i, k in
-                    if i > 0 { divider706 }
+        SettingsPage(title: "添加文件源") {
+            SettingsSection(title: "网盘", dividerInset: 16) {
+                ForEach(drives706, id: \.self) { k in
                     row706(k, added: existing706(k))
                 }
             }
-            SectionHeader684("局域网 / 协议")
-            Card684 {
-                ForEach(Array(protocols706.enumerated()), id: \.element) { i, k in
-                    if i > 0 { divider706 }
+            SettingsSection(title: "局域网 / 协议", dividerInset: 16) {
+                ForEach(protocols706, id: \.self) { k in
                     row706(k, added: nil)
                 }
             }
@@ -430,10 +426,6 @@ struct AddSourceListView: View {
                 path.append(BrowseTarget(source: s, dir: nil))
             }
         }
-    }
-
-    private var divider706: some View {
-        Rectangle().fill(.black.opacity(0.12)).frame(height: 0.5).padding(.leading, 58)
     }
 
     private func row706(_ k: SourceKind, added: MediaSource?) -> some View {
@@ -468,7 +460,7 @@ struct AddSourceListView: View {
 }
 
 // 707 已添加的网盘按用户 SwiftUI：状态行（已连接/刚刚添加绿字/失效红字/本机 N 个文件夹），
-// 骨架 SubpageScaffold696 背景随主页；700 用户取消的右上 ＋ 不加回（代码示例的 ＋ 未采用）。
+// 784 换 SettingsPage/SettingsSection；700 用户取消的右上 ＋ 不加回（代码示例的 ＋ 未采用）。
 struct AddedSourcesView: View {
     @Binding var editing: MediaSource?
     @EnvironmentObject var store: SourceStore
@@ -514,18 +506,15 @@ struct AddedSourcesView: View {
 
     var body: some View {
         let list = store.sources.filter { !$0.kind.isMediaServer }
-        SubpageScaffold696(title: "已添加的网盘") {
+        SettingsPage(title: "已添加的网盘") {
             if list.isEmpty {
                 EmptyStateCard701(systemImage: "externaldrive.badge.plus",
                                   title: "还没有添加网盘",
                                   message: "在文件源主页点右下角 + 添加网盘或服务器")
                     .padding(.top, 8)
             } else {
-                Card684 {
-                    ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
-                        if i > 0 {
-                            Rectangle().fill(.black.opacity(0.12)).frame(height: 0.5).padding(.leading, 58)
-                        }
+                SettingsSection(dividerInset: 16) {
+                    ForEach(list) { s in
                         row707(s)
                     }
                 }
@@ -872,7 +861,7 @@ struct ReadingSourcesList: View {
                               message: "进入已添加的网盘，在放漫画或电子书的文件夹上长按，选「添加到阅读库」，或在星标旁的胶囊里选「漫画」「电子书」。")
                 .padding(.top, 20)
         } else {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading) {
                 if let st = reading.status {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text(st).font(.footnote).lineLimit(1) }
                         .padding(.horizontal, 20).padding(.top, 12)

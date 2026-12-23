@@ -191,6 +191,7 @@ struct MusicSeriesTile: View {
     var sub597 = false
     /// 638 专辑页封面去白细边，与专辑卡同口径；默认关，其余页不变
     var flat638 = false
+    @Environment(\.colorScheme) private var scheme781   // 781 系列卡随所在页浅/深翻字色，深底原样
     var body: some View {
         if sub597 {
             VStack(alignment: .leading, spacing: 0) {
@@ -205,10 +206,10 @@ struct MusicSeriesTile: View {
                     }
                     .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
                 Text(series.title).font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(scheme781 == .dark ? Color.white : Color.primary).lineLimit(1).truncationMode(.tail)   // 781
                     .padding(.top, 9)
                 Text(MusicSeriesView.summary(series)).font(.system(size: 12))
-                    .foregroundStyle(MusicSub597.sub).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle((scheme781 == .dark ? Color.white : Color.black).opacity(0.55)).lineLimit(1).truncationMode(.tail)
                     .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -236,7 +237,7 @@ struct MusicSeriesTile: View {
             .padding(.horizontal, 4)
             .padding(.bottom, 6)
             Text(series.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            Text(MusicSeriesView.summary(series)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(MusicSeriesView.summary(series)).font(.system(size: 12)).foregroundStyle((scheme781 == .dark ? Color.white : Color.black).opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)   // 781
         }
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
@@ -289,12 +290,20 @@ struct MusicSeriesView: View {
                     }
                     .frame(maxWidth: .infinity)
                     HStack(spacing: 16) {
-                        Button { player.play(s.tracks, shuffled: true) } label: { RoundIcon(system: "shuffle") }
+                        Button { player.play(s.tracks, shuffled: true) } label: {
+                            // 781 白底随机圆钮同 RoundIcon 尺寸（50/title3），浅灰底黑图标（原白图标玻璃白底不可见）
+                            Image(systemName: "shuffle").font(.title3.weight(.semibold))
+                                .foregroundStyle(Color.primary)
+                                .frame(width: 50, height: 50)
+                                .background { Circle().fill(Color.black.opacity(0.06)) }
+                                .contentShape(Circle())
+                                .accessibilityLabel("随机播放")
+                        }
                         Button { player.play(s.tracks) } label: {
-                            Label("播放整个系列", systemImage: "play.fill").font(.title3.bold()).foregroundStyle(Color.black)   // 1.23.464 白胶囊配黑字
+                            Label("播放整个系列", systemImage: "play.fill").font(.title3.bold()).foregroundStyle(Color.white)   // 781 黑胶囊白字（原白胶囊白底不可见）
                                 .frame(maxWidth: .infinity).frame(height: 50)
                                 .contentShape(Capsule())
-                                .musicGlassCapsule(true, tint: MusicGlassTone.accent)      // 播放主操作白胶囊
+                                .background { Capsule().fill(Color.black) }
                         }
                     }
                     .buttonStyle(.plain)
@@ -324,8 +333,9 @@ struct MusicSeriesView: View {
                     .padding(.top, 80)
             }
         }
-        .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一（原无自有背景）
+        .whitePage758()   // 781 系列页白底+light+字号锁定（原统一深底）
         .overlay {
+            // 781 overlay 在 whitePage758 之后挂、吃不到它的标记，菜单显式补 true 白底深字（见下 environment）
             if showMenu554, let s = MusicSeriesIndex.find(seriesId, in: store.albums) {
                 MusicSheet552(tint: artworkEngine554.current?.primary
                                 ?? Color(red: 84 / 255, green: 104 / 255, blue: 128 / 255),
@@ -345,6 +355,7 @@ struct MusicSeriesView: View {
                         }
                     }
                 }
+                .environment(\.isWhitePage758, true)   // 781 系列白页菜单白底深字
             }
         }
         .navigationTitle("系列")

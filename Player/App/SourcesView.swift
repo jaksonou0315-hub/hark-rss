@@ -930,33 +930,37 @@ struct SourceEditor: View {
     private var serverForm708: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                SectionHeader684("名称")
-                SourceCard759 { field708(.name, "名称", source.kind.title, $source.name) }
+                SettingsSection(title: "名称", dividerInset: 16) {
+                    field708(.name, "名称", source.kind.title, $source.name)
+                }
+                .padding(.top, 24)
 
-                SectionHeader684(source.kind.title)
-                SourceCard759 {
+                SettingsSection(title: source.kind.title,
+                                footer: source.kind == .smb ? "支持 SMB2/3，可浏览共享并直接播放。"
+                                    : source.kind == .webdav ? "同样适用于 Alist、群晖、坚果云等 WebDAV 服务。"
+                                    : "填服务器地址和账号，保存时会先登录验证。",
+                                dividerInset: 16) {
                     field708(.host, source.kind == .smb ? "主机" : "地址",
                              source.kind == .smb ? "如 192.168.1.10" : (source.kind == .webdav ? "如 https://nas.local:5006/dav" : "如 http://192.168.1.10:8096"),
                              $source.host, keyboard: .URL)
-                    CardDivider687()
                     field708(.user, "用户名", source.kind == .smb ? "留空为访客" : "", $source.username)
-                    CardDivider687()
                     field708(.password, "密码", "", $source.password, secure: true)
                     if source.kind == .smb {
-                        CardDivider687()
                         field708(.domain, "域", "可选", binding("domain"))
                     }
                 }
+                .padding(.top, 24)
 
                 if let addError705 {
                     AddErrorCard705(reason: addError705) { addRetry705() }
                 }
 
-                Caption687(source.kind == .smb ? "支持 SMB2/3，可浏览共享并直接播放。"
-                           : source.kind == .webdav ? "同样适用于 Alist、群晖、坚果云等 WebDAV 服务。"
-                           : "填服务器地址和账号，保存时会先登录验证。")
-
-                SourceCard759 {
+                // 高级折叠卡：DisclosureGroup 内部行不是 SettingsSection 直接子视图，
+                // 自动分隔线够不到，内部 CardDivider687 保留
+                SettingsSection(footer: showAdvanced
+                                    ? "自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个网盘加入媒体库并扫描。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。"
+                                    : nil,
+                                dividerInset: 16) {
                     DisclosureGroup(isExpanded: $showAdvanced) {
                         PlainToggleRow687(title: "自动扫描", isOn: flag("autoScan", false))
                         CardDivider687()
@@ -989,9 +993,6 @@ struct SourceEditor: View {
                     .padding(.horizontal, 16)
                 }
                 .padding(.top, 16)
-                if showAdvanced {
-                    Caption687("自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个网盘加入媒体库并扫描。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。")
-                }
                 if let message { Caption687(message) }
             }
             .padding(.bottom, 40)

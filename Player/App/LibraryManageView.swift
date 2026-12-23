@@ -3,7 +3,6 @@ import SwiftUI
 /// 设置 › 资源库: library counts, rescan / refresh online data, cache sizes, and which folders feed the library.
 struct LibraryManageView: View {
     @EnvironmentObject var library: LibraryStore
-    @Environment(\.dismiss) private var dismiss695
     @ObservedObject private var sourceStore = SourceStore.shared
     @State private var mediaCache: Int64 = 0
     @State private var subCache: Int64 = 0
@@ -16,105 +15,68 @@ struct LibraryManageView: View {
     private var fileCount: Int { library.items.reduce(0) { $0 + $1.files.count } }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("资源库")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 56)
-                        .padding(.top, 8)
+        SettingsPage(title: "资源库") {
+            // 媒体库标题下是统计瓦片（非卡片行），保留 SectionHeader684
+            SectionHeader684("媒体库")
+                .frame(maxWidth: .infinity, alignment: .leading)   // SettingsPage VStack 居中，标题保持左对齐
+            HStack(spacing: 12) {
+                StatTile695(value: movies, label: "电影")
+                StatTile695(value: shows, label: "电视剧")
+                StatTile695(value: others, label: "其他")
+            }
+            .padding(.horizontal, 16)
 
-                    SectionHeader684("媒体库")
-                    HStack(spacing: 12) {
-                        StatTile695(value: movies, label: "电影")
-                        StatTile695(value: shows, label: "电视剧")
-                        StatTile695(value: others, label: "其他")
+            Text("共 \(fileCount.formatted()) 个视频文件" + (library.lastScan.map { " · 更新于 \($0.formatted(.dateTime.month().day().hour().minute()))" } ?? ""))
+                .font(.system(size: 13))
+                .foregroundStyle(.primary.opacity(0.45))
+                .frame(maxWidth: .infinity)
+                .padding(.top, 10)
+                .padding(.bottom, 16)
+
+            SettingsSection(dividerInset: 16) {
+                ActionRow695(title: library.scanning ? "正在扫描…" : "重新扫描文件", busy: library.scanning) {
+                    Task { await library.scan(force: true, manual: true) }
+                }
+                ActionRow695(title: library.refreshingOnline ? "正在刷新…" : "刷新在线影视数据",
+                             busy: library.refreshingOnline, disabled: library.scanning) {
+                    Task { await library.refreshOnlineData() }
+                }
+                NavigationLink { ScanLogView() } label: {
+                    PlainRow687(title: "刮削日志") { chevron695 }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            SettingsSection(title: "缓存", dividerInset: 16) {
+                CacheRow695(title: "图片和视频数据", bytes: mediaCache) { askClear = "media" }
+                CacheRow695(title: "字幕文件", bytes: subCache) { askClear = "subs" }
+            }
+
+            ForEach(Array(sourceGroups.enumerated()), id: \.element.0.id) { gi, group in
+                SettingsSection(title: gi == 0 ? "文件源 · \(group.0.name)" : group.0.name,
+                                footer: gi == sourceGroups.count - 1
+                                    ? "关闭开关会把文件夹从媒体库移除，网盘里的文件不受影响。" : nil,
+                                dividerInset: 16) {
+                    ForEach(group.1) { f in
+                        PlainToggleRow687(
+                            title: f.dir.meta["root"] == "1" ? "全部" : f.dir.name,
+                            subtitle: isDuplicate695(f, in: group.1) ? f.dir.path : nil,
+                            isOn: Binding(get: { true }, set: { if !$0 { removeFolder = f } }))
                     }
-                    .padding(.horizontal, 16)
-
-                    Text("共 \(fileCount.formatted()) 个视频文件" + (library.lastScan.map { " · 更新于 \($0.formatted(.dateTime.month().day().hour().minute()))" } ?? ""))
-                        .font(.system(size: 13))
-                        .foregroundStyle(.primary.opacity(0.45))
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 10)
-                        .padding(.bottom, 16)
-
-                    Card684 {
-                        ActionRow695(title: library.scanning ? "正在扫描…" : "重新扫描文件", busy: library.scanning) {
-                            Task { await library.scan(force: true, manual: true) }
-                        }
-                        CardDivider687()
-                        ActionRow695(title: library.refreshingOnline ? "正在刷新…" : "刷新在线影视数据",
-                                     busy: library.refreshingOnline, disabled: library.scanning) {
-                            Task { await library.refreshOnlineData() }
-                        }
-                        CardDivider687()
-                        NavigationLink { ScanLogView() } label: {
-                            PlainRow687(title: "刮削日志") { chevron695 }
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    SectionHeader684("缓存")
-                    Card684 {
-                        CacheRow695(title: "图片和视频数据", bytes: mediaCache) { askClear = "media" }
-                        CardDivider687()
-                        CacheRow695(title: "字幕文件", bytes: subCache) { askClear = "subs" }
-                    }
-
-                    ForEach(Array(sourceGroups.enumerated()), id: \.element.0.id) { gi, group in
-                        SectionHeader684(gi == 0 ? "文件源 · \(group.0.name)" : group.0.name)
-                        Card684 {
-                            ForEach(Array(group.1.enumerated()), id: \.element.id) { idx, f in
-                                if idx > 0 { CardDivider687() }
-                                PlainToggleRow687(
-                                    title: f.dir.meta["root"] == "1" ? "全部" : f.dir.name,
-                                    subtitle: isDuplicate695(f, in: group.1) ? f.dir.path : nil,
-                                    isOn: Binding(get: { true }, set: { if !$0 { removeFolder = f } }))
-                            }
-                        }
-                    }
-                    if sourceGroups.isEmpty {
-                        SectionHeader684("文件源")
-                        Card684 {
-                            Text("还没有添加到媒体库的文件夹。到「文件源」里长按文件夹，选择「添加到媒体库」。")
-                                .font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(16)
-                        }
-                    }
-                    Caption687("关闭开关会把文件夹从媒体库移除，网盘里的文件不受影响。")
-
-                    Color.clear.frame(height: 120)
                 }
             }
-            .scrollIndicators(.hidden)
-            .mask(
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 40)
-                    Color.black
+            if sourceGroups.isEmpty {
+                SettingsSection(title: "文件源",
+                                footer: "关闭开关会把文件夹从媒体库移除，网盘里的文件不受影响。",
+                                dividerInset: 16) {
+                    Text("还没有添加到媒体库的文件夹。到「文件源」里长按文件夹，选择「添加到媒体库」。")
+                        .font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
                 }
-            )
-
-            Button { dismiss695() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 56, height: 56)
-                    .glass(in: Circle(), interactive: true)
-                    .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .padding(.leading, 16)
-            .padding(.top, 8)
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
-        .videoHomeBackdrop685()
         .task { await measure() }
         .confirmationDialog(askClear == "subs" ? "清除字幕缓存？" : "清除图片和视频缓存？",
                isPresented: Binding(get: { askClear != nil }, set: { if !$0 { askClear = nil } }),

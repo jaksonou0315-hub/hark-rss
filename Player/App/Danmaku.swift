@@ -310,7 +310,7 @@ struct DanmakuLook {
 
 // MARK: - Settings
 
-// MARK: - 698 弹幕设置（按用户 SwiftUI，骨架 SubpageScaffold696 背景随主页，真实功能全保留）
+// MARK: - 698 弹幕设置（784 换 SettingsPage/SettingsSection，真实功能全保留）
 struct DanmakuSettingsView: View {
     @AppStorage("dm.on") private var on = true
     @AppStorage("dm.opacity") private var opacity = 1.0
@@ -328,10 +328,9 @@ struct DanmakuSettingsView: View {
     private var sourceCount: Int { (DanmakuPrefs.officialOn ? 1 : 0) + DanmakuPrefs.servers.count }
 
     var body: some View {
-        SubpageScaffold696(title: "弹幕") {
-            Card684 {
+        SettingsPage(title: "弹幕") {
+            SettingsSection(dividerInset: 16) {
                 PlainToggleRow687(title: "显示弹幕", isOn: $on)
-                CardDivider687()
                 NavigationLink { DanmakuSourcesView() } label: {
                     PlainRow687(title: "编辑来源") {
                         HStack(spacing: 6) {
@@ -346,28 +345,19 @@ struct DanmakuSettingsView: View {
             .padding(.top, 8)
 
             Group {
-                SectionHeader684("外观")
-                Card684 {
+                SettingsSection(title: "外观", dividerInset: 16) {
                     SliderRow692(title: "透明度", value: pct($opacity), range: 10...100, step: 5) { "\(Int($0))%" }
-                    CardDivider687()
                     SliderRow692(title: "尺寸", value: pct($size), range: 50...200, step: 5) { "\(Int($0))%" }
-                    CardDivider687()
                     SliderRow692(title: "显示区域", value: pct($area), range: 25...100, step: 25) { "\(Int($0))%" }
-                    CardDivider687()
                     SliderRow692(title: "行间距", value: pct($spacing), range: 0...100, step: 10) { "\(Int($0))%" }
-                    CardDivider687()
                     PlainToggleRow687(title: "轮廓", isOn: $outline)
-                    CardDivider687()
                     PlainToggleRow687(title: "保护字幕区域", subtitle: "弹幕不会盖住底部字幕", isOn: $protect)
                 }
 
-                SectionHeader684("移动")
-                Card684 {
+                SettingsSection(title: "移动", footer: "调整会立即应用到正在播放的视频。", dividerInset: 16) {
                     SliderRow692(title: "滚动速度", value: pct($speed), range: 50...200, step: 10) { "\(Int($0))%" }
-                    CardDivider687()
                     SliderRow692(title: "同屏数量", value: $maxOnScreen, range: 10...200, step: 10) { "\(Int($0)) 条" }
                 }
-                Caption687("调整会立即应用到正在播放的视频。")
             }
             .disabled(!on)
             .opacity(on ? 1 : 0.4)
@@ -388,19 +378,17 @@ struct DanmakuSourcesView: View {
     @State private var deleteTarget698: DanmakuServer?
 
     var body: some View {
-        SubpageScaffold696(title: "来源") {
-            Card684 { PlainToggleRow687(title: "远程源", isOn: $remote) }
+        SettingsPage(title: "来源") {
+            SettingsSection(dividerInset: 16) { PlainToggleRow687(title: "远程源", isOn: $remote) }
                 .padding(.top, 8)
-            SectionHeader684("来源")
-            Card684 {
+            SettingsSection(title: "来源",
+                            footer: "在 dev.dandanplay.com 申请 AppId 和 AppSecret，只保存在本机钥匙串。",
+                            dividerInset: 16) {
                 PlainToggleRow687(title: "DanDanPlay.net", isOn: $official)
-                CardDivider687()
                 fieldRow698("AppId", text: $appId, secure: false)
                     .onChange(of: appId) { _, v in Keychain.set(v.trimmingCharacters(in: .whitespaces), for: "dm.appId") }
-                CardDivider687()
                 fieldRow698("AppSecret", text: $appSecret, secure: true)
                     .onChange(of: appSecret) { _, v in Keychain.set(v.trimmingCharacters(in: .whitespaces), for: "dm.appSecret") }
-                CardDivider687()
                 Button {
                     Task { checking = true; status = await DanmakuAPI.check(DanmakuPrefs.official); checking = false }
                 } label: {
@@ -411,17 +399,15 @@ struct DanmakuSourcesView: View {
                 .disabled(appId.isEmpty || appSecret.isEmpty)
                 .opacity(appId.isEmpty || appSecret.isEmpty ? 0.4 : 1)
                 if let status {
-                    CardDivider687()
                     Text(status).font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
-            Caption687("在 dev.dandanplay.com 申请 AppId 和 AppSecret，只保存在本机钥匙串。")
 
-            SectionHeader684("自定义服务器")
-            Card684 {
+            SettingsSection(title: "自定义服务器",
+                            footer: "填写兼容弹弹play 接口的弹幕服务器地址。",
+                            dividerInset: 16) {
                 ForEach($servers) { $srv in
-                    if srv.id != servers.first?.id { CardDivider687() }
                     HStack(spacing: 8) {
                         PlainToggleRow687(title: srv.name, subtitle: srv.url, isOn: $srv.enabled)
                         Button { deleteTarget698 = srv } label: {
@@ -430,7 +416,6 @@ struct DanmakuSourcesView: View {
                         .buttonStyle(.plain).accessibilityLabel("删除\(srv.name)").padding(.trailing, 8)
                     }
                 }
-                if !servers.isEmpty { CardDivider687() }
                 Button { adding = true } label: {
                     PlainRow687(title: "添加服务器") {
                         Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(.primary.opacity(0.35))
@@ -439,7 +424,6 @@ struct DanmakuSourcesView: View {
                 }
                 .buttonStyle(.plain)
             }
-            Caption687("填写兼容弹弹play 接口的弹幕服务器地址。")
         }
         .onChange(of: servers) { _, v in DanmakuPrefs.servers = v }
         .sheet(isPresented: $adding) { AddDanmakuServerView { servers.append($0) }.sheetSize623(.large) }
@@ -474,15 +458,13 @@ struct AddDanmakuServerView: View {
     @State private var checking = false
 
     var body: some View {
-        SubpageScaffold696(title: "添加服务器") {
-            Card684 {
+        SettingsPage(title: "添加服务器") {
+            SettingsSection(dividerInset: 16) {
                 field698("服务器名", text: $name)
-                CardDivider687()
                 field698("http://", text: $url, url: true)
             }
             .padding(.top, 8)
-            SectionHeader684("连接")
-            Card684 {
+            SettingsSection(title: "连接", dividerInset: 16) {
                 Button {
                     Task { checking = true; status = await DanmakuAPI.check(clean); checking = false }
                 } label: {
@@ -491,12 +473,11 @@ struct AddDanmakuServerView: View {
                 }
                 .buttonStyle(.plain)
                 if let status {
-                    CardDivider687()
                     Text(status).font(.system(size: 13)).foregroundStyle(.primary.opacity(0.55))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
-            Card684 {
+            SettingsSection(dividerInset: 16) {
                 Button {
                     onSave(DanmakuServer(name: name.isEmpty ? (URL(string: clean)?.host ?? clean) : name, url: clean))
                     dismiss()
@@ -508,7 +489,6 @@ struct AddDanmakuServerView: View {
                 .disabled(URL(string: clean)?.host == nil)
                 .opacity(URL(string: clean)?.host == nil ? 0.4 : 1)
             }
-            .padding(.top, 16)
         }
         .presentationBackground(.white)   // sheet 呈现底白
     }

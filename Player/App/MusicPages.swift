@@ -324,6 +324,9 @@ struct MusicAlbumView: View {
             let covers = MusicRowMemory.neighbors(row, albumId).compactMap { MusicStore.shared.album($0)?.cover }
             await ArtworkPrefetch.run(covers)
         }
+        // 781 专辑详情是 ArtworkBackground 取色页（非白页）：根部显式清白页标记，
+        // 从白页推入也不串色——背景/文字/⋯菜单/选择条/行菜单保持原样（白二级页自挂 whitePage758）
+        .environment(\.isWhitePage758, false)
     }
 
     // MARK: 1.23.275 抽出来的标题块 / 按钮行 / 曲目卡（手机单栏和 iPad 两栏共用）
@@ -1048,6 +1051,9 @@ struct MusicArtistView: View {
             }
         }
         .onAppear { if !shown { shown = true } }
+        // 781 歌手详情是 ArtworkBackground 取色页（非白页）：根部显式清白页标记，
+        // 从白页推入也不串色——背景/文字/⋯菜单/选择条/行菜单保持原样（常听歌曲等白二级页自挂 whitePage758）
+        .environment(\.isWhitePage758, false)
     }
 
     // MARK: 1.23.552 歌手页 ⋯ 底部弹窗（用户代码包 2_歌手页 / 3_编辑歌手信息）
@@ -1580,71 +1586,50 @@ struct MusicArtistSongsView: View {
         let base = MusicArtistData.songs(albums)
         let list = sorted545(base.list)
         let topPlays = Double(list.map { user.plays[$0.id] ?? 0 }.max() ?? 0)
-        // 1.23.545 背景与歌手页同一引擎同一喂图（歌手大图高清版，缺失兜底首张专辑封面），
-        // 顶部重度模糊保留歌手色调、向下渐暗，进来颜色不跳
-        let bgCover = photo != nil ? ArtistPhotoStore.hiRes(photo) : albums.first?.cover
-        let bgFallback = photo != nil ? albums.first?.cover : nil
-        let rankTint: Color = (artworkEngine.current?.primary ?? Color.white).mix(with: Color.white, by: 0.72)
-        ZStack(alignment: .top) {
-            ZStack {
-                CinematicArtworkBackground(engine: artworkEngine)
-                    .task(id: (bgCover ?? "") + "|" + (bgFallback ?? "")) {
-                        if let source = ArtworkSource.fromCover(bgCover) {
-                            await artworkEngine.setArtwork(
-                                source, fallback: ArtworkSource.fromCover(bgFallback))
-                        } else {
-                            artworkEngine.clear()
-                        }
-                    }
-                // 向下渐变到主色派生的深色、底部更暗（不写死某位歌手的绿色）
-                LinearGradient(colors: [Color.black.opacity(0.10),
-                                        Color.black.opacity(0.38),
-                                        Color.black.opacity(0.72)] as [Color],
-                               startPoint: .top, endPoint: .bottom)
-            }
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    playPair545(list)
+        let rankTint: Color = (artworkEngine.current?.primary ?? Color.black).mix(with: Color.black, by: 0.45)   // 781 白底前三/正在播放改主色压深（原混白72%白底看不清）
+        // 781 常听歌曲二级页白底：545 封面引擎深底撤，不再喂图（歌手详情背景不受影响）
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                playPair545(list)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                sectionRow545(count: list.count)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 20)
+                    .padding(.bottom, 10)
+                if list.isEmpty {
+                    Text("还没有歌曲").font(.system(size: 15))
+                        .foregroundStyle(Color.black.opacity(0.6))   // 781 白底深字
+                        .frame(maxWidth: .infinity).padding(.vertical, 40)
+                } else {
+                    rankCard545(list, topPlays: topPlays, rankTint: rankTint)
                         .padding(.horizontal, 16)
-                        .padding(.top, 10)
-                    sectionRow545(count: list.count)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 20)
-                        .padding(.bottom, 10)
-                    if list.isEmpty {
-                        Text("还没有歌曲").font(.system(size: 15))
-                            .foregroundStyle(Color.white.opacity(0.6))
-                            .frame(maxWidth: .infinity).padding(.vertical, 40)
-                    } else {
-                        rankCard545(list, topPlays: topPlays, rankTint: rankTint)
-                            .padding(.horizontal, 16)
-                    }
                 }
-                // 1.23.545 底部留迷你播放条 + Tab 高，最后一首不被遮
-                .padding(.bottom, 156)
             }
-            .scrollIndicators(.hidden)
+            // 1.23.545 底部留迷你播放条 + Tab 高，最后一首不被遮
+            .padding(.bottom, 156)
         }
-        // 669 底部深色渐隐删除，列表直接透到迷你条/Tab 后
+        .scrollIndicators(.hidden)
+        .whitePage758()   // 781 常听歌曲白底+light+isWhitePage标记+字号锁定
         .overlay {
-            // 1.23.552 ⋯ 底部弹窗
-            if showMenu546 { menuSheet552(list, played: base.played, cover: photo ?? albums.first?.cover) }
+            // 1.23.552 ⋯ 底部弹窗；781 overlay 在 whitePage758 之后挂、吃不到它的标记
+            // （且歌手详情已清标记），显式补 true 使菜单白底深字
+            if showMenu546 {
+                menuSheet552(list, played: base.played, cover: photo ?? albums.first?.cover)
+                    .environment(\.isWhitePage758, true)
+            }
         }
-        .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // 1.23.545 两行标题：常听歌曲 + 歌手名（首字母大写走 ArtistAlias.display）
+            // 1.23.545 两行标题：常听歌曲 + 歌手名（781 白底改深字）
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(base.played ? "常听歌曲" : "热门歌曲")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Color.white).lineLimit(1)
+                        .foregroundStyle(Color.primary).lineLimit(1)
                     Text(ArtistAlias.display(name))
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.white.opacity(0.6)).lineLimit(1)
+                        .foregroundStyle(Color.black.opacity(0.6)).lineLimit(1)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -1669,6 +1654,7 @@ struct MusicArtistSongsView: View {
                                onCancel: { selecting = false; picked = [] },
                                onAll: { picked = Set(list.map(\.id)) },
                                onDelete: { MusicDeleteCenter.shared.request(list.filter { picked.contains($0.id) }) { selecting = false; picked = [] } })
+                    .environment(\.isWhitePage758, true)   // 781 safeAreaInset 在 whitePage758 之后挂，显式补标记使选择条白底深字
             }
         }
     }
@@ -1783,9 +1769,9 @@ struct MusicArtistSongsView: View {
                     Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
                     Text("播放").font(.system(size: 15, weight: .semibold))
                 }
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Color.white)   // 781 播放黑实心白字（原白胶囊白底不可见）
                 .frame(maxWidth: .infinity).frame(height: 48)
-                .background { Capsule().fill(Color.white) }
+                .background { Capsule().fill(Color.black) }
                 .contentShape(Capsule())
             }
             Button { player.play(list, shuffled: true) } label: {
@@ -1793,10 +1779,9 @@ struct MusicArtistSongsView: View {
                     Image(systemName: "shuffle").font(.system(size: 15, weight: .semibold))
                     Text("随机").font(.system(size: 15, weight: .semibold))
                 }
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Color.primary)   // 781 随机浅灰底黑字
                 .frame(maxWidth: .infinity).frame(height: 48)
-                // 629 .btn-shuffle 实心白16%无描边无玻璃（播放白保持）
-                .background { Capsule().fill(Color.white.opacity(0.16)) }
+                .background { Capsule().fill(Color.black.opacity(0.06)) }
                 .contentShape(Capsule())
             }
         }
@@ -1810,7 +1795,7 @@ struct MusicArtistSongsView: View {
         HStack(alignment: .center) {
             Text("共 \(count) 首 · \(sort545.caption)")
                 .font(.system(size: 15))
-                .foregroundStyle(Color.white.opacity(0.6))
+                .foregroundStyle(Color.black.opacity(0.6))   // 781 白底深字
                 .lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             LockedMenu {
@@ -1825,11 +1810,10 @@ struct MusicArtistSongsView: View {
                     Text("排序").font(.system(size: 13, weight: .medium))
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                 }
-                .foregroundStyle(Color.white.opacity(0.85))
+                .foregroundStyle(Color.black.opacity(0.85))   // 781 排序胶囊深字浅灰底
                 .padding(.horizontal, 12).frame(height: 30)
                 .contentShape(Capsule())
-                // 629 .btn-sort 实心白12%无描边无玻璃
-                .background { Capsule().fill(Color.white.opacity(0.12)) }
+                .background { Capsule().fill(Color.black.opacity(0.06)) }
             }
             .accessibilityLabel("排序")
         }
@@ -1840,7 +1824,7 @@ struct MusicArtistSongsView: View {
         LazyVStack(spacing: 0) {
             ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
                 if i > 0 {
-                    Rectangle().fill(Color.white.opacity(0.08))   // 629 分割线更淡白8%
+                    Rectangle().fill(Color.black.opacity(0.08))   // 781 白底分隔翻黑
                         .frame(height: 0.5)
                         .padding(.leading, 108).padding(.trailing, 16)
                 }
@@ -1848,10 +1832,10 @@ struct MusicArtistSongsView: View {
             }
         }
         .padding(.vertical, 6)
-        // 629 .top-songs-list 平淡底白8%圆角20，去玻璃亮边高光无描边无影
+        // 781 白底浅灰卡圆角20（原 629 白8%）
         .background {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+                .fill(SourceInk759.card)
         }
     }
 
@@ -1875,7 +1859,7 @@ struct MusicArtistSongsView: View {
                         Text("\(rank)")
                             .font(.system(size: 15, weight: rank <= 3 ? .bold : .medium))
                             .monospacedDigit()
-                            .foregroundStyle(rank <= 3 ? rankTint : Color.white.opacity(0.45))
+                            .foregroundStyle(rank <= 3 ? rankTint : Color.black.opacity(0.45))   // 781
                             .frame(width: 26)
                     }
                     MusicCover(cover: t.cover, size: 44, corner: 8, gen: (t.title, t.artist))
@@ -1884,17 +1868,17 @@ struct MusicArtistSongsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t.title.isEmpty ? "未知歌曲" : t.title)
                             .font(.system(size: 15.5, weight: .semibold))
-                            .foregroundStyle(now ? rankTint : Color.white)
+                            .foregroundStyle(now ? rankTint : Color.primary)   // 781 白底深字，正在播放压深主色
                             .lineLimit(1).minimumScaleFactor(0.8)
                         Text(t.albumTitle.isEmpty ? "未知专辑" : t.albumTitle)
                             .font(.system(size: 12.5))
-                            .foregroundStyle(Color.white.opacity(0.55))
+                            .foregroundStyle(Color.black.opacity(0.55))   // 781
                             .lineLimit(1).minimumScaleFactor(0.8)
                         // 沿用歌手页播放次数进度条：高 3、底白 14%、填充白 75%、按第一名换算
                         GeometryReader { g in
                             ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.14))
-                                Capsule().fill(Color.white.opacity(0.75))
+                                Capsule().fill(Color.black.opacity(0.10))   // 781 次数条翻黑
+                                Capsule().fill(Color.black.opacity(0.75))
                                     .frame(width: g.size.width * CGFloat(min(1, Double(plays) / max(topPlays, 1))))
                             }
                         }
@@ -1906,7 +1890,7 @@ struct MusicArtistSongsView: View {
                     Spacer(minLength: 8)
                     Text("\(plays) 次")
                         .font(.system(size: 13)).monospacedDigit()
-                        .foregroundStyle(Color.white.opacity(0.45))
+                        .foregroundStyle(Color.black.opacity(0.45))   // 781
                         .fixedSize()
                 }
                 .padding(.leading, 16)
@@ -1918,7 +1902,7 @@ struct MusicArtistSongsView: View {
             TrackMenu550Button(track: t, hideArtist: true) {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.7))
+                    .foregroundStyle(Color.black.opacity(0.7))   // 781
                     .frame(width: 40, height: 66)
                     .contentShape(Rectangle())
             }
@@ -1960,7 +1944,7 @@ struct MusicArtistAlbumsView: View {
             .padding(16)
             .padding(.bottom, 90)
         }
-        .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一（原无自有背景）
+        .whitePage758()   // 781 歌手专辑二级页白底+light+字号锁定（题 primary/次行 secondary 随 light 翻深）
         .navigationTitle("\(name) 的专辑")
     }
 }
@@ -2278,6 +2262,9 @@ struct NowPlayingView: View {
                 .modifier(MusicDeleteHost())
                 .modifier(MusicEditHost())
         }
+        // 781 播放页恒深底（流体背景+白字）：根部显式清白页标记，
+        // ⋯菜单/队列/行菜单不随打开前的白页翻白（前往页里白二级页自挂标记）
+        .environment(\.isWhitePage758, false)
     }
 
     /// 播放队列行：稳定 id（歌曲 id + 同 id 出现序）+ 当前下标（点按跳转用）

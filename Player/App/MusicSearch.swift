@@ -109,14 +109,14 @@ struct MusicSearchView: View {
         VStack(alignment: .leading, spacing: 12 * k) {
             if !hot.isEmpty {
                 VStack(alignment: .leading, spacing: 6 * k) {
-                    Text("热门歌手").font(.system(size: 16.5, weight: .bold)).padding(.horizontal, 20)
+                    Text("热门歌手").font(.system(size: 16.5, weight: .bold)).foregroundStyle(SourceInk759.primary).padding(.horizontal, 20)
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 14 * k) {
                             ForEach(hot) { a in
                                 NavigationLink(value: MusicZoom.artistRoute(a.name, "searchHot")) {
                                     VStack(spacing: 4) {
                                         MusicHomeArtistAvatar(name: a.name, candidates: MusicHomeArtistAvatar.candidateCovers(for: a), side: av - 8)   // 1.23.306 多级兜底，不登记 zoom 防空圆
-                                        Text(ArtistAlias.display(a.name)).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.75).multilineTextAlignment(.center).frame(width: av + 8)
+                                        Text(ArtistAlias.display(a.name)).font(.system(size: 12, weight: .medium)).foregroundStyle(SourceInk759.primary).lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.75).multilineTextAlignment(.center).frame(width: av + 8)
                                     }
                                 }.buttonStyle(.plain)
                             }
@@ -126,7 +126,7 @@ struct MusicSearchView: View {
             }
             if !recent.isEmpty {
                 VStack(alignment: .leading, spacing: 6 * k) {
-                    Text("最近添加").font(.system(size: 16.5, weight: .bold)).padding(.horizontal, 20)
+                    Text("最近添加").font(.system(size: 16.5, weight: .bold)).foregroundStyle(SourceInk759.primary).padding(.horizontal, 20)
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 12 * k) {
                             ForEach(recent) { a in
@@ -135,8 +135,8 @@ struct MusicSearchView: View {
                                         MusicCover(cover: a.cover, size: al, corner: 10, gen: (a.title, a.artist))
                                             .musicZoomSource(a.id, row: "searchRecent", corner: 10)
                                             .musicCoverRim(10)
-                                        Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-                                        Text(ArtistAlias.display(a.artist)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
+                                        Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12, weight: .medium)).foregroundStyle(SourceInk759.primary).lineLimit(1).minimumScaleFactor(0.75)
+                                        Text(ArtistAlias.display(a.artist)).font(.system(size: 11)).foregroundStyle(SourceInk759.secondary).lineLimit(1).minimumScaleFactor(0.75)
                                     }.frame(width: al, alignment: .leading)
                                 }.buttonStyle(.plain)
                             }
@@ -146,7 +146,7 @@ struct MusicSearchView: View {
             }
             if !mvList.isEmpty {
                 VStack(alignment: .leading, spacing: 6 * k) {
-                    Text("MV").font(.system(size: 16.5, weight: .bold)).padding(.horizontal, 20)
+                    Text("MV").font(.system(size: 16.5, weight: .bold)).foregroundStyle(SourceInk759.primary).padding(.horizontal, 20)
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 12 * k) {
                             ForEach(mvList) { MusicMVTile(mv: $0).frame(width: mw) }
@@ -179,7 +179,7 @@ struct MusicSearchView: View {
                     if trimmed.isEmpty {
                         idle.padding(.horizontal, -16).padding(.top, 14)
                     } else {
-                        MusicLGChipRow(items: ["全部", "歌曲", "专辑", "歌手", "歌单"], selected: filter) { filter = $0 }
+                        chipRow781
                             .padding(.top, 12)
                         results
                     }
@@ -189,12 +189,12 @@ struct MusicSearchView: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .scrollIndicators(.hidden)
-            .background(MusicUnifiedBackdrop())   // 1.23.348 与主页统一
-            .environment(\.colorScheme, .dark)
+            .whitePage758()   // 781 音乐搜索白底深字（纯白+浅色+isWhitePage758标记+字号锁定）
             .navigationTitle("搜索")
             .navigationBarBackButtonHidden(true)   // 518 搜索页无返回键，左缘右滑回上一页
             .onChange(of: q) { _, _ in run() }
-            .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0) }
+            // 781 推入页自己标白底；先清标记，免得有声书详情（MusicBookView 深色）菜单被搜索页白标记带成白底
+            .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0).environment(\.isWhitePage758, false) }
             .modifier(MusicNavMark())
             .searchSwipeBackRoot518()
         }
@@ -205,16 +205,18 @@ struct MusicSearchView: View {
     private var searchField: some View {
         HStack(spacing: 12) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(SourceInk759.secondary)
                 TextField("歌名、歌手、专辑", text: $q)
                     .font(.system(size: 14))
+                    .foregroundStyle(SourceInk759.primary)
+                    .tint(SourceInk759.primary)   // 781 白底光标深色
                     .focused($focused)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                 if !q.isEmpty {
                     Button { q = "" } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(.white.opacity(0.6))
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(SourceInk759.tertiary)
                             .frame(width: 34, height: 40).contentShape(Rectangle()).hit44(2)
                     }
                     .buttonStyle(.plain)
@@ -224,14 +226,17 @@ struct MusicSearchView: View {
             .padding(.horizontal, 12)
             .frame(height: 40)   // 1.23.303 搜索框高约屏宽 11%
             .background {
-                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
-                                  tint: Color.white.opacity(focused ? 0.30 : 0.16), glow: focused)
+                // 781 白底搜索框浅灰实底（原白玻璃在白底上看不见），聚焦略深一档，尺寸不变
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color.black.opacity(focused ? 0.08 : 0.05))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(SourceInk759.cardLine, lineWidth: 0.5))
             }
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
             if focused || !q.isEmpty {
                 Button { q = ""; focused = false } label: {
-                    Text("取消").font(.system(size: 14)).foregroundStyle(.white.opacity(0.75)).frame(height: 40).hit44(2)
+                    Text("取消").font(.system(size: 14)).foregroundStyle(SourceInk759.primary).frame(height: 40).hit44(2)
                 }
                 .buttonStyle(.plain)
                 .transition(.opacity)
@@ -256,7 +261,7 @@ struct MusicSearchView: View {
             resultHeader(artists.isEmpty ? (songs.count >= 300 ? "歌曲（前 300 首）" : "歌曲") : "热门歌曲")
             LazyVStack(spacing: 8) {
                 ForEach(Array(songs.enumerated()), id: \.element.id) { i, t in
-                    MusicLGTrackCard(track: t) { player.play(songs, start: i) }
+                    trackCard781(t) { player.play(songs, start: i) }
                 }
             }
         }
@@ -299,15 +304,15 @@ struct MusicSearchView: View {
                         HStack(spacing: 12) {
                             MusicCover(cover: b.album.cover, size: MusicLG.rowCover, corner: 9).musicCoverRim(9)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(b.album.title.isEmpty ? "未命名" : b.album.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-                                Text(b.kind.title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                                Text(b.album.title.isEmpty ? "未命名" : b.album.title).font(.system(size: 13.5, weight: .medium)).foregroundStyle(SourceInk759.primary).lineLimit(1).minimumScaleFactor(0.75)
+                                Text(b.kind.title).font(.system(size: 12)).foregroundStyle(SourceInk759.secondary)
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
+                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(SourceInk759.tertiary)
                         }
                         .padding(.horizontal, 8).padding(.vertical, 4).frame(minHeight: MusicLG.rowHeight)
                         .contentShape(Rectangle())
-                        .musicRowStatic(16)
+                        .card781(16)
                     }
                     .buttonStyle(.plain)
                 }
@@ -316,7 +321,7 @@ struct MusicSearchView: View {
     }
 
     private func resultHeader(_ t: String) -> some View {
-        Text(t).font(.system(size: 16.5, weight: .bold)).padding(.top, 18).padding(.bottom, 8)
+        Text(t).font(.system(size: 16.5, weight: .bold)).foregroundStyle(SourceInk759.primary).padding(.top, 18).padding(.bottom, 8)
     }
 
     private func artistCard(_ a: MusicArtist) -> some View {
@@ -325,32 +330,33 @@ struct MusicSearchView: View {
             HStack(spacing: 12) {
                 MusicHomeArtistAvatar(name: a.name, candidates: MusicHomeArtistAvatar.candidateCovers(for: a), side: 44)   // 1.23.306 多级兜底不空圆，总直径约 52（屏宽 13%）
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(ArtistAlias.display(a.name)).font(.system(size: 13.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                    Text("\(MusicLG.count(n)) 首").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                    Text(ArtistAlias.display(a.name)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(SourceInk759.primary).lineLimit(1).minimumScaleFactor(0.75)
+                    Text("\(MusicLG.count(n)) 首").font(.system(size: 12)).foregroundStyle(SourceInk759.secondary)
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8).padding(.vertical, 4).frame(minHeight: 50)
             .contentShape(Rectangle())
-            .musicRowStatic(18)   // 搜索结果可长：静态深紫面，搜索框/胶囊仍真玻璃
+            .card781(18)   // 781 白底浅灰行卡
         }
         .buttonStyle(.plain)
     }
 
     private func rowCard(icon: String, title: String, sub: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white)
-                .frame(width: MusicLG.rowCover, height: MusicLG.rowCover).musicRowStatic(10)
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(SourceInk759.primary)
+                .frame(width: MusicLG.rowCover, height: MusicLG.rowCover)
+                .background(Color.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))   // 781 白底浅灰图标格
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-                Text(sub).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                Text(title).font(.system(size: 13.5, weight: .medium)).foregroundStyle(SourceInk759.primary).lineLimit(1).minimumScaleFactor(0.75)
+                Text(sub).font(.system(size: 12)).foregroundStyle(SourceInk759.secondary)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
+            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(SourceInk759.tertiary)
         }
         .padding(.horizontal, 8).padding(.vertical, 4).frame(minHeight: MusicLG.rowHeight)
         .contentShape(Rectangle())
-        .musicRowStatic(16)
+        .card781(16)
     }
 
     private func albumTile(_ a: MusicAlbum) -> some View {
@@ -359,14 +365,85 @@ struct MusicSearchView: View {
                 MusicCover(cover: a.cover, size: 78, corner: 11, gen: (a.title, a.artist))   // 1.23.305 专辑约屏宽 22%（4 列）
                     .musicZoomSource(a.id, row: "search", corner: 12)
                     .musicCoverRim(12)
-                    .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+                    .shadow(color: .black.opacity(0.12), radius: 6, y: 3)   // 781 白底影收淡
                     .padding(.bottom, 4)
-                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-                Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12, weight: .medium)).foregroundStyle(SourceInk759.primary).lineLimit(1).minimumScaleFactor(0.75)
+                Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(SourceInk759.secondary).lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(width: 84)
         }
         .buttonStyle(.plain)
         .lockedContextMenu { MusicAlbumMenu(album: a) }
+    }
+
+    // MARK: - 781 白底本页件（共享 MusicLGChipRow/MusicLGTrackCard 仍是深色页白字，
+    // 本页等尺寸白底版：胶囊高28字12、行卡封面/行高/字号与原组件一致，只换色）
+
+    private var chipRow781: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(["全部", "歌曲", "专辑", "歌手", "歌单"], id: \.self) { s in
+                    Button { filter = s } label: {
+                        Text(s).lineLimit(1).minimumScaleFactor(0.75)
+                            .font(.system(size: 12, weight: filter == s ? .semibold : .regular))
+                            .foregroundStyle(filter == s ? Color.white : Color.black.opacity(0.7))
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: 46).frame(height: 28)
+                            .background(Capsule().fill(filter == s ? Color.black : Color.black.opacity(0.06)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(filter == s ? .isSelected : [])
+                }
+            }.padding(.horizontal, 16).padding(.vertical, 6)
+        }
+        .padding(.horizontal, -16)
+    }
+
+    private func trackCard781(_ t: MusicTrack, action: @escaping () -> Void) -> some View {
+        let now = player.current?.id == t.id
+        return HStack(spacing: 12) {
+            Button(action: action) {
+                HStack(spacing: 12) {
+                    MusicCover(cover: t.cover, size: MusicLG.rowCover, corner: 9).musicCoverRim(9)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(t.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                            .foregroundStyle(SourceInk759.primary)
+                        Text(t.artist).font(.system(size: 11.5)).foregroundStyle(SourceInk759.secondary).lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    Spacer(minLength: 0)
+                    if now { MusicLGBars(playing: player.playing, color: SourceInk759.primary) }
+                    if let d = t.duration {
+                        Text(MusicTime.text(d)).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(SourceInk759.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(action: action) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: MusicLG.rowPlay * 0.38, weight: .semibold))
+                    .foregroundStyle(SourceInk759.primary)
+                    .frame(width: MusicLG.rowPlay, height: MusicLG.rowPlay)
+                    .background(Circle().fill(Color.black.opacity(0.06)))
+                    .contentShape(Circle())
+                    .frame(width: 36, height: 40)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("播放").hit44(4)
+        }
+        .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 4)
+        .frame(minHeight: MusicLG.rowHeight)
+        .card781(16)
+        .lockedContextMenu { TrackMenu(tracks: [t]) }
+    }
+}
+
+private extension View {
+    /// 781 白底浅灰行卡（与文件源 SourceCard759 同色 #F6F6F9 + 细边）
+    func card781(_ r: CGFloat) -> some View {
+        background(SourceInk759.card, in: RoundedRectangle(cornerRadius: r, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: r, style: .continuous)
+                .strokeBorder(SourceInk759.cardLine, lineWidth: 0.5))
     }
 }

@@ -873,7 +873,7 @@ struct EmptyStateCard701: View {
     }
 }
 
-// 701 扫描诊断（按用户 SwiftUI，骨架 SubpageScaffold696 背景随主页，真实 GateStats/扫描全保留）
+// 701 扫描诊断（784 换 SettingsPage/SettingsSection，真实 GateStats/扫描全保留）
 struct ScanDiagnosticsView: View {
     @ObservedObject private var center = ScanCenter.shared
     @EnvironmentObject var store: SourceStore
@@ -882,7 +882,7 @@ struct ScanDiagnosticsView: View {
     private var rows701: [MediaSource] { store.sources.filter { center.stats[$0.id] != nil } }
 
     var body: some View {
-        SubpageScaffold696(title: "扫描诊断") {
+        SettingsPage(title: "扫描诊断") {
             if rows701.isEmpty {
                 EmptyStateCard701(
                     systemImage: "waveform.badge.magnifyingglass",
@@ -900,28 +900,24 @@ struct ScanDiagnosticsView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                 }
-                ForEach(rows701) { s in
+                ForEach(Array(rows701.enumerated()), id: \.element.id) { i, s in
                     let st = center.stats[s.id] ?? GateStats()
-                    SectionHeader684(s.name)
-                    Card684 {
+                    SettingsSection(title: s.name,
+                                    footer: i == rows701.count - 1
+                                        ? "失败或限流较多时，可以在「资源库」里移除不需要的文件夹后重新扫描。" : nil,
+                                    dividerInset: 16) {
                         statRow701("请求数", st.requests.formatted(), .primary.opacity(0.6))
-                        CardDivider687()
                         statRow701("失败", st.errors.formatted(), st.errors > 0 ? .red : .primary.opacity(0.6))
-                        CardDivider687()
                         statRow701("被限流", st.throttled.formatted(), st.throttled > 0 ? .orange : .primary.opacity(0.6))
-                        CardDivider687()
                         statRow701("平均耗时", "\(st.avgMs) ms", .primary.opacity(0.6))
-                        CardDivider687()
                         statRow701("当前请求间隔", "\(st.delayMs) ms", .primary.opacity(0.6))
                         if let u = st.suspendedUntil {
-                            CardDivider687()
                             statRow701("暂停到", u.formatted(date: .omitted, time: .shortened), .orange)
                         }
                     }
                 }
-                Caption687("失败或限流较多时，可以在「资源库」里移除不需要的文件夹后重新扫描。")
 
-                Card684 {
+                SettingsSection(dividerInset: 16) {
                     Button { scan701() } label: {
                         HStack {
                             Text(library.scanning ? "正在扫描…" : "重新扫描")
@@ -936,7 +932,6 @@ struct ScanDiagnosticsView: View {
                     .buttonStyle(.plain)
                     .disabled(library.scanning)
                 }
-                .padding(.top, 16)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: rows701.isEmpty)

@@ -70,10 +70,12 @@ struct MusicLGCircle: View {
     var icon: String
     var on = false
     var size: CGFloat = 38
+    @Environment(\.isWhitePage758) private var white781   // 781 白底圆钮黑图标、选中黑底白图标
     var body: some View {
         Image(systemName: icon)
             .font(.system(size: size * 0.38, weight: .semibold))
-            .foregroundStyle(on ? Color.black : Color.white)   // 1.23.464 白圆钮配黑图标
+            .foregroundStyle(on ? (white781 ? Color.white : Color.black)
+                             : (white781 ? Color.black : Color.white))   // 1.23.464 白圆钮配黑图标
             .frame(width: size, height: size)
             .contentShape(Circle())
             .musicGlassCircle(on)
@@ -90,6 +92,7 @@ struct MusicLGPageTitle: View {
     var countPt: CGFloat? = nil
     /// 1.23.342 专辑主页照图1：大标题与张数同一行基线对齐（专辑 1,750 张）
     var inlineCount = false
+    @Environment(\.isWhitePage758) private var white781   // 781 白底数量翻黑50%（标题 primary 自适应）
     var body: some View {
         if inlineCount {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -98,7 +101,7 @@ struct MusicLGPageTitle: View {
                     .lineLimit(1).minimumScaleFactor(0.6)
                 if let count {
                     Text(count).font(.system(size: countPt ?? 17 * MusicLG.k(width), weight: .regular))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle((white781 ? Color.black : Color.white).opacity(0.5))
                         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                 }
             }
@@ -110,7 +113,7 @@ struct MusicLGPageTitle: View {
                 .lineLimit(1).minimumScaleFactor(0.6)
             if let count {
                 Text(count).font(.system(size: countPt ?? MusicLG.sectionTitle * MusicLG.k(width), weight: .regular))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle((white781 ? Color.black : Color.white).opacity(0.5))
                     .monospacedDigit()
             }
         }
@@ -134,6 +137,7 @@ struct MusicLGPlayPair: View {
     var solidPlay631 = false   // 631 我喜欢的 .btn-play 实心白16%无描边无玻璃（随机白色不变，其余页原样）
     var onPlay: () -> Void
     var onShuffle: () -> Void
+    @Environment(\.isWhitePage758) private var white781   // 781 白底：随机黑底白字、播放黑字浅灰底
 
     var body: some View {
         GlassGroup(spacing: MusicLG.playPairSpacing) {
@@ -165,25 +169,33 @@ struct MusicLGPlayPair: View {
             Image(systemName: icon).font(.system(size: 14, weight: .semibold))
             Text(title).font(.system(size: fontSize, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
         }
-        .foregroundStyle(hot ? Color.black : Color.white)   // 1.23.464 白灰胶囊配黑字
+        .foregroundStyle(hot ? (white781 ? Color.white : Color.black)
+                         : (white781 ? Color.black : Color.white))   // 1.23.464 白灰胶囊配黑字
         .frame(maxWidth: .infinity).frame(height: height)
         .contentShape(Capsule())
         .background {
             if solidPlay631 && !hot {
-                Capsule().fill(Color.white.opacity(0.16))
+                Capsule().fill(white781 ? SourceInk759.card : Color.white.opacity(0.16))   // 781 浅灰 #F6F6F9
             } else if flat586 {
-                Capsule().fill(hot ? Color.white : Color.white.opacity(0.12))
+                Capsule().fill(hot ? (white781 ? Color.black : Color.white)
+                               : (white781 ? SourceInk759.card : Color.white.opacity(0.12)))
             } else if hot {
-                // 白灰渐变打底 + 真 Liquid Glass 盖在渐变上（都在文字之下）+ 白辉光
-                ZStack {
-                    Capsule().fill(MusicGlassTone.primaryGradient).opacity(0.88)
-                    MusicGlassSurface(shape: Capsule(), tint: MusicGlassTone.accent.opacity(0.28),
-                                      interactive: true)
+                if white781 {
+                    Capsule().fill(Color.black)   // 781 白底随机实心黑
+                } else {
+                    // 白灰渐变打底 + 真 Liquid Glass 盖在渐变上（都在文字之下）+ 白辉光
+                    ZStack {
+                        Capsule().fill(MusicGlassTone.primaryGradient).opacity(0.88)
+                        MusicGlassSurface(shape: Capsule(), tint: MusicGlassTone.accent.opacity(0.28),
+                                          interactive: true)
+                    }
+                    .shadow(color: MusicGlassTone.accent.opacity(0.35), radius: 12, y: 4)
                 }
-                .shadow(color: MusicGlassTone.accent.opacity(0.35), radius: 12, y: 4)
             } else {
-                // 透明深紫玻璃（次按钮），极光透过、不雾面
-                MusicGlassSurface(shape: Capsule(), tint: MusicGlassTone.deepPurple.opacity(0.34),
+                // 透明深紫玻璃（次按钮），极光透过、不雾面；781 白底淡灰玻璃
+                MusicGlassSurface(shape: Capsule(),
+                                  tint: white781 ? Color.black.opacity(0.05)
+                                      : MusicGlassTone.deepPurple.opacity(0.34),
                                   interactive: true)
             }
         }
@@ -196,13 +208,15 @@ struct MusicLGChip: View {
     var on: Bool
     var icon: String? = nil
     var height: CGFloat = 28   // 1.23.305 胶囊统一高 32（约屏宽 8%）
+    @Environment(\.isWhitePage758) private var white781   // 781 白底选中黑底白字、未选黑字
     var body: some View {
         HStack(spacing: 5) {
             Text(title).lineLimit(1).minimumScaleFactor(0.75)
             if let icon { Image(systemName: icon).font(.system(size: 11, weight: .bold)) }
         }
         .font(.system(size: 12, weight: on ? .semibold : .regular))
-        .foregroundStyle(on ? Color.black : Color.white.opacity(0.8))
+        .foregroundStyle(on ? (white781 ? Color.white : Color.black)
+                         : (white781 ? Color.black : Color.white).opacity(0.8))
         .padding(.horizontal, 10)
         .frame(minWidth: 46)
         .frame(height: max(height, 28))
@@ -245,13 +259,14 @@ struct MusicLGChipRow: View {
 struct MusicLGSeeAll: View {
     var title = "查看全部"
     var opacity: Double = 0.6   // 650 我的音乐查看全部已取消，余页白 60% 不变
+    @Environment(\.isWhitePage758) private var white781   // 781 白底翻黑
     var body: some View {
         HStack(spacing: 3) {
             Text(title)
             Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
         }
         .font(.system(size: 12))
-        .foregroundStyle(.white.opacity(opacity))
+        .foregroundStyle((white781 ? Color.black : Color.white).opacity(opacity))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
@@ -264,7 +279,7 @@ extension View {
             .background {
                 if live {
                     MusicGlassSurface(shape: RoundedRectangle(cornerRadius: r + inset, style: .continuous),
-                                      tint: on ? Color.white.opacity(0.30) : nil, clear: true, glow: on)
+                                      tint: on ? Color.white.opacity(0.30) : nil, clear: true, glow: on)   // 781 相框在封面下，白 tint 保留
                 } else {
                     MusicGlassLite(shape: RoundedRectangle(cornerRadius: r + inset, style: .continuous), on: on)
                 }
@@ -281,11 +296,13 @@ extension View {
 struct MusicLGBars: View {
     var playing: Bool
     var color: Color = MusicGlassTone.accent
+    @Environment(\.isWhitePage758) private var white781   // 781 白底默认小柱翻黑（显式传色不翻）
     var body: some View {
         let hs: [CGFloat] = playing ? [0.55, 1.0, 0.75] : [0.35, 0.35, 0.35]
         HStack(alignment: .bottom, spacing: 2.5) {
             ForEach(0..<3, id: \.self) { i in
-                Capsule().fill(color).frame(width: 3.5, height: 16 * hs[i])
+                Capsule().fill(white781 && color == MusicGlassTone.accent ? Color.black : color)
+                    .frame(width: 3.5, height: 16 * hs[i])
             }
         }
         .frame(width: 18, height: 16, alignment: .bottom)
@@ -349,6 +366,7 @@ struct MusicLGTrackCard: View {
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var fav = FavoriteManager.shared
+    @Environment(\.isWhitePage758) private var white781   // 781 白底行卡深字（卡底走 musicRowStatic 分支）
 
     var body: some View {
         let now: Bool = player.current?.id == track.id
@@ -360,13 +378,17 @@ struct MusicLGTrackCard: View {
                     MusicCover(cover: track.cover, size: MusicLG.rowCover, corner: 9).musicCoverRim(9)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(track.title).font(.system(size: 13.5, weight: .medium))  .lineLimit(1).minimumScaleFactor(0.75) // 1.23.545 定高行收一号字保垂直居中不贴边
-                            .foregroundStyle(now ? MusicGlassTone.accent : Color.white)
-                        Text(track.artist).font(.system(size: height == nil ? 11.5 : 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.75)
+                            .foregroundStyle(white781 ? Color.black
+                                             : (now ? MusicGlassTone.accent : Color.white))
+                        Text(track.artist).font(.system(size: height == nil ? 11.5 : 11))
+                            .foregroundStyle((white781 ? Color.black : Color.white).opacity(0.55))
+                            .lineLimit(1).minimumScaleFactor(0.75)
                     }
                     Spacer(minLength: 0)
                     if now { MusicLGBars(playing: player.playing) }
                     if !heart, let d = track.duration {
-                        Text(MusicTime.text(d)).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
+                        Text(MusicTime.text(d)).font(.system(size: 11.5)).monospacedDigit()
+                            .foregroundStyle((white781 ? Color.black : Color.white).opacity(0.55))
                     }
                 }
                 .contentShape(Rectangle())

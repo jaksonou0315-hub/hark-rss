@@ -24,6 +24,7 @@ struct MusicSubHead597<Trailing: View>: View {
     var title: String
     var sub: String?
     @ViewBuilder var trailing: Trailing
+    @Environment(\.isWhitePage758) private var white781   // 781 白底副题翻黑55%
 
     init(title: String, sub: String?, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
         self.title = title
@@ -37,7 +38,8 @@ struct MusicSubHead597<Trailing: View>: View {
                 Text(title).font(.system(size: 32, weight: .heavy)).lineLimit(1)
                     .minimumScaleFactor(0.7)
                 if let sub {
-                    Text(sub).font(.system(size: 14)).foregroundStyle(MusicSub597.sub)
+                    Text(sub).font(.system(size: 14))
+                        .foregroundStyle(white781 ? Color.black.opacity(0.55) : MusicSub597.sub)
                         .monospacedDigit().lineLimit(1)
                 }
             }
@@ -54,13 +56,14 @@ struct MusicSubHead597<Trailing: View>: View {
 struct MusicNavTitle635: View {
     var title: String
     var sub: String?
+    @Environment(\.isWhitePage758) private var white781   // 781 音乐白页顶栏标题翻黑（调用方挂标记）
     var body: some View {
         VStack(spacing: 2) {
             Text(title).font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Color.white).lineLimit(1).truncationMode(.tail)
+                .foregroundStyle(white781 ? Color.black : Color.white).lineLimit(1).truncationMode(.tail)
             if let sub {
                 Text(sub).font(.system(size: 12))
-                    .foregroundStyle(Color.white.opacity(0.6))
+                    .foregroundStyle((white781 ? Color.black : Color.white).opacity(0.6))
                     .monospacedDigit().lineLimit(1)
             }
         }
@@ -75,16 +78,17 @@ struct MusicSubAct597: View {
     var title: String
     var disabled = false
     var action: () -> Void
+    @Environment(\.isWhitePage758) private var white781   // 781 白底操作胶囊黑字淡灰底
 
     var body: some View {
         Button(action: action) {
             Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                .foregroundStyle(Color.white)
+                .foregroundStyle(white781 ? Color.black : Color.white)
                 .padding(.horizontal, 14).padding(.vertical, 7)
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .background {
                     MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                                      tint: Color.white.opacity(0.10), clear: true, interactive: true)
+                                      tint: (white781 ? Color.black : Color.white).opacity(0.10), clear: true, interactive: true)
                 }
         }
         .buttonStyle(.plain)
@@ -100,6 +104,7 @@ struct MusicSubPlayPair597: View {
     var solidPlay630 = false   // 630 收藏页/637 歌曲页 .btn-play-all 实心白16%无描边无玻璃（其余页原清玻璃）
     var onPlay: () -> Void
     var onShuffle: () -> Void
+    @Environment(\.isWhitePage758) private var white781   // 781 白底：随机黑底白字、播放全部黑字浅灰底
 
     var body: some View {
         HStack(spacing: 10) {
@@ -118,16 +123,18 @@ struct MusicSubPlayPair597: View {
                 Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(white ? MusicSub597.ink : Color.white)
+            .foregroundStyle(white ? (white781 ? Color.white : MusicSub597.ink)
+                             : (white781 ? Color.black : Color.white))
             .frame(maxWidth: .infinity).frame(height: 44)
             .contentShape(Capsule())
             .background {
                 if white {
-                    Capsule().fill(Color.white)
+                    Capsule().fill(white781 ? Color.black : Color.white)
                 } else if solidPlay630 {
-                    Capsule().fill(Color.white.opacity(0.16))
+                    Capsule().fill(white781 ? SourceInk759.card : Color.white.opacity(0.16))   // 781 浅灰 #F6F6F9
                 } else {
-                    MusicGlassSurface(shape: Capsule(), tint: Color.white.opacity(0.12),
+                    MusicGlassSurface(shape: Capsule(),
+                                      tint: (white781 ? Color.black : Color.white).opacity(0.12),
                                       clear: true, interactive: true)
                 }
             }
@@ -143,6 +150,7 @@ struct MusicSubChips597: View {
     var selected: String?
     var flat637 = false
     var tap: (String) -> Void
+    @Environment(\.isWhitePage758) private var white781   // 781 白底选中黑底白字、未选黑字浅灰底
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -152,20 +160,20 @@ struct MusicSubChips597: View {
                     Button { tap(s) } label: {
                         Text(s).font(.system(size: 13, weight: on ? .semibold : .regular))
                             .lineLimit(1)
-                            .foregroundStyle(on ? MusicSub597.ink
-                                             : Color.white.opacity(flat637 ? 0.75 : 0.72))
+                            .foregroundStyle(on ? (white781 ? Color.white : MusicSub597.ink)
+                                             : (white781 ? Color.black : Color.white).opacity(flat637 ? 0.75 : 0.72))
                             .padding(.horizontal, 13).padding(.vertical, 7)
                             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .background {
                                 if on {
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(Color.white)
+                                        .fill(white781 ? Color.black : Color.white)
                                 } else if flat637 {
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(Color.white.opacity(0.10))
+                                        .fill(white781 ? Color.black.opacity(0.05) : Color.white.opacity(0.10))
                                 } else {
                                     MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                                                      tint: Color.white.opacity(0.07),
+                                                      tint: (white781 ? Color.black : Color.white).opacity(0.07),
                                                       clear: true, interactive: true, rim: false)
                                 }
                             }
@@ -182,18 +190,29 @@ struct MusicSubChips597: View {
 }
 
 extension View {
-    /// 列表大容器（.list：白 6% 清玻璃、圆角 18、上下内边距 2，玻璃在行之下）
+    /// 列表大容器（.list：白 6% 清玻璃、圆角 18、上下内边距 2，玻璃在行之下；781 白底浅灰卡 #F6F6F9）
     func musicSubList597() -> some View {
-        padding(.vertical, 2)
-            .background {
-                MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
-                                  tint: Color.white.opacity(0.06), clear: true, rim: false)
-            }
+        modifier(MusicSubList597Mod781())
     }
 
     /// 分区题行（.sec：20/700，上距 26 下距 12 由调用处间距给）
     func musicSubSection597() -> some View {
         font(.system(size: 20, weight: .bold)).lineLimit(1)
+    }
+}
+
+private struct MusicSubList597Mod781: ViewModifier {
+    @Environment(\.isWhitePage758) private var white781
+    func body(content: Content) -> some View {
+        content.padding(.vertical, 2)
+            .background {
+                if white781 {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(SourceInk759.card)
+                } else {
+                    MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
+                                      tint: Color.white.opacity(0.06), clear: true, rim: false)
+                }
+            }
     }
 }
 
@@ -242,7 +261,7 @@ struct MusicSubTrackRow597: View {
                         if now {
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .fill(Color.black.opacity(0.45)).frame(width: 44, height: 44)
-                            MusicLGBars(playing: player.playing)
+                            MusicLGBars(playing: player.playing, color: .white)   // 781 封面黑罩上小柱保持白，不随白底翻黑
                         }
                     }
                     .musicCoverRim(9)
@@ -312,17 +331,19 @@ struct MusicSubTrackRow597: View {
 /// 格式小牌（637 .fmt：10 白 45%、白 18% 描边、圆角 5、内边距 1/5、无底；不认识的扩展名不显示）
 struct MusicSubFormatTag597: View {
     var track: MusicTrack
+    @Environment(\.isWhitePage758) private var white781   // 781 白底格式牌翻黑
     private static let known: Set<String> = ["flac", "alac", "m4a", "mp3", "aac", "wav",
                                              "aiff", "aif", "ape", "wv", "dsf", "dff", "ogg", "opus"]
     var body: some View {
         let e = track.file.ext
         if Self.known.contains(e) {
             Text(e == "m4a" ? "M4A" : e.uppercased())
-                .font(.system(size: 10)).foregroundStyle(Color.white.opacity(0.45))
+                .font(.system(size: 10))
+                .foregroundStyle((white781 ? Color.black : Color.white).opacity(0.45))
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .overlay {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                        .stroke((white781 ? Color.black : Color.white).opacity(0.18), lineWidth: 1)
                 }
         }
     }

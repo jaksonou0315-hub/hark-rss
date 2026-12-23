@@ -218,7 +218,7 @@ struct DownloadsView: View {
         ZStack(alignment: .topLeading) {
             List {
                 Text("下载管理")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: SettingsMetrics.pageTitleSize, weight: .semibold))
                     .foregroundStyle(.primary)
                     .frame(maxWidth: .infinity)
                     .frame(height: 56)
