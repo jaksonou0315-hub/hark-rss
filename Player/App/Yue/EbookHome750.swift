@@ -115,7 +115,7 @@ struct EbookHomeView750: View {
     var onCategory: (EbookCategory750) -> Void = { _ in }
     var onToggleFavorite: (YUEBook) -> Void = { _ in }
     var onRemove: (YUEBook) -> Void = { _ in }
-    @ViewBuilder var footer750: () -> AnyView = { AnyView(EmptyView()) }
+    var footer750: () -> AnyView = { AnyView(EmptyView()) }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
