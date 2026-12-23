@@ -2069,6 +2069,8 @@ struct NowPlayingView: View {
     @State private var box: CGSize = .zero
     @State private var currentCover740: UIImage?   // 740 播放页背景喂当前封面 UIImage
     @State private var coverSource741: String = ""   // 741 图与其来源成对，换歌瞬间旧图不配新 key 写缓存
+    @State private var bgCover795: UIImage?   // 795 切歌背景保留上一套图，新图就绪才换（Seamless 内 0.4s 交叉淡化）
+    @State private var bgKey795: String = ""   // 795 与 bgCover795 成对的来源
     @Environment(\.horizontalSizeClass) private var hSize
     /// 654 手机竖屏非电台：封面区固定高 390，下半控件/歌词同页切换（iPad/横屏/电台原样）
     private var phone654: Bool {
@@ -2085,9 +2087,16 @@ struct NowPlayingView: View {
         // 741 只有来源与当前歌曲封面一致的图才喂背景
         let coverSrc741 = player.current?.cover ?? ""
         let matchedCover741: UIImage? = coverSource741 == coverSrc741 ? currentCover740 : nil
-        // 746 双色取色：图与来源成对才算，换歌瞬间旧图不配新 key 写缓存；无封面 fallback
-        let palette746: ArtworkColors = matchedCover741?.cgImage.map {
-            ArtworkPalette.extract(from: $0, cacheKey: coverSrc741)
+        // 795 High7：背景用图 = 当前匹配图 ?? 上一套保留图。切歌瞬间新图未
+        // 就绪时 matched 为 nil，原先直接退回流动兜底/palette fallback 闪一
+        // 下且与封面横滑不同步；现在保留上一套喂 Seamless/流动层，新图就绪
+        // 才切，Seamless 内部 0.4s 交叉淡化（对齐横滑 spring 0.42）。
+        // 无封面歌曲由下方 cover task 清空保留图，不永久挂上一首。
+        let bgCoverShown795: UIImage? = matchedCover741 ?? bgCover795
+        let bgKeyShown795: String = matchedCover741 != nil ? coverSrc741 : bgKey795
+        // 746 双色取色：图与来源成对才算（795 跟背景保留图成对），无封面 fallback
+        let palette746: ArtworkColors = bgCoverShown795?.cgImage.map {
+            ArtworkPalette.extract(from: $0, cacheKey: bgKeyShown795)
         } ?? .fallback
         VStack(spacing: 0) {
             if !big653 { nowPlayingHeader(fg: fg) }
@@ -2236,15 +2245,23 @@ struct NowPlayingView: View {
         // 741 图与来源成对：只有 matchedCover741 才喂，旧图不配新 key。
         .foregroundStyle(.white)
         .background {
-            FluidArtworkBackground(artwork: matchedCover741,
-                                   artworkKey: coverSrc741.isEmpty ? nil : coverSrc741,
-                                   colors: palette746,
-                                   playing: player.playing,
-                                   audio: player.fluidAnalyzer748)
-                .ignoresSafeArea()   // 749 流动背景铺满状态栏区，不留空块
+            // 794 手机大海报态五层无缝背景：①重模糊60 ②793流动律动（mask 下半）
+            // ③过渡模糊22，④清晰封面 morphCover 在上层 background，⑤压暗在其上。
+            // 无封面图退回原流动背景/palette 兜底；iPad/横屏/卡片态原全屏流动不变。
+            if big653, let cover794 = bgCoverShown795 {
+                SeamlessCoverBackground(image: cover794, imageKey: bgKeyShown795) {
+                    fluidBackground794(artwork: bgCoverShown795, key: bgKeyShown795, palette: palette746)
+                }
+            } else {
+                fluidBackground794(artwork: bgCoverShown795, key: bgKeyShown795, palette: palette746)
+            }
         }
         .task(id: player.current?.cover ?? "") {
-            guard let cover = player.current?.cover, !cover.isEmpty else { currentCover740 = nil; coverSource741 = ""; return }
+            guard let cover = player.current?.cover, !cover.isEmpty else {
+                currentCover740 = nil; coverSource741 = ""
+                bgCover795 = nil; bgKey795 = ""   // 795 无封面歌曲清保留图，退 palette 兜底不挂上一首
+                return
+            }
             if let cached = ArtworkManager.cached(cover, .thumb) ?? ArtworkManager.cached(cover, .hero) {
                 currentCover740 = cached; coverSource741 = cover; return
             }
@@ -2258,7 +2275,17 @@ struct NowPlayingView: View {
             ex.reportCover(phone654 ? CGRect(x: 0, y: 0, width: Device.windowSize.width, height: Device.windowSize.width)   // 749 落点=屏顶 y=0 正方形，状态栏压封面上
                            : (v && !splitWide ? lyricsFrame : cardFrame))
         }
-        .onAppear { shown = player.current; lastIndex = player.index; player.setFluidPageVisible748(true) }   // 748 播放页可见才采样
+        .onAppear {
+            shown = player.current; lastIndex = player.index; player.setFluidPageVisible748(true)   // 748 播放页可见才采样
+            if let m = matchedCover741 { bgCover795 = m; bgKey795 = coverSrc741 }   // 795 首帧背景保留图就位
+        }
+        .onChange(of: currentCover740.map { ObjectIdentifier($0) }) { _, _ in
+            // 795 新封面图就绪（缓存命中/异步加载/同源换图）才更新背景保留图，
+            // 与图成对的来源一起换；切歌未就绪期间背景保持上一套不闪。
+            if !coverSource741.isEmpty, let img = currentCover740 {
+                bgCover795 = img; bgKey795 = coverSource741
+            }
+        }
         .onDisappear { player.setFluidPageVisible748(false) }
         .onChange(of: player.current?.id) { _, _ in trackChanged() }
         .sheet(item: $goto) { g in
@@ -2800,6 +2827,17 @@ struct NowPlayingView: View {
         withAnimation(flipSpring) { ex.lyrics = lyrics }
     }
 
+    /// 794 793 流动+律动层（无缝背景②与无封面/iPad 兜底共用同一实例口径，
+    /// 颜色只来自封面纹理/palette，换歌内部 0.6 秒交叉过渡）
+    private func fluidBackground794(artwork: UIImage?, key: String, palette: ArtworkColors) -> some View {
+        FluidArtworkBackground(artwork: artwork,
+                               artworkKey: key.isEmpty ? nil : key,
+                               colors: palette,
+                               playing: player.playing,
+                               audio: player.fluidAnalyzer748)
+            .ignoresSafeArea()   // 749 流动背景铺满状态栏区，不留空块
+    }
+
     /// 唯一一张封面：封面卡态在卡片位置、圆角 NowPlayingChrome.corner（16）；1.23.252 第四阶段：歌词态缩到左上角小封面（歌名旁边），
     /// 原 1.23.151/244 歌词态是铺满顶部 + 下半段渐隐。换歌时整张卡横滑（歌词态小封面改为淡入淡出），可以左右拖着切歌
     @ViewBuilder private var morphCover: some View {
@@ -2847,20 +2885,7 @@ struct NowPlayingView: View {
                             .id(disp.id + "#glass")
                             .transition(slide)
                     }
-                    // 654 模糊封面向下溢出 50 盖住接缝（blur 26，70%→84% 显形→底渐隐），引擎背景保留在下层
-                    MusicCoverFill(cover: disp.cover)
-                        .frame(width: r.width, height: r.height + 50)
-                        .clipped()
-                        .blur(radius: 26)
-                        .mask {
-                            LinearGradient(stops: [.init(color: .clear, location: 0.70),
-                                                   .init(color: .white, location: 0.84),
-                                                   .init(color: .clear, location: 1)],
-                                           startPoint: .top, endPoint: .bottom)
-                        }
-                        .opacity(big653 ? 1 : 0)
-                        .position(x: r.midX, y: r.minY + (r.height + 50) / 2)
-                        .allowsHitTesting(false)
+                    // 794 654 模糊溢出层（blur26）删除，接缝由无缝背景①③承担
                     MusicCoverFill(cover: disp.cover)
                         .overlay { TrackMotionOverlay(track: disp) }   // 1.23.152 有动态封面就播动态封面
                         .frame(width: r.width, height: r.height)   // 749 大海报正方形完整显示
@@ -2868,7 +2893,10 @@ struct NowPlayingView: View {
                         .mask {
                             LinearGradient(stops: big653
                                            ? [.init(color: .white, location: 0),
-                                              .init(color: .white, location: 0.72),   // 732 用户代码渐隐 0.72
+                                              .init(color: .white, location: 0.72),   // 794 用户五段渐隐
+                                              .init(color: .white.opacity(0.8), location: 0.82),
+                                              .init(color: .white.opacity(0.45), location: 0.90),
+                                              .init(color: .white.opacity(0.15), location: 0.96),
                                               .init(color: .clear, location: 1)]
                                            : [.init(color: .white, location: 0),
                                               .init(color: .white, location: 1),
@@ -2907,6 +2935,21 @@ struct NowPlayingView: View {
                         .position(x: r.midX, y: r.midY)   // 732 封面矩形已含上推，中心即落点中心
                         .id(disp.id)
                         .transition(slide)
+                    // 794 ⑤ 歌词区轻压暗（用户原版数值，r=封面高/屏高，封面高=屏宽）：
+                    // 在清晰封面之上、控件歌词之下；无封面兜底时同样压暗流动层保白字
+                    if phone654 {
+                        let h794 = Device.windowSize.height
+                        let r794 = W / h794
+                        LinearGradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .clear, location: r794 * 0.9),
+                            .init(color: .black.opacity(0.28), location: min(1, r794 * 1.6)),
+                            .init(color: .black.opacity(0.35), location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
+                        .frame(width: W, height: h794)
+                        .position(x: W / 2 - o.x - (lyr ? 0 : dragX), y: h794 / 2 - o.y)   // 抵消封面拖动 offset，压暗不跟着滑
+                        .allowsHitTesting(false)
+                    }
                 }
                 .offset(x: lyr ? 0 : dragX)
                 .allowsHitTesting(false)

@@ -610,17 +610,25 @@ enum MYZBridge {
         if !ids.contains(u) { resync() }
         return library.books.first { $0.id == u }
     }
-
-    // MARK: 退出手势用：当前可见的导航栈是不是都在根页
-
-    static func atRoot() -> Bool {
+    // 795 左缘右滑退出主查各自根标记 ReadingRoot790.ebookAtRoot / comicAtRoot；
+    // 本函数只作兜底（漫画「我的」根页无根标记、原可右滑退出）：只查可见导航栈，
+    // 两频道保活同挂时隐藏态 opacity 0 的深栈不再串扰挡住当前态退出。
+    static func visibleAtRoot795() -> Bool {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let win = scenes.flatMap(\.windows).first(where: \.isKeyWindow), var top = win.rootViewController else { return true }
         while let p = top.presentedViewController { top = p }
         func navs(_ vc: UIViewController) -> [UINavigationController] {
             ((vc as? UINavigationController).map { [$0] } ?? []) + vc.children.flatMap(navs)
         }
-        return !navs(top).contains { $0.viewIfLoaded?.window != nil && $0.viewControllers.count > 1 }
+        func visible795(_ v: UIView?) -> Bool {
+            var cur = v
+            while let c = cur {
+                if c.isHidden || c.alpha < 0.01 || c.layer.opacity < 0.01 { return false }
+                cur = c.superview
+            }
+            return v?.window != nil
+        }
+        return !navs(top).contains { visible795($0.viewIfLoaded) && $0.viewControllers.count > 1 }
     }
 }
 
@@ -644,7 +652,10 @@ struct MYZComicChannel: View {
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global).onEnded { v in
-                        if v.translation.width > 70, abs(v.translation.height) < 120, MYZBridge.atRoot() { dismiss() }
+                        // 795 只查本频道根标记：原扫全窗口导航栈，阅读频道两态保活同挂时
+                        // 隐藏态深栈会挡住当前态根页右滑退出（串扰）
+                        if v.translation.width > 70, abs(v.translation.height) < 120,
+                           ReadingRoot790.shared.comicAtRoot || MYZBridge.visibleAtRoot795() { dismiss() }
                     })
                     .ignoresSafeArea()
             }

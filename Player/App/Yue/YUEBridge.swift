@@ -420,7 +420,10 @@ struct YUEEbookChannel: View {
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global).onEnded { v in
-                        if v.translation.width > 70, abs(v.translation.height) < 120, MYZBridge.atRoot() { dismiss() }
+                        // 795 只查本频道根标记：原扫全窗口导航栈，阅读频道两态保活同挂时
+                        // 隐藏态深栈会挡住当前态根页右滑退出（串扰）
+                        if v.translation.width > 70, abs(v.translation.height) < 120,
+                           ReadingRoot790.shared.ebookAtRoot || MYZBridge.visibleAtRoot795() { dismiss() }
                     })
                     .ignoresSafeArea()
             }

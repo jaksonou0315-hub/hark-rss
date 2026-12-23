@@ -51,10 +51,10 @@ struct HarkPlayerApp: App {
                         .zIndex(10)
                     } else {
                         // 791 图还没好时不盖黑屏（空库/慢加载曾黑约 2 秒）：首页在下先露，
-                        // 海报墙就绪后淡入；点按仍可跳过开屏。
+                        // 海报墙就绪后淡入。795 透明占位不吃点击（原最长约 2.5 秒点首页无反应）：
+                        // 加载期间首页可正常点，海报墙就绪后仍盖上、点按跳过不变。
                         Color.clear.ignoresSafeArea()
-                            .contentShape(Rectangle())
-                            .onTapGesture { showSplash = false }
+                            .allowsHitTesting(false)
                             .zIndex(10)
                     }
                 }
@@ -125,19 +125,35 @@ struct RootView: View {
                                       searchMusic: $searchMusic, searchRadio: $searchRadio,
                                       searchPodcast: $searchPodcast, searchAudiobook: $searchAudiobook,
                                       forceSearch593: $forceSearch593))
-            .onChange(of: tab) { _, t in if t == 4 { visitedSearch593.insert(searchMode593) } }
-            .onChange(of: searchMode593) { _, m in if tab == 4 { visitedSearch593.insert(m) } }
+            .onChange(of: tab) { _, t in
+                if t == 4 { visitedSearch593.insert(searchMode593) }
+                music.setCurrentOwner795(currentOwner795)   // 795 迷你条深详情让位按归属判定
+            }
+            .onChange(of: searchMode593) { _, m in
+                if tab == 4 { visitedSearch593.insert(m) }
+                music.setCurrentOwner795(currentOwner795)
+            }
             .modifier(RootOverlays569(engine: artworkEngine, request: $router.request,
                                       miniLight785: miniLight785))
+    }
+
+    /// 795 当前根层归属，与标记栈记录的详情归属比对（MusicPresence.topDetailOwner795）
+    private var currentOwner795: String {
+        switch tab {
+        case 0: return "home"
+        case 4: return "search:" + searchMode593
+        default: return "tab\(tab)"
+        }
     }
 
     /// 785 迷你播放条是否压在浅底页上（深字）：文件源/服务器/设置白底，
     /// 搜索 tab 按归属（全局/音乐/收藏文件白底、播客奶油为浅，电台/有声书深），
     /// 媒体库 tab 看音乐页标记栈（音乐白页/播客奶油浅，歌手专辑详情/电台/有声书深）。
     private var miniLight785: Bool {
-        // 791 深详情标记只在媒体库 tab 生效：详情留在媒体库栈里切到文件源/服务器/设置/搜索白 tab 时，
-        // 原判定仍按深详情给白字，迷你条白压白；切回媒体库详情仍在栈顶，恢复详情判定。
-        if tab == 0, music.topDetail785 { return music.miniLight785 }
+        // 795 深详情让位按详情所属归属：媒体库栈详情只在媒体库 tab 让位（791 原意，
+        // 切白 tab 不白压白），搜索栈详情（专辑/歌手/节目）在搜索 tab 同样让位，
+        // 不再按搜索白底翻深字压深底；保活的别归属深详情不压过当前归属判定。
+        if music.topDetail785, music.topDetailOwner795 == currentOwner795 { return music.miniLight785 }
         switch tab {
         case 1, 2, 3: return true
         case 4: return ["library", "music", "favfiles", "podcast"].contains(searchMode593)

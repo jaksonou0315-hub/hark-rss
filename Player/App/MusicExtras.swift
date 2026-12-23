@@ -482,20 +482,29 @@ final class MusicPresence: ObservableObject {
     /// 785 栈顶是推入的深色详情页（专辑/歌手/书/电台/播客节目）：根层 tab 白底
     /// 判定要让位给它，如从音乐搜索白页推专辑详情，迷你条仍白字压取色底
     @Published private(set) var topDetail785 = false
-    private var lightMarks785: [(id: UUID, light: Bool, detail: Bool)] = []
-    func enterLight785(_ id: UUID, light: Bool, detail: Bool = false) {
+    /// 795 栈顶详情所属归属（home=媒体库 tab / search:模式=搜索 tab 各归属 / tabN）：
+    /// 让位只对详情自己那个 tab/归属生效。791 只限 tab0，搜索 tab 推深详情时
+    /// 根层按搜索白底翻深字压深底；反之保活的搜索深详情也不能压过别的归属白页。
+    @Published private(set) var topDetailOwner795: String? = nil
+    /// 795 当前根层归属，RootView 按 tab+搜索模式同步（见 HarkPlayerApp.currentOwner795）
+    private(set) var currentOwner795 = "home"
+    func setCurrentOwner795(_ owner: String) { currentOwner795 = owner }
+    private var lightMarks785: [(id: UUID, light: Bool, detail: Bool, owner: String)] = []
+    func enterLight785(_ id: UUID, light: Bool, detail: Bool = false, owner: String? = nil) {
         lightMarks785.removeAll { $0.id == id }
-        lightMarks785.append((id, light, detail))
+        lightMarks785.append((id, light, detail, owner ?? currentOwner795))
         syncMiniLight785()
     }
     func leaveLight785(_ id: UUID) {
         lightMarks785.removeAll { $0.id == id }
         syncMiniLight785()
     }
-    /// 791 歌手/专辑亮封面：栈顶详情标记原地翻浅，迷你条深字不压浅底（暗封面翻回白字）
+    /// 791 歌手/专辑亮封面：栈顶详情标记原地翻浅，迷你条深字不压浅底（暗封面翻回白字）。
+    /// 795 校验归属：只翻栈顶本身且属于当前归属的详情。迟到回调（已推入别的页/
+    /// 已切 tab）直接丢弃，不翻错页；回该页时 artworkBackground 的 task 重跑会再报，自愈。
     func setDetailLight791(light: Bool) {
-        guard let i = lightMarks785.lastIndex(where: { $0.detail }) else { return }
-        lightMarks785[i].light = light
+        guard let top = lightMarks785.last, top.detail, top.owner == currentOwner795 else { return }
+        lightMarks785[lightMarks785.count - 1].light = light
         syncMiniLight785()
     }
     /// 同一页浅/深变了（音乐通道切播客/电台）原地更新，不改栈序
@@ -509,6 +518,8 @@ final class MusicPresence: ObservableObject {
         if miniLight785 != v { miniLight785 = v }
         let d = lightMarks785.last?.detail ?? false
         if topDetail785 != d { topDetail785 = d }
+        let o = d ? lightMarks785.last?.owner : nil
+        if topDetailOwner795 != o { topDetailOwner795 = o }
     }
     /// 1.23.399 当前停在电台通道：右下角搜索只搜电台，不显示音乐 / 其他内容
     @Published private(set) var radioOn = false
@@ -540,7 +551,14 @@ struct MusicPageMark: ViewModifier {
         content
             .onAppear {
                 MusicPresence.shared.enter(id); MusicNav.enter(id, stack)
-                MusicPresence.shared.enterLight785(id, light: light785, detail: detail785)
+                // 795 归属：已知栈按栈定（home=媒体库 / search=音乐搜索），
+                // 其余栈（播客/有声书搜索、前往弹窗等）按进页时当前根层归属记
+                let owner795: String? = switch stack {
+                case "home": "home"
+                case "search": "search:music"
+                default: nil
+                }
+                MusicPresence.shared.enterLight785(id, light: light785, detail: detail785, owner: owner795)
             }
             .onDisappear {
                 MusicPresence.shared.leave(id); MusicNav.leave(id)

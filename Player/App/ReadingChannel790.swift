@@ -42,25 +42,30 @@ struct ReadingChannel790: View {
 
     var body: some View {
         ZStack {
-            if visitedEbook {
-                YUEEbookChannel()
-                    .opacity(mode == .ebook ? 1 : 0)
-                    .allowsHitTesting(mode == .ebook)
-                    .accessibilityHidden(mode != .ebook)
+            Group {
+                if visitedEbook {
+                    YUEEbookChannel()
+                        .opacity(mode == .ebook ? 1 : 0)
+                        .allowsHitTesting(mode == .ebook)
+                        .accessibilityHidden(mode != .ebook)
+                }
+                if visitedComic {
+                    MYZComicChannel()
+                        .opacity(mode == .comic ? 1 : 0)
+                        .allowsHitTesting(mode == .comic)
+                        .accessibilityHidden(mode != .comic)
+                }
             }
-            if visitedComic {
-                MYZComicChannel()
-                    .opacity(mode == .comic ? 1 : 0)
-                    .allowsHitTesting(mode == .comic)
-                    .accessibilityHidden(mode != .comic)
-            }
+            // 795 iPad 胶囊不遮内容：regular 宽时主页顶部预留 56 条给胶囊，
+            // 内容整体下移（原顶54悬浮压详情栏一条）；推子页胶囊藏、预留同步收回。
+            // 手机胶囊照旧顶8悬浮在主页顶部，不预留、不改设计。
+            .padding(.top, hSize791 == .regular && capsuleVisible ? 56 : 0)
         }
         .overlay(alignment: .top) {
             if capsuleVisible {
                 capsule790
-                    // 791 iPad 胶囊不压分栏/工具栏：regular 宽下移到导航栏下（顶54），
-                    // 电子书态右移半个侧栏宽（约160）居中于详情栏，不压侧栏分界与搜索/＋钮
-                    .padding(.top, hSize791 == .regular ? 54 : 8)
+                    // 电子书态 iPad 右移半个侧栏宽（约160）居中于详情栏，不压侧栏分界
+                    .padding(.top, 8)
                     .offset(x: hSize791 == .regular && mode == .ebook ? 160 : 0)
                     .transition(.opacity)
             }
@@ -69,6 +74,10 @@ struct ReadingChannel790: View {
             try? await Task.sleep(for: .seconds(0.4))
             firstFrame791 = false
         }
+        // 795 首帧 0.4s 内推入子页（根标记落 false）立即结束首帧无条件显示，
+        // 胶囊只在主页出现，不悬在子页上等 0.4s 到期
+        .onChange(of: root790.ebookAtRoot) { _, atRoot in if !atRoot { firstFrame791 = false } }
+        .onChange(of: root790.comicAtRoot) { _, atRoot in if !atRoot { firstFrame791 = false } }
         .animation(.easeInOut(duration: 0.2), value: capsuleVisible)
         .animation(.easeInOut(duration: 0.2), value: mode)
         .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小变
@@ -134,10 +143,9 @@ struct ComicSearch790: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         let base = library.books
         guard !q.isEmpty else { return base }
-        return base.filter {
-            $0.title.localizedCaseInsensitiveContains(q)
-                || ($0.author?.localizedCaseInsensitiveContains(q) ?? false)
-        }
+        // 795 与电子书搜索同折叠口径（YUEZhFold 简繁/全半角/标点空格不敏感），
+        // 繁体漫画名搜简体能中；只改匹配，不改显示文字
+        return base.filter { YUEZhFold.contains([$0.title, $0.author ?? ""], query: q) }
     }
 
     var body: some View {

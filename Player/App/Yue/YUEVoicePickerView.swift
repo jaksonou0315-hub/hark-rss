@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 struct YUEVoiceOption: Identifiable, Hashable {
     /// 「引擎:音色」，收藏 / 最近按它存
     let id: String
-    /// 引擎原生标识：系统为 AVSpeechSynthesisVoice.identifier（"" = 系统默认），Edge / Kokoro 为 TTSEngine.voices 的 id
+    /// 引擎原生标识：系统为筛选后 AVSpeechSynthesisVoice.identifier，Edge / Kokoro 为 TTSEngine.voices 的 id
     let voiceID: String
     let name: String
     let engine: YUETTSEngine
@@ -20,7 +20,8 @@ struct YUEVoiceOption: Identifiable, Hashable {
     let avatarHex: UInt32
     let offline: Bool
 
-    var initial: String { String(name.prefix(1)) }
+    var avatarInitial792: String = ""
+    var initial: String { avatarInitial792.isEmpty ? String(name.prefix(1)) : avatarInitial792 }
 }
 
 /// 听书时阅读页当前句的高亮样式（跟读）
@@ -68,18 +69,14 @@ enum YUEVoiceCatalog {
         system(narrator) + cloud(.edge) + cloud(.kokoro)
     }
 
+    /// 792 只显示筛选后的系统人声（无婷婷/美佳等机械音、无「系统默认」假行），友好名+自然/增强/标准+离线
     static func system(_ narrator: YUENarrator) -> [YUEVoiceOption] {
-        var out = [YUEVoiceOption(id: key(.system, ""), voiceID: "", name: "系统默认", engine: .system,
-                               accent: "普通话", gender: "未知", tags: ["离线", "省电"],
-                               avatarHex: 0x8E8E93, offline: true)]
-        for v in narrator.voices {
-            let gender: String = v.gender == .female ? "女声" : (v.gender == .male ? "男声" : "未知")
-            let quality: String = v.quality == .premium ? "高级" : (v.quality == .enhanced ? "增强" : "标准")
-            out.append(YUEVoiceOption(id: key(.system, v.identifier), voiceID: v.identifier, name: v.name,
-                                   engine: .system, accent: accentName(v.language), gender: gender,
-                                   tags: [quality, "离线"], avatarHex: color(for: v.identifier), offline: true))
+        narrator.voices.map { v in
+            YUEVoiceOption(id: key(.system, v.voice.identifier), voiceID: v.voice.identifier, name: v.displayName,
+                           engine: .system, accent: v.accent, gender: v.gender,
+                           tags: [v.qualityTag, "离线"], avatarHex: color(for: v.voice.identifier), offline: true,
+                           avatarInitial792: String(v.shortName.prefix(1)))
         }
-        return out
     }
 
     static func cloud(_ engine: YUETTSEngine) -> [YUEVoiceOption] {
@@ -96,20 +93,13 @@ enum YUEVoiceCatalog {
         }
     }
 
-    static func accentName(_ language: String) -> String {
-        switch language {
-        case "zh-HK": return "粤语"
-        case "zh-TW": return "台湾国语"
-        default: return "普通话"
-        }
-    }
 
     static func isSelected(_ o: YUEVoiceOption, _ n: YUENarrator) -> Bool {
         guard o.engine == n.engine else { return false }
         return o.engine == .system ? o.voiceID == n.voiceID : o.voiceID == n.cloudVoice
     }
 
-    /// 当前音色；系统语音标识找不到时回到「系统默认」
+    /// 当前音色；系统语音标识找不到时回到筛选后最佳自然声（列表首项）
     static func current(_ n: YUENarrator, in list: [YUEVoiceOption]? = nil) -> YUEVoiceOption {
         let options = list ?? all(n)
         return options.first { isSelected($0, n) } ?? options[0]
@@ -146,6 +136,7 @@ struct YUEVoicePickerView: View {
     @ObservedObject var narrator: YUENarrator
     var accent: Color = .accentColor
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase795   // 795 回前台刷新引导卡/声音集
 
     @AppStorage("voiceFavorites") private var favoritesRaw = ""     // 逗号分隔 VoiceOption.id
     @AppStorage("voiceRecents") private var recentsRaw = ""         // 逗号分隔，最近的在前，最多 12 个
@@ -165,6 +156,7 @@ struct YUEVoicePickerView: View {
     @State private var accentFilter: String?
     @State private var genderFilter: String?
     @State private var styleFilter: String?
+    @State private var showDownloadGuide792 = false   // 792 本机无普通话自然/增强人声时才出引导卡
 
     // 1.23.417 奶油暖底照定版图
     private let ink = Color(red: 0.32, green: 0.19, blue: 0.10)
@@ -178,6 +170,7 @@ struct YUEVoicePickerView: View {
                 VStack(spacing: 0) {
                     tabBar
                     filterBar
+                    if showDownloadGuide792 && tab == .square { downloadGuide792 }
                     Divider().overlay(ink.opacity(0.12))
                     content
                 }
@@ -196,10 +189,42 @@ struct YUEVoicePickerView: View {
         }
         .tint(peach)
         .environment(\.colorScheme, .light)
-        .onAppear { catalog = YUEVoiceCatalog.all(narrator) }
+        .dynamicTypeSize(.large)   // 792 字号锁定不跟系统文字大小变
+        .onAppear { refresh795() }
+        .onChange(of: scenePhase795) { _, phase in
+            if phase == .active { refresh795() }   // 795 去设置下载人声回来，引导卡/列表立刻刷新
+        }
         .fileImporter(isPresented: $showBGMImporter661, allowedContentTypes: [.audio]) { r in
             if case .success(let u) = r { bgm661.importFile(u) }
         }
+    }
+
+    /// 795 打开/回前台统一刷新：迁移当前声（不打断正在播的句）、重装目录、刷新下载引导卡、
+    /// 收藏/最近里指向已被过滤声音的条目先迁到同名最高档，实在无同名才删除（不再永久误删）
+    private func refresh795() {
+        narrator.migrateSystemVoice792()
+        catalog = YUEVoiceCatalog.all(narrator)
+        showDownloadGuide792 = !YUESystemVoices792.hasNaturalMandarin792()
+        let valid = Set(catalog.map(\.id))
+        let systemPrefix = YUETTSEngine.system.rawValue + ":"
+        func fix795(_ raw: String) -> String {
+            var out: [String] = []
+            for entry in Self.split(raw) {
+                var e = entry
+                if !valid.contains(e) {
+                    guard e.hasPrefix(systemPrefix),
+                          let target = YUESystemVoices792.migrationTarget795(
+                              oldIdentifier: String(e.dropFirst(systemPrefix.count)),
+                              in: narrator.voices)
+                    else { continue }
+                    e = YUEVoiceCatalog.key(.system, target.voice.identifier)
+                }
+                if !out.contains(e) { out.append(e) }   // 多个旧档迁到同一新档只留一条
+            }
+            return out.joined(separator: ",")
+        }
+        favoritesRaw = fix795(favoritesRaw)
+        recentsRaw = fix795(recentsRaw)
     }
 
     // MARK: 顶部胶囊标签
@@ -228,6 +253,27 @@ struct YUEVoicePickerView: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
         }
+    }
+
+    // MARK: 792 自然人声下载引导（无可靠深链，只给路径说明，不做假跳转按钮）
+
+    private var downloadGuide792: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 20)).foregroundStyle(peach)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("还没下载自然人声").font(.system(size: 14, weight: .semibold)).foregroundStyle(ink)
+                Text("去「设置 → 辅助功能 → 朗读内容 → 声音 → 中文（中国大陆）」免费下载悦 / 丽莲 / 翰，下载后回到本页会自动识别，断网也能听。")
+                    .font(.system(size: 12)).foregroundStyle(subInk).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.55)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(peach.opacity(0.35), lineWidth: 1))
+        .padding(.horizontal, 16).padding(.bottom, 8)
+        .dynamicTypeSize(.large)
     }
 
     // MARK: 筛选行

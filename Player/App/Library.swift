@@ -444,11 +444,36 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    /// 791 自动扫描关闭保存时撤下整盘 root（收藏的文件夹保留）；root 只由自动扫描加入
+    /// 791 自动扫描关闭保存时撤下整盘 root（收藏的文件夹保留）；root 只由自动扫描加入。
+    /// 795 收藏文件夹覆盖范围内的文件原挂在 root 名下（整盘扫描先覆盖、条目只一份），
+    /// 直接撤 root 会连带删掉这些条目、收藏文件夹还在却空了。撤之前先把仍被同源
+    /// 收藏文件夹覆盖的文件改挂到该文件夹（取路径最深的），条目原地保留不靠重扫恢复。
     func removeRoot791(sourceId: UUID) {
-        for f in folders.filter({ $0.sourceId == sourceId && $0.dir.meta["root"] == "1" }) {
-            removeFolder(f)
+        let roots = folders.filter { $0.sourceId == sourceId && $0.dir.meta["root"] == "1" }
+        guard !roots.isEmpty else { return }
+        let kept = folders.filter { $0.sourceId == sourceId && $0.dir.meta["root"] != "1" }
+        if !kept.isEmpty {
+            func covers795(_ folder: LibraryFolder, _ path: String) -> Bool {
+                var dir = folder.dir.path
+                while dir.count > 1, dir.hasSuffix("/") { dir.removeLast() }
+                if dir.isEmpty || dir == "/" { return true }   // 收藏的是来源根目录，覆盖全部
+                return path == dir || path.hasPrefix(dir + "/")
+            }
+            let rootIds = Set(roots.map { $0.id.uuidString })
+            items = items.map { item in
+                var i = item
+                for idx in i.files.indices
+                where i.files[idx].sourceId == sourceId
+                    && rootIds.contains(i.files[idx].file.meta["folder"] ?? "") {
+                    if let hit = kept.filter({ covers795($0, i.files[idx].file.path) })
+                        .max(by: { $0.dir.path.count < $1.dir.path.count }) {
+                        i.files[idx].file.meta["folder"] = hit.id.uuidString
+                    }
+                }
+                return i
+            }
         }
+        for f in roots { removeFolder(f) }
     }
 
     func removeFolder(_ f: LibraryFolder) {

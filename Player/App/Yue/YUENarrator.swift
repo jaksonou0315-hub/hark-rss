@@ -23,8 +23,12 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     @Published var isActive = false { didSet { updateNowPlaying() } }   // 迷你播放条是否显示
     @Published var rate: Float = 1.0 { didSet { UserDefaults.standard.set(rate, forKey: "ttsRate"); restartCurrent() } }
     @Published var voiceID: String = UserDefaults.standard.string(forKey: "ttsVoice") ?? "" {
-        didSet { UserDefaults.standard.set(voiceID, forKey: "ttsVoice"); restartCurrent() }
+        didSet {
+            UserDefaults.standard.set(voiceID, forKey: "ttsVoice")
+            if !suppressRestart795 { restartCurrent() }   // 795 迁移改 voiceID 不打断正在播的句（云端/本地都不重播）
+        }
     }
+    private var suppressRestart795 = false
     @Published var engine: YUETTSEngine = YUETTSEngine(rawValue: UserDefaults.standard.string(forKey: "ttsEngine") ?? "") ?? .system {
         didSet {
             UserDefaults.standard.set(engine.rawValue, forKey: "ttsEngine")
@@ -64,9 +68,20 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
 
     static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0]
 
-    var voices: [AVSpeechSynthesisVoice] {
-        AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("zh") }
-            .sorted { ($0.quality.rawValue, $0.name) > ($1.quality.rawValue, $1.name) }
+    /// 792 筛选后的系统中文人声（借 EchoRead curatedVoices：去机械音、同名留最高档、自然声在前）
+    var voices: [YUESystemVoice792] { YUESystemVoices792.curated792() }
+
+    /// 792 旧选择迁移：voiceID 为空（原系统默认）或指向已被过滤/不存在的声音时，
+    /// 自动迁到同名最高档，没有同名就迁到最佳普通话自然声；不无声、不崩
+    func migrateSystemVoice792() {
+        let list = voices
+        guard let best = list.first(where: { $0.accent == "普通话" }) ?? list.first else { return }
+        if voiceID.isEmpty || !list.contains(where: { $0.voice.identifier == voiceID }) {
+            let target = YUESystemVoices792.migrationTarget795(oldIdentifier: voiceID, in: list) ?? best
+            suppressRestart795 = true
+            voiceID = target.voice.identifier   // didSet 只落盘、不 restart 当前句（795）
+            suppressRestart795 = false
+        }
     }
     var current: String { sentences.indices.contains(index) ? sentences[index] : "" }
     var progress: Double { sentences.isEmpty ? 0 : Double(index) / Double(sentences.count) }
@@ -91,6 +106,7 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     override init() {
         super.init()
         synth.delegate = self
+        migrateSystemVoice792()   // 792 婷婷/美佳等旧选择自动迁到自然声
         let r = UserDefaults.standard.float(forKey: "ttsRate"); if r > 0 { rate = r }
         if !engine.voices.contains(where: { $0.id == cloudVoice }) { cloudVoice = engine.defaultVoice }
         setupRemoteCommands()
@@ -267,7 +283,7 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     private func speakSystem() {
         let u = AVSpeechUtterance(string: current.replacingOccurrences(of: "\u{2029}", with: ""))
         u.rate = AVSpeechUtteranceDefaultSpeechRate * rate
-        u.voice = AVSpeechSynthesisVoice(identifier: voiceID) ?? AVSpeechSynthesisVoice(language: "zh-CN")
+        u.voice = YUESystemVoices792.resolve792(selectedID: voiceID)   // 792 默认/被过滤时用最佳自然声，不再落机械音
         u.postUtteranceDelay = current.hasSuffix("\u{2029}") ? 0.35 : 0.08
         synth.speak(u)
         isPlaying = true
@@ -684,5 +700,223 @@ struct YUEPressScaleStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.94 : 1.0, anchor: .center)
             .animation(configuration.isPressed ? .easeOut(duration: 0.10) : .easeOut(duration: 0.18),
                        value: configuration.isPressed)
+    }
+}
+
+// MARK: - 792 系统人声筛选（借 EchoRead curatedVoices，只中文）
+// 795 修订（与 EchoRead 口径核对：EchoRead 同样无条件滤婷婷/美佳、siri_ 一律算自然、
+// han/yue 子串匹配、zh-CN/TW/HK 前缀判口音——以下偏离均为本批有意修正）：
+// ① compact Siri（雨舒/李牧 siri_…_compact）不算自然，下载引导只认 premium/enhanced；
+// ② 同名去重 tier 内再按 quality 分档，compact 藏不住 premium；
+// ③ 婷婷/美佳只滤机械 compact，enhanced/premium 版保留（台湾档不整档空）；
+// ④ 口音按 BCP47 解析（zh-Hans→普通话、zh-Hant-TW→台湾国语、yue/zh-HK→粤语）；
+// ⑤ 名字匹配锚定 identifier 分段，han/yue 不误伤含子串的其它声音；
+// ⑥ curated 列表缓存，声音集（identifier/语言/quality 指纹）变化才重算。
+// 排序普通话自然/增强在前，其次台湾国语、粤语；悦/丽莲/翰优先。Edge/Kokoro 不走这里。
+struct YUESystemVoice792 {
+    let voice: AVSpeechSynthesisVoice
+    let displayName: String        // 普通话 · 悦（自然女声）
+    let shortName: String          // 悦（头像首字）
+    let qualityTag: String         // 自然 / 增强 / 标准
+    let gender: String             // 女声 / 男声 / 未知
+    let accent: String             // 普通话 / 台湾国语 / 粤语
+    let canonicalKey792: String
+    let isPremiumOrEnhanced795: Bool   // 795 下载引导只认这一档（compact Siri 不算）
+    var isHighQuality792: Bool { qualityTag != "标准" }
+}
+
+@MainActor
+enum YUESystemVoices792 {
+    private static let knownNames792: [(key: String, name: String, gender: String)] = [
+        ("yue", "悦", "女声"), ("lilian", "丽莲", "女声"), ("han", "翰", "男声"),
+        ("linfei", "林菲", "女声"), ("yu-shu", "雨舒", "女声"), ("yushu", "雨舒", "女声"),
+        ("li-mu", "李牧", "男声"), ("limu", "李牧", "男声"), ("shufen", "淑芬", "女声"),
+        ("lili", "莉莉", "女声"), ("sinji", "善怡", "女声"),
+        ("tingting", "婷婷", "女声"), ("meijia", "美佳", "女声"),   // 795 增强/优质版保留，排最后
+    ]
+
+    /// 795 identifier 分段（按非字母数字切），名字/档位都锚定整段匹配
+    static func tokens795(_ identifier: String) -> [String] {
+        identifier.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
+    /// 795 锚定匹配：整段相等，或相邻两段拼合相等（yu-shu→yushu、li-mu→limu）；han 不命中 shanghai 类子串
+    static func matches795(_ tokens: [String], key: String) -> Bool {
+        let k = key.replacingOccurrences(of: "-", with: "")
+        if tokens.contains(k) { return true }
+        guard tokens.count > 1 else { return false }
+        for i in 0..<(tokens.count - 1) where tokens[i] + tokens[i + 1] == k { return true }
+        return false
+    }
+
+    /// 795 BCP47 口音：zh-Hans/zh-CN→普通话，zh-TW/zh-Hant-TW→台湾国语，yue-*/zh-HK→粤语；非中文 nil
+    static func accent795(language: String) -> String? {
+        let parts = language.lowercased().split(separator: "-").map(String.init)
+        guard let primary = parts.first, primary == "zh" || primary == "yue" else { return nil }
+        if primary == "yue" { return "粤语" }
+        if parts.contains("hk") || parts.contains("mo") { return "粤语" }
+        if parts.contains("tw") || parts.contains("hant") { return "台湾国语" }
+        return "普通话"
+    }
+
+    /// 795 档位判定：compact（含 super-compact）永远不是自然，哪怕是 Siri 声
+    private struct Quality795 {
+        let premium: Bool, enhanced: Bool, compact: Bool, superCompact: Bool, neural: Bool
+        var tier: Int { (neural || premium) ? 0 : (enhanced ? 1 : (superCompact ? 3 : 2)) }
+        var tag: String { (neural || premium) ? "自然" : (enhanced ? "增强" : "标准") }
+        var high: Bool { neural || premium || enhanced }
+        var premiumOrEnhanced: Bool { (premium || enhanced) && !compact }
+    }
+
+    private static func quality795(identifier: String, quality: AVSpeechSynthesisVoiceQuality) -> Quality795 {
+        let tokens = tokens795(identifier)
+        let compact = tokens.contains("compact")
+        let superCompact = compact && tokens.contains("super")
+        let premium = !compact && (quality == .premium || tokens.contains("premium"))
+        let enhanced = !compact && (quality == .enhanced || tokens.contains("enhanced"))
+        // Siri 声非 compact 才算自然（下载的 premium/enhanced Siri）；compact Siri 是预装标准档
+        let neural = !compact && (tokens.contains("neural") || tokens.contains("siri"))
+        return Quality795(premium: premium, enhanced: enhanced, compact: compact,
+                          superCompact: superCompact, neural: neural)
+    }
+
+    static func isMechanical792(identifier: String,
+                                quality: AVSpeechSynthesisVoiceQuality = .default) -> Bool {
+        let tokens = tokens795(identifier)
+        if tokens.contains("eloquence") || identifier.lowercased().contains("speech.synthesis.voice.") {
+            return true
+        }
+        // 795 婷婷/美佳只滤机械 compact；enhanced/premium 版保留
+        if matches795(tokens, key: "tingting") || matches795(tokens, key: "meijia") {
+            return !quality795(identifier: identifier, quality: quality).premiumOrEnhanced
+        }
+        return false
+    }
+
+    static func canonicalKey792(identifier: String) -> String {
+        let tokens = tokens795(identifier)
+        for k in knownNames792 where matches795(tokens, key: k.key) {
+            return k.key.replacingOccurrences(of: "-", with: "")
+        }
+        // 795 未知声：剥掉厂商/档位/语言段，剩下的名字段作同名键（compact/premium 同名可互迁，不再是死代码）
+        let drop: Set<String> = ["com", "apple", "voice", "voices", "tts", "ttsbundle", "speech",
+                                 "synthesis", "premium", "enhanced", "compact", "super", "siri",
+                                 "natural", "neural", "gryphon", "eloquence",
+                                 "zh", "yue", "cn", "tw", "hk", "mo", "sg", "hans", "hant"]
+        let core = tokens.filter { !drop.contains($0) }.joined()
+        return core.isEmpty ? identifier.lowercased() : core
+    }
+
+    /// 795 同名迁移目标：名单内原样；否则同 canonicalKey 最高档（名单已按档位排序，
+    /// 优先与旧声同口音）；再不行按旧声名字对 shortName。找不到返回 nil（调用方决定兜底/删除）
+    static func migrationTarget795(oldIdentifier: String, in list: [YUESystemVoice792]) -> YUESystemVoice792? {
+        if let exact = list.first(where: { $0.voice.identifier == oldIdentifier }) { return exact }
+        guard !oldIdentifier.isEmpty else { return nil }
+        let key = canonicalKey792(identifier: oldIdentifier)
+        let sameName = list.filter { $0.canonicalKey792 == key }
+        if !sameName.isEmpty {
+            if let old = AVSpeechSynthesisVoice(identifier: oldIdentifier),
+               let accent = accent795(language: old.language),
+               let sameAccent = sameName.first(where: { $0.accent == accent }) {
+                return sameAccent
+            }
+            return sameName.first
+        }
+        if let old = AVSpeechSynthesisVoice(identifier: oldIdentifier) {
+            let clean = old.name.replacingOccurrences(of: " (Premium)", with: "")
+                .replacingOccurrences(of: " (Enhanced)", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            if !clean.isEmpty, let byName = list.first(where: { $0.shortName == clean }) { return byName }
+        }
+        return nil
+    }
+
+    private static var cache795: (fingerprint: UInt64, list: [YUESystemVoice792])?
+
+    static func curated792() -> [YUESystemVoice792] {
+        let all = AVSpeechSynthesisVoice.speechVoices()
+        // 795 缓存：声音集指纹不变直接回缓存，不再每次渲染重算筛选；下载新声后指纹变、自动失效
+        var fingerprint: UInt64 = 1_469_598_103_934_665_603
+        for v in all {
+            for b in v.identifier.utf8 { fingerprint = (fingerprint ^ UInt64(b)) &* 1_099_511_628_211 }
+            for b in v.language.utf8 { fingerprint = (fingerprint ^ UInt64(b)) &* 1_099_511_628_211 }
+            fingerprint = (fingerprint ^ UInt64(v.quality.rawValue)) &* 1_099_511_628_211
+        }
+        if let cache795, cache795.fingerprint == fingerprint { return cache795.list }
+
+        struct Candidate792 {
+            let item: YUESystemVoice792
+            let tier: Int   // 0 neural/premium，1 enhanced，2 compact/标准，3 super-compact
+            let qualityRaw: Int   // 795 tier 内再按 AVSpeechSynthesisVoiceQuality 分档
+            let rank: Int   // 普通话自然0/增强1/标准2，台湾3/4，粤语5/6
+            let priority: Int
+        }
+        var candidates: [Candidate792] = []
+        for voice in all {
+            guard let accent = accent795(language: voice.language) else { continue }
+            if isMechanical792(identifier: voice.identifier, quality: voice.quality) { continue }
+            let tokens = tokens795(voice.identifier)
+            let q = quality795(identifier: voice.identifier, quality: voice.quality)
+            let rank: Int
+            switch accent {
+            case "普通话": rank = (q.neural || q.premium) ? 0 : (q.enhanced ? 1 : 2)
+            case "台湾国语": rank = q.high ? 3 : 4
+            default: rank = q.high ? 5 : 6
+            }
+            let known = knownNames792.first { matches795(tokens, key: $0.key) }
+            let clean = voice.name.replacingOccurrences(of: " (Premium)", with: "")
+                .replacingOccurrences(of: " (Enhanced)", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            let short = known?.name ?? (clean.isEmpty || clean.hasPrefix("声音") ? "声" : clean)
+            let gender = known?.gender ?? (voice.gender == .female ? "女声" : (voice.gender == .male ? "男声" : "未知"))
+            let siri = (known != nil && ["linfei", "yu-shu", "yushu", "li-mu", "limu"].contains(known!.key)) ? "Siri " : ""
+            let display = "\(accent) · \(short)（\(siri)\(q.tag)\(gender == "未知" ? "" : gender)）"
+            let item = YUESystemVoice792(voice: voice, displayName: display, shortName: short,
+                                         qualityTag: q.tag, gender: gender, accent: accent,
+                                         canonicalKey792: canonicalKey792(identifier: voice.identifier),
+                                         isPremiumOrEnhanced795: q.premiumOrEnhanced)
+            let priority = known.flatMap { k in knownNames792.firstIndex { $0.key == k.key } } ?? 99
+            candidates.append(Candidate792(item: item, tier: q.tier, qualityRaw: voice.quality.rawValue,
+                                           rank: rank, priority: priority))
+        }
+        // 795 去重排序：tier → quality 高档优先 → rank → 优先名 → identifier（compact 不再靠字母序藏 premium）
+        candidates.sort {
+            if $0.tier != $1.tier { return $0.tier < $1.tier }
+            if $0.qualityRaw != $1.qualityRaw { return $0.qualityRaw > $1.qualityRaw }
+            if $0.rank != $1.rank { return $0.rank < $1.rank }
+            if $0.priority != $1.priority { return $0.priority < $1.priority }
+            return $0.item.voice.identifier < $1.item.voice.identifier
+        }
+        var seen = Set<String>()
+        let deduped = candidates.filter { seen.insert("\($0.item.accent)|\($0.item.canonicalKey792)").inserted }
+        // 795 展示排序：rank → tier（同 rank 内高档在前）→ 优先名（悦/丽莲/翰）→ 显示名
+        let list = deduped.sorted {
+            if $0.rank != $1.rank { return $0.rank < $1.rank }
+            if $0.tier != $1.tier { return $0.tier < $1.tier }
+            if $0.priority != $1.priority { return $0.priority < $1.priority }
+            return $0.item.displayName < $1.item.displayName
+        }.map(\.item)
+        cache795 = (fingerprint, list)
+        return list
+    }
+
+    /// 本机有没有普通话 premium/enhanced 人声（没有就出下载引导卡；795 compact Siri 不算）
+    static func hasNaturalMandarin792() -> Bool {
+        curated792().contains { $0.accent == "普通话" && $0.isPremiumOrEnhanced795 }
+    }
+
+    /// 朗读时解析声音：选中的还在筛选名单外但本身不是机械音就先用它（迁移会把它换到同名最高档）；
+    /// 为空/被过滤/不存在时用最佳普通话自然声；名单全空才退回系统语言默认，避免无声
+    static func resolve792(selectedID: String) -> AVSpeechSynthesisVoice? {
+        if !selectedID.isEmpty, let v = AVSpeechSynthesisVoice(identifier: selectedID),
+           accent795(language: v.language) != nil,
+           !isMechanical792(identifier: selectedID, quality: v.quality) {
+            return v
+        }
+        let list = curated792()
+        if let best = list.first(where: { $0.accent == "普通话" }) ?? list.first {
+            return best.voice
+        }
+        return AVSpeechSynthesisVoice(language: "zh-CN")
     }
 }

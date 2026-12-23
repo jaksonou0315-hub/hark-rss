@@ -450,32 +450,20 @@ private struct MusicExpandStage: View {
             let big653 = phoneBig719 || NowPlayingChrome.bigPosterZone654(to)
             let corner: CGFloat = 6 + ((big653 ? 0 : (small ? 8 : (book ? 6 : NowPlayingChrome.corner))) - 6) * cp
             ZStack(alignment: .topLeading) {
-                // 落定平滑：morphCover 大海报有一层模糊封面向下溢出 50（blur 26，
-                // mask 0.70→0.84→1），飞行封面原来没有，落定瞬间下沿突然多一层
-                // 模糊晕。飞行途中同参数带上（尺寸/位置同 morphCover 公式按 r 算，
-                // 透明度/模糊随 cp 长，cp=1 与落定层完全重合，交接不跳）
-                if phoneBig719 {
-                    MusicCoverFill(cover: ex.cover(for: t))
-                        .frame(width: r.width, height: r.height + 50)
-                        .clipped()
-                        .blur(radius: 26 * cp)
-                        .mask {
-                            LinearGradient(stops: [.init(color: .clear, location: 0.70),
-                                                   .init(color: .white, location: 0.84),
-                                                   .init(color: .clear, location: 1)],
-                                           startPoint: .top, endPoint: .bottom)
-                        }
-                        .opacity(Double(cp))
-                        .position(x: r.midX, y: r.minY + (r.height + 50) / 2)
-                        .allowsHitTesting(false)
-                }
+                // 795 High5：794 后落定层已删 blur26 溢出（接缝由无缝背景
+                // ①③承担），飞行封面同步删 blur26 层；mask 改与落定 morphCover
+                // 同五段剖面（0.72 全显→0.82/0.90/0.96 渐隐→1 透明），
+                // 落定瞬间下沿剖面不跳变。749 几何 (0,0,W,W) 不动。
             MusicCoverFill(cover: ex.cover(for: t))
                 .frame(width: r.width, height: phoneBig719 ? r.height : (big653 ? r.width : r.height))   // 749 手机飞行封面落点正方形
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 .mask {
                     LinearGradient(stops: phoneBig719
                                    ? [.init(color: .white, location: 0),
-                                      .init(color: .white, location: 0.72),   // 732 用户代码渐隐 0.72（有声书 390 区仍 0.76）
+                                      .init(color: .white, location: 0.72),   // 795 五段同 morphCover 落定剖面
+                                      .init(color: .white.opacity(0.8), location: 0.82),
+                                      .init(color: .white.opacity(0.45), location: 0.90),
+                                      .init(color: .white.opacity(0.15), location: 0.96),
                                       .init(color: .clear, location: 1)]
                                    : big653
                                    ? [.init(color: .white, location: 0),
@@ -506,6 +494,22 @@ private struct MusicExpandStage: View {
                 }
                 .shadow(color: .black.opacity(big653 ? 0 : 0.25 * Double(cp)), radius: big653 ? 0 : 18 * cp, y: big653 ? 0 : 8 * cp)   // 719 大海报过渡全程无影无边
                 .position(x: r.midX, y: phoneBig719 ? r.midY : (big653 ? r.minY + r.width / 2 : r.midY))
+                // 795 High5：⑤ 歌词区压暗随飞行进度 cp 淡入（数值/位置同
+                // morphCover ⑤：r*0.9 透明→r*1.6 黑0.28→底黑0.35，r=W/H），
+                // cp=1 与落定 ⑤ 重合交接，展开途中下半不再突然变暗。
+                if phoneBig719 {
+                    let r795 = size.width / max(size.height, 1)
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .clear, location: r795 * 0.9),
+                        .init(color: .black.opacity(0.28), location: min(1, r795 * 1.6)),
+                        .init(color: .black.opacity(0.35), location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                    .frame(width: size.width, height: size.height)
+                    .position(x: size.width / 2, y: size.height / 2)
+                    .opacity(Double(cp))
+                    .allowsHitTesting(false)
+                }
             }
             .opacity(radio ? Double(max(0, 1 - cp * 3)) : 1)
         }

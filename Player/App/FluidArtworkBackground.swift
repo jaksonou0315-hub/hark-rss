@@ -18,9 +18,13 @@
 // Composition reference: MeloX (GPL-3.0). See github.com/Wow-CaiCai/Coda.
 import CoreImage
 import MetalKit
+import os
 import QuartzCore
 import SwiftUI
 import UIKit
+
+/// 793 流动背景诊断日志：shader/纹理失败不再静默静止，控制台可查
+private let fluidLog793 = Logger(subsystem: "HarkPlayer", category: "FluidBackground793")
 
 // MARK: - Audio input
 
@@ -36,6 +40,21 @@ protocol FluidAudioLevels: AnyObject {
 
 // MARK: - SwiftUI entry
 
+/// 795 High6：无缝背景下传的流动层亮度上限（相对封面底边 strip 峰值，
+/// 公式在 SeamlessCoverBackground.ceiling795）。nil = 不额外封顶（iPad/无封面
+/// 兜底走原 ceiling 0.68）；有值时 shader ceiling = min(原值, 该值)，
+/// 流动层最亮不超封面底边。律动仍只动 scale/offset/opacity，不叠白。
+private struct FluidCeiling795Key: EnvironmentKey {
+    static let defaultValue: Float? = nil
+}
+
+extension EnvironmentValues {
+    var fluidCeiling795: Float? {
+        get { self[FluidCeiling795Key.self] }
+        set { self[FluidCeiling795Key.self] = newValue }
+    }
+}
+
 struct FluidArtworkBackground: View {
     let artwork: UIImage?
     var artworkKey: String?
@@ -45,12 +64,13 @@ struct FluidArtworkBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.fluidCeiling795) private var ceiling795
 
     var body: some View {
         FluidBackgroundSurface(artwork: artwork, artworkKey: artworkKey, colors: colors, audio: audio,
             running: playing && !reduceMotion,
             dark: colorScheme == .dark, increasedContrast: contrast == .increased,
-            reduceMotion: reduceMotion)
+            reduceMotion: reduceMotion, ceilingCap795: ceiling795 ?? 1)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .ignoresSafeArea()
@@ -66,6 +86,7 @@ private struct FluidBackgroundSurface: UIViewRepresentable {
     let dark: Bool
     let increasedContrast: Bool
     let reduceMotion: Bool
+    let ceilingCap795: Float
 
     func makeUIView(context: Context) -> FluidBackgroundNativeView {
         let view = FluidBackgroundNativeView(frame: .zero)
@@ -76,7 +97,8 @@ private struct FluidBackgroundSurface: UIViewRepresentable {
     func updateUIView(_ view: FluidBackgroundNativeView, context: Context) {
         view.audio = audio
         view.update(artwork: artwork, artworkKey: artworkKey, colors: colors, running: running, dark: dark,
-                    increasedContrast: increasedContrast, reduceMotion: reduceMotion)
+                    increasedContrast: increasedContrast, reduceMotion: reduceMotion,
+                    ceilingCap795: ceilingCap795)
     }
 }
 
@@ -111,20 +133,20 @@ struct FluidBackgroundMotion {
     private var melodyPulseTarget: Double = 0
 
     /// Kick and bass breathe slowest; air is quickest but drawn smallest.
-    private static let rise: [Double] = [0.06, 0.06, 0.07, 0.07, 0.05, 0.05]
-    private static let fall: [Double] = [0.32, 0.30, 0.34, 0.34, 0.26, 0.22]
-    private static let settle: [Double] = [0.07, 0.07, 0.08, 0.08, 0.06, 0.06]
+    private static let rise: [Double] = [0.04, 0.04, 0.045, 0.045, 0.035, 0.035]   // 793 跟 beat 更快
+    private static let fall: [Double] = [0.20, 0.19, 0.21, 0.21, 0.17, 0.15]   // 793 回落不再拖泥带水
+    private static let settle: [Double] = [0.04, 0.04, 0.045, 0.045, 0.035, 0.035]   // 793 减一层平滑滞后
     /// Base pace of the flow, relative to the original artwork-flow design.
-    static let flowRate = 1.47
+    static let flowRate = 2.6   // 793 流动肉眼可确认（原 1.47 太慢读成静止）
     /// How much the full overall energy speeds the flow up.
-    private static let flowBoost = 0.55
+    private static let flowBoost = 0.8
     /// How much a kick briefly speeds the flow up.
-    private static let pulseBoost = 0.16
+    private static let pulseBoost = 0.35
     /// Time for an accent to ease toward a new onset peak.
-    private static let accentRise = 0.05
+    private static let accentRise = 0.03
     /// The adaptive spectrum window keeps every band moving across `0...1`;
     /// the bottom of that range is a band idling, and must not shimmer.
-    private static let floor = 0.12
+    private static let floor = 0.04   // 793 低电平也进律动（原 0.12 把日常 beat 吃掉）
 
     /// True once every spot has come to rest, so a paused player can stop drawing.
     var isAtRest: Bool {
@@ -146,15 +168,15 @@ struct FluidBackgroundMotion {
         func level(_ i: Int) -> Double { i < levels.count ? unit(levels[i]) : 0 }
         // Onset envelopes as in the original design, then eased so a kick
         // swells over two or three frames rather than landing in one.
-        pulseTarget = max(unit(bassOnset), pulseTarget * exp(-dt / 0.23))
-        melodyPulseTarget = max(unit(melodyOnset), melodyPulseTarget * exp(-dt / 0.28))
-        pulse += (pulseTarget - pulse) * (1 - exp(-dt / (pulseTarget > pulse ? Self.accentRise : 0.08)))
+        pulseTarget = max(unit(bassOnset), pulseTarget * exp(-dt / 0.32))   // 793 鼓点余韵留久一点看得见
+        melodyPulseTarget = max(unit(melodyOnset), melodyPulseTarget * exp(-dt / 0.38))
+        pulse += (pulseTarget - pulse) * (1 - exp(-dt / (pulseTarget > pulse ? Self.accentRise : 0.12)))
         melodyPulse += (melodyPulseTarget - melodyPulse)
-            * (1 - exp(-dt / (melodyPulseTarget > melodyPulse ? Self.accentRise : 0.08)))
+            * (1 - exp(-dt / (melodyPulseTarget > melodyPulse ? Self.accentRise : 0.12)))
         let melodicSample = level(2) * 0.35 + level(3) * 0.65
-        melody += (melodicSample - melody) * (1 - exp(-dt / (melodicSample > melody ? 0.22 : 0.65)))
+        melody += (melodicSample - melody) * (1 - exp(-dt / (melodicSample > melody ? 0.12 : 0.40)))
         let treble = (level(4) + level(5)) * 0.5
-        detail += (treble - detail) * (1 - exp(-dt / (treble > detail ? 0.18 : 0.40)))
+        detail += (treble - detail) * (1 - exp(-dt / (treble > detail ? 0.10 : 0.28)))
         if flowing {
             time += dt * Self.flowRate * (1 + energy * Self.flowBoost + pulse * Self.pulseBoost)
         }
@@ -169,7 +191,7 @@ struct FluidBackgroundMotion {
             total += bands[i]
         }
         let overall = total / Double(Self.bandCount)
-        energy += (overall - energy) * (1 - exp(-dt / 0.8))
+        energy += (overall - energy) * (1 - exp(-dt / 0.5))
     }
 
     /// Drops every spot to rest at once (Reduce Motion). The flow keeps its place.
@@ -217,10 +239,12 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         var melodyPulse: Float = 0
         var melody: Float = 0
         var detail: Float = 0
+        /// 795 流动层亮度上限（相对 strip 峰值）；1 = 不额外封顶
+        var ceilingCap: Float = 1
 
         init(size: SIMD2<Float>, time: Float, darkness: Float, blend: Float, contrast: Float,
              energy: Float = 0, bands: [Float] = [], pulse: Float = 0, melodyPulse: Float = 0,
-             melody: Float = 0, detail: Float = 0) {
+             melody: Float = 0, detail: Float = 0, ceilingCap: Float = 1) {
             self.size = size
             self.time = time
             self.darkness = darkness
@@ -231,6 +255,7 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
             self.melodyPulse = melodyPulse
             self.melody = melody
             self.detail = detail
+            self.ceilingCap = ceilingCap
             func band(_ i: Int) -> Float { i < bands.count ? bands[i] : 0 }
             bandsLow = SIMD4(band(0), band(1), band(2), band(3))
             bandsHigh = SIMD4(band(4), band(5), 0, 0)
@@ -243,15 +268,25 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         self.device = device
         queue = device?.makeCommandQueue()
         do {
-            let library = try device?.makeLibrary(source: Self.shader, options: nil)
+            guard let device else {
+                pipeline = nil
+                fluidLog793.error("793 Metal device unavailable, fluid background fallback only")
+                return
+            }
+            let library = try device.makeLibrary(source: Self.shader, options: nil)
             let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.vertexFunction = library?.makeFunction(name: "artworkFlowVertex")
-            descriptor.fragmentFunction = library?.makeFunction(name: "artworkFlowFragment")
+            descriptor.vertexFunction = library.makeFunction(name: "artworkFlowVertex")
+            descriptor.fragmentFunction = library.makeFunction(name: "artworkFlowFragment")
+            guard descriptor.vertexFunction != nil, descriptor.fragmentFunction != nil else {
+                pipeline = nil
+                fluidLog793.error("793 shader function missing, fluid background fallback only")
+                return
+            }
             descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-            pipeline = try device?.makeRenderPipelineState(descriptor: descriptor)
+            pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         } catch {
             pipeline = nil
-            print("Artwork background pipeline failed: \(error)")
+            fluidLog793.error("793 shader/pipeline failed: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -302,7 +337,7 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         float2 size;
         float time, darkness, blend, contrast, energy, pulse;
         float4 bandsLow, bandsHigh;
-        float melodyPulse, melody, detail;
+        float melodyPulse, melody, detail, ceilingCap;
     };
     vertex Vertex artworkFlowVertex(uint id [[vertex_id]]) {
         float2 p = float2((id << 1) & 2, id & 2);
@@ -324,15 +359,15 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         float2 point = (uv - 0.5) * u.size;
         float side = max(u.size.x, u.size.y);
         float t = u.time;
-        float zoom = 1.0 + u.energy * 0.02 + lowSwell(u) * 0.053 + u.pulse * 0.06 + u.melodyPulse * 0.03;
+        float zoom = 1.0 + u.energy * 0.07 + lowSwell(u) * 0.17 + u.pulse * 0.20 + u.melodyPulse * 0.10;   // 795 fold 封顶下调后靠 zoom 补律动可见性
         // Independent, slow rotations reveal several regions of the same cover.
         // The diagonal-sized base never exposes a corner in either orientation.
-        float2 base = rotatePoint(point, t * 0.065) / (length(u.size) * zoom) + 0.5;
+        float2 base = rotatePoint(point, t * 0.11) / (length(u.size) * zoom) + 0.5;   // 793 底图旋转加快
         float3 color = image.sample(sampling, base).rgb;
         for (uint i = 1; i < 3; ++i) {
-            float angle = i == 1 ? -t * 0.085 + 1.7 : t * 0.055 + 3.8;
+            float angle = i == 1 ? -t * 0.14 + 1.7 : t * 0.09 + 3.8;   // 793 两层反向旋转加快
             float2 offset = i == 1 ? float2(-0.36, -0.27) : float2(0.32, 0.30);
-            offset += float2(sin(t * 0.09 + i), cos(t * 0.07 + i)) * (0.12 + u.melody * 0.045);
+            offset += float2(sin(t * 0.16 + i), cos(t * 0.12 + i)) * (0.16 + u.melody * 0.09);   // 793 漂移加大
             float2 sampleUV = rotatePoint(point / (side * zoom) - offset, angle) + 0.5;
             float edge = min(min(sampleUV.x, sampleUV.y), min(1.0 - sampleUV.x, 1.0 - sampleUV.y));
             float alpha = smoothstep(0.0, 0.24, edge) * 0.78;
@@ -345,23 +380,28 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
     // through shape: the artwork under it magnifies, twists and stretches along
     // an ellipse while the lens drifts outward. With every band at rest the
     // picture is exactly the original artwork flow.
+    // 795 高频光斑下移：794 mask 在 r*0.9（r≈0.46 时 y≈0.41）到 r*1.3（y≈0.60）
+    // 才渐显，旧 y 0.46/0.52 高频光斑只剩约 25%/58% 强度被 mask 吃掉。
+    // 新分布 y 0.58–0.90：最高频 home y 0.58 处 mask 约 90%，漂移上探
+    // 0.09 到 0.49 时仍约 41%，不再弱于低频；r*0.9 封面下沿无流动不变
+    // （mask 定版未动）。iPad/横屏无 mask，下半分布仍成立不挤底。
     constant float2 spotHome[6] = {
-        float2(0.24, 0.82), float2(0.78, 0.76), float2(0.30, 0.48),
-        float2(0.72, 0.42), float2(0.46, 0.20), float2(0.82, 0.14)
+        float2(0.22, 0.90), float2(0.80, 0.84), float2(0.28, 0.76),
+        float2(0.74, 0.70), float2(0.44, 0.64), float2(0.84, 0.58)
     };
-    constant float spotRadius[6] = { 0.60, 0.54, 0.46, 0.42, 0.37, 0.32 };
+    constant float spotRadius[6] = { 0.66, 0.60, 0.52, 0.48, 0.42, 0.36 };   // 793 光斑放大
     /// How strongly each band magnifies the artwork under its lens.
-    constant float spotLens[6] = { 0.413, 0.387, 0.333, 0.32, 0.307, 0.307 };
+    constant float spotLens[6] = { 0.76, 0.71, 0.61, 0.59, 0.56, 0.56 };   // 795 透镜再放大补 fold 下调（合并拉力 cap 0.62 不变防翻面）
     /// How far each band twists it, in radians, alternating direction.
-    constant float spotTwist[6] = { 0.336, -0.304, 0.288, -0.288, 0.304, -0.32 };
+    constant float spotTwist[6] = { 0.60, -0.55, 0.52, -0.52, 0.55, -0.58 };   // 795 扭转加大补 fold 下调
     float spotLevel(uint i, constant Uniforms &u) {
         return i < 4 ? u.bandsLow[i] : u.bandsHigh[i - 4];
     }
     float2 spotCenter(uint i, float level, constant Uniforms &u) {
         float phase = float(i) * 1.7;
         float2 outward = normalize(spotHome[i] - 0.5);
-        return spotHome[i] + float2(sin(u.time * 0.07 + phase), cos(u.time * 0.06 + phase * 1.3)) * 0.07
-            + outward * level * 0.12;
+        return spotHome[i] + float2(sin(u.time * 0.11 + phase), cos(u.time * 0.10 + phase * 1.3)) * 0.09
+            + outward * level * 0.18;   // 793 光斑漂移+律动外扩加大
     }
     float2 spotLensUV(float2 screenUV, constant Uniforms &u) {
         float2 aspect = u.size / min(u.size.x, u.size.y);
@@ -372,9 +412,9 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
             if (level < 0.001) continue;
             float2 delta = (screenUV - spotCenter(i, level, u)) * aspect;
             // Stretched along a slowly turning axis: a loud band bends an ellipse.
-            float2 local = rotatePoint(delta, u.time * 0.05 + float(i) * 1.1);
-            local *= float2(1.0 / (1.0 + level * 0.60), 1.0 + level * 0.20);
-            float radius = spotRadius[i] * (0.9 + level * 0.15);
+            float2 local = rotatePoint(delta, u.time * 0.09 + float(i) * 1.1);
+            local *= float2(1.0 / (1.0 + level * 0.95), 1.0 + level * 0.32);   // 793 椭圆拉伸加大
+            float radius = spotRadius[i] * (0.85 + level * 0.35);   // 793 光斑随电平胀缩
             float falloff = exp(-dot(local, local) / (radius * radius)) * level;
             float2 twisted = rotatePoint(delta, spotTwist[i] * falloff);
             float weight = falloff * spotLens[i];
@@ -383,7 +423,7 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         }
         // Where loud lenses overlap, cap the combined pull so the artwork never
         // folds over itself; it only magnifies harder.
-        return screenUV + shift * min(1.0, 0.44 / max(pull, 0.001));
+        return screenUV + shift * min(1.0, 0.62 / max(pull, 0.001));   // 793 合并拉力上限放宽
     }
     float3 artworkComposition(texture2d<float> image, float2 lensUV, float2 flowUV, constant Uniforms &u) {
         constexpr sampler sampling(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -395,9 +435,9 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         float wide = smoothstep(1.0, 1.6, u.size.x / u.size.y);
         float2 center = float2(mix(0.5, 0.65, wide), 0.48);
         float t = u.time;
-        float2 drift = float2(sin(t * 0.27) * 0.085, sin(t * 0.21) * 0.055) * shortSide;
-        float tilt = sin(t * 0.19) * 0.11;
-        float breathing = 1.0 + u.energy * 0.013 + lowSwell(u) * 0.06 + u.pulse * 0.027;
+        float2 drift = float2(sin(t * 0.42) * 0.12, sin(t * 0.34) * 0.08) * shortSide;   // 793 主图漂移加快加大
+        float tilt = sin(t * 0.30) * 0.16;   // 793 倾斜摆动加大
+        float breathing = 1.0 + u.energy * 0.035 + lowSwell(u) * 0.14 + u.pulse * 0.07;   // 793 呼吸/鼓点胀缩 ~2.5x
         float2 point = (lensUV - center) * u.size - drift;
         float2 motifUV = rotatePoint(point, tilt) / (motifSize * breathing) + 0.5;
         // Feather the cover into the moving colors so its rectangular edge disappears.
@@ -418,12 +458,14 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         // pace; the slow overall energy and the eased low end deepen it.
         // Kicks and melodic notes fold at about 60% of the original accents'
         // strength, eased by the motion model.
-        float fold = 0.065 + u.energy * 0.02 + lowSwell(u) * 0.08
-            + u.pulse * 0.06 + u.melody * 0.04 + u.melodyPulse * 0.028;
+        // 795 fold 封顶 0.42→0.22（≤0.225 不翻面量级），系数等比收小保动态
+        // 范围不早饱和；律动可见性靠 zoom/透镜/扭转/涟漪系数补（见上）。
+        float fold = min(0.22, 0.06 + u.energy * 0.03 + lowSwell(u) * 0.10
+            + u.pulse * 0.09 + u.melody * 0.05 + u.melodyPulse * 0.04);
         // Treble adds a small local ripple, never whole-surface expansion.
-        uv += float2(sin(p.y * 7.0 + t * 0.31), cos(p.x * 6.0 - t * 0.27)) * (u.detail * 0.008);
-        uv += float2(sin(p.y * 4.8 + t * 0.13), cos(p.x * 4.1 - t * 0.11)) * fold;
-        uv = rotatePoint(uv - 0.5, sin(t * 0.10) * 0.13 + u.pulse * 0.04) * 0.84 + 0.5;
+        uv += float2(sin(p.y * 7.0 + t * 0.50), cos(p.x * 6.0 - t * 0.44)) * (u.detail * 0.020);   // 795 高频涟漪再加大，高频律动不弱于低频
+        uv += float2(sin(p.y * 4.8 + t * 0.22), cos(p.x * 4.1 - t * 0.19)) * fold;   // 793 折叠波推进加快
+        uv = rotatePoint(uv - 0.5, sin(t * 0.16) * 0.18 + u.pulse * 0.09) * 0.84 + 0.5;   // 793 整图摆动+鼓点扭
         float3 color;
         if (u.blend >= 0.999) color = artworkComposition(current, lensUV, uv, u);
         else if (u.blend <= 0.001) color = artworkComposition(previous, lensUV, uv, u);
@@ -439,7 +481,10 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         // In light appearance a saturated channel can stay brighter than a near-white region.
         float colorAllowance = 0.65 * (1.0 - u.darkness) * (1.0 - u.contrast);
         float highlight = mix(peak, brightness, colorAllowance);
-        float ceiling = mix(0.80, 0.68, u.darkness) - u.contrast * 0.10;
+        // 795 ceiling 相对封面底边：u.ceilingCap 由 Seamless 按 strip 峰值下传
+        // （min(0.68, max(0.12, stripPeak))），暗底边亮主体时流动层最亮被压到
+        // 底边亮度，接缝下不再亮出光带；无下传时 ceilingCap=1 走原绝对上限。
+        float ceiling = min(mix(0.80, 0.68, u.darkness) - u.contrast * 0.10, u.ceilingCap);
         color *= min(1.0, ceiling / max(highlight, 0.001));
         float lightBottomShade = smoothstep(0.55, 1.0, v.uv.y) * 0.05;
         float darkBottomShade = smoothstep(0.15, 1.0, v.uv.y) * 0.14;
@@ -599,6 +644,17 @@ final class FluidBackgroundNativeView: UIView {
     private var dark: Float = 0
     private var targetDark: Float = 0
     private var increasedContrast = false
+    // 795 ceiling 平滑：首帧直接落目标（不先亮一帧），之后 0.25s 渐变同 dark
+    private var ceiling795: Float = 1
+    private var targetCeiling795: Float = 1
+    private var ceilingInit795 = false
+    // 795 纹理失败退避：同图身份（key|指纹）失败计数 + 定时重试，上限 5 次
+    private var desired795: (image: CGImage, id: ObjectIdentifier, key: String?, identity: String)?
+    private var failIdentity795: String?
+    private var failCount795 = 0
+    private var retryTask795: Task<Void, Never>?
+    // 795 封面 nil 宽限：暂时 nil 保留纹理，持续 nil 1.2s 才清回 palette 兜底
+    private var nilClearTask795: Task<Void, Never>?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -612,7 +668,11 @@ final class FluidBackgroundNativeView: UIView {
         target.view = self
         initialization = Task { [weak self] in
             let renderer = await ArtworkFlowRenderer.prepared()
-            guard !Task.isCancelled, let self, renderer.isAvailable else { return }
+            guard !Task.isCancelled, let self else { return }
+            guard renderer.isAvailable else {
+                fluidLog793.error("793 renderer unavailable, fluid background stays on fallback gradient")
+                return
+            }
             self.renderer = renderer
             let surface = CAMetalLayer()
             surface.device = renderer.device
@@ -637,6 +697,8 @@ final class FluidBackgroundNativeView: UIView {
         link?.invalidate()
         initialization?.cancel()
         preparation?.cancel()
+        retryTask795?.cancel()
+        nilClearTask795?.cancel()
     }
 
     @objc private func suspendRendering() {
@@ -652,7 +714,7 @@ final class FluidBackgroundNativeView: UIView {
     }
 
     func update(artwork: UIImage?, artworkKey: String? = nil, colors: ArtworkColors, running: Bool,
-                dark: Bool, increasedContrast: Bool, reduceMotion: Bool) {
+                dark: Bool, increasedContrast: Bool, reduceMotion: Bool, ceilingCap795: Float = 1) {
         let redraw = self.running != running || self.increasedContrast != increasedContrast
             || self.reducedMotion != reduceMotion || (reduceMotion && targetDark != (dark ? 1 : 0))
         self.running = running
@@ -660,6 +722,11 @@ final class FluidBackgroundNativeView: UIView {
         self.increasedContrast = increasedContrast
         targetDark = dark ? 1 : 0
         if reduceMotion || window == nil { self.dark = targetDark }
+        targetCeiling795 = ceilingCap795
+        if !ceilingInit795 || reduceMotion || window == nil {
+            ceiling795 = targetCeiling795
+            ceilingInit795 = true
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fallback.colors = [UIColor(colors.primary).cgColor, UIColor(colors.secondary).cgColor]
@@ -668,11 +735,53 @@ final class FluidBackgroundNativeView: UIView {
         fallback.opacity = dark ? 0.73 : 0.98
         CATransaction.commit()
         if let artwork {
+            nilClearTask795?.cancel()
+            nilClearTask795 = nil
             let id = ObjectIdentifier(artwork)
             if id != artworkID, let image = artwork.cgImage {
+                // 795 身份带指纹：同 key 换图重置失败计数；同图失败退避中不重复准备
+                let identity = (artworkKey ?? "") + "|" + ArtworkFingerprint.of(image)
+                if identity != failIdentity795 {
+                    failIdentity795 = identity
+                    failCount795 = 0
+                    retryTask795?.cancel()
+                    retryTask795 = nil
+                }
+                desired795 = (image, id, artworkKey, identity)
                 artworkID = id
-                if renderer != nil { prepare(image, id: id, key: artworkKey) }
-                else { pendingArtwork = (image, id, artworkKey) }
+                if retryTask795 == nil {
+                    if renderer != nil { prepare(image, id: id, key: artworkKey) }
+                    else { pendingArtwork = (image, id, artworkKey) }
+                }
+            }
+        } else {
+            // 793 封面暂时 nil：保留当前纹理继续流动，清 id 让图回来时（哪怕同一实例）重新准备
+            // 795 区分暂时 nil 与换歌无封面：持续 nil 1.2s 仍无图才清纹理回
+            // palette 兜底，旧纹理不再永久流动显示上一首；切歌瞬间短暂 nil
+            // （<1.2s）不闪。MusicPages 已保留上一套背景图，正常切歌不进这里。
+            artworkID = nil
+            pendingArtwork = nil
+            desired795 = nil
+            retryTask795?.cancel()
+            retryTask795 = nil
+            failIdentity795 = nil
+            failCount795 = 0
+            if current != nil, nilClearTask795 == nil {
+                nilClearTask795 = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    guard !Task.isCancelled, let self, self.desired795 == nil else { return }
+                    self.nilClearTask795 = nil
+                    self.current = nil
+                    self.previous = nil
+                    self.transitionStart = nil
+                    if let surface = self.surface {
+                        CATransaction.begin()
+                        CATransaction.setDisableActions(true)
+                        surface.isHidden = true
+                        CATransaction.commit()
+                    }
+                    self.updateLink()
+                }
             }
         }
         if reduceMotion { motion.silence(); previous = nil; transitionStart = nil }
@@ -685,7 +794,36 @@ final class FluidBackgroundNativeView: UIView {
         guard let renderer else { return }
         preparation = Task { [weak self] in
             let texture = await ArtworkFlowTextureCache.shared.texture(for: image, key: key, renderer: renderer)
-            guard !Task.isCancelled, let self, self.artworkID == id, let texture else { return }
+            guard !Task.isCancelled, let self, self.artworkID == id else { return }
+            guard let texture else {
+                // 795 失败退避：清 id 但不靠下次 update 立即重试（update 高频
+                // 调用会无退避刷日志/刷准备）。同图间隔 1/2/4/8s 定时重试，
+                // 上限 5 次后停（换图重置）；日志只打第 1 次与放弃时，限频。
+                self.artworkID = nil
+                self.failCount795 += 1
+                let attempt = self.failCount795
+                if attempt >= 5 {
+                    fluidLog793.error("795 texture preparation failed 5 times, giving up until artwork changes")
+                    return
+                }
+                let delay = min(16.0, pow(2.0, Double(attempt - 1)))   // 1,2,4,8
+                if attempt == 1 {
+                    fluidLog793.error("795 texture preparation failed, retrying with backoff up to 5 attempts")
+                }
+                guard let desired = self.desired795 else { return }
+                self.retryTask795 = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                    guard !Task.isCancelled, let self,
+                          self.desired795?.identity == desired.identity else { return }
+                    self.retryTask795 = nil
+                    self.artworkID = desired.id
+                    self.prepare(desired.image, id: desired.id, key: desired.key)
+                }
+                return
+            }
+            self.failCount795 = 0
+            self.retryTask795?.cancel()
+            self.retryTask795 = nil
             self.previous = self.reducedMotion ? nil : self.current
             self.current = texture
             self.transitionStart = self.previous == nil ? nil : CACurrentMediaTime()
@@ -712,6 +850,7 @@ final class FluidBackgroundNativeView: UIView {
                           height: max(1, (bounds.height * fit).rounded()))
         guard surface.drawableSize != size else { return }
         surface.drawableSize = size
+        updateLink()   // 793 尺寸就绪后补启动 displayLink（bounds 为零时被 guard 拦下的那次）
         drawFrame()
     }
 
@@ -722,6 +861,7 @@ final class FluidBackgroundNativeView: UIView {
         }
         guard window != nil, surface != nil, current != nil,
               running || needsFrame || previous != nil || abs(dark - targetDark) > 0.001
+                || abs(ceiling795 - targetCeiling795) > 0.001
                 || (!reducedMotion && !motion.isAtRest) else {
             link?.invalidate()
             link = nil
@@ -742,6 +882,7 @@ final class FluidBackgroundNativeView: UIView {
         let delta = min(now - lastTime, 0.1)
         self.lastTime = now
         dark += (targetDark - dark) * Float(1 - exp(-delta / 0.25))
+        ceiling795 += (targetCeiling795 - ceiling795) * Float(1 - exp(-delta / 0.25))
         let live = running && (audio?.isLive ?? false)
         let onsets: (bass: Float, melody: Float) = audio?.takeOnsets() ?? (bass: 0, melody: 0)
         for i in 0..<FluidBackgroundMotion.bandCount {
@@ -763,7 +904,8 @@ final class FluidBackgroundNativeView: UIView {
             time: Float(motion.time), darkness: dark, blend: Float(blend * blend * (3 - 2 * blend)),
             contrast: increasedContrast ? 1 : 0, energy: Float(motion.energy),
             bands: motion.bands.map(Float.init), pulse: Float(motion.pulse),
-            melodyPulse: Float(motion.melodyPulse), melody: Float(motion.melody), detail: Float(motion.detail))
+            melodyPulse: Float(motion.melodyPulse), melody: Float(motion.melody), detail: Float(motion.detail),
+            ceilingCap: ceiling795)
         let previous = previous
         if surface.isHidden {
             CATransaction.begin()
