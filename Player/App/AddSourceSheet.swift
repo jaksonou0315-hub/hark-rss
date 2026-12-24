@@ -29,6 +29,8 @@ struct AddSourceSheet: View {
     var onManage: () -> Void
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = SourceStore.shared
+    @State private var pickLocal821 = false
+    @State private var localMsg821: String?
 
     static let fileServers: [SourceKind] = [.smb, .webdav, .cd2]
     static let mediaServers: [SourceKind] = [.emby, .jellyfin]
@@ -44,6 +46,10 @@ struct AddSourceSheet: View {
                             AddSourceRow(icon: "externaldrive.fill.badge.checkmark", tint: .blue, title: "已添加的网盘",
                                          hint: "\(added) 个，可修改、删除、浏览并收藏文件夹") { onManage() }
                         }
+                    }
+                    header("本地")
+                    card {
+                        AddSourceRow(icon: "folder.fill", tint: .orange, title: "添加本地文件", hint: "从「文件」选择，导入本机文件") { pickLocal821 = true }
                     }
                     header("文件服务器")
                     card { rows(Self.fileServers) }
@@ -69,6 +75,11 @@ struct AddSourceSheet: View {
             }
             .containerBackground(.clear, for: .navigation)
         }
+        .localFileImport821(picking: $pickLocal821, message: $localMsg821)
+        .alert("添加本地文件", isPresented: Binding(get: { localMsg821 != nil }, set: { if !$0 { localMsg821 = nil } })) {
+            Button("好") { localMsg821 = nil }
+        } message: { Text(localMsg821 ?? "") }
+        .dynamicTypeSize(.large)   // 821 字号锁定
         .whitePage758()   // 758 添加来源白底
         .sheetSize623(.fixed)   // 623 固定62%可上拉large
         .presentationBackground { Color.white }   // 758 sheet 呈现底白

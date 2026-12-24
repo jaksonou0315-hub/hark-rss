@@ -432,6 +432,8 @@ struct AddSourceListView: View {
     @Binding var path: NavigationPath
     @EnvironmentObject var store: SourceStore
     @State private var toast706: AddResult705?
+    @State private var pickLocal821 = false
+    @State private var localMsg821: String?
 
     // 网盘顺序/图标/颜色按代码（Yandex 代码未列、真实支持，补在末尾用真实图标色）
     private let drives706: [SourceKind] = [.aliyun, .pan123, .pan115, .baidu, .quark, .guangya,
@@ -459,12 +461,29 @@ struct AddSourceListView: View {
                     row706(k, added: existing706(k))
                 }
             }
+            SettingsSection(title: "本地", dividerInset: 16) {
+                Button { pickLocal821 = true } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "folder").font(.system(size: 20)).foregroundStyle(.orange).frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("添加本地文件").font(.system(size: 17)).foregroundStyle(.primary)
+                            Text("从「文件」选择，导入本机文件").font(.system(size: 12)).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(.green)
+                    }.padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
             SettingsSection(title: "局域网 / 协议", dividerInset: 16) {
                 ForEach(protocols706, id: \.self) { k in
                     row706(k, added: nil)
                 }
             }
         }
+        .localFileImport821(picking: $pickLocal821, message: $localMsg821)
+        .alert("添加本地文件", isPresented: Binding(get: { localMsg821 != nil }, set: { if !$0 { localMsg821 = nil } })) {
+            Button("好") { localMsg821 = nil }
+        } message: { Text(localMsg821 ?? "") }
         .addResultToast705($toast706) { r in
             // 重复提示点「查看」：推入已添加的该网盘根目录
             if let id = r.sourceID, let s = store.source(id) {
