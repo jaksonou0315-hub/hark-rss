@@ -10,8 +10,8 @@ enum LiveRoute816: Hashable {
     case manage
 }
 
-struct LiveTVHome816: View {
-    @ObservedObject private var store = LiveTVStore816.shared
+struct LiveTVHome816: View {   // 837 IPTV 首页走 IPTVStore 门面（数据同 LiveTVStore816）
+    @ObservedObject private var store = IPTVStore.shared
     @State private var group: String? = nil
     @State private var path: [LiveRoute816] = []
     @State private var showAdd = false
@@ -246,7 +246,7 @@ struct LiveCard816: View {
     let channel: LiveChannel816
     var now818: Date = Date()
     var onTap: () -> Void
-    @ObservedObject private var store = LiveTVStore816.shared
+    @ObservedObject private var store = IPTVStore.shared
     var body: some View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 6) {
@@ -349,7 +349,7 @@ enum LiveFmt816 {
 // MARK: - 节目指南
 struct LiveGuide816: View {
     @Binding var path: [LiveRoute816]
-    @ObservedObject private var store = LiveTVStore816.shared
+    @ObservedObject private var store = IPTVStore.shared
     @State private var dayOffset = 0
     @State private var tick818 = Date()   // 818 正在播/进度随时间推进
     /// 820 指南行预计算缓存：原 body 每次求值全频道 filter 当日节目（tick 每分钟+滚动重绘都扫）

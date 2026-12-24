@@ -40,6 +40,11 @@ final class IPTVStore: ObservableObject {
     var refreshingEPG: Bool { live.refreshingEPG }
     var epgLastError: String? { live.epgLastError818 }
     var loaded: Bool { live.loaded820 }
+    // 837 首页/指南原口径别名（同转发，不另算）
+    var visibleChannels830: [IPTVChannel] { live.visibleChannels830 }
+    var hasEnabledSub830: Bool { live.hasEnabledSub830 }
+    var loaded820: Bool { live.loaded820 }
+    var epgLastError818: String? { live.epgLastError818 }
 
     func channels(in group: String?) -> [IPTVChannel] { live.channels(in: group) }
     func channel(_ id: String) -> IPTVChannel? { live.channel(id) }

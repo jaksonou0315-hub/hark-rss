@@ -1,3 +1,7 @@
+## 1.23.837 (1022)
+
+- 837 IPTV 首页+节目指南接 IPTVStore 门面（叠加836）。LiveTVHome816/LiveGuide816 的 store 改 IPTVStore.shared，IPTVStore 补 visibleChannels830/hasEnabledSub830/loaded820/epgLastError818 别名转发；页面布局/海报/分组/收藏/最近/指南选日行/EPG 口径全不变，数据仍 LiveTVStore816 一份。注：本批未收到首页/指南新代码包原文，按现有页面接新数据层落地，如有代码包再逐页替换。改动 IPTVStore/LiveTVViews816/project.yml/VERSIONS.md。未真机验。
+
 ## 1.23.836 (1021)
 
 - 836 IPTVStore 数据层桥接现有直播，不建第二份（叠加835）。新建 IPTVStore.swift 门面：IPTVSubscription/IPTVChannel/IPTVProgram 即现有 LiveSubscription816/LiveChannel816/LiveProgram816 类型别名；IPTVStore.shared 唯一数据源 LiveTVStore816.shared，objectWillChange 转发使 SwiftUI 刷新一致；读（订阅/启用频道/全量频道/分组/收藏/最近/EPG/刷新态/nowNext/当日节目）与写（添加/编辑/删除订阅、830 启用开关、刷新/全刷新/EPG、收藏、最近）全部转发现有实现，live816.* 存档、去重、后台解析落盘口径不变，无新持久化键。改动 IPTVStore(新)/project.yml/VERSIONS.md。未真机验。
