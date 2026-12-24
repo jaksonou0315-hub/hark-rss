@@ -1,3 +1,7 @@
+## 1.23.836 (1021)
+
+- 836 IPTVStore 数据层桥接现有直播，不建第二份（叠加835）。新建 IPTVStore.swift 门面：IPTVSubscription/IPTVChannel/IPTVProgram 即现有 LiveSubscription816/LiveChannel816/LiveProgram816 类型别名；IPTVStore.shared 唯一数据源 LiveTVStore816.shared，objectWillChange 转发使 SwiftUI 刷新一致；读（订阅/启用频道/全量频道/分组/收藏/最近/EPG/刷新态/nowNext/当日节目）与写（添加/编辑/删除订阅、830 启用开关、刷新/全刷新/EPG、收藏、最近）全部转发现有实现，live816.* 存档、去重、后台解析落盘口径不变，无新持久化键。改动 IPTVStore(新)/project.yml/VERSIONS.md。未真机验。
+
 ## 1.23.835 (1020)
 
 - 835 漫画文件夹移回文件源 › 阅读与电子书同列一起管理（叠加834）。原阅读分段只列电子书（kind .ebook），下方提示「漫画文件夹在漫画主页『我的』里管理」指向已取消的「我的」入口。改 ReadingSourcesList(kind: nil) 漫画+电子书全列按网盘分组同卡管理（行副题标明漫画/电子书本数、类型胶囊、长按重新扫描/作为漫画·电子书/移除、星标移出确认、点行进文件夹浏览全保留），删错误提示与前往钮。改动 FolderFavorites/project.yml/VERSIONS.md。未真机验：阅读分段漫画与电子书文件夹同列、改类型/移除/重扫照常。
