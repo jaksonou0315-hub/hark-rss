@@ -6,6 +6,12 @@ import Combine
 /// 1.23.669 全局去掉顶部/底部色块：系统导航栏、TabBar、工具栏全透明，
 /// 无背景色、无分割线；只在 App 启动时调一次。页面侧再叠 noBars669
 /// 隐藏 SwiftUI toolbar 背景与 iOS 26 滚动边缘模糊条。
+extension Color {
+    /// 833 输入框选区/光标/选字手柄统一深蓝：根部 tint 白、电子书棕 tint
+    /// 在浅底上选区高亮都近乎看不见（真机视频实证），输入框逐个钉此色。
+    static let textSelection833 = Color(red: 0, green: 0.35, blue: 0.9)
+}
+
 enum ClearBars669 {
     static func apply() {
         let nav = UINavigationBarAppearance()
@@ -35,6 +41,11 @@ enum ClearBars669 {
         UIToolbar.appearance().scrollEdgeAppearance = tool
         UIToolbar.appearance().compactAppearance = tool
         UIToolbar.appearance().compactScrollEdgeAppearance = tool
+
+        // 833 系统搜索框/UIKit 输入兜底选区色（SwiftUI 输入框另逐个钉 tint）
+        UITextField.appearance().tintColor = .systemBlue
+        UITextView.appearance().tintColor = .systemBlue
+        UISearchBar.appearance().tintColor = .systemBlue
     }
 }
 

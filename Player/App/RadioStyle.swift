@@ -91,7 +91,7 @@ struct RadioSearchField: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.65))
                 TextField("", text: $text,
-                          prompt: Text("电台名称、频率或分类").foregroundStyle(.white.opacity(0.42)))
+                          prompt: Text("电台名称、频率或分类").foregroundStyle(.white.opacity(0.42))).tint(.textSelection833)
                     .font(.system(size: 17))
                     .foregroundStyle(.white)
                     .tint(RadioStyle.gold)

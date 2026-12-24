@@ -53,7 +53,7 @@ struct SettingsView: View {
                                     .font(.system(size: SettingsMetrics.subtitleSize)).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
-                            SecureField("Key 或 Token", text: $settings.tmdbKey)
+                            SecureField("Key 或 Token", text: $settings.tmdbKey).tint(.textSelection833)
                                 .font(.system(size: SettingsMetrics.valueSize))
                                 .multilineTextAlignment(.trailing)
                                 .frame(maxWidth: 130)
@@ -710,7 +710,7 @@ struct KeyFieldRow692: View {
         HStack(spacing: 12) {
             Text(title).font(.system(size: SettingsMetrics.titleSize)).foregroundStyle(.primary)
                 .frame(width: 120, alignment: .leading)
-            SecureField("", text: $text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.45)))
+            SecureField("", text: $text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.45))).tint(.textSelection833)
                 .font(.system(size: 16))
                 .foregroundStyle(.primary)
                 .textInputAutocapitalization(.never)

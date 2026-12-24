@@ -72,7 +72,7 @@ struct CloudSubPickerView: View {
                     .accessibilityLabel(searching ? "取消搜索" : "搜索")
                 }
                 if searching {
-                    TextField("搜索当前文件夹", text: $query)
+                    TextField("搜索当前文件夹", text: $query).tint(.textSelection833)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .focused($queryFocus)
                         .onAppear { queryFocus = true }

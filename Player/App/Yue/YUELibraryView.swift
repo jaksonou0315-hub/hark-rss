@@ -192,6 +192,7 @@ struct YUELibraryView: View {
         if isPad {
             v.navigationTitle((shelf ?? .all).rawValue)
                 .searchable(text: $query, prompt: "书名或作者")
+                .tint(.textSelection833)   // 833 搜索框选区深蓝可见
                 .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                 .toolbar {
                     // 791 iPad ＋钮与手机同规格玻璃圆钮44（原系统小 plus 图标）
@@ -210,7 +211,7 @@ struct YUELibraryView: View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("书名或作者", text: $query)
+                TextField("书名或作者", text: $query).tint(.textSelection833)
                     .font(.system(size: 15))
                     .submitLabel(.search)
                     .autocorrectionDisabled()

@@ -207,7 +207,7 @@ struct MusicSearchView: View {
         HStack(spacing: 12) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(SourceInk759.secondary)
-                TextField("歌名、歌手、专辑", text: $q)
+                TextField("歌名、歌手、专辑", text: $q).tint(.textSelection833)
                     .font(.system(size: 14))
                     .foregroundStyle(SourceInk759.primary)
                     .tint(SourceInk759.primary)   // 781 白底光标深色

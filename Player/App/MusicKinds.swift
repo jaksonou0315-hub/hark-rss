@@ -342,19 +342,19 @@ struct MusicAPISettingsView: View {
         NavigationStack {
             Form { Group {
                 Section {
-                    TextField("https://example.com/lyrics", text: $lyrics)
+                    TextField("https://example.com/lyrics", text: $lyrics).tint(.textSelection833)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 } header: { Text("歌词接口") } footer: {
                     Text("本地、服务器和文件内嵌都没有歌词时先查这里，查不到再查 LRCLIB。接口返回 LRC 文本，或 JSON 里的 lrc / lyrics / syncedLyrics 字段都可以。")
                 }
                 Section {
-                    TextField("https://example.com/cover", text: $cover)
+                    TextField("https://example.com/cover", text: $cover).tint(.textSelection833)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 } header: { Text("封面接口") } footer: {
                     Text("专辑没有封面时先查这里，再查 iTunes。接口直接返回图片，或 JSON 里给 url / cover / image 字段都可以。「在线找封面」里也会排在第一个。")
                 }
                 Section {
-                    SecureField("可留空", text: $auth)
+                    SecureField("可留空", text: $auth).tint(.textSelection833)
                 } header: { Text("Authorization 请求头") } footer: {
                     Text("地址里可以写 {title} {artist} {album} {duration}，会替换成歌名、歌手、专辑和秒数；不写的话会自动在后面加 ?title=&artist=&album=。兼容 LrcApi 这类自建服务。")
                 }

@@ -235,11 +235,11 @@ struct DAVServerEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("名称（如 家里的 NAS）", text: $server.name)
-                    TextField("地址 https://nas.local:5006/漫画", text: $server.url)
+                    TextField("名称（如 家里的 NAS）", text: $server.name).tint(.textSelection833)
+                    TextField("地址 https://nas.local:5006/漫画", text: $server.url).tint(.textSelection833)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    TextField("用户名", text: $server.user).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("密码", text: $password)
+                    TextField("用户名", text: $server.user).tint(.textSelection833).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("密码", text: $password).tint(.textSelection833)
                 } footer: { Text("密码存在钥匙串里。坚果云要用「第三方应用密码」。") }
                 Section {
                     Button(testing ? "连接中…" : "测试连接") { Task { await test() } }.disabled(testing)

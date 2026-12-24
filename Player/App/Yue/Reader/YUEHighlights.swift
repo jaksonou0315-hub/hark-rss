@@ -125,7 +125,7 @@ struct YUEPassageSelectSheet: View {
                 }
             }
             .alert("写笔记", isPresented: $writingNote) {
-                TextField("写下你的想法", text: $noteDraft)
+                TextField("写下你的想法", text: $noteDraft).tint(.textSelection833)
                 Button("取消", role: .cancel) {}
                 Button("保存") { add(picked, note: noteDraft) }
             } message: {
@@ -159,6 +159,7 @@ struct YUESelectableTextView: UIViewRepresentable {
         let v = UITextView()
         v.isEditable = false
         v.isSelectable = true
+        v.tintColor = .systemBlue   // 833 选字高亮深蓝可见
         v.backgroundColor = .clear
         v.textContainerInset = UIEdgeInsets(top: 18, left: 20, bottom: 18, right: 20)
         v.delegate = context.coordinator
@@ -345,7 +346,7 @@ struct YUENotesSheet: View {
     private var searchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(subInk)
-            TextField("搜索笔记、章节…", text: $query)
+            TextField("搜索笔记、章节…", text: $query).tint(.textSelection833)
                 .foregroundStyle(ink).autocorrectionDisabled()
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(subInk) }
@@ -682,7 +683,7 @@ struct YUEHighlightEditorSheet: View {
                     Text("写下你的想法…").font(.body).foregroundStyle(subInk.opacity(0.7))
                         .padding(.top, 8).padding(.leading, 5)
                 }
-                TextEditor(text: $note)
+                TextEditor(text: $note).tint(.textSelection833)
                     .font(.body).foregroundStyle(ink)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 128)

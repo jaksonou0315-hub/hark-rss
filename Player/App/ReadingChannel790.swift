@@ -249,7 +249,7 @@ struct ComicSearch790: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Ink.muted)
-            TextField("搜索漫画名 / 作者", text: $query)
+            TextField("搜索漫画名 / 作者", text: $query).tint(.textSelection833)
                 .font(.system(size: 15))
                 .foregroundStyle(Ink.ink)
                 .focused($focused)

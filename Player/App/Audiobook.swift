@@ -208,10 +208,10 @@ struct BookEditSheet: View {
         NavigationStack {
             Form { Group {
                 Section {
-                    TextField("书名", text: $title)
-                    TextField("作者", text: $author)
-                    TextField("演播（不填就不改）", text: $narrator)
-                    TextField("年份", text: $year).keyboardType(.numberPad)
+                    TextField("书名", text: $title).tint(.textSelection833)
+                    TextField("作者", text: $author).tint(.textSelection833)
+                    TextField("演播（不填就不改）", text: $narrator).tint(.textSelection833)
+                    TextField("年份", text: $year).tint(.textSelection833).keyboardType(.numberPad)
                 } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
             }.glassRows() }.glassPage(music: true)
             .navigationTitle("编辑标签")
@@ -2025,8 +2025,8 @@ struct TrackEditSheet: View {
         NavigationStack {
             Form { Group {
                 Section {
-                    TextField("标题", text: $title)
-                    TextField("演播", text: $narrator)
+                    TextField("标题", text: $title).tint(.textSelection833)
+                    TextField("演播", text: $narrator).tint(.textSelection833)
                 } header: { Text(track.file.name) } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
             }.glassRows() }.glassPage(music: true)
             .navigationTitle("编辑标签")
@@ -2391,7 +2391,7 @@ struct AudiobookSearchView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.75))
-            TextField("书名、作者、章节", text: $q)
+            TextField("书名、作者、章节", text: $q).tint(.textSelection833)
                 .focused($focused)
                 .submitLabel(.search)
                 .autocorrectionDisabled()

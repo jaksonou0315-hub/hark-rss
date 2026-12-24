@@ -47,7 +47,7 @@ struct CPDanmakuSearchCenter: View {
         CPPanelPage(title: "弹幕搜索中心", subtitle: "搜索、定位和管理当前影片的弹幕", onClose: onClose) {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.48))
-                TextField("搜索弹幕内容、关键词……", text: $query)
+                TextField("搜索弹幕内容、关键词……", text: $query).tint(.textSelection833)
                     .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -177,7 +177,7 @@ struct CPDanmakuSearchCenter: View {
                 }
                 Spacer()
                 HStack(spacing: 6) {
-                    TextField("添加词语", text: $newBlockedWord)
+                    TextField("添加词语", text: $newBlockedWord).tint(.textSelection833)
                         .font(.system(size: 12)).frame(width: 92)
                     Button {
                         let word = newBlockedWord.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -315,7 +315,7 @@ struct CPSubtitleSearchCenter: View {
         }, content: {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.45))
-                TextField("搜索影片名、字幕语言或关键词", text: $query)
+                TextField("搜索影片名、字幕语言或关键词", text: $query).tint(.textSelection833)
                     .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                     .font(.system(size: 15))
                     .textInputAutocapitalization(.never)
@@ -523,7 +523,7 @@ struct CPAIWatchAssistant: View {
             }
         }, footer: {
             HStack(spacing: 9) {
-                TextField("向 AI 助手提问……", text: $question)
+                TextField("向 AI 助手提问……", text: $question).tint(.textSelection833)
                     .font(.system(size: 15))
                     .padding(.horizontal, 14)
                     .frame(height: 44)

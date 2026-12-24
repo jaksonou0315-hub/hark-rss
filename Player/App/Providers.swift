@@ -224,6 +224,19 @@ final class WebDAVProvider: SourceProvider {
         let t = Data("\(source.username):\(source.password)".utf8).base64EncodedString()
         return ["Authorization": "Basic \(t)"]
     }
+    // 832 表单高级：超时/信任自签真接（extra 存，CD2 无此键走默认）
+    private var davTimeout832: Double { Double(source.extra["davTimeout832"] ?? "") ?? 30 }
+    private var davInsecure832: Bool { source.extra["davInsecure832"] == "1" }
+    private func davData832(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        var r = r
+        if source.extra["davTimeout832"] != nil { r.timeoutInterval = davTimeout832 }
+        guard davInsecure832 else { return try await HTTP.data(r) }
+        let session = URLSession(configuration: .ephemeral, delegate: InsecureTLSDelegate832(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (d, resp) = try await session.data(for: r)
+        guard let h = resp as? HTTPURLResponse else { throw AppError.message("无效响应") }
+        return (d, h)
+    }
 
     func list(_ dir: RemoteFile?) async throws -> [RemoteFile] {
         guard let base else { throw AppError.message("WebDAV 地址无效") }
@@ -234,7 +247,7 @@ final class WebDAVProvider: SourceProvider {
         h["Content-Type"] = "application/xml"
         let body = #"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/></d:prop></d:propfind>"#
         let r = HTTP.request(url, method: "PROPFIND", headers: h, body: Data(body.utf8))
-        let (d, resp) = try await HTTP.data(r)
+        let (d, resp) = try await davData832(r)
         guard (200..<300).contains(resp.statusCode) else {
             throw HTTPStatusError(code: resp.statusCode, retryAfter: HTTPStatusError.retryAfter(resp),
                                   message: resp.statusCode == 401 ? "WebDAV 认证失败" : "WebDAV 错误 HTTP \(resp.statusCode)")
@@ -270,7 +283,7 @@ final class WebDAVProvider: SourceProvider {
         guard let url = URL(string: origin + file.path.urlPathEncoded) else { throw AppError.message("路径无效") }
         var r = URLRequest(url: url); r.httpMethod = "DELETE"
         for (k, v) in authHeader { r.setValue(v, forHTTPHeaderField: k) }
-        let (_, resp) = try await URLSession.shared.data(for: r)
+        let (_, resp) = try await davData832(r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) || code == 404 else { throw AppError.message("删除失败（HTTP \(code)）") }
     }
@@ -280,7 +293,7 @@ final class WebDAVProvider: SourceProvider {
         var r = URLRequest(url: url, timeoutInterval: 60); r.httpMethod = "PUT"; r.httpBody = data
         for (k, v) in authHeader { r.setValue(v, forHTTPHeaderField: k) }
         r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        let (_, resp) = try await URLSession.shared.data(for: r)
+        let (_, resp) = try await davData832(r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw AppError.message("WebDAV 写入失败（HTTP \(code)）") }
     }

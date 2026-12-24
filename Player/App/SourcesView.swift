@@ -744,214 +744,42 @@ struct SourceEditor: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-            if isServerForm708 {
-                serverForm708
-            } else {
-            Form { Group {
-                if let addError705 {
-                    Section {
-                        AddErrorCard705(reason: addError705) { addRetry705() }
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                    }
-                }
-                Section("名称") { TextField("名称", text: $source.name) }
-                switch source.kind {
-                case .smb, .webdav, .emby, .jellyfin:
-                    EmptyView() // 708 走 serverForm708 字段卡，不再用 Form
-                case .cd2:
-                    Section {
-                        TextField("CD2 地址，如 192.168.1.10", text: $source.host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        TextField("用户名", text: $source.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("密码", text: $source.password)
-                    } header: { Text("CloudDrive2") } footer: { Text("填运行 CD2 的电脑或 NAS 的 IP 即可，端口默认 19798。账号密码填 CD2 里开启 WebDAV 时设置的。登录后会列出 CD2 挂载的所有网盘。") }
-                case .emby, .jellyfin:
-                    Section {
-                        TextField("服务器地址，如 http://192.168.1.10:8096", text: $source.host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        TextField("用户名", text: $source.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("密码", text: $source.password)
-                    } header: { Text(source.kind.title) }
-                case .aliyun:
-                    Section {
-                        TextField("client_id", text: binding("clientId")).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("client_secret", text: binding("clientSecret"))
-                    } header: { Text("阿里云盘开放平台") } footer: {
-                        Text("阿里云盘官方开放平台需要开发者自行申请应用（open.alipan.com）获得 client_id/secret，填好后点「扫码登录」。")
-                    }
-                    Section {
-                        SecureField("refresh_token", text: $source.refreshToken)
-                        TextField("令牌刷新地址（可选，Alist 方式）", text: binding("refreshURL")).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    } header: { Text("或：手动填写令牌") } footer: {
-                        Text("如果你已通过 Alist 等工具获得开放平台 refresh_token，可直接粘贴，并填写对应的刷新接口地址。")
-                    }
-                case .pan115:
-                    Section {
-                        SecureField("Cookie（扫码后自动填写）", text: binding("cookie"))
-                    } header: { Text("115 网盘") } footer: {
-                        Text("使用 115 App 扫码登录（非官方接口，实验性）。登录后会以独立设备身份登录，不影响网页端。")
-                    }
-                case .baidu:
-                    Section {
-                        TextField("AppKey", text: binding("appKey")).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("SecretKey", text: binding("secretKey"))
-                    } header: { Text("百度网盘开放平台") } footer: {
-                        Text("需要在 pan.baidu.com/union 申请应用，获得 AppKey / SecretKey 后点「扫码登录」。播放需在百度网盘端允许下载。")
-                    }
-                case .quark:
-                    Section {
-                        Picker("播放线路", selection: binding("linkMode")) {
-                            Text("原画（下载直链）").tag("")
-                            Text("转码（夸克在线播放）").tag("streaming")
-                        }
-                    } header: { Text("夸克网盘") } footer: {
-                        Text("用夸克 App 扫码登录（TV 端授权，非官方接口）。原画画质最好；非会员原画可能限速，卡顿时换成「转码」。")
-                    }
-                case .guangya:
-                    Section {
-                        TextField("手机号，如 13800000000", text: binding("phone")).keyboardType(.phonePad)
-                        Button {
-                            Task { await sendGuangyaSMS() }
-                        } label: { HStack { Label(smsSent ? "重新发送验证码" : "发送验证码", systemImage: "message"); if smsBusy { Spacer(); ProgressView() } } }
-                        .disabled((source.extra["phone"] ?? "").trimmed.isEmpty || smsBusy)
-                        if smsSent {
-                            TextField("短信验证码", text: $smsCode).keyboardType(.numberPad)
-                            Button { Task { await guangyaSignIn() } } label: { Label("登录", systemImage: "person.badge.key") }
-                                .disabled(smsCode.trimmed.isEmpty || smsBusy)
-                        }
-                        if source.isLoggedIn { Label("已登录", systemImage: "checkmark.seal.fill").foregroundStyle(.green) }
-                    } header: { Text("光鸭云盘 · 短信登录") } footer: {
-                        Text("非官方接口，与 OpenList 光鸭驱动同一方式。登录后令牌会自动续期。")
-                    }
-                    Section {
-                        Picker("播放线路", selection: binding("linkMode")) {
-                            Text("视频点播（推荐）").tag("")
-                            Text("下载直链").tag("download")
-                        }
-                    } footer: { Text("光鸭的普通下载直链可能被限速；点播线路拿不到时会自动退回下载直链。") }
-                    Section {
-                        SecureField("refresh_token", text: $source.refreshToken)
-                        TextField("client_id（留空用默认）", text: binding("clientId")).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    } header: { Text("或：手动填写令牌") } footer: {
-                        Text("短信触发人机验证时，可在电脑浏览器登录光鸭网页版，用「光鸭凭证获取」脚本复制 refresh_token 粘贴到这里。")
-                    }
-                case .pan123, .pcloud:
-                    Section {
-                        TextField(source.kind == .pan123 ? "手机号或邮箱" : "邮箱", text: $source.username)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
-                        SecureField("密码", text: $source.password)
-                        if source.isLoggedIn { Label("已登录", systemImage: "checkmark.seal.fill").foregroundStyle(.green) }
-                    } header: { Text(source.kind.title) } footer: {
-                        Text(source.kind == .pan123 ? "使用 123 云盘账号密码登录（网页端接口，与 OpenList 相同方式）。点「保存」时登录。"
-                                                    : "使用 pCloud 账号密码登录，自动识别美国 / 欧洲数据中心。开了两步验证的账号暂不支持。")
-                    }
-                case .onedrive, .dropbox, .yandex:
-                    Section {
-                        Button { showWebLogin = true } label: {
-                            Label(source.isLoggedIn ? "重新登录" : "登录 \(source.kind.title)", systemImage: "person.badge.key")
-                        }
-                        if source.isLoggedIn { Label("已登录", systemImage: "checkmark.seal.fill").foregroundStyle(.green) }
-                    } header: { Text(source.kind.title) } footer: {
-                        Text("通过 OpenList 令牌服务（api.oplist.org）授权，无需自己申请开发者应用。授权只读取文件列表和播放地址，令牌只保存在本机。")
-                    }
-                    Section {
-                        SecureField("refresh_token", text: $source.refreshToken)
-                    } header: { Text("或：手动填写令牌") } footer: {
-                        Text("也可以在电脑浏览器打开 api.oplist.org 获取 refresh_token 后粘贴到这里。")
-                    }
-                case .box:
-                    Section {
-                        TextField("Client ID", text: binding("clientId")).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("Client Secret", text: binding("clientSecret"))
-                        Button { showWebLogin = true } label: {
-                            Label(source.isLoggedIn ? "重新登录" : "登录 Box", systemImage: "person.badge.key")
-                        }
-                        .disabled((source.extra["clientId"] ?? "").trimmed.isEmpty || (source.extra["clientSecret"] ?? "").trimmed.isEmpty)
-                        if source.isLoggedIn { Label("已登录", systemImage: "checkmark.seal.fill").foregroundStyle(.green) }
-                    } header: { Text("Box") } footer: {
-                        Text("在 app.box.com/developers/console 新建「Custom App › User Authentication (OAuth 2.0)」，Redirect URI 填 http://localhost，再把 Client ID / Secret 填到这里。")
-                    }
-                case .local:
-                    EmptyView()
-                }
-
-                if source.kind != .local {
-                    Section {
-                        DisclosureGroup("高级", isExpanded: $showAdvanced) {
-                            Toggle("自动扫描", isOn: flag("autoScan", false))
-                            Toggle("预获取文件详情", isOn: flag("prefetch", true))
-                            Toggle("预缓存海报", isOn: flag("posterCache", true))
-                            Toggle("智能文件夹", isOn: flag("smartFolders", false))
-                            LabeledContent("QPS 限制") {
-                                TextField(source.kind == .pan115 ? "0.8" : "不限", text: binding("qps"))
-                                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                            }
-                        }
-                    } footer: {
-                        if showAdvanced {
-                            Text("自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个来源加入媒体库并扫描（已开着的要关掉再打开保存才会重新整盘加入；关掉保存会把整盘从媒体库撤下，收藏的文件夹保留）。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。")
-                        }
-                    }
-                }
-
-                if source.kind.needsQRLogin {
-                    Section {
-                        Button { showLogin = true } label: { Label(source.isLoggedIn ? "重新扫码登录" : "扫码登录", systemImage: "qrcode.viewfinder") }
-                            .disabled(!canStartQR)
-                        if source.isLoggedIn { Label("已登录", systemImage: "checkmark.seal.fill").foregroundStyle(.green) }
-                    }
-                }
-                if let message { Section { Text(message).font(.footnote).foregroundStyle(.secondary) } }
-            }.sourceRows759() }.formStyle(.grouped).sourcePage759()   // 760 新卡片样式
+        editorSheet832
+        // 832 WebDAV 走用户 WebDAVFormSheet（名称/服务器地址+路径/账号/高级/测试连接），
+        // 其余类型 831 SourceSheetKit 整页壳不变；保存统一 save()
+        .environment(\.colorScheme, .light)   // 760 浅色统一（sheet 不继承外层浅色）
+        .tint(.black)   // 809 深色 tint 防白压白
+        .onAppear {
+            if initialAutoScan785 == nil {
+                initialAutoScan785 = source.extra["autoScan"] == "1"
+                initialWasNew785 = store.source(source.id) == nil
             }
-            }
-            .navigationTitle(source.kind.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .environment(\.colorScheme, .light)   // 760 白底统一（sheet 不继承外层浅色）
-            .tint(.black)   // 809 sourcePage759 只挂表单内层：工具栏取消/保存/保存中转圈原继承根部白 tint 白压白
-            .toolbarColorScheme(.light, for: .navigationBar)   // 809 导航/状态栏深字
-            .dynamicTypeSize(.large)   // 760 字号锁定
-            .toolbar {
-                // 711 保存/登录中禁用取消，防异步落盘后提示挂已关闭的表单
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy || smsBusy) }
-                ToolbarItem(placement: .confirmationAction) {
-                    if busy { ProgressView() } else { Button("保存") { Task { await save() } }.disabled(source.name.trimmed.isEmpty || (isServerForm708 && source.host.trimmed.isEmpty)) }
-                }
-            }
-            .onAppear {
-                if initialAutoScan785 == nil {
-                    initialAutoScan785 = source.extra["autoScan"] == "1"
-                    initialWasNew785 = store.source(source.id) == nil
-                }
-                if (source.kind == .quark || source.kind == .guangya), (source.extra["deviceId"] ?? "").count != 32 {
-                    source.extra["deviceId"] = Hash.randomHex32()
-                }
-            }
-            .sheet(isPresented: $showWebLogin) {
-                // 网页登录只回填令牌、点保存才落盘，添加成功 toast 在 save() 弹
-                OAuthLoginSheet(source: source) { updated in source = updated; message = "登录成功"; addError705 = nil }.sheetSize623(.large)
-            }
-            .sheet(isPresented: $pickDirs, onDismiss: {
-                // 705 选完目录关表单后，宿主页弹添加成功 toast
-                if let pendingSuccess705 { AddResultCenter705.shared.show(pendingSuccess705) }
-                dismiss()
-            }) {
-                DriveFolderPicker(source: store.source(source.id) ?? source, defaultMusic: sourcesSection == 1).sheetSize623(.fixed)
-            }
-            .sheet(isPresented: $showLogin) {
-                QRLoginView(source: source) { updated in
-                    let wasNew = store.source(updated.id) == nil
-                    // 711 扫码登录也过强身份判重：重复不落盘，弹重复提示
-                    if wasNew, let dup = store.duplicate705(of: updated) {
-                        addResult705 = .duplicate(name: dup.name, sourceID: dup.id); return
-                    }
-                    source = updated; store.upsert(updated); addError705 = nil
-                    if wasNew { addResult705 = .success(name: updated.name, sourceID: updated.id) }
-                }.sheetSize623(.large)
+            if (source.kind == .quark || source.kind == .guangya), (source.extra["deviceId"] ?? "").count != 32 {
+                source.extra["deviceId"] = Hash.randomHex32()
             }
         }
-        .presentationBackground(.white)   // sheet 呈现底白
+        .sheet(isPresented: $showWebLogin) {
+            // 网页登录只回填令牌、点保存才落盘，添加成功 toast 在 save() 弹
+            OAuthLoginSheet(source: source) { updated in source = updated; message = "登录成功"; addError705 = nil }.sheetSize623(.large)
+        }
+        .sheet(isPresented: $pickDirs, onDismiss: {
+            // 705 选完目录关表单后，宿主页弹添加成功 toast
+            if let pendingSuccess705 { AddResultCenter705.shared.show(pendingSuccess705) }
+            dismiss()
+        }) {
+            DriveFolderPicker(source: store.source(source.id) ?? source, defaultMusic: sourcesSection == 1).sheetSize623(.fixed)
+        }
+        .sheet(isPresented: $showLogin) {
+            QRLoginView(source: source) { updated in
+                let wasNew = store.source(updated.id) == nil
+                // 711 扫码登录也过强身份判重：重复不落盘，弹重复提示
+                if wasNew, let dup = store.duplicate705(of: updated) {
+                    addResult705 = .duplicate(name: dup.name, sourceID: dup.id); return
+                }
+                source = updated; store.upsert(updated); addError705 = nil
+                if wasNew { addResult705 = .success(name: updated.name, sourceID: updated.id) }
+            }.sheetSize623(.large)
+        }
         // 705 表单内成功 toast（扫码/网页/短信登录刚添加时）；点浏览关表单由宿主页推入
         .addResultToast705($addResult705) { r in
             dismiss()
@@ -963,81 +791,308 @@ struct SourceEditor: View {
         }
     }
 
-    // MARK: - 708 SMB / WebDAV / Emby / Jellyfin 表单（按用户 SwiftUI，背景随主页）
-    private var serverForm708: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                SettingsSection(title: "名称", dividerInset: 16) {
-                    field708(.name, "名称", source.kind.title, $source.name)
-                }
-                .padding(.top, 24)
-
-                SettingsSection(title: source.kind.title,
-                                footer: source.kind == .smb ? "支持 SMB2/3，可浏览共享并直接播放。"
-                                    : source.kind == .webdav ? "同样适用于 Alist、群晖、坚果云等 WebDAV 服务。"
-                                    : "填服务器地址和账号，保存时会先登录验证。",
-                                dividerInset: 16) {
-                    field708(.host, source.kind == .smb ? "主机" : "地址",
-                             source.kind == .smb ? "如 192.168.1.10" : (source.kind == .webdav ? "如 https://nas.local:5006/dav" : "如 http://192.168.1.10:8096"),
-                             $source.host, keyboard: .URL)
-                    field708(.user, "用户名", source.kind == .smb ? "留空为访客" : "", $source.username)
-                    field708(.password, "密码", "", $source.password, secure: true)
-                    if source.kind == .smb {
-                        field708(.domain, "域", "可选", binding("domain"))
-                    }
-                }
-                .padding(.top, 24)
-
+    @ViewBuilder private var editorSheet832: some View {
+        if source.kind == .webdav {
+            WebDAVFormSheet(source: $source, busy: busy || smsBusy,
+                            onCancel: { dismiss() },
+                            onSave: { Task { await save() } }) {
                 if let addError705 {
                     AddErrorCard705(reason: addError705) { addRetry705() }
                 }
+                advancedSection831(label832: "扫描与缓存")
+                if let message {
+                    Text(message).font(.system(size: 13)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                }
+            }
+        } else {
+            SourceSheet(title: source.kind.title,
+                        cancelEnabled: !(busy || smsBusy),   // 711 保存/登录中禁用取消
+                        saveTitle: busy ? "保存中…" : "保存",
+                        saveEnabled: !busy && !source.name.trimmed.isEmpty && !(isServerForm708 && source.host.trimmed.isEmpty),
+                        onCancel: { dismiss() },
+                        onSave: { Task { await save() } }) {
+                editorContent831
+            }
+        }
+    }
 
-                // 高级折叠卡：DisclosureGroup 内部行不是 SettingsSection 直接子视图，
-                // 自动分隔线够不到，内部 CardDivider687 保留
-                SettingsSection(footer: showAdvanced
-                                    ? "自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个来源加入媒体库并扫描（已开着的要关掉再打开保存才会重新整盘加入；关掉保存会把整盘从媒体库撤下，收藏的文件夹保留）。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。"
-                                    : nil,
-                                dividerInset: 16) {
+    @ViewBuilder private var editorContent831: some View {
+        if let addError705 {
+            AddErrorCard705(reason: addError705) { addRetry705() }
+        }
+        SheetSection(title: "名称") {
+            SheetGroup {
+                if isServerForm708 {
+                    field708(.name, "名称", source.kind.title, $source.name)
+                } else {
+                    SheetField(placeholder: "名称", text: $source.name)
+                }
+            }
+        }
+        kindSections831
+        advancedSection831()
+        if source.kind.needsQRLogin {
+            SheetSection {
+                SheetGroup {
+                    SheetActionRow(title: source.isLoggedIn ? "重新扫码登录" : "扫码登录",
+                                   systemImage: "qrcode.viewfinder", chevron: false) { showLogin = true }
+                        .disabled(!canStartQR)
+                        .opacity(canStartQR ? 1 : 0.4)
+                    if source.isLoggedIn {
+                        SourceSheetDivider831(leading: 62)
+                        loggedIn831
+                    }
+                }
+            }
+        }
+        if let message {
+            Text(message).font(.system(size: 13)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+        }
+    }
+
+    @ViewBuilder private func advancedSection831(label832: String = "高级") -> some View {
+        if source.kind != .local {
+            SheetSection(note: showAdvanced
+                ? "自动扫描：默认关闭，只扫描你收藏的文件夹；打开后保存时把整个来源加入媒体库并扫描（已开着的要关掉再打开保存才会重新整盘加入；关掉保存会把整盘从媒体库撤下，收藏的文件夹保留）。预获取文件详情：扫描时就下载类型、分级、国家等资料。预缓存海报：扫描后提前下载海报，浏览更快。QPS 限制：每秒最多请求几次，如 0.8 即约 1.25 秒一次，可降低网盘风控。智能文件夹：浏览时用海报和片名显示影片文件夹，只有一个视频的文件夹点一下直接播放。"
+                : nil) {
+                SheetGroup {
                     DisclosureGroup(isExpanded: $showAdvanced) {
-                        PlainToggleRow687(title: "自动扫描", isOn: flag("autoScan", false))
-                        CardDivider687()
-                        PlainToggleRow687(title: "预获取文件详情", isOn: flag("prefetch", true))
-                        CardDivider687()
-                        PlainToggleRow687(title: "预缓存海报", isOn: flag("posterCache", true))
-                        CardDivider687()
-                        PlainToggleRow687(title: "智能文件夹", isOn: flag("smartFolders", false))
-                        CardDivider687()
+                        SourceSheetDivider831()
+                        SheetToggleRow(title: "自动扫描", isOn: flag("autoScan", false))
+                        SourceSheetDivider831()
+                        SheetToggleRow(title: "预获取文件详情", isOn: flag("prefetch", true))
+                        SourceSheetDivider831()
+                        SheetToggleRow(title: "预缓存海报", isOn: flag("posterCache", true))
+                        SourceSheetDivider831()
+                        SheetToggleRow(title: "智能文件夹", isOn: flag("smartFolders", false))
+                        SourceSheetDivider831()
                         HStack(spacing: 12) {
                             Text("QPS 限制").font(.system(size: 17)).foregroundStyle(.primary)
                             Spacer(minLength: 8)
-                            TextField("不限", text: binding("qps"))
+                            TextField(source.kind == .pan115 ? "0.8" : "不限", text: binding("qps")).tint(.textSelection833)
+                                .font(.system(size: 17))
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .foregroundStyle(.primary)
                                 .frame(maxWidth: 120)
                         }
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 52)
+                        .padding(.horizontal, SourceSheetMetrics.side)
+                        .frame(height: SourceSheetMetrics.fieldH)
                     } label: {
                         HStack(spacing: 12) {
-                            Text("高级").font(.system(size: 17)).foregroundStyle(.primary)
+                            Text(label832).font(.system(size: 17)).foregroundStyle(.primary)
                             Spacer(minLength: 8)
                         }
-                        .frame(minHeight: 52)
+                        .frame(height: SourceSheetMetrics.fieldH)
                         .contentShape(Rectangle())
                     }
                     .tint(.primary.opacity(0.5))
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, SourceSheetMetrics.side)
                 }
-                .padding(.top, 16)
-                if let message { Caption687(message) }
             }
-            .padding(.bottom, 40)
-            .animation(.easeInOut(duration: 0.25), value: addError705)
         }
-        .scrollIndicators(.hidden)
-        .scrollDismissesKeyboard(.interactively)
-        .sourcePage759()   // 760 白底统一
+    }
+
+    private var loggedIn831: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "checkmark.seal.fill").font(.system(size: 20)).frame(width: 28)
+            Text("已登录").font(.system(size: 17))
+            Spacer()
+        }
+        .foregroundStyle(.green)
+        .padding(.horizontal, SourceSheetMetrics.side)
+        .frame(height: SourceSheetMetrics.fieldH)
+    }
+
+    private func pickerRow831(_ title: String, selection: Binding<String>,
+                              _ options: [(String, String)]) -> some View {
+        HStack(spacing: 12) {
+            Text(title).font(.system(size: 17)).foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            Picker(title, selection: selection) {
+                ForEach(Array(options.enumerated()), id: \.offset) { Text($0.element.0).tag($0.element.1) }
+            }
+            .labelsHidden()
+            .tint(.primary.opacity(0.6))
+        }
+        .padding(.horizontal, SourceSheetMetrics.side)
+        .frame(height: SourceSheetMetrics.fieldH)
+    }
+
+    @ViewBuilder private var kindSections831: some View {
+        switch source.kind {
+        case .smb, .emby, .jellyfin:
+            // 708 服务器（832 WebDAV 改 WebDAVFormSheet）：标签字段卡（出错红框+聚焦保留），831 换分组壳/行高56
+            SheetSection(title: source.kind.title,
+                         note: source.kind == .smb ? "支持 SMB2/3，可浏览共享并直接播放。"
+                              : "填服务器地址和账号，保存时会先登录验证。") {
+                SheetGroup {
+                    field708(.host, source.kind == .smb ? "主机" : "地址",
+                             source.kind == .smb ? "如 192.168.1.10" : "如 http://192.168.1.10:8096",
+                             $source.host, keyboard: .URL)
+                    SourceSheetDivider831(leading: 84)
+                    field708(.user, "用户名", source.kind == .smb ? "留空为访客" : "", $source.username)
+                    SourceSheetDivider831(leading: 84)
+                    field708(.password, "密码", "", $source.password, secure: true)
+                    if source.kind == .smb {
+                        SourceSheetDivider831(leading: 84)
+                        field708(.domain, "域", "可选", binding("domain"))
+                    }
+                }
+            }
+        case .cd2:
+            SheetSection(title: "CloudDrive2",
+                         note: "填运行 CD2 的电脑或 NAS 的 IP 即可，端口默认 19798。账号密码填 CD2 里开启 WebDAV 时设置的。登录后会列出 CD2 挂载的所有网盘。") {
+                SheetGroup {
+                    SheetField(placeholder: "CD2 地址，如 192.168.1.10", text: $source.host, keyboard: .URL)
+                    SourceSheetDivider831()
+                    SheetField(placeholder: "用户名", text: $source.username)
+                    SourceSheetDivider831()
+                    SheetField(placeholder: "密码", text: $source.password, secure: true)
+                }
+            }
+        case .aliyun:
+            SheetSection(title: "阿里云盘开放平台",
+                         note: "阿里云盘官方开放平台需要开发者自行申请应用（open.alipan.com）获得 client_id/secret，填好后点「扫码登录」。") {
+                SheetGroup {
+                    SheetField(placeholder: "client_id", text: binding("clientId"))
+                    SourceSheetDivider831()
+                    SheetField(placeholder: "client_secret", text: binding("clientSecret"), secure: true)
+                }
+            }
+            SheetSection(title: "或：手动填写令牌",
+                         note: "如果你已通过 Alist 等工具获得开放平台 refresh_token，可直接粘贴，并填写对应的刷新接口地址。") {
+                SheetGroup {
+                    SheetField(placeholder: "refresh_token", text: $source.refreshToken, secure: true)
+                    SourceSheetDivider831()
+                    SheetField(placeholder: "令牌刷新地址（可选，Alist 方式）", text: binding("refreshURL"), keyboard: .URL)
+                }
+            }
+        case .pan115:
+            SheetSection(title: "115 网盘",
+                         note: "使用 115 App 扫码登录（非官方接口，实验性）。登录后会以独立设备身份登录，不影响网页端。") {
+                SheetGroup {
+                    SheetField(placeholder: "Cookie（扫码后自动填写）", text: binding("cookie"), secure: true)
+                }
+            }
+        case .baidu:
+            SheetSection(title: "百度网盘开放平台",
+                         note: "需要在 pan.baidu.com/union 申请应用，获得 AppKey / SecretKey 后点「扫码登录」。播放需在百度网盘端允许下载。") {
+                SheetGroup {
+                    SheetField(placeholder: "AppKey", text: binding("appKey"))
+                    SourceSheetDivider831()
+                    SheetField(placeholder: "SecretKey", text: binding("secretKey"), secure: true)
+                }
+            }
+        case .quark:
+            SheetSection(title: "夸克网盘",
+                         note: "用夸克 App 扫码登录（TV 端授权，非官方接口）。原画画质最好；非会员原画可能限速，卡顿时换成「转码」。") {
+                SheetGroup {
+                    pickerRow831("播放线路", selection: binding("linkMode"),
+                                 [("原画（下载直链）", ""), ("转码（夸克在线播放）", "streaming")])
+                }
+            }
+        case .guangya:
+            SheetSection(title: "光鸭云盘 · 短信登录",
+                         note: "非官方接口，与 OpenList 光鸭驱动同一方式。登录后令牌会自动续期。") {
+                SheetGroup {
+                    SheetField(placeholder: "手机号，如 13800000000", text: binding("phone"), keyboard: .phonePad)
+                    SourceSheetDivider831()
+                    SheetActionRow(title: smsSent ? "重新发送验证码" : "发送验证码",
+                                   systemImage: "message",
+                                   value: smsBusy ? "发送中…" : nil, chevron: false) {
+                        Task { await sendGuangyaSMS() }
+                    }
+                    .disabled((source.extra["phone"] ?? "").trimmed.isEmpty || smsBusy)
+                    .opacity((source.extra["phone"] ?? "").trimmed.isEmpty || smsBusy ? 0.4 : 1)
+                    if smsSent {
+                        SourceSheetDivider831(leading: 62)
+                        SheetField(placeholder: "短信验证码", text: $smsCode, keyboard: .numberPad)
+                        SourceSheetDivider831(leading: 62)
+                        SheetActionRow(title: "登录", systemImage: "person.badge.key", chevron: false) {
+                            Task { await guangyaSignIn() }
+                        }
+                        .disabled(smsCode.trimmed.isEmpty || smsBusy)
+                        .opacity(smsCode.trimmed.isEmpty || smsBusy ? 0.4 : 1)
+                    }
+                    if source.isLoggedIn {
+                        SourceSheetDivider831(leading: 62)
+                        loggedIn831
+                    }
+                }
+            }
+            SheetSection(note: "光鸭的普通下载直链可能被限速；点播线路拿不到时会自动退回下载直链。") {
+                SheetGroup {
+                    pickerRow831("播放线路", selection: binding("linkMode"),
+                                 [("视频点播（推荐）", ""), ("下载直链", "download")])
+                }
+            }
+            SheetSection(title: "或：手动填写令牌",
+                         note: "短信触发人机验证时，可在电脑浏览器登录光鸭网页版，用「光鸭凭证获取」脚本复制 refresh_token 粘贴到这里。") {
+                SheetGroup {
+                    SheetField(placeholder: "refresh_token", text: $source.refreshToken, secure: true)
+                    SourceSheetDivider831()
+                    SheetField(placeholder: "client_id（留空用默认）", text: binding("clientId"))
+                }
+            }
+        case .pan123, .pcloud:
+            SheetSection(title: source.kind.title,
+                         note: source.kind == .pan123 ? "使用 123 云盘账号密码登录（网页端接口，与 OpenList 相同方式）。点「保存」时登录。"
+                             : "使用 pCloud 账号密码登录，自动识别美国 / 欧洲数据中心。开了两步验证的账号暂不支持。") {
+                SheetGroup {
+                    SheetField(placeholder: source.kind == .pan123 ? "手机号或邮箱" : "邮箱",
+                               text: $source.username, keyboard: .emailAddress)
+                    SourceSheetDivider831()
+                    SheetField(placeholder: "密码", text: $source.password, secure: true)
+                    if source.isLoggedIn {
+                        SourceSheetDivider831(leading: 62)
+                        loggedIn831
+                    }
+                }
+            }
+        case .onedrive, .dropbox, .yandex:
+            SheetSection(title: source.kind.title,
+                         note: "通过 OpenList 令牌服务（api.oplist.org）授权，无需自己申请开发者应用。授权只读取文件列表和播放地址，令牌只保存在本机。") {
+                SheetGroup {
+                    SheetActionRow(title: source.isLoggedIn ? "重新登录" : "登录 \(source.kind.title)",
+                                   systemImage: "person.badge.key", chevron: false) { showWebLogin = true }
+                    if source.isLoggedIn {
+                        SourceSheetDivider831(leading: 62)
+                        loggedIn831
+                    }
+                }
+            }
+            SheetSection(title: "或：手动填写令牌",
+                         note: "也可以在电脑浏览器打开 api.oplist.org 获取 refresh_token 后粘贴到这里。") {
+                SheetGroup {
+                    SheetField(placeholder: "refresh_token", text: $source.refreshToken, secure: true)
+                }
+            }
+        case .box:
+            SheetSection(title: "Box",
+                         note: "在 app.box.com/developers/console 新建「Custom App › User Authentication (OAuth 2.0)」，Redirect URI 填 http://localhost，再把 Client ID / Secret 填到这里。") {
+                SheetGroup {
+                    SheetField(placeholder: "Client ID", text: binding("clientId"))
+                    SourceSheetDivider831()
+                    SheetField(placeholder: "Client Secret", text: binding("clientSecret"), secure: true)
+                    SourceSheetDivider831(leading: 62)
+                    SheetActionRow(title: source.isLoggedIn ? "重新登录" : "登录 Box",
+                                   systemImage: "person.badge.key", chevron: false) { showWebLogin = true }
+                        .disabled((source.extra["clientId"] ?? "").trimmed.isEmpty || (source.extra["clientSecret"] ?? "").trimmed.isEmpty)
+                        .opacity((source.extra["clientId"] ?? "").trimmed.isEmpty || (source.extra["clientSecret"] ?? "").trimmed.isEmpty ? 0.4 : 1)
+                    if source.isLoggedIn {
+                        SourceSheetDivider831(leading: 62)
+                        loggedIn831
+                    }
+                }
+            }
+        case .local:
+            EmptyView()
+        }
     }
 
     private func field708(_ f: FormField708, _ label: String, _ placeholder: String, _ text: Binding<String>,
@@ -1045,8 +1100,8 @@ struct SourceEditor: View {
         HStack(spacing: 12) {
             Text(label).font(.system(size: 17)).foregroundStyle(.primary).frame(width: 64, alignment: .leading)
             Group {
-                if secure { SecureField("", text: text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.45))) }
-                else { TextField("", text: text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.45))) }
+                if secure { SecureField("", text: text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.45))).tint(.textSelection833) }
+                else { TextField("", text: text, prompt: Text(placeholder).foregroundStyle(.primary.opacity(0.45))).tint(.textSelection833) }
             }
             .multilineTextAlignment(.trailing)
             .foregroundStyle(.primary)
@@ -1055,8 +1110,8 @@ struct SourceEditor: View {
             .autocorrectionDisabled()
             .focused($focus708, equals: f)
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 52)
+        .padding(.horizontal, SourceSheetMetrics.side)
+        .frame(height: SourceSheetMetrics.fieldH)
         .overlay {
             if errorField708 == f {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(.red.opacity(0.7), lineWidth: 1).padding(4)
@@ -1175,6 +1230,8 @@ struct SourceEditor: View {
             let unchanged = existing708.map {
                 $0.host == source.host && $0.username == source.username && $0.password == source.password
                     && ($0.extra["domain"] ?? "") == (source.extra["domain"] ?? "")
+                    && ($0.extra["davTimeout832"] ?? "") == (source.extra["davTimeout832"] ?? "")
+                    && ($0.extra["davInsecure832"] ?? "") == (source.extra["davInsecure832"] ?? "")
             } ?? false
             if !unchanged {
                 do {
@@ -1245,9 +1302,9 @@ struct QRLoginView: View {
     @State private var failed = false
 
     var body: some View {
-        NavigationStack {
+        // 831 SourceSheetKit 壳（关闭胶囊+标题居中，玻璃底）
+        SourceSheet(title: "\(source.kind.title) 扫码登录", cancelTitle: "关闭", onCancel: { dismiss() }) {
             VStack(spacing: 16) {
-                Spacer()
                 Group {
                     if let qrText, let img = Self.qr(qrText) {
                         Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
@@ -1263,26 +1320,20 @@ struct QRLoginView: View {
                 .padding(13)
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                 if let userCode {
-                    Text("授权码：\(userCode)").font(.headline.monospaced().bold()).textSelection(.enabled)
+                    Text("授权码：\(userCode)").font(.system(size: 17, weight: .bold, design: .monospaced)).textSelection(.enabled)
                 }
                 if failed {
                     // 705 扫码失败用表单失败卡（原因 + 重试）
                     AddErrorCard705(reason: status) { Task { await run() } }
                 } else {
-                    Text(status).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text(status).font(.system(size: 15)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
-                Spacer()
             }
-            .padding()
-            .sourcePage759()   // 760 白底统一
-            .navigationTitle("\(source.kind.title) 扫码登录")
-            .navigationBarTitleDisplayMode(.inline)
-            .environment(\.colorScheme, .light)   // 760 白底统一
-            .dynamicTypeSize(.large)   // 760 字号锁定
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
-            .task { await run() }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 24)
         }
-        .presentationBackground(.white)   // sheet 呈现底白
+        .environment(\.colorScheme, .light)
+        .task { await run() }
     }
 
     static func qr(_ s: String) -> UIImage? {

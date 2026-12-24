@@ -533,7 +533,7 @@ struct YUEListenView: View {
                             if narrator.engine == .kokoro {
                                 HStack(spacing: 8) {
                                     Image(systemName: "server.rack").foregroundStyle(subInk)
-                                    TextField("Kokoro 服务器 http://IP:8880", text: $narrator.kokoroServer)
+                                    TextField("Kokoro 服务器 http://IP:8880", text: $narrator.kokoroServer).tint(.textSelection833)
                                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                                         .keyboardType(.URL)
                                 }

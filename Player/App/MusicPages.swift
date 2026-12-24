@@ -3450,6 +3450,7 @@ struct ArtistPhotoSheet: View {
             }
             .appBackground()
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索歌手图片")
+            .tint(.textSelection833)   // 833 搜索框选区深蓝可见
             .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
             .tapBlankDismissKeyboard801()   // 801 点空白收键盘
             .onSubmit(of: .search) { Task { await search() } }

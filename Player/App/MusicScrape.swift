@@ -515,6 +515,7 @@ struct MusicScrapeResults: View {
             ToolbarItem(placement: .confirmationAction) { Button("返回") { back() } }
         }
         .searchable(text: $q, prompt: "歌名、歌手")
+        .tint(.textSelection833)   // 833 搜索框选区深蓝可见
         .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         // 808 不再 tint(.primary)（工具栏解析成白）；取消钮随 musicSheetPage785 宿主 tint：白页黑、深页白
         .onSubmit(of: .search) { search() }

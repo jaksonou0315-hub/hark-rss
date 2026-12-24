@@ -524,7 +524,7 @@ struct PodcastAddFlow: View {
                 .frame(width: m.f(42), height: m.f(42))
                 .podAddGlassCircle()
             VStack(alignment: .leading, spacing: 2) {
-                TextField(rssMode ? "粘贴 RSS 链接" : "粘贴 RSS / Apple 链接", text: $link)
+                TextField(rssMode ? "粘贴 RSS 链接" : "粘贴 RSS / Apple 链接", text: $link).tint(.textSelection833)
                     .focused($focused)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
@@ -611,7 +611,7 @@ struct PodcastAddFlow: View {
         HStack(spacing: m.f(10)) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(PodAddTheme.ink2)
-                TextField("搜索播客名称或关键词…", text: $searchQ)
+                TextField("搜索播客名称或关键词…", text: $searchQ).tint(.textSelection833)
                     .focused($searchFocused)
                     .submitLabel(.search)
                     .onSubmit { pushSearch = true }
@@ -1123,7 +1123,7 @@ struct PodOptionsForm: View {
             noteEditor
         }
         .alert("自定义分类", isPresented: $customOpen) {
-            TextField("分类名", text: $customText)
+            TextField("分类名", text: $customText).tint(.textSelection833)
             Button("好") {
                 let t: String = customText.trimmed
                 if !t.isEmpty { if !extra.contains(t) { extra.append(t) }; opts.category = t }
@@ -1194,7 +1194,7 @@ struct PodOptionsForm: View {
                     .padding(.horizontal, 5).padding(.vertical, 8)
                     .allowsHitTesting(false)
             }
-            TextEditor(text: $opts.note)
+            TextEditor(text: $opts.note).tint(.textSelection833)
                 .font(.system(size: cream ? m.f(13) : m.f(17)))
                 .foregroundStyle(ink)
                 .scrollContentBackground(.hidden)

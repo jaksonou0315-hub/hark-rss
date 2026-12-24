@@ -1421,6 +1421,7 @@ struct OnlineSubtitleSheet: View {
             }.glassRows() }.glassPage()
             .overlay { if loading { ProgressView() } }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "片名")
+            .tint(.textSelection833)   // 833 搜索框选区深蓝可见
             .tapBlankDismissKeyboard801()   // 801 点空白收键盘
             .onSubmit(of: .search) { Task { await run() } }
             .navigationTitle("在线字幕")

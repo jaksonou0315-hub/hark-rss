@@ -438,7 +438,7 @@ struct EditInfoView: View {
                         .padding(.horizontal, 8)
                     HStack(spacing: 10) {
                         HStack {
-                            TextField("片名", text: $query).submitLabel(.search).onSubmit { Task { await search() } }
+                            TextField("片名", text: $query).tint(.textSelection833).submitLabel(.search).onSubmit { Task { await search() } }
                             if !query.isEmpty {
                                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.accessibilityLabel("清除搜索").hit44(8)
                             }

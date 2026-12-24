@@ -570,22 +570,23 @@ struct OAuthLoginSheet: View {
     @State private var finished = false
 
     var body: some View {
-        NavigationStack {
+        // 831 SourceSheetKit 壳（取消胶囊+标题居中，玻璃底）；网页区固定高
+        SourceSheet(title: "登录 \(source.kind.title)", onCancel: { dismiss() }) {
             Group {
                 if let url {
                     WebLoginView(url: url) { u in handle(u) }
+                        .frame(height: 600)
+                        .clipShape(RoundedRectangle(cornerRadius: SourceSheetMetrics.groupRadius, style: .continuous))
                 } else if let error {
                     ContentUnavailableView("无法打开登录页", systemImage: "exclamationmark.triangle", description: Text(error))
+                        .frame(height: 320)
                 } else {
                     ProgressView("正在打开登录页…")
+                        .frame(maxWidth: .infinity).frame(height: 320)
                 }
             }
-            .videoHomeBackdrop685()
-            .navigationTitle("登录 \(source.kind.title)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
         }
-        .presentationBackground(.white)   // sheet 呈现底白
+        .environment(\.colorScheme, .light)
         .task {
             do {
                 if source.kind == .box {

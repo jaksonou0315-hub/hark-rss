@@ -342,11 +342,11 @@ struct AITranslateSettings: View {
             Picker("厂商", selection: $cfg.provider) {
                 ForEach(AIProvider.allCases) { Text($0.title).tag($0) }
             }
-            SecureField(cfg.provider == .custom ? "API Key（可留空）" : "API Key", text: $cfg.apiKey)
+            SecureField(cfg.provider == .custom ? "API Key（可留空）" : "API Key", text: $cfg.apiKey).tint(.textSelection833)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             HStack {
                 Text("模型").foregroundStyle(.secondary)
-                TextField(cfg.provider.defaultModel, text: $cfg.model)
+                TextField(cfg.provider.defaultModel, text: $cfg.model).tint(.textSelection833)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().multilineTextAlignment(.trailing)
                 LockedMenu {
                     if models.isEmpty { Text("点「获取模型列表」") }
@@ -365,7 +365,7 @@ struct AITranslateSettings: View {
             if let n = modelNote { Text(n).font(.footnote).foregroundStyle(.secondary) }
             HStack {
                 Text("接口地址").foregroundStyle(.secondary)
-                TextField(cfg.provider.defaultBase, text: $cfg.baseURL)
+                TextField(cfg.provider.defaultBase, text: $cfg.baseURL).tint(.textSelection833)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     .multilineTextAlignment(.trailing).font(.footnote)
             }
@@ -427,7 +427,7 @@ extension AITranslateSettings {
                            text: $cfg.apiKey)
             PlainRow687(title: "模型") {
                 HStack(spacing: 8) {
-                    TextField(cfg.provider.defaultModel, text: $cfg.model)
+                    TextField(cfg.provider.defaultModel, text: $cfg.model).tint(.textSelection833)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .multilineTextAlignment(.trailing)
                         .font(.system(size: 15)).foregroundStyle(.primary.opacity(0.85))
@@ -471,7 +471,7 @@ extension AITranslateSettings {
                     .padding(.horizontal, 16).padding(.vertical, 10)
             }
             PlainRow687(title: "接口地址") {
-                TextField(cfg.provider.defaultBase, text: $cfg.baseURL)
+                TextField(cfg.provider.defaultBase, text: $cfg.baseURL).tint(.textSelection833)
                     .multilineTextAlignment(.trailing)
                     .font(.system(size: 15))
                     .foregroundStyle(.primary.opacity(0.6))
@@ -558,7 +558,7 @@ struct AITranslateRules694: View {
                 TextField("", text: $cfg.extraPrompt,
                           prompt: Text("如：人名保留英文、口语化、粤语对白翻成普通话")
                               .foregroundStyle(.primary.opacity(0.3)),
-                          axis: .vertical)
+                          axis: .vertical).tint(.textSelection833)
                     .lineLimit(4...12)
                     .font(.system(size: 16))
                     .foregroundStyle(.primary)

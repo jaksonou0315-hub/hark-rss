@@ -590,9 +590,9 @@ struct AISettingsView: View {
     var body: some View {
         Form {
             Section {
-                TextField("接口地址", text: $baseURL).textInputAutocapitalization(.never).keyboardType(.URL)
-                TextField("模型", text: $model).textInputAutocapitalization(.never)
-                SecureField("API Key", text: $key)
+                TextField("接口地址", text: $baseURL).tint(.textSelection833).textInputAutocapitalization(.never).keyboardType(.URL)
+                TextField("模型", text: $model).tint(.textSelection833).textInputAutocapitalization(.never)
+                SecureField("API Key", text: $key).tint(.textSelection833)
             } footer: {
                 Text("支持任何 OpenAI 兼容接口（如通义千问、DeepSeek、Kimi）。Key 只保存在本机钥匙串。")
             }

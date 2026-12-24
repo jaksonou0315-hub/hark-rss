@@ -125,7 +125,7 @@ private struct PodSearchCore561: View {
     private func field561(_ m: PodMetrics) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(PodTheme.ink2)
-            TextField("节目、单集、主播", text: $q)
+            TextField("节目、单集、主播", text: $q).tint(.textSelection833)
                 .focused($focused)
                 .submitLabel(.search)
                 .onSubmit {

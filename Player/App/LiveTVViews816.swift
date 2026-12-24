@@ -371,27 +371,68 @@ struct LiveGuide816: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {   // 818 指南懒加载，行不再全量构建
-                HStack(spacing: 9) {
-                    ForEach([(0, "今天"), (1, "明天"), (2, "后天")], id: \.0) { d in
-                        Button { dayOffset = d.0 } label: {
-                            Text(d.1).font(.system(size: 14, weight: dayOffset == d.0 ? .semibold : .regular))
-                                .foregroundStyle(dayOffset == d.0 ? .black : .white)
-                                .padding(.horizontal, 18).frame(height: 36)
-                                .background(dayOffset == d.0 ? Color.white : Color.white.opacity(0.14), in: Capsule())
-                        }.buttonStyle(.plain)
-                    }
-                    Spacer()
-                    if store.refreshingEPG { ProgressView().tint(.white) }
-                    Button { Task { await store.refreshEPG() } } label: {
-                        Image(systemName: "arrow.clockwise").font(.system(size: 15, weight: .semibold))
-                            .frame(width: 36, height: 36).contentShape(Circle())
-                    }
-                    .glass(in: Circle(), interactive: true)
-                    .accessibilityLabel("刷新节目单")
-                }
+                dayHeader833
                 if let e = store.epgLastError818 {
                     Text(e).font(.system(size: 13)).foregroundStyle(.orange)
                 }
+                guideContent833
+                Color.clear.frame(height: 90)
+            }
+            .padding(.horizontal, 20).padding(.top, 16)
+            .frame(maxWidth: 800).frame(maxWidth: .infinity)
+        }
+        .background(LiveBG816().ignoresSafeArea())
+        .foregroundStyle(.white)
+        .navigationTitle("节目指南")
+        .navigationBarTitleDisplayMode(.inline)
+        .dynamicTypeSize(.large)
+        .task {
+            recomputeRows820()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                tick818 = Date()
+                recomputeRows820()   // 820 跨午夜选日基准变了才真正换行，平时同结果
+            }
+        }
+        .onChange(of: dayOffset) { _, _ in recomputeRows820() }
+        .onChange(of: store.channels) { _, _ in recomputeRows820() }
+        .onChange(of: store.subscriptions) { _, _ in recomputeRows820() }   // 830 开关增减指南行
+        .onChange(of: store.programs) { _, _ in recomputeRows820() }
+    }
+
+
+    // 833 编译修复：body 拆分防 type-check 超时（布局/颜色/功能不变）
+    private var dayHeader833: some View {
+        HStack(spacing: 9) {
+            ForEach([(0, "今天"), (1, "明天"), (2, "后天")] as [(Int, String)], id: \.0) { d in
+                dayButton833(d.0, d.1)
+            }
+            Spacer()
+            if store.refreshingEPG { ProgressView().tint(.white) }
+            Button { Task { await store.refreshEPG() } } label: {
+                Image(systemName: "arrow.clockwise").font(.system(size: 15, weight: .semibold))
+                    .frame(width: 36, height: 36).contentShape(Circle())
+            }
+            .glass(in: Circle(), interactive: true)
+            .accessibilityLabel("刷新节目单")
+        }
+    }
+
+    private func dayButton833(_ offset: Int, _ title: String) -> some View {
+        let selected: Bool = dayOffset == offset
+        let weight: Font.Weight = selected ? .semibold : .regular
+        let fg: Color = selected ? .black : .white
+        let bg: Color = selected ? Color.white : Color.white.opacity(0.14)
+        return Button { dayOffset = offset } label: {
+            Text(title).font(.system(size: 14, weight: weight))
+                .foregroundStyle(fg)
+                .padding(.horizontal, 18).frame(height: 36)
+                .background(bg, in: Capsule())
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var guideContent833: some View {
                 if !store.hasEPG {
                     VStack(spacing: 12) {
                         Image(systemName: "calendar.badge.exclamationmark")
@@ -422,28 +463,6 @@ struct LiveGuide816: View {
                         ForEach(rows820) { row in guideRow(row.channel, row.list) }
                     }
                 }
-                Color.clear.frame(height: 90)
-            }
-            .padding(.horizontal, 20).padding(.top, 16)
-            .frame(maxWidth: 800).frame(maxWidth: .infinity)
-        }
-        .background(LiveBG816().ignoresSafeArea())
-        .foregroundStyle(.white)
-        .navigationTitle("节目指南")
-        .navigationBarTitleDisplayMode(.inline)
-        .dynamicTypeSize(.large)
-        .task {
-            recomputeRows820()
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
-                tick818 = Date()
-                recomputeRows820()   // 820 跨午夜选日基准变了才真正换行，平时同结果
-            }
-        }
-        .onChange(of: dayOffset) { _, _ in recomputeRows820() }
-        .onChange(of: store.channels) { _, _ in recomputeRows820() }
-        .onChange(of: store.subscriptions) { _, _ in recomputeRows820() }   // 830 开关增减指南行
-        .onChange(of: store.programs) { _, _ in recomputeRows820() }
     }
 
     private func guideRow(_ c: LiveChannel816, _ list: [LiveProgram816]) -> some View {
@@ -517,7 +536,7 @@ struct LiveSearch816: View {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(spacing: 9) {
                         Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.6))
-                        TextField("搜索频道或分组", text: $query)
+                        TextField("搜索频道或分组", text: $query).tint(.textSelection833)
                             .font(.system(size: 16)).foregroundStyle(.white)
                             .autocorrectionDisabled()
                         if !query.isEmpty {
@@ -721,41 +740,31 @@ struct LiveSubEditor816: View {
     @State private var busy = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("订阅") {
-                    TextField("名称（可选）", text: $name).font(.system(size: 16))
-                    TextField("M3U / TXT 地址", text: $url)
-                        .font(.system(size: 16))
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .keyboardType(.URL)
-                }
-                Section("节目单（可选）") {
-                    TextField("XMLTV 地址", text: $epg)
-                        .font(.system(size: 16))
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    Text("订阅自带 x-tvg-url 时会自动带上，不填也可以。")
-                        .font(.system(size: 12.5)).foregroundStyle(.secondary)
+        // 831 SourceSheetKit 壳（直播深色保留，取消/保存胶囊、分组卡、字段高56）
+        SourceSheet(title: sub == nil ? "添加直播源" : "编辑直播源",
+                    cancelEnabled: !busy,
+                    saveTitle: busy ? "保存中…" : "保存",
+                    saveEnabled: !busy && !url.trimmingCharacters(in: .whitespaces).isEmpty,
+                    onCancel: { dismiss() },
+                    onSave: { save() }) {
+            SheetSection(title: "订阅") {
+                SheetGroup {
+                    SheetField(placeholder: "名称（可选）", text: $name)
+                    SourceSheetDivider831()
+                    SheetField(placeholder: "M3U / TXT 地址", text: $url, keyboard: .URL)
                 }
             }
-            .navigationTitle(sub == nil ? "添加直播源" : "编辑直播源")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+            SheetSection(title: "节目单（可选）",
+                         note: "订阅自带 x-tvg-url 时会自动带上，不填也可以。") {
+                SheetGroup {
+                    SheetField(placeholder: "XMLTV 地址", text: $epg, keyboard: .URL)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(busy ? "保存中…" : "保存") { save() }
-                        .disabled(busy || url.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-            .onAppear {
-                if let sub { name = sub.name; url = sub.url; epg = sub.epgURL }
             }
         }
-        .dynamicTypeSize(.large)
         .preferredColorScheme(.dark)
+        .onAppear {
+            if let sub { name = sub.name; url = sub.url; epg = sub.epgURL }
+        }
     }
 
     private func save() {

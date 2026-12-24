@@ -166,7 +166,7 @@ struct SageSoundLibrary: View {
                 // v5：88 个声音，加搜索
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(JingSage.sub)
-                    TextField("搜索声音，比如 雨、海、键盘", text: $query)
+                    TextField("搜索声音，比如 雨、海、键盘", text: $query).tint(.textSelection833)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(JingSage.sub) }

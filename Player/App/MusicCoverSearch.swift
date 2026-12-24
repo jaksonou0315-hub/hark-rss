@@ -334,11 +334,11 @@ struct CoverPickerView: View {
         VStack(spacing: 8) {
             HStack {
                 Image(systemName: "person").foregroundStyle(.secondary).frame(width: 20)
-                TextField("歌手", text: $qArtist).textInputAutocapitalization(.never)
+                TextField("歌手", text: $qArtist).tint(.textSelection833).textInputAutocapitalization(.never)
             }
             HStack {
                 Image(systemName: "square.stack").foregroundStyle(.secondary).frame(width: 20)
-                TextField("专辑（可留空，只按歌手找）", text: $qAlbum).textInputAutocapitalization(.never)
+                TextField("专辑（可留空，只按歌手找）", text: $qAlbum).tint(.textSelection833).textInputAutocapitalization(.never)
                 Button("重搜") { Task { await search() } }.glassButton(prominent: true).tint(.white).controlSize(.small)
             }
         }

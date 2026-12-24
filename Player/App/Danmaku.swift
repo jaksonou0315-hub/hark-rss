@@ -440,7 +440,7 @@ struct DanmakuSourcesView: View {
         HStack(spacing: 12) {
             Text(title).font(.system(size: 17)).foregroundStyle(.primary).frame(width: 110, alignment: .leading)
             Group {
-                if secure { SecureField("", text: text) } else { TextField("", text: text) }
+                if secure { SecureField("", text: text).tint(.textSelection833) } else { TextField("", text: text).tint(.textSelection833) }
             }
             .font(.system(size: 16)).foregroundStyle(.primary)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -495,7 +495,7 @@ struct AddDanmakuServerView: View {
     private func field698(_ title: String, text: Binding<String>, url: Bool = false) -> some View {
         HStack(spacing: 12) {
             Text(title).font(.system(size: 17)).foregroundStyle(.primary).frame(width: 110, alignment: .leading)
-            TextField("", text: text)
+            TextField("", text: text).tint(.textSelection833)
                 .font(.system(size: 16)).foregroundStyle(.primary)
                 .keyboardType(url ? .URL : .default)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -523,7 +523,7 @@ struct DanmakuSearchView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 20).padding(.top, 16)
             HStack(spacing: 12) {
-                TextField("片名 S01E01", text: $q)
+                TextField("片名 S01E01", text: $q).tint(.textSelection833)
                     .textFieldStyle(.plain).padding(.horizontal, 14).frame(height: 44)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 246/255, green: 246/255, blue: 249/255)))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.black.opacity(0.06), lineWidth: 1))

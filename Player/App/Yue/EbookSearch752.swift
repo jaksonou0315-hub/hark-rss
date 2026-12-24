@@ -147,7 +147,7 @@ struct EbookSearch752: View {
                 .foregroundStyle(EbookInk750.accent)
                 .frame(width: S750(28))
             TextField("", text: $query,
-                      prompt: Text("搜索书名或作者").foregroundStyle(EbookInk750.tertiary))
+                      prompt: Text("搜索书名或作者").foregroundStyle(EbookInk750.tertiary)).tint(.textSelection833)
                 .font(.system(size: S750(16)))
                 .foregroundStyle(EbookInk750.primary)
                 .tint(EbookInk750.accent)

@@ -491,7 +491,7 @@ struct ReadingMatchSheet: View {
                 Section {
                     HStack {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("书名", text: $q).submitLabel(.search).onSubmit { Task { await search() } }
+                        TextField("书名", text: $q).tint(.textSelection833).submitLabel(.search).onSubmit { Task { await search() } }
                             .autocorrectionDisabled()
                         if loading { ProgressView().controlSize(.small) }
                     }

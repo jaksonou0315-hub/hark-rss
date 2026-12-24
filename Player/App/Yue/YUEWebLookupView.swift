@@ -316,7 +316,7 @@ struct YUEWebLookupView: View {
     private var searchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(Self.gray)   // 621 搜索18
-            TextField("书名", text: $query)
+            TextField("书名", text: $query).tint(.textSelection833)
                 .font(.system(size: 15))
                 .foregroundStyle(Self.ink)
                 .submitLabel(.search)

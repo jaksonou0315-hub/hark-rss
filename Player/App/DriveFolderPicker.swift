@@ -111,15 +111,21 @@ struct DriveFolderPicker: View {
             PickerDirList(dir: nil, title: model.source.name)
                 .navigationDestination(for: RemoteFile.self) { PickerDirList(dir: $0, title: $0.name) }
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                    // 831 顶栏换 SourceSheetKit 胶囊钮（子目录推页保留导航栈）
+                    ToolbarItem(placement: .cancellationAction) {
+                        SheetCapsuleButton(title: "取消") { dismiss() }
+                    }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("完成") { let msg = model.commit(); dismiss(); onDone(msg) }.bold()
+                        SheetCapsuleButton(title: "完成", prominent: true) {
+                            let msg = model.commit(); dismiss(); onDone(msg)
+                        }
                     }
                 }
                 .safeAreaInset(edge: .bottom) { bottomBar }
         }
         .whitePage758()   // backdrop 提根部：整栈白底/浅色/字号锁定，子目录页不再各挂
-        .presentationBackground(.white)   // sheet 呈现底白
+        .presentationDragIndicator(.visible)   // 831 SourceSheetKit 抓手+圆角38
+        .presentationCornerRadius(38)
         .environmentObject(model)
         .environmentObject(SourceStore.shared)
         .interactiveDismissDisabled(!model.picked.isEmpty)

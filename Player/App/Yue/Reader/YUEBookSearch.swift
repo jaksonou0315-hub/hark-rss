@@ -85,6 +85,7 @@ struct YUEBookSearchSheet: View {
             .background { EbookCreamBackground() }   // 1.23.455 电子书恢复之前：奶油暖底，撤销450海报背景
             .environment(\.colorScheme, .light)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索全文")
+            .tint(.textSelection833)   // 833 搜索框选区深蓝可见
             .onSubmit(of: .search) { run() }
             .navigationTitle("搜索")
             .navigationBarTitleDisplayMode(.inline)

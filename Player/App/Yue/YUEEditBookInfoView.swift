@@ -321,7 +321,7 @@ struct YUEEditBookInfoView: View {
                 .font(.system(size: 15)).foregroundStyle(Self.sub)
                 .frame(width: 64, alignment: .leading)
             TextField("", text: text,
-                      prompt: Text(prompt).foregroundColor(Self.faint))
+                      prompt: Text(prompt).foregroundColor(Self.faint)).tint(.textSelection833)
                 .font(.system(size: 16))
                 .foregroundStyle(Self.ink)
                 .focused($focus, equals: field)
@@ -509,7 +509,7 @@ struct YUEEditBookInfoView: View {
             // 617 包 .srch 搜索胶囊：真实查询词，可改词回车重查
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(Self.sub)   // 621 图标18
-                TextField("书名 · 作者", text: $onlineQuery617)
+                TextField("书名 · 作者", text: $onlineQuery617).tint(.textSelection833)
                     .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                     .font(.system(size: 15)).foregroundStyle(Self.ink)
                     .submitLabel(.search)
@@ -827,7 +827,7 @@ private struct RuledSummaryEditor621: UIViewRepresentable {
         tv.isOpaque = false
         tv.font = UIFont.systemFont(ofSize: 14.5)
         tv.textColor = UIColor(red: 48/255, green: 40/255, blue: 32/255, alpha: 1)
-        tv.tintColor = UIColor(red: 152/255, green: 97/255, blue: 59/255, alpha: 1)
+        tv.tintColor = .systemBlue   // 833 简介选区深蓝，棕 tint 压奶油卡看不见
         tv.typingAttributes = Self.attrs
         tv.attributedText = NSAttributedString(string: text, attributes: Self.attrs)
         tv.textContainerInset = UIEdgeInsets(top: 13, left: 11, bottom: 13, right: 11)

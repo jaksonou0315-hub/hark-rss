@@ -386,7 +386,7 @@ struct MatchView: View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 17)).foregroundStyle(Ink.ink)
-                TextField("书名或作者", text: $query)
+                TextField("书名或作者", text: $query).tint(.textSelection833)
                     .font(.system(size: 15)).foregroundStyle(Ink.ink).lineLimit(1)
                     .submitLabel(.search).onSubmit { Task { await search() } }
                 if !query.isEmpty {
@@ -725,7 +725,7 @@ struct MYZEditInfoView: View {
                 sep569
                 HStack(spacing: 10) {
                     Color.clear.frame(width: 44, height: 1)
-                    TextField("输入标签，逗号分隔", text: $tags)
+                    TextField("输入标签，逗号分隔", text: $tags).tint(.textSelection833)
                         .font(.system(size: 16)).foregroundStyle(Ink.ink)
                         .focused($tagFocused569)
                         .submitLabel(.done)
@@ -748,10 +748,10 @@ struct MYZEditInfoView: View {
                 .frame(width: 44, alignment: .leading)
                 .padding(.top, vertical ? 1 : 0)
             if vertical {
-                TextField(label, text: text, axis: .vertical)
+                TextField(label, text: text, axis: .vertical).tint(.textSelection833)
                     .font(.system(size: 16)).foregroundStyle(Ink.ink).lineLimit(3)
             } else {
-                TextField(label, text: text)
+                TextField(label, text: text).tint(.textSelection833)
                     .font(.system(size: 16)).foregroundStyle(Ink.ink)
             }
             if !text.wrappedValue.isEmpty {
@@ -776,7 +776,7 @@ struct MYZEditInfoView: View {
                 Text("点击添加作品简介…").font(.system(size: 14.5)).foregroundStyle(Ink.muted.opacity(0.7))
                     .padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
             }
-            TextEditor(text: $summary)
+            TextEditor(text: $summary).tint(.textSelection833)
                 .font(.system(size: 14.5)).foregroundStyle(Ink.ink)
                 .scrollContentBackground(.hidden)
         }

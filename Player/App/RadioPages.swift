@@ -438,7 +438,7 @@ struct RadioGridPage: View {
             Button("取消", role: .cancel) { pendingDelete = [] }
         } message: { Text("选中的电台和它们的收藏会一起删除，删除后可通过导入电台重新添加。") }
         .alert("重命名", isPresented: renameBinding) {
-            TextField("台名", text: $newName)
+            TextField("台名", text: $newName).tint(.textSelection833)
             Button("好") { if let r = renaming { radio.rename(r.id, newName) }; renaming = nil }
             Button("取消", role: .cancel) { renaming = nil }
         }
@@ -939,7 +939,7 @@ struct RadioOrganize557: View {
             Button("取消", role: .cancel) {}
         } message: { Text("选中的电台和它们的收藏会一起删除，删除后可通过导入电台重新添加。") }
         .alert("重命名", isPresented: renameBinding) {
-            TextField("台名", text: $newName)
+            TextField("台名", text: $newName).tint(.textSelection833)
             Button("好") { if let r = renaming { radio.rename(r.id, newName) }; renaming = nil }
             Button("取消", role: .cancel) { renaming = nil }
         }
@@ -1447,7 +1447,7 @@ struct RadioSubsPage: View {
             AddSourceSheet672 { url, name in await addSub672(url, name) }
         }
         .alert("订阅名称", isPresented: renameBinding) {
-            TextField("名称", text: $newName)
+            TextField("名称", text: $newName).tint(.textSelection833)
             Button("好") { if let r = renaming { radio.renameSub(r.id, newName) }; renaming = nil }
             Button("取消", role: .cancel) { renaming = nil }
         }
@@ -1650,7 +1650,7 @@ private struct AddSourceSheet672: View {
                 .font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
 
             HStack(spacing: 8) {
-                TextField("https://…/xxx.m3u", text: $link)
+                TextField("https://…/xxx.m3u", text: $link).tint(.textSelection833)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .focused($focused)
                     .submitLabel(.done)
@@ -1668,7 +1668,7 @@ private struct AddSourceSheet672: View {
             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
             .padding(.top, 8)
 
-            TextField("名称（可不填，自动读取）", text: $name)
+            TextField("名称（可不填，自动读取）", text: $name).tint(.textSelection833)
                 .padding(.horizontal, 14).frame(height: 50)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
                 .submitLabel(.done)
@@ -2374,7 +2374,7 @@ struct RadioImportSheet: View {
 
     private var batchPage557: some View {
         VStack(spacing: 14) {
-            TextEditor(text: $batchText)
+            TextEditor(text: $batchText).tint(.textSelection833)
                 .font(.system(size: 13, design: .monospaced))   // 818 footnote 等宽固定
                 .foregroundStyle(.white)
                 .scrollContentBackground(.hidden)
@@ -2422,7 +2422,7 @@ struct RadioImportSheet: View {
     private var urlRow: some View {
         RadioInputRow(icon: "link", warm: true, grouped557: true) {
             HStack(spacing: 8) {
-                TextField("粘贴或输入电台链接", text: $url)
+                TextField("粘贴或输入电台链接", text: $url).tint(.textSelection833)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -2451,7 +2451,7 @@ struct RadioImportSheet: View {
 
     private var nameRow: some View {
         RadioInputRow(icon: "tag", warm: true, grouped557: true) {
-            TextField("电台名称（可选）", text: $name)
+            TextField("电台名称（可选）", text: $name).tint(.textSelection833)
         }
     }
 

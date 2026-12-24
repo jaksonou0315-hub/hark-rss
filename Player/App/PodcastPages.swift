@@ -532,7 +532,7 @@ struct PodcastSourcesPage: View {
             }
         }
         .alert("更换 RSS 地址", isPresented: changeBinding) {
-            TextField("https://", text: $newFeed).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextField("https://", text: $newFeed).tint(.textSelection833).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("更换") { if let s = changing { change(s.id, newFeed) }; changing = nil }
             Button("取消", role: .cancel) { changing = nil }
         } message: { Text("读得出单集才会换，收听进度和设置都保留。") }
@@ -757,7 +757,7 @@ struct PodcastOPMLPage: View {
                     .padding(.horizontal, 5).padding(.vertical, 8)
                     .allowsHitTesting(false)
             }
-            TextEditor(text: $text)
+            TextEditor(text: $text).tint(.textSelection833)
                 .font(.system(size: m.f(14), design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .autocorrectionDisabled()

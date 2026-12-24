@@ -460,28 +460,28 @@ struct AddSourceListView: View {
     }
 
     var body: some View {
+        // 831 分组/行换 SourceSheetKit（SheetSection/SheetGroup/SourcePickRow），推页壳保留
         SettingsPage(title: "添加文件源") {
-            SettingsSection(title: "网盘", dividerInset: 16) {
-                ForEach(drives706, id: \.self) { k in
-                    row706(k, added: existing706(k))
+            SheetSection(title: "网盘") {
+                SheetGroup {
+                    ForEach(Array(drives706.enumerated()), id: \.element) { i, k in
+                        if i > 0 { SourceSheetDivider831(leading: 76) }
+                        row706(k, added: existing706(k))
+                    }
                 }
             }
-            SettingsSection(title: "本地", dividerInset: 16) {
-                Button { pickLocal821 = true } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: "folder").font(.system(size: 20)).foregroundStyle(.orange).frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("添加本地文件").font(.system(size: 17)).foregroundStyle(.primary)
-                            Text("从「文件」选择，导入本机文件").font(.system(size: 12)).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(.green)
-                    }.padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+            SheetSection(title: "本地") {
+                SheetGroup {
+                    SourcePickRow(title: "添加本地文件", subtitle: "从「文件」选择，导入本机文件",
+                                  systemImage: "folder.fill", tint: .orange) { pickLocal821 = true }
+                }
             }
-            SettingsSection(title: "局域网 / 协议", dividerInset: 16) {
-                ForEach(protocols706, id: \.self) { k in
-                    row706(k, added: nil)
+            SheetSection(title: "局域网 / 协议") {
+                SheetGroup {
+                    ForEach(Array(protocols706.enumerated()), id: \.element) { i, k in
+                        if i > 0 { SourceSheetDivider831(leading: 76) }
+                        row706(k, added: nil)
+                    }
                 }
             }
         }
@@ -498,33 +498,11 @@ struct AddSourceListView: View {
     }
 
     private func row706(_ k: SourceKind, added: MediaSource?) -> some View {
-        Button {
-            // 711 允许多账号：已有同类网盘仍可再添加一个账号（强身份重复在保存/登录时判）
+        // 711 允许多账号：已有同类网盘仍可再添加一个账号（强身份重复在保存/登录时判）
+        SourcePickRow(title: k.title, subtitle: k.addHint, systemImage: glyph706(k),
+                      tint: tint706(k), badge831: added != nil ? "已添加" : nil) {
             editing = MediaSource(kind: k, name: k.title)
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: glyph706(k)).font(.system(size: 20)).foregroundStyle(tint706(k))
-                    .frame(width: 28)
-                Text(k.title).font(.system(size: 17)).foregroundStyle(.primary)
-                Spacer()
-                if added != nil {
-                    Text("已添加")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.primary.opacity(0.6))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Capsule().fill(.black.opacity(0.1)))
-                    Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.green)
-                } else {
-                    Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.green)
-                }
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 56)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 }
 

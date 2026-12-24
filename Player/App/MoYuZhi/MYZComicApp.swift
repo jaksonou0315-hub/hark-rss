@@ -964,7 +964,7 @@ struct ShelfView: View {
     private var searchBar: some View {
         HStack {
             Image(systemName: "magnifyingglass").foregroundStyle(Ink.muted)
-            TextField("搜索书名", text: $query).foregroundStyle(Ink.ink)
+            TextField("搜索书名", text: $query).tint(.textSelection833).foregroundStyle(Ink.ink)
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.muted) }
                     .buttonStyle(.plain)

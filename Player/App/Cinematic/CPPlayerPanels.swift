@@ -565,7 +565,7 @@ struct CPSubtitleSettingsPanel: View {
         cpSectionLabel("添加字幕")
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-            TextField("搜索字幕语言或片源", text: $subtitleSearch)
+            TextField("搜索字幕语言或片源", text: $subtitleSearch).tint(.textSelection833)
                 .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                 .font(.system(size: 13))
                 .textInputAutocapitalization(.never)
@@ -721,7 +721,7 @@ struct CPDanmakuSettingsPanel: View {
             Divider().overlay(.white.opacity(0.1))
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.55))
-                TextField("搜索弹幕内容", text: $danmakuSearch)
+                TextField("搜索弹幕内容", text: $danmakuSearch).tint(.textSelection833)
                     .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                     .font(.system(size: 13))
             }

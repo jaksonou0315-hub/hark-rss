@@ -134,9 +134,9 @@ struct MusicAlbumEditSheet: View {
         NavigationStack {
             Form { Group {
                 Section {
-                    TextField("专辑名", text: $title)
-                    TextField("专辑艺人", text: $artist)
-                    TextField("年份", text: $year).keyboardType(.numberPad)
+                    TextField("专辑名", text: $title).tint(.textSelection833)
+                    TextField("专辑艺人", text: $artist).tint(.textSelection833)
+                    TextField("年份", text: $year).tint(.textSelection833).keyboardType(.numberPad)
                 } header: { Text("\(album.tracks.count) 首") } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
             }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
             .navigationTitle("编辑专辑标签")
@@ -178,7 +178,7 @@ struct MusicTrackEditSheet: View {
     private func row(_ label: String, _ text: Binding<String>, num: Bool = false) -> some View {
         HStack {
             Text(label).foregroundStyle(.secondary).frame(width: 72, alignment: .leading)
-            TextField(label, text: text).keyboardType(num ? .numberPad : .default)
+            TextField(label, text: text).tint(.textSelection833).keyboardType(num ? .numberPad : .default)
         }
     }
 

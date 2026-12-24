@@ -2289,7 +2289,7 @@ struct MusicPlaylistsSection: View {
             }
             .frame(height: 44)
             TextField("", text: $name,
-                      prompt: Text("歌单名").foregroundStyle(Color.white.opacity(0.5)))
+                      prompt: Text("歌单名").foregroundStyle(Color.white.opacity(0.5))).tint(.textSelection833)
                 .font(.system(size: 16)).foregroundStyle(Color.white)
                 .padding(.horizontal, 14).frame(height: 48)
                 .sheetGroupGlass()   // 787 白7.5%圆角22无描边
@@ -2547,7 +2547,7 @@ struct MusicListView: View {
             if playlist != nil { ToolbarItem(placement: .topBarTrailing) { ZhEditButton() } }
         }
         .alert("重命名歌单", isPresented: $renaming) {
-            TextField("歌单名", text: $name)
+            TextField("歌单名", text: $name).tint(.textSelection833)
             Button("取消", role: .cancel) {}
             Button("保存") { if let p = playlist { user.rename(p.id, name) } }
         }

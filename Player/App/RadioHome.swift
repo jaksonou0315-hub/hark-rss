@@ -52,7 +52,7 @@ struct MusicRadioSection: View {
         .sheet(isPresented: $showSort) { RadioSortSheet() }
         .fullScreenCover(isPresented: $showPlayer) { RadioPlayerView() }
         .alert("重命名", isPresented: renameBinding) {
-            TextField("台名", text: $newName)
+            TextField("台名", text: $newName).tint(.textSelection833)
             Button("好") { if let r = renaming { radio.rename(r.id, newName) }; renaming = nil }
             Button("取消", role: .cancel) { renaming = nil }
         }
