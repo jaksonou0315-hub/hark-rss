@@ -47,10 +47,11 @@ struct YUEEditBookInfoView: View {
     enum Field: Hashable { case title, author, publisher, summary }
 
     // 滚动锁：聚焦输入/键盘弹出时页面不被系统自动滚动
+    // 834 锁值放非观察引用盒：原 @State 每帧滚动都改 lockedY/userScrolling，
+    // 整页重绘连带 TextField/UITextView 更新，选区被重置跳掉没法复制
     @State private var scrollPos = ScrollPosition(edge: .top)
-    @State private var lockedY: CGFloat = 0
-    @State private var userScrolling = false
-    @State private var keyboardHeight: CGFloat = 0
+    private final class ScrollLock834 { var lockedY: CGFloat = 0; var userScrolling = false }
+    @State private var scrollLock834 = ScrollLock834()
 
     /// 封面的待保存改动（点「完成」才写文件）
     enum CoverChange {
@@ -103,12 +104,8 @@ struct YUEEditBookInfoView: View {
                 photoItem = nil
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { n in
-            if let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect { keyboardHeight = end.height }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardHeight = 0
-        }
+        // 834 不再监听键盘高度改 @State：长按选字唤起键盘时整页重绘会打掉选区；
+        // 底部留白改固定值（见 form contentMargins）
         .alert("提示", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好") { message = nil }
         } message: { Text(message ?? "") }
@@ -195,18 +192,18 @@ struct YUEEditBookInfoView: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .contentMargins(.bottom, keyboardHeight, for: .scrollContent)
+        .contentMargins(.bottom, 340, for: .scrollContent)   // 834 固定键盘留白，不随键盘高度重绘
         .scrollPosition($scrollPos)
-        .onScrollPhaseChange { _, phase in userScrolling = phase.isScrolling }
+        .onScrollPhaseChange { _, phase in scrollLock834.userScrolling = phase.isScrolling }
         .onScrollGeometryChange(for: CGFloat.self) { g in
             g.contentOffset.y + g.contentInsets.top
         } action: { _, y in
-            if userScrolling || focus == nil || showOnline {
-                lockedY = y
-            } else if abs(y - lockedY) > 0.5 {
+            if scrollLock834.userScrolling || focus == nil || showOnline {
+                scrollLock834.lockedY = y
+            } else if abs(y - scrollLock834.lockedY) > 0.5 {
                 var t = Transaction()
                 t.disablesAnimations = true
-                withTransaction(t) { scrollPos.scrollTo(y: lockedY) }
+                withTransaction(t) { scrollPos.scrollTo(y: scrollLock834.lockedY) }
             }
         }
         .ignoresSafeArea(.container, edges: .bottom)
@@ -320,6 +317,8 @@ struct YUEEditBookInfoView: View {
             Text(label)
                 .font(.system(size: 15)).foregroundStyle(Self.sub)
                 .frame(width: 64, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { focus = field }   // 834 只标签点按聚焦，整行 tap 会抢长按选字、松手重置选区
             TextField("", text: text,
                       prompt: Text(prompt).foregroundColor(Self.faint)).tint(.textSelection833)
                 .font(.system(size: 16))
@@ -341,8 +340,6 @@ struct YUEEditBookInfoView: View {
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 52)
-        .contentShape(Rectangle())
-        .onTapGesture { focus = field }
     }
 
     // 621 简介横线纸：行高恒 25 与横线对齐（首线距顶 38），横线在编辑器内容层随滚动
@@ -840,22 +837,31 @@ private struct RuledSummaryEditor621: UIViewRepresentable {
 
     func updateUIView(_ tv: RuledTextView621, context: Context) {
         context.coordinator.parent = self
-        if tv.text != text {   // 外部写回（联网/网页应用简介）
+        // 834 编辑中绝不回写 attributedText（会清选区）；外部写回也保选区位置
+        if tv.text != text, !tv.isFirstResponder {
+            let sel = tv.selectedRange
             tv.attributedText = NSAttributedString(string: text, attributes: Self.attrs)
+            let loc = min(sel.location, (text as NSString).length)
+            tv.selectedRange = NSRange(location: loc, length: 0)
         }
-        if focused, !tv.isFirstResponder {
-            DispatchQueue.main.async { tv.becomeFirstResponder() }
-        } else if !focused, tv.isFirstResponder {
-            tv.resignFirstResponder()
+        // 834 只在焦点真变化时动 first responder，重复 update 不碰（防选区跳掉）
+        if focused != context.coordinator.lastFocused834 {
+            context.coordinator.lastFocused834 = focused
+            if focused, !tv.isFirstResponder {
+                DispatchQueue.main.async { tv.becomeFirstResponder() }
+            } else if !focused, tv.isFirstResponder {
+                tv.resignFirstResponder()
+            }
         }
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: RuledSummaryEditor621
+        var lastFocused834 = false
         init(_ parent: RuledSummaryEditor621) { self.parent = parent }
         func textViewDidChange(_ tv: UITextView) { parent.text = tv.text }
-        func textViewDidBeginEditing(_ tv: UITextView) { if !parent.focused { parent.focused = true } }
-        func textViewDidEndEditing(_ tv: UITextView) { if parent.focused { parent.focused = false } }
+        func textViewDidBeginEditing(_ tv: UITextView) { lastFocused834 = true; if !parent.focused { parent.focused = true } }
+        func textViewDidEndEditing(_ tv: UITextView) { lastFocused834 = false; if parent.focused { parent.focused = false } }
     }
 }
 

@@ -1,3 +1,7 @@
+## 1.23.834 (1019)
+
+- 834 编辑书籍选字自己跳掉没法复制修复（叠加833，用户真机反馈）。根因三处重绘/手势重置选区：①滚动锁 lockedY/userScrolling 是 @State，滚动每帧改值整页重绘连带输入框更新；②键盘高度 @State，长按选字唤起键盘时改值重绘+contentMargins 变；③基本信息整行 onTapGesture 抢 TextField 长按选字，松手触发 tap 重设 focus 清选区；简介 UITextView updateUIView 无条件回写/动 first responder。修：锁值移非观察引用盒 ScrollLock834、删键盘高度监听改固定底留白340、整行 tap 改只标签点按聚焦、简介编辑中不回写 attributedText 且只在焦点真变化时动 first responder、外部写回保选区。布局/颜色/功能不变。另含833 LiveTVViews816 节目指南 body 拆 dayHeader833/dayButton833/guideContent833 防 type-check 超时（只修编译）。改动 YUEEditBookInfoView/LiveTVViews816/project.yml/VERSIONS.md。未真机验：书名/作者/出版社/简介长按选字不跳、复制菜单可用、拖选区手柄稳定、滚动锁与键盘留白照常。
+
 ## 1.23.833 (1018)
 
 - 833 修编辑书籍信息选字高亮看不见（本地攒批不出包，叠加832，用户真机视频：书名长按选字手柄在、选区高亮几乎看不见）。根因：电子书编辑页 tint 棕 #98613B，选区是棕的淡色压奶油组卡 #E9DCC8 近乎同色；全应用根部 tint 白，浅底页没钉 tint 的输入框选区白压白同病。修法：新建 Color.textSelection833 深蓝（0,0.35,0.9），全应用 87 处 TextField/SecureField/TextEditor 逐个钉 .tint(.textSelection833)（光标/手柄/选区同色，字色与布局不变）；简介 UIKit 编辑器与笔记选字 UITextView tintColor 改 systemBlue；系统 searchable 9 处中 7 处宿主加深蓝 tint（另 2 处白底搜索已钉黑 tint、选区灰可见不改）；启动 ClearBars669 另设 UITextField/UITextView/UISearchBar appearance tintColor systemBlue 兜底。改动 Glass.swift（定义+appearance）及 40 余文件输入框行、YUEEditBookInfoView/YUEHighlights、project.yml/VERSIONS.md。未编译未真机验，攒批不出包。验收：编辑书籍信息书名/作者/简介长按选字高亮深蓝清楚、复制菜单照常；白底/奶油/深底各页输入框选字都看得见；系统搜索框选字可见、取消钮蓝色。
