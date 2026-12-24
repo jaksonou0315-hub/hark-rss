@@ -578,11 +578,13 @@ struct MusicAccessory: ViewModifier {
         if #available(iOS 26.1, *) {
             content.tabViewBottomAccessory(isEnabled: active) {
                 MusicAccessoryBar(light785: light785)
+                    .dynamicTypeSize(.large)   // 822 迷你条字号锁定，条高不随系统大字号涨
             }
         } else {
             content.overlay(alignment: .bottom) {
                 if active {
                     MiniPlayerBar(light785: light785) { MusicPresence.shared.showNowPlaying = true }
+                        .dynamicTypeSize(.large)   // 822 同上
                         .padding(.horizontal, 12).padding(.bottom, 56)
                 }
             }

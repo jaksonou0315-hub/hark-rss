@@ -11,6 +11,7 @@ struct BrowseTarget: Hashable {
     var dir: RemoteFile?
     /// 1.23.46：从「文件源 › 音乐」进来的：收藏 = 加进音乐库，不进影视媒体库
     var music: Bool = false
+    var scope: FolderScope = .video // 827 分区一路传子文件夹
 }
 
 enum SourcesMode { case all, files, servers
@@ -172,8 +173,8 @@ struct SourcesView: View {
                 // 大标题 + 状态一句话 + 右侧＋
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("服务器").font(.system(size: 32, weight: .bold)).foregroundStyle(SourceInk759.primary)
-                        Text(summary710).font(.system(size: 14)).foregroundStyle(SourceInk759.secondary)
+                        Text("服务器").font(.system(size: 28, weight: .bold)).foregroundStyle(SourceInk759.primary)
+                        Text(summary710).font(.system(size: 13)).foregroundStyle(SourceInk759.secondary)
                     }
                     Spacer(minLength: 8)
                     addMenu710 {
@@ -185,12 +186,12 @@ struct SourcesView: View {
                     }
                     .accessibilityLabel("添加服务器")
                 }
-                .padding(.horizontal, 20).padding(.top, 64).padding(.bottom, 24)
+                .padding(.horizontal, 20).padding(.top, 48).padding(.bottom, 16)
 
                 if serverList710.isEmpty {
                     empty710
                 } else {
-                    VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 16) {
                         ForEach([SourceKind.emby, .jellyfin], id: \.self) { kind in
                             let group = serverList710.filter { $0.kind == kind }
                             if !group.isEmpty {
@@ -208,12 +209,12 @@ struct SourcesView: View {
                         // 再加一台
                         addMenu710 {
                             HStack(spacing: 14) {
-                                SourceIconTile759(symbol: "plus", tint: SourceInk759.secondary)
-                                Text("添加服务器").font(.system(size: 16, weight: .semibold)).foregroundStyle(SourceInk759.primary)
+                                SourceIconTile759(symbol: "plus", tint: SourceInk759.secondary, size: 34)
+                                Text("添加服务器").font(.system(size: 15, weight: .semibold)).foregroundStyle(SourceInk759.primary)
                                 Spacer()
                             }
-                            .padding(.horizontal, 16).frame(height: 68)
-                            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .padding(.horizontal, 14).frame(height: 56)
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                                         .strokeBorder(SourceInk759.cardLine, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
                             .padding(.horizontal, 20)
                         }
@@ -224,6 +225,7 @@ struct SourcesView: View {
                 }
                 Color.clear.frame(height: 180)
             }
+            .frame(maxWidth: 800).frame(maxWidth: .infinity)   // 829 iPad 宽上限统一800
             .animation(.easeInOut(duration: 0.25), value: serverList710.count)
         }
         .scrollIndicators(.hidden)
@@ -241,18 +243,18 @@ struct SourcesView: View {
 
     private func emptyOption710(_ kind: SourceKind, desc: String) -> some View {
         Button { editing = MediaSource(kind: kind, name: kind.title) } label: {
-            HStack(spacing: 16) {
-                SourceIconTile759(symbol: kind.icon, tint: kind.tint, size: 56)
+            HStack(spacing: 12) {
+                SourceIconTile759(symbol: kind.icon, tint: kind.tint, size: 44)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("连接 \(kind.title)").font(.system(size: 17, weight: .semibold)).foregroundStyle(SourceInk759.primary)
-                    Text(desc).font(.system(size: 13)).foregroundStyle(SourceInk759.secondary).lineLimit(2)
+                    Text("连接 \(kind.title)").font(.system(size: 16, weight: .semibold)).foregroundStyle(SourceInk759.primary)
+                    Text(desc).font(.system(size: 12.5)).foregroundStyle(SourceInk759.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(SourceInk759.tertiary)
             }
-            .padding(16)
-            .background(SourceInk759.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SourceInk759.cardLine, lineWidth: 1))
+            .padding(12)
+            .background(SourceInk759.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(SourceInk759.cardLine, lineWidth: 1))
             .padding(.horizontal, 20)
         }
         .buttonStyle(.plain)
@@ -265,9 +267,9 @@ struct SourcesView: View {
         let color: Color = broken != nil ? .red : .green
         return NavigationLink(value: BrowseTarget(source: s, dir: nil)) {
             HStack(spacing: 14) {
-                SourceIconTile759(symbol: s.kind.icon, tint: s.kind.tint, size: 48)
+                SourceIconTile759(symbol: s.kind.icon, tint: s.kind.tint, size: 40)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(s.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(SourceInk759.primary).lineLimit(1)
+                    Text(s.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(SourceInk759.primary).lineLimit(1)
                     Text(broken ?? (s.host.isEmpty ? s.kind.title : s.host))
                         .font(.system(size: 13))
                         .foregroundStyle(broken != nil ? Color.red.opacity(0.85) : SourceInk759.secondary)
@@ -283,10 +285,10 @@ struct SourcesView: View {
                 .padding(.horizontal, 9).padding(.vertical, 5)
                 .background(color.opacity(0.12), in: Capsule())
             }
-            .padding(.horizontal, 16).frame(minHeight: 76)
-            .background(SourceInk759.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SourceInk759.cardLine, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, 14).frame(minHeight: 64)
+            .background(SourceInk759.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(SourceInk759.cardLine, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, 20)
         }
         .buttonStyle(.plain)
@@ -385,7 +387,7 @@ struct FolderView: View {
                 .padding(20).background(SourceInk759.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous)).padding()
             } else if posterMode {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 150), spacing: 12)], spacing: 15) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84, maximum: 128), spacing: 10)], spacing: 12) {
                         ForEach(visible) { f in
                             cell(f) {
                                 VStack(alignment: .leading, spacing: 5) {
@@ -432,7 +434,8 @@ struct FolderView: View {
                         .listRowBackground(SourceInk759.card)
                         .listRowSeparatorTint(SourceInk759.divider)
                     }
-                } }.listStyle(.insetGrouped).sourcePage759()   // 760 新卡片样式：一张圆角卡 + 细分隔线
+                } }.listStyle(.insetGrouped).sourcePage759()
+                .frame(maxWidth: 800).frame(maxWidth: .infinity)   // 829 iPad 宽上限统一800
                 .scrollContentBackground(.hidden)
                 .refreshable { await load() }
             }
@@ -559,7 +562,7 @@ struct FolderView: View {
                     return
                 }
             }
-            path487.append(BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id)))
+            path487.append(BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id), scope: target.scope))
         }
     }
 
@@ -586,7 +589,8 @@ struct FolderView: View {
     @ViewBuilder private func trailing(_ f: RemoteFile, grid: Bool) -> some View {
         HStack(spacing: 0) {
             if showsChip(f) {
-                FolderTypeChip(source: target.source, dir: f, path: favs.coverPath(target.source, f), compact: grid) { msg, section in
+                FolderKindPill(folder: FolderRef(sourceID: target.source.id.uuidString, path: favs.coverPath(target.source, f) ?? "/" + f.name),
+                               scope: target.scope, title: "\(target.source.name) / \(f.name)", owners: FolderRules.brands.map(\.name), source: target.source, dir: f, compact: grid) { msg, section in
                     toast = msg     // 1.23.177 选完类型留在当前文件夹，不再跳回文件源首页（用户：为什么总要跳）
                     _ = section
                 }
@@ -640,13 +644,13 @@ struct FolderView: View {
                 .buttonStyle(.plain)
                 .lockedContextMenu {
                     // 1.23.50 菜单统一顺序：打开 → 收藏 / 加入库 → 扫描 → 编辑匹配
-                    Section { Button { path487.append(BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id))) } label: { Label("打开文件夹", systemImage: "folder") } }
+                    Section { Button { path487.append(BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id), scope: target.scope)) } label: { Label("打开文件夹", systemImage: "folder") } }
                     folderLibraryActions(f)
                     folderActions(f)
                     deleteSection(f)
                 }
         } else if f.isDir {
-            NavigationLink(value: BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id))) { label() }
+            NavigationLink(value: BrowseTarget(source: target.source, dir: f, music: target.music || MusicDirs.contains(target.source.id, f.id), scope: target.scope)) { label() }
                 .buttonStyle(.plain)
                 .lockedContextMenu {
                     folderLibraryActions(f)

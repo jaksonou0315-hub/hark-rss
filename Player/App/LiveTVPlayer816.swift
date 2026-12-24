@@ -225,7 +225,7 @@ struct LivePlayer816: View {
     private func step(_ d: Int) {
         // 818 hero/收藏等不在传入分组时回退全频道列表，上下频道不再假死
         var l = list
-        if !l.contains(where: { $0.id == currentID }) { l = store.channels }
+        if !l.contains(where: { $0.id == currentID }) { l = store.visibleChannels830 }   // 830 上下频道只在启用源里切
         guard !l.isEmpty else { return }
         let i = l.firstIndex(where: { $0.id == currentID }) ?? (d > 0 ? -1 : 0)
         let n = (i + d + l.count) % l.count

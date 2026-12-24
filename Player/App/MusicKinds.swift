@@ -448,7 +448,7 @@ struct MusicSourcesList: View {
 
     @ViewBuilder private func folderRow(_ f: MusicFolder) -> some View {
         if let s = sources.source(f.sourceId) {
-            NavigationLink(value: BrowseTarget(source: s, dir: f.dir, music: true)) {
+            NavigationLink(value: BrowseTarget(source: s, dir: f.dir, music: true, scope: .music)) {
                 HStack(spacing: S750(14)) {
                     SourceIconTile759(symbol: f.k.icon,
                                       tint: f.k == .audiobook ? Color(red: 232/255, green: 166/255, blue: 76/255)
@@ -456,12 +456,14 @@ struct MusicSourcesList: View {
                     SourceRowText759(title: f.dir?.name ?? "\(s.name) 全部",
                                      subtitle: "\(s.name) · \(MusicStore.store(for: f).tracks.filter { $0.folderId == f.id }.count) 个音频")
                     Spacer(minLength: S750(8))
+                    FolderKindPill(folder: FolderRef(sourceID: s.id.uuidString, path: "/" + (f.dir?.name ?? f.title)),
+                                   scope: .music, title: "\(s.name) / \(f.dir?.name ?? f.title)", owners: FolderRules.brands.map(\.name), source: s, dir: f.dir) { msg, _ in toast(msg) }
                     Button { pendingRemove711 = f } label: { SourceStar759() }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("取消收藏")
                 }
                 .padding(.leading, S750(16)).padding(.trailing, S750(8))
-                .frame(height: S750(64)).contentShape(Rectangle())
+                .frame(height: S750(56)).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .lockedContextMenu {

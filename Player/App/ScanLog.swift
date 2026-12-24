@@ -97,8 +97,14 @@ struct ScanLogView: View {
                         .textSelection(.enabled)
                 }
             }
+            // 822 末行避迷你条+底栏
+            Color.clear.frame(height: SettingsMetrics.bottomInset)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets())
         }.glassRows() }.videoHomeBackdrop685()
         .navigationTitle("刮削日志").navigationBarTitleDisplayMode(.inline)
+        .dynamicTypeSize(.large)   // 822 字号锁定（刮削日志未走 SettingsPage 壳）
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: ScanLog.fileURL) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("分享日志")

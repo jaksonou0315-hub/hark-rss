@@ -1,3 +1,23 @@
+## 1.23.830 (1015)
+
+- 830 直播源卡加启用开关（本地攒批不出包，叠加829，用户截图要求删除后面加开关、后改放卡片靠右边中间）：开关与卡片内容同行垂直居中靠右（不在删除后面），绿 tint、字号锁定原有；关掉卡内容淡显0.55+副题「已停用」、刷新钮禁用。真接持久化：LiveSubscription816 新增可选 enabled830（旧存档缺键=nil=启用兼容解码）随 live816.subs 存档。关掉不显示：visibleChannels830 统一过滤，主页 hero/网格/分组胶囊/收藏/最近、频道搜索、节目指南、播放页上下频道、来源页直播卡计数与 LIVE 徽标全只算启用源；频道数据保留不删，收藏/最近不清除，重开即恢复。关掉不刷新：refresh 手动/refreshAll 下拉与菜单/自动刷新/EPG 拉取全跳过停用源，刷新中途关掉不回填；打开立即后台刷新该源+节目单；关掉后无启用节目单源清节目表、有则重拉去该源节目；重新添加同地址自动重新启用；编辑停用源保存不刷新。全停用时直播主页空态明说「直播源已停用」。改动 LiveTV816/LiveTVViews816/LiveTVPlayer816/SourceHub816/project.yml/VERSIONS.md。未编译未真机验，攒批不出包。验收：开关在卡片右侧中间、关掉该源频道从主页/搜索/指南/收藏消失且下拉刷新不拉它、重开频道回来并刷新、杀 App 重进开关状态保留、全关空态文案、播放中关掉当前源不中断播放。
+
+## 1.23.829 (1014)
+
+- 829 来源特大卡全缩小（本地攒批不出包，叠加828，用户选特大卡全缩小）：来源主页标题32→28/顶距64→48、三卡高88→72/图标52→44/标题19→17/副13→12.5/内距16→12/圆角20→18；服务器标题32→28/顶距64→48、空状态连接卡图标56→44(S750)/标题17→16/内距16→12、服务器行高76→64/图标48→40/名17→16、虚线添加卡68→56，卡圆角22→18；文件源行高S750(64)→S750(56)(440屏约72→63)、共用图标块40→36/行字16→15+13→12.5/星36→32/分隔左距72→64/卡圆角22→18（影视/音乐/阅读三段行+浏览行同缩）；空状态卡EmptyStateCard701图标44→34/标题18→16/文14→13/钮44→40/上下距36→22（四处共用同缩，含下载/诊断）；直播hero高500→380(iPad460→360)/IPTV29→24/频道名32→26/钮46→42、频道格adaptive最小108→96(iPad150→128)、指南行海报52×40→44×34/节目卡宽168→148/内距14→12、搜索添加卡图标52→44、直播源订阅卡图标48→40/内距16→12/小钮36→34，圆角22→18；文件夹浏览海报格adaptive96–150→84–128。iPad宽上限统一800：直播主页/指南/搜索1100→800（管理原800），服务器主页/文件夹浏览List/文件源主页新增800居中（原无上限横屏拉满）。功能/数据/导航/字号锁定不变。改动 SourceHub816/FileSource759/FolderFavorites/MusicKinds/SourcesView/ScanScheduler/LiveTVViews816/project.yml/VERSIONS.md。未编译未真机验，攒批不出包。验收：来源三卡/服务器空与行/文件源三段行/空状态/直播hero频道指南订阅卡明显变小不截断、iPad横屏各页内容居中800不拉满、点卡/行/钮功能照常。
+
+## 1.23.828 (1013)
+
+- 828 修添加本地文件选定点打开没反应（本地攒批不出包）：根因回调主线程同步复制大文件堵死选择器收起动画、完成即弹 alert 与未收完选择器呈现冲突被吞、失败 try? 静默。改回调只收 URL、等 0.45s 收完再导入、复制移后台逐个开关安全作用域、结果弹窗导入后设、失败给提示。改动 LocalFileImport821/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.827 (1012)
+
+- 827 类型弹窗按分区 FolderScope（本地攒批不出包）：影视显影视/节目、音乐显音频、阅读显阅读，异分区当前类型补第一组末尾；高度贴合内容 onGeometryChange+height detent 圆角38玻璃；scope 经 BrowseTarget 一路传子文件夹。改动 FolderKind/FolderFavorites/SourcesView/MusicKinds/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.826 (1011)
+
+- 826 FolderKindPill 换底部弹窗版 FolderKindSheet（本地攒批不出包，叠加821–825）：胶囊点开 large sheet、圆角38、系统液态玻璃不设 presentationBackground、抓手；分组影视（自动/电影/电视剧/动画电影/动画/短剧）/节目（综艺/纪录片/演唱会）/音频/阅读三列图块高62圆角16，选中黑底白勾；头部取消胶囊+当前类型+来源/文件夹·子文件夹跟随，归属行保留（音频/阅读禁用）；选型仍走825桥接三库互斥，字号锁定。四处胶囊传 title。改动 FolderKind/FolderFavorites/SourcesView/MusicKinds/project.yml/VERSIONS.md。未编译未真机验。
+
 ## 1.23.820 (1005)
 
 - 820 隐患续修（818 残留复核确定项，布局/颜色/功能不变，锁定项不动：领奖台/749/794/用户数值/btnSkipMarks/音乐搜索 legacy）。直播：失败态统一出口释放 PlaybackFocus+清 NowPlaying，锁屏/页内播放键对失败 item 重播当前频道不 toggle 假死，claim（含直播/视频/同 owner 重 claim）清 interrupted；线路/直播菜单玻璃移 label 内。来源：currentRoute 暴露 SourceHubState.route820，来源›直播源内点搜索进直播搜索，文件源/服务器保持原口径（服务器无专属搜索页仍全局影视搜索，明说）；openSourceManager 改 pendingAddSource820 状态驱动消费（H9，不靠延时通知）。电子书：studyChrome sheet（详情菜单/编辑、书架菜单/Wi-Fi、目标）清继承底 110；胶囊偏移离页不清、返回与滚动一致。全局搜索详情路由补 dark/isWhitePage758=false 重置。直播性能：EPG 合并/去重/排序/建索引移后台、load 频道/节目单解码后台（loaded820 门自动刷新）、指南行预计算缓存、groups 缓存。H14：CPPlayerScreen 两 sheet+cover 改单一 presented820 枚举编排（单一 sheet(item:) 槽，弹幕保留 cover 形态共用枚举），队列 FIFO 不覆盖、restoring 改认领标记、延时改可取消兜底任务。SwipeBack：快照守卫加 overlay 展开检测（迷你展开/电台/播客/MenuGate 菜单）、节流丢弃改防抖重试（上限 10）、下层尺寸用 window bounds；藏底栏 safe area 跳变 overlay 盖法未真机验不改，明说。CPWorkspaces：弹幕/字幕搜索词、AI 草稿上提播放页，旋转不丢（字幕重建按词重搜）。未做明说：直播 PiP 不做；H2/H6 机制风险真机验不改；藏底栏跳变真机验。
@@ -1460,3 +1480,10 @@
 - 1.23.817 (1002): 编译修复（816 run 编译失败唯一 error SettingsView.swift:185 Expected ')'，810 豆瓣绿注释吞了 detail 参数，注释移到行尾，数值布局不变）。
 - 1.23.818 (1003): 编译修复续（817 run 51397007633 Build 失败，日志需登录、注释无 error 行；静态审计无硬错误，818 做候选修复：SourceHub816 状态点 Color 写全、LiveTVPlayer816 KVO publisher 闭包参数标注类型、hero 按钮行与直播源管理行拆独立函数防 type-check 超时，布局颜色功能不变；workflow Show errors 增 ::error 注释使失败 error 行公开可读）。
 - 1.23.821 (1006): 添加文件源加「添加本地文件」（只改本地攒批不出包，叠加820）。入口两处：添加文件源页「本地」组、添加来源面板「本地」组；文件选择多选，txt/epub/pdf 走电子书统一导入，其余复制进本机文件 Documents（同名加序号不覆盖），复制后重扫漫画/阅读/音乐/影视本地收藏，结果弹窗报数。字号锁定。改动 LocalFileImport821(新)/FolderFavorites/AddSourceSheet/project.yml/VERSIONS.md。未编译未真机验。
+- 1.23.822 (1007): 设置页字巨大未锁+迷你条/底栏压内容修复（只改本地攒批不出包，叠加821，用户821真机截图）。根因：设置主页 SettingsView 漏挂 dynamicTypeSize(.large)（子页壳 SettingsPage 原已有），系统大字号下主页整页放大（行题16→约23、开关/图标同步涨）；同漏下载管理 DownloadsView、刮削日志 ScanLogView（均未走 SettingsPage 壳）；迷你条 MiniPlayerBar 用 subheadline/caption/title3 文本样式随系统放大、条高涨。修：SettingsView 根挂锁（覆盖全部推入子页：播放/音画/操控/AI字幕/存储/资源库/元数据/系列/弹幕/同步/下载/诊断及二级播放器按钮/支持网盘/弹幕来源/添加服务器/自定义翻译规则/刮削日志，原 SettingsPage 壳锁保留双保险）、DownloadsView/ScanLogView 各自挂锁、迷你条附件位与旧系统浮层两路挂锁。底距：SettingsMetrics.bottomInset 170→190（迷你条顶距屏底约139、系统底栏随大字号变高留余量，设置主页+全部 SettingsPage 子页共用）；下载管理底 spacer 100→190、刮削日志新增底 spacer 190，末行滚到底避开迷你条+底栏（滚动中浮层压过内容为系统浮动栏常态，末行可完全滚出）。改动 SettingsView/SettingsKit/ItemActions/ScanLog/MusicExtras/project.yml/VERSIONS.md。未编译未真机验，攒批不出包。验收：系统大字号下设置主页/下载/刮削日志字号不变、迷你条高度不变、各设置页滚到底末行不被迷你条/底栏压、子页字号照旧。
+
+- 1.23.823 (1008): 来源页白底缩卡（只改本地攒批不出包，叠加822，用户821真机截图深底巨大字卡）。根因：816 来源主页深底 LiveBG+preferredColorScheme(.dark)、卡 minHeight128/图标84/标题25/副14，440屏三卡占满且副字截断（文件源副字「9个收…」）。修：纯白底+light+isWhitePage758标记、标题32黑/副13黑55%顶距64（对齐文件源759/服务器762大标题口径）、卡高88浅灰246/246/249圆角20无玻璃、图标52圆角14字22、标题19 semibold黑、副13黑55%两行 minimumScaleFactor0.8+fixedSize不截断、箭头14黑30%、LIVE徽标11高24、卡距12边距20、底留190避迷你条底栏；字号锁定 dynamicTypeSize(.large) 原有保留；迷你条 light 同步改来源主页也深字（直播源子页仍深底白字）。三卡入口/计数/登录点/LIVE/导航功能不动。改动 SourceHub816/project.yml/VERSIONS.md。未编译未真机验，攒批不出包。验收：来源页白底深字、卡88高、副字完整不截断、点三卡进页返回、迷你条深字、直播源子页不变。
+
+- 1.23.824 (1009): 文件源页顶栏上移（只改本地攒批不出包，叠加823，用户821真机截图顶部太空）。根因：标题行在滚动内容区且顶距64、导航栏返回钮又占一层，顶部空一大截，＋与大标题在第二行。修：删内容区大标题行（32大字+44圆钮+顶距64），改系统顶栏同行——返回左（系统）、标题「文件源」顶部中间 principal 17 semibold 深字、＋右上角 topBarTrailing 18 semibold 44命中深字（818添加/管理入口功能不变）；分段胶囊顶距16→8紧贴顶栏，整体上移；顶栏常显 automatic+inline。状态栏深字：原 preferredColorScheme(.light)+toolbarColorScheme(.light) 保留，顶栏常显后由 toolbarColorScheme 驱动（截图状态栏白字压浅底）。字号锁定原有保留。改动 FolderFavorites/project.yml/VERSIONS.md。未编译未真机验，攒批不出包。验收：文件源页返回/标题居中/＋右上同行、胶囊紧贴顶栏无大空白、状态栏深字、点＋开添加面板、返回照常。
+
+- 1.23.825 (1010): 全局文件夹类型按用户 FolderKind 代码落地（只改本地攒批不出包，叠加824）。新建 FolderKind.swift：FolderKind（自动/影视8/音频4/阅读2）+FolderRef（来源+名字路径）+FolderSetting（类型+归属）+FolderKindStore（@Observable、UserDefaults持久化、effective往上继承父级、isInherited、folderKindChanged通知）+FolderKindPill（高28、字13 medium、图标12、箭头9、primary12%胶囊、继承淡显0.45、字号锁定dynamicTypeSize(.large)）。桥接现有三库不建第二份真相：影视/自动走FolderRules（刮削forcedTV只搜对应类型、分类/品牌归属、子级继承、电影剧集变化自动重匹配）、音频走MusicStore.addFolder（音乐/有声书/播客/环境音进音乐库并扫描）、阅读走ReadingStore.setFolderKind（漫画/电子书进阅读库并扫描），三者互斥移出其他库；存量类型（音乐/阅读/影视规则）胶囊照常显示。胶囊接入：文件源影视收藏行、音乐分段行、阅读分段行、文件夹浏览星标旁（替旧FolderTypeChip并删除该死代码）；归属菜单BL+品牌。改动 FolderKind(新)/FolderFavorites/MusicKinds/SourcesView/FolderTypes/project.yml/VERSIONS.md。未编译未真机验，攒批不出包。验收：三段行与浏览子文件夹胶囊显示当前类型、改影视类型刮削分类跟随、改音乐/有声书/漫画/电子书文件夹搬库扫描、父级设类型子级继承淡显可单独改、归属叠加、字号不跟系统变、行高64不挤星标。

@@ -14,7 +14,7 @@ enum SettingsMetrics {
     static let iconSize: CGFloat = 30
     static let cardRadius: CGFloat = 22
     static let hPadding: CGFloat = 16
-    static let bottomInset: CGFloat = 170
+    static let bottomInset: CGFloat = 190   // 822 避迷你条+底栏：迷你条顶距屏底约139，系统栏随大字号变高，170 余量不足
     static let cardFill = Color(.secondarySystemBackground)
 }
 

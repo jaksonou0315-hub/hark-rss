@@ -841,25 +841,25 @@ struct EmptyStateCard701: View {
 
     var body: some View {
         Card684 {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 44, weight: .regular))
+                    .font(.system(size: 34, weight: .regular))
                     .foregroundStyle(.primary.opacity(0.4))
                     .padding(.bottom, 4)
                 Text(title)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.primary)
                 Text(message)
-                    .font(.system(size: 14))
+                    .font(.system(size: 13))
                     .foregroundStyle(.primary.opacity(0.5))
                     .multilineTextAlignment(.center)
                 if let actionTitle, let action {
                     Button(action: action) {
                         Text(actionTitle)
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(.black)
-                            .padding(.horizontal, 24)
-                            .frame(height: 44)
+                            .padding(.horizontal, 22)
+                            .frame(height: 40)
                             .background(Capsule().fill(.green))
                     }
                     .buttonStyle(.plain)
@@ -868,7 +868,7 @@ struct EmptyStateCard701: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 20)
-            .padding(.vertical, 36)
+            .padding(.vertical, 22)
         }
     }
 }

@@ -332,7 +332,7 @@ struct DownloadsView: View {
                     } footer: { footer702 }
                 }
 
-                Color.clear.frame(height: 100)
+                Color.clear.frame(height: SettingsMetrics.bottomInset)   // 822 末行避迷你条+底栏（原100不够）
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets())
@@ -364,6 +364,7 @@ struct DownloadsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .videoHomeBackdrop685()
+        .dynamicTypeSize(.large)   // 822 字号锁定（下载管理未走 SettingsPage 壳）
         .animation(.easeInOut(duration: 0.25), value: records702.isEmpty && dl.progress.isEmpty)
         .task(id: Array(dl.records.keys).sorted() + Array(dl.progress.keys).sorted()) { buildMeta702() }
     }

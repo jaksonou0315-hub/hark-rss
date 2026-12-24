@@ -116,6 +116,7 @@ struct SettingsView: View {
             }
             .scrollIndicators(.hidden)
             .whitePage758()
+            .dynamicTypeSize(.large)   // 822 字号锁定：主页原漏挂，系统大字号下整页字巨大（子页壳 SettingsPage 原已有）
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $page) { p in
                 switch p {

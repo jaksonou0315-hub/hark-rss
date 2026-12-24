@@ -16,7 +16,7 @@ enum SourceInk759 {
     static let link = Color(red: 52/255, green: 168/255, blue: 83/255)
     static let segTrack = Color.black.opacity(0.05)
     static let header = Color.black.opacity(0.55)   // 766 原 SourceInk759.header 并入
-    static let radius: CGFloat = 22
+    static let radius: CGFloat = 18
     static let inset: CGFloat = 20
     /// 761 顶部分段淡光晕色：影视蓝 / 音乐紫 / 阅读琥珀（section 0/1/2）
     static func glow759(_ section: Int) -> Color {
@@ -75,8 +75,8 @@ struct SourceCard759<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(SourceInk759.card, in: RoundedRectangle(cornerRadius: S750(22), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: S750(22), style: .continuous)
+            .background(SourceInk759.card, in: RoundedRectangle(cornerRadius: S750(18), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: S750(18), style: .continuous)
                 .strokeBorder(SourceInk759.cardLine, lineWidth: 1))
             .padding(.horizontal, S750(20))
     }
@@ -85,7 +85,7 @@ struct SourceCard759<Content: View>: View {
 struct SourceIconTile759: View {
     let symbol: String
     let tint: Color
-    var size: CGFloat = 40
+    var size: CGFloat = 36
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: S750(size * 0.42), weight: .semibold))
@@ -100,9 +100,9 @@ struct SourceRowText759: View {
     let subtitle: String
     var body: some View {
         VStack(alignment: .leading, spacing: S750(3)) {
-            Text(title).font(.system(size: S750(16), weight: .semibold))
+            Text(title).font(.system(size: S750(15), weight: .semibold))
                 .foregroundStyle(SourceInk759.primary).lineLimit(1)
-            Text(subtitle).font(.system(size: S750(13)).monospacedDigit())
+            Text(subtitle).font(.system(size: S750(12.5)).monospacedDigit())
                 .foregroundStyle(SourceInk759.secondary).lineLimit(1).truncationMode(.middle)
         }
     }
@@ -111,16 +111,16 @@ struct SourceRowText759: View {
 struct SourceStar759: View {
     var body: some View {
         Image(systemName: "star.fill")
-            .font(.system(size: S750(16), weight: .medium))
+            .font(.system(size: S750(15), weight: .medium))
             .foregroundStyle(SourceInk759.star)
-            .frame(width: S750(36), height: S750(36))
+            .frame(width: S750(32), height: S750(32))
             .contentShape(Rectangle())
     }
 }
 
 struct SourceDivider759: View {
     var body: some View {
-        SourceInk759.divider.frame(height: 1).padding(.leading, S750(72))
+        SourceInk759.divider.frame(height: 1).padding(.leading, S750(64))
     }
 }
 

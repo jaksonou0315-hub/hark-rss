@@ -36,13 +36,13 @@ struct SourceHub816: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("来源").font(.system(size: 36, weight: .bold))
-                        Text("内容从哪里来").font(.system(size: 15))
-                            .foregroundStyle(.white.opacity(0.75))
+                        Text("来源").font(.system(size: 28, weight: .bold)).foregroundStyle(.black)
+                        Text("内容从哪里来").font(.system(size: 13))
+                            .foregroundStyle(.black.opacity(0.55))
                     }
-                    .padding(.top, 54)
+                    .padding(.top, 48)
                     card(icon: "folder.fill", colors: [.blue, .cyan], title: "文件源",
                          subtitle: fileSubtitle, route: .files)
                     card(icon: "server.rack", colors: [.purple, .indigo], title: "服务器",
@@ -50,22 +50,15 @@ struct SourceHub816: View {
                          dot: serverList.isEmpty ? nil : (serverOnline > 0 ? Color.green : Color.orange))
                     card(icon: "tv.fill", colors: [.orange, .pink], title: "直播源",
                          subtitle: liveSubtitle, route: .live,
-                         badge: live.channels.isEmpty ? nil : "● LIVE")
-                    Color.clear.frame(height: 90)
+                         badge: live.visibleChannels830.isEmpty ? nil : "● LIVE")
+                    Color.clear.frame(height: 190)
                 }
                 .padding(.horizontal, 20)
                 .frame(maxWidth: 800).frame(maxWidth: .infinity)
             }
-            .background {
-                ZStack {
-                    LiveBG816()
-                    RadialGradient(colors: [.orange.opacity(0.28), .clear],
-                                   center: .topLeading, startRadius: 40, endRadius: 420)
-                    RadialGradient(colors: [.blue.opacity(0.25), .clear],
-                                   center: .topTrailing, startRadius: 40, endRadius: 420)
-                }.ignoresSafeArea()
-            }
-            .foregroundStyle(.white)
+            .background(Color.white.ignoresSafeArea())
+            .foregroundStyle(.black)
+            .environment(\.isWhitePage758, true)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SourceHubRoute816.self) { r in
                 switch r {
@@ -103,14 +96,14 @@ struct SourceHub816: View {
             }
         }
         .dynamicTypeSize(.large)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
     }
 
     /// 820 route/light 同步到根层可读状态（搜索分流 + 迷你条深浅字）
     private func syncHubState820() {
         SourceHubState816.shared.route820 = path.isEmpty ? nil : currentRoute816
-        SourceHubState816.shared.light = !path.isEmpty
-            && (currentRoute816 == .files || currentRoute816 == .servers)
+        SourceHubState816.shared.light = path.isEmpty
+            || currentRoute816 == .files || currentRoute816 == .servers
     }
     private func openFilesForAdd820() {
         // 无论当前在哪一页/多深，都退回文件源根；pending 由文件源页消费
@@ -146,44 +139,46 @@ struct SourceHub816: View {
     }
     private var liveSubtitle: String {
         if live.subscriptions.isEmpty { return "M3U / TXT 订阅 · 还没有直播源" }
-        return "M3U / TXT 订阅 · \(live.channels.count) 个频道"
+        return "M3U / TXT 订阅 · \(live.visibleChannels830.count) 个频道"
     }
 
     private func card(icon: String, colors: [Color], title: String, subtitle: String,
                       route: SourceHubRoute816, dot: Color? = nil,
                       badge: String? = nil) -> some View {
         Button { currentRoute816 = route; path.append(route); syncHubState820() } label: {
-            HStack(spacing: 18) {
-                Image(systemName: icon).font(.system(size: 34, weight: .medium))
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 19, weight: .medium))
                     .foregroundStyle(.white)
-                    .frame(width: 84, height: 84)
+                    .frame(width: 44, height: 44)
                     .background(LinearGradient(colors: colors, startPoint: .topLeading,
                                                endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(title).font(.system(size: 25, weight: .semibold))
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(.black)
                     HStack(spacing: 6) {
-                        Text(subtitle).font(.system(size: 14))
-                            .foregroundStyle(.white.opacity(0.72)).lineLimit(2)
-                        if let dot { Circle().fill(dot).frame(width: 9, height: 9) }
+                        Text(subtitle).font(.system(size: 12.5))
+                            .foregroundStyle(.black.opacity(0.55))
+                            .lineLimit(2).minimumScaleFactor(0.8)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let dot { Circle().fill(dot).frame(width: 8, height: 8) }
                     }
                 }
                 Spacer()
                 if let badge {
-                    Text(badge).font(.system(size: 12, weight: .bold)).foregroundStyle(.red)
-                        .padding(.horizontal, 10).frame(height: 28)
+                    Text(badge).font(.system(size: 10.5, weight: .bold)).foregroundStyle(.red)
+                        .padding(.horizontal, 8).frame(height: 22)
                         .background(Color.red.opacity(0.18), in: Capsule())
                 }
-                Image(systemName: "chevron.right").font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.black.opacity(0.3))
             }
-            .padding(20)
-            .frame(minHeight: 128)
-            .foregroundStyle(.white)
-            .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .padding(12)
+            .frame(minHeight: 72)
+            .foregroundStyle(.black)
+            .background(Color(red: 246/255, green: 246/255, blue: 249/255), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
-        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous), interactive: true)
         .accessibilityLabel(title)
     }
 }

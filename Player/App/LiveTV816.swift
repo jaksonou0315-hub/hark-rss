@@ -12,6 +12,9 @@ struct LiveSubscription816: Codable, Identifiable, Hashable {
     var epgURL: String = ""
     var updatedAt: Date? = nil
     var lastError: String? = nil
+    /// 830 启用开关：可选字段兼容旧存档（缺键=nil=启用），关掉频道不显示不刷新
+    var enabled830: Bool? = nil
+    var isEnabled830: Bool { enabled830 ?? true }
 }
 
 struct LiveChannel816: Codable, Identifiable, Hashable {
@@ -38,7 +41,9 @@ struct LiveProgram816: Codable, Hashable {
 @MainActor
 final class LiveTVStore816: ObservableObject {
     static let shared = LiveTVStore816()
-    @Published private(set) var subscriptions: [LiveSubscription816] = []
+    @Published private(set) var subscriptions: [LiveSubscription816] = [] {
+        didSet { groupsCache820 = nil }   // 830 开关变化分组随之增减
+    }
     @Published private(set) var channels: [LiveChannel816] = [] {
         didSet { groupsCache820 = nil }
     }
@@ -172,21 +177,52 @@ final class LiveTVStore816: ObservableObject {
         }
     }
 
+    /// 830 启用中的订阅 id；关掉的源频道全量保留在 channels 里（重开即恢复），
+    /// 但不进任何显示面（主页/分组/收藏/最近/搜索/指南/来源计数）
+    var enabledSubIDs830: Set<UUID> { Set(subscriptions.filter(\.isEnabled830).map(\.id)) }
+    var visibleChannels830: [LiveChannel816] {
+        let on = enabledSubIDs830
+        return channels.filter { on.contains($0.subID) }
+    }
+    var hasEnabledSub830: Bool { subscriptions.contains(where: \.isEnabled830) }
+
     var groups: [String] {
-        // 820 缓存：原每次 body 求值全频道扫一遍判重；channels didSet 失效
+        // 820 缓存：原每次 body 求值全频道扫一遍判重；channels/subscriptions didSet 失效
         if let groupsCache820 { return groupsCache820 }
         var seen: [String] = []
-        for c in channels where !seen.contains(c.group) { seen.append(c.group) }
+        for c in visibleChannels830 where !seen.contains(c.group) { seen.append(c.group) }
         groupsCache820 = seen
         return seen
     }
     func channels(in group: String?) -> [LiveChannel816] {
-        guard let group else { return channels }
-        return channels.filter { $0.group == group }
+        guard let group else { return visibleChannels830 }
+        return visibleChannels830.filter { $0.group == group }
     }
     func channel(_ id: String) -> LiveChannel816? { channels.first { $0.id == id } }
-    var favoriteChannels: [LiveChannel816] { channels.filter { favorites.contains($0.id) } }
-    var recentChannels: [LiveChannel816] { recents.compactMap { channel($0) } }
+    var favoriteChannels: [LiveChannel816] { visibleChannels830.filter { favorites.contains($0.id) } }
+    var recentChannels: [LiveChannel816] {
+        let vis = visibleChannels830
+        return recents.compactMap { id in vis.first { $0.id == id } }
+    }
+
+    /// 830 开关真接：持久化随订阅存档；关掉不刷新（refresh/refreshAll/EPG 全跳过），
+    /// 打开立即后台刷新该源+节目单；关掉后无启用节目单源则清节目表，有则重拉去掉该源节目
+    func setEnabled830(_ on: Bool, for id: UUID) {
+        guard let i = subscriptions.firstIndex(where: { $0.id == id }),
+              subscriptions[i].isEnabled830 != on else { return }
+        subscriptions[i].enabled830 = on
+        saveSubs()
+        if on {
+            refreshInBackground818(id)
+        } else if subscriptions.allSatisfy({ !$0.isEnabled830 || $0.epgURL.isEmpty }) {
+            if !programs.isEmpty || !epgNames.isEmpty {
+                programs = []; epgNames = [:]; rebuildEPGIndex818(); saveEPG()
+            }
+            epgLastError818 = nil
+        } else {
+            Task { @MainActor in await refreshEPG() }
+        }
+    }
 
     func toggleFavorite(_ c: LiveChannel816) {
         if favorites.contains(c.id) { favorites.remove(c.id) } else { favorites.insert(c.id) }
@@ -206,6 +242,7 @@ final class LiveTVStore816: ObservableObject {
         if let i = subscriptions.firstIndex(where: { $0.url.trimmingCharacters(in: .whitespaces) == u }) {
             if !epgURL.isEmpty { subscriptions[i].epgURL = epgURL }
             if !name.isEmpty { subscriptions[i].name = name }
+            subscriptions[i].enabled830 = true   // 830 重新添加同地址=重新启用
             saveSubs()
             refreshInBackground818(subscriptions[i].id)
             return
@@ -223,7 +260,7 @@ final class LiveTVStore816: ObservableObject {
     private func refreshInBackground818(_ id: UUID) {
         Task { @MainActor in
             await refresh(id)
-            if subscriptions.contains(where: { !$0.epgURL.isEmpty }) { await refreshEPG() }
+            if subscriptions.contains(where: { $0.isEnabled830 && !$0.epgURL.isEmpty }) { await refreshEPG() }
         }
     }
     func removeSubscription(_ s: LiveSubscription816) {
@@ -232,23 +269,24 @@ final class LiveTVStore816: ObservableObject {
         pruneOrphans818()   // 818 该源收藏/最近一并清，不悬空
         saveSubs(); saveChannels()
         // 818 删订阅清旧节目：没有带节目单的订阅了就清空；还有就后台重拉（失败保留旧表）
-        if subscriptions.allSatisfy({ $0.epgURL.isEmpty }) {
+        if subscriptions.allSatisfy({ !$0.isEnabled830 || $0.epgURL.isEmpty }) {
             if !programs.isEmpty || !epgNames.isEmpty {
                 programs = []; epgNames = [:]; rebuildEPGIndex818(); saveEPG()
             }
-        } else if !s.epgURL.isEmpty {
+        } else if s.isEnabled830, !s.epgURL.isEmpty {
             Task { @MainActor in await refreshEPG() }
         }
     }
 
     func refreshAll() async {
-        for s in subscriptions { await refresh(s.id) }
-        if subscriptions.contains(where: { !$0.epgURL.isEmpty }) { await refreshEPG() }
+        for s in subscriptions where s.isEnabled830 { await refresh(s.id) }   // 830 关掉的源不刷新
+        if subscriptions.contains(where: { $0.isEnabled830 && !$0.epgURL.isEmpty }) { await refreshEPG() }
     }
 
     func refresh(_ id: UUID) async {
-        guard let s = subscriptions.first(where: { $0.id == id }),
-              let url = URL(string: s.url.trimmingCharacters(in: .whitespaces)) else {
+        guard let s = subscriptions.first(where: { $0.id == id }) else { return }
+        guard s.isEnabled830 else { return }   // 830 关掉的源手动刷新也不跑
+        guard let url = URL(string: s.url.trimmingCharacters(in: .whitespaces)) else {
             setError(id, "订阅地址无效"); return
         }
         refreshing.insert(id)
@@ -265,7 +303,8 @@ final class LiveTVStore816: ObservableObject {
                 LiveParse816.parse(LiveParse816.decode(data), subID: id)
             }.value
             guard !parsed.channels.isEmpty else { setError(id, "没有解析到频道，确认是 M3U / TXT 直播源"); return }
-            guard subscriptions.contains(where: { $0.id == id }) else { return }   // 818 刷新中途被删，不回填频道
+            // 818 刷新中途被删 / 830 中途被关掉，不回填频道
+            guard subscriptions.contains(where: { $0.id == id && $0.isEnabled830 }) else { return }
             let old = channels
             channels.removeAll { $0.subID == id }
             channels.append(contentsOf: parsed.channels)
@@ -293,7 +332,8 @@ final class LiveTVStore816: ObservableObject {
     func refreshEPG() async {
         // 818 同一节目单地址只拉一次（多订阅共用/重复订阅）
         var seen = Set<String>()
-        let urls = subscriptions.map(\.epgURL).map { $0.trimmingCharacters(in: .whitespaces) }
+        let urls = subscriptions.filter(\.isEnabled830).map(\.epgURL)   // 830 关掉的源节目单不拉
+            .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
         guard !urls.isEmpty, !refreshingEPG else { return }
         refreshingEPG = true

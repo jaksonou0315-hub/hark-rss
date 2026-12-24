@@ -199,11 +199,13 @@ struct FavoriteSourcesView: View {
                     SourceIconTile759(symbol: "folder.fill", tint: driveTint761(s.kind))
                     SourceRowText759(title: f.title, subtitle: showPath ? (f.dir?.path ?? "收藏文件夹") : "收藏文件夹")
                     Spacer(minLength: S750(8))
+                    FolderKindPill(folder: FolderRef(sourceID: s.id.uuidString, path: favs.coverPath(s, f.dir) ?? "/" + f.title),
+                                   scope: .video, title: "\(s.name) / \(f.title)", owners: FolderRules.brands.map(\.name), source: s, dir: f.dir) { msg, _ in toast = msg }
                     Button { pendingRemove711 = f } label: { SourceStar759() }
                     .buttonStyle(.borderless).accessibilityLabel("取消收藏").hit44(3)
                 }
                 .padding(.leading, S750(16)).padding(.trailing, S750(8))
-                .frame(height: S750(64)).contentShape(Rectangle())
+                .frame(height: S750(56)).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .lockedContextMenu {
@@ -257,26 +259,10 @@ struct FavoriteSourcesView: View {
                 SourceHomeBackground761(section: section) // 761 白底 + 分段淡光晕
                 ScrollView {
                     VStack(alignment: .leading) {
-                        // 759 左对齐大标题（右上编辑入口仍取消，移除走星标/长按）
-                        // 818 H9 恢复添加/管理入口：有收藏时也能加网盘/进已添加管理（已添加网盘页的＋仍不恢复）
-                        HStack(alignment: .center, spacing: S750(12)) {
-                            Text("文件源").font(.system(size: S750(32), weight: .bold))
-                                .foregroundStyle(SourceInk759.primary)
-                            Spacer(minLength: 0)
-                            Button { showAddSheet = true } label: {
-                                Image(systemName: "plus")
-                                    .font(.system(size: S750(18), weight: .semibold))
-                                    .foregroundStyle(SourceInk759.primary)
-                                    .frame(width: S750(44), height: S750(44))
-                                    .background(Circle().fill(SourceInk759.card))
-                                    .overlay(Circle().strokeBorder(SourceInk759.cardLine, lineWidth: 1))
-                                    .contentShape(Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("添加或管理网盘")
-                        }
-                        .padding(.horizontal, S750(20)).padding(.top, S750(64))
-                        capsuleTabs704.padding(.horizontal, S750(20)).padding(.top, S750(16))
+                        // 824 标题「文件源」移顶部中间、＋移右上角与返回同行（系统顶栏 toolbar，
+                        // 见下方 .toolbar）；原内容区大标题行+顶距64 删除，整体上移去顶部空白。
+                        // 818 添加/管理入口保留在顶栏＋（已添加网盘页的＋仍不恢复）
+                        capsuleTabs704.padding(.horizontal, S750(20)).padding(.top, S750(8))
                         if section == 1 {
                             MusicSourcesList() { toast = $0 }
                         } else if section == 2 {
@@ -310,6 +296,7 @@ struct FavoriteSourcesView: View {
                         }
                         Color.clear.frame(height: S750(180))
                     }
+                    .frame(maxWidth: 800).frame(maxWidth: .infinity)   // 829 iPad 宽上限统一800
                     .animation(.easeInOut(duration: 0.25), value: section)
                 }
                 .scrollIndicators(.hidden)
@@ -352,7 +339,25 @@ struct FavoriteSourcesView: View {
             .confirmationDialog("选择要编辑匹配的影片", isPresented: $showPick, titleVisibility: .visible) {
                 ForEach(pickList.prefix(15)) { it in Button(it.year.map { "\(it.title) (\($0))" } ?? it.title) { editItem = it } }
             }
-            .toolbar(embedded816 ? .automatic : .hidden, for: .navigationBar)   // 816 内嵌时留返回钮
+            .toolbar(.automatic, for: .navigationBar)   // 824 顶栏常显：返回左、标题中、＋右同行
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("文件源").font(.system(size: S750(17), weight: .semibold))
+                        .foregroundStyle(SourceInk759.primary)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showAddSheet = true } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: S750(18), weight: .semibold))
+                            .foregroundStyle(SourceInk759.primary)
+                            .frame(width: S750(44), height: S750(44))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("添加或管理网盘")
+                }
+            }
             // 1.23.487 本栈 BrowseTarget 只在栈根注册这一份，子文件夹递归靠它（path 传给 FolderView 供智能文件夹 append）
             .navigationDestination(for: BrowseTarget.self) {
                 FolderView(target: $0, path487: effectivePath816)
@@ -968,20 +973,22 @@ struct ReadingSourcesList: View {
             SourceRowText759(title: f.dir == nil ? "\(s.name) 全部" : f.name,
                              subtitle: "\(f.kind.title) · \(reading.books.filter { $0.folderId == f.id }.count) 本")
             Spacer(minLength: S750(8))
+            FolderKindPill(folder: FolderRef(sourceID: s.id.uuidString, path: "/" + f.name),
+                           scope: .reading, title: "\(s.name) / \(f.name)", owners: FolderRules.brands.map(\.name), source: s, dir: f.dir) { msg, _ in toast(msg) }
             Button { pendingRemove711 = f } label: { SourceStar759() }
             .buttonStyle(.borderless)
             .accessibilityLabel("移出阅读库")
             .hit44(3)
         }
         .padding(.leading, S750(16)).padding(.trailing, S750(8))
-        .frame(height: S750(64)).contentShape(Rectangle())
+        .frame(height: S750(56)).contentShape(Rectangle())
     }
 
     @ViewBuilder private func row(_ f: ReadFolder) -> some View {
         if let s = sources.source(f.sourceId) {
             Group {
                 if f.dir?.isDir ?? true {
-                    NavigationLink(value: BrowseTarget(source: s, dir: f.dir)) { card(f, s) }
+                    NavigationLink(value: BrowseTarget(source: s, dir: f.dir, scope: .reading)) { card(f, s) }
                 } else {
                     card(f, s)
                 }
