@@ -86,6 +86,7 @@ struct FolderSetting: Codable, Equatable {
     var owner: String? = nil
 }
 
+@MainActor
 @Observable
 final class FolderKindStore {
     static let shared = FolderKindStore()
@@ -178,11 +179,11 @@ struct FolderKindPill: View {
     }
 
     var body: some View {
-        let explicitKind = store.explicit(folder).kind
-        let current = explicitKind != .auto ? explicitKind : (legacyKind ?? .auto)
-        let shown = current != .auto ? current : (inheritedKind ?? .auto)
-        let inherited = current == .auto && inheritedKind != nil
-        let other = shown.library == .audio || shown.library == .reading
+        let explicitKind: FolderKind = store.explicit(folder).kind
+        let current: FolderKind = explicitKind != .auto ? explicitKind : (legacyKind ?? .auto)
+        let shown: FolderKind = current != .auto ? current : (inheritedKind ?? .auto)
+        let inherited: Bool = current == .auto && inheritedKind != nil
+        let other: Bool = shown.library == .audio || shown.library == .reading
         Button { showSheet826 = true } label: {
             HStack(spacing: 4) {
                 Image(systemName: shown.symbol).font(.system(size: 12, weight: .semibold))
@@ -201,7 +202,7 @@ struct FolderKindPill: View {
             FolderKindSheet(folder: folder, scope: scope, subtitle: title, owners: owners,
                             current: current, ownerName: ownerName, ownerDisabled: other,
                             onPick: { pick825($0) }, onPickOwner: { pickOwner825($0) })
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sheetHeight827 = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { (h: CGFloat) in sheetHeight827 = h }
                 .presentationDetents([.height(sheetHeight827)])
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(38)

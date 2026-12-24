@@ -13,7 +13,7 @@ enum LocalFileImport821 {
         let rest = urls.filter { !YUELibrary.isSupported($0) }
         if !books.isEmpty { YUEBridge.library.importBooks(books) }
         // 复制移后台：安全作用域在复制期间逐个开/关（原 defer 在循环里要等函数结束才关）
-        let (copied, failed) = await Task.detached(priority: .userInitiated) { () -> (Int, Int) in
+        let (copied, failed): (Int, Int) = await Task.detached(priority: .userInitiated) { () -> (Int, Int) in
             var copied = 0, failed = 0
             let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             for url in rest {
