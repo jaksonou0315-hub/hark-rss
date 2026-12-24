@@ -1,3 +1,7 @@
+## 1.23.819 (1004)
+
+- 819 编译修复：LiveTVViews816 subRow818 加 @ViewBuilder（818 run 51402462595 opaque return）。含796–818全部。
+
 ## 1.23.818 (1003)
 
 - 818 全修自查796–816（High14/Medium27/Low）+编译修复（SettingsView注释吞参、MusicLG2 ink806）后出包。含796–817全部。锁定项不动：领奖台/749/794/用户数值/btnSkipMarks。未修明说：来源内搜索路由信号、CPWorkspaces旋转内部状态、直播PiP。真机验收见各分工报告。

@@ -627,7 +627,7 @@ struct LiveManage816: View {
         .dynamicTypeSize(.large)
     }
 
-    private func subRow818(_ s: LiveSubscription816) -> some View {
+    @ViewBuilder private func subRow818(_ s: LiveSubscription816) -> some View {
         let count = store.channels.filter { $0.subID == s.id }.count
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
