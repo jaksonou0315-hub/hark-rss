@@ -1,3 +1,7 @@
+## 1.23.820 (1005)
+
+- 820 隐患续修（818 残留复核确定项，布局/颜色/功能不变，锁定项不动：领奖台/749/794/用户数值/btnSkipMarks/音乐搜索 legacy）。直播：失败态统一出口释放 PlaybackFocus+清 NowPlaying，锁屏/页内播放键对失败 item 重播当前频道不 toggle 假死，claim（含直播/视频/同 owner 重 claim）清 interrupted；线路/直播菜单玻璃移 label 内。来源：currentRoute 暴露 SourceHubState.route820，来源›直播源内点搜索进直播搜索，文件源/服务器保持原口径（服务器无专属搜索页仍全局影视搜索，明说）；openSourceManager 改 pendingAddSource820 状态驱动消费（H9，不靠延时通知）。电子书：studyChrome sheet（详情菜单/编辑、书架菜单/Wi-Fi、目标）清继承底 110；胶囊偏移离页不清、返回与滚动一致。全局搜索详情路由补 dark/isWhitePage758=false 重置。直播性能：EPG 合并/去重/排序/建索引移后台、load 频道/节目单解码后台（loaded820 门自动刷新）、指南行预计算缓存、groups 缓存。H14：CPPlayerScreen 两 sheet+cover 改单一 presented820 枚举编排（单一 sheet(item:) 槽，弹幕保留 cover 形态共用枚举），队列 FIFO 不覆盖、restoring 改认领标记、延时改可取消兜底任务。SwipeBack：快照守卫加 overlay 展开检测（迷你展开/电台/播客/MenuGate 菜单）、节流丢弃改防抖重试（上限 10）、下层尺寸用 window bounds；藏底栏 safe area 跳变 overlay 盖法未真机验不改，明说。CPWorkspaces：弹幕/字幕搜索词、AI 草稿上提播放页，旋转不丢（字幕重建按词重搜）。未做明说：直播 PiP 不做；H2/H6 机制风险真机验不改；藏底栏跳变真机验。
+
 ## 1.23.819 (1004)
 
 - 819 编译修复：LiveTVViews816 subRow818 加 @ViewBuilder（818 run 51402462595 opaque return）。含796–818全部。

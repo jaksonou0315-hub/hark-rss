@@ -225,16 +225,13 @@ struct RootView: View {
     }
 
     /// 593 当前搜索归属（明确点搜索=媒体库搜索；文件源文件夹内=收藏文件搜索）
-    /// 818 来源内搜索口径未接完（明说）：来源›直播源/服务器/文件源根页点搜索
-    /// 仍进全局影视搜索。根因是根层拿不到来源子页 route——SourceHubState816
-    /// 只暴露 light（文件源/服务器同为 true、来源主页/直播源同为 false，
-    /// 两两不可分），且服务器无专属搜索页。接法：SourceHub816.swift 给
-    /// SourceHubState816 加 @Published route 并在 path 变化时写入，此处按
-    /// live→"live"、files→"favfiles"、servers→新建服务器搜索或保持 library。
-    /// 在此之前不拿 light 猜路由，免服务器页误进收藏文件搜索。
+    /// 820 来源内搜索按 route 分流：直播源内→直播搜索；文件源保持原口径
+    /// （文件夹内收藏文件搜索、根页全局影视搜索）；服务器无专属搜索页，
+    /// 保持原口径全局影视搜索（明说，不串频道、不猜路由）。
     private var searchMode593: String {
         if forceSearch593 { return "library" }
         if lastTab == 1 { return "live" }   // 816 直播 tab 搜索只搜直播频道
+        if lastTab == 2 && sourceHub816.route820 == .live { return "live" }   // 820 来源›直播源内只搜直播
         if lastTab == 2 && favSearch { return "favfiles" }   // 816 来源内文件源文件夹=收藏文件搜索
         if searchRadio { return "radio" }
         if searchPodcast { return "podcast" }
@@ -317,8 +314,10 @@ private struct RootHandlers569: ViewModifier {
                 if let t = n.object as? Int { forceSearch593 = (t == 4); tab = t; if t != 4 { lastTab = t } }   // 593 底栏点搜索必进搜索
             }
             .onReceive(NotificationCenter.default.publisher(for: .readingAddSource)) { _ in
-                tab = 2; lastTab = 2   // 816 阅读添加来源进来源页（再推文件源开添加面板）
-                ReadAfter.run(0.4) { NotificationCenter.default.post(name: .openSourceManager, object: nil) }
+                tab = 2; lastTab = 2   // 816 阅读添加来源进来源页
+                // 820 H9 状态驱动：置 pending 请求，来源页/文件源页挂载后消费，
+                // 不再 0.4s 延时发通知（慢挂载时通知丢失、面板不开）
+                SourceHubState816.shared.pendingAddSource820 = true
             }
             .modifier(RootTabChange569(tab: $tab, lastTab: $lastTab, favSearch: $favSearch,
                                        searchMusic: $searchMusic, searchRadio: $searchRadio,

@@ -186,6 +186,7 @@ struct EbookShelfView753: View {
             VStack(spacing: 0) { menu }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
+                .contentMargins(.bottom, 0, for: .scrollContent)   // 820 菜单 sheet 不继承 studyChrome 底 110
                 .dynamicTypeSize(.large)
                 .sheetSize623(.fit) { EbookMenuBg777() }   // 777 三点菜单统一图三纸纹暖米底（原白卡灰蓝底不匹配）
         }
@@ -898,7 +899,12 @@ struct YUEImportHandling: ViewModifier {
         alerts(intake(content))
             .overlay(alignment: .bottom) { progressBadge }
             .animation(.easeOut(duration: 0.2), value: library.importingCount)
-            .sheet(isPresented: $showWiFi) { YUEWiFiTransferView().dynamicTypeSize(.large).sheetSize623(.fixed) }
+            // 820 Wi-Fi sheet 清宿主 studyChrome 底 110（书架/首页共用此 modifier）
+            .sheet(isPresented: $showWiFi) {
+                YUEWiFiTransferView()
+                    .contentMargins(.bottom, 0, for: .scrollContent)
+                    .dynamicTypeSize(.large).sheetSize623(.fixed)
+            }
     }
 
     private func intake<V: View>(_ v: V) -> some View {

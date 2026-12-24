@@ -31,17 +31,36 @@ struct CPPlayerScreen: View {
     @State private var episodePage818 = 0
     @State private var subtitleSearch818 = ""
     @State private var danmakuSearch818 = ""
-    // 818 二级呈现编排：竖屏侧面板本身是 sheet，vm.sheet/showDanmakuSearch 同层呈现会被系统吞掉。
-    // 拦截后先收面板、等 sheet 落下再在播放页呈现，关闭后恢复原面板（状态已上提不丢）。
-    @State private var secondarySheet818: CPSheet?
-    @State private var secondaryCover818 = false
+    // 820 H14 单一呈现枚举编排：二级 sheet / 竖屏侧面板 sheet / 弹幕 cover 共用
+    // presented820 一个状态源，互斥由构造保证（原两 sheet + cover 三个独立状态
+    // 同层呈现会被系统吞、靠延时排队）。弹幕保留 fullScreenCover 形态（布局数值
+    // 不变），只与 sheet 共用同一枚举状态；sheet 走单一 sheet(item:)。
+    @State private var presented820: Presented820?
+    @State private var lastDismissed820: Presented820?   // onDismiss 无 item 参数，靠它认领
     @State private var returnPanel818: CPPlayerPanel?
-    @State private var pendingSecondary818: PendingSecondary818?
-    @State private var restoringPanel818 = false
-    @State private var secondaryTask818: Task<Void, Never>?
+    @State private var queue820: [PendingSecondary818] = []   // 820 排队 FIFO，原单 pending 会被后来的覆盖丢失
+    @State private var expectedRestore820: CPPlayerPanel?     // 820 恢复面板认领标记，替 restoringPanel 布尔+延时清（竞态）
+    @State private var fallbackTask820: Task<Void, Never>?    // 820 兜底延时任务，可取消（原延时无取消）
     // 818 旋转互斥：竖→横时 sheet 收起动画期间先藏横屏浮动，sheet onDismiss 后再显，不双显
     @State private var wasPortrait818: Bool?
     @State private var floatingSuppressed818 = false
+    // 820 CPWorkspaces 内部状态上提：旋转容器重建（竖 sheet ↔ 横浮动）不丢
+    @State private var danmakuCenterQuery820 = ""
+    @State private var subtitleCenterQuery820 = ""
+    @State private var aiDraft820 = ""
+
+    private enum Presented820: Identifiable, Equatable {
+        case secondary(CPSheet)
+        case sidePanel(CPPlayerPanel)
+        case danmakuCover
+        var id: String {
+            switch self {
+            case .secondary(let s): return "secondary-" + s.id
+            case .sidePanel(let p): return "side-" + p.id
+            case .danmakuCover: return "danmakuCover"
+            }
+        }
+    }
     @AppStorage("ctl.btnSub") private var btnSub818 = true
     @AppStorage("ctl.btnAudio") private var btnAudio818 = true
 
@@ -269,16 +288,17 @@ struct CPPlayerScreen: View {
                 wasPortrait818 = portrait
                 guard let was, was != portrait else { return }
                 if was && !portrait, let p = vm.activePanel, isSidePanel815(p) {
-                    // 竖→横：sheet 正在收起，先藏浮动，sheet onDismiss 后显示（兜底 0.6s 自解）
+                    // 竖→横：sheet 正在收起，先藏浮动，sheet onDismiss 后显示（兜底任务可取消）
                     floatingSuppressed818 = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { floatingSuppressed818 = false }
+                    scheduleFallback820 { floatingSuppressed818 = false; drainQueue820() }
                 }
-                if !was && portrait, (secondarySheet818 != nil || secondaryCover818),
+                if !was && portrait, presented820 != nil, presented820 != .sidePanel(vm.activePanel ?? .more),
                    let p = vm.activePanel, isSidePanel815(p) {
                     // 横→竖且二级页开着：侧面板 sheet 不能在二级页下同层呈现，先收面板、关二级页后恢复
                     returnPanel818 = p
                     vm.activePanel = nil
                 }
+                syncSideSheet820()   // 820 旋转后侧面板 sheet 与方向对齐（横收竖显，二级开着时不抢）
             }
         }
         .ignoresSafeArea()
@@ -310,7 +330,7 @@ struct CPPlayerScreen: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { vm.backend.applyFill(vm.fillMode, screen: vm.screenSize) }
         }
         .onDisappear {
-            secondaryTask818?.cancel()   // 818 二级呈现延时任务随页面走，不在已关页面上弹
+            fallbackTask820?.cancel()   // 820 兜底延时任务随页面走，不在已关页面上弹/恢复
             vm.backend.stop()
             if !CPPlayerScreen.switching { OrientationLock.set(.portrait, force: .portrait) }
         }
@@ -336,7 +356,10 @@ struct CPPlayerScreen: View {
         }
         // 818 新开面板定位（旋转/二级返回不走这里）：字幕/音频页签、选集季与当前集页
         .onChange(of: vm.activePanel) { _, panel in
-            guard !restoringPanel818, let panel else { return }
+            syncSideSheet820()
+            // 820 恢复原面板的这次变化认领掉，不重置页签/季/页（原 restoringPanel 布尔靠延时清有竞态）
+            if let panel, panel == expectedRestore820 { expectedRestore820 = nil; return }
+            guard let panel else { return }
             switch panel {
             case .subtitleSettings: panelTab818 = .subtitle
             case .audio: panelTab818 = .audio
@@ -352,67 +375,144 @@ struct CPPlayerScreen: View {
             default: break
             }
         }
-        .sheet(item: $secondarySheet818, onDismiss: { secondaryDismissed818() }) { s in
-            CPSheetContent(kind: s, vm: vm).sheetSize623(.fixed)
+        // 820 单一 sheet(item:)：二级 sheet 与竖屏侧面板 sheet 同一呈现槽，互斥不吞
+        .sheet(item: sheetBinding820, onDismiss: { presentedDismissed820() }) { presented in
+            switch presented {
+            case .secondary(let s):
+                CPSheetContent(kind: s, vm: vm).sheetSize623(.fixed)
+            case .sidePanel(let panel):
+                // 815 竖屏（iPad 竖屏同）：侧面板底部 sheet medium/large + musicSheetGlass；横屏走右侧浮动
+                sidePanel815(panel, width: nil)
+                    .presentationDetents([.medium, .large])
+                    .musicSheetGlass()
+            case .danmakuCover:
+                EmptyView()   // 弹幕走下方 cover，不进 sheet 槽
+            }
         }
-        // 815 竖屏（iPad 竖屏同）：侧面板改底部 sheet medium/large + musicSheetGlass；横屏走右侧浮动
-        .sheet(item: sideSheetBinding815, onDismiss: { floatingSuppressed818 = false }) { panel in
-            sidePanel815(panel, width: nil)
-                .presentationDetents([.medium, .large])
-                .musicSheetGlass()
-        }
-        .fullScreenCover(isPresented: $secondaryCover818, onDismiss: { secondaryDismissed818() }) {
+        .fullScreenCover(isPresented: danmakuCoverBinding820, onDismiss: { presentedDismissed820() }) {
             DanmakuSearchView(store: vm.danmaku) { vm.danmakuEnabled = true }
         }
     }
 
-    // MARK: 818 二级呈现编排（H14）
+    // MARK: 820 二级呈现编排（H14 单枚举）
 
     private var isPortrait818: Bool {
         vm.screenSize.width > 0 && vm.screenSize.height > vm.screenSize.width
     }
 
+    /// 820 sheet 槽绑定：只映射 secondary/sidePanel 两 case；用户下滑关闭回调 nil 时
+    /// 在此认领（记 lastDismissed + 竖屏侧面板同步关面板），onDismiss 再接续编排。
+    private var sheetBinding820: Binding<Presented820?> {
+        Binding(
+            get: {
+                guard let presented820 else { return nil }
+                switch presented820 {
+                case .secondary, .sidePanel: return presented820
+                case .danmakuCover: return nil
+                }
+            },
+            set: { v in
+                if let v { presented820 = v } else { dismissPresented820(userSwipe: true) }
+            }
+        )
+    }
+    private var danmakuCoverBinding820: Binding<Bool> {
+        Binding(
+            get: { presented820 == .danmakuCover },
+            set: { v in
+                if v { presented820 = .danmakuCover } else { dismissPresented820(userSwipe: true) }
+            }
+        )
+    }
+
+    /// 820 统一收呈现：记录被关的是谁供 onDismiss 认领；竖屏侧面板被下滑关时同步关面板，
+    /// 旋转到横屏的程序收 sheet 不关面板（横屏浮动接手）。
+    private func dismissPresented820(userSwipe: Bool) {
+        guard let cur = presented820 else { return }
+        lastDismissed820 = cur
+        presented820 = nil
+        if userSwipe, case .sidePanel = cur, isPortrait818 { vm.closePanel() }
+    }
+
+    /// 820 兜底延时（sheet onDismiss 万一不来时自解）：新调度/离页取消旧的，
+    /// 执行前复核状态，不再是无取消的裸 asyncAfter。
+    private func scheduleFallback820(_ action: @escaping @MainActor () -> Void) {
+        fallbackTask820?.cancel()
+        fallbackTask820 = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.6))
+            guard !Task.isCancelled else { return }
+            fallbackTask820 = nil
+            action()
+        }
+    }
+
     private func presentSecondary818(_ pending: PendingSecondary818) {
-        // 已有二级页开着（或正在延时呈现）：排队，关掉后接续，不同层叠呈现
-        guard secondarySheet818 == nil, !secondaryCover818, secondaryTask818 == nil else {
-            pendingSecondary818 = pending
+        guard presented820 == nil, queue820.isEmpty else {
+            // 已有呈现占槽：排队 FIFO（不覆盖丢失）。占槽的是竖屏侧面板 sheet 时
+            // 先收面板记恢复位，sheet onDismiss 后接续队首，不靠固定延时猜落下时刻。
+            queue820.append(pending)
+            if presented820 == nil {
+                scheduleFallback820 { floatingSuppressed818 = false; drainQueue820() }
+            } else if case .sidePanel(let p) = presented820 {
+                returnPanel818 = p
+                vm.closePanel()
+                dismissPresented820(userSwipe: false)
+                scheduleFallback820 { floatingSuppressed818 = false; drainQueue820() }
+            }
             return
         }
         if isPortrait818, let p = vm.activePanel, isSidePanel815(p) {
-            // 竖屏面板 sheet 占着呈现层：先收面板，等 sheet 落下（0.4s）再呈现，关后恢复
+            // 面板开着但 sheet 槽空（异常/刚旋转）：收面板后直接呈现，关后恢复
             returnPanel818 = p
             vm.closePanel()
-            secondaryTask818 = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(0.4))
-                secondaryTask818 = nil
-                guard !Task.isCancelled else { return }
-                showSecondary818(pending)
-            }
-        } else {
-            showSecondary818(pending)
         }
+        showSecondary818(pending)
     }
 
     private func showSecondary818(_ pending: PendingSecondary818) {
         switch pending {
-        case .sheet(let s): secondarySheet818 = s
-        case .danmakuCover: secondaryCover818 = true
+        case .sheet(let s): presented820 = .secondary(s)
+        case .danmakuCover: presented820 = .danmakuCover
         }
     }
 
-    private func secondaryDismissed818() {
-        if let pending = pendingSecondary818 {
-            pendingSecondary818 = nil
-            // 先接续排队的二级页，面板恢复等它关掉
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { presentSecondary818(pending) }
+    /// 820 呈现槽空了：先接续排队的二级页，队列空了才恢复原面板
+    private func drainQueue820() {
+        guard presented820 == nil else { return }
+        if !queue820.isEmpty {
+            showSecondary818(queue820.removeFirst())
             return
         }
         guard let p = returnPanel818 else { return }
         returnPanel818 = nil
-        restoringPanel818 = true
+        expectedRestore820 = vm.activePanel == p ? nil : p
         vm.activePanel = p
         vm.controlsVisible = true
-        DispatchQueue.main.async { restoringPanel818 = false }
+        syncSideSheet820()
+    }
+
+    private func presentedDismissed820() {
+        let dismissed = lastDismissed820
+        lastDismissed820 = nil
+        fallbackTask820?.cancel(); fallbackTask820 = nil
+        if let dismissed, case .sidePanel = dismissed {
+            floatingSuppressed818 = false   // 竖→横收 sheet 落定，横屏浮动可显
+        }
+        drainQueue820()
+    }
+
+    /// 820 侧面板 sheet 与方向/面板状态对齐：竖屏+侧面板开+槽空才占槽呈现；
+    /// 横屏或面板已关则收 sheet（不关面板本身，横屏浮动接手）；二级占槽时不抢。
+    private func syncSideSheet820() {
+        if case .sidePanel(let p) = presented820 {
+            if !isPortrait818 || vm.activePanel != p {
+                dismissPresented820(userSwipe: false)
+            }
+            return
+        }
+        guard presented820 == nil, isPortrait818,
+              let p = vm.activePanel, isSidePanel815(p) else { return }
+        presented820 = .sidePanel(p)
     }
 
     // MARK: 815 侧边面板（字幕与音频 / 弹幕 / AI / 选集 + 字幕/弹幕搜索中心）
@@ -422,20 +522,6 @@ struct CPPlayerScreen: View {
         case .subtitleSettings, .audio, .danmakuSettings, .ai, .episodes, .subtitles, .danmaku: return true
         default: return false
         }
-    }
-
-    private var sideSheetBinding815: Binding<CPPlayerPanel?> {
-        Binding(
-            get: {
-                guard let p = vm.activePanel, isSidePanel815(p),
-                      vm.screenSize.height > vm.screenSize.width, vm.screenSize.width > 0 else { return nil }
-                return p
-            },
-            set: { v in
-                // 旋转到横屏时 sheet 自动收起会回调 nil，此时不关面板（横屏浮动接手）
-                if v == nil, vm.screenSize.height > vm.screenSize.width { vm.closePanel() }
-            }
-        )
     }
 
     @ViewBuilder
@@ -453,19 +539,19 @@ struct CPPlayerScreen: View {
             }
         case .ai:
             PlayerSidePanel(title: "AI 助手", width: width, scrollsContent: false, onClose: { vm.closePanel() }) {
-                CPAIWatchAssistant(vm: vm, onClose: { vm.closePanel() })
+                CPAIWatchAssistant(vm: vm, onClose: { vm.closePanel() }, question: $aiDraft820)
                     .environment(\.cpPanelBare815, true)
             }
         case .episodes:
             CPEpisodeSidePanel(vm: vm, width: width, season: $episodeSeason818, page: $episodePage818)
         case .subtitles:
             PlayerSidePanel(title: "字幕搜索中心", width: width, scrollsContent: false, onClose: { vm.closePanel() }) {
-                CPSubtitleSearchCenter(vm: vm, onClose: { vm.closePanel() })
+                CPSubtitleSearchCenter(vm: vm, onClose: { vm.closePanel() }, query: $subtitleCenterQuery820)
                     .environment(\.cpPanelBare815, true)
             }
         case .danmaku:
             PlayerSidePanel(title: "弹幕搜索中心", width: width, scrollsContent: false, onClose: { vm.closePanel() }) {
-                CPDanmakuSearchCenter(vm: vm, store: vm.danmaku, onClose: { vm.closePanel() })
+                CPDanmakuSearchCenter(vm: vm, store: vm.danmaku, onClose: { vm.closePanel() }, query: $danmakuCenterQuery820)
                     .environment(\.cpPanelBare815, true)
             }
         default:
@@ -494,7 +580,9 @@ struct CPPlayerScreen: View {
                     .padding(.bottom, CPLayout.timelineGap)
                     .shadow(color: .black.opacity(0.5), radius: 4)
             }
-            CPPanelView(vm: vm, panel: panel, subtitleSearch818: $subtitleSearch818, danmakuSearch818: $danmakuSearch818)
+            CPPanelView(vm: vm, panel: panel, subtitleSearch818: $subtitleSearch818, danmakuSearch818: $danmakuSearch818,
+                        danmakuCenterQuery820: $danmakuCenterQuery820,
+                        subtitleCenterQuery820: $subtitleCenterQuery820, aiDraft820: $aiDraft820)
                 .padding(.leading, extraL)
                 .padding(.trailing, extraR)
                 .padding(.bottom, extraB)
@@ -527,7 +615,9 @@ struct CPPlayerScreen: View {
         let shape = RoundedRectangle(cornerRadius: CPLayout.menuCorner, style: .continuous)
         let origin = UnitPoint(x: size.width > 0 ? r.midX / size.width : 1,
                                y: size.height > 0 ? (above ? r.minY : r.maxY) / size.height : 1)
-        return CPPanelView(vm: vm, panel: panel, subtitleSearch818: $subtitleSearch818, danmakuSearch818: $danmakuSearch818)
+        return CPPanelView(vm: vm, panel: panel, subtitleSearch818: $subtitleSearch818, danmakuSearch818: $danmakuSearch818,
+                        danmakuCenterQuery820: $danmakuCenterQuery820,
+                        subtitleCenterQuery820: $subtitleCenterQuery820, aiDraft820: $aiDraft820)
             .frame(width: w, height: h, alignment: .top)
             .glass(in: shape, tint: .black.opacity(0.22))
             .overlay(shape.stroke(.white.opacity(0.13), lineWidth: 1))

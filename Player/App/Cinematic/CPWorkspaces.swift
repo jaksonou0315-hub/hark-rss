@@ -31,7 +31,8 @@ struct CPDanmakuSearchCenter: View {
     @ObservedObject var vm: CPPlayerViewModel
     @ObservedObject var store: DanmakuStore
     let onClose: () -> Void
-    @State private var query = ""
+    /// 820 搜索词上提播放页：旋转容器重建（竖 sheet ↔ 横浮动）不丢，onAppear 按词重算结果
+    @Binding var query: String
     @State private var source = "全部来源"
     @State private var sort = "时间顺序"
     @State private var blockedWords = ["剧透", "广告"]
@@ -261,7 +262,8 @@ struct CPSubtitleSearchCenter: View {
     let onClose: () -> Void
     /// 字幕面板里「搜索」带过来的关键词
     static var pendingQuery: String?
-    @State private var query = ""
+    /// 820 搜索词上提播放页：旋转不丢；重建后结果为空时按保留词自动重搜（见 onAppear）
+    @Binding var query: String
     @State private var language = "全部语言"
     @State private var kind = "全部类型"
     @State private var selectedResult: String?
@@ -396,6 +398,9 @@ struct CPSubtitleSearchCenter: View {
             } else if query.isEmpty, let c = vm.controller {
                 query = c.searchQuery
                 if SubtitleService.hasOnlineProvider { run() }
+            } else if !query.isEmpty, results.isEmpty, !searched {
+                // 820 旋转重建：词保留、结果已丢，按原词重搜恢复（不改搜索口径）
+                if SubtitleService.hasOnlineProvider { run() }
             }
         }
     }
@@ -446,7 +451,8 @@ struct CPAIChatMessage: Identifiable {
 struct CPAIWatchAssistant: View {
     @ObservedObject var vm: CPPlayerViewModel
     let onClose: () -> Void
-    @State private var question = ""
+    /// 820 AI 草稿上提播放页：旋转容器重建不丢未发送的问题
+    @Binding var question: String
     @State private var messages: [CPAIChatMessage] = [
         CPAIChatMessage(role: .assistant, text: "你好，我是你的 AI 观影助手。你可以问我剧情、人物关系、台词含义，也可以让我解释当前字幕。"),
         CPAIChatMessage(role: .assistant, text: "我会参考当前影片、集数和播放时间。涉及后续剧情时，你可以先告诉我是否允许剧透。")

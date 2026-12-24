@@ -49,11 +49,18 @@ struct LiveTVHome816: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAdd) { LiveSubEditor816(sub: nil) }
             .refreshable { await store.refreshAll() }   // 818 下拉刷新口径与菜单「刷新全部」一致
+            .onChange(of: store.loaded820) { _, loaded in
+                // 820 缓存解码落地后频道仍空且有订阅，才自动刷新（与 task 首判同一口径）
+                if loaded, store.channels.isEmpty, !store.subscriptions.isEmpty {
+                    Task { await store.refreshAll() }
+                }
+            }
             .onChange(of: store.groups) { _, gs in
                 if let g = group, !gs.contains(g) { group = nil }   // 818 当前分组被删/刷新没了，回到全部不空网格
             }
             .task {
-                if store.channels.isEmpty, !store.subscriptions.isEmpty { await store.refreshAll() }
+                // 820 本地缓存后台解码未完成时不误判空频道触发全量刷新
+                if store.loaded820, store.channels.isEmpty, !store.subscriptions.isEmpty { await store.refreshAll() }
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 60_000_000_000)
                     tick818 = Date()
@@ -92,8 +99,8 @@ struct LiveTVHome816: View {
                                 }
                             }
                             .frame(width: 40, height: 40).contentShape(Circle())
+                            .glass(in: Circle(), interactive: true)   // 820 玻璃移 label 内（照 StudyChrome，数值不变）
                         }
-                        .glass(in: Circle(), interactive: true)
                         .accessibilityLabel("直播菜单")
                     }
                     Spacer()
@@ -344,7 +351,21 @@ struct LiveGuide816: View {
     @ObservedObject private var store = LiveTVStore816.shared
     @State private var dayOffset = 0
     @State private var tick818 = Date()   // 818 正在播/进度随时间推进
+    /// 820 指南行预计算缓存：原 body 每次求值全频道 filter 当日节目（tick 每分钟+滚动重绘都扫）
+    @State private var rows820: [GuideRow820] = []
+    private struct GuideRow820: Identifiable {
+        let channel: LiveChannel816
+        let list: [LiveProgram816]
+        var id: String { channel.id }
+    }
     private var day: Date { Calendar.current.date(byAdding: .day, value: dayOffset, to: tick818) ?? tick818 }
+    private func recomputeRows820() {
+        let d = day
+        rows820 = store.channels.compactMap { c in
+            let list = store.programs(for: c, day: d)
+            return list.isEmpty ? nil : GuideRow820(channel: c, list: list)
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -385,12 +406,8 @@ struct LiveGuide816: View {
                     }
                     .frame(maxWidth: .infinity).padding(.top, 60)
                 } else {
-                    // 818 索引查询 + 只构建有节目的行；选日无节目明说不空白
-                    let rows818: [(LiveChannel816, [LiveProgram816])] = store.channels.compactMap { c in
-                        let list = store.programs(for: c, day: day)
-                        return list.isEmpty ? nil : (c, list)
-                    }
-                    if rows818.isEmpty {
+                    // 820 行走预计算缓存（recomputeRows820 在选日/频道/节目单变化时跑）；选日无节目明说不空白
+                    if rows820.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "calendar").font(.system(size: 36))
                                 .foregroundStyle(.white.opacity(0.5))
@@ -401,7 +418,7 @@ struct LiveGuide816: View {
                         }
                         .frame(maxWidth: .infinity).padding(.top, 50)
                     } else {
-                        ForEach(rows818, id: \.0.id) { row in guideRow(row.0, row.1) }
+                        ForEach(rows820) { row in guideRow(row.channel, row.list) }
                     }
                 }
                 Color.clear.frame(height: 90)
@@ -415,11 +432,16 @@ struct LiveGuide816: View {
         .navigationBarTitleDisplayMode(.inline)
         .dynamicTypeSize(.large)
         .task {
+            recomputeRows820()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
                 tick818 = Date()
+                recomputeRows820()   // 820 跨午夜选日基准变了才真正换行，平时同结果
             }
         }
+        .onChange(of: dayOffset) { _, _ in recomputeRows820() }
+        .onChange(of: store.channels) { _, _ in recomputeRows820() }
+        .onChange(of: store.programs) { _, _ in recomputeRows820() }
     }
 
     private func guideRow(_ c: LiveChannel816, _ list: [LiveProgram816]) -> some View {

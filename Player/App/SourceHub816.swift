@@ -5,16 +5,17 @@ import SwiftUI
 // SourcesView(.servers) 内嵌本栈、直播源 LiveManage816）。
 // 只是入口壳层，不改三页内部功能与数据。
 
-extension Notification.Name {
-    /// 816 来源页收到 openSourceManager 后推入文件源再转发，文件源页据此开添加面板
-    static let openSourceManager816 = Notification.Name("openSourceManager816")
-}
-
 @MainActor
 final class SourceHubState816: ObservableObject {
     static let shared = SourceHubState816()
     /// 当前是否压在白底子页（文件源/服务器）上，根迷你条据此翻深字
     @Published var light = false
+    /// 820 来源内当前子页 route（nil=来源主页）：根层搜索据此分流，
+    /// 直播源内点搜索进直播搜索，不再串全局影视搜索
+    @Published var route820: SourceHubRoute816?
+    /// 820 待消费的「打开添加来源」请求（状态驱动，H9）：阅读添加来源等入口置 true，
+    /// 来源页据此切文件源、文件源页挂载后消费开添加面板；不再靠延时通知，慢挂载不丢失
+    @Published var pendingAddSource820 = false
 }
 
 enum SourceHubRoute816: Hashable { case files, servers, live }
@@ -24,6 +25,7 @@ struct SourceHub816: View {
     @ObservedObject private var favs = FolderFavorites.shared
     @ObservedObject private var live = LiveTVStore816.shared
     @ObservedObject private var addCenter705 = AddResultCenter705.shared   // 818 文件源里加服务器的后续由壳层接
+    @ObservedObject private var hubState820 = SourceHubState816.shared   // 820 观察 pending 请求变化（onChange 需视图被失效才触发）
     @State private var path = NavigationPath()   // 无类型路径：内嵌页的 BrowseTarget/SourceRoute 才能同栈推入
     @State private var currentRoute816: SourceHubRoute816?
 
@@ -74,15 +76,16 @@ struct SourceHub816: View {
             }
             .onChange(of: path.count) { _, n in
                 if n == 0 { currentRoute816 = nil }
-                SourceHubState816.shared.light = n > 0 && (currentRoute816 == .files || currentRoute816 == .servers)
+                syncHubState820()
             }
-            .onReceive(NotificationCenter.default.publisher(for: .openSourceManager)) { _ in
-                // 阅读添加来源等旧入口：818 无论当前在哪一页/多深，都退回文件源根再转发开添加面板
-                path = NavigationPath([SourceHubRoute816.files])
-                currentRoute816 = .files
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
-                    NotificationCenter.default.post(name: .openSourceManager816, object: nil)
-                }
+            // 820 H9 状态驱动消费：请求置位时（或本页挂载时已有请求）切到文件源根，
+            // 请求本身留给文件源页消费开添加面板，不清、不靠延时通知
+            .onChange(of: hubState820.pendingAddSource820) { _, pending in
+                if pending { openFilesForAdd820() }
+            }
+            .onAppear {
+                syncHubState820()
+                if hubState820.pendingAddSource820 { openFilesForAdd820() }
             }
             // 818 文件源里添加 Emby/Jellyfin 后点「浏览」：服务器页未挂载时请求无人消费，
             // 壳层在此切到服务器页并推入该服务器根目录，不再丢失后续
@@ -91,7 +94,7 @@ struct SourceHub816: View {
             // 818 文件源里加服务器成功/重复的 toast：不在服务器页时由壳层弹（在服务器页由该页弹，不双弹）
             .addResultToast705(serverToastBinding818) { r in
                 if let id = r.sourceID, let s = store.source(id), s.kind.isMediaServer {
-                    currentRoute816 = .servers
+                    currentRoute816 = .servers; syncHubState820()
                     var p = NavigationPath()
                     p.append(SourceHubRoute816.servers)
                     p.append(BrowseTarget(source: s, dir: nil))
@@ -103,10 +106,22 @@ struct SourceHub816: View {
         .preferredColorScheme(.dark)
     }
 
+    /// 820 route/light 同步到根层可读状态（搜索分流 + 迷你条深浅字）
+    private func syncHubState820() {
+        SourceHubState816.shared.route820 = path.isEmpty ? nil : currentRoute816
+        SourceHubState816.shared.light = !path.isEmpty
+            && (currentRoute816 == .files || currentRoute816 == .servers)
+    }
+    private func openFilesForAdd820() {
+        // 无论当前在哪一页/多深，都退回文件源根；pending 由文件源页消费
+        currentRoute816 = .files
+        path = NavigationPath([SourceHubRoute816.files])
+        syncHubState820()
+    }
     private func consumeBrowse818(_ id: UUID?) {
         guard let id, let s = store.source(id), s.kind.isMediaServer else { return }
         addCenter705.browseRequest705 = nil
-        currentRoute816 = .servers
+        currentRoute816 = .servers; syncHubState820()
         var p = NavigationPath()
         p.append(SourceHubRoute816.servers)
         p.append(BrowseTarget(source: s, dir: nil))
@@ -137,7 +152,7 @@ struct SourceHub816: View {
     private func card(icon: String, colors: [Color], title: String, subtitle: String,
                       route: SourceHubRoute816, dot: Color? = nil,
                       badge: String? = nil) -> some View {
-        Button { currentRoute816 = route; path.append(route) } label: {
+        Button { currentRoute816 = route; path.append(route); syncHubState820() } label: {
             HStack(spacing: 18) {
                 Image(systemName: icon).font(.system(size: 34, weight: .medium))
                     .foregroundStyle(.white)

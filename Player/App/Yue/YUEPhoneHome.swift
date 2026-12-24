@@ -103,7 +103,11 @@ struct YUEPhoneHome: View {
             }
         }
         .modifier(YUEImportHandling(importing: $importing, showWiFi: $showWiFi))
-        .sheet(isPresented: $editingGoal) { YUEGoalSettings().dynamicTypeSize(.large) }   // 726 fit 奶油底在 YUEGoalSettings 内统一
+        .sheet(isPresented: $editingGoal) {
+            YUEGoalSettings()
+                .contentMargins(.bottom, 0, for: .scrollContent)   // 820 目标 sheet 不继承 studyChrome 底 110
+                .dynamicTypeSize(.large)
+        }   // 726 fit 奶油底在 YUEGoalSettings 内统一
         .onAppear {
             library.objectWillChange.send()
             // 818 空态不走滚动上报：滚后删空/空态进页时偏移残留会把胶囊顶出屏点不到，空态上报 0
@@ -112,7 +116,9 @@ struct YUEPhoneHome: View {
         .onChange(of: library.books.isEmpty) { _, empty in
             if empty { resetScroll818() }   // 818 滚后删空同上，胶囊回顶
         }
-        .onDisappear { resetScroll818() }   // 818 分屏切 iPad/推子页/退出时不留残留偏移（回主页滚动一动即按真实偏移恢复）
+        // 820 离页不清偏移：推子页胶囊由 atRoot 标记藏、滚动位置保活，
+        // 返回时胶囊偏移与滚动位置一致（原 onDisappear 清零致返回胶囊回顶压内容、
+        // 滚动一动才跳回）。真退出重进由 ReadingChannel 首次呈现清零、尺寸类切换清零兜底。
         .alert("从阅读库移除《\(pendingRemove737?.title ?? "")》？", isPresented: Binding(
             get: { pendingRemove737 != nil },
             set: { if !$0 { pendingRemove737 = nil } })) {

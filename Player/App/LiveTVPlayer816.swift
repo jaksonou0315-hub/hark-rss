@@ -118,11 +118,14 @@ struct LivePlayer816: View {
                                 }
                             }
                         } label: {
+                            // 820 玻璃移 label 内（照 StudyChrome GlassCircleLabel 写法，数值不变）：
+                            // 挂 Menu 本体时玻璃会盖到菜单呈现层/不随 label 命中区
                             Text("线路 \(lineIndex + 1)").font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 14).frame(height: 34)
+                                .contentShape(Capsule())
+                                .glass(in: Capsule(), interactive: true)
                         }
-                        .glass(in: Capsule(), interactive: true)
                     }
                 }
                 Spacer()
@@ -245,6 +248,15 @@ final class LiveEngine816: ObservableObject {
     @Published var state: State816 = .idle
     @Published var player: AVPlayer?
     var isPlaying: Bool { state == .playing }
+    /// 820 失败态（PlaybackFocus 失败释放后遥控放行判定）
+    var isFailed820: Bool { if case .failed = state { return true }; return false }
+    /// 820 统一失败出口：置失败态 + 停卡死计时 + 释放 PlaybackFocus 并清 NowPlaying，
+    /// 不再占着锁屏/遥控让别的播放者被挡；重播走 playCurrent 重新 claim
+    private func fail820(_ msg: String) {
+        cancelStall818()
+        state = .failed(msg)
+        PlaybackFocus.shared.releaseLive(self)
+    }
     /// 818 锁屏上下频道 / 播放键无 player 时回调页面（切频道、重播当前频道）
     var onStep818: ((Int) -> Void)?
     var onResumeRequest818: (() -> Void)?
@@ -273,13 +285,13 @@ final class LiveEngine816: ObservableObject {
         line818 = idx
         triedLines818.insert(idx)
         guard c.urls.indices.contains(idx), let url = URL(string: c.urls[idx]) else {
-            state = .failed("这个频道没有可用的播放地址"); return
+            fail820("这个频道没有可用的播放地址"); return
         }
         let scheme = (url.scheme ?? "").lowercased()
         guard scheme == "http" || scheme == "https" else {
             // 818 本线不支持就试下一条备线，全不支持才明说
             if !tryNextLine818() {
-                state = .failed("系统内核不支持 \(scheme.uppercased()) 直播流，只支持 HLS / HTTP 流")
+                fail820("系统内核不支持 \(scheme.uppercased()) 直播流，只支持 HLS / HTTP 流")
             }
             return
         }
@@ -301,8 +313,7 @@ final class LiveEngine816: ObservableObject {
                 case .failed:
                     // 818 主线失败自动切备线，备线都试完才报错
                     if !self.tryNextLine818() {
-                        self.state = .failed("播放失败：\(item.error?.localizedDescription ?? "流不可用或格式不受支持")")
-                        self.updateNowPlaying818()
+                        self.fail820("播放失败：\(item.error?.localizedDescription ?? "流不可用或格式不受支持")")
                     }
                 default: break
                 }
@@ -347,8 +358,7 @@ final class LiveEngine816: ObservableObject {
             try? await Task.sleep(nanoseconds: 15_000_000_000)
             guard let self, !Task.isCancelled, self.state == .loading else { return }
             if !self.tryNextLine818() {
-                self.state = .failed("直播流长时间无数据，点重试或换一条线路")
-                self.updateNowPlaying818()
+                self.fail820("直播流长时间无数据，点重试或换一条线路")
             }
         }
     }
@@ -363,6 +373,8 @@ final class LiveEngine816: ObservableObject {
     }
 
     func toggle() {
+        // 820 失败 item 的 player 还在但已死：toggle 只会假死，走重播当前频道（同页内播放键口径）
+        if isFailed820 { onResumeRequest818?(); return }
         guard let p = player else { onResumeRequest818?(); return }   // 818 无 player 时重播，不假死
         if p.timeControlStatus == .playing || p.timeControlStatus == .waitingToPlayAtSpecifiedRate {
             p.pause(); state = .paused; cancelStall818(); updateNowPlaying818()
@@ -379,10 +391,11 @@ final class LiveEngine816: ObservableObject {
     }
     func resumeFromFocus818() {
         guard PlaybackFocus.shared.owner == .live else { return }
-        if player == nil { onResumeRequest818?() } else if state == .paused { toggle() }
+        if player == nil || isFailed820 { onResumeRequest818?() } else if state == .paused { toggle() }
     }
     func remotePlay818() {
-        if player == nil { onResumeRequest818?() }
+        // 820 锁屏播放键对失败 item 重播当前频道，不 toggle 死 item
+        if player == nil || isFailed820 { onResumeRequest818?() }
         else if state == .paused { toggle() }
     }
     func remoteToggle818() { toggle() }
@@ -422,6 +435,7 @@ final class LiveEngine816: ObservableObject {
             state = .idle
             channel818 = nil
             PlaybackFocus.shared.releaseLive(self)
+            PlaybackFocus.shared.clearLive820(self)   // 820 离页清失败态保留的遥控引用
         }
     }
 }

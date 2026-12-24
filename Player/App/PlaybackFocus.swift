@@ -34,6 +34,7 @@ final class PlaybackFocus {
     /// o 开始出声：让出其它播放者
     func claim(_ o: Owner) {
         releaseWork?.cancel(); releaseWork = nil
+        interrupted = .none   // 820 新播放者（含直播/视频）claim 即作废旧中断恢复，同 owner 重 claim 也清
         guard o != owner else { return }
         owner = o
         if o != .video {
@@ -43,7 +44,6 @@ final class PlaybackFocus {
         if o != .live { live?.pauseForFocus818() }   // 818 音乐/视频/朗读 claim 时直播暂停，不再双播
         if o != .music { MusicPlayer.shared.yieldFocus() }
         if o != .speech { ReadingSpeech.shared.yieldFocus(); YUENarrator.yieldFocus() }   // 1.23.254 阅的听书也让出
-        if o != .video && o != .live { interrupted = .none }
         configureCommands()
     }
 
@@ -63,8 +63,14 @@ final class PlaybackFocus {
     }
     func releaseLive(_ engine: LiveEngine816) {
         guard owner == .live, live === engine else { return }
-        live = nil
+        // 820 失败态释放焦点+清 NowPlaying（release 内清），但保留引擎引用：
+        // 锁屏播放键仍可达失败引擎走重播当前频道，不 toggle 假死；离页 stop 时 clearLive820 清引用
+        if !engine.isFailed820 { live = nil }
         release(.live)
+    }
+    /// 820 直播页离页/停播：无论当前 owner 是谁都清引擎引用，失败态遥控不再指向已离页引擎
+    func clearLive820(_ engine: LiveEngine816) {
+        if live === engine { live = nil }
     }
 
     func release(_ o: Owner) {
@@ -139,7 +145,10 @@ final class PlaybackFocus {
             cmd.addTarget { _ in
                 MainActor.assumeIsolated {
                     let f = PlaybackFocus.shared
-                    guard f.owner == .live, let l = f.live else { return .noActionableNowPlayingItem }
+                    // 820 失败态已释放焦点（owner none、NowPlaying 已清）：播放/切换键仍放行到失败引擎重播，
+                    // 但别的播放者已 claim（owner 非 live/none）时不抢遥控
+                    guard let l = f.live, f.owner == .live || (f.owner == .none && l.isFailed820)
+                    else { return .noActionableNowPlayingItem }
                     act(l)
                     return .success
                 }

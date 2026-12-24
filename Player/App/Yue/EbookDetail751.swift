@@ -122,10 +122,12 @@ struct EbookDetailView751: View {
         .sheet(isPresented: $showOptions) {
             // 三点菜单走 623 fit（高度贴内容），不再手写 330 定高
             optionsSheet(b)
+                .contentMargins(.bottom, 0, for: .scrollContent)   // 820 sheet 不继承 studyChrome 底 110
                 .sheetSize623(.fit) { EbookMenuBg777() }   // 777 三点菜单统一图三纸纹暖米底（原灰毛玻璃底不匹配）
         }
         .sheet(isPresented: $showEdit) {
             YUEEditBookInfoView(book: current).environmentObject(library)
+                .contentMargins(.bottom, 0, for: .scrollContent)   // 820 编辑 sheet 清宿主 110（其内键盘边距自设不受影响）
                 .dynamicTypeSize(.large).sheetSize623(.large)
         }
         .task(id: b.id) { await loadFileSize751(b) }

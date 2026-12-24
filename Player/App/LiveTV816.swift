@@ -39,7 +39,9 @@ struct LiveProgram816: Codable, Hashable {
 final class LiveTVStore816: ObservableObject {
     static let shared = LiveTVStore816()
     @Published private(set) var subscriptions: [LiveSubscription816] = []
-    @Published private(set) var channels: [LiveChannel816] = []
+    @Published private(set) var channels: [LiveChannel816] = [] {
+        didSet { groupsCache820 = nil }
+    }
     @Published private(set) var favorites: Set<String> = []
     @Published private(set) var recents: [String] = []        // channel id，最近在前
     @Published private(set) var programs: [LiveProgram816] = []
@@ -47,6 +49,9 @@ final class LiveTVStore816: ObservableObject {
     @Published var refreshing: Set<UUID> = []
     @Published var refreshingEPG = false
     @Published private(set) var epgLastError818: String? = nil   // 818 EPG 刷新失败保留旧表并明说
+    /// 820 本地缓存后台解码完成（频道/节目单）：完成前不触发自动刷新、不闪空态判定
+    @Published private(set) var loaded820 = false
+    private var groupsCache820: [String]?   // 820 分组缓存，channels 变化时失效
     /// 818 EPG 索引：channelKey -> 按 start 排序的节目；display-name -> key（重名歧义不猜，剔除）
     private var programsByKey818: [String: [LiveProgram816]] = [:]
     private var epgKeyByName818: [String: String] = [:]
@@ -58,20 +63,37 @@ final class LiveTVStore816: ObservableObject {
 
     // MARK: 持久化（独立键，不碰其他频道数据）
     private func load() {
+        // 820 小数据（订阅/收藏/最近）同步读；频道/节目单大 JSON 解码+去重+建索引移后台，
+        // 首次进直播/来源页不再主线程卡解码。后台结果回主线程赋值，期间已有新数据
+        // （刷新/添加先到）则不覆盖，收藏/最近在频道落地后再 prune。
         if let data = d.data(forKey: "live816.subs"),
            let v = try? JSONDecoder().decode([LiveSubscription816].self, from: data) { subscriptions = v }
-        if let data = d.data(forKey: "live816.channels"),
-           let v = try? JSONDecoder().decode([LiveChannel816].self, from: data) { channels = v }
         favorites = Set(d.stringArray(forKey: "live816.favs") ?? [])
         recents = d.stringArray(forKey: "live816.recents") ?? []
-        if let data = d.data(forKey: "live816.epg"),
-           let v = try? JSONDecoder().decode([LiveProgram816].self, from: data) { programs = v }
-        if let data = d.data(forKey: "live816.epgNames"),
-           let v = try? JSONDecoder().decode([String: String].self, from: data) { epgNames = v }
-        channels = Self.dedupeChannels818(channels)
-        programs = Self.dedupePrograms818(programs)
-        rebuildEPGIndex818()
-        pruneOrphans818()   // 818 历史悬空收藏/最近清掉，不再占位
+        let channelsData = d.data(forKey: "live816.channels")
+        let epgData = d.data(forKey: "live816.epg")
+        let namesData = d.data(forKey: "live816.epgNames")
+        Task { @MainActor [weak self] in
+            let decoded = await Task.detached(priority: .userInitiated) {
+                let ch = channelsData.flatMap { try? JSONDecoder().decode([LiveChannel816].self, from: $0) } ?? []
+                let pr = epgData.flatMap { try? JSONDecoder().decode([LiveProgram816].self, from: $0) } ?? []
+                let nm = namesData.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+                let channels = LiveTVStore816.dedupeChannels818(ch)
+                let programs = LiveTVStore816.dedupePrograms818(pr)
+                let index = LiveTVStore816.buildEPGIndex820(programs: programs, names: nm)
+                return (channels, programs, nm, index)
+            }.value
+            guard let self else { return }
+            if self.channels.isEmpty { self.channels = decoded.0 }
+            if self.programs.isEmpty {
+                self.programs = decoded.1
+                self.epgNames = decoded.2
+                self.programsByKey818 = decoded.3.byKey
+                self.epgKeyByName818 = decoded.3.byName
+            }
+            self.pruneOrphans818()   // 818 历史悬空收藏/最近清掉，不再占位
+            self.loaded820 = true
+        }
     }
     // 818 编码+落盘移后台串行队列（快照值类型，顺序入队最后一份胜出）
     private func saveSubs() {
@@ -90,7 +112,8 @@ final class LiveTVStore816: ObservableObject {
         }
     }
     /// 818 同 id 频道合并线路（多订阅/重复行不再 ForEach id 冲突）
-    static func dedupeChannels818(_ list: [LiveChannel816]) -> [LiveChannel816] {
+    /// 820 nonisolated：后台解码/EPG 合并时在 detached 任务里跑，不占主线程
+    nonisolated static func dedupeChannels818(_ list: [LiveChannel816]) -> [LiveChannel816] {
         var out: [LiveChannel816] = []; var idx: [String: Int] = [:]
         for c in list {
             if let i = idx[c.id] {
@@ -100,20 +123,27 @@ final class LiveTVStore816: ObservableObject {
         }
         return out
     }
-    static func dedupePrograms818(_ list: [LiveProgram816]) -> [LiveProgram816] {
+    nonisolated static func dedupePrograms818(_ list: [LiveProgram816]) -> [LiveProgram816] {
         var seen = Set<String>(); var out: [LiveProgram816] = []
         for p in list where seen.insert(p.stableID818).inserted { out.append(p) }
         return out
     }
-    private func rebuildEPGIndex818() {
-        programsByKey818 = Dictionary(grouping: programs, by: \.channelKey)
+    /// 820 EPG 索引构建抽纯函数（nonisolated）：load/刷新都在后台算好再回主线程赋值
+    nonisolated static func buildEPGIndex820(programs: [LiveProgram816], names: [String: String])
+        -> (byKey: [String: [LiveProgram816]], byName: [String: String]) {
+        let byKey = Dictionary(grouping: programs, by: \.channelKey)
             .mapValues { $0.sorted { $0.start < $1.start } }
         var byName: [String: String] = [:]; var ambiguous = Set<String>()
-        for (k, name) in epgNames {
+        for (k, name) in names {
             if let old = byName[name], old != k { ambiguous.insert(name) } else { byName[name] = k }
         }
         for n in ambiguous { byName.removeValue(forKey: n) }
-        epgKeyByName818 = byName
+        return (byKey, byName)
+    }
+    private func rebuildEPGIndex818() {
+        let index = Self.buildEPGIndex820(programs: programs, names: epgNames)
+        programsByKey818 = index.byKey
+        epgKeyByName818 = index.byName
     }
     /// 818 收藏/最近只留仍存在的频道（删订阅/刷新换 id 后不悬空）
     private func pruneOrphans818() {
@@ -143,8 +173,11 @@ final class LiveTVStore816: ObservableObject {
     }
 
     var groups: [String] {
+        // 820 缓存：原每次 body 求值全频道扫一遍判重；channels didSet 失效
+        if let groupsCache820 { return groupsCache820 }
         var seen: [String] = []
         for c in channels where !seen.contains(c.group) { seen.append(c.group) }
+        groupsCache820 = seen
         return seen
     }
     func channels(in group: String?) -> [LiveChannel816] {
@@ -290,19 +323,29 @@ final class LiveTVStore816: ObservableObject {
             return
         }
         epgLastError818 = okCount < urls.count ? "部分节目单刷新失败，已合并可用数据" : nil
-        // 只留昨天到后天，防节目表无限涨
-        let lo = Date().addingTimeInterval(-86400), hi = Date().addingTimeInterval(3 * 86400)
-        var merged = allPrograms
-        if okCount < urls.count {
-            // 818 部分失败：旧表中未被新数据覆盖的节目保留，不因一个源挂了丢整表
-            let freshIDs = Set(allPrograms.map(\.stableID818))
-            merged.append(contentsOf: programs.filter { !freshIDs.contains($0.stableID818) })
-            allNames.merge(epgNames) { a, _ in a }
-        }
-        programs = Self.dedupePrograms818(merged.filter { $0.stop > lo && $0.start < hi })
-            .sorted { $0.start < $1.start }
-        epgNames = allNames
-        rebuildEPGIndex818()
+        // 820 合并/去重/排序/建索引移后台（大节目单原在主线程全量跑，刷新时卡界面）；
+        // 只留昨天到后天，防节目表无限涨。部分失败保留旧表未覆盖节目（818 口径不变）。
+        let oldPrograms = programs, oldNames = epgNames
+        let partial = okCount < urls.count
+        let freshPrograms = allPrograms, freshNames = allNames
+        let built = await Task.detached(priority: .userInitiated) {
+            let lo = Date().addingTimeInterval(-86400), hi = Date().addingTimeInterval(3 * 86400)
+            var merged = freshPrograms
+            var names = freshNames
+            if partial {
+                let freshIDs = Set(freshPrograms.map(\.stableID818))
+                merged.append(contentsOf: oldPrograms.filter { !freshIDs.contains($0.stableID818) })
+                names.merge(oldNames) { a, _ in a }
+            }
+            let programs = LiveTVStore816.dedupePrograms818(
+                merged.filter { $0.stop > lo && $0.start < hi }).sorted { $0.start < $1.start }
+            let index = LiveTVStore816.buildEPGIndex820(programs: programs, names: names)
+            return (programs, names, index)
+        }.value
+        programs = built.0
+        epgNames = built.1
+        programsByKey818 = built.2.byKey
+        epgKeyByName818 = built.2.byName
         saveEPG()
     }
 

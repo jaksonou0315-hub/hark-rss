@@ -52,6 +52,7 @@ final class SwipeBack813Store: ObservableObject {
     var captureEnabled818 = true
     private var lastCapture818 = Date.distantPast
     private var pending818: DispatchWorkItem?
+    private var retryCount820 = 0   // 820 守卫挡下后的防抖重试计数（上限防长开弹窗时空转）
     private weak var touchWindow818: UIWindow?
     private var touchObserver818: TouchObserver818?
 
@@ -59,14 +60,35 @@ final class SwipeBack813Store: ObservableObject {
     /// （键盘入镜会成下层鬼影）。818 降采样：长边封顶 1400px（原整窗
     /// @3x 约 15MB，现约 4MB），下层有暗幕、略糊不可见；0.5s 节流，
     /// 周期/触摸防抖/切 tab 多路触发不叠抓。
-    func capture813() {
-        guard captureEnabled818, !dragging818,
-              Date().timeIntervalSince(lastCapture818) > 0.5 else { return }
+    func capture813() { capture820(retry: false) }
+
+    /// 820 节流/守卫挡下不再直接丢弃：防抖重试（节流等满间隔、弹窗/键盘/overlay
+    /// 等其收起），上限 10 次约 7 秒，之后靠根层周期抓取兜底。搜索 tab 内
+    /// （captureEnabled818=false）不重试，绝不把搜索页抓成下层。
+    private func capture820(retry: Bool) {
+        guard captureEnabled818 else { return }
+        if !retry { retryCount820 = 0 }
+        let since = Date().timeIntervalSince(lastCapture818)
+        if dragging818 || since <= 0.5 {
+            scheduleRetry820(delay: dragging818 ? 0.7 : max(0.05, 0.55 - since))
+            return
+        }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let win = scenes.flatMap(\.windows).first(where: \.isKeyWindow),
-              win.rootViewController?.presentedViewController == nil else { return }
-        if let fr = TapBlank801View.firstResponder801(), fr is UITextField || fr is UITextView { return }
+              win.rootViewController?.presentedViewController == nil else {
+            scheduleRetry820(delay: 0.7); return
+        }
+        // 820 overlay 展开检测：迷你播放器展开/电台播客全屏页/自绘底部菜单（MenuGate）
+        // 开着时不抓，展开态入镜会成搜索下层鬼影；等收起后重试抓干净的上一 tab
+        if MusicExpand.shared.isOpen || MusicExpand.shared.radioOpen
+            || MusicExpand.shared.podcastOpen || MenuGate.isOpen {
+            scheduleRetry820(delay: 0.7); return
+        }
+        if let fr = TapBlank801View.firstResponder801(), fr is UITextField || fr is UITextView {
+            scheduleRetry820(delay: 0.7); return
+        }
         installTouchObserver818(on: win)
+        retryCount820 = 0
         lastCapture818 = Date()
         let format = UIGraphicsImageRendererFormat()
         format.scale = min(2, 1400 / max(win.bounds.width, win.bounds.height))
@@ -80,6 +102,15 @@ final class SwipeBack813Store: ObservableObject {
     func scheduleCapture818(delay: Double = 0.7) {
         pending818?.cancel()
         let work = DispatchWorkItem { [weak self] in Task { @MainActor in self?.capture813() } }
+        pending818 = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func scheduleRetry820(delay: Double) {
+        guard retryCount820 < 10 else { return }
+        retryCount820 += 1
+        pending818?.cancel()
+        let work = DispatchWorkItem { [weak self] in Task { @MainActor in self?.capture820(retry: true) } }
         pending818 = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
@@ -143,6 +174,9 @@ struct SearchSwipeBack518: ViewModifier {
             // 818 拖动时藏真实底栏（含 iOS 26 底部搜索框），只留快照底栏，
             // 消双影；滑出切 tab / 回弹落定后由 token 延时恢复，无闪。
             // 导航栏不藏（藏了内容顶 inset 跳变），标题静止待真机看。
+            // 820 藏底栏 safe area 跳变评估：改 overlay 盖底栏区无法确认能盖住
+            // iOS 26 系统浮动底栏（系统 chrome 层级在内容 overlay 之上与否未真机验），
+            // 贸然改可能双影复发；本批保持藏底栏，跳变幅度待真机验后再定。
             core813(content)
                 .toolbarVisibility(store813.dragging818 ? .hidden : .automatic, for: .tabBar)
         } else {
@@ -286,7 +320,9 @@ struct SearchSwipeBack518: ViewModifier {
         if style == .root, dragX > 0 {
             GeometryReader { g in
                 let f = g.frame(in: .global)
-                let sw = UIScreen.main.bounds.width, sh = UIScreen.main.bounds.height
+                // 820 iPad 分屏/台前调度用 window bounds（快照即整窗图），不用 UIScreen 全屏尺寸
+                let winSize = Device.windowSize
+                let sw = winSize.width, sh = winSize.height
                 ZStack(alignment: .topLeading) {
                     if let img = store813.under813 {
                         Image(uiImage: img).resizable().frame(width: sw, height: sh)

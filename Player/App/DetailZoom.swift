@@ -63,7 +63,11 @@ extension View {
     /// 放在导航栈根部内容上：登记 DetailRoute 的目标页（和原来的 LibraryItem 目标并存）
     func detailRouteDestination() -> some View {
         navigationDestination(for: DetailRoute.self) { r in
+            // 820 全局搜索白底栈推入详情：显式重置深色环境（同 LibraryItem destination 口径），
+            // 不继承搜索页 light/isWhitePage758 串色；影视主页深色栈重置无副作用
             DetailView(itemId: r.itemId).detailZoomDestination(r.src)
+                .environment(\.colorScheme, .dark)
+                .environment(\.isWhitePage758, false)
         }
     }
 }

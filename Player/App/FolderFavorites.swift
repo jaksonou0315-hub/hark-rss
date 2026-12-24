@@ -153,8 +153,6 @@ final class FolderFavorites: ObservableObject {
     func purge(source: UUID) { items.removeAll { $0.sourceId == source }; save() }
 }
 
-extension Notification.Name { static let openSourceManager = Notification.Name("openSourceManager") }
-
 enum SourceRoute: Hashable { case manage, addList, added }
 
 /// 文件源 tab: starred folders only.
@@ -170,6 +168,7 @@ struct FavoriteSourcesView: View {
     @EnvironmentObject var store: SourceStore
     @ObservedObject private var favs = FolderFavorites.shared
     @ObservedObject private var addCenter705 = AddResultCenter705.shared   // 705 添加成功/重复 toast
+    @ObservedObject private var sourceHub820 = SourceHubState816.shared   // 820 H9 添加来源请求状态驱动消费
     @State private var path = NavigationPath()
     @State private var editing: MediaSource?
     @EnvironmentObject var library: LibraryStore
@@ -373,25 +372,19 @@ struct FavoriteSourcesView: View {
                 // 1.23.48：星标旁选了类型 → 回到文件源首页对应分段（影视 / 音乐）
                 if let sec = n.object as? Int { section = sec; effectivePath816.wrappedValue = embedded816 ? NavigationPath([SourceHubRoute816.files]) : NavigationPath() }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .openSourceManager)) { _ in
-                // 818 深栈也生效：先退回文件源根再开添加面板，不再无提示失效
-                guard !embedded816 else { return }
-                let wasDeep818 = !path.isEmpty
-                if wasDeep818 { path = NavigationPath() }
-                DispatchQueue.main.asyncAfter(deadline: .now() + (wasDeep818 ? 0.45 : 0)) {
-                    showAddSheet = true
-                }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .openSourceManager816)) { _ in
-                // 818 来源页转发：已在文件源深层同样退回根再开
+            // 820 H9 状态驱动消费添加来源请求：请求在挂载前置位也不丢（task 首次即跑），
+            // 深栈先退回文件源根、等 pop 落定再开面板；消费后清请求。
+            // task 被取消（离页）则请求保留，回页再消费，不靠延时通知。
+            .task(id: sourceHub820.pendingAddSource820) {
+                guard embedded816, sourceHub820.pendingAddSource820 else { return }
                 let wasDeep818 = effectivePath816.wrappedValue.count > 1
                 if wasDeep818 {
-                    effectivePath816.wrappedValue = embedded816
-                        ? NavigationPath([SourceHubRoute816.files]) : NavigationPath()
+                    effectivePath816.wrappedValue = NavigationPath([SourceHubRoute816.files])
+                    try? await Task.sleep(nanoseconds: 450_000_000)
+                    guard !Task.isCancelled, sourceHub820.pendingAddSource820 else { return }
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + (wasDeep818 ? 0.45 : 0)) {
-                    showAddSheet = true
-                }
+                sourceHub820.pendingAddSource820 = false
+                showAddSheet = true
             }
             .sheet(isPresented: $showAddSheet) {
                 AddSourceSheet(onPick: { k in

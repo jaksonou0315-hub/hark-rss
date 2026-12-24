@@ -247,6 +247,10 @@ struct CPPanelView: View {
     /// 818 搜索词上提播放页，旋转/二级呈现返回不丢
     @Binding var subtitleSearch818: String
     @Binding var danmakuSearch818: String
+    /// 820 搜索中心词/AI 草稿上提播放页，旋转不丢
+    @Binding var danmakuCenterQuery820: String
+    @Binding var subtitleCenterQuery820: String
+    @Binding var aiDraft820: String
 
     @State private var selectedAspect = "自动"
     @AppStorage("ctl.shotButton") private var shotButton = true   // 785 操控设置「截图按钮」真接更多功能里的截图行
@@ -259,15 +263,15 @@ struct CPPanelView: View {
             case .source:
                 sourcePanel
             case .subtitles:
-                CPSubtitleSearchCenter(vm: vm, onClose: { vm.closePanel() })
+                CPSubtitleSearchCenter(vm: vm, onClose: { vm.closePanel() }, query: $subtitleCenterQuery820)
             case .audio:
                 audioPanel
             case .danmaku:
-                CPDanmakuSearchCenter(vm: vm, store: vm.danmaku, onClose: { vm.closePanel() })
+                CPDanmakuSearchCenter(vm: vm, store: vm.danmaku, onClose: { vm.closePanel() }, query: $danmakuCenterQuery820)
             case .display:
                 displayPanel
             case .ai:
-                CPAIWatchAssistant(vm: vm, onClose: { vm.closePanel() })
+                CPAIWatchAssistant(vm: vm, onClose: { vm.closePanel() }, question: $aiDraft820)
             case .more:
                 morePanel
             case .subtitleSettings:
