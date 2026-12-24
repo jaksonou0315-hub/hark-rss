@@ -1090,7 +1090,7 @@ struct SourceEditor: View {
                     }
                 }
             }
-        case .local:
+        case .local, .webdav:
             EmptyView()
         }
     }

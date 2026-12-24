@@ -1,3 +1,7 @@
+## 1.23.838 (1023)
+
+- 838 编译修复（叠加837）：SourcesView.swift:927 kindSections831 的 switch source.kind 缺 .webdav 分支不穷尽（832 WebDAV 改走 WebDAVFormSheet 后漏补），.local 分支改 .local, .webdav 共用 EmptyView。只修编译，布局/颜色/功能不变。改动 SourcesView/project.yml/VERSIONS.md。
+
 ## 1.23.837 (1022)
 
 - 837 IPTV 首页+节目指南接 IPTVStore 门面（叠加836）。LiveTVHome816/LiveGuide816 的 store 改 IPTVStore.shared，IPTVStore 补 visibleChannels830/hasEnabledSub830/loaded820/epgLastError818 别名转发；页面布局/海报/分组/收藏/最近/指南选日行/EPG 口径全不变，数据仍 LiveTVStore816 一份。注：本批未收到首页/指南新代码包原文，按现有页面接新数据层落地，如有代码包再逐页替换。改动 IPTVStore/LiveTVViews816/project.yml/VERSIONS.md。未真机验。
