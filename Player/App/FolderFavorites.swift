@@ -266,14 +266,9 @@ struct FavoriteSourcesView: View {
                         if section == 1 {
                             MusicSourcesList() { toast = $0 }
                         } else if section == 2 {
-                            ReadingSourcesList(kind: .ebook) { toast = $0 }
-                            HStack(spacing: S750(4)) {
-                                Text("漫画文件夹在漫画主页「我的」里管理").foregroundStyle(SourceInk759.tertiary)
-                                Button("前往 ›") {
-                                    NotificationCenter.default.post(name: .harkSwitchRootTab490, object: 0)
-                                }.foregroundStyle(SourceInk759.link)
-                            }
-                            .font(.system(size: S750(13))).padding(.horizontal, S750(24)).padding(.top, S750(24))
+                            // 835 漫画文件夹移回文件源 › 阅读，与电子书同列一起管理（kind nil=漫画+电子书全列）；
+                            // 原「漫画文件夹在漫画主页『我的』里管理」提示指向已取消入口，删除
+                            ReadingSourcesList(kind: nil) { toast = $0 }
                         } else if favGroups.isEmpty {
                             EmptyStateCard701(systemImage: "folder.badge.plus",
                                               title: "还没有收藏的文件夹",
@@ -895,7 +890,7 @@ struct ReadingSourcesList: View {
     @State private var pendingRemove711: ReadFolder?   // 711 黄星移除先确认
     @ObservedObject private var reading = ReadingStore.shared
     @EnvironmentObject var sources: SourceStore
-    /// 1.23.248 漫画文件夹搬到 设置 › 漫画：文件源 › 阅读 只列电子书
+    /// 835 文件源 › 阅读 漫画+电子书同列一起管理（kind nil 全列，行副题标明漫画/电子书）
     var kind: ReadKind? = nil
     var toast: (String) -> Void
 

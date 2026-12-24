@@ -1,3 +1,7 @@
+## 1.23.835 (1020)
+
+- 835 漫画文件夹移回文件源 › 阅读与电子书同列一起管理（叠加834）。原阅读分段只列电子书（kind .ebook），下方提示「漫画文件夹在漫画主页『我的』里管理」指向已取消的「我的」入口。改 ReadingSourcesList(kind: nil) 漫画+电子书全列按网盘分组同卡管理（行副题标明漫画/电子书本数、类型胶囊、长按重新扫描/作为漫画·电子书/移除、星标移出确认、点行进文件夹浏览全保留），删错误提示与前往钮。改动 FolderFavorites/project.yml/VERSIONS.md。未真机验：阅读分段漫画与电子书文件夹同列、改类型/移除/重扫照常。
+
 ## 1.23.834 (1019)
 
 - 834 编辑书籍选字自己跳掉没法复制修复（叠加833，用户真机反馈）。根因三处重绘/手势重置选区：①滚动锁 lockedY/userScrolling 是 @State，滚动每帧改值整页重绘连带输入框更新；②键盘高度 @State，长按选字唤起键盘时改值重绘+contentMargins 变；③基本信息整行 onTapGesture 抢 TextField 长按选字，松手触发 tap 重设 focus 清选区；简介 UITextView updateUIView 无条件回写/动 first responder。修：锁值移非观察引用盒 ScrollLock834、删键盘高度监听改固定底留白340、整行 tap 改只标签点按聚焦、简介编辑中不回写 attributedText 且只在焦点真变化时动 first responder、外部写回保选区。布局/颜色/功能不变。另含833 LiveTVViews816 节目指南 body 拆 dayHeader833/dayButton833/guideContent833 防 type-check 超时（只修编译）。改动 YUEEditBookInfoView/LiveTVViews816/project.yml/VERSIONS.md。未真机验：书名/作者/出版社/简介长按选字不跳、复制菜单可用、拖选区手柄稳定、滚动锁与键盘留白照常。
