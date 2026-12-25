@@ -1,6 +1,6 @@
 ## 1.23.877 (1061) 编译修复 878
 
-- CI 443 唯一错误 LiveGuide867.swift:93 type-check 超时：拆 LiveGuide867 body/节目块、LiveTVPlayer816 body 处理、RadioNowPlayingView 表盘、ICloudFolderSync874 设置分区为命名子视图，版式数值不变。CI 444 排队被系统取消（infra），本条重触发。
+- CI 443 唯一错误 LiveGuide867.swift:93 type-check 超时：拆 LiveGuide867 body/节目块、LiveTVPlayer816 body 处理、RadioNowPlayingView 表盘、ICloudFolderSync874 设置分区为命名子视图，版式数值不变。CI 444/445 排队约15分钟未取得 runner 失败（infra），本条再次重触发。
 
 ## 1.23.877 (1061)
 
