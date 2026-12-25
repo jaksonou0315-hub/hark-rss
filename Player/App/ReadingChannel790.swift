@@ -56,13 +56,13 @@ struct ReadingChannel790: View {
             Group {
                 if visitedEbook {
                     YUEEbookChannel()
-                        .hidden(mode != .ebook)   // 850 隐藏树退出渲染，状态保活不变
+                        .hidden854(mode != .ebook)   // 850 隐藏树退出渲染，状态保活不变
                         .allowsHitTesting(mode == .ebook)
                         .accessibilityHidden(mode != .ebook)
                 }
                 if visitedComic {
                     MYZComicChannel()
-                        .hidden(mode != .comic)
+                        .hidden854(mode != .comic)
                         .allowsHitTesting(mode == .comic)
                         .accessibilityHidden(mode != .comic)
                 }

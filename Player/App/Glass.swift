@@ -67,6 +67,10 @@ struct NoBars669: ViewModifier {
 
 extension View {
     func noBars669() -> some View { modifier(NoBars669()) }
+
+    /// 854 条件隐藏：SwiftUI hidden() 无参数（850 误写 hidden(Bool) 编译失败）。
+    /// 用 opacity 单表达式保身份/状态（保活页切走不销毁），不用 if/else 分支。
+    func hidden854(_ hide: Bool) -> some View { opacity(hide ? 0 : 1) }
 }
 
 /// glass(in:) 本体：要读 colorScheme 分浅/深，所以走 ViewModifier。

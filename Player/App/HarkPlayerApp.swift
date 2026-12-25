@@ -258,7 +258,7 @@ struct RootView: View {
 
     private func searchPage593<V: View>(_ id: String, _ mode: String, @ViewBuilder _ content: () -> V) -> some View {
         content()
-            .hidden(id != mode)   // 850 隐藏保活页退出渲染（原 opacity0 仍画玻璃/图片层）
+            .hidden854(id != mode)   // 850 隐藏保活页退出渲染（原 opacity0 仍画玻璃/图片层）
             .allowsHitTesting(id == mode)
             .accessibilityHidden(id != mode)
             .environment(\.searchActive593, id == mode)
