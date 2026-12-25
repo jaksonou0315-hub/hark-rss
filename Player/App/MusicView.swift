@@ -2893,7 +2893,7 @@ struct LyricsPane: View {
                     if player.lyricsLoading { ProgressView() }
                     Text(player.lyricsLoading ? "正在找歌词" : (player.lyricsNote ?? "没有歌词")).foregroundStyle(.secondary)
                     if !player.lyricsLoading {
-                        Text("默认只用和歌曲同名的 .lrc 或文件内嵌歌词。").font(.system(size: 12)).foregroundStyle(.tertiary)
+                        Text("默认只用和歌曲同名的 .lrc / .ttml 或文件内嵌歌词。").font(.system(size: 12)).foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center).padding(.horizontal, 40)
                         Button { player.searchLyricsOnline() } label: { Label("在线搜索歌词", systemImage: "magnifyingglass") }
                             .glassButton().padding(.top, 4)

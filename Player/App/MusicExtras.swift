@@ -212,6 +212,8 @@ enum Lyrics {
     }
 
     static func parse(_ text: String) -> [LyricLine] {
+        // 855 同名 .ttml / 内嵌 TTML 先转增强 LRC 再走下面同一套解析
+        if let lrc = TTMLLyrics855.toEnhancedLRC(text) { return parse(lrc) }
         var offset = 0.0
         if let m = offsetRe.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
            let r = Range(m.range(at: 1), in: text), let v = Double(text[r]) { offset = v / 1000 }

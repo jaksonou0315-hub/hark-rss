@@ -98,7 +98,7 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     /// local cover file name (Covers dir) or an http URL (Emby / Jellyfin)
     var cover: String?
     var tagged = false
-    /// 同名 .lrc
+    /// 同名 .lrc / .ttml（855）
     var lyrics: RemoteFile?
     /// 标签里的年份 / 专辑艺人
     var year: Int?
@@ -1094,10 +1094,25 @@ final class MusicStore: ObservableObject {
 
     /// 1.23.147：同名 .lrc 先精确匹配，不行再按「去掉曲序号、空格、标点、大小写」后的名字匹配
     /// （「01. 歌名.flac」配「歌名.lrc」、「01 - 歌名.lrc」都算）
+    /// 855 同名 .ttml 同等匹配；精确名胜模糊名，同级 .ttml 胜 .lrc
+    /// （Apple TTML 多为逐字 + 翻译，比同名逐行 LRC 信息全，用户放进来就是要用它）
     static func lyricFiles(_ files: [RemoteFile]) -> [String: RemoteFile] {
-        let l = files.filter { !$0.isDir && $0.ext == "lrc" }
-        var d = Dictionary(l.map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
-        for f in l { let k = "~" + lyricKey(f.baseName); if k.count > 1, d[k] == nil { d[k] = f } }
+        let lrc = files.filter { !$0.isDir && $0.ext == "lrc" }
+        let ttml = files.filter { !$0.isDir && $0.ext == "ttml" }
+        var d: [String: RemoteFile] = [:]
+        // 低优先级先写、高优先级覆盖；同一趟内同名先到先得
+        func pass855(_ list: [RemoteFile], exact: Bool) {
+            var seen = Set<String>()
+            for f in list {
+                let k = exact ? f.baseName.lowercased() : "~" + lyricKey(f.baseName)
+                guard exact || k.count > 1, seen.insert(k).inserted else { continue }
+                d[k] = f
+            }
+        }
+        pass855(lrc, exact: false)
+        pass855(ttml, exact: false)
+        pass855(lrc, exact: true)
+        pass855(ttml, exact: true)
         return d
     }
     static func lyricKey(_ name: String) -> String {

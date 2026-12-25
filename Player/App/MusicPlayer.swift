@@ -1090,7 +1090,7 @@ final class MusicPlayer: ObservableObject {
 
     // MARK: lyrics
 
-    /// 同名 .lrc → Emby / Jellyfin 服务器歌词 → 文件内嵌歌词；读到的存本地。
+    /// 同名 .lrc / .ttml（855，TTML 在 Lyrics.parse 里转增强 LRC）→ Emby / Jellyfin 服务器歌词 → 文件内嵌歌词；读到的存本地。
     private func loadLyrics(_ tr: MusicTrack, asset: AVURLAsset?) {
         guard lyricsFor != tr.id, !RadioStore.isRadio(tr), !PodcastStore.isPodcast(tr) else { return }
         lyricsFor = tr.id
@@ -1160,7 +1160,7 @@ final class MusicPlayer: ObservableObject {
         }
     }
     @Published var lyricsNote: String?
-    /// 1.23.230 在线歌词存回网盘：歌曲旁边还没有同名 .lrc 才写
+    /// 1.23.230 在线歌词存回网盘：歌曲旁边还没有同名 .lrc / .ttml（855）才写
     static func saveLyricsToDrive(_ tr: MusicTrack, _ text: String) {
         guard tr.lyrics == nil, !tr.isCue, let s = SourceStore.shared.source(tr.sourceId) else { return }
         DriveSave.lyrics(s, song: tr.file, text: text)

@@ -1,3 +1,7 @@
+## 1.23.855 (1040)
+
+- 855 音乐加 TTML 歌词支持（用户点选攒批后说出855包）。同名 .ttml 与 .lrc 同等发现规则（精确名优先、去曲序号/空格/标点/大小写模糊匹配，扫描与文件源直点共用 lyricFiles）；同级同名 .ttml 优先于 .lrc（Apple TTML 多为逐字+翻译，信息更全），精确名 LRC 仍胜模糊名 TTML。新增 MusicTTML855.swift TTML→增强 LRC 转换（XMLParser）：逐字 span begin/end 保留逐字点亮、行级 TTML 转普通行、嵌套 span/x-bg 并入正文、相对时间绝对换算、时间格式兼容 0:01.234/01:23.456/12.345s/12345ms/帧；翻译 x-translation 或 iTunesMetadata translations（多语言优先中文）走同时间戳第二行，无翻译才用罗马音 x-roman/transliterations 占第二行，都没有不造。Lyrics.parse 入口检测 TTML 先转换，内嵌/在线源 TTML 文本同转，转不出原样走 LRC；.ttml 不进音频/视频/字幕扩展名集合不误收。改动 MusicTTML855（新）/Music/MusicExtras/MusicPlayer/MusicView/project.yml/VERSIONS.md。未真机验：Apple 逐字 TTML 点亮与行切换、翻译第二行、行级 TTML、同名共存取 TTML、模糊名匹配、网盘取 .ttml、已缓存歌词替换路径。
+
 ## 1.23.854 (1039) rerun
 
 - 854 构建 run 51759670793 因 runner 未取得任务（基础设施）取消，rerun 标记重触发构建，代码不变。
