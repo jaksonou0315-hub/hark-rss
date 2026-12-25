@@ -135,6 +135,8 @@ struct SubtitleAudioPanel<Extras: View, StyleContent: View>: View {
     @Binding var selectedAudio: String
     @Binding var delay: Double                  // -5...5 秒（存量超界时滑杆范围临时扩到存量，见 delayRange818）
     var delayEnabled = true
+    /// 851 延迟禁用原因（原生内核空实现），显示在滑杆下方
+    var delayNote851: String? = nil
     var width: CGFloat? = 340
     /// 818 页签状态上提 CPPlayerScreen，旋转重建不重置
     @Binding var tab: Tab
@@ -199,6 +201,10 @@ struct SubtitleAudioPanel<Extras: View, StyleContent: View>: View {
                     .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
                     .disabled(!delayEnabled)
                     .opacity(delayEnabled ? 1 : 0.4)
+                    if let delayNote851 {
+                        Text(delayNote851).font(.system(size: 11)).foregroundStyle(.white.opacity(0.42))
+                            .padding(.leading, 4)
+                    }
                     extras()
                 case .audio:
                     group {
@@ -335,13 +341,15 @@ struct CPSubtitleAudioSidePanel: View {
             ),
             delay: Binding(
                 get: { Double(vm.controller?.subDelayMs ?? 0) / 1000 },
-                set: { v in
-                    guard let c = vm.controller else { return }
-                    c.subDelayMs = Int((v * 1000).rounded())
-                    c.engine.setSubDelay(ms: c.subDelayMs)
-                }
+                // 851 走控制器入口：AV 原生内核数值不动+明说，滑杆不假动
+                set: { v in vm.controller?.setSubDelay851(seconds: v) }
             ),
-            delayEnabled: vm.controller != nil,
+            delayEnabled: vm.controller?.subDelaySupported851 ?? false,
+            delayNote851: (vm.controller != nil && vm.controller?.subDelaySupported851 == false)
+                ? (vm.controller?.request.hls115 == true
+                    ? "115 HLS 原生内核不支持字幕延迟"
+                    : "原生内核不支持字幕延迟，导入外挂字幕切换 MPV 后可调")
+                : nil,
             width: width,
             tab: $tab,
             showSubtitleTab: showSubtitleTab,
@@ -360,7 +368,8 @@ struct CPSubtitleAudioSidePanel: View {
                 })
             },
             styleContent: {
-                AnyView(SubtitleStyleEditor())
+                // 851 字幕位置只 MPV 有效，非 MPV 禁用标注
+                AnyView(SubtitleStyleEditor(positionEnabled851: vm.controller?.engine is MPVEngine))
             }
         )
     }

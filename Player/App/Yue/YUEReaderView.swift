@@ -65,6 +65,10 @@ struct YUEReaderView: View {
     @State private var showTOC = false
     @State private var area: CGSize = .zero
     @State private var scrollTarget: Double = 0
+    @State private var visiblePara851 = 0        // 851 滚动模式当前可见段（书签/听书起点/进度用真实位置）
+    @State private var jumpPara851: Int? = nil   // 851 滚动模式跳转目标段
+    @State private var jumpToken851 = 0
+    @State private var flashPara851: Int? = nil  // 851 跳转落点闪烁高亮
     @State private var showListen = false
     @State private var lastListenSync519 = Date.distantPast   // 519 听书进度同步节流
     @FocusState private var focused: Bool
@@ -265,12 +269,17 @@ struct YUEReaderView: View {
                         Text(highlighted("\u{3000}\u{3000}" + para))
                             .font(font.font(fontSize)).kerning(kern).lineSpacing(lineSpacing)
                             .foregroundStyle(theme.fg)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(flashPara851 == i ? Color.accentColor.opacity(0.22) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .id(i)
                             .onLongPressGesture(minimumDuration: 0.45) {
                                 selecting = YUEPassageSelection(chapter: chapter, chapterTitle: current.displayTitle491,
                                                              text: "\u{3000}\u{3000}" + para)
                             }
                             .onAppear {
+                                // 851 真实可见段回写（原只写进度不回 scrollTarget，书签恒存章首）
+                                visiblePara851 = i
                                 let off = Double(i) / Double(max(paragraphs.count, 1))
                                 library.update(book, chapter: chapter, offset: off)
                             }
@@ -293,6 +302,11 @@ struct YUEReaderView: View {
             .onAppear {
                 let i = Int(scrollTarget * Double(paragraphs.count))
                 if i > 0 { proxy.scrollTo(i, anchor: .top) }
+            }
+            // 851 搜索/笔记/书签/跟读跳转：已在滚动模式时 scrollTarget 变化也要真滚过去（原只 onAppear 消费）
+            .onChange(of: jumpToken851) { _, _ in
+                guard let i = jumpPara851, paragraphs.indices.contains(i) else { return }
+                withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(i, anchor: .center) }
             }
         }
     }
@@ -430,6 +444,21 @@ struct YUEReaderView: View {
         if let i = pages.firstIndex(where: { $0.contains(key) }) { page = i; save() }
         if let i = paragraphs.firstIndex(where: { $0.contains(key) }) {
             scrollTarget = Double(i) / Double(max(paragraphs.count, 1))
+            jumpScroll851(to: i, flash: true)   // 851 滚动模式真跳到目标段并闪烁落点
+        }
+    }
+
+    /// 851 滚动模式跳段（搜索/笔记/书签 flash=true，跟读 flash=false 只跟随）
+    private func jumpScroll851(to i: Int, flash: Bool) {
+        jumpPara851 = i
+        jumpToken851 += 1
+        visiblePara851 = i
+        if flash {
+            flashPara851 = i
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2.2))
+                if flashPara851 == i { withAnimation { flashPara851 = nil } }
+            }
         }
     }
 
@@ -444,7 +473,7 @@ struct YUEReaderView: View {
 
     private var currentPageText: String {
         if mode == .page { return pages.indices.contains(page) ? pages[page] : "" }
-        let i = Int(scrollTarget * Double(paragraphs.count))
+        let i = min(max(visiblePara851, 0), max(paragraphs.count - 1, 0))   // 851 真实可见段，不再章首
         return paragraphs.indices.contains(i) ? paragraphs[i] : (paragraphs.first ?? "")
     }
 
@@ -454,7 +483,11 @@ struct YUEReaderView: View {
     }
 
     private func toggleBookmark() {
-        library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.displayTitle491, page: currentPageText)
+        let ratio851 = mode == .page
+            ? Double(page) / Double(max(pages.count, 1))
+            : Double(visiblePara851) / Double(max(paragraphs.count, 1))
+        library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.displayTitle491,
+                               page: currentPageText, ratio851: ratio851)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -462,8 +495,12 @@ struct YUEReaderView: View {
     private func open(_ m: YUEBookmark) {
         go(to: m.chapter, page: 0)
         if let i = pages.firstIndex(where: { $0.contains(m.snippet) }) { page = i; save() }
-        else if let i = paragraphs.firstIndex(where: { $0.contains(m.snippet.prefix(10)) }) {
+        // 851 滚动模式：优先按存的比例落段，其次 snippet；真滚过去并闪烁
+        let target851 = m.ratio851.map { Int($0 * Double(paragraphs.count)) }
+            ?? paragraphs.firstIndex(where: { $0.contains(m.snippet.prefix(10)) })
+        if let i = target851, paragraphs.indices.contains(i) {
             scrollTarget = Double(i) / Double(max(paragraphs.count, 1))
+            jumpScroll851(to: i, flash: true)
         }
     }
 
@@ -481,10 +518,11 @@ struct YUEReaderView: View {
             go(to: 0, page: 0)
             return chapterText
         }
-        // 从当前页第一句开始读
-        let firstLine = mode == .page ? (pages.indices.contains(page) ? pages[page] : "") : ""
-        let seed = YUENarrator.split(firstLine).first?.replacingOccurrences(of: "\u{2029}", with: "")
-        narrator.start(text: chapterText, from: seed.map { String($0.prefix(12)) })
+        // 851 从当前阅读位置开始读（翻页=当前页首句，滚动=当前可见段首句；按句号定位不靠片段搜索）
+        let prefix851 = mode == .page
+            ? pages.prefix(max(page, 0)).joined(separator: "\n")
+            : paragraphs.prefix(max(visiblePara851, 0)).joined(separator: "\n")
+        narrator.start(text: chapterText, fromSentenceIndex851: YUENarrator.split(prefix851).count)
         // 519 切书开始收听立即写进度/lastRead，首页继续收听马上换这本，不等翻页
         lastListenSync519 = .now
         library.update(book, chapter: chapter, offset: narrator.progress)
@@ -518,11 +556,18 @@ struct YUEReaderView: View {
 
     /// 读到下一页时自动翻页
     private func followNarrator() {
-        guard narrator.isActive, mode == .page else { return }
+        guard narrator.isActive else { return }
         let key = String(narrator.current.replacingOccurrences(of: "\u{2029}", with: "").prefix(8))
-        guard !key.isEmpty, !(pages.indices.contains(page) && pages[page].contains(key)),
-              let i = pages.firstIndex(where: { $0.contains(key) }) else { return }
-        withAnimation { page = i }
+        guard !key.isEmpty else { return }
+        if mode == .page {
+            guard !(pages.indices.contains(page) && pages[page].contains(key)),
+                  let i = pages.firstIndex(where: { $0.contains(key) }) else { return }
+            withAnimation { page = i }
+        } else {
+            // 851 滚动模式跟读：滚到当前句所在段（高亮由 highlighted() 按 followStyle 画）
+            guard let i = paragraphs.firstIndex(where: { $0.contains(key) }), i != visiblePara851 else { return }
+            jumpScroll851(to: i, flash: false)
+        }
     }
 
     // MARK: 逻辑
@@ -567,7 +612,8 @@ struct YUEReaderView: View {
     }
 
     private func save() {
-        let off = mode == .page ? Double(page) / Double(max(pages.count, 1)) : 0
+        let off = mode == .page ? Double(page) / Double(max(pages.count, 1))
+                                : Double(visiblePara851) / Double(max(paragraphs.count, 1))   // 851 滚动进度真位置
         library.update(book, chapter: chapter, offset: off)
     }
 }
@@ -588,6 +634,7 @@ struct YUEReaderSettings: View {
     @AppStorage("customFontName") private var customFontName = ""
     // 边距（2026-12-13）：直接读写 AppStorage，阅读器里的同名 AppStorage 会随之更新并重新分页
     @AppStorage("pageMargin") private var pageMargin: YUEPageMargin = .standard
+    @AppStorage("letterSpacing") private var letterSpacing851: YUELetterSpacing = .standard   // 851 字间距补入口（原设置无入口恒标准）
     @State private var importingFont = false
     @State private var fontError: String?
     @State private var imported: [YUEFontEntry] = YUEFontManager.shared.availableFonts().filter(\.isImported)
@@ -693,6 +740,13 @@ struct YUEReaderSettings: View {
                         }
                         .pickerStyle(.segmented)
                     }
+                }
+
+                block("字间距") {
+                    Picker("", selection: $letterSpacing851) {
+                        ForEach(YUELetterSpacing.allCases) { Text($0.name).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
 
                 // 旧版没有；Yue 唯一的繁简入口，按同样式保留在最后

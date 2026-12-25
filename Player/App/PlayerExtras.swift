@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import MediaPlayer
+import Photos   // 851 截图存相册走 PHPhotoLibrary 回调判成功/失败
 
 // MARK: - Player preferences (设置 › 播放 / 操控)
 
@@ -208,16 +209,46 @@ extension MediaEngine {
             v.player.saveVideoSnapshot(at: path, withWidth: 0, andHeight: 0)
         } else if let m = self as? MPVEngine {
             m.screenshot(to: path)
+        } else if let a = self as? AVEngine {
+            a.snapshot840(done); return
         } else { Task { @MainActor in done(false) }; return }
         Task { @MainActor in
             for _ in 0..<20 {
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 if let img = UIImage(contentsOfFile: path) {
-                    UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
-                    done(true); return
+                    // 851 按相册保存回调报结果（权限被拒等不再无条件报成功）
+                    SnapshotSave851.save(img, done: done); return
                 }
             }
             done(false)
+        }
+    }
+}
+
+/// 840 AVPlayer 取当前帧存相册（原生内核截图，原先直接报失败）
+enum Snapshot840 {
+    @MainActor static func save(asset: AVAsset, at time: CMTime, done: @escaping @MainActor (Bool) -> Void) {
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+        gen.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+        Task { @MainActor in
+            do {
+                let (cg, _) = try await gen.image(at: time)
+                SnapshotSave851.save(UIImage(cgImage: cg), done: done)   // 851 回调判成败
+            } catch { done(false) }
+        }
+    }
+}
+
+/// 851 截图存相册：PHPhotoLibrary performChanges 回调决定成败，
+/// 相册权限被拒/系统失败时 done(false)，上层才报「截图失败」
+enum SnapshotSave851 {
+    @MainActor static func save(_ img: UIImage, done: @escaping @MainActor (Bool) -> Void) {
+        PHPhotoLibrary.shared().performChanges({
+            PHAssetChangeRequest.creationRequestForAsset(from: img)
+        }) { ok, _ in
+            Task { @MainActor in done(ok) }
         }
     }
 }

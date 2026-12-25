@@ -364,7 +364,7 @@ struct RadioNowCard: View {
     }
 
     @ViewBuilder private func shareButton(_ s: RadioStation) -> some View {
-        if let u = URL(string: s.url) {
+        if let u = s.shareURL851 {
             ShareLink(item: u, subject: Text(s.name), message: Text(s.name)) {
                 Image(systemName: "square.and.arrow.up")
                     .frame(width: 34, height: 34)
@@ -373,6 +373,16 @@ struct RadioNowCard: View {
             .buttonStyle(.plain)
             .hit44(5)
             .accessibilityLabel("分享")
+        } else {
+            Button { RadioToast.shared.show("这个电台的链接无效，无法分享") } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+                    .opacity(0.5)
+            }
+            .buttonStyle(.plain)
+            .hit44(5)
+            .accessibilityLabel("分享（链接无效）")
         }
     }
 }

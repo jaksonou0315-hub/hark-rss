@@ -125,6 +125,7 @@ struct DriveFolderPicker: View {
         }
         .whitePage758()   // backdrop 提根部：整栈白底/浅色/字号锁定，子目录页不再各挂
         .presentationDragIndicator(.visible)   // 831 SourceSheetKit 抓手+圆角38
+        .presentationBackground { Color.white }   // 849 白底页呈现底白，深色页不露深玻璃边
         .presentationCornerRadius(38)
         .environmentObject(model)
         .environmentObject(SourceStore.shared)

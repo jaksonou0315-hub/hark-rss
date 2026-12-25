@@ -2,18 +2,18 @@ import SwiftUI
 
 // 783 设置页共用组件（按用户 SettingsKit 代码；glassEffect 适配全应用 glass() 清玻璃，字号锁定）
 enum SettingsMetrics {
-    static let titleSize: CGFloat = 16
-    static let valueSize: CGFloat = 15
-    static let subtitleSize: CGFloat = 12
-    static let headerSize: CGFloat = 13
+    static let titleSize: CGFloat = 15   // 842 缩小
+    static let valueSize: CGFloat = 14
+    static let subtitleSize: CGFloat = 11.5
+    static let headerSize: CGFloat = 12.5
     static let footerSize: CGFloat = 12.5
     static let pageTitleSize: CGFloat = 17
-    static let largeTitleSize: CGFloat = 32
-    static let rowHeight: CGFloat = 52
-    static let rowHeightWithSubtitle: CGFloat = 58
-    static let iconSize: CGFloat = 30
+    static let largeTitleSize: CGFloat = 28
+    static let rowHeight: CGFloat = 50
+    static let rowHeightWithSubtitle: CGFloat = 56
+    static let iconSize: CGFloat = 28
     static let cardRadius: CGFloat = 22
-    static let hPadding: CGFloat = 16
+    static let hPadding: CGFloat = 20   // 842 卡片离边20
     static let bottomInset: CGFloat = 190   // 822 避迷你条+底栏：迷你条顶距屏底约139，系统栏随大字号变高，170 余量不足
     static let cardFill = Color(.secondarySystemBackground)
 }
@@ -42,7 +42,7 @@ struct SettingsIcon: View {
     }
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: SettingsMetrics.iconSize, height: SettingsMetrics.iconSize)
             .background { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color).overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(darken818)) } }   // 818 自适应压黑，白图标对比≥4.6
@@ -60,6 +60,7 @@ struct SettingsSection<Content: View>: View {
             if let title {
                 Text(title)
                     .font(.system(size: SettingsMetrics.headerSize, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.8)   // 842 长标题不撑宽整页
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, SettingsMetrics.hPadding + 16)
                     .padding(.bottom, 8)

@@ -213,6 +213,60 @@ enum AITranslator {
         throw AppError.message("\(cfg.provider.title) 没有返回内容")
     }
 
+    /// 851 AI 观影助手通用多轮 chat：与字幕翻译共用 AITranslateConfig
+    /// （provider / baseURL / model / Keychain key），请求写法同 chat(system:user:)；
+    /// history 为 (role, text)，role 只取 "user" / "assistant"。未配置直接抛错，不造假回复。
+    static func chatAssistant851(system: String, history: [(String, String)]) async throws -> String {
+        let cfg = AITranslateConfig.shared
+        guard cfg.isReady else {
+            throw AppError.message("还没有配置 AI 服务：请先到「设置 › AI 翻译」选择厂商并填写 API Key（自定义接口可留空），再回来提问。")
+        }
+        let base = cfg.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var req: URLRequest
+        var body: [String: Any]
+        if cfg.provider == .claude {
+            guard let u = URL(string: base + "/messages") else { throw AppError.message("接口地址无效") }
+            req = URLRequest(url: u)
+            req.setValue(cfg.apiKey, forHTTPHeaderField: "x-api-key")
+            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            body = ["model": cfg.model, "max_tokens": 2000, "temperature": 0.7, "system": system,
+                    "messages": history.map { ["role": $0.0, "content": $0.1] }]
+        } else {
+            guard let u = URL(string: base + "/chat/completions") else { throw AppError.message("接口地址无效") }
+            req = URLRequest(url: u)
+            if !cfg.apiKey.isEmpty { req.setValue("Bearer \(cfg.apiKey)", forHTTPHeaderField: "Authorization") }
+            if cfg.provider == .openrouter { req.setValue("HarkPlayer", forHTTPHeaderField: "X-Title") }
+            body = ["model": cfg.model, "temperature": 0.7, "stream": false,
+                    "messages": [["role": "system", "content": system]] + history.map { ["role": $0.0, "content": $0.1] }]
+        }
+        req.httpMethod = "POST"
+        req.timeoutInterval = 120
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard (200..<300).contains(code) else {
+            let msg = ((obj?["error"] as? [String: Any])?["message"] as? String) ?? (obj?["message"] as? String)
+                ?? String(data: data.prefix(200), encoding: .utf8) ?? ""
+            throw AppError.message("\(cfg.provider.title) 返回 \(code)：\(msg)")
+        }
+        if let u = obj?["usage"] as? [String: Any] {
+            let inT = (u["prompt_tokens"] as? Int) ?? (u["input_tokens"] as? Int) ?? 0
+            let outT = (u["completion_tokens"] as? Int) ?? (u["output_tokens"] as? Int) ?? 0
+            AIUsage.add(model: cfg.model, input: inT, output: outT)
+        }
+        if cfg.provider == .claude {
+            let parts = (obj?["content"] as? [[String: Any]]) ?? []
+            let text = parts.compactMap { $0["text"] as? String }.joined()
+            if !text.isEmpty { return text }
+        } else if let s = ((obj?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String,
+                  !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return s
+        }
+        throw AppError.message("\(cfg.provider.title) 没有返回内容")
+    }
+
     static func test() async -> String {
         do {
             let r = try await chat(system: "You are a translator.", user: "Translate to \(languageName(AppSettings.shared.translateTarget)): Hello, nice to meet you.")

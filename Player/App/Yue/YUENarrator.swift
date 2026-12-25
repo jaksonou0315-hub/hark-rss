@@ -19,8 +19,8 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
 
     @Published private(set) var sentences: [String] = []
     @Published private(set) var index = 0 { didSet { updateNowPlaying() } }
-    @Published private(set) var isPlaying = false { didSet { updateNowPlaying() } }
-    @Published var isActive = false { didSet { updateNowPlaying() } }   // 迷你播放条是否显示
+    @Published private(set) var isPlaying = false { didSet { updateNowPlaying(); ReadingBGM.shared.sync() } }   // 851 BGM 随听书同起同停
+    @Published var isActive = false { didSet { updateNowPlaying(); ReadingBGM.shared.sync() } }   // 迷你播放条是否显示；851 停止时 BGM 一并停
     @Published var rate: Float = 1.0 { didSet { UserDefaults.standard.set(rate, forKey: "ttsRate"); restartCurrent() } }
     @Published var voiceID: String = UserDefaults.standard.string(forKey: "ttsVoice") ?? "" {
         didSet {
@@ -41,7 +41,16 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
         didSet { UserDefaults.standard.set(cloudVoice, forKey: "ttsCloudVoice"); cache.removeAll(); restartCurrent() }
     }
     @Published var kokoroServer: String = UserDefaults.standard.string(forKey: "kokoroServer") ?? "http://192.168.1.10:8880" {
-        didSet { UserDefaults.standard.set(kokoroServer, forKey: "kokoroServer"); cache.removeAll() }
+        // 851 改完地址（停输入 0.8 秒防逐字重播）当前句用新地址重播；暂停态只清缓存、恢复时用新地址
+        didSet {
+            UserDefaults.standard.set(kokoroServer, forKey: "kokoroServer"); cache.removeAll()
+            kokoroRestart851?.cancel()
+            kokoroRestart851 = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(800))
+                guard !Task.isCancelled else { return }
+                self?.restartCurrent()
+            }
+        }
     }
     @Published private(set) var isLoading = false
     @Published private(set) var lastError: String?          // 云端失败时显示，并自动用系统语音读这一句
@@ -65,6 +74,7 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     private var cache: [String: Data] = [:]              // key: 引擎|音色|语速|句子
     private var generation = 0                            // 切句/停止时递增，丢弃过期的网络结果
     private var fetchTask: Task<Void, Never>?
+    private var kokoroRestart851: Task<Void, Never>?   // 851 Kokoro 地址改完防抖重播
 
     static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0]
 
@@ -171,6 +181,17 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
         speakCurrent()
     }
 
+    /// 851 从指定句开始（阅读器按当前页/段/滚动比例算句号传入，不再靠片段搜索误命中重复句）
+    func start(text: String, fromSentenceIndex851 idx: Int) {
+        sentences = Self.split(text)
+        index = max(0, min(idx, max(sentences.count - 1, 0)))
+        claimFocus()
+        isActive = true
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        speakCurrent()
+    }
+
     func toggle() {
         if !isPlaying { claimFocus() }       // Hark 影音：继续播放时重新占有
         if let p = player {
@@ -258,7 +279,7 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
         let gen = generation
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(pause))
-            guard let self, gen == self.generation, self.isActive else { return }
+            guard let self, gen == self.generation, self.isActive, self.isPlaying else { return }   // 851 句间暂停不偷跑下一句
             self.advance()
         }
     }
@@ -291,12 +312,15 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
 
     private func restartCurrent() {
         guard isActive else { return }
+        // 851 暂停态改语速/声音/跳句/引擎/地址：只丢弃旧音频、记下新设置，绝不自动出声；
+        // 恢复播放时 toggle 走 speakCurrent 用新设置从当前句读
+        let wasPlaying851 = isPlaying
         stopAudio()
-        speakCurrent()
+        if wasPlaying851 { speakCurrent() } else { isPlaying = false }
     }
 
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        Task { @MainActor in self.advance() }
+        Task { @MainActor in if self.isPlaying { self.advance() } }   // 851 暂停/停止后旧句收尾不推进
     }
 
     private func advance() {
@@ -493,7 +517,7 @@ struct YUEListenView: View {
                         // 播放控制玻璃圆钮：总宽严格 = 内容宽，图标按钮径缩放
                         HStack(spacing: ctrlSpacing) {
                             control("backward.end.fill", sideD, sideD * 0.36) { narrator.skip(-1) }
-                            control("gobackward.15", sideD, sideD * 0.42) { narrator.skipParagraph(false) }
+                            control("chevron.backward.2", sideD, sideD * 0.42) { narrator.skipParagraph(false) }   // 851 实跳段落，图标不再写 15 秒
                             Button { narrator.toggle() } label: {
                                 Image(systemName: narrator.isPlaying ? "pause.fill" : "play.fill")
                                     .font(.system(size: mainD * 0.38, weight: .bold)).foregroundStyle(.white)
@@ -506,7 +530,7 @@ struct YUEListenView: View {
                             .buttonStyle(YUEPressScaleStyle())
                             .contentTransition(.symbolEffect(.replace))
                             .accessibilityLabel(narrator.isPlaying ? "暂停" : "播放")
-                            control("goforward.15", sideD, sideD * 0.42) { narrator.skipParagraph(true) }
+                            control("chevron.forward.2", sideD, sideD * 0.42) { narrator.skipParagraph(true) }
                             control("forward.end.fill", sideD, sideD * 0.36) { narrator.skip(1) }
                         }
                         .frame(width: contentW, height: mainD)
@@ -635,8 +659,8 @@ struct YUEListenView: View {
         .buttonStyle(YUEPressScaleStyle())
         .glass(in: Circle(), interactive: true)
         .accessibilityLabel(icon == "backward.end.fill" ? "上一句"
-                            : icon == "gobackward.15" ? "上一段"
-                            : icon == "goforward.15" ? "下一段"
+                            : icon == "chevron.backward.2" ? "上一段"
+                            : icon == "chevron.forward.2" ? "下一段"
                             : icon == "forward.end.fill" ? "下一句"
                             : IconA11y443.label(icon))
     }

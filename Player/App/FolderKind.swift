@@ -206,6 +206,9 @@ struct FolderKindPill: View {
                 .presentationDetents([.height(sheetHeight827)])
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(38)
+                .environment(\.colorScheme, .light)   // 849 钉浅底深字，深色页挂胶囊不深底黑字
+                .preferredColorScheme(.light)
+                .presentationBackground { Color.white.opacity(0.88) }
                 .dynamicTypeSize(.large)
         }
         .buttonStyle(.borderless)

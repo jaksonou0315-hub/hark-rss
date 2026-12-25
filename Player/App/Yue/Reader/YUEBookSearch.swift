@@ -96,6 +96,8 @@ struct YUEBookSearchSheet: View {
         .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         // 605 初始空态约180(导航栏44+搜索框+繁简开关行), 固定200档不空; 结果出来不自动长高
         // (防键盘顶起时跳动), 用户上拉 large 看结果。档位集合恒定, 无状态切换跳变。
+        .environment(\.colorScheme, .light)   // 849 奶油底标题/搜索框同钉浅色，夜间主题不白字压奶油
+        .preferredColorScheme(.light)
         .sheetSize623(.fixed)   // 623 搜索结果固定62%
     }
 

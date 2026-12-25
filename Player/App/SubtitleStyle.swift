@@ -152,6 +152,9 @@ extension UTType {
 
 /// Style editor, used in the player's subtitle sheet and in Settings.
 struct SubtitleStyleEditor: View {
+    /// 851 字幕位置只 MPV 内核有效（sub-pos）；设置页无播放上下文默认可用并标注仅 MPV，
+    /// 播放页非 MPV 时传 false 禁用滑杆，不让数值假动
+    var positionEnabled851 = true
     @ObservedObject var style = SubtitleStyle.shared
     @State private var importing = false
     @State private var importError: String?
@@ -166,8 +169,13 @@ struct SubtitleStyleEditor: View {
             FillSlider(title: "描边", value: Binding(get: { Double(style.outline) }, set: { style.outline = Int($0.rounded()) }),
                        range: 0...3, step: 1) { SubtitleStyle.outlineNames[max(0, min(3, Int($0.rounded())))] }
             Toggle("字幕背景", isOn: $style.background)
-            FillSlider(title: "字幕位置", value: $style.position, range: 0...100, step: 1) { $0 >= 99.5 ? "底部" : $0 <= 0.5 ? "顶部" : "\(Int($0))%" }
+            FillSlider(title: positionEnabled851 ? "字幕位置（仅 MPV）" : "字幕位置（当前内核不支持）",
+                       value: $style.position, range: 0...100, step: 1) { $0 >= 99.5 ? "底部" : $0 <= 0.5 ? "顶部" : "\(Int($0))%" }
+                .disabled(!positionEnabled851)
+                .opacity(positionEnabled851 ? 1 : 0.4)
             Toggle("忽略字幕自带位置（仅 MPV）", isOn: $style.forcePosition)
+                .disabled(!positionEnabled851)
+                .opacity(positionEnabled851 ? 1 : 0.4)
             if style.background {
                 FillSlider(title: "背景不透明度", value: $style.backgroundOpacity, range: 0.1...1, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
             }

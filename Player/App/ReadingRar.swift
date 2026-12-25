@@ -127,17 +127,4 @@ final class ReadRar: @unchecked Sendable {
     }
 }
 
-@MainActor
-final class ReadRarPages: ReadPageSource {
-    let rar: ReadRar
-    init(rar: ReadRar) { self.rar = rar }
-    var count: Int { rar.imageEntries.count }
-    func load(_ i: Int, maxPixel: Int) async -> UIImage? {
-        guard rar.imageEntries.indices.contains(i) else { return nil }
-        let r = rar, e = rar.imageEntries[i]
-        return await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            guard let d = try? r.data(e) else { return nil }
-            return ReadImage.downsample(data: d, maxPixel: maxPixel)
-        }.value
-    }
-}
+// 851 ReadRarPages（仅旧漫画阅读器用）已随死代码族删除；ReadRar 本体保留

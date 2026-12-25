@@ -384,211 +384,32 @@ struct YUEBridgeGate<Content: View>: View {
 /// 原 App 是整个 App，没有「返回」；这里全屏弹出，在主页 / 书库根页从屏幕左边缘向右滑退出（不加任何可见控件）。
 struct YUEEbookChannel: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.horizontalSizeClass) private var sizeClass799
     @ObservedObject private var bottomHide734 = YUEBottomHide734.shared   // 734 选择模式藏底栏
     @State private var showSearch752 = false   // 752 电子书内搜索，只搜电子书
-    /// 799 手机底栏真 TabView 当前项：-1 电子书（根 tab 号 0–3 与搜索 4 只作拦截动作，
-    /// 永不真选中，点按即退出全屏切根 tab / 打开电子书内搜索，行为同 490）
-    @State private var tab799 = -1
 
     var body: some View {
-        Group {
-            if sizeClass799 == .regular {
-                // 799 iPad 保留 490 自绘胶囊：系统 TabView 在 iPad 底栏浮到顶部中央，
-                // 会与阅读频道电子书/漫画胶囊重叠；影视 iPad 同为顶部栏但无此胶囊。
-                // 手机端（用户截图口径）走下面真 TabView 与影视完全同款。
-                YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
-                    .harkBottomMenu490(items: [
-                        // 816 底栏四项统一：媒体库（阅读父级，选中）/直播/来源/设置，电子书页与功能不变
-                        HarkBottomMenuItem490(id: "library", title: "媒体库", icon: "play.rectangle.fill", selected: true) {
-                            HarkRootMenu490.switchTab(0); dismiss()
-                        },
-                        HarkBottomMenuItem490(id: "live", title: "直播", icon: "antenna.radiowaves.left.and.right", selected: false) {
-                            HarkRootMenu490.switchTab(1); dismiss()
-                        },
-                        HarkBottomMenuItem490(id: "sources", title: "来源", icon: "externaldrive.fill", selected: false) {
-                            HarkRootMenu490.switchTab(2); dismiss()
-                        },
-                        HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {
-                            HarkRootMenu490.switchTab(3); dismiss()
-                        },
-                    ], onSearch: { showSearch752 = true }, hidden: bottomHide734.hidden)
-            } else {
-                tabView799
-            }
+        // 846 手机/iPad 统一影视同款真系统 TabView 壳（前四媒体库/直播/
+        // 来源/设置+搜索圆，与 RootView 一模一样）：原 iPad 自绘胶囊整条套
+        // interactive 玻璃吞内层按钮点按、点了没反应，手机系统 TabView 与
+        // iPad 两套不一致。媒体库为阅读父级选中，点四项切根 tab 退出全屏
+        // （含已选中媒体库重 tap，TabReselect846 接住），搜索仍只搜电子书
+        // （752），详情/选择模式藏栏（734 计数器+页内 toolbar 双保险不变）。
+        HarkRootTabShell846(
+            hidden: bottomHide734.hidden,
+            tint: Color(red: 0.165, green: 0.122, blue: 0.09),   // StudyChrome ink #2A1F17，选中项深字
+            onSearch: { showSearch752 = true },
+            onSelectRoot: { t in HarkRootMenu490.switchTab(t); dismiss() }
+        ) {
+            YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
         }
-            .environmentObject(YUEBridge.library)
-            .environmentObject(YUEBridge.stats)
-            .fullScreenCover(isPresented: $showSearch752) {
-                EbookSearch752().environmentObject(YUEBridge.library).environmentObject(YUEBridge.stats).dynamicTypeSize(.large)
-            }
-            .task { YUEBridge.start() }
-            .searchSwipeBackCover813(enabled: { ReadingRoot790.shared.ebookAtRoot || MYZBridge.visibleAtRoot795() }) { dismiss() }   // 813 整页跟手滑出，根标记口径 795 不变
-    }
-
-    /// 799 手机电子书底栏与影视完全同款：不再自绘仿制胶囊，直接用根视图同款
-    /// 系统 TabView（iOS 26 液态玻璃主胶囊 + 右侧独立搜索圆、选中高亮胶囊、
-    /// expandedTabBar684 始终展开不缩小 + searchTabSelection 搜索独立圆，
-    /// noBars669 去色块/滚动边缘模糊，全部与 RootView 同一口径）。
-    /// 条目比影视多「电子书」当前项（行为不变）：媒体库/文件源/服务器/设置
-    /// 点按拦截选择、退出全屏切根 tab；搜索 role 点按拦截、打开 752 电子书内
-    /// 搜索（只搜小说，返回原页），四项与搜索永不真选中、内容为空占位。
-    /// 主页/书架/收藏/我的书籍/继续阅读在电子书 tab 的导航栈内底栏恒显；
-    /// 详情页/选择模式经 bottomHide734 计数器藏栏（详情与书架页另挂
-    /// toolbar tabBar 隐藏双保险，同影视 DetailView 口径）；阅读器 cover 无栏。
-    private var tabView799: some View {
-        TabView(selection: Binding(
-            get: { tab799 },
-            set: { new in
-                switch new {
-                case -1:
-                    tab799 = -1
-                case 4:
-                    showSearch752 = true   // 752 只搜电子书，不进全局搜索
-                default:
-                    HarkRootMenu490.switchTab(new); dismiss()
-                }
-            })) {
-            // 816 四项：媒体库项承载电子书内容（阅读父级选中，点按拦截退出切根媒体库）
-            // 818 媒体库是选中项，点已选中项不触发 selection setter（原死钮）；
-            // 选中值口径不变保高亮，重 tap 由 TabReselect818 转发 delegate 的
-            // didSelect 接住退出（其余三项+搜索仍走 setter 拦截，口径不变）
-            Tab("媒体库", systemImage: "play.rectangle.fill", value: -1) {
-                YUELibraryView(onExit613: { HarkRootMenu490.switchTab(0); dismiss() })
-                    .background { TabReselect818 { HarkRootMenu490.switchTab(0); dismiss() } }
-            }
-            Tab("直播", systemImage: "antenna.radiowaves.left.and.right", value: 1) { Color.clear }
-            Tab("来源", systemImage: "externaldrive.fill", value: 2) { Color.clear }
-            Tab("设置", systemImage: "gearshape", value: 3) { Color.clear }
-            Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { Color.clear }
-        }
-        .expandedTabBar684()   // 与 RootView 同：始终展开 + 搜索独立圆
-        .noBars669()           // 与 RootView 同：去顶底色块/滚动边缘模糊
-        .toolbar(bottomHide734.hidden ? .hidden : .visible, for: .tabBar)
         .preferredColorScheme(.light)   // 奶油浅底配浅色玻璃（同影视白底页口径）
-        .tint(Color(red: 0.165, green: 0.122, blue: 0.09))   // StudyChrome ink #2A1F17，选中项深字
-    }
-}
-
-// MARK: - 818 电子书底栏媒体库重 tap 拦截
-//
-// 媒体库 tab value=-1 且为选中项：点已选中项 TabView 不调用 selection
-// setter，原点媒体库无反应（死钮）。改选中值会丢选中高亮/内容对应，
-// 故选中口径不动，改在 UITabBarController delegate 层接 didSelect
-// （重 tap 已选中项 UIKit 照样回调 didSelect）：代理转发 SwiftUI 原
-// delegate 全部方法，只在选中第一项（媒体库）时额外执行退出动作。
-// 代理只装在电子书频道自己的 TabView 上（从内容视图 responder 链
-// 向上找最近的 UITabBarController），拆除时还原原 delegate；
-// 漫画/iPad 自绘底栏不走这里，不动。
-
-private final class TabReselectProxy818: NSObject, UITabBarControllerDelegate {
-    weak var original: UITabBarControllerDelegate?
-    var onReselectFirst: () -> Void = {}
-
-    func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
-        original?.tabBarController?(tabBarController, shouldSelect: viewController) ?? true
-    }
-    func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
-        original?.tabBarController?(tabBarController, didSelect: viewController)
-        if viewController === tabBarController.viewControllers?.first { onReselectFirst() }
-    }
-    func tabBarController(_ tabBarController: UITabBarController, willBeginCustomizing viewControllers: [UIViewController]) {
-        original?.tabBarController?(tabBarController, willBeginCustomizing: viewControllers)
-    }
-    func tabBarController(_ tabBarController: UITabBarController, willEndCustomizing viewControllers: [UIViewController], changed: Bool) {
-        original?.tabBarController?(tabBarController, willEndCustomizing: viewControllers, changed: changed)
-    }
-    func tabBarController(_ tabBarController: UITabBarController, didEndCustomizing viewControllers: [UIViewController], changed: Bool) {
-        original?.tabBarController?(tabBarController, didEndCustomizing: viewControllers, changed: changed)
-    }
-    func tabBarControllerSupportedInterfaceOrientations(_ tabBarController: UITabBarController) -> UIInterfaceOrientationMask {
-        original?.tabBarControllerSupportedInterfaceOrientations?(tabBarController) ?? .all
-    }
-    func tabBarControllerPreferredInterfaceOrientationForPresentation(_ tabBarController: UITabBarController) -> UIInterfaceOrientation {
-        original?.tabBarControllerPreferredInterfaceOrientationForPresentation?(tabBarController) ?? .portrait
-    }
-    func tabBarController(_ tabBarController: UITabBarController,
-                          animationControllerForTransitionFrom fromVC: UIViewController,
-                          to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        original?.tabBarController?(tabBarController, animationControllerForTransitionFrom: fromVC, to: toVC)
-    }
-    func tabBarController(_ tabBarController: UITabBarController,
-                          interactionControllerFor animationController: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
-        original?.tabBarController?(tabBarController, interactionControllerFor: animationController)
-    }
-}
-
-private struct TabReselect818: UIViewRepresentable {
-    var onReselect: () -> Void
-
-    final class Coordinator {
-        let proxy = TabReselectProxy818()
-        weak var installedOn: UITabBarController?
-        var onReselect: () -> Void = {} {
-            didSet { proxy.onReselectFirst = onReselect }
+        .environmentObject(YUEBridge.library)
+        .environmentObject(YUEBridge.stats)
+        .fullScreenCover(isPresented: $showSearch752) {
+            EbookSearch752().environmentObject(YUEBridge.library).environmentObject(YUEBridge.stats).dynamicTypeSize(.large)
         }
-
-        func install(from view: UIView) {
-            var responder: UIResponder? = view
-            while let current = responder {
-                if let tabController = current as? UITabBarController {
-                    if tabController.delegate === proxy { installedOn = tabController; return }
-                    var original = tabController.delegate
-                    if let stale = original as? TabReselectProxy818 { original = stale.original }
-                    proxy.original = original
-                    tabController.delegate = proxy
-                    installedOn = tabController
-                    return
-                }
-                responder = current.next
-            }
-        }
-
-        func uninstall() {
-            if let tabController = installedOn, tabController.delegate === proxy {
-                tabController.delegate = proxy.original
-            }
-            installedOn = nil
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> TabReselectHost818 {
-        let view = TabReselectHost818()
-        view.coordinator = context.coordinator
-        context.coordinator.onReselect = onReselect
-        return view
-    }
-
-    func updateUIView(_ uiView: TabReselectHost818, context: Context) {
-        uiView.coordinator = context.coordinator
-        context.coordinator.onReselect = onReselect
-        context.coordinator.install(from: uiView)   // SwiftUI 若重设 delegate，下次更新再装回
-    }
-
-    static func dismantleUIView(_ uiView: TabReselectHost818, coordinator: Coordinator) {
-        coordinator.uninstall()
-    }
-}
-
-private final class TabReselectHost818: UIView {
-    weak var coordinator: TabReselect818.Coordinator?
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isUserInteractionEnabled = false
-        backgroundColor = .clear
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        guard window != nil else { return }
-        coordinator?.install(from: self)
-        // TabView 的 controller 可能晚一拍挂上 responder 链，下一 runloop 再试一次
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.window != nil else { return }
-            self.coordinator?.install(from: self)
-        }
+        .task { YUEBridge.start() }
+        .searchSwipeBackCover813(enabled: { ReadingRoot790.shared.ebookAtRoot || MYZBridge.visibleAtRoot795() }) { dismiss() }   // 813 整页跟手滑出，根标记口径 795 不变
     }
 }
 

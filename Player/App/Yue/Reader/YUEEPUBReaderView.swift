@@ -68,6 +68,8 @@ struct YUEEPUBReaderView: View {
     @AppStorage("customFontName") private var customFontName = ""
     @AppStorage("letterSpacing") private var letterSpacing: YUELetterSpacing = .standard
     @AppStorage("pageMargin") private var pageMargin: YUEPageMargin = .standard
+    @AppStorage("listenFollowStyle") private var followStyle851: YUEFollowStyle = .background   // 851 EPUB 跟读样式真接
+    @State private var currentRatio851: Double = 0   // 851 章内真实位置（书签/听书起点用）
 
     @State private var ready = false
     @State private var chapter = 0
@@ -95,8 +97,11 @@ struct YUEEPUBReaderView: View {
             if ready {
                 YUEEPUBWebView(book: book, chapter: chapter, startRatio: startRatio, findText: findText,
                             jumpToken: jumpToken, style: style, conversion: conversion,
+                            highlights851: (library.highlights[book.id] ?? []).filter { $0.chapter == chapter },
+                            followText851: narrator.isActive ? narrator.current.replacingOccurrences(of: "\u{2029}", with: "") : "",
+                            followStyle851: followStyle851,
                             onTapCenter: { chrome.toggle() },
-                            onScroll: { c, ratio in library.update(book, chapter: c, offset: ratio) },
+                            onScroll: { c, ratio in currentRatio851 = ratio; library.update(book, chapter: c, offset: ratio) },
                             onReachEnd: { c in if c == book.chapters.count - 1 { stats.markFinished(book) } },
                             onPrevChapter: { if chapter > 0 { go(to: chapter - 1, atEnd: mode == .page) } },
                             onNextChapter: { if chapter + 1 < book.chapters.count { go(to: chapter + 1) } },
@@ -207,7 +212,7 @@ struct YUEEPUBReaderView: View {
                         .popover(isPresented: $showTOC, arrowEdge: .bottom) {
                             YUETOCSheet(book: book, current: chapter,
                                      go: { go(to: $0) },
-                                     open: { go(to: $0.chapter) })
+                                     open: { m in go(to: m.chapter, ratio851: m.ratio851 ?? ratioOfSnippet851(m)) })   // 851 书签回章内位置，不再章首
                                 .dynamicTypeSize(.large)
                                 .yueReaderPopover446(idealWidth: 400, minHeight: 520)
                                 .sheetSize623(.fixed)   // 623 固定62%可上拉large
@@ -251,13 +256,25 @@ struct YUEEPUBReaderView: View {
 
     // MARK: 书签（1.23.419，EPUB 按章：用本章纯文本做片段，与目录书签共用同一套存储）
 
-    private var isBookmarked: Bool {
-        _ = library.bookmarks[book.id]
-        return library.bookmark(in: book, chapter: chapter, page: current.text) != nil
+    /// 851 当前位置附近（比例 ±2%）的书签；原按整章文本匹配，任何位置都算已加、且只记到章
+    private var nearbyBookmark851: YUEBookmark? {
+        (library.bookmarks[book.id] ?? []).first {
+            $0.chapter == chapter && abs(($0.ratio851 ?? -1) - currentRatio851) < 0.02
+        }
     }
+    private var isBookmarked: Bool { nearbyBookmark851 != nil }
 
     private func toggleBookmark() {
-        library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.displayTitle491, page: current.text)
+        if let m = nearbyBookmark851 {
+            library.deleteBookmark(m, in: book)
+        } else {
+            // snippet 取当前位置起的文本，比例存章内真实位置，恢复时回这里
+            let text = current.text
+            let off = Int(currentRatio851 * Double(text.count))
+            let page851 = String(text.dropFirst(min(off, text.count)).prefix(200))
+            library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.displayTitle491,
+                                   page: page851.isEmpty ? text : page851, ratio851: currentRatio851)
+        }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -278,16 +295,27 @@ struct YUEEPUBReaderView: View {
         let p = library.progress(of: book)
         chapter = max(0, min(p.chapter, book.chapters.count - 1))
         startRatio = p.offset
+        currentRatio851 = p.offset
         library.update(book, chapter: chapter, offset: p.offset)
         ready = true
     }
 
     /// atEnd：分页时往前翻到上一章，停在上一章最后一页
-    private func go(to c: Int, atEnd: Bool = false) {
+    private func go(to c: Int, atEnd: Bool = false, ratio851: Double? = nil) {
         chapter = max(0, min(c, book.chapters.count - 1))
-        startRatio = atEnd ? 1 : 0
+        startRatio = ratio851 ?? (atEnd ? 1 : 0)
+        currentRatio851 = startRatio
         findText = nil
-        library.update(book, chapter: chapter, offset: 0)
+        jumpToken += 1   // 851 同章书签跳转也要重定位（原只换章才 load）
+        library.update(book, chapter: chapter, offset: startRatio)
+    }
+
+    /// 851 旧书签无比例：按 snippet 在章文本中的位置估比例
+    private func ratioOfSnippet851(_ m: YUEBookmark) -> Double {
+        guard book.chapters.indices.contains(m.chapter) else { return 0 }
+        let text = book.chapters[m.chapter].text
+        guard !text.isEmpty, let r = text.range(of: String(m.snippet.prefix(12))) else { return 0 }
+        return Double(text.distance(from: text.startIndex, to: r.lowerBound)) / Double(text.count)
     }
 
     private func startListening() {
@@ -302,7 +330,10 @@ struct YUEEPUBReaderView: View {
             go(to: 0)
             return YUEChineseConverter.convert(current.text, mode: conversion)
         }
-        narrator.start(text: YUEChineseConverter.convert(current.text, mode: conversion), from: nil)
+        // 851 从当前页/滚动位置开始读（原 from:nil 永远章首重读），跟读高亮滚动见 followText851
+        let full851 = YUEChineseConverter.convert(current.text, mode: conversion)
+        let prefix851 = String(full851.prefix(Int(currentRatio851 * Double(full851.count))))
+        narrator.start(text: full851, fromSentenceIndex851: YUENarrator.split(prefix851).count)
         showListen = true
     }
 }
@@ -327,6 +358,9 @@ struct YUEEPUBWebView: UIViewRepresentable {
     let jumpToken: Int
     let style: YUEEPUBStyle
     let conversion: YUEConversionMode
+    var highlights851: [YUEHighlight] = []      // 851 本章高亮（渲染+改色生效）
+    var followText851: String = ""              // 851 听书当前句（跟读高亮滚动）
+    var followStyle851: YUEFollowStyle = .background
     var onTapCenter: () -> Void
     var onScroll: (Int, Double) -> Void
     var onReachEnd: (Int) -> Void
@@ -359,10 +393,16 @@ struct YUEEPUBWebView: UIViewRepresentable {
         wv.scrollView.backgroundColor = bg
         c.setPaged(style.paged)
         if chapter != c.loadedChapter || conversion != c.loadedConversion || jumpToken != c.lastJump {
+            let jumped851 = jumpToken != c.lastJump
             c.lastJump = jumpToken
-            c.load(chapter: chapter)
+            c.load(chapter: chapter, forceRatio851: jumped851 ? startRatio : nil)
         } else if style != c.appliedStyle {
             c.applyStyle()
+            c.applyHighlights851()   // 851 样式重注入后高亮/跟读别丢
+            c.applyFollow851()
+        } else {
+            c.applyHighlights851()   // 851 内部按签名判变，改色/新增立即生效
+            c.applyFollow851()
         }
     }
 
@@ -406,6 +446,53 @@ struct YUEEPUBWebView: UIViewRepresentable {
       });
       var sx=0,sy=0,sl=0;
       document.addEventListener('touchstart',function(e){ if(e.touches.length!==1) return; sx=e.touches[0].clientX; sy=e.touches[0].clientY; sl=window.scrollX; },{passive:true});
+      // 851 高亮/跟读：把文本节点里的目标句包进 <mark>（原 EPUB 高亮只存不显、跟读无渲染）
+      window.__yueUnwrap851=function(cls){
+        document.querySelectorAll('mark.'+cls).forEach(function(m){
+          var p=m.parentNode; if(!p) return;
+          while(m.firstChild) p.insertBefore(m.firstChild,m);
+          p.removeChild(m); p.normalize();
+        });
+      };
+      window.__yueWrap851=function(needle,cls,css){
+        if(!needle || !document.body) return null;
+        var walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+        var node;
+        while(node=walker.nextNode()){
+          if(node.parentElement && node.parentElement.closest('mark.'+cls)) continue;
+          var idx=node.nodeValue.indexOf(needle);
+          if(idx>=0){
+            var r=document.createRange();
+            r.setStart(node,idx); r.setEnd(node,idx+needle.length);
+            var m=document.createElement('mark'); m.className=cls; m.style.cssText=css;
+            try{ r.surroundContents(m); }catch(e){ return null; }
+            return m;
+          }
+        }
+        return null;
+      };
+      window.__yueHL851=function(list){
+        window.__yueUnwrap851('yue-hl851');
+        (list||[]).forEach(function(it){
+          var css='background:'+it.c+';color:inherit;border-radius:2px;padding:0 1px;';
+          var parts=String(it.t||'').split('\n');
+          for(var i=0;i<parts.length;i++){
+            var t=parts[i].trim();
+            if(t.length>=2 && window.__yueWrap851(t,'yue-hl851',css)) break;
+            if(t.length>24 && window.__yueWrap851(t.slice(0,24),'yue-hl851',css)) break;
+          }
+        });
+      };
+      window.__yueFollow851=function(text,style){
+        window.__yueUnwrap851('yue-follow851');
+        if(!text) return;
+        var css = style==='underline'
+          ? 'background:transparent;color:inherit;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;'
+          : 'background:rgba(230,150,80,0.38);color:inherit;border-radius:2px;padding:0 1px;';
+        var m=window.__yueWrap851(text,'yue-follow851',css) || window.__yueWrap851(text.slice(0,18),'yue-follow851',css);
+        if(m){ m.scrollIntoView({block:'center',behavior:'smooth'});
+               if(window.__yueSnap) setTimeout(window.__yueSnap,380); }
+      };
       document.addEventListener('touchend',function(e){
         if(!paged() || e.changedTouches.length!==1) return;
         var dx=e.changedTouches[0].clientX-sx, dy=e.changedTouches[0].clientY-sy;
@@ -424,6 +511,8 @@ struct YUEEPUBWebView: UIViewRepresentable {
         var lastJump = -1
         var appliedStyle: YUEEPUBStyle?
         private var lastRatio: Double = 0
+        private var lastHLSig851 = "\u{1}"        // 851 已渲染高亮签名
+        private var lastFollowSig851 = "\u{1}"    // 851 已渲染跟读句签名
         private var pendingRatio: Double = 0
         private var pendingFind: String?
 
@@ -442,12 +531,12 @@ struct YUEEPUBWebView: UIViewRepresentable {
             sv.isDirectionalLockEnabled = true
         }
 
-        func load(chapter: Int) {
+        func load(chapter: Int, forceRatio851: Double? = nil) {
             let book = parent.book
             guard let wv = webView, book.chapters.indices.contains(chapter),
                   let href = book.chapters[chapter].href else { return }
-            // 同一章重新加载（如切换繁简）时停在原位置
-            pendingRatio = chapter == loadedChapter ? lastRatio : parent.startRatio
+            // 同一章重新加载（如切换繁简）时停在原位置；851 书签/搜索跳转强制到目标比例
+            pendingRatio = forceRatio851 ?? (chapter == loadedChapter ? lastRatio : parent.startRatio)
             pendingFind = parent.findText
             loadedChapter = chapter
             loadedConversion = parent.conversion
@@ -488,12 +577,44 @@ struct YUEEPUBWebView: UIViewRepresentable {
             wv.evaluateJavaScript(js, completionHandler: nil)
         }
 
+        /// 851 渲染本章高亮（签名变才注入；改颜色/删高亮都走这里）
+        func applyHighlights851(force: Bool = false) {
+            guard let wv = webView else { return }
+            let sig = parent.highlights851.map { "\($0.id.uuidString)|\($0.colorHex)|\($0.text.count)" }.joined(separator: ",")
+            guard force || sig != lastHLSig851 else { return }
+            lastHLSig851 = sig
+            let items: [[String: String]] = parent.highlights851.map { h in
+                let r = Double((h.colorHex >> 16) & 0xFF) / 255
+                let g = Double((h.colorHex >> 8) & 0xFF) / 255
+                let b = Double(h.colorHex & 0xFF) / 255
+                return ["t": h.text, "c": "rgba(\(Int(r * 255)),\(Int(g * 255)),\(Int(b * 255)),0.45)"]
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: items),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            wv.evaluateJavaScript("window.__yueHL851 && window.__yueHL851(\(json))", completionHandler: nil)
+        }
+
+        /// 851 跟读：当前句高亮（底色/下划线按设置）并滚动到可见处
+        func applyFollow851(force: Bool = false) {
+            guard let wv = webView else { return }
+            let sig = parent.followText851 + "|" + parent.followStyle851.rawValue
+            guard force || sig != lastFollowSig851 else { return }
+            lastFollowSig851 = sig
+            guard let data = try? JSONSerialization.data(withJSONObject: [parent.followText851]),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            let style851 = parent.followStyle851 == .underline ? "underline" : "background"
+            wv.evaluateJavaScript("window.__yueFollow851 && window.__yueFollow851(\(json)[0],'\(style851)')",
+                                  completionHandler: nil)
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             let ratio = pendingRatio
             let find = pendingFind
             pendingFind = nil
             lastRatio = ratio
             applyStyle()
+            applyHighlights851(force: true)   // 851 换章/跳转后重渲染高亮与跟读
+            applyFollow851(force: true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 if let find, !find.isEmpty {
                     let q = find.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "'", with: "\\'")
@@ -546,6 +667,7 @@ struct YUEEPUBWebView: UIViewRepresentable {
             webView?.evaluateJavaScript("window.getSelection().toString()") { [weak self] result, _ in
                 guard let self, let text = result as? String, !text.isEmpty else { return }
                 self.parent.onHighlight(self.loadedChapter, text)
+                self.webView?.evaluateJavaScript("window.getSelection().removeAllRanges()", completionHandler: nil)
             }
         }
     }

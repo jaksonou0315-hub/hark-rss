@@ -189,13 +189,30 @@ final class MusicPlayer: ObservableObject {
 
     /// 有声书 / 播客：加载好之后跳到上次听到的位置
     private var pendingSeek: Double?
+    /// 851 刚标为已听的这集：停播后不许续播保存把它写回未听完（load 重听时解除）
+    private var doneGuard851: String?
+    /// 851 书签跨章跳转：等章节加载就绪（时长读到）再 seek，不靠固定延时猜
+    private var exactSeek851: (id: String, sec: Double, deadline: Date)?
     private var lastResumeSave = Date.distantPast
     private func saveResume() {
-        guard let tr = current, !loading, elapsed > 0, MusicStore.shared.kind(of: tr).spoken else { return }
+        guard let tr = current, tr.id != doneGuard851, !loading, elapsed > 0, MusicStore.shared.kind(of: tr).spoken else { return }
         lastResumeSave = Date()
         MusicResume.shared.save(tr, pos: elapsed, dur: duration, quiet: true)
     }
     private func resumeTick() {
+        // 851 书签跳转等就绪：当前章对上且时长读到才 seek；换章放弃，超时明确提示
+        if let ex = exactSeek851 {
+            if current?.id != ex.id {
+                exactSeek851 = nil
+            } else if !loading, duration > 0 {
+                exactSeek851 = nil
+                pendingSeek = nil   // 书签位置优先于续播位置，别被随后的续播 seek 盖掉
+                seek(min(ex.sec, max(0, duration - 1)))
+            } else if Date() > ex.deadline {
+                exactSeek851 = nil
+                MusicToast851.shared.show("这一章还没加载好，没能跳到书签位置")
+            }
+        }
         // A3 重新取地址 / 换引擎之后跳回原来的位置（所有类型都适用）
         if let at = reseekAt, !loading, duration > 0 {
             reseekAt = nil
@@ -209,6 +226,30 @@ final class MusicPlayer: ObservableObject {
             return
         }
         if playing, Date().timeIntervalSince(lastResumeSave) > 5 { saveResume() }
+    }
+
+    /// 851 标为已听（播放中）：先立已听守卫再停播，最后写已听标记。
+    /// 原来只 markDone 不停播，播放中每 5 秒 saveResume 把位置写回去覆盖已听。
+    func markCurrentDone851() {
+        guard let t = current else { return }
+        doneGuard851 = t.id
+        exactSeek851 = nil
+        if playing { pause() }   // pause 里的 saveResume 被守卫挡住
+        MusicResume.shared.markDone([t])
+    }
+
+    /// 851 书签跨章跳转入口：调用方先 jump/play 到目标章，再调这里等就绪 seek
+    func seekWhenReady851(trackId: String, sec: Double) {
+        guard current?.id == trackId else {
+            MusicToast851.shared.show("没能跳到书签位置")
+            return
+        }
+        if !loading, duration > 0 {
+            pendingSeek = nil
+            seek(min(sec, max(0, duration - 1)))
+        } else {
+            exactSeek851 = (trackId, sec, Date().addingTimeInterval(20))
+        }
     }
 
     /// 1.23.188：只有音乐 / 环境音记进音乐的「最近播放」和播放次数；有声书、播客、电台各自记自己的进度
@@ -425,11 +466,21 @@ final class MusicPlayer: ObservableObject {
         if let vlc { vlc.rate = r }
     }
 
+    /// 851 暂停状态下设的睡眠时长（秒）：恢复播放时才起算，不在暂停里过期
+    private var sleepPending851: TimeInterval?
+
     /// minutes = nil 关闭；chapterEnd = 本章放完停
     func setSleep(minutes: Int?, chapterEnd: Bool = false, chapters: Int = 1) {
         sleepChapterEnd = chapterEnd
         sleepChaptersLeft = max(1, chapters)
-        sleepAt = minutes.map { Date().addingTimeInterval(Double($0) * 60) }
+        if let m = minutes, m > 0 {
+            sleepAt = Date().addingTimeInterval(Double(m) * 60)
+            // 851 暂停时设定：记下时长，resume 时重置到期时间从恢复播放起算
+            sleepPending851 = playing ? nil : Double(m) * 60
+        } else {
+            sleepAt = nil
+            sleepPending851 = nil
+        }
         if chapterEnd {
             // 已排好的下一首撤掉，放完这一首走 next(auto:) 停下
             dropPreload()
@@ -437,7 +488,12 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func sleepTick() {
-        if let d = sleepAt, Date() >= d { sleepAt = nil; pause() }
+        // 851 只在播放中触发且只触发一次（先清再停）；暂停期间到期不算数，
+        // resume 时按暂停时长顺延（见 resume），不会一按播放立刻被暂停
+        guard playing, let d = sleepAt, Date() >= d else { return }
+        sleepAt = nil
+        sleepPending851 = nil
+        pause()
     }
 
     /// 有声书：每本书设置的跳过片尾
@@ -472,7 +528,24 @@ final class MusicPlayer: ObservableObject {
     }
 
     func resume() {
-        guard current != nil else { return }
+        guard let cur851 = current else { return }
+        // 851 睡眠定时按播放时长算：暂停期间不走表。
+        // 暂停时设定的从恢复播放起算；播放中设定后手动暂停的，按暂停时长顺延到期。
+        if let pending = sleepPending851 {
+            sleepAt = Date().addingTimeInterval(pending)
+            sleepPending851 = nil
+        } else if let d = sleepAt, let p = pausedAt {
+            sleepAt = d.addingTimeInterval(Date().timeIntervalSince(p))
+        }
+        // 851 已标已听的这集再按播放 = 重听：清已听守卫、位置清零从头放，
+        // 不然续播保存被守卫挡着、位置还停在标已听处
+        if cur851.id == doneGuard851 {
+            if MusicStore.shared.kind(of: cur851).spoken {
+                doneGuard851 = nil
+                MusicResume.shared.touch(cur851)
+                if av != nil || vlc != nil || mpvActive { seek(0) }
+            }
+        }
         if av == nil && vlc == nil && !mpvActive { load(); return }
         // A11 直播暂停后继续：重新连到最新位置（不放暂停时缓冲的旧内容）
         if isLive, pausedAt != nil { pausedAt = nil; playing = true; load(reload: true); return }
@@ -629,6 +702,19 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func load(reload: Bool = false) {
+        // 851 重新加载 = 新的播放意图：已听守卫解除（touch 会清已听位置）；
+        // 书签就绪 seek 只保留给目标章本身
+        if !reload { doneGuard851 = nil }
+        if let ex = exactSeek851, ex.id != current?.id { exactSeek851 = nil }
+        // 851 暂停时设的睡眠、没走 resume 直接换曲起播：同样从现在起算；
+        // 播放中设定后长暂停再换曲：到期已过则按暂停时长顺延，不一放就停
+        if let pending = sleepPending851 {
+            sleepAt = Date().addingTimeInterval(pending)
+            sleepPending851 = nil
+        } else if let d = sleepAt, d <= Date(), let p = pausedAt {
+            sleepAt = d.addingTimeInterval(Date().timeIntervalSince(p))
+            pausedAt = nil
+        }
         if !reload { reloadTries = 0; reseekAt = nil; radioRetries = 0; radioRetryTask?.cancel(); radioRetryTask = nil; radioNowTitle = nil }
         fluidAnalyzer748.reset()   // 748 切歌清律动，上一首尾音不串新歌
         stopEngines()
@@ -1044,19 +1130,33 @@ final class MusicPlayer: ObservableObject {
 
     /// 用户点了才在线找歌词（自定义接口 → LRCLIB），找到就替换现在的
     func searchLyricsOnline() {
-        guard let tr = current, !RadioStore.isRadio(tr), !PodcastStore.isPodcast(tr), !lyricsLoading else { return }
+        // 851 封面态点「搜索歌词」要有可见反馈：搜索中/结果都 toast（调用方同时切歌词页）
+        guard let tr = current, !RadioStore.isRadio(tr), !PodcastStore.isPodcast(tr) else {
+            MusicToast851.shared.show("当前内容没有歌词可搜")
+            return
+        }
+        guard !lyricsLoading else {
+            MusicToast851.shared.show("正在搜索歌词…")
+            return
+        }
         let id = tr.id
         lyricsLoading = true
         lyricsNote = nil
+        MusicToast851.shared.show("正在搜索歌词…")
         Task { @MainActor in
             let text = await MusicOnline.lyrics(tr)
             guard self.current?.id == id else { return }
             self.lyricsLoading = false
-            guard let text, !text.trimmed.isEmpty else { self.lyricsNote = "没有在线找到这首的歌词"; return }
+            guard let text, !text.trimmed.isEmpty else {
+                self.lyricsNote = "没有在线找到这首的歌词"
+                MusicToast851.shared.show("没有在线找到这首的歌词")
+                return
+            }
             Lyrics.store(id, text)
             Self.saveLyricsToDrive(tr, text)
             self.lyricsFor = id
             self.lyrics = Lyrics.parse(text)
+            MusicToast851.shared.show("已找到歌词")
         }
     }
     @Published var lyricsNote: String?

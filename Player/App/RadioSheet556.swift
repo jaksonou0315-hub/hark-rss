@@ -124,7 +124,7 @@ struct RadioPlayerSheet556: View {
     }
 
     @ViewBuilder private var shareQuick: some View {
-        if let u = URL(string: station.url) {
+        if let u = station.shareURL851 {
             ShareLink(item: u, subject: Text(station.name), message: Text(station.name)) {
                 VStack(spacing: 5) {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 21))
@@ -145,6 +145,11 @@ struct RadioPlayerSheet556: View {
             }
             .buttonStyle(.plain)
             .simultaneousGesture(TapGesture().onEnded { onClose() })
+        } else {
+            MusicSheetQuick552(title: "分享", icon: "square.and.arrow.up") {
+                RadioToast.shared.show("这个电台的链接无效，无法分享")
+                onClose()
+            }
         }
     }
 }

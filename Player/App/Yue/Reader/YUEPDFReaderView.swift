@@ -30,13 +30,21 @@ struct YUEPDFReaderView: View {
             ZStack {
                 theme.bg.ignoresSafeArea()
                 if let doc = document {
-                    YUEYuePDFView(document: doc, page: page, jumpToken: jumpToken,
-                               paged: mode == .page,
-                               wide: geo.size.width >= 700 && geo.size.width > geo.size.height * 1.1,
-                               background: UIColor(theme.bg),
-                               onPageChange: { pageChanged($0) },
-                               onTapCenter: { chrome.toggle() })
-                        .ignoresSafeArea()
+                    // 851 夜间真反色页面内容（原只换背景，白页刺眼）：difference 混合灰白层，
+                    // 白页→深灰、黑字→浅字；不吃触摸，工具栏在组外不受影响
+                    Group {
+                        YUEYuePDFView(document: doc, page: page, jumpToken: jumpToken,
+                                   paged: mode == .page,
+                                   wide: geo.size.width >= 700 && geo.size.width > geo.size.height * 1.1,
+                                   background: UIColor(theme.bg),
+                                   onPageChange: { pageChanged($0) },
+                                   onTapCenter: { chrome.toggle() })
+                        if theme.isDark {
+                            Color(white: 0.92).blendMode(.difference).allowsHitTesting(false)
+                        }
+                    }
+                    .compositingGroup()
+                    .ignoresSafeArea()
                 } else if loadFailed {
                     ContentUnavailableView("无法打开 PDF", systemImage: "doc.questionmark",
                                            description: Text("文件可能已被删除，请重新导入"))

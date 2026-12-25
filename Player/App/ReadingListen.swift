@@ -277,9 +277,12 @@ final class ReadingBGM: ObservableObject {
     }
 
     /// 朗读在出声且开了背景音乐：播；否则暂停
+    /// 851：现行听书走 YUENarrator（旧 ReadingSpeech 已无人调用），两边都认，
+    /// 导入的 BGM 随听书播放/暂停/停止同步，不再是假开关
     func sync() {
         let s = ReadingSpeech.shared
-        let want = on && file != nil && s.active && !s.paused
+        let narrating851 = YUENarrator.current.map { $0.isActive && $0.isPlaying } ?? false
+        let want = on && file != nil && ((s.active && !s.paused) || narrating851)
         if want {
             if player == nil, let f = file {
                 player = try? AVAudioPlayer(contentsOf: Self.dir.appendingPathComponent(f))
@@ -289,7 +292,7 @@ final class ReadingBGM: ObservableObject {
             if player?.isPlaying == false { player?.play() }
         } else {
             player?.pause()
-            if !s.active { player = nil }
+            if !s.active && YUENarrator.current?.isActive != true { player = nil }
         }
     }
 }

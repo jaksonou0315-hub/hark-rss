@@ -13,6 +13,8 @@ import Combine
 final class BookPrefs: ObservableObject {
     static let shared = BookPrefs()
     struct Book: Codable, Equatable {
+        /// 851 跳过片头/片尾哨兵：-1 = 本书明确不跳过（压过全局默认），
+        /// 0 / 缺失 = 跟随全局默认，>0 = 本书单独秒数。旧存档的 0 按跟随全局读。
         var intro: Double = 0
         var outro: Double = 0
         var pinned = false
@@ -60,11 +62,19 @@ final class BookPrefs: ObservableObject {
     /// 这本书实际跳过片头秒数：单独设过用单独的，没设用默认
     func intro(for id: String) -> Double {
         let v = get(id).intro
+        if v < 0 { return 0 }
         return v > 0 ? v : Self.defaultIntro
     }
     func outro(for id: String) -> Double {
         let v = get(id).outro
+        if v < 0 { return 0 }
         return v > 0 ? v : Self.defaultOutro
+    }
+    /// 851 跳过选项行文案（两处菜单共用口径）：跟随全局要显示全局实际值
+    static func skipTitle851(_ v: Double, global: Double) -> String {
+        if v < 0 { return "不跳过" }
+        if v == 0 { return global > 0 ? "跟随全局（\(Int(global)) 秒）" : "跟随全局（关）" }
+        return "\(Int(v)) 秒"
     }
 
     func update(_ id: String, _ f: (inout Book) -> Void) {
@@ -89,7 +99,9 @@ final class BookPrefs: ObservableObject {
         for (o, n) in map where o != n {
             guard let b = bs.removeValue(forKey: o) else { continue }
             var t = bs[n] ?? Book()
-            t.intro = max(t.intro, b.intro); t.outro = max(t.outro, b.outro)
+            // 851 合并：有单独秒数取大；都没有秒数时明确不跳过（-1）压过跟随全局（0）
+            t.intro = max(t.intro, b.intro) > 0 ? max(t.intro, b.intro) : min(t.intro, b.intro)
+            t.outro = max(t.outro, b.outro) > 0 ? max(t.outro, b.outro) : min(t.outro, b.outro)
             t.pinned = t.pinned || b.pinned; t.archived = t.archived || b.archived
             t.hidden = t.hidden || b.hidden; t.asMusic = t.asMusic || b.asMusic; t.asBook = t.asBook || b.asBook
             bs[n] = t
@@ -107,12 +119,15 @@ final class BookPrefs: ObservableObject {
         MusicStore.shared.regroup()
     }
 
-    func addMark(_ trackId: String, _ sec: Double) {
+    /// 851 返回是否真的新增（2 秒内已有书签算重复，不重复加）
+    @discardableResult
+    func addMark(_ trackId: String, _ sec: Double) -> Bool {
         var m = marks[trackId] ?? []
-        guard !m.contains(where: { abs($0 - sec) < 2 }) else { return }
+        guard !m.contains(where: { abs($0 - sec) < 2 }) else { return false }
         m.append(sec); m.sort()
         marks[trackId] = m
         persist()
+        return true
     }
     func removeMark(_ trackId: String, _ sec: Double) {
         marks[trackId]?.removeAll { $0 == sec }
@@ -950,6 +965,7 @@ struct AudiobookNowPlayingView: View {
     @State private var markNote: String?
     @State private var toastTrack667: String?   // 667 书签 toast（点加 + 撤销）
     @State private var toastSec667: Double = 0
+    @State private var toastDup851 = false   // 851 重复书签：如实提示且不给撤销（免得删掉旧书签）
 
     private var statusNote: String? {
         let show: Bool = store.showsNote(.audiobook)
@@ -1012,14 +1028,19 @@ struct AudiobookNowPlayingView: View {
             if let toastId = toastTrack667 {
                 HStack(spacing: 8) {
                     Image(systemName: "bookmark.fill")
-                    Text("已在 \(MusicTime.text(toastSec667)) 添加书签")
-                    Button("撤销") {
-                        prefs.removeMark(toastId, toastSec667)
-                        withAnimation(.easeInOut(duration: 0.25)) { toastTrack667 = nil }
+                    Text(toastDup851
+                         ? "\(MusicTime.text(toastSec667)) 附近已有书签"
+                         : "已在 \(MusicTime.text(toastSec667)) 添加书签")
+                    if !toastDup851 {
+                        Button("撤销") {
+                            // 851 只删本次新增的这一条（重复时根本不出现撤销钮）
+                            prefs.removeMark(toastId, toastSec667)
+                            withAnimation(.easeInOut(duration: 0.25)) { toastTrack667 = nil }
+                        }
+                        .fontWeight(.bold)
+                        .foregroundStyle(Color(red: 0.42, green: 0.35, blue: 0.80))
+                        .buttonStyle(.plain).hit44(10)
                     }
-                    .fontWeight(.bold)
-                    .foregroundStyle(Color(red: 0.42, green: 0.35, blue: 0.80))
-                    .buttonStyle(.plain).hit44(10)
                 }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color.black)
@@ -1283,10 +1304,12 @@ struct AudiobookNowPlayingView: View {
                     HStack {
                         Text(MusicTime.text(cur)).fixedSize().layoutPriority(1)
                         Spacer(minLength: 6)
-                        Text("本章还剩约 \(max(0, Int(((player.duration - cur) / Double(max(player.bookRate, 0.1)) / 60).rounded()))) 分钟")
+                        Text(player.duration > 0
+                             ? "本章还剩约 \(max(0, Int(((player.duration - cur) / Double(max(player.bookRate, 0.1)) / 60).rounded()))) 分钟"
+                             : "时长未知，进度不可拖动")
                             .lineLimit(1).minimumScaleFactor(0.7)
                         Spacer(minLength: 6)
-                        Text("-" + MusicTime.text(max(0, player.duration - cur))).fixedSize().layoutPriority(1)
+                        Text(player.duration > 0 ? "-" + MusicTime.text(max(0, player.duration - cur)) : "--:--").fixedSize().layoutPriority(1)
                     }
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(Color.white.opacity(0.6))
@@ -1357,7 +1380,12 @@ struct AudiobookNowPlayingView: View {
                 .disabled(t == nil)
                 Spacer(minLength: 0)
                 tool666(icon: "list.bullet", label: "目录") {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showToc = true }
+                    if book?.tracks.isEmpty != false {
+                        markNote = "这本书还没有章节"
+                        MusicToast851.shared.show("这本书还没有章节")
+                    } else {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showToc = true }
+                    }
                 }
                 Spacer(minLength: 0)
                 tool666(icon: "text.alignleft", label: "文字稿", on: inlineText) { flip(true) }
@@ -1402,7 +1430,7 @@ struct AudiobookNowPlayingView: View {
 
     private func addBookmark667(_ t: MusicTrack) {
         let sec = player.elapsed
-        prefs.addMark(t.id, sec)
+        toastDup851 = !prefs.addMark(t.id, sec)   // 851 重复添加不再假报已添加
         withAnimation(.easeInOut(duration: 0.25)) {
             toastTrack667 = t.id
             toastSec667 = sec
@@ -1580,7 +1608,7 @@ struct AudiobookNowPlayingView: View {
                     }
                     Group14_667 {
                         SheetRow667(icon: "forward.end", title: "跳过片头片尾",
-                                    trailing: (p.intro == 0 && p.outro == 0) ? "关" : "开",
+                                    trailing: (prefs.intro(for: book.id) == 0 && prefs.outro(for: book.id) == 0) ? "关" : "开",
                                     chevron: true) {
                             togglePlayerExpand555("skip")
                         }
@@ -1610,13 +1638,14 @@ struct AudiobookNowPlayingView: View {
     }
 
     @ViewBuilder private func playerSkipRows555(_ book: MusicAlbum, _ p: BookPrefs.Book) -> some View {
-        let skips: [Double] = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120]
+        // 851 0=跟随全局、-1=明确不跳过，两者分开选，显示与实际一致
+        let skips: [Double] = [0, -1, 5, 10, 15, 20, 30, 45, 60, 90, 120]
         Text("跳过片头").font(.system(size: 13))
             .foregroundStyle(Color.white.opacity(0.55))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 54).padding(.top, 8)
         ForEach(skips, id: \.self) { v in
-            MusicSheetSubRow552(title: v == 0 ? "不跳过" : "\(Int(v)) 秒",
+            MusicSheetSubRow552(title: BookPrefs.skipTitle851(v, global: BookPrefs.defaultIntro),
                                 icon: p.intro == v ? "checkmark" : "forward.end") {
                 prefs.update(book.id) { $0.intro = v }
             }
@@ -1626,7 +1655,7 @@ struct AudiobookNowPlayingView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 54).padding(.top, 8)
         ForEach(skips, id: \.self) { v in
-            MusicSheetSubRow552(title: v == 0 ? "不跳过" : "\(Int(v)) 秒",
+            MusicSheetSubRow552(title: BookPrefs.skipTitle851(v, global: BookPrefs.defaultOutro),
                                 icon: p.outro == v ? "checkmark" : "backward.end") {
                 prefs.update(book.id) { $0.outro = v }
             }

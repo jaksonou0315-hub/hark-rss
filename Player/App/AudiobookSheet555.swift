@@ -126,7 +126,7 @@ struct BookSheet555: View {
     @ObservedObject private var resume = MusicResume.shared
     @State private var expand555: String?
 
-    private let skips: [Double] = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120]
+    private let skips: [Double] = [0, -1, 5, 10, 15, 20, 30, 45, 60, 90, 120]   // 851 0=跟随全局 -1=明确不跳过
 
     private func toggleExpand(_ key: String) {
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
@@ -297,8 +297,10 @@ struct BookSheet555: View {
     }
 
     private func skipValue555(_ p: BookPrefs.Book) -> String {
-        if p.intro == 0 && p.outro == 0 { return "关" }
-        return "头 \(Int(p.intro)) 秒 · 尾 \(Int(p.outro)) 秒"
+        // 851 显示实际生效值（含跟随全局/明确不跳过），不拿原始哨兵值报数
+        let i = prefs.intro(for: book.id), o = prefs.outro(for: book.id)
+        if i == 0 && o == 0 { return "关" }
+        return "头 \(Int(i)) 秒 · 尾 \(Int(o)) 秒"
     }
 
     @ViewBuilder private func skipRows555(_ p: BookPrefs.Book) -> some View {
@@ -307,7 +309,7 @@ struct BookSheet555: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 54).padding(.top, 8)
         ForEach(skips, id: \.self) { v in
-            MusicSheetSubRow552(title: v == 0 ? "不跳过" : "\(Int(v)) 秒",
+            MusicSheetSubRow552(title: BookPrefs.skipTitle851(v, global: BookPrefs.defaultIntro),
                                 icon: p.intro == v ? "checkmark" : "forward.end") {
                 prefs.update(book.id) { $0.intro = v }
             }
@@ -317,7 +319,7 @@ struct BookSheet555: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 54).padding(.top, 8)
         ForEach(skips, id: \.self) { v in
-            MusicSheetSubRow552(title: v == 0 ? "不跳过" : "\(Int(v)) 秒",
+            MusicSheetSubRow552(title: BookPrefs.skipTitle851(v, global: BookPrefs.defaultOutro),
                                 icon: p.outro == v ? "checkmark" : "backward.end") {
                 prefs.update(book.id) { $0.outro = v }
             }
@@ -714,7 +716,7 @@ struct SleepSheet555: View {
         if player.sleepChapterEnd {
             return player.sleepChaptersLeft > 1 ? "播完 2 集停止" : "播完本集停止"
         }
-        return "到时间后慢慢调低音量再暂停"
+        return "到时间后暂停播放"   // 851 实际是到时硬停，文案不再承诺淡出
     }
 }
 
@@ -769,7 +771,17 @@ struct TocSheet555: View {
                 }
             }
             .padding(.top, 10).padding(.bottom, 6)
-            if showMarks667 {
+            if book.tracks.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "list.bullet").font(.system(size: 26))
+                        .foregroundStyle(Color.white.opacity(0.4))
+                    Text("这本书还没有章节").font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                    Text("章节扫描完成后会显示在这里")
+                        .font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.5))
+                }
+                .frame(maxWidth: .infinity).padding(.top, 48)
+            } else if showMarks667 {
                 marksList667
             } else {
                 ScrollViewReader { proxy in
@@ -886,11 +898,8 @@ struct TocSheet555: View {
     }
 
     private func seekLater667(_ trackId: String, _ sec: Double) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            if MusicPlayer.shared.current?.id == trackId {
-                MusicPlayer.shared.seek(sec)
-            }
-        }
+        // 851 不再固定 0.8 秒猜加载：等章节就绪（时长读到）再 seek，超时 toast 提示
+        MusicPlayer.shared.seekWhenReady851(trackId: trackId, sec: sec)
     }
 
     @ViewBuilder private func tocRow667(_ i: Int) -> some View {

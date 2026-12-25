@@ -75,11 +75,15 @@ extension View {
 /// sheet 背景真清玻璃：iOS 26 Glass.clear 带染色（玻璃在内容之下），旧系统回退 ultraThinMaterial
 struct MYZSheetGlassBackground: View {
     var tint: Color
+    var backing849: Color = .black.opacity(0.72)   // 849 实色衬：清玻璃透白页会让白字发糊（843 同型）
     var body: some View {
-        if #available(iOS 26.0, *) {
-            Color.clear.glassEffect(Glass.clear.tint(tint), in: Rectangle()).ignoresSafeArea()
-        } else {
-            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+        ZStack {
+            backing849.ignoresSafeArea()
+            if #available(iOS 26.0, *) {
+                Color.clear.glassEffect(Glass.clear.tint(tint), in: Rectangle()).ignoresSafeArea()
+            } else {
+                Rectangle().fill(.ultraThinMaterial).opacity(0.35).ignoresSafeArea()
+            }
         }
     }
 }
@@ -143,48 +147,37 @@ struct MYZRootView: View {
     @Environment(\.dismiss) private var dismiss490
     // 1.23.490 原 TabView 的 UITabBarAppearance 设置随 TabView 一并删除（底部菜单已换共享玻璃胶囊）
     var body: some View {
-        Group {
-            if tab490 == 0 {
-                // 1.23.575 首页左上返回钮：退出漫画全屏回媒体库（同底栏媒体库项）
-                NavigationStack {
-                    ShelfView(onExit575: { HarkRootMenu490.switchTab(0); dismiss490() },
-                              onOpenMe589: { tab490 = 1 })
-                        // 790 阅读频道胶囊只在漫画主页显示，推入子页/切我的页藏
-                        .onAppear { ReadingRoot790.shared.comicAtRoot = true }
-                        .onDisappear { ReadingRoot790.shared.comicAtRoot = false }
+        // 846 底栏换影视同款真系统 TabView 壳（前四媒体库/直播/来源/设置
+        // +搜索圆，与 RootView 一模一样）：原自绘胶囊整条套 interactive
+        // 玻璃吞内层按钮点按，点了没反应。媒体库为阅读父级选中，点四项
+        // 切根 tab 退出全屏，搜索仍只搜漫画（790），弹窗开时藏栏（579），
+        // 深底页（我的/作者）选中项白字、纸面页深字（659）。
+        HarkRootTabShell846(
+            hidden: popup579.bottomBarHidden,
+            tint: popup579.darkBar659 ? .white : Color(red: 0.16, green: 0.13, blue: 0.11),
+            onSearch: { showComicSearch790 = true },
+            onSelectRoot: { t in HarkRootMenu490.switchTab(t); dismiss490() }
+        ) {
+            Group {
+                if tab490 == 0 {
+                    // 1.23.575 首页左上返回钮：退出漫画全屏回媒体库（同底栏媒体库项）
+                    NavigationStack {
+                        ShelfView(onExit575: { HarkRootMenu490.switchTab(0); dismiss490() },
+                                  onOpenMe589: { tab490 = 1 })
+                            // 790 阅读频道胶囊只在漫画主页显示，推入子页/切我的页藏
+                            .onAppear { ReadingRoot790.shared.comicAtRoot = true }
+                            .onDisappear { ReadingRoot790.shared.comicAtRoot = false }
+                    }
+                    .environment(\.detailZoomNS, zoomNS)
+                } else {
+                    NavigationStack { MeView(onBack589: { tab490 = 0 }) }
                 }
-                .environment(\.detailZoomNS, zoomNS)
-            } else {
-                NavigationStack { MeView(onBack589: { tab490 = 0 }) }
             }
+            .tint(Ink.seal)
         }
-        .tint(Ink.seal)
-        // 阅读器是 fullScreenCover 盖在上面，沉浸页无菜单不变；详情页推入后菜单保留（同根 tab 栏行为）
-        .harkBottomMenu490(items: [
-            // 1.23.589 底栏去掉书架/我的：书架即漫画主页本身，「我的」收进主页三点弹窗
-            // 816 底栏四项统一：媒体库（阅读父级，选中）/直播/来源/设置，漫画页与功能不变
-            HarkBottomMenuItem490(id: "library", title: "媒体库", icon: "play.rectangle.fill", selected: true) {
-                HarkRootMenu490.switchTab(0); dismiss490()
-            },
-            HarkBottomMenuItem490(id: "live", title: "直播", icon: "antenna.radiowaves.left.and.right", selected: false) {
-                HarkRootMenu490.switchTab(1); dismiss490()
-            },
-            HarkBottomMenuItem490(id: "sources", title: "来源", icon: "externaldrive.fill", selected: false) {
-                HarkRootMenu490.switchTab(2); dismiss490()
-            },
-            HarkBottomMenuItem490(id: "settings", title: "设置", icon: "gearshape", selected: false) {
-                HarkRootMenu490.switchTab(3); dismiss490()
-            },
-        ], dark: popup579.darkBar659,   // 659 我的/作者深底页白字，纸面页深字
-           onSearch: { showComicSearch790 = true },   // 790 漫画态底栏搜索只搜漫画（原跳全局搜索）
-           hidden: popup579.bottomBarHidden)   // 579 弹窗+暗幕盖过底栏
         .fullScreenCover(isPresented: $showComicSearch790) {
             ComicSearch790().environment(MYZBridge.library)
         }
-        // 574 漫画底栏改影视同款透明清玻璃：去掉 533 纸色70%底衬+上方渐隐（backing 不传），
-        // 主胶囊/搜索圆钮只剩 Glass.clear，纸面透过玻璃；659 前恒深字，
-        // 我的（海军蓝）/作者（引擎取色）深底上近乎不可见，现按当前页切白字，
-        // 纸面页仍透明清玻璃+深字不变。电子书底栏 669 同去奶油底衬。
     }
 }
 
@@ -2919,6 +2912,7 @@ struct ReaderView: View {
     @State private var showTranslate = false
     @State private var showCruise = false
     @State private var confirmApplyAll = false
+    @State private var edgeHint851: String? = nil   // 851 翻到头提示（原章首上一页死区无反馈）
     @State private var cruising = false
     // 1.23.588 预上色：看着当前页时后台提前上色后面 2 页
     @State private var prefetchTask588: Task<Void, Never>?
@@ -3043,6 +3037,13 @@ struct ReaderView: View {
                     bottomBar.transition(.move(edge: .bottom))   // 592 只滑不淡
                 }
             }
+            if let h = edgeHint851 {
+                Text(h).font(Ink.caption).foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Color.black.opacity(0.72), in: Capsule())
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
         }
         .foregroundStyle(.white)
         .statusBarHidden(!showUI)
@@ -3073,7 +3074,7 @@ struct ReaderView: View {
         .task(id: PrefetchID588(chapter: chapterIndex, page: page, key: options.processKey)) {
             schedulePrefetch588()
         }
-        .sheet(isPresented: $showChapters) { chapterSheet.presentationBackground { MYZSheetGlassBackground(tint: Ink.surface.opacity(0.35)) } }
+        .sheet(isPresented: $showChapters) { chapterSheet.environment(\.colorScheme, .light).preferredColorScheme(.light).presentationBackground { MYZSheetGlassBackground(tint: Ink.surface.opacity(0.35), backing849: Ink.surface.opacity(0.92)) }   // 849 目录墨字钉纸色实衬+浅色标题 }
         .sheet(isPresented: $showTranslate) { translateSheet.presentationBackground { MYZSheetGlassBackground(tint: Color.black.opacity(0.30)) } }
         .sheet(isPresented: $showCruise) { cruiseSheet.presentationBackground { MYZSheetGlassBackground(tint: Color.black.opacity(0.30)) } }
     }
@@ -3091,10 +3092,23 @@ struct ReaderView: View {
         let i = spreadIndex.wrappedValue
         if i + 1 < spreads.count { withAnimation(.snappy) { spreadIndex.wrappedValue = i + 1 } }
         else if hasNext { chapterIndex += 1; page = 0 }
+        else { showEdgeHint851("已是最后一页") }
     }
     private func prev() {
         let i = spreadIndex.wrappedValue
         if i > 0 { withAnimation(.snappy) { spreadIndex.wrappedValue = i - 1 } }
+        else if hasPrev {
+            // 851 章首上一页真接上一话末页（原死区点了没反应）
+            chapterIndex -= 1
+            page = max(book.chapters[chapterIndex].pages.count - 1, 0)
+        } else { showEdgeHint851("已是第一页") }
+    }
+    private func showEdgeHint851(_ t: String) {
+        withAnimation(.snappy) { edgeHint851 = t }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.4))
+            if edgeHint851 == t { withAnimation(.snappy) { edgeHint851 = nil } }
+        }
     }
 
     private func cruiseStep() {
@@ -3184,18 +3198,27 @@ struct ReaderView: View {
         HStack(spacing: 10) {
             glassCircle(action: { dismiss() }) { Image(systemName: "xmark") }
                 .accessibilityLabel("关闭")
-            // 点标题打开目录（多话的书用）
-            Button { if book.chapters.count > 1 { showChapters = true } } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 4) {
-                        Text(book.chapters.count > 1 ? chapter.title : book.title).font(Ink.headline).lineLimit(1)
-                        if book.chapters.count > 1 { Image(systemName: "chevron.down").font(Ink.tiny) }
+            // 点标题打开目录（多话的书用）；851 单话时纯文本不装按钮（原点了没反应）
+            if book.chapters.count > 1 {
+                Button { showChapters = true } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 4) {
+                            Text(chapter.title).font(Ink.headline).lineLimit(1)
+                            Image(systemName: "chevron.down").font(Ink.tiny)
+                        }
+                        Text("第 \(page + 1) / \(chapter.pages.count) 页 · \(percent)%")
+                            .font(Ink.sub.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                     }
+                }
+                .buttonStyle(.plain).hit44(3.5)
+                .accessibilityLabel("目录，\(chapter.title)")
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(book.title).font(Ink.headline).lineLimit(1)
                     Text("第 \(page + 1) / \(chapter.pages.count) 页 · \(percent)%")
                         .font(Ink.sub.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                 }
             }
-            .buttonStyle(.plain).hit44(3.5)
             Spacer(minLength: 4)
             // 收起 / 展开下方工具面板
             glassCircle(action: { withAnimation(.snappy) { showTools.toggle() } }) {
@@ -3386,6 +3409,8 @@ struct ReaderView: View {
         }
         .padding(16).frame(width: 260)
         .environment(\.colorScheme, .dark)
+        .preferredColorScheme(.dark)   // 849 popover 底跟随深色，白字不压浅底
+        .presentationBackground { Color(red: 0.09, green: 0.10, blue: 0.22) }
     }
 
     // MARK: 二级选项条（滤镜）

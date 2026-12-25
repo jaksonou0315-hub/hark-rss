@@ -215,20 +215,32 @@ struct EbookHeroHeader750: View {
                         .offset(y: S750(84))
                 }
 
-                // 798 标题套 StudyHeaderTitle 左对齐 26/副题 14（文案不变）；本 hero 随滚动
-                // 贴物理顶，框架 titleInset 76 以安全区顶为原点，故外加安全区高补齐
-                // （ReaderTop.top791=安全区+6），标题顶=安全区+76，顶栏底=安全区+52，让位 24。
-                // 书架卡 offset S750(182) 不变：440 屏标题底≈安全区+130，卡顶 205，无重叠。
-                StudyHeaderTitle(title: "阅读 · 让生活更有温度", subtitle: "Read More, Live Better")
-                    .padding(.top, ReaderTop.top791 - 6)
+                // 841 标题区+书架卡改用户代码结构：同一 VStack，副题距标题 4、
+                // 书架卡距副题 14（删原 offset S750(182) 绝对定位，不再压英文副题）；
+                // 标题 Songti SC 30 bold、副题 14、横边距 16 按代码原值，卡片样式沿用。
+                // 本 hero 随滚动贴物理顶，titleInset 76 以安全区顶为原点，故外加安全区
+                // 高补齐（ReaderTop.top791=安全区+6），标题顶=安全区+76 不变。
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("阅读 · 让生活更有温度")
+                        .font(.custom("Songti SC", size: 30).weight(.bold))
+                        .foregroundStyle(Color(red: 0.17, green: 0.13, blue: 0.09))
 
-                ShelfCard750(count: shelfCount, action: onShelf)
-                    .padding(.horizontal, EbookSize750.margin)
-                    .offset(y: S750(182))   // 767 首页书架卡上移（HeroMetrics750.shelfTop 书架/搜索共用不动）
+                    Text("Read More, Live Better")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color(red: 0.43, green: 0.38, blue: 0.32))
+                        .padding(.top, 4)
+
+                    ShelfCard750(count: shelfCount, action: onShelf)
+                        .padding(.top, 14)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, ReaderTop.top791 - 6 + StudyMetrics.titleInset)
             }
             .frame(width: w, alignment: .topLeading)
         }
-        .frame(height: S750(182) + S750(60))
+        // 841 hero 固定高按用户代码加 24：卡片下沿仍落在大图渐隐带里
+        .frame(height: S750(182) + S750(60) + S750(24))
     }
 }
 

@@ -113,6 +113,7 @@ struct SettingsView: View {
                     }
                 }
                 .padding(.bottom, SettingsMetrics.bottomInset)
+                .frame(maxWidth: .infinity)   // 842 内容不超屏宽
             }
             .scrollIndicators(.hidden)
             .whitePage758()
@@ -165,7 +166,7 @@ struct SettingsView: View {
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 84)
+            .frame(height: 78)   // 842 播放体验格缩小
             .background(SettingsMetrics.cardFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -963,7 +964,9 @@ struct PlayerButtonsPage: View {
 
 struct StorageCard: View {
     struct Part: Identifiable { let id: String; let color: Color; var bytes: Int64 }
-    @State private var parts: [Part] = []
+    // 850 空间占用结果缓存 5 分钟：原每次切到设置页都遍历整个沙盒算一遍
+    private static var cache850: (at: Date, parts: [Part])?
+    @State private var parts: [Part] = StorageCard.cache850?.parts ?? []
 
     private var total: Int64 { parts.reduce(0) { $0 + $1.bytes } }
     private func fmt(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
@@ -971,9 +974,9 @@ struct StorageCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("空间占用").font(.system(size: 15)).foregroundStyle(.secondary)
+                Text("空间占用").font(.system(size: 14)).foregroundStyle(.secondary)
                 Spacer()
-                Text(parts.isEmpty ? "计算中…" : fmt(total)).font(.system(size: 22, weight: .bold)).foregroundStyle(.primary).monospacedDigit()
+                Text(parts.isEmpty ? "计算中…" : fmt(total)).font(.system(size: 20, weight: .bold)).foregroundStyle(.primary).monospacedDigit()
             }
             GeometryReader { g in
                 HStack(spacing: 3) {
@@ -989,17 +992,21 @@ struct StorageCard: View {
             }
             .frame(height: 10)
             .background(Color(.systemGray5))
-            HStack(spacing: 0) {
-                ForEach(Array(parts.enumerated()), id: \.element.id) { i, p in
-                    if i > 0 { Spacer(minLength: 6) }
+            // 842 根因：原六项一行 + fixedSize 不缩小，总宽超屏把整页 VStack 撑宽、卡片顶边；
+            // 改三列两行网格，每项可截断，绝不撑宽。字号锁本身未失效（固定字号）。
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading),
+                                GridItem(.flexible(), alignment: .leading),
+                                GridItem(.flexible(), alignment: .leading)],
+                      alignment: .leading, spacing: 6) {
+                ForEach(parts) { p in
                     HStack(spacing: 5) {
                         Circle().fill(p.color).frame(width: 7, height: 7)
-                        Text(p.id).font(.system(size: 12)).lineLimit(1).fixedSize()
-                        Text(fmt(p.bytes)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(p.id).font(.system(size: 11.5)).lineLimit(1)
+                        Text(fmt(p.bytes)).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.75)
                     }
                 }
             }
-            .minimumScaleFactor(0.7)
         }
         .padding(18)
         .contentShape(Rectangle())
@@ -1009,6 +1016,7 @@ struct StorageCard: View {
     }
 
     private func measure() async {
+        if let c = Self.cache850, Date().timeIntervalSince(c.at) < 300 { parts = c.parts; return }
         let r = await Task.detached(priority: .utility) { () -> [Part] in
             let fm = FileManager.default
             func size(_ u: URL) -> Int64 {
@@ -1041,6 +1049,7 @@ struct StorageCard: View {
                     Part(id: "资源库", color: Color(red: 0.25, green: 0.52, blue: 0.98), bytes: lib), Part(id: "下载", color: Color(red: 0.30, green: 0.80, blue: 0.40), bytes: downloads),
                     Part(id: "AI 模型", color: Color(red: 0.35, green: 0.78, blue: 0.98), bytes: ai), Part(id: "其他", color: Color(white: 0.75), bytes: other)]   // 758 白底图例灰
         }.value
+        Self.cache850 = (Date(), r)
         parts = r
     }
 }

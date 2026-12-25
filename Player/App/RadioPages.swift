@@ -1896,6 +1896,14 @@ struct RadioSleepSheet: View {
                 }
                 RadioChip(title: "关闭", selected: current == 0) { pick(0) }
             }
+            // 851 显示真实剩余，不拿上次选的分钟数冒充当前状态
+            if let end = player.sleepAt {
+                Text("还剩 " + RadioListenClock.text(max(end.timeIntervalSinceNow, 0)) + " 停止播放")
+                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
+                    .monospacedDigit()
+            } else if player.sleepChapterEnd {
+                Text("播完本期停止").font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
+            }
             // 605 去 Spacer: 原靠它把取消钮顶到底, 短内容中间空一截; 改内容自然高定档
             Button { dismiss() } label: {
                 Text("取消").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
@@ -1921,10 +1929,13 @@ struct RadioSleepSheet: View {
         return contentH605 > 0 ? min(contentH605 + 20, cap) : cap
     }
 
-    /// 当前选中：开着定时 = 上次选的分钟数，关着 = 0
+    /// 851 当前选中按真实剩余算：剩余接近某个档位（90 秒内）才选中它，
+    /// 对不上任何档位就不选（剩余时间在上方如实显示）；没开 = 关闭选中。
+    /// 原来读 prefs.sleepMinutes（上次选的），在别页设的/已过半的都对不上。
     private var current: Int {
-        guard player.sleepAt != nil else { return 0 }
-        return radio.prefs.sleepMinutes
+        guard let end = player.sleepAt else { return player.sleepChapterEnd ? -1 : 0 }
+        let remain = end.timeIntervalSinceNow
+        return options.first { abs(remain - Double($0) * 60) < 90 } ?? -1
     }
 
     private func pick(_ m: Int) {

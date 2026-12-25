@@ -50,7 +50,6 @@ final class JingAlarm: ObservableObject {
     private func reschedule() {
         timer?.invalidate(); timer = nil
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["jing.alarm"])
-        JingLive.shared.alarmText = enabled ? "\(label) 鸟鸣唤醒" : nil
         guard enabled else { stopKeepAlive(); return }
 
         let t = Timer(fire: nextFire, interval: 0, repeats: false) { [weak self] _ in self?.fire() }

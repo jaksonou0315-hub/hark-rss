@@ -3,7 +3,7 @@ import UIKit
 
 // MARK: - 1.23.255 Phase 3 feature workspaces（弹幕搜索中心 / 字幕搜索中心 / AI 观影助手）
 // 1.23.261 三个工作区改为底部升起抽屉（固定高度见 CPLayout），标题行固定、内容滚动。字幕搜索接 Hark 在线字幕（射手网 / OpenSubtitles），弹幕接 Hark DanmakuStore；
-// AI 观影助手、社区弹幕、弹幕热度排序 Hark 没有后端，保留 Phase3 自带的「未接入」提示。
+// 851 AI 观影助手真接 AITranslateConfig 通用 chat；弹幕搜索删无源的社区/外部假筛选，热度按同窗弹幕密度真排序，屏蔽词持久化并滤渲染层。
 
 /// Phase3 filterMenu 的胶囊样式（Hark 加的「字幕设置」「导入」等入口也用它）
 @MainActor
@@ -25,6 +25,8 @@ struct CPDanmakuHit: Identifiable {
     let text: String
     let source: String
     let time: Double
+    /// 851 热度：该条前后 5 秒窗内的弹幕条数（真实密度，非后端热度）
+    var heat851 = 0
 }
 
 struct CPDanmakuSearchCenter: View {
@@ -33,14 +35,13 @@ struct CPDanmakuSearchCenter: View {
     let onClose: () -> Void
     /// 820 搜索词上提播放页：旋转容器重建（竖 sheet ↔ 横浮动）不丢，onAppear 按词重算结果
     @Binding var query: String
-    @State private var source = "全部来源"
     @State private var sort = "时间顺序"
-    @State private var blockedWords = ["剧透", "广告"]
+    // 851 屏蔽词持久化（DanmakuPrefs.blockedWords851），搜索与渲染层共用同一份
+    @State private var blockedWords = DanmakuPrefs.blockedWords851
     @State private var newBlockedWord = ""
     @State private var filtered: [CPDanmakuHit] = []
     @State private var total = 0
 
-    private let sources = ["全部来源", "社区弹幕", "外部弹幕"]
     private let limit = 300
 
     var body: some View {
@@ -66,17 +67,8 @@ struct CPDanmakuSearchCenter: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(sources, id: \.self) { item in
-                        Button { source = item } label: {
-                            Text(item)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(source == item ? Color.black : Color.white.opacity(0.72))
-                                .padding(.horizontal, 13)
-                                .frame(height: 32)
-                                .background(source == item ? Color.white : Color.white.opacity(0.07), in: Capsule())
-                        }.buttonStyle(.plain)
-                    }
-                    // Hark：弹幕源（dandanplay 兼容服务器）与显示设置
+                    // 851 已删「全部来源/社区弹幕/外部弹幕」假筛选：弹幕只有一个已加载来源，
+                    // 来源切换走下面真实的弹幕源菜单（dandanplay 兼容服务器）与显示设置
                     Menu {
                         ForEach(store.candidates) { cand in
                             Button {
@@ -105,10 +97,8 @@ struct CPDanmakuSearchCenter: View {
                     .buttonStyle(.plain)
                     Menu {
                         Button("时间顺序") { sort = "时间顺序" }
-                        Button("热度优先") {
-                            sort = "热度优先"
-                            vm.statusMessage = "弹幕热度数据尚未接入，仍按时间顺序显示。"
-                        }
+                        // 851 热度优先真排序：按该条前后 5 秒窗内弹幕密度降序
+                        Button("热度优先") { sort = "热度优先" }
                     } label: {
                         Label(sort, systemImage: "arrow.up.arrow.down")
                             .font(.system(size: 12, weight: .medium))
@@ -153,7 +143,8 @@ struct CPDanmakuSearchCenter: View {
                             .frame(width: 56)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.text).font(.system(size: 15, weight: .medium)).foregroundStyle(.white).lineLimit(1)
-                                Text(item.source).font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.42)).lineLimit(1)
+                                Text(sort == "热度优先" ? "热度 \(item.heat851) 条/10秒 · \(item.source)" : item.source)
+                                    .font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.42)).lineLimit(1)
                             }
                             Spacer()
                             Image(systemName: "arrow.up.right")
@@ -172,7 +163,7 @@ struct CPDanmakuSearchCenter: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("屏蔽词管理").font(.system(size: 15, weight: .semibold))
-                    Text("命中屏蔽词的弹幕不出现在搜索结果中")
+                    Text("命中屏蔽词的弹幕不在画面和搜索结果中显示")
                         .font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.42)).lineLimit(1)
                 }
                 Spacer()
@@ -181,7 +172,10 @@ struct CPDanmakuSearchCenter: View {
                         .font(.system(size: 12)).frame(width: 92)
                     Button {
                         let word = newBlockedWord.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !word.isEmpty && !blockedWords.contains(word) { blockedWords.append(word) }
+                        if !word.isEmpty && !blockedWords.contains(word) {
+                            blockedWords.append(word)
+                            DanmakuPrefs.blockedWords851 = blockedWords   // 851 持久化+滤渲染层
+                        }
                         newBlockedWord = ""
                     } label: {
                         Image(systemName: "plus")
@@ -198,7 +192,10 @@ struct CPDanmakuSearchCenter: View {
                 ForEach(blockedWords, id: \.self) { word in
                     HStack(spacing: 5) {
                         Text(word)
-                        Button { blockedWords.removeAll { $0 == word } } label: {
+                        Button {
+                            blockedWords.removeAll { $0 == word }
+                            DanmakuPrefs.blockedWords851 = blockedWords   // 851 持久化+滤渲染层
+                        } label: {
                             Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
                         }
                         .accessibilityLabel("删除屏蔽词\(word)")
@@ -214,7 +211,7 @@ struct CPDanmakuSearchCenter: View {
         }
         .onAppear(perform: recompute)
         .onChange(of: query) { _, _ in recompute() }
-        .onChange(of: source) { _, _ in recompute() }
+        .onChange(of: sort) { _, _ in recompute() }
         .onChange(of: blockedWords) { _, _ in recompute() }
         .onChange(of: store.comments.count) { _, _ in recompute() }
     }
@@ -224,7 +221,6 @@ struct CPDanmakuSearchCenter: View {
     }
 
     private var emptyText: String {
-        if source == "社区弹幕" { return "自建社区弹幕尚未接入。" }
         if !vm.danmakuEnabled { return "弹幕已关闭，可在「显示设置」中开启。" }
         if store.searching { return "正在匹配弹幕…" }
         if store.comments.isEmpty { return store.status.isEmpty ? "当前没有已加载的弹幕" : store.status }
@@ -233,20 +229,33 @@ struct CPDanmakuSearchCenter: View {
 
     /// 只在搜索条件 / 弹幕列表变化时过滤（不在 body 里扫几千条弹幕）
     private func recompute() {
-        guard source != "社区弹幕" else { filtered = []; total = 0; return }
         let q = query.trimmingCharacters(in: .whitespaces)
         let words = blockedWords
-        let name = store.current?.server ?? "外部弹幕"
+        let name = store.current?.server ?? "已加载弹幕"
+        // 851 热度：全部弹幕时间轴排序后二分算每条 ±5 秒窗内条数（密度即热度）
+        let times = store.comments.map(\.t).sorted()
+        func heat851(_ t: Double) -> Int {
+            func bound(_ v: Double) -> Int {
+                var lo = 0, hi = times.count
+                while lo < hi { let m = (lo + hi) / 2; if times[m] < v { lo = m + 1 } else { hi = m } }
+                return lo
+            }
+            return bound(t + 5) - bound(t - 5)
+        }
         var out: [CPDanmakuHit] = []
         var count = 0
         for (i, c) in store.comments.enumerated() {
             guard q.isEmpty || c.text.localizedCaseInsensitiveContains(q) else { continue }
             guard !words.contains(where: { c.text.localizedCaseInsensitiveContains($0) }) else { continue }
             count += 1
-            if out.count < limit { out.append(CPDanmakuHit(id: i, text: c.text, source: name, time: c.t)) }
+            out.append(CPDanmakuHit(id: i, text: c.text, source: name, time: c.t, heat851: heat851(c.t)))
         }
-        out.sort { $0.time < $1.time }
-        filtered = out
+        if sort == "热度优先" {
+            out.sort { $0.heat851 != $1.heat851 ? $0.heat851 > $1.heat851 : $0.time < $1.time }
+        } else {
+            out.sort { $0.time < $1.time }
+        }
+        filtered = Array(out.prefix(limit))
         total = count
     }
 
@@ -439,13 +448,15 @@ struct CPSubtitleSearchCenter: View {
     }
 }
 
-// MARK: - AI 观影助手（Hark 没有问答后端：保留 Phase3 的演示 / 未接入提示）
+// MARK: - AI 观影助手（851 真接 AITranslateConfig 通用 chat，不再是演示原型）
 
 struct CPAIChatMessage: Identifiable {
     enum Role { case assistant, user }
     let id = UUID()
     let role: Role
     let text: String
+    /// 851 失败消息可重试（重试重发 lastQuestion851，不重复追加用户气泡）
+    var failed851 = false
 }
 
 struct CPAIWatchAssistant: View {
@@ -458,6 +469,8 @@ struct CPAIWatchAssistant: View {
         CPAIChatMessage(role: .assistant, text: "我会参考当前影片、集数和播放时间。涉及后续剧情时，你可以先告诉我是否允许剧透。")
     ]
     @State private var allowSpoilers = false
+    @State private var sending851 = false
+    @State private var lastQuestion851 = ""
 
     private let suggestions = ["这一段发生了什么？", "解释这句台词", "分析人物关系", "总结前情"]
 
@@ -492,33 +505,70 @@ struct CPAIWatchAssistant: View {
                             } else {
                                 Spacer(minLength: 34)
                             }
-                            Text(message.text)
-                                .font(.system(size: 14))
-                                .foregroundStyle(message.role == .user ? Color.black : Color.white.opacity(0.92))
-                                .padding(12)
-                                .background(message.role == .user ? Color.white : Color.white.opacity(0.075),
-                                            in: RoundedRectangle(cornerRadius: 14))
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(message.text)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(message.role == .user ? Color.black : Color.white.opacity(0.92))
+                                    .padding(12)
+                                    .background(message.role == .user ? Color.white : Color.white.opacity(0.075),
+                                                in: RoundedRectangle(cornerRadius: 14))
+                                if message.failed851 {
+                                    Button { retry851() } label: {
+                                        Label("重试", systemImage: "arrow.clockwise")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .padding(.horizontal, 12).frame(height: 30)
+                                            .background(.white.opacity(0.1), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(sending851)
+                                }
+                            }
                             if message.role == .assistant { Spacer(minLength: 42) }
                         }
                         .id(message.id)
                     }
 
+                    if sending851 {
+                        HStack(spacing: 9) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 12, weight: .semibold))
+                                .frame(width: 27, height: 27)
+                                .background(.white.opacity(0.1), in: Circle())
+                            HStack(spacing: 8) {
+                                ProgressView().tint(.white).scaleEffect(0.8)
+                                Text("正在思考…").font(.system(size: 13)).foregroundStyle(.white.opacity(0.6))
+                            }
+                            .padding(12)
+                            .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 14))
+                            Spacer(minLength: 42)
+                        }
+                    }
+
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(suggestions, id: \.self) { prompt in
-                                Button { question = prompt } label: {
+                                // 851 建议问题点按直接发送，不再只填输入框
+                                Button { send851(prompt) } label: {
                                     Text(prompt).font(.system(size: 12, weight: .medium))
                                         .padding(.horizontal, 12).frame(height: 32)
                                         .background(.white.opacity(0.07), in: Capsule())
-                                }.buttonStyle(.plain)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(sending851)
+                                .opacity(sending851 ? 0.4 : 1)
                             }
                         }
                     }
-                    Text("演示模式：当前回复由本地占位逻辑生成。接入 AI API 后，需传入影片元数据、字幕片段和时间戳。")
+                    Text(AITranslateConfig.shared.isReady
+                         ? "由「设置 › AI 翻译」里配置的 \(AITranslateConfig.shared.provider.title) · \(AITranslateConfig.shared.model) 回答，会带上片名、集数与当前进度。"
+                         : "还没有配置 AI 服务：到「设置 › AI 翻译」选择厂商并填写 API Key 后即可提问。")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
                 }
                 .onChange(of: messages.count) { _, _ in
                     if let last = messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                }
+                .onChange(of: sending851) { _, on in
+                    if on, let last = messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
             }
         }, footer: {
@@ -528,8 +578,8 @@ struct CPAIWatchAssistant: View {
                     .padding(.horizontal, 14)
                     .frame(height: 44)
                     .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                    .onSubmit(send)
-                Button(action: send) {
+                    .onSubmit { send851(question) }
+                Button { send851(question) } label: {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.black)
@@ -538,19 +588,72 @@ struct CPAIWatchAssistant: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("发送")
-                .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .opacity(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
+                .disabled(sending851 || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(sending851 || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
             }
         })
     }
 
-    private func send() {
-        let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+    /// 851 系统提示：带当前片名/集数/进度/字幕状态，剧透开关进 prompt
+    private func systemPrompt851() -> String {
+        var ctx = "片名：《\(vm.movieTitle)》"
+        if let e = vm.currentEpisode {
+            ctx += "，\(e.season.isEmpty ? "" : e.season + " ")\(e.displayNumber)"
+            if !e.title.isEmpty { ctx += "（\(e.title)）" }
+        }
+        ctx += "，当前播放进度 \(vm.currentTimeText)"
+        if vm.duration > 0 { ctx += " / \(vm.durationText)" }
+        ctx += "，字幕：\(vm.subtitleStatus)"
+        if let c = vm.controller {
+            if !c.secondaryLine.isEmpty { ctx += "，当前副字幕行：「\(c.secondaryLine)」" }
+            if c.captioner.running, !c.captioner.original.isEmpty { ctx += "，当前识别台词：「\(c.captioner.original)」" }
+        }
+        let spoiler = allowSpoilers
+            ? "用户已允许剧透，可以讨论后续剧情，但涉及重大反转时先提醒一句。"
+            : "用户不允许剧透：只讨论当前播放进度之前已经发生的内容，不要透露、暗示或推测之后的剧情走向；被问到后续时明确说已开启防剧透。"
+        return """
+        你是 Hark 影音的 AI 观影助手，用简体中文回答，简洁自然，像陪看的朋友，不要用 markdown 标题。
+        当前观看上下文：\(ctx)。
+        \(spoiler)
+        你看不到画面本身，只能依据片名、集数、进度和用户描述推断；不确定时明说不确定，不要编造具体台词或情节细节。
+        """
+    }
+
+    private func send851(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !sending851 else { return }
         messages.append(CPAIChatMessage(role: .user, text: text))
-        let spoiler = allowSpoilers ? "已允许剧透。" : "我会避免透露当前进度之后的剧情。"
-        let response = "收到。我会结合《\(vm.movieTitle)》\(vm.currentEpisode?.displayNumber ?? "当前集")、\(vm.currentTimeText) 的上下文来分析。\(spoiler) 当前是交互原型，接入 AI 服务后即可返回针对“\(text)”的真实回答。"
-        messages.append(CPAIChatMessage(role: .assistant, text: response))
         question = ""
+        lastQuestion851 = text
+        request851()
+    }
+
+    private func retry851() {
+        guard !sending851, !lastQuestion851.isEmpty else { return }
+        messages.removeAll { $0.failed851 }
+        request851()
+    }
+
+    private func request851() {
+        sending851 = true
+        // 多轮历史只带真实问答（跳过开场白与失败消息），最近 12 条控 token
+        let history: [(String, String)] = messages
+            .filter { !$0.failed851 }
+            .dropFirst(2)
+            .suffix(12)
+            .map { ($0.role == .user ? "user" : "assistant", $0.text) }
+        let system = systemPrompt851()
+        Task { @MainActor in
+            do {
+                let reply = try await AITranslator.chatAssistant851(system: system, history: history)
+                messages.append(CPAIChatMessage(role: .assistant,
+                                                text: reply.trimmingCharacters(in: .whitespacesAndNewlines)))
+            } catch {
+                messages.append(CPAIChatMessage(role: .assistant,
+                                                text: "没能拿到回答：\(error.localizedDescription)",
+                                                failed851: true))
+            }
+            sending851 = false
+        }
     }
 }

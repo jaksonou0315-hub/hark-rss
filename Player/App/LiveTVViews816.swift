@@ -24,9 +24,10 @@ struct LiveTVHome816: View {   // 837 IPTV 首页走 IPTVStore 门面（数据�
 
     var body: some View {
         NavigationStack(path: $path) {
+            GeometryReader { outer844 in   // 844 先量状态栏安全区，再让 hero 贴屏顶
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    heroView
+                    heroView(topInset844: outer844.safeAreaInsets.top)
                     if store.visibleChannels830.isEmpty {
                         emptyView
                     } else {
@@ -66,17 +67,21 @@ struct LiveTVHome816: View {   // 837 IPTV 首页走 IPTVStore 门面（数据�
                     tick818 = Date()
                 }
             }
+            .ignoresSafeArea(edges: .top)   // 844 hero 贴屏顶，消状态栏下空带
+            }
         }
         .dynamicTypeSize(.large)
         .preferredColorScheme(.dark)
     }
 
-    private var heroView: some View {
-        GeometryReader { geo in
+    private func heroView(topInset844: CGFloat) -> some View {
+        // 847 顶部大图改当前节目图片（无图退 logo，见 LivePoster816）
+        let heroProgram847 = hero.flatMap { store.nowNext(for: $0, at: tick818).now }
+        return GeometryReader { geo in
             let w = geo.size.width
             let h: CGFloat = Device.isPad ? 360 : 380   // 829 缩小: 440屏约40%屏高
             ZStack(alignment: .bottomLeading) {
-                LivePoster816(channel: hero, big: true)
+                LivePoster816(channel: hero, big: true, program847: heroProgram847)
                     .frame(width: w, height: h)
                     .clipped()
                 LinearGradient(colors: [.clear, .black.opacity(0.55), Color(red: 0.03, green: 0.03, blue: 0.06)],
@@ -120,7 +125,7 @@ struct LiveTVHome816: View {   // 837 IPTV 首页走 IPTVStore 门面（数据�
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 24)
-                .padding(.top, 48)
+                .padding(.top, topInset844 + 6)   // 844 标题行安全区下6（原48叠安全区空一截）
                 .padding(.bottom, 18)
                 .frame(width: w, height: h, alignment: .topLeading)
             }
@@ -247,10 +252,14 @@ struct LiveCard816: View {
     var now818: Date = Date()
     var onTap: () -> Void
     @ObservedObject private var store = IPTVStore.shared
+    @State private var health850: StreamProbe.Health839? = nil   // 850 本卡耗时本地状态
+    private var urls848: [URL] { channel.urls.compactMap { URL(string: $0) } }
     var body: some View {
-        Button(action: onTap) {
+        // 847 卡面改当前节目图片，副题与图共用同一次 nowNext
+        let nowProgram847 = store.nowNext(for: channel, at: now818).now
+        return Button(action: onTap) {
             VStack(alignment: .leading, spacing: 6) {
-                LivePoster816(channel: channel, big: false)
+                LivePoster816(channel: channel, big: false, program847: nowProgram847)
                     .aspectRatio(4 / 3, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(alignment: .topLeading) {
@@ -260,14 +269,20 @@ struct LiveCard816: View {
                             .padding(8)
                     }
                     .overlay(alignment: .topTrailing) {
-                        if store.favorites.contains(channel.id) {
-                            Image(systemName: "heart.fill").font(.system(size: 13))
-                                .foregroundStyle(.pink).padding(8)
+                        // 848 右上角网络响应耗时（多线路取最快），收藏心保留在耗时旁
+                        HStack(spacing: 4) {
+                            latencyBadge848
+                            if store.favorites.contains(channel.id) {
+                                Image(systemName: "heart.fill").font(.system(size: 13))
+                                    .foregroundStyle(.pink)
+
+                            }
                         }
+                        .padding(8)
                     }
                 Text(channel.name).font(.system(size: 13, weight: .semibold))
                     .lineLimit(1).frame(height: 18, alignment: .leading)
-                Text(store.nowNext(for: channel, at: now818).now?.title ?? channel.group)
+                Text(nowProgram847?.title ?? channel.group)
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.62))
                     .lineLimit(1).frame(height: 14, alignment: .leading)
             }
@@ -280,23 +295,89 @@ struct LiveCard816: View {
                 Label(store.favorites.contains(channel.id) ? "取消收藏" : "收藏频道", systemImage: "heart")
             }
         }
+        .task(id: channel.id) {
+            // 848 卡片出现才测速，错峰发起；60 秒内有结果不重测（StreamProbe 内置）
+            let slot = channel.id.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 6
+            if slot > 0 { try? await Task.sleep(nanoseconds: UInt64(slot) * 120_000_000) }
+            guard !Task.isCancelled else { return }
+            urls848.forEach { StreamProbe.shared.request($0) }
+            health850 = await StreamProbe.shared.waitHealth850(urls848)
+        }
+    }
+
+    /// 848 响应耗时胶囊：绿点 <400ms、橙 <1200ms、红更慢/不可用，未测完显 …
+    private var latencyBadge848: some View {
+        let health = health850
+        return HStack(spacing: 4) {
+            Circle().fill(health?.color ?? .gray).frame(width: 6, height: 6)
+            Text(health?.label ?? "···")
+                .font(.system(size: 9, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 6).frame(height: 18)
+        .background(Color.black.opacity(0.45), in: Capsule())
     }
 }
 
-/// 海报面：tvg-logo 原样居中（不裁不换），无 logo 用分组色渐变+频道名首字
+/// 海报面：847 优先当前节目图片铺满（EPG 节目图 → 按节目名严格同名查 TMDB
+/// backdrop/poster），无图/加载失败退回 tvg-logo 原样居中（不裁不换），
+/// 再无 logo 用分组色渐变+电视图标。播放页不传 program847，口径不变。
 struct LivePoster816: View {
     let channel: LiveChannel816?
     var big: Bool
+    var program847: LiveProgram816? = nil
+    @State private var art847: (key: String, url: URL)? = nil
+
+    private var programKey847: String { program847?.stableID818 ?? "" }
+    /// EPG 自带节目图优先，不用再查
+    private var epgArt847: URL? { program847?.icon847.flatMap { LiveFmt816.logoURL818($0) } }
+    private var artURL847: URL? {
+        if let epgArt847 { return epgArt847 }
+        guard art847?.key == programKey847, let u = art847?.url else { return nil }
+        // 850 TMDB 图按显示尺寸降档：小卡 w500、大图 w780（原 w1280 解码进 120pt 卡）
+        let s = u.absoluteString
+        if s.contains("image.tmdb.org") {
+            return URL(string: s.replacingOccurrences(of: "/w1280/", with: big ? "/w780/" : "/w500/")) ?? u
+        }
+        return u
+    }
+
     var body: some View {
         ZStack {
             LinearGradient(colors: LiveFmt816.colors(for: channel?.group ?? "直播"),
                            startPoint: .topLeading, endPoint: .bottomTrailing)
+            logoLayer847
+            if let artURL847 {
+                AsyncImage(url: artURL847) { phase in
+                    if let img = phase.image {
+                        img.resizable().scaledToFill()
+                            .frame(minWidth: 0, maxWidth: .infinity,
+                                   minHeight: 0, maxHeight: .infinity)
+                            .clipped()
+                            .transition(.opacity)
+                    } else { Color.clear }   // 加载中/失败露下层 logo，不闪空
+                }
+                .animation(.easeInOut(duration: 0.25), value: artURL847)
+            }
+        }
+        .task(id: programKey847) {
+            guard epgArt847 == nil, let program847 else { return }
+            let key = programKey847
+            if let url = await LiveProgramArt847.url(for: program847.title, urgent: big) {
+                if !Task.isCancelled { art847 = (key, url) }
+            }
+        }
+    }
+
+    private var logoLayer847: some View {
+        Group {
             if let logo = channel?.logo, let url = LiveFmt816.logoURL818(logo) {
                 AsyncImage(url: url) { phase in
                     if let img = phase.image {
                         img.resizable().scaledToFit()
                             .padding(big ? 56 : 14)
-                            .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+
                     } else { fallback }
                 }
             } else { fallback }
@@ -313,6 +394,122 @@ struct LivePoster816: View {
     }
 }
 
+/// 847 当前节目图片查找：EPG 没带节目图时，按清理后的节目名查 TMDB，
+/// 只认标题/原名严格同名的结果（新闻/综艺期号查不到就退 logo，不拿错图充数）。
+/// 结果（含查不到）按节目名持久缓存，同名节目只查一次；同节目多卡共用在飞任务。
+@MainActor
+enum LiveProgramArt847 {
+    private static var cache847: [String: String]? = nil   // 节目名 -> 图地址，空串=查不到
+    private static var inFlight847: [String: Task<URL?, Never>] = [:]
+    private static let defaultsKey847 = "live847.programArt"
+
+    static func url(for rawTitle: String, urgent: Bool) async -> URL? {
+        let title = cleanTitle847(rawTitle)
+        guard title.count >= 2 else { return nil }
+        if let hit = loadCache847()[title] { return hit.isEmpty ? nil : URL(string: hit) }
+        if let task = inFlight847[title] { return await task.value }
+        // 卡片错峰查（大图不等）；延迟在调用方任务里，快速滑过取消就不发请求
+        if !urgent {
+            let slot = title.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 5
+            if slot > 0 { try? await Task.sleep(nanoseconds: UInt64(slot) * 150_000_000) }
+            guard !Task.isCancelled else { return nil }
+            if let hit = loadCache847()[title] { return hit.isEmpty ? nil : URL(string: hit) }
+            if let task = inFlight847[title] { return await task.value }
+        }
+        let task = Task<URL?, Never> { @MainActor in
+            let found = await lookup847(title)
+            // 没填 TMDB Key 时查不到不算数，不缓存（填了 Key 后还能查到）
+            if found != nil || !AppSettings.shared.tmdbKey.trimmed.isEmpty { store847(title, found) }
+            inFlight847[title] = nil
+            return found
+        }
+        inFlight847[title] = task
+        return await task.value
+    }
+
+    private static func lookup847(_ title: String) async -> URL? {
+        let want = normalize847(title)
+        for tv in [true, false] {
+            let hits = await TMDB.searchList(title, tv: tv)
+            if let m = hits.first(where: {
+                normalize847($0.title) == want || normalize847($0.originalTitle ?? "") == want
+            }) {
+                return m.backdrop ?? m.poster
+            }
+        }
+        return nil
+    }
+
+    /// 去集数/期号/括号备注：「寻秦记 (23)」「超级农人秀-2026-171」→ 节目名本身
+    static func cleanTitle847(_ raw: String) -> String {
+        var t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let patterns = [
+            #"[\[【(（][^\]】)）]*[\]】)）]"#,
+            #"(?i)\bS\d{1,3}(E\d{1,3})?\b"#,
+            #"第[一二三四五六七八九十百\d]+[集期回部季]"#,
+            #"[-_—·\s]+\d{4}[-_]\d{1,4}$"#,
+            #"[-_—·\s]+\d{1,4}$"#,
+            #"[-_—·\s]+(重播|直播|首播|精选)$"#,
+        ]
+        for p in patterns {
+            t = t.replacingOccurrences(of: p, with: " ", options: .regularExpression)
+        }
+        t = t.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return t.trimmingCharacters(in: CharacterSet(charactersIn: " -_—·:：|/"))
+    }
+
+    private static func normalize847(_ s: String) -> String {
+        s.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    private static func loadCache847() -> [String: String] {
+        if let cache847 { return cache847 }
+        let v = UserDefaults.standard.dictionary(forKey: defaultsKey847) as? [String: String] ?? [:]
+        cache847 = v
+        return v
+    }
+    private static var saveTask850: Task<Void, Never>?
+    private static func store847(_ title: String, _ url: URL?) {
+        var v = loadCache847()
+        if v.count >= 600 { v.removeAll() }   // 封顶防无限涨，清掉重查
+        v[title] = url?.absoluteString ?? ""
+        cache847 = v
+        // 850 合并落盘：原每个结果都把整份 600 项字典写 UserDefaults（主线程）
+        saveTask850?.cancel()
+        saveTask850 = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled, let cache847 else { return }
+            UserDefaults.standard.set(cache847, forKey: defaultsKey847)
+        }
+    }
+}
+
+/// 845 节目指南行首图：只显频道 logo（不再套分组渐变把 logo 缩小），
+/// 白底衬保证深色/黑色 logo 在深卡上也看得清；无 logo/加载失败只留电视图标。
+/// 后面的频道名文字在 guideRow 原样保留。
+struct LiveGuideLogo845: View {
+    let channel: LiveChannel816
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.white.opacity(0.94))
+            if let url = LiveFmt816.logoURL818(channel.logo) {
+                AsyncImage(url: url) { phase in
+                    if let img = phase.image {
+                        img.resizable().scaledToFit().padding(4)
+                    } else { fallback845 }
+                }
+            } else { fallback845 }
+        }
+        .frame(width: 52, height: 38)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+    private var fallback845: some View {
+        Image(systemName: "tv.fill").font(.system(size: 18))
+            .foregroundStyle(Color.black.opacity(0.35))
+    }
+}
+
 struct LiveBG816: View {
     var body: some View {
         LinearGradient(colors: [Color(red: 0.07, green: 0.08, blue: 0.14),
@@ -326,6 +523,11 @@ enum LiveFmt816 {
         let f = DateFormatter(); f.dateFormat = "HH:mm"; return f
     }()
     static func time(_ d: Date) -> String { timeFmt818.string(from: d) }
+    /// 839 时长文案（已播/还剩/节目时长）
+    static func minutes839(_ t: TimeInterval) -> String {
+        let m = max(Int(t / 60), 0)
+        return m >= 60 ? "\(m / 60) 小时 \(m % 60) 分钟" : "\(m) 分钟"
+    }
     /// 818 logo 地址含空格/中文/协议相对时编码后加载（原值不改，只为能打开）
     static func logoURL818(_ logo: String) -> URL? {
         let t = logo.trimmingCharacters(in: .whitespaces)
@@ -469,9 +671,7 @@ struct LiveGuide816: View {
         VStack(alignment: .leading, spacing: 10) {
             Button { path.append(.player(c.id, store.visibleChannels830.map(\.id))) } label: {
                 HStack(spacing: 12) {
-                    LivePoster816(channel: c, big: false)
-                        .frame(width: 44, height: 34)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    LiveGuideLogo845(channel: c)   // 845 前图只显 logo，后面频道名文字保留
                     Text(c.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     Spacer()
                     Image(systemName: "play.circle.fill").font(.system(size: 22))
@@ -761,7 +961,8 @@ struct LiveSubEditor816: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        // 849 删 preferred dark：843 SourceSheet 已钉浅玻璃深字，外层再钉 dark 会让胶囊/指示条按深色解析（小面积深底黑字）
+        .preferredColorScheme(.light)
         .onAppear {
             if let sub { name = sub.name; url = sub.url; epg = sub.epgURL }
         }

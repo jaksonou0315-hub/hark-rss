@@ -42,11 +42,13 @@ final class SamplePiP: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate,
         startFeeding(fps: 4)   // a slow trickle keeps the layer ready for auto-PiP
     }
 
-    @MainActor func toggle() {
-        guard let p = pip else { return }
-        if p.isPictureInPictureActive { p.stopPictureInPicture(); return }
+    /// 851 返回 false = 没 attach（设置关画中画/原生内核未 setup），上层明说不静默
+    @MainActor @discardableResult func toggle() -> Bool {
+        guard let p = pip else { return false }
+        if p.isPictureInPictureActive { p.stopPictureInPicture(); return true }
         startFeeding(fps: 24)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { p.startPictureInPicture() }
+        return true
     }
 
     @MainActor func detach() {

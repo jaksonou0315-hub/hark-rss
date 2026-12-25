@@ -240,6 +240,8 @@ struct PodScrubber: View {
     @State private var dragging: Double?
 
     var body: some View {
+        // 851 时长未知（还没读到）时禁用拖动并标注，不拿 0.01 秒假时长可拖
+        let known851 = duration > 0
         MusicClockView { t in
             let shown: Double = dragging ?? t
             VStack(spacing: 6) {
@@ -249,14 +251,17 @@ struct PodScrubber: View {
                     if !editing, let d = dragging { MusicPlayer.shared.seek(d); dragging = nil }
                 }
                 .tint(PodAddTheme.ink)
+                .disabled(!known851)
+                .opacity(known851 ? 1 : 0.45)
                 HStack {
                     Text(MusicTime.text(shown)); Spacer()
-                    Text("-" + MusicTime.text(max(0, duration - shown)))
+                    Text(known851 ? "-" + MusicTime.text(max(0, duration - shown)) : "时长未知")
                 }
                 .font(.caption.monospacedDigit()).foregroundStyle(PodAddTheme.ink2)
             }
         }
         .accessibilityLabel("播放进度")
+        .accessibilityValue(Text(known851 ? "共 \(MusicTime.text(duration))" : "时长未知"))
     }
 }
 
@@ -303,7 +308,7 @@ struct PodTransport: View {
     }
 }
 
-/// 678 底五项：倍速 · 定时 · 书签(收藏节目) · 投放 · 列表
+/// 678 底五项：倍速 · 定时 · 收藏节目 · 投放 · 列表（851 原「书签」实为收藏节目，改名换图标）
 struct PodPlayerOptions: View {
     var m: PodMetrics
     var show: PodcastShow
@@ -327,14 +332,24 @@ struct PodPlayerOptions: View {
             Button {
                 store.toggleFav(show.id)
                 PodToast.shared.show(show.isFav ? "已取消收藏" : "已收藏")
-            } label: { item(show.isFav ? "bookmark.fill" : "bookmark", "书签") }
+            } label: { item(show.isFav ? "heart.fill" : "heart", "收藏") }
             .buttonStyle(.plain)
             Spacer()
             // 724 投放保留系统 RoutePicker（AirPlay 系统选择器无法自绘替代，样式随系统）
-            VStack(spacing: 2) {
-                RoutePickerButton(tint: UIColor(PodAddTheme.ink)).frame(width: 26, height: 24)
-                Text("投放").font(.caption).foregroundStyle(PodAddTheme.ink2)
+            // 851 命中区扩到整格：透明 RoutePicker 盖住图标+文字，点文字也能投放
+            ZStack {
+                VStack(spacing: 2) {
+                    Image(systemName: "airplayaudio").font(.system(size: 19)).frame(height: 24)
+                    Text("投放").font(.caption).foregroundStyle(PodAddTheme.ink2)
+                }
+                .allowsHitTesting(false)
+                RoutePickerButton(tint: .clear)
+                    .frame(width: 56, height: 48)
+                    .opacity(0.02)
             }
+            .frame(minWidth: 56, minHeight: 48)
+            .contentShape(Rectangle())
+            .accessibilityLabel("投放")
             Spacer()
             Button(action: onQueue) { item("list.bullet", "列表") }
             .buttonStyle(.plain)
@@ -452,7 +467,8 @@ struct PodPlayerMoreSheet724: View {
             }
             PodSheetDivider724()
             PodSheetRow724(title: "标为已听", icon: "checkmark.circle") {
-                if let t = MusicPlayer.shared.current { MusicResume.podcasts.markDone([t]) }
+                // 851 播放中标已听：停播 + 已听守卫，续播保存不再覆盖（见 MusicPlayer）
+                MusicPlayer.shared.markCurrentDone851()
                 PodToast.shared.show("已标为已听")
                 dismiss()
             }
@@ -548,6 +564,7 @@ struct PodIntroCard678: View {
 // MARK: - 678 播放列表贴底 623 fixed 62%：正在播放卡 + 接下来拖排序/左滑删除/清空确认
 
 struct PodQueueSheet: View {
+    @Environment(\.dismiss) private var dismiss851
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var store = PodcastStore.shared
     @State private var askClear678 = false
@@ -650,6 +667,7 @@ struct PodQueueSheet: View {
 
     private func jump678(_ t: MusicTrack) {
         if let i = player.queue.firstIndex(where: { $0.id == t.id }) { player.jump(to: i) }
+        dismiss851()   // 851 点选后关队列弹窗
     }
 
     private func remainText(_ t: Double) -> String {

@@ -1,6 +1,6 @@
 import SwiftUI
+import UIKit
 import AVFoundation
-import MediaPlayer
 
 // MARK: - 数据模型
 
@@ -115,6 +115,14 @@ extension JingSound {
 // 音频：Sounds/ 里 14 个 m4a，文件名 = JingSound.id，已做响度统一（约 -20 LUFS）和首尾交叉淡化，循环无缝。
 // v2 优化：淡入淡出、按结束时间计时（不漂移）、来电/拔耳机自动暂停、锁屏控制、记住上次的声音与设置。
 
+/// 851 睡眠记录：一次真实播放会话（开始时间 + 时长 + 声音组合），存 UserDefaults
+struct JingSleepRecord851: Identifiable, Codable {
+    var id = UUID()
+    var start: Date
+    var seconds: Double
+    var title: String
+}
+
 final class JingMixer: ObservableObject {
     /// 1.23.245 环境音单独通道：自己的播放器，不经过 MusicPlayer，可以和音乐同时放
     static let shared = JingMixer()
@@ -125,6 +133,17 @@ final class JingMixer: ObservableObject {
     @Published var fadeOut = true { didSet { persist() } }
     /// 入睡模式：每个声音音量缓慢起伏 ±12%，像真实环境一样不单调
     @Published var drift = false
+    /// 851 后台播放开关（我的页）：关 = 切到后台自动暂停；开 = 后台继续（音频后台模式）
+    @Published var backgroundPlay851: Bool = UserDefaults.standard.object(forKey: "jing.backgroundPlay") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(backgroundPlay851, forKey: "jing.backgroundPlay") }
+    }
+    /// 851 真实睡眠记录（新在前，最多留 60 条）
+    @Published private(set) var sleepRecords851: [JingSleepRecord851] = {
+        guard let d = UserDefaults.standard.data(forKey: "jing.sleepRecords"),
+              let a = try? JSONDecoder().decode([JingSleepRecord851].self, from: d) else { return [] }
+        return a
+    }()
+    private var sessionStart851: Date?
 
     /// 定时结束时回调（闹钟用来接管后台保活）
     var onTimerFinished: (() -> Void)?
@@ -180,8 +199,7 @@ final class JingMixer: ObservableObject {
                 play()
             }
         }
-        persist(); updateNowPlaying()
-        JingLive.shared.sync(self)
+        persist()
     }
 
     func setVolume(_ s: JingSound, _ v: Double) {
@@ -213,7 +231,7 @@ final class JingMixer: ObservableObject {
             if let p = makePlayer(id), isPlaying { p.volume = 0; p.play(); p.setVolume(target(id), fadeDuration: 1.2) }
         }
         players.forEach { id, p in if isPlaying { p.setVolume(target(id), fadeDuration: 0.4) } }
-        persist(); updateNowPlaying()
+        persist()
     }
 
     // MARK: 播放控制
@@ -232,14 +250,14 @@ final class JingMixer: ObservableObject {
             p.setVolume(target(id), fadeDuration: 1.5)       // 柔和淡入
         }
         isPlaying = true
+        if sessionStart851 == nil { sessionStart851 = Date() }   // 851 记一次真实播放会话
         startTicker()
-        updateNowPlaying()
-        JingLive.shared.sync(self)
     }
 
     func pause() {
         guard isPlaying else { return }
         isPlaying = false
+        recordSession851()
         ticker?.invalidate(); ticker = nil
         if timerMinutes != nil, let endDate { remaining = max(0, endDate.timeIntervalSinceNow) }
         endDate = nil
@@ -250,8 +268,6 @@ final class JingMixer: ObservableObject {
             guard let self, self.pauseToken == token else { return }
             self.players.values.forEach { $0.pause() }
         }
-        updateNowPlaying()
-        JingLive.shared.sync(self)
     }
 
     func togglePlay() { isPlaying ? pause() : play() }
@@ -262,7 +278,6 @@ final class JingMixer: ObservableObject {
         endDate = (isPlaying && minutes != nil) ? Date().addingTimeInterval(remaining) : nil
         updateMaster(); applyVolumes()
         persist()
-        JingLive.shared.sync(self)
     }
 
     // MARK: 计时（按结束时间算，后台/卡顿都不会漂移）
@@ -334,7 +349,26 @@ final class JingMixer: ObservableObject {
 
     // MARK: 来电 / 拔耳机
 
+    /// 851 会话结束落一条睡眠记录（不足 1 分钟的试听不记，免得刷屏）
+    private func recordSession851() {
+        guard let start = sessionStart851 else { return }
+        sessionStart851 = nil
+        let secs = Date().timeIntervalSince(start)
+        guard secs >= 60 else { return }
+        sleepRecords851.insert(JingSleepRecord851(start: start, seconds: secs, title: title), at: 0)
+        if sleepRecords851.count > 60 { sleepRecords851 = Array(sleepRecords851.prefix(60)) }
+        if let d = try? JSONEncoder().encode(sleepRecords851) {
+            UserDefaults.standard.set(d, forKey: "jing.sleepRecords")
+        }
+    }
+
     private func observeSession() {
+        // 851 后台播放关：切后台真暂停（开则靠音频后台模式继续，不动）
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            guard let self, !self.backgroundPlay851, self.isPlaying else { return }
+            self.pause()
+        }
         let nc = NotificationCenter.default
         nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             guard let self, let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
@@ -355,10 +389,7 @@ final class JingMixer: ObservableObject {
         }
     }
 
-    // MARK: 锁屏 / 控制中心
-
-    /// 锁屏 / 控制中心归音乐播放器管，环境音不抢
-    private func updateNowPlaying() {}
+    // 851 锁屏/控制中心归音乐播放器管，环境音不抢：原空 updateNowPlaying 与 JingLive 空实现及全部调用已删，不留摆设
 
     // MARK: 记住上次
 
@@ -380,7 +411,6 @@ final class JingMixer: ObservableObject {
             remaining = TimeInterval(savedTimer * 60)
         }
         if let savedFade { fadeOut = savedFade }
-        updateNowPlaying()
     }
 }
 
@@ -401,9 +431,3 @@ func jingTimerLabel(_ m: Int?) -> String {
     return m < 60 ? "\(m) 分钟" : "\(m / 60) 小时"
 }
 
-/// 灵动岛暂不做（需要 Widget 扩展），先留空
-final class JingLive {
-    static let shared = JingLive()
-    var alarmText: String?
-    func sync(_ m: JingMixer) {}
-}

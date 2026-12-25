@@ -57,6 +57,7 @@ final class PlayerController: NSObject, ObservableObject {
     @Published var errorText: String?
     @Published var toast: String?
     @Published var ended = false
+    var sleepStopAtEnd840 = false   // 840 更多面板「播完本集」定时：片尾停住不自动下一集
     @Published var loadedSubs: [(name: String, url: URL)] = []
     @Published var translating = false
     /// 副字幕: "off" | "e:<track id>" (mpv secondary-sid) | "f:<loadedSubs index>" (our own overlay)
@@ -82,7 +83,24 @@ final class PlayerController: NSObject, ObservableObject {
     /// 1.23.50：导入的字幕（手机文件 / 网盘）。系统播放器加载不了外挂字幕：带着字幕切到 MPV，从当前位置接着放
     static var carrySubs: [(name: String, url: URL)] = []
     func addSubFile(_ f: URL, name: String) {
-        if engine is AVEngine, !request.hls115, let next = onNext {
+        _ = attachExternalSub851(f, name: name, successToast: "已加载字幕：\(name)")
+    }
+
+    /// 851 外挂字幕统一入口（导入/在线/系统翻译/AI 翻译共用）：AV 原生内核没有
+    /// 外挂字幕 API（addSubtitle 空实现），必须带着字幕切 MPV 再加载；115 HLS
+    /// 切不了（转码流只能原生播）或无切集回调时明确报错，绝不 toast 假成功。
+    /// 返回 true = 已加载或已切 MPV 待加载（carrySubs），false = 明确失败。
+    @discardableResult
+    func attachExternalSub851(_ f: URL, name: String, successToast: String) -> Bool {
+        if engine is AVEngine {
+            if request.hls115 {
+                toast = "115 HLS 转码用原生内核播放，不支持外挂字幕，字幕未加载"
+                return false
+            }
+            guard let next = onNext else {
+                toast = "原生内核不支持外挂字幕，且当前无法切换到 MPV，字幕未加载"
+                return false
+            }
             Self.carrySubs.append((name, f))
             toast = "系统播放器不支持外挂字幕，正在切换到 MPV…"
             var r = request
@@ -90,12 +108,13 @@ final class PlayerController: NSObject, ObservableObject {
             if timeMs > 0, let k = playable?.resumeKey { Resume.set(k, max(timeMs, 10_001), total: lengthMs) }
             stop()
             next(r)
-            return
+            return true
         }
         engine.addSubtitle(f, select: true)
-        loadedSubs.append((name, f))
-        toast = "已加载字幕：\(name)"
+        if !loadedSubs.contains(where: { $0.url == f }) { loadedSubs.append((name, f)) }
+        toast = successToast
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.subtitleTracks = self.engine.subtitleTracks; self.currentSub = self.engine.currentSub }
+        return true
     }
     let bridge = TranslationBridge()
     let captioner = LiveCaptioner()
@@ -296,13 +315,26 @@ final class PlayerController: NSObject, ObservableObject {
         if st == .ended, !ended {
             ended = true
             if let k = playable?.resumeKey { Resume.clear(k) }
-            if PlayerPrefs.autoNext, let n = nextRequest, let f = onNext { f(n); return }
+            if sleepStopAtEnd840 {
+                sleepStopAtEnd840 = false
+                engine.pause(); isPlaying = false
+                toast = "定时关闭：已播完本集"
+            } else if PlayerPrefs.autoNext, let n = nextRequest, let f = onNext { f(n); return }
         }
         guard playing else { return }
         if !segFetched, lengthMs > 0 { segFetched = true; Task { await loadSegments() } }
         checkSkips()
         if engine is MPVEngine, timeMs > 3000 { MPVGuard.clear() }
 
+        if !pendingSubs.isEmpty, engine is AVEngine {
+            // 851 同名外挂字幕在原生内核上显示不了：明说，不静默吞掉（字幕面板里
+            // 点翻译/导入会走 attachExternalSub851 切 MPV；115 HLS 则明确不支持）
+            let n = pendingSubs.count
+            pendingSubs = []
+            toast = request.hls115
+                ? "找到 \(n) 个外挂字幕，但 115 HLS 原生内核不支持外挂字幕"
+                : "找到 \(n) 个外挂字幕，原生内核显示不了；在字幕面板导入/翻译可切换 MPV 加载"
+        }
         if !pendingSubs.isEmpty, !(engine is AVEngine) {
             let subs = pendingSubs
             pendingSubs = []
@@ -466,6 +498,13 @@ final class PlayerController: NSObject, ObservableObject {
     /// to nil = runs to the end: go to next episode when there is one, otherwise jump to the last seconds.
     func doSkip(_ kind: String, to: Int32?) {
         activeSkip = nil
+        // 851 定时「播完本集」优先于自动跳片尾/预告切集：停在本集片尾，
+        // 到真正播完走 tick 的 sleepStopAtEnd840 分支暂停，不被抢先切走
+        if sleepStopAtEnd840, (kind == "credits" || kind == "preview"),
+           to == nil || (to ?? 0) >= lengthMs - 3000 {
+            toast = "定时关闭已设播完本集，不自动跳到下一集"
+            return
+        }
         if let to, to < lengthMs - 3000 {
             engine.seek(ms: to)
             toast = kind == "credits" ? "已跳过片尾（保留彩蛋）" : kind == "preview" ? "已跳过预告" : kind == "recap" ? "已跳过回顾" : "已跳过片头"
@@ -577,16 +616,21 @@ final class PlayerController: NSObject, ObservableObject {
     func loadOnline(_ s: OnlineSubtitle) async {
         do {
             let f = try await SubtitleService.fetch(s)
-            engine.addSubtitle(f, select: true)
-            loadedSubs.append((s.title, f))
-            toast = "已加载字幕：\(s.title)"
-            DriveSave.subtitle(request.source, video: request.file, local: f, tag: "online")
+            // 851 AV 内核切 MPV 再加载；115 HLS 明确报错不报已加载、不回存网盘
+            if attachExternalSub851(f, name: s.title, successToast: "已加载字幕：\(s.title)") {
+                DriveSave.subtitle(request.source, video: request.file, local: f, tag: "online")
+            }
         } catch {
             toast = error.localizedDescription
         }
     }
 
     // MARK: controls
+    /// 840 定时关闭到点暂停（不切播放状态开关语义，直接暂停+存进度）
+    func pausePlayback840() {
+        if engine.isPlaying { engine.pause(); saveResumeNow() }
+        isPlaying = false
+    }
     func toggle() {
         if engine.isPlaying { engine.pause(); saveResumeNow() } else {
             if ended { engine.seek(ms: 0); ended = false }
@@ -599,10 +643,32 @@ final class PlayerController: NSObject, ObservableObject {
     func selectSub(_ id: Int32) { engine.selectSub(id); currentSub = id }
     func selectAudio(_ id: Int32) { engine.selectAudio(id); currentAudio = id }
     func setRate(_ r: Float) { engine.setRate(r); rate = r }
+    /// 851 字幕延迟是否真能生效：AV 原生内核 setSubDelay 是空实现，
+    /// 只有副字幕文件叠加层（secondaryCues）吃 subDelayMs 时才算有效
+    var subDelaySupported851: Bool { !(engine is AVEngine) || secondaryKey.hasPrefix("f:") }
+
     func shiftSubDelay(_ ms: Int) {
+        guard subDelaySupported851 else {
+            toast = request.hls115
+                ? "115 HLS 原生内核不支持字幕延迟"
+                : "原生内核不支持字幕延迟，导入外挂字幕切换 MPV 后可调"
+            return
+        }
         subDelayMs += ms
         engine.setSubDelay(ms: subDelayMs)
         toast = "字幕延迟 \(String(format: "%.1f", Double(subDelayMs) / 1000)) 秒"
+    }
+
+    /// 851 侧面板延迟滑杆入口：不支持时数值不动（滑杆回弹）并明说，不假动
+    func setSubDelay851(seconds: Double) {
+        guard subDelaySupported851 else {
+            toast = request.hls115
+                ? "115 HLS 原生内核不支持字幕延迟"
+                : "原生内核不支持字幕延迟，导入外挂字幕切换 MPV 后可调"
+            return
+        }
+        subDelayMs = Int((seconds * 1000).rounded())
+        engine.setSubDelay(ms: subDelayMs)
     }
 
     func toggleAICaptions() async {
@@ -620,9 +686,10 @@ final class PlayerController: NSObject, ObservableObject {
         defer { translating = false }
         do {
             let f = try await SubtitleTranslator.translateFile(url, bridge: bridge, bilingual: AppSettings.shared.bilingualSubs)
-            engine.addSubtitle(f, select: true)
-            didPickTrack = true
-            toast = "已切换到翻译字幕"
+            // 851 AV 内核切 MPV 再加载；切不了明确报错，不报已切换
+            if attachExternalSub851(f, name: "翻译 · " + name, successToast: "已切换到翻译字幕") {
+                didPickTrack = true
+            }
         } catch {
             toast = error.localizedDescription
         }
@@ -637,11 +704,11 @@ final class PlayerController: NSObject, ObservableObject {
             let f = try await AITranslator.translateFile(url, bilingual: AppSettings.shared.bilingualSubs) { [weak self] d, t in
                 if t > 1, d < t { self?.toast = "AI 翻译中 \(d * 100 / t)%" }
             }
-            engine.addSubtitle(f, select: true)
-            loadedSubs.append(("AI 译 · " + name, f))
-            DriveSave.subtitle(request.source, video: request.file, local: f, tag: AppSettings.shared.bilingualSubs ? "ai.bilingual" : "ai")
-            didPickTrack = true
-            toast = "已切换到 AI 翻译字幕"
+            // 851 AV 内核切 MPV 再加载；切不了明确报错，不报已切换、不回存
+            if attachExternalSub851(f, name: "AI 译 · " + name, successToast: "已切换到 AI 翻译字幕") {
+                DriveSave.subtitle(request.source, video: request.file, local: f, tag: AppSettings.shared.bilingualSubs ? "ai.bilingual" : "ai")
+                didPickTrack = true
+            }
         } catch {
             toast = error.localizedDescription
         }
@@ -748,6 +815,7 @@ struct PlayerView: View {
     @AppStorage("ctl.btnAudio") private var btnAudio = true
     @AppStorage("ctl.btnSpeed") private var btnSpeed = true
     @AppStorage("av.fill") private var fillMode = 0
+    @AppStorage("av.pip") private var pipEnabled851 = true   // 851 旧播放页 PiP 跟随设置
     @AppStorage("av.followVideo") private var followVideo = true
     @State private var locked = false
     @State private var longActive = false
@@ -1083,7 +1151,12 @@ struct PlayerView: View {
                         dmOn.toggle()
                         flash(dmOn ? (dm.status.isEmpty ? "弹幕已开启" : dm.status) : "弹幕已关闭"); scheduleHide()
                     }
-                    flat("pip.enter", label: "画中画") { if SamplePiP.supported { c.pipBox.toggle() } else { flash("这台设备不支持画中画") } }
+                    // 851 PiP 只在真能用时显示（VLC/MPV+设置开+设备支持），原生内核/关设置不再常驻假钮
+                    if !(c.engine is AVEngine), pipEnabled851, SamplePiP.supported {
+                        flat("pip.enter", label: "画中画") {
+                            if !c.pipBox.toggle() { flash("画中画未就绪，重新进入播放页后再试") }
+                        }
+                    }
                     flat("gearshape") { trackSheet = .more; hideTask?.cancel() }
                         .opacity(trackSheet == .more ? 0 : 1)
                 }
@@ -1629,7 +1702,7 @@ struct TrackSheet: View {
                             Button("延后 0.5 秒") { c.shiftSubDelay(500) }.buttonStyle(.bordered)
                         }
                     }
-                    SubtitleStyleEditor()
+                    SubtitleStyleEditor(positionEnabled851: c.engine is MPVEngine)   // 851 位置只 MPV 有效
                 }.glassRows() }.glassPage()
                 .scrollContentBackground(.hidden)
                 .environment(\.defaultMinListRowHeight, 38)

@@ -181,6 +181,12 @@ final class AVEngine: MediaEngine {
     func setFill(_ mode: Int) {
         host.playerLayer.videoGravity = mode == 1 ? .resizeAspectFill : (mode == 2 ? .resize : .resizeAspect)
     }
+
+    /// 840 原生内核截图：从 asset 取当前时刻帧存相册
+    func snapshot840(_ done: @escaping @MainActor (Bool) -> Void) {
+        guard let asset else { done(false); return }
+        Snapshot840.save(asset: asset, at: player.currentTime(), done: done)
+    }
     var videoDims: CGSize { item?.presentationSize ?? .zero }
 
     func stop() {

@@ -394,9 +394,21 @@ final class MusicOffline: ObservableObject {
 
     func download(_ tracks: [MusicTrack]) {
         var seen = Set<String>()
+        var queued = 0
+        var queuedTitle851 = ""
         for t in tracks where !isCached(t) && !downloading.contains(t.id) && seen.insert(t.offlineId).inserted {
             downloading.insert(t.id)
             queue.append(t)
+            queued += 1
+            if queuedTitle851.isEmpty { queuedTitle851 = t.title }
+        }
+        // 851 缓存不再零反馈：没排上队要说明原因，排上了报正在缓存（结果在 drain 汇总）
+        if queued == 0 {
+            if !tracks.isEmpty && tracks.allSatisfy({ isCached($0) }) { MusicToast851.shared.show("已在本机缓存") }
+            else if tracks.contains(where: { downloading.contains($0.id) }) { MusicToast851.shared.show("正在缓存中") }
+            else { MusicToast851.shared.show("没有可缓存的内容") }
+        } else {
+            MusicToast851.shared.show(queued == 1 ? "正在缓存「\(queuedTitle851)」" : "正在缓存 \(queued) 首")
         }
         guard !running else { return }
         running = true
@@ -404,10 +416,18 @@ final class MusicOffline: ObservableObject {
     }
 
     private func drain() async {
+        var ok851 = 0, fail851 = 0
+        var firstFail851: String?
         while !queue.isEmpty {
             let t = queue.removeFirst()
             defer { downloading.remove(t.id) }
-            guard let s = SourceStore.shared.source(t.sourceId) else { continue }
+            guard let s = SourceStore.shared.source(t.sourceId) else {
+                // 851 源已删不再静默跳过：记失败并在汇总里报出来
+                fail851 += 1
+                if firstFail851 == nil { firstFail851 = "「\(t.title)」缓存失败：文件源已删除" }
+                lastError = firstFail851
+                continue
+            }
             let p = SourceStore.shared.provider(for: s)
             do {
                 let m = try await p.playable(t.file)
@@ -424,12 +444,23 @@ final class MusicOffline: ObservableObject {
                 try FileManager.default.moveItem(at: tmp, to: dest)
                 index[Hash.md5(t.offlineId)] = dest
                 refreshIds()
+                ok851 += 1
             } catch {
+                fail851 += 1
                 lastError = "「\(t.title)」缓存失败：\(error.localizedDescription)"
+                if firstFail851 == nil { firstFail851 = lastError }
             }
             if s.kind == .pan115 { try? await Task.sleep(nanoseconds: 1_500_000_000) }
         }
         running = false
+        // 851 一批缓存跑完汇总反馈（lastError 以前只写不显示）
+        if fail851 > 0 {
+            MusicToast851.shared.show(ok851 > 0
+                ? "缓存完成 \(ok851) 首，失败 \(fail851) 首"
+                : (firstFail851 ?? "缓存失败"))
+        } else if ok851 > 0 {
+            MusicToast851.shared.show(ok851 == 1 ? "已缓存到本机" : "已缓存 \(ok851) 首到本机")
+        }
     }
 
     func remove(_ t: MusicTrack) {
@@ -905,6 +936,9 @@ final class MusicResume: ObservableObject {
     func save(_ t: MusicTrack, pos: Double, dur: Double, quiet: Bool = false) {
         let r = route(t.id); if r !== self { r.save(t, pos: pos, dur: dur, quiet: quiet); return }
         guard pos.isFinite, pos >= 0 else { return }
+        // 851 已标已听的不被播放中每 5 秒的续播保存覆盖回未听完：
+        // 只有存到结尾（仍算已听完）才放行；真重听时 load() 的 touch 先把位置清零解除已听
+        if finished(t.id), !(dur > 0 && dur - pos < 20) { return }
         let wasDone = finished(t.id)
         let newEntry = Entry(pos: pos, dur: dur.isFinite ? dur : 0, at: Date())
         // 换了一集、或者刚好听完 / 不再算听完：要让界面知道

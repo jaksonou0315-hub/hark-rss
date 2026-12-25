@@ -128,6 +128,7 @@ struct ReadingImportSheet: View {
             }
             .scrollContentBackground(.hidden).hideTopEdge()
             .background { TimeMeshBackground() }
+            .environment(\.colorScheme, .dark)   // 849 深底钉深色字
             .navigationTitle("扫描详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

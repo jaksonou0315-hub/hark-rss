@@ -28,6 +28,7 @@ struct ReadingChannel790: View {
     @State private var visitedEbook: Bool
     @State private var visitedComic: Bool
     @ObservedObject private var root790 = ReadingRoot790.shared
+    @Environment(\.dismiss) private var dismiss846   // 846 底栏点根项由频道层亲自关全屏，不靠保活子频道 dismiss
     @Environment(\.horizontalSizeClass) private var hSize791
     @State private var firstFrame791 = true   // 791 首次胶囊不闪：根页 onAppear 前先显，落定后按真实根状态
     @State private var didResetScroll818 = false   // 818 本次呈现只清一次残留偏移（cover 返回不误清）
@@ -55,13 +56,13 @@ struct ReadingChannel790: View {
             Group {
                 if visitedEbook {
                     YUEEbookChannel()
-                        .opacity(mode == .ebook ? 1 : 0)
+                        .hidden(mode != .ebook)   // 850 隐藏树退出渲染，状态保活不变
                         .allowsHitTesting(mode == .ebook)
                         .accessibilityHidden(mode != .ebook)
                 }
                 if visitedComic {
                     MYZComicChannel()
-                        .opacity(mode == .comic ? 1 : 0)
+                        .hidden(mode != .comic)
                         .allowsHitTesting(mode == .comic)
                         .accessibilityHidden(mode != .comic)
                 }
@@ -69,7 +70,7 @@ struct ReadingChannel790: View {
             // 795 iPad 胶囊不遮内容：regular 宽时主页顶部预留 56 条给胶囊，
             // 内容整体下移（原顶54悬浮压详情栏一条）；推子页胶囊藏、预留同步收回。
             // 手机胶囊照旧顶8悬浮在主页顶部，不预留、不改设计。
-            .padding(.top, hSize791 == .regular && capsuleVisible ? 56 : 0)
+            .padding(.top, hSize791 == .regular && capsuleVisible ? 112 : 0)   // 846 iPad 系统底栏浮顶部+胶囊下移，预留两条
         }
         .overlay(alignment: .top) {
             if capsuleVisible {
@@ -80,7 +81,7 @@ struct ReadingChannel790: View {
                                selection: $mode,
                                onSelect: { m in select798(m) })
                     // 电子书态 iPad 右移半个侧栏宽（约160）居中于详情栏，不压侧栏分界
-                    .padding(.top, StudyMetrics.topBarTop)
+                    .padding(.top, hSize791 == .regular ? 64 : StudyMetrics.topBarTop)   // 846 iPad 胶囊避开顶部系统底栏
                     .offset(x: hSize791 == .regular && mode == .ebook ? 160 : 0,
                             y: -min(scrollY797, 60))   // 797 随滚动同速上移出屏（798 高44+顶8=52 出屏，cap 56→60）
                     .allowsHitTesting(scrollY797 < 26)   // 798 停触摸阈值随出屏距 48→52 同比 24→26
@@ -90,6 +91,9 @@ struct ReadingChannel790: View {
                     .transition(.opacity)
             }
         }
+        // 846 底栏四项点按：根层切 tab 的同时频道层亲自 dismiss 关全屏，
+        // 不再只靠保活子频道（隐藏态/已选中项）自己的 dismiss，点了必有反应
+        .onReceive(NotificationCenter.default.publisher(for: .harkSwitchRootTab490)) { _ in dismiss846() }
         .task {
             try? await Task.sleep(for: .seconds(0.4))
             firstFrame791 = false

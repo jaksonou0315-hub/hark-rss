@@ -525,6 +525,7 @@ struct ReadingMatchSheet: View {
             }.glassRows() }
             .scrollContentBackground(.hidden)
             .background { TimeMeshBackground() }
+            .environment(\.colorScheme, .dark)   // 849 深底钉深色字
             .navigationTitle("手动匹配信息")
             .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
             .tapBlankDismissKeyboard801()   // 801 点空白收键盘

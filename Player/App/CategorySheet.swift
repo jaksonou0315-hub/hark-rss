@@ -90,5 +90,9 @@ struct CategorySheet: View {
             .onAppear { MenuGate.reset() }   // 1.23.179
         }
         .sheetSize623(.fixed)   // 623 固定62%可上拉large
+        // 849 白字格钉深底：原无呈现底/不钉深色，从白页呈现时白字压浅玻璃
+        .environment(\.colorScheme, .dark)
+        .preferredColorScheme(.dark)
+        .presentationBackground { NeutralNavyBackdrop() }
     }
 }

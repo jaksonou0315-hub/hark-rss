@@ -10,6 +10,7 @@ extension View {
         self
             .presentationCornerRadius(38)
             .presentationDragIndicator(.visible)
+            .preferredColorScheme(.dark)   // 849 白字玻璃钉深色呈现，白页上不浅底白字
     }
 
     /// 弹窗里的分组卡片：白 7.5%，无描边

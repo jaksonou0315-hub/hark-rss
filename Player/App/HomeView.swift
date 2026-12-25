@@ -993,7 +993,11 @@ struct HomeView: View {
             .onAppear {
                 // 1.23.185 从阅读页返回：阅读走单独的通道，不重排首页
                 if ReadingNav.fromReading { ReadingNav.fromReading = false; return }
-                rebuild(force: true)
+                // 850 切回媒体库不再每次全库重排（6358 部排序分组）；数据变化有各自触发，
+                // 这里只在从未建过或距上次 >120 秒时重排，其余只刷新继续观看。
+                if shelves.recent.isEmpty || Date().timeIntervalSince(lastBuild) > 120 {
+                    rebuild(force: true)
+                } else { refreshContinue() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 if bgDirty { bgDirty = false; rebuild(force: true) }

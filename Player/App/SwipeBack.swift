@@ -91,7 +91,7 @@ final class SwipeBack813Store: ObservableObject {
         retryCount820 = 0
         lastCapture818 = Date()
         let format = UIGraphicsImageRendererFormat()
-        format.scale = min(2, 1400 / max(win.bounds.width, win.bounds.height))
+        format.scale = min(1.5, 1000 / max(win.bounds.width, win.bounds.height))   // 850 再降采样减抓图成本
         format.opaque = true
         let r = UIGraphicsImageRenderer(bounds: win.bounds, format: format)
         under813 = r.image { _ in win.drawHierarchy(in: win.bounds, afterScreenUpdates: false) }
@@ -123,7 +123,7 @@ final class SwipeBack813Store: ObservableObject {
         let g = TouchObserver818(target: nil, action: nil)
         g.cancelsTouchesInView = false
         g.delegate = g
-        g.onEnd818 = { [weak self] in Task { @MainActor in self?.scheduleCapture818() } }
+        g.onEnd818 = nil   // 850 触摸结束不再防抖抓图（每次滚动停都全屏重画）
         win.addGestureRecognizer(g)
         touchObserver818 = g
         touchWindow818 = win

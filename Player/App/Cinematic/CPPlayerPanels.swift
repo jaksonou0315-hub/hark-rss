@@ -251,9 +251,8 @@ struct CPPanelView: View {
     @Binding var danmakuCenterQuery820: String
     @Binding var subtitleCenterQuery820: String
     @Binding var aiDraft820: String
+    @AppStorage("ctl.rotateButton") private var rotateButton851 = true   // 851 显示转屏按钮开关
 
-    @State private var selectedAspect = "自动"
-    @AppStorage("ctl.shotButton") private var shotButton = true   // 785 操控设置「截图按钮」真接更多功能里的截图行
 
     var body: some View {
         Group {
@@ -273,7 +272,7 @@ struct CPPanelView: View {
             case .ai:
                 CPAIWatchAssistant(vm: vm, onClose: { vm.closePanel() }, question: $aiDraft820)
             case .more:
-                morePanel
+                EmptyView()   // 840 更多走 VideoMorePanel（播放页 overlay），不进锚定菜单
             case .subtitleSettings:
                 if let c = vm.controller {
                     CPSubtitleSettingsPanel(vm: vm, c: c, captioner: c.captioner, subtitleSearch: $subtitleSearch818)
@@ -382,14 +381,13 @@ struct CPPanelView: View {
         )
     }
 
+    /// 840 画面比例真接（与更多面板同一状态）；851 删与原始重复且永不选中的「自动」，
+    /// 填充选中态照实显示「填充」（旧 get 把 fill 映射成原始，与实际画面对不上）
     private var aspectSelection: Binding<String> {
         Binding(
-            get: { selectedAspect },
+            get: { vm.moreState840.aspect.rawValue },
             set: { v in
-                selectedAspect = v
-                if v != "自动" && v != "原始" {
-                    vm.statusMessage = "强制 \(v) 画面比例尚未接入当前播放内核，可用「画面填充」调整。"
-                }
+                vm.moreState840.aspect = VideoAspect(rawValue: v) ?? .original
             }
         )
     }
@@ -397,10 +395,11 @@ struct CPPanelView: View {
     private var displayPanel: some View {
         CPPanelPage(title: "画面设置", subtitle: "画面比例与填充方式", onClose: { vm.closePanel() }) {
             cpSectionLabel("画面比例")
-            cpOptionChips(["自动", "16:9", "4:3", "原始"], selection: aspectSelection)
+            cpOptionChips(["原始", "填充", "16:9", "4:3"], selection: aspectSelection)
             cpSectionLabel("画面填充")
             cpOptionChips(["适应", "填充", "拉伸"], selection: fitSelection)
-            if !Device.isPad {
+            // 851 操控设置「显示转屏按钮」关掉时不显示转屏行
+            if !Device.isPad && rotateButton851 {
                 cpSelectableRow(icon: vm.landscape ? "iphone.gen3" : "iphone.gen3.landscape",
                                 title: vm.landscape ? "切换为竖屏" : "切换为横屏",
                                 detail: "旋转播放画面", selected: false) {
@@ -414,75 +413,6 @@ struct CPPanelView: View {
                 cpInfoRow("空间音频", vm.audioBadgeLabel ?? "未检测到")
             }
             cpNote("注意：仅切换界面选项不代表视频已进入 HDR / Dolby 输出。")
-        }
-    }
-
-    private var morePanel: some View {
-        CPPanelPage(title: "更多功能", subtitle: "系统级播放能力", onClose: { vm.closePanel() }, spacing: 0) {
-            cpSectionLabel("操作").padding(.top, 2)
-            cpSelectableRow(icon: "airplayvideo", title: "AirPlay 投屏", detail: "点右上角投屏按钮选设备", selected: false) {
-                vm.closePanel()
-                vm.statusMessage = "点右上角投屏按钮选择 AirPlay 设备。"
-            }
-            cpSelectableRow(icon: "rectangle.portrait", title: "画面设置", detail: "画面比例、填充、旋转", selected: false) {
-                vm.togglePanel(.display)
-            }
-            if let c = vm.controller {
-                // 785 画中画只接了 VLC/MPV（SamplePiP）；原生内核没 attach，点了没反应，改成明说
-                let pipOK = !(c.engine is AVEngine)
-                cpSelectableRow(icon: "pip", title: "画中画",
-                                detail: !pipOK ? "原生内核暂不支持，VLC / MPV 可用" : (SamplePiP.supported ? "小窗继续播放" : "这台设备不支持画中画"),
-                                selected: c.pipActive) {
-                    if !pipOK { vm.statusMessage = "画中画目前只支持 VLC / MPV 内核，原生内核暂不支持。" }
-                    else if SamplePiP.supported { c.pipBox.toggle() } else { vm.statusMessage = "这台设备不支持画中画" }
-                }
-            } else {
-                cpSelectableRow(icon: "pip", title: "画中画", detail: "当前内核未接入", selected: false) {
-                    vm.statusMessage = "当前播放内核未接入画中画。"
-                }
-            }
-            cpSelectableRow(icon: "info.circle", title: "播放信息", detail: "查看当前播放源信息", selected: false) {
-                vm.togglePanel(.source)
-            }
-            cpSelectableRow(icon: "text.bubble", title: "弹幕设置", detail: vm.danmakuEnabled ? "已开启 · 透明度、字号、速度、弹幕源" : "已关闭", selected: false) {
-                vm.togglePanel(.danmakuSettings)
-            }
-            cpSelectableRow(icon: "lock", title: "锁定屏幕", detail: "锁定后点按画面显示解锁按钮", selected: vm.locked) {
-                vm.locked = true
-                vm.closePanel()
-            }
-            Divider().overlay(.white.opacity(0.1)).padding(.vertical, 6)
-            cpSectionLabel("选集")
-            cpSelectableRow(icon: "backward.end", title: "上一集", detail: vm.backend.hasPrev ? "播放上一集" : "没有上一集", selected: false) {
-                vm.activePanel = nil
-                vm.backend.playPrev()
-            }
-            .disabled(!vm.backend.hasPrev).opacity(vm.backend.hasPrev ? 1 : 0.4)
-            cpSelectableRow(icon: "forward.end", title: "下一集", detail: vm.backend.hasNext ? "播放下一集" : "没有下一集了", selected: false) {
-                vm.activePanel = nil
-                vm.backend.playNext()
-            }
-            .disabled(!vm.backend.hasNext).opacity(vm.backend.hasNext ? 1 : 0.4)
-            if let c = vm.controller {
-                Divider().overlay(.white.opacity(0.1)).padding(.vertical, 6)
-                cpSectionLabel("跳过片头片尾")
-                cpSelectableRow(icon: "forward.frame", title: "当前位置设为片头结束", detail: "以后自动或手动跳过片头", selected: false) {
-                    ManualSegments.setIntroEnd(c.segKey, c.timeMs); c.reloadSegments(); vm.statusMessage = "已把当前位置设为片头结束"
-                }
-                cpSelectableRow(icon: "backward.frame", title: "当前位置设为片尾开始", detail: "以后自动或手动跳过片尾", selected: false) {
-                    ManualSegments.setCreditsFromEnd(c.segKey, max(0, c.lengthMs - c.timeMs)); c.reloadSegments(); vm.statusMessage = "已把当前位置设为片尾开始"
-                }
-                cpSelectableRow(icon: "xmark.circle", title: "清除手动片头片尾", detail: "恢复在线 / 自动识别", selected: false) {
-                    ManualSegments.clear(c.segKey); c.reloadSegments(); vm.statusMessage = "已清除手动片头片尾"
-                }
-                if shotButton {
-                    Divider().overlay(.white.opacity(0.1)).padding(.vertical, 6)
-                    cpSelectableRow(icon: "camera", title: "截图", detail: "保存当前画面到相册", selected: false) {
-                        vm.closePanel()
-                        c.engine.saveSnapshot { ok in vm.statusMessage = ok ? "截图已保存到相册" : "截图失败" }
-                    }
-                }
-            }
         }
     }
 }
@@ -551,6 +481,15 @@ struct CPSubtitleSettingsPanel: View {
                 // 818 夹在 ±5 秒内，不再攒出滑杆范围外的存量（存量超界由侧面板滑杆扩范围承接）
                 chip("提前 0.5 秒") { if c.subDelayMs > -5000 { c.shiftSubDelay(max(-500, -5000 - c.subDelayMs)) } }
                 chip("延后 0.5 秒") { if c.subDelayMs < 5000 { c.shiftSubDelay(min(500, 5000 - c.subDelayMs)) } }
+            }
+            // 851 AV 原生内核延迟是空实现：禁用并标注，不让数值假动
+            .disabled(!c.subDelaySupported851)
+            .opacity(c.subDelaySupported851 ? 1 : 0.4)
+            if !c.subDelaySupported851 {
+                cpNote(c.request.hls115
+                       ? "115 HLS 原生内核不支持字幕延迟。"
+                       : "原生内核不支持字幕延迟；导入外挂字幕切换到 MPV 后可调。")
+                    .padding(.vertical, 4)
             }
             cpSelectableRow(icon: "textformat", title: "字幕样式", detail: "颜色、大小、粗细、描边、背景、位置、字体", selected: false) {
                 vm.sheet = .subtitleStyle
@@ -740,7 +679,7 @@ struct CPDanmakuSettingsPanel: View {
                     .padding(.vertical, 3)
                 }
             }
-            cpNote("弹幕来自 设置 › 弹幕 里的 dandanplay 兼容来源；自建社区弹幕尚未接入。")
+            cpNote("弹幕来自 设置 › 弹幕 里的 dandanplay 兼容来源；影院模式按设置全量显示，经典模式只占上半屏、字号更小、同屏更少。")
         }
         .onAppear(perform: recompute)
         .onChange(of: danmakuSearch) { _, _ in recompute() }
@@ -770,7 +709,8 @@ struct CPSheetContent: View {
             Group {
                 switch kind {
                 case .subtitleStyle:
-                    List { Group { SubtitleStyleEditor() }.glassRows() }.glassPage()
+                    // 851 字幕位置只 MPV 有效：非 MPV 时编辑器内禁用并标注
+                    List { Group { SubtitleStyleEditor(positionEnabled851: vm.controller?.engine is MPVEngine) }.glassRows() }.glassPage()
                         .navigationTitle("字幕样式")
                 case .aiTranslateSettings:
                     Form { Group { AITranslateSettings() }.glassRows() }.glassPage()

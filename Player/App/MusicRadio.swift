@@ -12,6 +12,14 @@ struct RadioStation: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
     var url: String
+    /// 851 可分享的链接：URL(string:) 对空串/无 scheme 也能造出对象，
+    /// 分享前校验 http/https + host，无效返回 nil 走提示不装死钮
+    var shareURL851: URL? {
+        guard let u = URL(string: url.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = u.host, !host.isEmpty else { return nil }
+        return u
+    }
     var logo: String?
     var group: String?
     /// 来自哪个订阅（刷新订阅时整体替换）
@@ -621,6 +629,7 @@ enum RadioPlay {
         let list: [RadioStation] = RadioStore.shared.stations
         let n: Int = list.count
         guard n > 0 else { return nil }
+        if n == 1 { return "只有一台，没法切台" }   // 851 单台上下台不再等于重连
         let cur: Int = s.flatMap { x in list.firstIndex { $0.id == x.id } } ?? 0
         let j: Int = ((cur + d) % n + n) % n
         return play(list[j])

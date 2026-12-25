@@ -68,26 +68,38 @@ struct SageDesign: View {
     @State private var showPlayer = false
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Group {
-                switch tab {
-                case .sounds: SageSoundLibrary(onBack: { dismiss() })
-                case .mixes: SageMixes().frame(maxWidth: JingSage.maxW)
-                case .me: SageMe().frame(maxWidth: JingSage.maxW)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-
-            VStack(spacing: 10) {
-                if !mixer.active.isEmpty {
-                    JingNowBar { showPlayer = true }
-                        .frame(maxWidth: JingSage.maxW)
-                        .padding(.horizontal, 16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+        // 846 底栏换影视同款真系统 TabView 壳（前四媒体库/直播/来源/设置
+        // +搜索圆，与 RootView 一模一样）：原底部只有声音/混音/我三项自绘
+        // 胶囊（整条 interactive 玻璃吞点按）。内部三页改顶部胶囊保留，
+        // 点四项切根 tab 退出全屏（含媒体库重 tap 回音乐页），搜索回根搜索。
+        HarkRootTabShell846(
+            tint: .white,
+            onSearch: { HarkRootMenu490.switchTab(4); dismiss() },
+            onSelectRoot: { t in HarkRootMenu490.switchTab(t); dismiss() }
+        ) {
+            VStack(spacing: 0) {
                 tabBar
+                    .padding(.top, 4)
+                ZStack(alignment: .bottom) {
+                    Group {
+                        switch tab {
+                        case .sounds: SageSoundLibrary(onBack: { dismiss() })
+                        case .mixes: SageMixes().frame(maxWidth: JingSage.maxW)
+                        case .me: SageMe().frame(maxWidth: JingSage.maxW)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+                    if !mixer.active.isEmpty {
+                        JingNowBar { showPlayer = true }
+                            .frame(maxWidth: JingSage.maxW)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 10)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.snappy, value: mixer.active.isEmpty)
             }
-            .animation(.snappy, value: mixer.active.isEmpty)
         }
         .background {
             ZStack { JingSage.bg; JingScene(strength: 0.55) }.ignoresSafeArea()
@@ -108,7 +120,7 @@ struct SageDesign: View {
         .onChange(of: alarm.ringing) { _, r in if r && !showPlayer { wakeCover = true } }
     }
 
-    // 1.23.490 底部菜单统一影视同款玻璃胶囊（原自绘实底 tabBar 删除），声音/混音/我的功能项保留
+    // 846 内部三页胶囊移到顶部（底部让给影视同款四项底栏），声音/混音/我的功能项保留
     private var tabBar: some View {
         HarkBottomMenu490(items: [
             HarkBottomMenuItem490(id: "sounds", title: "声音", icon: "square.grid.2x2", selected: tab == .sounds) { tab = .sounds },
@@ -332,6 +344,7 @@ struct SagePlayer: View {
     @State private var showTimer = false
     @State private var showAdd = false
     @State private var saved = false
+    @State private var dupHint851 = false   // 851 爱心判重提示
     @State private var breathe = false
 
     var body: some View {
@@ -409,9 +422,15 @@ struct SagePlayer: View {
                 .accessibilityLabel(mixer.isPlaying ? "暂停" : "播放")
                 Spacer()
                 Button {
-                    guard !saved, !mixer.active.isEmpty else { return }
+                    guard !mixer.active.isEmpty else { return }
                     var levels: [String: Double] = [:]
                     mixer.active.forEach { levels[$0.id] = mixer.volume($0) }
+                    // 851 判重：同声音同音量（±1%）已存过就提示，不再重复存一份
+                    let dup851 = library.mixes.contains { m in
+                        Set(m.levels.keys) == Set(levels.keys) &&
+                        levels.allSatisfy { abs((m.levels[$0.key] ?? -1) - $0.value) < 0.01 }
+                    }
+                    if dup851 { saved = true; dupHint851 = true; return }
                     library.mixes.insert(JingMix(name: mixName, levels: levels), at: 0)
                     saved = true
                 } label: {
@@ -455,6 +474,8 @@ struct SagePlayer: View {
             .sheetSize623(.fixed)   // 623 固定62%可上拉large   // 608 无档位网格补三分之一可上拉
         }
         .onChange(of: mixer.active.map(\.id)) { _, _ in saved = false }
+        .alert("已在我的混音中", isPresented: $dupHint851) { Button("好", role: .cancel) {} }
+            message: { Text("当前声音组合已经存过了，不重复保存。") }
         .fullScreenCover(isPresented: $sleepMode) {
             JingSleepView().environmentObject(mixer).environmentObject(alarm)
         }
@@ -558,17 +579,24 @@ struct SageTimerSheet: View {
                     .labelsHidden()
                 }
             }
+            // 851 无声音时不假装开始：禁用并明说先选声音
+            if mixer.active.isEmpty {
+                Text("还没有选声音，先在声音页选几个再定时。")
+                    .font(.system(size: 13)).foregroundStyle(JingSage.sub)
+            }
             Button {
                 mixer.setTimer(custom ? customMinutes : pick)
                 if !mixer.isPlaying { mixer.play() }
                 dismiss()
             } label: {
-                Text("开始").font(.system(size: 17, weight: .semibold))
+                Text(mixer.active.isEmpty ? "先选声音" : "开始").font(.system(size: 17, weight: .semibold))
                     .frame(maxWidth: .infinity, minHeight: 47)
-                    .background(JingSage.accent, in: RoundedRectangle(cornerRadius: JingSage.radius))
+                    .background(mixer.active.isEmpty ? JingSage.sub.opacity(0.35) : JingSage.accent,
+                                in: RoundedRectangle(cornerRadius: JingSage.radius))
                     .foregroundStyle(JingSage.bg)
             }
             .buttonStyle(.plain)
+            .disabled(mixer.active.isEmpty)
         }
         .padding(JingSage.pad)
         .foregroundStyle(JingSage.text)
@@ -594,7 +622,7 @@ struct SageMixes: View {
                     Spacer()
                     Text("\(library.mixes.count) 个组合").font(.system(size: 13)).foregroundStyle(JingSage.sub)
                 }
-                .padding(.top, 44).padding(.bottom, 8)
+                .padding(.top, 12).padding(.bottom, 8)
 
                 ForEach(library.mixes) { m in mixCard(m) }
 
@@ -660,10 +688,13 @@ struct SageMixes: View {
 // MARK: - 我的
 
 struct SageMe: View {
+    @EnvironmentObject var mixer: JingMixer
     @AppStorage("jing.sceneAnim") private var sceneAnim = true
+    @State private var showRecords851 = false
+    @State private var showAbout851 = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("我的").font(.system(size: 24, weight: .semibold)).padding(.top, 44)
+            Text("我的").font(.system(size: 24, weight: .semibold)).padding(.top, 12)
             Toggle(isOn: $sceneAnim) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("背景动画").font(.system(size: 15))
@@ -673,14 +704,106 @@ struct SageMe: View {
             .tint(JingSage.accent)
             .padding(.horizontal, 14).frame(height: 56)
             .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
-            ForEach(["睡眠记录", "后台播放", "关于 静"], id: \.self) { t in
-                HStack { Text(t).font(.system(size: 15)); Spacer(); Image(systemName: "chevron.right").foregroundStyle(JingSage.sub) }
+            // 851 三行真接：睡眠记录读真实会话记录、后台播放真开关、关于显版本（原纯 Text+假箭头）
+            Button { showRecords851 = true } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("睡眠记录").font(.system(size: 15))
+                        Text(mixer.sleepRecords851.isEmpty ? "暂无记录" : "\(mixer.sleepRecords851.count) 次")
+                            .font(.system(size: 13)).foregroundStyle(JingSage.sub)
+                    }
+                    Spacer(); Image(systemName: "chevron.right").foregroundStyle(JingSage.sub)
+                }
+                .padding(.horizontal, 14).frame(height: 56)
+                .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
+            }
+            .buttonStyle(.plain)
+            Toggle(isOn: $mixer.backgroundPlay851) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("后台播放").font(.system(size: 15))
+                    Text(mixer.backgroundPlay851 ? "切到后台继续播放" : "切到后台自动暂停")
+                        .font(.system(size: 13)).foregroundStyle(JingSage.sub)
+                }
+            }
+            .tint(JingSage.accent)
+            .padding(.horizontal, 14).frame(height: 56)
+            .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
+            Button { showAbout851 = true } label: {
+                HStack { Text("关于 静").font(.system(size: 15)); Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(JingSage.sub) }
                     .padding(.horizontal, 14).frame(height: 50)
                     .background(JingSage.card, in: RoundedRectangle(cornerRadius: JingSage.radius))
             }
+            .buttonStyle(.plain)
             Spacer()
         }
         .padding(.horizontal, JingSage.pad)
+        .sheet(isPresented: $showRecords851) { recordsSheet851 }
+        .sheet(isPresented: $showAbout851) { aboutSheet851 }
+    }
+
+    private var recordsSheet851: some View {
+        NavigationStack {
+            Group {
+                if mixer.sleepRecords851.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "moon.zzz").font(.system(size: 34)).foregroundStyle(JingSage.sub)
+                        Text("暂无睡眠记录").font(.system(size: 16, weight: .semibold))
+                        Text("播放环境音满 1 分钟后，这里会记下每次的时长。")
+                            .font(.system(size: 13)).foregroundStyle(JingSage.sub)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(24)
+                } else {
+                    List(mixer.sleepRecords851) { r in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(r.start, format: .dateTime.month().day().hour().minute())
+                                    .font(.system(size: 15, weight: .medium))
+                                Spacer()
+                                Text(durationText851(r.seconds)).font(.system(size: 14).monospacedDigit())
+                                    .foregroundStyle(JingSage.accent)
+                            }
+                            Text(r.title).font(.system(size: 13)).foregroundStyle(JingSage.sub).lineLimit(1)
+                        }
+                        .listRowBackground(JingSage.card)
+                    }
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(JingSage.bg.ignoresSafeArea())
+            .foregroundStyle(JingSage.text)
+            .navigationTitle("睡眠记录").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("完成") { showRecords851 = false } }
+        }
+        .preferredColorScheme(.dark)
+        .sheetSize623(.fixed)
+    }
+
+    private func durationText851(_ s: Double) -> String {
+        let m = Int(s / 60)
+        return m >= 60 ? "\(m / 60) 小时 \(m % 60) 分" : "\(m) 分钟"
+    }
+
+    private var aboutSheet851: some View {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
+        return VStack(spacing: 14) {
+            Image(systemName: "leaf").font(.system(size: 40)).foregroundStyle(JingSage.accent)
+            Text("静").font(.system(size: 26, weight: .semibold))
+            Text("环境音混音 · 睡眠定时 · 鸟鸣唤醒")
+                .font(.system(size: 14)).foregroundStyle(JingSage.sub)
+            Text("HarkPlayer 版本 \(v)（\(b)）")
+                .font(.system(size: 14).monospacedDigit()).foregroundStyle(JingSage.sub)
+            Spacer()
+        }
+        .padding(.top, 36).padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(JingSage.bg.ignoresSafeArea())
+        .foregroundStyle(JingSage.text)
+        .preferredColorScheme(.dark)
+        .sheetSize623(.fixed)
     }
 }
 

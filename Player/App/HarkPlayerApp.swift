@@ -258,7 +258,7 @@ struct RootView: View {
 
     private func searchPage593<V: View>(_ id: String, _ mode: String, @ViewBuilder _ content: () -> V) -> some View {
         content()
-            .opacity(id == mode ? 1 : 0)
+            .hidden(id != mode)   // 850 隐藏保活页退出渲染（原 opacity0 仍画玻璃/图片层）
             .allowsHitTesting(id == mode)
             .accessibilityHidden(id != mode)
             .environment(\.searchActive593, id == mode)
@@ -288,13 +288,11 @@ private struct RootHandlers569: ViewModifier {
         captureTask813?.cancel()
         SwipeBack813Store.shared.captureEnabled818 = tab != 4
         guard tab != 4 else { return }
+        // 850 卡顿止血：删每 4 秒周期全屏抓图（主线程 drawHierarchy 是切页顿挫主因），
+        // 只在切到非搜索 tab 落定后抓一次；同 tab 滚动后下层略旧可接受（暗幕下不可见）。
         captureTask813 = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 400_000_000)
+            try? await Task.sleep(nanoseconds: 900_000_000)
             if !Task.isCancelled, tab != 4 { SwipeBack813Store.shared.capture813() }
-            while !Task.isCancelled, tab != 4 {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                if !Task.isCancelled, tab != 4 { SwipeBack813Store.shared.capture813() }
-            }
         }
     }
 

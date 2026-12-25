@@ -34,6 +34,8 @@ struct LiveProgram816: Codable, Hashable {
     var desc: String = ""
     var start: Date
     var stop: Date
+    /// 847 XMLTV 节目图（programme/icon@src 或 image 文本）；可选字段兼容旧存档
+    var icon847: String? = nil
     /// 818 稳定 id：多订阅同节目去重后 ForEach 不再 id:\.self 冲突
     var stableID818: String { "\(channelKey)|\(Int(start.timeIntervalSince1970))|\(Int(stop.timeIntervalSince1970))|\(title)" }
 }
@@ -42,13 +44,13 @@ struct LiveProgram816: Codable, Hashable {
 final class LiveTVStore816: ObservableObject {
     static let shared = LiveTVStore816()
     @Published private(set) var subscriptions: [LiveSubscription816] = [] {
-        didSet { groupsCache820 = nil }   // 830 开关变化分组随之增减
+        didSet { groupsCache820 = nil; derivedCache850 = nil }   // 830 开关变化分组随之增减
     }
     @Published private(set) var channels: [LiveChannel816] = [] {
-        didSet { groupsCache820 = nil }
+        didSet { groupsCache820 = nil; derivedCache850 = nil }
     }
-    @Published private(set) var favorites: Set<String> = []
-    @Published private(set) var recents: [String] = []        // channel id，最近在前
+    @Published private(set) var favorites: Set<String> = [] { didSet { derivedCache850 = nil } }
+    @Published private(set) var recents: [String] = [] { didSet { derivedCache850 = nil } }   // channel id，最近在前
     @Published private(set) var programs: [LiveProgram816] = []
     @Published private(set) var epgNames: [String: String] = [:]  // xmltv id -> display-name
     @Published var refreshing: Set<UUID> = []
@@ -57,6 +59,9 @@ final class LiveTVStore816: ObservableObject {
     /// 820 本地缓存后台解码完成（频道/节目单）：完成前不触发自动刷新、不闪空态判定
     @Published private(set) var loaded820 = false
     private var groupsCache820: [String]?   // 820 分组缓存，channels 变化时失效
+    /// 850 派生列表缓存：visible/favorite/recent/分组频道原每次 body 求值全频道 filter
+    private var derivedCache850: (visible: [LiveChannel816], favorites: [LiveChannel816],
+                                  recents: [LiveChannel816], byGroup: [String: [LiveChannel816]])?
     /// 818 EPG 索引：channelKey -> 按 start 排序的节目；display-name -> key（重名歧义不猜，剔除）
     private var programsByKey818: [String: [LiveProgram816]] = [:]
     private var epgKeyByName818: [String: String] = [:]
@@ -129,8 +134,14 @@ final class LiveTVStore816: ObservableObject {
         return out
     }
     nonisolated static func dedupePrograms818(_ list: [LiveProgram816]) -> [LiveProgram816] {
-        var seen = Set<String>(); var out: [LiveProgram816] = []
-        for p in list where seen.insert(p.stableID818).inserted { out.append(p) }
+        var idx: [String: Int] = [:]; var out: [LiveProgram816] = []
+        for p in list {
+            if let i = idx[p.stableID818] {
+                // 847 同节目多源合并：后到的节目图/简介补上先到的空缺
+                if (out[i].icon847 ?? "").isEmpty { out[i].icon847 = p.icon847 }
+                if out[i].desc.isEmpty { out[i].desc = p.desc }
+            } else { idx[p.stableID818] = out.count; out.append(p) }
+        }
         return out
     }
     /// 820 EPG 索引构建抽纯函数（nonisolated）：load/刷新都在后台算好再回主线程赋值
@@ -180,9 +191,20 @@ final class LiveTVStore816: ObservableObject {
     /// 830 启用中的订阅 id；关掉的源频道全量保留在 channels 里（重开即恢复），
     /// 但不进任何显示面（主页/分组/收藏/最近/搜索/指南/来源计数）
     var enabledSubIDs830: Set<UUID> { Set(subscriptions.filter(\.isEnabled830).map(\.id)) }
-    var visibleChannels830: [LiveChannel816] {
+    var visibleChannels830: [LiveChannel816] { derived850.visible }
+    private var derived850: (visible: [LiveChannel816], favorites: [LiveChannel816],
+                             recents: [LiveChannel816], byGroup: [String: [LiveChannel816]]) {
+        if let derivedCache850 { return derivedCache850 }
         let on = enabledSubIDs830
-        return channels.filter { on.contains($0.subID) }
+        let vis = channels.filter { on.contains($0.subID) }
+        var byGroup: [String: [LiveChannel816]] = [:]
+        for c in vis { byGroup[c.group, default: []].append(c) }
+        let fav = vis.filter { favorites.contains($0.id) }
+        let byID = Dictionary(vis.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let rec = recents.compactMap { byID[$0] }
+        let v = (visible: vis, favorites: fav, recents: rec, byGroup: byGroup)
+        derivedCache850 = v
+        return v
     }
     var hasEnabledSub830: Bool { subscriptions.contains(where: \.isEnabled830) }
 
@@ -196,14 +218,11 @@ final class LiveTVStore816: ObservableObject {
     }
     func channels(in group: String?) -> [LiveChannel816] {
         guard let group else { return visibleChannels830 }
-        return visibleChannels830.filter { $0.group == group }
+        return derived850.byGroup[group] ?? []
     }
     func channel(_ id: String) -> LiveChannel816? { channels.first { $0.id == id } }
-    var favoriteChannels: [LiveChannel816] { visibleChannels830.filter { favorites.contains($0.id) } }
-    var recentChannels: [LiveChannel816] {
-        let vis = visibleChannels830
-        return recents.compactMap { id in vis.first { $0.id == id } }
-    }
+    var favoriteChannels: [LiveChannel816] { derived850.favorites }
+    var recentChannels: [LiveChannel816] { derived850.recents }
 
     /// 830 开关真接：持久化随订阅存档；关掉不刷新（refresh/refreshAll/EPG 全跳过），
     /// 打开立即后台刷新该源+节目单；关掉后无启用节目单源则清节目表，有则重拉去掉该源节目
@@ -545,6 +564,7 @@ enum LiveEPGParse816 {
         private var progChannel = "", progStart: Date?, progStop: Date?
         private var text = "", inTitle = false, inDesc = false, inName = false
         private var title = "", desc = ""
+        private var inProgramme847 = false, inImage847 = false, progIcon847 = ""
 
         func parser(_ p: XMLParser, didStartElement el: String, namespaceURI: String?,
                     qualifiedName: String?, attributes: [String: String] = [:]) {
@@ -556,7 +576,11 @@ enum LiveEPGParse816 {
                 progChannel = attributes["channel"] ?? ""
                 progStart = Self.date(attributes["start"] ?? "")
                 progStop = Self.date(attributes["stop"] ?? "")
-                title = ""; desc = ""
+                title = ""; desc = ""; progIcon847 = ""; inProgramme847 = true
+            case "icon":
+                // 847 只取 programme 内的 icon（channel 的 icon 是台标，不当节目图）
+                if inProgramme847, progIcon847.isEmpty, let src = attributes["src"] { progIcon847 = src }
+            case "image": if inProgramme847 { inImage847 = true }
             case "title": inTitle = true
             case "desc": inDesc = true
             default: break
@@ -571,10 +595,15 @@ enum LiveEPGParse816 {
                 inName = false
             case "title": if inTitle { title = t }; inTitle = false
             case "desc": if inDesc { desc = t }; inDesc = false
+            case "image":
+                if inImage847, progIcon847.isEmpty, t.contains("://") { progIcon847 = t }
+                inImage847 = false
             case "programme":
+                inProgramme847 = false
                 if let s = progStart, let e = progStop, !progChannel.isEmpty, !title.isEmpty {
                     programs.append(LiveProgram816(channelKey: progChannel, title: title,
-                                                   desc: desc, start: s, stop: e))
+                                                   desc: desc, start: s, stop: e,
+                                                   icon847: progIcon847.isEmpty ? nil : progIcon847))
                 }
             default: break
             }

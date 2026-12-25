@@ -15,7 +15,12 @@ final class CPPlayerViewModel: ObservableObject {
 
     @Published var controlsVisible = true
     @Published var activePanel: CPPlayerPanel?
-    @Published var danmakuMode = "影院模式"
+    /// 851 弹幕显示风格持久化（dm.mode851），渲染层 DanmakuLook.current 真读：
+    /// 经典=上半屏+字号×0.85+同屏≤30，影院=按设置全量
+    var danmakuMode: String {
+        get { UserDefaults.standard.string(forKey: "dm.mode851") ?? "影院模式" }
+        set { objectWillChange.send(); UserDefaults.standard.set(newValue, forKey: "dm.mode851") }
+    }
     @Published var locked = false
     @Published var levelHUD: String?
     /// 0 适应 / 1 填充 / 2 拉伸（Hark av.fill 为默认值）
@@ -26,6 +31,11 @@ final class CPPlayerViewModel: ObservableObject {
     /// Hark 自有设置页（字幕样式 / AI 翻译设置）用系统 sheet 打开，挂在播放页上（面板关掉也不会丢）
     @Published var sheet: CPSheet?
     @Published var showDanmakuSearch = false
+    /// 840 影视「更多」面板状态（截图/信息/锁定/定时/片头片尾/比例旋转/弹幕）
+    @Published var moreState840 = VideoMoreState()
+    private var sleepTask840: Task<Void, Never>?
+    private var suppressSleepAnnounce840 = false   // 到点自动关定时不报「已取消」
+    private var refreshingMore840 = false   // 打开面板读真实状态不回写（在线标记不误转手动）
 
     /// 电影名 / 剧名（媒体库条目），没有就用播放标题
     let movieTitle: String
@@ -40,6 +50,14 @@ final class CPPlayerViewModel: ObservableObject {
         } else {
             movieTitle = backend.displayTitle
             isSeries = backend.episodes.count > 1
+        }
+        // 851 画面比例回读上次选择（av.aspect851）：强制比例（16:9/4:3）照单恢复；
+        // 原始/填充以设置键 av.fill 为准（用户在设置里改了默认画面要生效），选中态与实际一致
+        if let raw = UserDefaults.standard.string(forKey: "av.aspect851"),
+           let a = VideoAspect(rawValue: raw), a.forcedRatio840 != nil {
+            moreState840.aspect = a
+        } else if fillMode == 1 {
+            moreState840.aspect = .fill
         }
         sub = backend.changes.sink { [weak self] _ in self?.objectWillChange.send() }
     }
@@ -134,7 +152,9 @@ final class CPPlayerViewModel: ObservableObject {
     }
     /// 弹幕渲染层只在评论变化时读一次外观设置；外观一变就重建它
     var danmakuLookKey: String {
+        // 851 带模式与屏蔽词：切风格/改屏蔽词重建渲染层立即生效
         String(format: "%.2f-%.0f-%.1f", danmakuOpacity, danmakuFontSize, danmakuSpeed)
+            + "-" + danmakuMode + "-" + DanmakuPrefs.blockedWords851.joined(separator: ",")
     }
     /// 顺序播放 = Hark「自动播放下一集」
     var isSequentialPlayback: Bool {
@@ -183,7 +203,195 @@ final class CPPlayerViewModel: ObservableObject {
 
     func setFill(_ mode: Int) {
         fillMode = mode
+        // 851 填充回写设置 av.fill（设置›音画›默认画面同一键），下次进播放页沿用
+        UserDefaults.standard.set(mode, forKey: "av.fill")
+        // 840 捏合/画面设置改填充时同步更多面板比例段（拉伸不对应段，保留强制比例）
+        if mode == 0 { moreState840.aspect = .original }
+        else if mode == 1 { moreState840.aspect = .fill }
+        if mode == 0 || mode == 1 {
+            UserDefaults.standard.set(moreState840.aspect.rawValue, forKey: "av.aspect851")
+        }
         backend.applyFill(mode, screen: screenSize)
+    }
+
+    /// 840 画面呈现统一入口：原始=适应 / 填充=填充 / 16:9·4:3=强制比例容器+拉伸
+    /// （容器尺寸由播放页按 forcedRatio840 算，内核只负责拉伸铺满容器）
+    func applyDisplay840(screen: CGSize) {
+        if moreState840.aspect.forcedRatio840 != nil {
+            backend.applyFill(2, screen: screen)
+        } else {
+            backend.applyFill(fillMode, screen: screen)   // 原始/填充/拉伸走现有 fillMode
+        }
+    }
+
+    // MARK: 840 更多面板真接
+
+    /// 打开面板时把真实状态读进面板（手动标记优先，在线识别次之；不造假值）
+    func refreshMoreState840() {
+        var s = moreState840
+        s.autoSkip = PlayerPrefs.skipIntro || PlayerPrefs.skipCredits || PlayerPrefs.skipPreview
+        s.danmakuSummary = danmakuEnabled ? "已开启" : "已关闭"
+        // 851 比例段以持久化 aspect 为准：强制比例/填充不被 fillMode 覆盖，
+        // 只有原始/适应时才按 fillMode 同步（选中态与实际画面一致）
+        if s.aspect.forcedRatio840 == nil && s.aspect != .fill {
+            if fillMode == 0 { s.aspect = .original }
+            else if fillMode == 1 { s.aspect = .fill }
+        }
+        // fillMode == 2 是强制比例的拉伸，保留 s.aspect 的 16:9 / 4:3
+        if let c = controller {
+            let m = ManualSegments.get(c.segKey)
+            s.introEnd = m.introEnd.map { Double($0) / 1000 }
+                ?? c.segments.intro?.end.map { Double($0) / 1000 }
+            if let fromEnd = m.creditsStart, c.lengthMs > fromEnd {
+                s.outroStart = Double(c.lengthMs - fromEnd) / 1000
+            } else {
+                s.outroStart = c.segments.credits.map { Double($0.start) / 1000 }
+            }
+        } else {
+            s.introEnd = nil
+            s.outroStart = nil
+        }
+        if s != moreState840 { refreshingMore840 = true; moreState840 = s }
+    }
+
+    /// 面板状态变化落到真实功能（播放页 onChange 调用；只处理变化的字段）
+    func applyMoreState840(old: VideoMoreState, new: VideoMoreState) {
+        if refreshingMore840 { refreshingMore840 = false; return }
+        if old.autoSkip != new.autoSkip {
+            let d = UserDefaults.standard
+            d.set(new.autoSkip, forKey: "play.skipIntro")
+            d.set(new.autoSkip, forKey: "play.skipCredits")
+            d.set(new.autoSkip, forKey: "play.skipPreview")
+            statusMessage = new.autoSkip ? "自动跳过片头片尾已开启" : "自动跳过片头片尾已关闭"
+        }
+        if old.introEnd != new.introEnd || old.outroStart != new.outroStart {
+            applyMarks840(old: old, new: new)
+        }
+        if old.aspect != new.aspect {
+            switch new.aspect {
+            case .original: fillMode = 0
+            case .fill: fillMode = 1
+            case .r169, .r43: fillMode = 2
+            }
+            // 851 比例回写：aspect 持久化 av.aspect851；原始/填充同步 av.fill 设置键
+            // （16:9/4:3 强制比例不写 av.fill=2，避免下次进播放页变成拉伸默认）
+            UserDefaults.standard.set(new.aspect.rawValue, forKey: "av.aspect851")
+            if new.aspect == .original || new.aspect == .fill {
+                UserDefaults.standard.set(fillMode, forKey: "av.fill")
+            }
+            applyDisplay840(screen: screenSize)
+            statusMessage = "画面比例：\(new.aspect.rawValue)"
+        }
+        if old.rotation != new.rotation {
+            statusMessage = new.rotation == 0 ? "画面旋转已恢复" : "画面旋转 \(new.rotation)°"
+        }
+        if old.sleepTimer != new.sleepTimer {
+            armSleepTimer840(new.sleepTimer, announceOff840: old.sleepTimer != .off && !suppressSleepAnnounce840)
+            suppressSleepAnnounce840 = false
+        }
+    }
+
+    private func applyMarks840(old: VideoMoreState, new: VideoMoreState) {
+        guard let c = controller else {
+            statusMessage = "当前内核不支持片头片尾标记"
+            refreshMoreState840()
+            return
+        }
+        if old.introEnd != new.introEnd {
+            ManualSegments.setIntroEnd(c.segKey, new.introEnd.map { Int32($0 * 1000) })
+            statusMessage = new.introEnd == nil ? "已清除片头标记（恢复自动识别）" : "已把当前位置设为片头结束"
+        }
+        if old.outroStart != new.outroStart {
+            if let v = new.outroStart {
+                guard c.lengthMs > 0 else {
+                    statusMessage = "还没读到片长，稍后再标片尾"
+                    refreshMoreState840()
+                    return
+                }
+                ManualSegments.setCreditsFromEnd(c.segKey, max(0, c.lengthMs - Int32(v * 1000)))
+                statusMessage = "已把当前位置设为片尾开始"
+            } else {
+                ManualSegments.setCreditsFromEnd(c.segKey, nil)
+                statusMessage = "已清除片尾标记（恢复自动识别）"
+            }
+        }
+        c.reloadSegments()
+    }
+
+    /// 840 定时关闭：分钟档到点暂停；播完本集档在片尾停住不自动下一集
+    private func armSleepTimer840(_ timer: VideoSleepTimer840, announceOff840: Bool = true) {
+        sleepTask840?.cancel()
+        sleepTask840 = nil
+        backend.sleepStopAtEnd840 = timer == .endOfEpisode
+        switch timer {
+        case .off:
+            if announceOff840 { statusMessage = "定时关闭已取消" }
+        case .endOfEpisode:
+            statusMessage = "定时关闭：播完本集暂停"
+        case .minutes(let m):
+            statusMessage = "定时关闭：\(m) 分钟后暂停"
+            sleepTask840 = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Double(m) * 60))
+                guard let self, !Task.isCancelled else { return }
+                self.backend.pausePlayback840()
+                self.suppressSleepAnnounce840 = true
+                self.moreState840.sleepTimer = .off
+                self.statusMessage = "定时关闭：已暂停"
+                self.controlsVisible = true
+            }
+        }
+    }
+
+    /// 840 播完本集到点复位（不报「已取消」）
+    func finishSleepAtEnd840() {
+        suppressSleepAnnounce840 = true
+        moreState840.sleepTimer = .off
+        controlsVisible = true
+    }
+
+    /// 840 离页取消定时（播完本集标记随内核一起走，不跨集）
+    func cancelSleep840() {
+        sleepTask840?.cancel()
+        sleepTask840 = nil
+        backend.sleepStopAtEnd840 = false
+    }
+
+    /// 840 截图真接（VLC/MPV/AV 原生都走内核取帧存相册）
+    func saveScreenshot840() {
+        backend.saveSnapshot840 { [weak self] ok in
+            self?.statusMessage = ok ? "截图已保存到相册" : "截图失败"
+        }
+    }
+
+    /// 851 画中画不可用原因（nil=可用）：顶栏/更多面板据此隐藏或禁用，不再常驻假钮、
+    /// 设置关画中画后点按也不再静默（setupPiP 没 attach 时 pipBox.toggle 是空转）
+    var pipUnavailableReason851: String? {
+        guard let c = controller else { return "当前播放内核未接入画中画" }
+        if c.engine is AVEngine { return "画中画只支持 VLC / MPV 内核，原生内核暂不支持" }
+        if !(UserDefaults.standard.object(forKey: "av.pip") as? Bool ?? true) {
+            return "画中画已在「设置 › 音画」中关闭"
+        }
+        if !SamplePiP.supported { return "这台设备不支持画中画" }
+        return nil
+    }
+    var pipAvailable851: Bool { pipUnavailableReason851 == nil }
+
+    /// 851 AirPlay 视频投放只在原生内核（AVPlayer）成立；MPV/VLC 的 RoutePicker
+    /// 只能投音频，顶栏据此隐藏视频 AirPlay 钮，不裸放装样子
+    var airPlayVideoAvailable851: Bool {
+        guard let c = controller else { return true }   // 纯原生路径（CPNativeBackend）可投
+        return c.engine is AVEngine
+    }
+
+    /// 840 画中画（785 口径：只 VLC/MPV，原生内核明说不做假钮）
+    func togglePiP840() {
+        if let why = pipUnavailableReason851 {
+            statusMessage = why
+            return
+        }
+        if controller?.pipBox.toggle() != true {
+            statusMessage = "画中画未就绪（可能已在「设置 › 音画」中关闭），重新进入播放页后再试"
+        }
     }
 
     func rotate() {

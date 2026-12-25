@@ -63,6 +63,9 @@ struct CPPlayerScreen: View {
     }
     @AppStorage("ctl.btnSub") private var btnSub818 = true
     @AppStorage("ctl.btnAudio") private var btnAudio818 = true
+    @AppStorage("ctl.shotButton") private var shotButton840 = true   // 840 更多面板截图格跟随操控设置
+    @AppStorage("ctl.btnSkipMarks") private var btnSkipMarks851 = true   // 851 片头片尾按钮开关
+    @AppStorage("ctl.nextButton") private var nextButton851 = true       // 851 更多面板上下集格跟随
 
     private enum PendingSecondary818 {
         case sheet(CPSheet)
@@ -100,9 +103,13 @@ struct CPPlayerScreen: View {
             ZStack {
                 Color.black.ignoresSafeArea()
 
+                // 840 画面比例/旋转真接：强制比例时容器按目标比例居中（内核拉伸铺满），
+                // 旋转 90/270 时容器宽高互换再转，画面仍铺满屏不留黑边溢出
                 VideoSurface(view: vm.backend.videoView)
-                    .ignoresSafeArea()
-                    .offset(y: swipeY)
+                    .frame(width: videoFrame840(geometry.size).width,
+                           height: videoFrame840(geometry.size).height)
+                    .rotationEffect(.degrees(Double(vm.moreState840.rotation)))
+                    .position(x: geometry.size.width / 2, y: geometry.size.height / 2 + swipeY)
 
                 gestureLayer
                     .ignoresSafeArea()
@@ -173,7 +180,7 @@ struct CPPlayerScreen: View {
 
                 // 1.23.261 打开抽屉时控制层整体隐藏（选集抽屉上方单独留一条进度条）；
                 // 打开菜单时只留顶栏 / 底栏做锚点，中间三键和进度条隐藏，不出现两层叠加
-                if vm.controlsVisible && !vm.locked && vm.activePanel?.style != .drawer && !isSidePanel815(vm.activePanel) {
+                if vm.controlsVisible && !vm.locked && vm.activePanel?.style != .drawer && !isSidePanel815(vm.activePanel) && vm.activePanel != .more {
                     CPControlLayer(vm: vm, backStep: backStep, fwdStep: fwdStep, menuOpen: vm.activePanel != nil, onClose: { close() })
                         .transition(.opacity)
                 }
@@ -192,7 +199,8 @@ struct CPPlayerScreen: View {
                     .transition(.opacity)
                 }
 
-                if let c = vm.controller, let sk = c.activeSkip, !vm.locked, vm.activePanel == nil {
+                // 851 操控设置「片头片尾按钮」关掉时不显示跳过 pill（自动跳过不受影响）
+                if btnSkipMarks851, let c = vm.controller, let sk = c.activeSkip, !vm.locked, vm.activePanel == nil {
                     VStack {
                         Spacer()
                         HStack {
@@ -206,7 +214,7 @@ struct CPPlayerScreen: View {
                     .transition(.opacity)
                 }
 
-                if let panel = vm.activePanel {
+                if let panel = vm.activePanel, panel != .more {
                     // 815 竖屏侧面板走底部 sheet（见下方 sheet 绑定），此处只画横屏右侧浮动与其余面板
                     // 818 floatingSuppressed818：竖→横 sheet 收起动画期间藏浮动，不双显
                     if !(isSidePanel815(panel) && geometry.size.height > geometry.size.width)
@@ -232,6 +240,31 @@ struct CPPlayerScreen: View {
                         }
                     }
                 }
+
+                // 840 更多面板（横屏右侧340 / 竖屏底部弹窗，点空白关闭）
+                VideoMorePanel(
+                    isPresented: Binding(
+                        get: { vm.activePanel == .more },
+                        set: { if !$0 { vm.closePanel() } }),
+                    state: $vm.moreState840,
+                    isLandscape: geometry.size.width >= geometry.size.height,
+                    portraitMaxHeight840: min(640, geometry.size.height * 0.82),
+                    landscapeWidth840: min(340, max(0, geometry.size.width - 20)),
+                    showScreenshot840: shotButton840,
+                    currentTime: { vm.currentTime },
+                    onScreenshot: { vm.saveScreenshot840() },
+                    onInfo: { vm.togglePanel(.source) },
+                    onLock: { vm.locked = true; vm.controlsVisible = true },
+                    onDanmakuSettings: { vm.togglePanel(.danmakuSettings) },
+                    hasPrev840: vm.backend.hasPrev,
+                    hasNext840: vm.backend.hasNext,
+                    showEpisodeTiles851: nextButton851,
+                    pipUnavailable851: !vm.pipAvailable851,
+                    onPrev840: { vm.activePanel = nil; vm.backend.playPrev() },
+                    onNext840: { vm.activePanel = nil; vm.backend.playNext() },
+                    onDisplay840: { vm.togglePanel(.display) },
+                    onPiP840: { vm.togglePiP840() }
+                )
 
                 if vm.isLoading {
                     ProgressView()
@@ -280,7 +313,7 @@ struct CPPlayerScreen: View {
                 vm.screenSize = v
                 // 785 跟随旋转转到竖屏/横屏后同步 landscape，画面设置里的旋转行文案/下一次旋转方向才对
                 if !Device.isPad, v.width > 0, v.height > 0 { vm.landscape = v.width >= v.height }
-                vm.backend.applyFill(vm.fillMode, screen: v)
+                vm.applyDisplay840(screen: v)
                 // 818 横竖翻转互斥
                 guard v.width > 0, v.height > 0 else { return }
                 let portrait = v.height > v.width
@@ -327,19 +360,28 @@ struct CPPlayerScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             // 切回 App 后保持原来的方向，并重新铺一次画面（785 跟随旋转开着时不强制，跟设备当前方向）
             vm.applyOrientation(force: false)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { vm.backend.applyFill(vm.fillMode, screen: vm.screenSize) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { vm.applyDisplay840(screen: vm.screenSize) }
         }
         .onDisappear {
             fallbackTask820?.cancel()   // 820 兜底延时任务随页面走，不在已关页面上弹/恢复
+            vm.cancelSleep840()
             vm.backend.stop()
             if !CPPlayerScreen.switching { OrientationLock.set(.portrait, force: .portrait) }
         }
-        .onChange(of: vm.ended) { _, ended in if ended && !CPPlayerScreen.switching { close() } }
+        .onChange(of: vm.ended) { _, ended in
+            guard ended, !CPPlayerScreen.switching else { return }
+            // 840 播完本集定时：停在片尾不退页，定时档复位
+            if vm.moreState840.sleepTimer == .endOfEpisode {
+                vm.finishSleepAtEnd840()
+            } else { close() }
+        }
+        // 840 更多面板状态落真实功能；打开时先读真实状态
+        .onChange(of: vm.moreState840) { old, new in vm.applyMoreState840(old: old, new: new) }
         .onChange(of: vm.hasError) { _, e in if e { vm.controlsVisible = true } }
         .onChange(of: vm.currentTime) { _, t in
             guard !didOrient, t > 0.3 else { return }
             didOrient = true
-            vm.backend.applyFill(vm.fillMode, screen: vm.screenSize)
+            vm.applyDisplay840(screen: vm.screenSize)
             let d = vm.backend.videoDims
             if followVideo, d.height > d.width * 1.05, d.width > 0 { vm.landscape = false; vm.applyOrientation() }
         }
@@ -372,6 +414,7 @@ struct CPPlayerScreen: View {
                     : vm.episodes
                 let idx = shown.firstIndex(where: { $0.id == vm.selectedEpisodeID }) ?? 0
                 episodePage818 = idx / 25
+            case .more: vm.refreshMoreState840()
             default: break
             }
         }
@@ -628,6 +671,19 @@ struct CPPlayerScreen: View {
             .transition(.scale(scale: 0.85, anchor: origin).combined(with: .opacity))
     }
 
+    /// 840 视频容器尺寸：强制比例按目标比例适配可用区；旋转 90/270 可用区宽高互换
+    private func videoFrame840(_ size: CGSize) -> CGSize {
+        let odd = vm.moreState840.rotation % 180 != 0
+        let avail = odd ? CGSize(width: size.height, height: size.width) : size
+        guard let ratio = vm.moreState840.aspect.forcedRatio840, avail.width > 0, avail.height > 0 else {
+            return avail
+        }
+        if avail.width / avail.height > ratio {
+            return CGSize(width: avail.height * ratio, height: avail.height)
+        }
+        return CGSize(width: avail.width, height: avail.width / ratio)
+    }
+
     // MARK: gestures (Hark GestureLayer；单击 = Phase3 的点按逻辑)
 
     private var gestureLayer: some View {
@@ -754,7 +810,7 @@ struct CPDanmakuLayer: View {
     var body: some View {
         if !store.comments.isEmpty {
             DanmakuLayerView(comments: store.comments, timeMs: Int32(max(0, vm.currentTime) * 1000),
-                             playing: vm.isPlaying, rate: vm.playbackRate)
+                             playing: vm.isPlaying && vm.activePanel != .more, rate: vm.playbackRate)   // 840 更多面板打开暂停弹幕渲染
                 .id(vm.danmakuLookKey)
                 .padding(.top, vm.videoInset.height)
                 .padding(.bottom, vm.videoInset.height)
@@ -776,6 +832,9 @@ struct CPControlLayer: View {
     @AppStorage("ctl.btnSub") private var btnSub = true
     @AppStorage("ctl.btnAudio") private var btnAudio = true
     @AppStorage("ctl.btnSpeed") private var btnSpeed = true
+    // 851 操控设置四开关真接新播放页（键名同 SettingsView ControlSettingsPage）
+    @AppStorage("ctl.nextButton") private var nextButton851 = true
+    @AppStorage("ctl.seekButtons") private var seekButtons851 = true
     // 818 倍速 Menu 保活：Menu 打开期间每 0.5s 重置自动隐藏计时，控件/Menu 不再 4 秒自消失；
     // Menu 关闭（内容 onDisappear/选档/控件消失）即停并恢复正常计时；30s 兜底防回调丢失常亮
     @State private var speedMenuOpen818 = false
@@ -837,6 +896,10 @@ struct CPControlLayer: View {
             fwdIcon: PlayerView.seekIcon("goforward", fwdStep),
             showSpeed: btnSpeed,
             showSubtitleAudio: btnSub || btnAudio,
+            showPiP851: vm.pipAvailable851,
+            showAirPlay851: vm.airPlayVideoAvailable851,
+            showNextButton851: nextButton851,
+            showSeekButtons851: seekButtons851,
             subtitleAudioLabel: btnSub && btnAudio ? "字幕与音频" : (btnSub ? "字幕" : "音频"),
             onInteract: { if !speedMenuOpen818 { vm.scheduleAutoHide() } },
             onSpeedMenuOpen: { setSpeedMenuOpen818($0) },
@@ -874,19 +937,9 @@ struct CPControlLayer: View {
         }
     }
 
-    /// 画中画接真实 SamplePiP（785 口径：只 VLC/MPV，原生内核明说不做假钮）
+    /// 画中画接真实 SamplePiP（851 不可用时顶栏已隐藏；此处兜底给原因，含设置关闭）
     private func togglePiP814() {
-        guard let c = vm.controller else {
-            vm.statusMessage = "当前播放内核未接入画中画。"
-            return
-        }
-        if c.engine is AVEngine {
-            vm.statusMessage = "画中画目前只支持 VLC / MPV 内核，原生内核暂不支持。"
-        } else if SamplePiP.supported {
-            c.pipBox.toggle()
-        } else {
-            vm.statusMessage = "这台设备不支持画中画"
-        }
+        vm.togglePiP840()
         vm.scheduleAutoHide()
     }
 }

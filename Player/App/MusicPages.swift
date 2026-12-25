@@ -2099,7 +2099,6 @@ struct NowPlayingView: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double?
-    @State private var scrubEditing656 = false   // 656 Slider 拖动中（无障碍增减直接 seek）
     @State private var showQueue = false
     // 1.23.151 只有两态：封面卡 ⇄ 歌词；原 1.23.77：打开播放页直接是大封面 + 播放控制（用户要图二样式）
     // 1.23.252 第四阶段：歌词态放进 MusicExpand（换歌、收起再展开都保留）；这里只读 lyrics，不读展开进度
@@ -2190,7 +2189,7 @@ struct NowPlayingView: View {
                             .accessibilityLabel(fav.isTrackFavorite(t.id) ? "取消收藏" : "收藏")
                             TrackMenu550Button(track: t, onGoto: { r in
                                 if !MusicNav.open(r) { goto = MusicGoto(route: r) }
-                            }, onLyrics: { player.searchLyricsOnline() }, playerSheet: true) {
+                            }, onLyrics: { flip(true); player.searchLyricsOnline() }, playerSheet: true) {
                                 PlainIconLabel(systemName: "ellipsis", size: 20, weight: .bold)
                             }
                             .buttonStyle(PressFade())
@@ -2220,7 +2219,7 @@ struct NowPlayingView: View {
                     // 654 下半同页切换：控件 ⇄ 歌词交叉淡入，歌词页点海报退出（coverSlot）
                     // 731 歌词/按钮不互压：按钮先0.14秒消失，歌词延迟0.12秒再出；收起歌词先走
                     ZStack {
-                        controlsBlock(t, width: box.width > 0 ? box.width : Device.windowSize.width, fg: fg, big653: false, old727: true)
+                        controlsBlock(t, width: box.width > 0 ? box.width : Device.windowSize.width, fg: fg, old727: true)
                             .opacity(showLyrics ? 0 : 1)
                             .allowsHitTesting(!showLyrics).accessibilityHidden(showLyrics)
                             .animation(.easeOut(duration: 0.14), value: showLyrics)
@@ -2432,7 +2431,7 @@ struct NowPlayingView: View {
     private func queueRow651(_ row: (key: String, index: Int, track: MusicTrack)) -> some View {
         let t = row.track
         let playing651 = row.index == player.index
-        return Button { player.jump(to: row.index) } label: {
+        return Button { player.jump(to: row.index); showQueue = false } label: {   // 851 点选后关队列弹窗
             HStack(spacing: 12) {
                 MusicCover(cover: t.cover, size: 44, corner: 9)
                 VStack(alignment: .leading, spacing: 2) {
@@ -2483,24 +2482,6 @@ struct NowPlayingView: View {
     private var qualityText: String {
         if !player.quality.isEmpty { return player.quality }
         return player.qualityPending ? "音频 · 读取中" : "音频 · 格式未知"
-    }
-
-    /// 656 音质居中显示照完整代码：编码 10 bold 描边小框（圆角 4、白30%）+ 规格 11，
-    /// 数据仍是真实 qualityText（读取中 / 格式未知不造假）
-    private var quality656: some View {
-        let parts = qualityText.components(separatedBy: " · ")
-        let codec = parts.first ?? qualityText
-        let rest = parts.dropFirst().joined(separator: " · ")
-        return HStack(spacing: 4) {
-            Text(codec)
-                .font(.system(size: 10, weight: .bold))
-                .padding(.horizontal, 4)
-                .overlay(RoundedRectangle(cornerRadius: 4)
-                    .stroke(Color.white.opacity(0.3), lineWidth: 1))
-            if !rest.isEmpty { Text(rest).lineLimit(1).minimumScaleFactor(0.6) }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("音质：\(qualityText)")
     }
 
     /// 封面卡占位（真正的封面画在 overlay 的 morphCover 里，按这里量到的位置摆放）
@@ -2576,40 +2557,13 @@ struct NowPlayingView: View {
 
     /// 1.23.275 iPad 适配：歌名 / 进度 / 时间 / 控制键 / 音量 / 功能方块整块抽出来，W = 这一块的宽度
     /// （手机 = 窗口宽，和原来一样；iPad 横屏左半边 = 半宽）。进度条 / 音量条本身一点没改，只是宽度跟着 W
-    @ViewBuilder private func controlsBlock(_ t: MusicTrack, width W: CGFloat, fg: Color, big653: Bool = false, old727: Bool = false) -> some View {
+    // 851 删 656 死分支：原 big653 参数三处调用恒 false（手机大海报走 old727），
+    // 656 标题/进度 Slider/quality656/scrubEditing656 零引用一并删；plain656 音量档有声书仍用保留。
+    @ViewBuilder private func controlsBlock(_ t: MusicTrack, width W: CGFloat, fg: Color, old727: Bool = false) -> some View {
         // 1.23.342 回退以前（1.23.273 前 M3 版）：歌名左对齐+爱心+⋯、歌手左对齐、
         // 波浪进度条、时间·音质胶囊·总时长一行、M3 三胶囊（浅/深主色/浅）、
         // M3 音量条、底部四颗浅色圆角方块。波浪/音量/音质常驻功能保留现版修复
         VStack(spacing: 0) {
-        if big653 {
-            // 656 标题行照完整代码：上移 50 压到封面渐隐处，歌名 24 heavy + 副题 14 白65%，
-            // 收藏 / 三点去玻璃只留图标 20、框 44；已收藏粉心（仅播放页，照代码）
-            HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(t.title).font(.system(size: 24, weight: .heavy)).lineLimit(1)
-                    Text([t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 14)).foregroundStyle(Color.white.opacity(0.65)).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                HStack(spacing: 8) {   // 805 标题右侧无玻璃（心22/⋯20 bold，spacing8；已收藏粉心例外）
-                    PlainIconButton(systemName: fav.isTrackFavorite(t.id) ? "heart.fill" : "heart", size: 22,
-                                    tint: fav.isTrackFavorite(t.id) ? Color(red: 1, green: 107/255, blue: 139/255) : .white) {
-                        fav.toggleTrack(t.id)
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-                    .accessibilityLabel(fav.isTrackFavorite(t.id) ? "取消收藏" : "收藏")
-                    TrackMenu550Button(track: t, onGoto: { r in
-                        if !MusicNav.open(r) { goto = MusicGoto(route: r) }
-                    }, onLyrics: { player.searchLyricsOnline() }, playerSheet: true) {
-                        PlainIconLabel(systemName: "ellipsis", size: 20, weight: .bold)
-                    }
-                    .buttonStyle(PressFade())
-                    .accessibilityLabel("更多")
-                }
-            }
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 24).padding(.top, -50)
-        } else {
         HStack(alignment: .center, spacing: 14) {
             Text(t.title).font(.system(size: 20, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 8)
@@ -2623,7 +2577,7 @@ struct NowPlayingView: View {
                 .accessibilityLabel(fav.isTrackFavorite(t.id) ? "取消收藏" : "收藏")
                 TrackMenu550Button(track: t, onGoto: { r in
                     if !MusicNav.open(r) { goto = MusicGoto(route: r) }
-                }, onLyrics: { player.searchLyricsOnline() }, playerSheet: true) {
+                }, onLyrics: { flip(true); player.searchLyricsOnline() }, playerSheet: true) {
                     PlainIconLabel(systemName: "ellipsis", size: 20, weight: .bold)
                 }
                 .buttonStyle(PressFade())
@@ -2638,11 +2592,10 @@ struct NowPlayingView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .shadow(color: old727 ? .black.opacity(0.45) : .clear, radius: old727 ? 6 : 0, y: 1)   // 730 歌手同上
             .padding(.horizontal, 24).padding(.top, 5)
-        }
         if let e = player.error {
             Text(e).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24)
         }
-        if big653 || old727 { Spacer(minLength: 8) }
+        if old727 { Spacer(minLength: 8) }
         if RadioStore.isRadio(t) {
             HStack(spacing: 8) {
                 Circle().fill(Color.red).frame(width: 8, height: 8)
@@ -2652,40 +2605,6 @@ struct NowPlayingView: View {
             }
             .foregroundStyle(.white.opacity(0.85))
             .padding(.horizontal, 24).padding(.top, 18).frame(height: 58)
-        } else if big653 {
-        // 656 进度照完整代码：白色 Slider（代波浪条）+ 时间 / 音质居中一行（编码描边小框 + 规格）
-        VStack(spacing: 8) {
-            MusicClockView { e in
-                Slider(value: Binding(
-                    get: { min(scrub ?? e, max(player.duration, 1)) },
-                    set: { v in
-                        let target = min(v, max(0, player.duration - 1.5))
-                        if scrubEditing656 { scrub = target } else { player.seek(target) }
-                    }),
-                       in: 0...max(player.duration, 1)) { editing in
-                    scrubEditing656 = editing
-                    if !editing, let s = scrub { player.seek(s); scrub = nil }
-                }
-                .tint(Color.white)
-                .disabled(player.duration <= 0)
-                .accessibilityLabel("播放进度")
-                .accessibilityValue(Text(player.duration > 0
-                    ? "已播 \(MusicTime.text(scrub ?? e))，共 \(MusicTime.text(player.duration))"
-                    : "时长未知"))
-            }
-            MusicClockView { e in
-                HStack {
-                    Text(MusicTime.text(scrub ?? e)).fixedSize().layoutPriority(1)
-                    Spacer(minLength: 6)
-                    quality656
-                    Spacer(minLength: 6)
-                    Text(MusicTime.text(player.duration)).fixedSize().layoutPriority(1)
-                }
-                .font(.system(size: 11).monospacedDigit())
-                .foregroundStyle(Color.white.opacity(0.6))
-            }
-        }
-        .padding(.horizontal, 24)
         } else {
         scrubber.padding(.horizontal, 24).padding(.top, 18)
         MusicClockView { e in
@@ -2694,17 +2613,17 @@ struct NowPlayingView: View {
             Spacer(minLength: 6)
             QualityPill(text: qualityText, accent: Color(white: 0.32))
             Spacer(minLength: 6)
-            Text(MusicTime.text(player.duration)).fixedSize().layoutPriority(1)
+            Text(player.duration > 0 ? MusicTime.text(player.duration) : "时长未知").fixedSize().layoutPriority(1)
         }
         .font(.subheadline).monospacedDigit().foregroundStyle(.white.opacity(0.75))
         }
         .padding(.horizontal, 24).padding(.top, 8)
         }
-        if big653 || old727 { Spacer(minLength: 8) }
-        // 805 主控制无玻璃（用户 NowPlayingTransport 原样）：手机大海报 old727 与 big653 态
+        if old727 { Spacer(minLength: 8) }
+        // 805 主控制无玻璃（用户 NowPlayingTransport 原样）：手机大海报 old727 态
         // 上一首30/hit64、播放40/hit72、下一首30/hit64，Spacer 均布，删白实心圆/M3 胶囊玻璃。
         // 注：727 的 M3 三胶囊即主控制本身，手机按用户代码换无玻璃；iPad/横屏/卡片态 M3 三胶囊保留不动。
-        if big653 || old727 {
+        if old727 {
             HStack {
                 Spacer()
                 PlainIconButton(systemName: "backward.end.fill", size: 30, hitSize: 64) {
@@ -2763,16 +2682,16 @@ struct NowPlayingView: View {
         }
                 .padding(.top, 20)
         }
-        if big653 || old727 { Spacer(minLength: 8) }
+        if old727 { Spacer(minLength: 8) }
         HStack(spacing: 12) {
-            Image(systemName: "speaker.fill").font(.system(size: big653 ? 13 : 15))
-            // 656 音量照完整代码白色 Slider（系统音量读写逻辑保留在 M3VolumeBar plain656 档）
-            M3VolumeBar(plain656: big653)
-            Image(systemName: "speaker.wave.3.fill").font(.system(size: big653 ? 13 : 15))
+            Image(systemName: "speaker.fill").font(.system(size: 15))
+            // 音量 M3 条（plain656 白色 Slider 档只剩有声书播放页在用）
+            M3VolumeBar()
+            Image(systemName: "speaker.wave.3.fill").font(.system(size: 15))
         }
-        .foregroundStyle(.white.opacity(big653 ? 0.7 : 0.85))
-        .padding(.horizontal, 24).padding(.top, big653 ? 0 : 16)
-        if big653 || old727 { Spacer(minLength: 8) }
+        .foregroundStyle(.white.opacity(0.85))
+        .padding(.horizontal, 24).padding(.top, 16)
+        if old727 { Spacer(minLength: 8) }
         // 805 底部四键无玻璃（用户 NowPlayingBottomBar）：歌词20/模式20/输出22/队列20，
         // Spacer 均布、横 padding 8（外层控件边距 24，合计 32）；删玻璃方块。
         // 模式键接现有 cycleMode（顺序/列表循环/单曲循环/随机四态，图标随模式），
@@ -2785,6 +2704,7 @@ struct NowPlayingView: View {
             Spacer()
             PlainIconButton(systemName: player.mode.icon, size: 20) {
                 player.cycleMode()
+                MusicToast851.shared.show(player.mode.title)   // 851 模式切换文字反馈
             }
             .opacity(player.mode != .order ? 1 : 0.55)
             .accessibilityLabel("播放模式")
@@ -2801,7 +2721,7 @@ struct NowPlayingView: View {
             .accessibilityLabel("播放队列")
         }
         .padding(.horizontal, 32)
-        .padding(.top, big653 || old727 ? 0 : 16)
+        .padding(.top, old727 ? 0 : 16)
         }
         .frame(width: W)
         .transition(.opacity)
@@ -3052,6 +2972,17 @@ struct NowPlayingView: View {
                         .position(x: min(max(2.5, x), W - 2.5), y: 16)
                 }
                 .frame(width: W, height: 32, alignment: .topLeading)
+                .overlay {
+                    // 851 时长未知时进度条已禁用拖动，再明确标注原因
+                    if !known {
+                        Text("时长未知，进度不可拖动")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 8).frame(height: 18)
+                            .background { MusicGlassSurface(shape: Capsule()) }
+                            .allowsHitTesting(false)
+                    }
+                }
                 .clipped()
                 .scaleEffect(y: scrub == nil ? 1 : 1.2)
                 .frame(height: 32)
@@ -3148,8 +3079,20 @@ struct M3VolumeBar: View {
                 if !editing { dragEndedAt = Date() }
             }
             .tint(Color.white)
+            .disabled(unavailable)   // 851 失效时禁用，thumb 不停在假位置
             .opacity(unavailable ? 0.4 : 1)
             .frame(height: 34)
+            .overlay(alignment: .top) {
+                if unavailable {
+                    Text("音量暂不可用")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 8).frame(height: 18)
+                        .background { MusicGlassSurface(shape: Capsule()) }
+                        .offset(y: -14)
+                        .allowsHitTesting(false)
+                }
+            }
             .background(VolumeHostView().frame(width: 1, height: 1).opacity(0.01))
             .onReceive(NotificationCenter.default.publisher(
                 for: Notification.Name("AVSystemController_SystemVolumeDidChangeNotification"))) { _ in
@@ -3190,7 +3133,7 @@ struct M3VolumeBar: View {
             .opacity(unavailable ? 0.4 : 1)
             .overlay(alignment: .top) {
                 if unavailable {
-                    Text("音量暂不可用，点按重试")
+                    Text("音量暂不可用")   // 851 失效期间禁用拖动，探到 slider 自动恢复
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.85))
                         .padding(.horizontal, 8).frame(height: 18)
@@ -3202,6 +3145,7 @@ struct M3VolumeBar: View {
             .contentShape(Rectangle())
             .highPriorityGesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in
+                    guard !unavailable else { return }   // 851 失效时不拖，thumb 不停假位
                     drag = true
                     vol = Double(min(1, max(0, v.location.x / W)))
                     apply(vol)
@@ -3216,6 +3160,7 @@ struct M3VolumeBar: View {
             .accessibilityLabel("系统音量")
             .accessibilityValue(Text(unavailable ? "暂不可用" : "\(Int((vol * 100).rounded()))%"))
             .accessibilityAdjustableAction { dir in
+                guard !unavailable else { return }
                 vol = min(1, max(0, vol + (dir == .increment ? 0.05 : -0.05)))
                 apply(vol)
                 dragEndedAt = Date()

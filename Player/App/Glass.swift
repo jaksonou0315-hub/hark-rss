@@ -661,12 +661,19 @@ extension View {
     /// 1.23.447 默认分支极光/封面色全清，改中性深海军蓝；music / unified 路由保留
     /// （音乐背景本体在音乐文件里统一处理）。白底页不要用它，走 whitePage758/sourcePage759。
     func glassPage(music: Bool = false, unified: Bool = false) -> some View {
+        // 849 深底钉深色：原只铺海军蓝底不钉环境，从白页/浅色页呈现时
+        // primary/secondary 仍是深字 → 深底黑字（843 同类）。底与字同侧。
         scrollContentBackground(.hidden)
             .background { if unified { MusicUnifiedBackdrop() } else if music { MusicBackdrop() } else { NeutralNavyBackdrop() } }
+            .environment(\.colorScheme, .dark)
+            .preferredColorScheme(.dark)
     }
     /// 1.23.129 深色页公用背景（ScrollView / VStack 页面用）：海军蓝底；白底页走 whitePage758
     func appBackground() -> some View {
+        // 849 同 glassPage：深海军蓝底钉深色环境，浅色页呈现不黑字压深底
         background { AuroraBackground() }
+            .environment(\.colorScheme, .dark)
+            .preferredColorScheme(.dark)
     }
 }
 

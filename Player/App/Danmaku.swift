@@ -26,6 +26,16 @@ enum DanmakuPrefs {
     static var appId: String { Keychain.get("dm.appId") ?? "" }
     static var appSecret: String { Keychain.get("dm.appSecret") ?? "" }
 
+    /// 851 弹幕屏蔽词：持久化，搜索中心与渲染层共用；首次无记录时沿用旧界面的
+    /// 默认两词（剧透/广告），用户删掉后存空数组，不再复活。
+    static var blockedWords851: [String] {
+        get { d.stringArray(forKey: "dm.blocked851") ?? ["剧透", "广告"] }
+        set { d.set(newValue, forKey: "dm.blocked851") }
+    }
+    static func isBlocked851(_ text: String) -> Bool {
+        blockedWords851.contains { !$0.isEmpty && text.localizedCaseInsensitiveContains($0) }
+    }
+
     static var servers: [DanmakuServer] {
         get { d.data(forKey: "dm.servers").flatMap { try? JSONDecoder().decode([DanmakuServer].self, from: $0) } ?? [] }
         set { d.set(try? JSONEncoder().encode(newValue), forKey: "dm.servers") }
@@ -298,13 +308,22 @@ struct DanmakuLook {
     var outline: Bool
     var protectSubs: Bool
     var maxOnScreen: Int    // 698 同屏数量上限（条）
+    /// 851 显示风格：影院模式=按设置全量；经典模式=上半屏区域、字号×0.85、同屏上限≤30
+    var classic851 = false
     static var current: DanmakuLook {
         let d = UserDefaults.standard
         func v(_ k: String, _ def: Double) -> Double { d.object(forKey: k) as? Double ?? def }
-        return DanmakuLook(opacity: v("dm.opacity", 1), size: v("dm.size", 1), area: v("dm.area", 1), spacing: v("dm.spacing", 0),
+        var look = DanmakuLook(opacity: v("dm.opacity", 1), size: v("dm.size", 1), area: v("dm.area", 1), spacing: v("dm.spacing", 0),
                            speed: v("dm.speed", 1), outline: d.object(forKey: "dm.outline") as? Bool ?? true,
                            protectSubs: d.object(forKey: "dm.protect") as? Bool ?? true,
                            maxOnScreen: max(10, Int((d.object(forKey: "dm.max") as? Double ?? 60).rounded())))
+        if d.string(forKey: "dm.mode851") == "经典模式" {
+            look.classic851 = true
+            look.area = min(look.area, 0.5)
+            look.size *= 0.85
+            look.maxOnScreen = min(look.maxOnScreen, 30)
+        }
+        return look
     }
 }
 
@@ -643,10 +662,12 @@ final class DanmakuCanvasView: UIView, CAAnimationDelegate {
     }
 
     func update(comments cs: [DanmakuComment], timeMs: Int32, playing p: Bool, rate r: Float) {
-        let newSig = "\(cs.count)-\(cs.first?.t ?? 0)-\(cs.last?.t ?? 0)"
+        // 851 sig 带屏蔽词与显示风格：改屏蔽词/切模式立即重建渲染层并过滤
+        let newSig = "\(cs.count)-\(cs.first?.t ?? 0)-\(cs.last?.t ?? 0)-\(DanmakuPrefs.blockedWords851.joined(separator: ","))-\(UserDefaults.standard.string(forKey: "dm.mode851") ?? "")"
         let t = Double(timeMs) / 1000
         if newSig != sig {
-            sig = newSig; comments = cs
+            sig = newSig
+            comments = cs.filter { !DanmakuPrefs.isBlocked851($0.text) }   // 851 屏蔽词滤渲染层
             look = DanmakuLook.current
             alpha = look.opacity
             clockT = t; clockAt = CACurrentMediaTime()
@@ -720,6 +741,8 @@ final class DanmakuCanvasView: UIView, CAAnimationDelegate {
     }
 
     private func launch(_ c: DanmakuComment, late: Double) -> Bool {
+        // 851 同屏数量上限真生效（经典模式 ≤30 的密度差异靠它；698 设置同理）
+        guard subviews.count < look.maxOnScreen else { return false }
         let W = Double(bounds.width), n = scrollFree.count
         let l = label(c)
         let w = Double(l.bounds.width)

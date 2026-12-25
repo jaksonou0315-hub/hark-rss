@@ -47,6 +47,8 @@ struct PageView: View {
     @State private var blocks: [TextBlock] = []
     @State private var translationConfig: TranslationSession.Configuration?
     @State private var scale: CGFloat = 1
+    @State private var baseScale851: CGFloat = 1   // 851 捏合松手保持缩放（原 onEnded 弹回 1）
+    @State private var translateError851: String? = nil   // 851 AI 翻译失败明确提示
     @State private var phase: AIPhase?
     @State private var aiError: String?
     /// 1.23.262：当前显示的图是哪一页、按哪组 AI 开关出的（彩色 / 黑白），避免切开关时彩色黑白来回跳
@@ -66,13 +68,19 @@ struct PageView: View {
                 Image(uiImage: image).resizable().scaledToFit()
                     .overlay { TranslationOverlay(blocks: blocks) }
                     .overlay(alignment: .bottom) { aiBadge }
+                    .overlay(alignment: .top) { translateErrorBadge851 }
             } else {
                 ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 420)
             }
         }
         .scaleEffect(scale)
-        .gesture(MagnifyGesture().onChanged { scale = max(1, min($0.magnification, 3)) }
-                    .onEnded { _ in withAnimation(.bouncy) { scale = 1 } })
+        // 851 捏合保持：松手停在当前倍率，下次捏合在此基础上继续；双击复位 1 倍
+        .gesture(MagnifyGesture()
+            .onChanged { scale = max(1, min(baseScale851 * $0.magnification, 4)) }
+            .onEnded { _ in baseScale851 = scale })
+        .onTapGesture(count: 2) {
+            withAnimation(.snappy) { scale = scale > 1.05 ? 1 : 2; baseScale851 = scale }
+        }
         .task(id: LoadID(page: page.key, options: options)) { await load() }   // 换页（复用的视图）也要重新加载
         // 本地翻译：系统 Translation 框架，离线
         .translationTask(translationConfig) { session in
@@ -101,6 +109,20 @@ struct PageView: View {
             .overlay(Capsule().stroke(.white.opacity(0.15)))
             .padding(14)
             .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder private var translateErrorBadge851: some View {
+        if let e = translateError851 {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text(e).lineLimit(3)
+            }
+            .font(Ink.caption).foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(Ink.ink.opacity(0.88), in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.15)))
+            .padding(14)
         }
     }
 
@@ -134,7 +156,7 @@ struct PageView: View {
         if opts.colorize || opts.enhance, let hit = await MYZAICache.read(MYZAICache.key(item, opts)) {
             guard gen == generation, !Task.isCancelled else { return }
             show(hit, gen: gen, colorize: opts.colorize, enhance: opts.enhance, final: true, animated: image != nil)
-            aiError = nil; phase = nil; blocks = []; translationConfig = nil
+            aiError = nil; phase = nil; blocks = []; translationConfig = nil; translateError851 = nil
             await translate(hit, gen: gen)
             return
         }
@@ -149,6 +171,7 @@ struct PageView: View {
         }
         blocks = []
         translationConfig = nil
+        translateError851 = nil
         aiError = nil
         phase = nil
 
@@ -169,8 +192,8 @@ struct PageView: View {
         guard gen == generation, !Task.isCancelled else { return }
         switch opts.translate {
         case .ai:
-            let b = await MYZAITranslator.translate(found, to: opts.targetLang)
-            if gen == generation, !Task.isCancelled { blocks = b }
+            let r851 = await MYZAITranslator.translate(found, to: opts.targetLang, from: opts.sourceLang)
+            if gen == generation, !Task.isCancelled { blocks = r851.blocks; translateError851 = r851.error }
         case .local:
             blocks = found
             translationConfig = .init(source: opts.sourceLang == "auto" ? nil : Locale.Language(identifier: opts.sourceLang),
@@ -552,16 +575,25 @@ enum MYZAITranslator {
     static var baseURL: String { UserDefaults.standard.string(forKey: "aiBaseURL") ?? "https://api.openai.com/v1" }
     static var model: String { UserDefaults.standard.string(forKey: "aiModel") ?? "gpt-4o-mini" }
 
-    static func translate(_ blocks: [TextBlock], to lang: String) async -> [TextBlock] {
-        guard !blocks.isEmpty, let key = MYZKeychain.read("aiKey"),
-              let url = URL(string: baseURL + "/chat/completions") else { return blocks }
+    /// 851 返回 (结果, 错误)：无 Key/网络失败/解析失败都明确报错，不再静默装没事；
+    /// sourceLang 真传进提示词（原 AI 模式原文语言选项不被读）
+    static func translate(_ blocks: [TextBlock], to lang: String, from sourceLang: String = "auto")
+        async -> (blocks: [TextBlock], error: String?) {
+        guard !blocks.isEmpty else { return (blocks, nil) }
+        guard let key = MYZKeychain.read("aiKey") else {
+            return (blocks, "AI 翻译未配置 API Key，点翻译设置里的「AI 服务设置」填 Key")
+        }
+        guard let url = URL(string: baseURL + "/chat/completions") else {
+            return (blocks, "AI 接口地址无效，请在翻译设置里检查")
+        }
         let langName = targetLanguages.first { $0.0 == lang }?.1 ?? lang
+        let srcName851 = ["ja": "日语", "ko": "韩语", "en": "英语"][sourceLang]
         let numbered = blocks.enumerated().map { "\($0.offset + 1). \($0.element.source.replacingOccurrences(of: "\n", with: " "))" }.joined(separator: "\n")
         let body: [String: Any] = [
             "model": model,
             "temperature": 0.3,
             "messages": [
-                ["role": "system", "content": "你是专业漫画汉化译者。把每一行台词译成\(langName)，保留语气、口癖和拟声词的味道，简短适合放进对话气泡。只返回 JSON 字符串数组，长度与输入行数一致。"],
+                ["role": "system", "content": "你是专业漫画汉化译者。\(srcName851.map { "原文是\($0)。" } ?? "")把每一行台词译成\(langName)，保留语气、口癖和拟声词的味道，简短适合放进对话气泡。只返回 JSON 字符串数组，长度与输入行数一致。"],
                 ["role": "user", "content": numbered]
             ]
         ]
@@ -571,14 +603,19 @@ enum MYZAITranslator {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await URLSession.shared.data(for: req) }
+        catch { return (blocks, "AI 翻译请求失败：\(error.localizedDescription)") }
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            return (blocks, "AI 翻译失败（HTTP \(http.statusCode)），检查 Key/模型/接口地址")
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let content = ((json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String,
               let start = content.firstIndex(of: "["), let end = content.lastIndex(of: "]"),
               let arr = try? JSONSerialization.jsonObject(with: Data(content[start...end].utf8)) as? [String]
-        else { return blocks }
+        else { return (blocks, "AI 翻译返回无法解析，请检查模型是否支持该接口") }
 
-        return blocks.enumerated().map { i, b in var b = b; b.translated = i < arr.count ? arr[i] : nil; return b }
+        return (blocks.enumerated().map { i, b in var b = b; b.translated = i < arr.count ? arr[i] : nil; return b }, nil)
     }
 }
 

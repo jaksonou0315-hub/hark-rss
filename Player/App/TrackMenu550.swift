@@ -7,6 +7,26 @@ import SwiftUI
 // 分组组卡、行高 46、删除红字单独垫底二次确认。
 // 单首菜单无「多选删除」（多选只走页面选择模式）。
 
+/// 851 音乐/有声书轻提示中心：宿主挂 TrackMenu550Host（根部 overlay，常驻），
+/// 缓存/歌单/歌词/模式等动作的成功失败都走这里，不再零反馈或假成功。
+@MainActor
+final class MusicToast851: ObservableObject {
+    static let shared = MusicToast851()
+    @Published private(set) var text: String?
+    private var gen = 0
+    private init() {}
+    func show(_ t: String) {
+        gen += 1
+        let g = gen
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { text = t }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            guard g == MusicToast851.shared.gen else { return }
+            withAnimation(.easeOut(duration: 0.25)) { MusicToast851.shared.text = nil }
+        }
+    }
+}
+
 @MainActor
 final class TrackMenu550Center: ObservableObject {
     static let shared = TrackMenu550Center()
@@ -94,6 +114,7 @@ struct TrackMenu550Host: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var offline = MusicOffline.shared
     @ObservedObject private var player552 = MusicPlayer.shared
+    @ObservedObject private var toast851 = MusicToast851.shared
     @State private var playlistOpen = false
     @State private var metaOpen = false
     @State private var sleepOpen552 = false
@@ -130,6 +151,20 @@ struct TrackMenu550Host: View {
                     }
                     .environment(\.isWhitePage758, item.white781)
                 }
+            }
+        }
+        .overlay(alignment: .top) {
+            if let t = toast851.text {
+                Text(t)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(2).multilineTextAlignment(.center)
+                    .padding(.horizontal, 15).padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.72)))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+                    .padding(.horizontal, 24).padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .allowsHitTesting(false)
             }
         }
         .onChange(of: center.item?.id) { _, _ in
@@ -215,7 +250,7 @@ struct TrackMenu550Host: View {
         MusicSheetGroup552 {
             if offline.isCached(t) {
                 MusicSheetRow552(title: "删除本机缓存", icon: "arrow.down.circle.dotted") {
-                    center.run { offline.remove(t) }
+                    center.run { offline.remove(t); MusicToast851.shared.show("已删除本机缓存") }
                 }
             } else {
                 MusicSheetRow552(title: "缓存到本机", icon: "arrow.down.circle") {
@@ -266,7 +301,7 @@ struct TrackMenu550Host: View {
             }
             if offline.isCached(t) {
                 MusicSheetQuick552(title: "删缓存", icon: "arrow.down.circle.dotted", flat652: true) {
-                    center.run { offline.remove(t) }
+                    center.run { offline.remove(t); MusicToast851.shared.show("已删除本机缓存") }
                 }
             } else {
                 MusicSheetQuick552(title: "缓存", icon: "arrow.down.circle", flat652: true) {
@@ -341,7 +376,10 @@ struct TrackMenu550Host: View {
     private func playlistGroup552(_ t: MusicTrack, flat652: Bool = false) -> some View {
         MusicSheetGroup552(flat652: flat652) {
             MusicSheetSubRow552(title: "新建歌单并加入", icon: "plus") {
-                center.run { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: [t.id]) }
+                center.run {
+                    let p = user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: [t.id])
+                    MusicToast851.shared.show("已加入歌单「\(p.name)」")
+                }
             }
             if user.playlists.count > 4 {
                 ScrollView(showsIndicators: false) {
@@ -356,8 +394,15 @@ struct TrackMenu550Host: View {
 
     @ViewBuilder private func playlistRows552(_ t: MusicTrack) -> some View {
         ForEach(user.playlists) { p in
-            MusicSheetSubRow552(title: p.name, icon: "music.note.list") {
-                center.run { user.add([t.id], to: p.id) }
+            MusicSheetSubRow552(title: p.name, icon: p.tracks.contains(t.id) ? "checkmark" : "music.note.list") {
+                center.run {
+                    if p.tracks.contains(t.id) {
+                        MusicToast851.shared.show("已在歌单「\(p.name)」里")
+                    } else {
+                        user.add([t.id], to: p.id)
+                        MusicToast851.shared.show("已加入歌单「\(p.name)」")
+                    }
+                }
             }
         }
     }

@@ -595,7 +595,11 @@ struct PodcastEpisodeRow: View {
         if MusicResume.podcasts.finished(tid) {
             Button { MusicResume.podcasts.reset([tid]) } label: { Label("标记为未听", systemImage: "circle") }
         } else {
-            Button { MusicResume.podcasts.markDone([t]) } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
+            Button {
+                // 851 正在放这一集时标已听要停播防续播覆盖（同播放页）
+                if MusicPlayer.shared.current?.id == t.id { MusicPlayer.shared.markCurrentDone851() }
+                else { MusicResume.podcasts.markDone([t]) }
+            } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
         }
         Button { MusicPlayer.shared.playNext(t) } label: { Label("下一个播放", systemImage: "text.insert") }
         Button { UIPasteboard.general.string = episode.url } label: { Label("拷贝音频地址", systemImage: "doc.on.doc") }

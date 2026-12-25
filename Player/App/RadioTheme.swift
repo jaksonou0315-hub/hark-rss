@@ -150,7 +150,8 @@ struct RadioDialScale: View {
     /// 447 播放页一屏缩放（主页小刻度默认 1 不变）
     var scale: CGFloat = 1
 
-    private var value: Double { min(max(freq ?? 98, 87.5), 108) }
+    /// 851 读不出频率就没有针位（原来默认停 98 冒充真实频率）
+    private var value: Double? { freq.map { min(max($0, 87.5), 108) } }
     private var tick: Color { onCream ? RadioVintage.ink.opacity(0.45) : RadioVintage.cream.opacity(0.55) }
     private var labelInk: Color { onCream ? RadioVintage.inkSub : RadioVintage.cream.opacity(0.75) }
 
@@ -193,7 +194,13 @@ struct RadioDialScale: View {
         }
     }
 
-    private func needle(_ w: CGFloat) -> some View {
+    @ViewBuilder private func needle(_ w: CGFloat) -> some View {
+        if let value {
+            needle851(value, w)
+        }
+    }
+
+    private func needle851(_ value: Double, _ w: CGFloat) -> some View {
         let nx: CGFloat = x(value, w)
         let top: CGFloat = (showBubble ? 24 : 4) * scale
         return ZStack(alignment: .topLeading) {

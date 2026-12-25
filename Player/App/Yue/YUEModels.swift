@@ -125,6 +125,8 @@ struct YUEBookmark: Identifiable, Hashable, Codable {
     var snippet: String
     var chapterTitle: String
     var createdAt: Date = .now
+    /// 851 章内位置比例 0...1（EPUB 滚动/分页比例、TXT 段落/页比例）；旧书签为 nil，按 snippet 找
+    var ratio851: Double? = nil
 }
 
 /// 高亮与笔记（合并书斋，2026-12-13）：按章 + 选中原文定位
@@ -289,11 +291,12 @@ final class YUELibrary: ObservableObject {
             ?? bookmarks[b.id]?.first { $0.chapter == chapter && $0.snippet == key }
     }
 
-    func toggleBookmark(in b: YUEBook, chapter: Int, chapterTitle: String, page: String) {
+    func toggleBookmark(in b: YUEBook, chapter: Int, chapterTitle: String, page: String, ratio851: Double? = nil) {
         if let m = bookmark(in: b, chapter: chapter, page: page) {
             bookmarks[b.id]?.removeAll { $0.id == m.id }
         } else {
-            bookmarks[b.id, default: []].append(YUEBookmark(chapter: chapter, snippet: Self.snippet(page), chapterTitle: chapterTitle))
+            bookmarks[b.id, default: []].append(YUEBookmark(chapter: chapter, snippet: Self.snippet(page),
+                                                             chapterTitle: chapterTitle, ratio851: ratio851))
         }
         save()
     }

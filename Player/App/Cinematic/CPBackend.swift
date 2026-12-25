@@ -54,6 +54,10 @@ protocol CPPlaybackBackend: AnyObject {
     func selectAudio(_ id: Int)
     /// 0 适应 / 1 填充 / 2 拉伸
     func applyFill(_ mode: Int, screen: CGSize)
+    /// 840 更多面板：定时关闭到点暂停 / 播完本集停住不自动下一集 / 截图存相册
+    func pausePlayback840()
+    var sleepStopAtEnd840: Bool { get set }
+    func saveSnapshot840(_ done: @escaping @MainActor (Bool) -> Void)
     func playEpisode(_ id: String)
     func playNext()
     func playPrev()
@@ -168,6 +172,13 @@ final class CPControllerBackend: CPPlaybackBackend {
     func selectSubtitle(_ id: Int?) { c.selectSub(id.map { Int32($0) } ?? -1) }
     func selectAudio(_ id: Int) { c.selectAudio(Int32(id)) }
     func applyFill(_ mode: Int, screen: CGSize) { c.engine.applyFill(mode, screen: screen) }
+    /// 840 更多面板：定时关闭到点暂停 / 播完本集停住不自动下一集 / 截图存相册
+    func pausePlayback840() { c.pausePlayback840() }
+    var sleepStopAtEnd840: Bool {
+        get { c.sleepStopAtEnd840 }
+        set { c.sleepStopAtEnd840 = newValue }
+    }
+    func saveSnapshot840(_ done: @escaping @MainActor (Bool) -> Void) { c.engine.saveSnapshot(done) }
     func playEpisode(_ id: String) {
         guard let r = entries[id], let f = c.onNext else { return }
         f(r)
@@ -200,6 +211,7 @@ final class CPNativeBackend: ObservableObject, CPPlaybackBackend {
     let episodes: [CPEpisode]
     private let next: PlayRequest?
     var onSwitch: ((PlayRequest) -> Void)?
+    var sleepStopAtEnd840 = false   // 840 播完本集停住
 
     init(_ m: NativePlayerModel) {
         self.m = m
@@ -250,7 +262,11 @@ final class CPNativeBackend: ObservableObject, CPPlaybackBackend {
             MainActor.assumeIsolated {
                 guard let self, (n.object as? AVPlayerItem) === self.m.player.currentItem else { return }
                 self.ended = true
-                if PlayerPrefs.autoNext, let r = self.next, let f = self.onSwitch { f(r) }
+                if self.sleepStopAtEnd840 {
+                    self.sleepStopAtEnd840 = false
+                    self.m.player.pause(); self.isPlaying = false
+                    self.toast = "定时关闭：已播完本集"
+                } else if PlayerPrefs.autoNext, let r = self.next, let f = self.onSwitch { f(r) }
             }
         }
     }
@@ -318,6 +334,12 @@ final class CPNativeBackend: ObservableObject, CPPlaybackBackend {
     }
     func applyFill(_ mode: Int, screen: CGSize) {
         host.playerLayer.videoGravity = mode == 1 ? .resizeAspectFill : (mode == 2 ? .resize : .resizeAspect)
+    }
+    /// 840 更多面板：定时关闭到点暂停 / 播完本集停住不自动下一集 / 截图存相册
+    func pausePlayback840() { m.player.pause(); isPlaying = false }
+    func saveSnapshot840(_ done: @escaping @MainActor (Bool) -> Void) {
+        guard let item = m.player.currentItem else { done(false); return }
+        Snapshot840.save(asset: item.asset, at: m.player.currentTime(), done: done)
     }
     func playEpisode(_ id: String) {}
     func playNext() {

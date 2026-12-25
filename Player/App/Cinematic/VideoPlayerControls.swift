@@ -23,6 +23,12 @@ struct VideoPlayerControls: View {
     var fwdIcon: String = "goforward.10"
     var showSpeed: Bool = true
     var showSubtitleAudio: Bool = true
+    /// 851 PiP/AirPlay 只在真能用时显示（原生内核无 PiP、MPV/VLC 投不了视频）；
+    /// 操控设置开关：下一集按钮 / 快进快退按钮
+    var showPiP851: Bool = true
+    var showAirPlay851: Bool = true
+    var showNextButton851: Bool = true
+    var showSeekButtons851: Bool = true
     /// 818 btnSub/btnAudio 只开一个时按钮文案跟着改（字幕 / 音频 / 字幕与音频）
     var subtitleAudioLabel: String = "字幕与音频"
     /// 818 任意控件交互：重置自动隐藏计时（倍速 Menu 打开期间由 onSpeedMenuOpen 保活）
@@ -102,9 +108,13 @@ struct VideoPlayerControls: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            AirPlayButton814().frame(width: 44, height: 44)
-            iconButton("pip.enter", size: 20, action: onPiP)
-                .accessibilityLabel("画中画")
+            if showAirPlay851 {
+                AirPlayButton814().frame(width: 44, height: 44)
+            }
+            if showPiP851 {
+                iconButton("pip.enter", size: 20, action: onPiP)
+                    .accessibilityLabel("画中画")
+            }
             iconButton("ellipsis", size: 20, weight: .bold, action: onMore)
                 .accessibilityLabel("更多")
         }
@@ -113,13 +123,18 @@ struct VideoPlayerControls: View {
     // MARK: 中间
     private var transport: some View {
         HStack(spacing: 70) {
-            iconButton(backIcon, size: 32) { onSeek(-1) }
-                .accessibilityLabel("后退")
+            // 851 操控设置「快进与快退按钮」关掉时只留播放键居中
+            if showSeekButtons851 {
+                iconButton(backIcon, size: 32) { onSeek(-1) }
+                    .accessibilityLabel("后退")
+            }
             iconButton(isPlaying ? "pause.fill" : "play.fill", size: 48, hit: 72, action: onTogglePlay)
                 .contentTransition(.symbolEffect(.replace))
                 .accessibilityLabel(isPlaying ? "暂停" : "播放")
-            iconButton(fwdIcon, size: 32) { onSeek(1) }
-                .accessibilityLabel("前进")
+            if showSeekButtons851 {
+                iconButton(fwdIcon, size: 32) { onSeek(1) }
+                    .accessibilityLabel("前进")
+            }
         }
     }
 
@@ -237,7 +252,7 @@ struct VideoPlayerControls: View {
 
             Spacer(minLength: compact ? 0 : 8)
 
-            if hasNext {
+            if hasNext && showNextButton851 {
                 Button { onInteract(); onNext() } label: {
                     HStack(spacing: 8) {
                         Text("下一集").font(.system(size: 14, weight: .semibold))

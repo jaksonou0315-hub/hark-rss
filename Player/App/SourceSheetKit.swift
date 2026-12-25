@@ -62,7 +62,32 @@ struct SourceSheet<Content: View>: View {
         }
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(38)
+        // 843 浅底深字玻璃：831 壳原先不设呈现底，系统玻璃底跟随呈现页
+        // 深浅（深色页上是深底），而添加来源又强制浅色字 → 深底黑字看不清。
+        // 共用壳一处钉死：浅色环境（primary/secondary 恒深字）+ 浅玻璃呈现底，
+        // 覆盖全部 SourceSheet 调用（添加来源/连接网盘/来源表单/扫码/直播源/WebDAV）。
+        .environment(\.colorScheme, .light)
+        .presentationBackground { SourceSheetGlass843() }
         .dynamicTypeSize(.large)   // 831 字号锁定不跟系统文字大小变
+    }
+}
+
+/// 843 来源弹窗浅玻璃底：白衬托住深字，玻璃在内容之后不盖字。
+/// iOS 26 真 Liquid Glass clear + 白 72% 衬（深色页上仍是浅底）；
+/// 旧系统 ultraThinMaterial + 白 55% 衬。
+private struct SourceSheetGlass843: View {
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Color.white.opacity(0.72)
+                .glassEffect(.clear, in: Rectangle())
+                .ignoresSafeArea()
+        } else {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color.white.opacity(0.55))
+                .environment(\.colorScheme, .light)
+                .ignoresSafeArea()
+        }
     }
 }
 
