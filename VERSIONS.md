@@ -1,3 +1,7 @@
+## 1.23.856 (1041) rerun
+
+- 856 构建 run 51764389842 因 runner 未取得任务（基础设施，排队 15 分钟后 cancelled）失败，rerun 标记重触发构建，代码不变。
+
 ## 1.23.856 (1041)
 
 - 856 编译修复（855 CI run 51761841772 失败）：MusicTTML855.swift appendText 两处 overlapping accesses to 'line'（line?.translation/roman 自赋值独占访问冲突），改先复制到局部变量 l 修改再赋回 line。只修编译，TTML 逻辑/布局/颜色/功能不变。
