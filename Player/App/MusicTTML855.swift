@@ -231,13 +231,15 @@ private final class Delegate855: NSObject, XMLParserDelegate {
         // 美化排版的换行缩进不是歌词；同行内的空格（英文词间）保留
         if s.contains("\n"), s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
         let role = spans.last?.role ?? ""
+        guard var l = line else { return }
         if role.contains("translation") {
-            line?.translation = (line?.translation ?? "") + s
+            l.translation = (l.translation ?? "") + s
         } else if role.contains("roman") {
-            line?.roman = (line?.roman ?? "") + s
+            l.roman = (l.roman ?? "") + s
         } else {
-            line?.segs.append(TTMLLyrics855.Seg855(time: spans.last?.begin, end: spans.last?.end, text: s))
+            l.segs.append(TTMLLyrics855.Seg855(time: spans.last?.begin, end: spans.last?.end, text: s))
         }
+        line = l
     }
 
     func parser(_ p: XMLParser, didEndElement el: String, namespaceURI: String?, qualifiedName: String?) {
