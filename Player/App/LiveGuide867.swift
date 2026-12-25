@@ -82,70 +82,87 @@ struct LiveGuide816: View {
         return x867(for: dayStart867.addingTimeInterval(secs))
     }
 
+    // 878 编译修复：body 拆命名子视图/中间变量，表达式过长 type-check 超时（CI 443）
     var body: some View {
+        page867
+            .background(bg867.ignoresSafeArea())
+            .foregroundStyle(.white)
+            .toolbar(.hidden, for: .navigationBar)
+            .dynamicTypeSize(.large)   // 字号锁定
+            .alert("开播提醒", isPresented: alertShown867) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(alert867 ?? "")
+            }
+            .task { await tickLoop867() }
+            .onChange(of: dayOffset) { _, _ in resetPosition867() }
+            .onChange(of: category867) { _, _ in resetPosition867() }
+            .onChange(of: store.channels) { _, _ in recompute867() }
+            .onChange(of: store.subscriptions) { _, _ in recompute867() }
+            .onChange(of: store.programs) { _, _ in recompute867() }
+            .onChange(of: store.favorites) { _, _ in
+                if category867 == .fav { recompute867() }
+            }
+            .onChange(of: store.groups) { _, gs in
+                if case .group(let g) = category867, !gs.contains(g) { category867 = .all }
+            }
+            .onDisappear { guideDisappear867() }
+    }
+
+    private var alertShown867: Binding<Bool> {
+        Binding(get: { alert867 != nil }, set: { if !$0 { alert867 = nil } })
+    }
+
+    private var page867: some View {
         GeometryReader { geo in
-            let pageW = min(geo.size.width, 1120)   // 858 iPad 内容宽上限，左列不变
-            VStack(spacing: 0) {
-                header867
-                subtitleRow867
-                chips867
-                if let e = store.epgLastError818 {
-                    Text(e).font(.system(size: 13)).foregroundStyle(.orange)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20).padding(.bottom, 6)
-                }
-                content867
-            }
-            .frame(width: pageW)
-            .frame(maxWidth: .infinity)
+            let pageW: CGFloat = min(geo.size.width, 1120)   // 858 iPad 内容宽上限，左列不变
+            column867.frame(width: pageW).frame(maxWidth: .infinity)
         }
-        .background(bg867.ignoresSafeArea())
-        .foregroundStyle(.white)
-        .toolbar(.hidden, for: .navigationBar)
-        .dynamicTypeSize(.large)   // 字号锁定
-        .alert("开播提醒", isPresented: Binding(
-            get: { alert867 != nil },
-            set: { if !$0 { alert867 = nil } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(alert867 ?? "")
+    }
+
+    private var column867: some View {
+        VStack(spacing: 0) {
+            header867
+            subtitleRow867
+            chips867
+            errorRow867
+            content867
         }
-        .task {
-            recompute867()
-            reminderIDs867 = await LiveReminder839.reconcile875()
-            var rounds875 = 0
-            while !Task.isCancelled {
-                // 875 tick 15 秒推进（旧 60 秒过期，点按判定另用实时 Date）
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
-                tick867 = Date()
-                rounds875 += 1
-                if computedDay867 != dayStart867 { recompute867() }   // 跨午夜换日
-                if rounds875 % 4 == 0 {
-                    reminderIDs867 = await LiveReminder839.reconcile875()   // 已触发/改时对账
-                }
-            }
+    }
+
+    @ViewBuilder
+    private var errorRow867: some View {
+        if let e = store.epgLastError818 {
+            Text(e).font(.system(size: 13)).foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20).padding(.bottom, 6)
         }
-        .onChange(of: dayOffset) { _, _ in
-            selected867 = nil; pendingPosition875 = true; recompute867()   // 875 切日滚动回锚点不回收旧位置
+    }
+
+    private func resetPosition867() {
+        selected867 = nil; pendingPosition875 = true; recompute867()
+    }
+
+    private func guideDisappear867() {
+        // 875 H13 路径仍停在本页却消失 = 切 tab：通知栈下播放页停播；
+        // 推入播放/管理或返回时 path 末项已变，不误报
+        if path.last == .guide {
+            NotificationCenter.default.post(name: .liveGuideHidden875, object: nil)
         }
-        .onChange(of: category867) { _, _ in
-            selected867 = nil; pendingPosition875 = true; recompute867()   // 875 切分类同上
-        }
-        .onChange(of: store.channels) { _, _ in recompute867() }
-        .onChange(of: store.subscriptions) { _, _ in recompute867() }
-        .onChange(of: store.programs) { _, _ in recompute867() }
-        .onChange(of: store.favorites) { _, _ in
-            if category867 == .fav { recompute867() }
-        }
-        .onChange(of: store.groups) { _, gs in
-            if case .group(let g) = category867, !gs.contains(g) { category867 = .all }
-        }
-        .onDisappear {
-            // 875 H13 路径仍停在本页却消失 = 切 tab：通知栈下播放页停播；
-            // 推入播放/管理或返回时 path 末项已变，不误报
-            if path.last == .guide {
-                NotificationCenter.default.post(name: .liveGuideHidden875, object: nil)
+    }
+
+    private func tickLoop867() async {
+        recompute867()
+        reminderIDs867 = await LiveReminder839.reconcile875()
+        var rounds875 = 0
+        while !Task.isCancelled {
+            // 875 tick 15 秒推进（旧 60 秒过期，点按判定另用实时 Date）
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            tick867 = Date()
+            rounds875 += 1
+            if computedDay867 != dayStart867 { recompute867() }   // 跨午夜换日
+            if rounds875 % 4 == 0 {
+                reminderIDs867 = await LiveReminder839.reconcile875()
             }
         }
     }
@@ -419,34 +436,11 @@ struct LiveGuide816: View {
             .frame(width: bw, height: blockH867)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(alignment: .topLeading) {
-                if bw >= 32 {   // 875 短块也显标题（截断），不再空白块
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(p.title).font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white.opacity(isPast ? 0.62 : 1))
-                            .lineLimit(1)
-                        if let sub = sub867(p, bw: bw, isNow: isNow) {
-                            Text(sub).font(.system(size: 11))
-                                .foregroundStyle(.white.opacity(isPast ? 0.55 : 0.75))
-                                .lineLimit(1)
-                        }
-                    }
-                    .frame(width: max(bw - sticky875 - (reminded && bw >= 120 ? 64 : 12), 18), alignment: .leading)
-                    .padding(.leading, sticky875).padding(.top, 9)
-                }
+                blockTitle867(p, bw: bw, sticky: sticky875, isPast: isPast,
+                              isNow: isNow, reminded: reminded)
             }
             .overlay(alignment: .topTrailing) {
-                if reminded {
-                    if bw >= 120 {
-                        Text("已提醒").font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color(red: 60 / 255, green: 40 / 255, blue: 0))
-                            .padding(.horizontal, 8).frame(height: 20)
-                            .background(yellow867, in: Capsule())
-                            .padding(.top, 8).padding(.trailing, 8)
-                    } else {
-                        Circle().fill(yellow867).frame(width: 8, height: 8)
-                            .padding(.top, 8).padding(.trailing, 8)
-                    }
-                }
+                remindedBadge867(bw: bw, reminded: reminded)
             }
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(isSelected ? 0.75 : isNow ? 0.35 : 0),
@@ -457,6 +451,42 @@ struct LiveGuide816: View {
         .offset(x: bx)
         .zIndex(-Double(bw))   // 875 短块在上层，点按不被相邻长块遮挡
         .accessibilityLabel("\(channel.name) \(p.title)")
+    }
+
+    @ViewBuilder
+    private func blockTitle867(_ p: LiveProgram816, bw: CGFloat, sticky: CGFloat,
+                               isPast: Bool, isNow: Bool, reminded: Bool) -> some View {
+        if bw >= 32 {   // 875 短块也显标题（截断），不再空白块
+            let reserve: CGFloat = reminded && bw >= 120 ? 64 : 12
+            VStack(alignment: .leading, spacing: 3) {
+                Text(p.title).font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(isPast ? 0.62 : 1))
+                    .lineLimit(1)
+                if let sub = sub867(p, bw: bw, isNow: isNow) {
+                    Text(sub).font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(isPast ? 0.55 : 0.75))
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: max(bw - sticky - reserve, 18), alignment: .leading)
+            .padding(.leading, sticky).padding(.top, 9)
+        }
+    }
+
+    @ViewBuilder
+    private func remindedBadge867(bw: CGFloat, reminded: Bool) -> some View {
+        if reminded {
+            if bw >= 120 {
+                Text("已提醒").font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color(red: 60 / 255, green: 40 / 255, blue: 0))
+                    .padding(.horizontal, 8).frame(height: 20)
+                    .background(yellow867, in: Capsule())
+                    .padding(.top, 8).padding(.trailing, 8)
+            } else {
+                Circle().fill(yellow867).frame(width: 8, height: 8)
+                    .padding(.top, 8).padding(.trailing, 8)
+            }
+        }
     }
 
     private func sub867(_ p: LiveProgram816, bw: CGFloat, isNow: Bool) -> String? {

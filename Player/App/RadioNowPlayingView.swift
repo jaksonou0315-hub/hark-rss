@@ -473,92 +473,110 @@ struct RadioFrequencyDial860: View {
     private let gold = Color(red: 0.91, green: 0.72, blue: 0.39)
     private let needle = Color(red: 1, green: 0.35, blue: 0.24)
 
+    // 878 编译修复：body 拆命名子视图/手势，防 type-check 超时
     var body: some View {
-        GeometryReader { p in
-            let w = p.size.width - 28
-            let span = range.upperBound - range.lowerBound
-            let shown = dragMHz ?? mhz
-            let t = (min(max(shown, range.lowerBound), range.upperBound) - range.lowerBound) / span
-            ZStack(alignment: .topLeading) {
-                Canvas { ctx, _ in
-                    for i in 0...40 {
-                        let x = 14 + w * CGFloat(i) / 40
-                        let h: CGFloat = i % 8 == 0 ? 28 : 12
-                        var path = Path()
-                        path.move(to: CGPoint(x: x, y: 44))
-                        path.addLine(to: CGPoint(x: x, y: 44 - h))
-                        ctx.stroke(path, with: .color(gold.opacity(0.5)), lineWidth: 1)
-                    }
-                    for s in stops where range.contains(s.mhz) {
-                        let x = 14 + w * CGFloat((s.mhz - range.lowerBound) / span)
-                        ctx.fill(Path(ellipseIn: CGRect(x: x - 2, y: 6, width: 4, height: 4)),
-                                 with: .color(gold))
-                    }
-                }
-                HStack {
-                    ForEach([88, 92, 96, 100, 104, 108], id: \.self) { n in
-                        Text("\(n)")
-                        if n != 108 { Spacer() }
-                    }
-                }
-                .font(.system(size: 11).monospacedDigit())   // 原 caption2，字号锁定改固定
-                .foregroundStyle(gold.opacity(0.7))
-                .padding(.horizontal, 14)
-                .offset(y: 50)
+        GeometryReader { p in dialContent860(width: p.size.width, height: p.size.height) }
+            .frame(height: 84)
+            .background(
+                RadialGradient(colors: [Color(red: 1, green: 0.67, blue: 0.31).opacity(0.22), .clear],
+                               center: .center, startRadius: 0, endRadius: 90))
+            .background(LinearGradient(colors: [Color(red: 0.17, green: 0.11, blue: 0.06),
+                                                Color(red: 0.11, green: 0.07, blue: 0.04)],
+                                       startPoint: .top, endPoint: .bottom),
+                        in: .rect(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(gold.opacity(0.25)))
+            .clipShape(.rect(cornerRadius: 16))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("频率表盘")
+            .accessibilityValue(String(format: "FM %.1f", mhz))
+            .accessibilityAdjustableAction { adjust860($0) }
+    }
 
-                Capsule()
-                    .fill(needle)
-                    .frame(width: 2, height: p.size.height - 16)
-                    .shadow(color: needle, radius: 5)
-                    .offset(x: 14 + w * CGFloat(t) - 1, y: 8)
-                    .animation(.smooth(duration: 0.2), value: shown)
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { g in
-                        guard !stops.isEmpty else { return }
-                        let f = min(max((g.location.x - 14) / w, 0), 1)
-                        let m = range.lowerBound + Double(f) * span
-                        dragMHz = m
-                        if let near = stops.filter({ range.contains($0.mhz) })
-                            .min(by: { abs($0.mhz - m) < abs($1.mhz - m) }),
-                           near.index != lastStop {
-                            lastStop = near.index
-                            onScrub(near.index)
-                        }
-                    }
-                    .onEnded { _ in
-                        if let i = lastStop { onCommit(i) }
-                        lastStop = nil
-                        withAnimation(.smooth) { dragMHz = nil }
-                    }
-            )
-            .sensoryFeedback(.selection, trigger: lastStop) { _, new in new != nil }
+    private func dialContent860(width: CGFloat, height: CGFloat) -> some View {
+        let w = width - 28
+        let span = range.upperBound - range.lowerBound
+        let shown = dragMHz ?? mhz
+        let t = (min(max(shown, range.lowerBound), range.upperBound) - range.lowerBound) / span
+        return ZStack(alignment: .topLeading) {
+            ticks860(w: w, span: span)
+            labels860
+            needle860(t: t, w: w, height: height, shown: shown)
         }
-        .frame(height: 84)
-        .background(
-            RadialGradient(colors: [Color(red: 1, green: 0.67, blue: 0.31).opacity(0.22), .clear],
-                           center: .center, startRadius: 0, endRadius: 90))
-        .background(LinearGradient(colors: [Color(red: 0.17, green: 0.11, blue: 0.06),
-                                            Color(red: 0.11, green: 0.07, blue: 0.04)],
-                                   startPoint: .top, endPoint: .bottom),
-                    in: .rect(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(gold.opacity(0.25)))
-        .clipShape(.rect(cornerRadius: 16))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("频率表盘")
-        .accessibilityValue(String(format: "FM %.1f", mhz))
-        .accessibilityAdjustableAction { dir in
-            // 875 表盘无障碍调台：按 stops 顺序上下切
-            let sorted = stops.sorted { $0.mhz < $1.mhz }
-            guard let cur = sorted.min(by: { abs($0.mhz - mhz) < abs($1.mhz - mhz) }),
-                  let i = sorted.firstIndex(where: { $0.index == cur.index }) else { return }
-            switch dir {
-            case .increment: if i + 1 < sorted.count { onCommit(sorted[i + 1].index) }
-            case .decrement: if i > 0 { onCommit(sorted[i - 1].index) }
-            @unknown default: break
+        .contentShape(Rectangle())
+        .gesture(drag860(w: w, span: span))
+        .sensoryFeedback(.selection, trigger: lastStop) { _, new in new != nil }
+    }
+
+    private func ticks860(w: CGFloat, span: Double) -> some View {
+        Canvas { ctx, _ in
+            for i in 0...40 {
+                let x = 14 + w * CGFloat(i) / 40
+                let h: CGFloat = i % 8 == 0 ? 28 : 12
+                var path = Path()
+                path.move(to: CGPoint(x: x, y: 44))
+                path.addLine(to: CGPoint(x: x, y: 44 - h))
+                ctx.stroke(path, with: .color(gold.opacity(0.5)), lineWidth: 1)
             }
+            for s in stops where range.contains(s.mhz) {
+                let x = 14 + w * CGFloat((s.mhz - range.lowerBound) / span)
+                ctx.fill(Path(ellipseIn: CGRect(x: x - 2, y: 6, width: 4, height: 4)),
+                         with: .color(gold))
+            }
+        }
+    }
+
+    private var labels860: some View {
+        HStack {
+            ForEach([88, 92, 96, 100, 104, 108], id: \.self) { n in
+                Text("\(n)")
+                if n != 108 { Spacer() }
+            }
+        }
+        .font(.system(size: 11).monospacedDigit())   // 原 caption2，字号锁定改固定
+        .foregroundStyle(gold.opacity(0.7))
+        .padding(.horizontal, 14)
+        .offset(y: 50)
+    }
+
+    private func needle860(t: Double, w: CGFloat, height: CGFloat, shown: Double) -> some View {
+        Capsule()
+            .fill(needle)
+            .frame(width: 2, height: height - 16)
+            .shadow(color: needle, radius: 5)
+            .offset(x: 14 + w * CGFloat(t) - 1, y: 8)
+            .animation(.smooth(duration: 0.2), value: shown)
+    }
+
+    private func drag860(w: CGFloat, span: Double) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { g in
+                guard !stops.isEmpty else { return }
+                let f = min(max((g.location.x - 14) / w, 0), 1)
+                let m = range.lowerBound + Double(f) * span
+                dragMHz = m
+                if let near = stops.filter({ range.contains($0.mhz) })
+                    .min(by: { abs($0.mhz - m) < abs($1.mhz - m) }),
+                   near.index != lastStop {
+                    lastStop = near.index
+                    onScrub(near.index)
+                }
+            }
+            .onEnded { _ in
+                if let i = lastStop { onCommit(i) }
+                lastStop = nil
+                withAnimation(.smooth) { dragMHz = nil }
+            }
+    }
+
+    private func adjust860(_ dir: AccessibilityAdjustmentDirection) {
+        // 875 表盘无障碍调台：按 stops 顺序上下切
+        let sorted = stops.sorted { $0.mhz < $1.mhz }
+        guard let cur = sorted.min(by: { abs($0.mhz - mhz) < abs($1.mhz - mhz) }),
+              let i = sorted.firstIndex(where: { $0.index == cur.index }) else { return }
+        switch dir {
+        case .increment: if i + 1 < sorted.count { onCommit(sorted[i + 1].index) }
+        case .decrement: if i > 0 { onCommit(sorted[i - 1].index) }
+        @unknown default: break
         }
     }
 }

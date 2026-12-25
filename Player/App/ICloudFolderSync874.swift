@@ -1361,7 +1361,23 @@ struct ICloudSyncSection874: View {
     @ObservedObject private var sync = ICloudFolderSync874.shared
     @State private var picking874 = false
 
+    // 878 编译修复：body 拆命名分区，防 type-check 超时
     var body: some View {
+        Group {
+            mainSection874
+            if sync.enabled874 {
+                domainsSection874
+                statusSection874
+            }
+        }
+        .fileImporter(isPresented: $picking874, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result {
+                Task { await sync.connect874(picked: url) }
+            }
+        }
+    }
+
+    private var mainSection874: some View {
         Group {
             SettingsSection(footer: "开启后选择 iCloud Drive 中的文件夹（选本机文件夹只在本机存，不会同步到别台），各设备选同一个。同步文件放在你选的文件夹里，删掉文件夹需重新选择。直播源、播客与电台地址可能内嵌账号密码，会明文存在该文件夹中。开启后影视扫库结果走 iCloud 文件夹同步，网盘里的旧片库快照与进度/收藏文件自动停用，不会双写；关闭后恢复网盘同步。整类数据在本机为空时默认不传播清空，确认要清空到别台时点「立即同步」。", dividerInset: 16) {
                 PlainToggleRow687(title: "iCloud 同步",
@@ -1381,8 +1397,10 @@ struct ICloudSyncSection874: View {
                     }
                 }
             }
+        }
+    }
 
-            if sync.enabled874 {
+    private var domainsSection874: some View {
                 SettingsSection(title: "同步内容", dividerInset: 16) {
                     ForEach(ICSyncDomain874.allCases, id: \.rawValue) { domain in
                         PlainToggleRow687(title: domain.title874, subtitle: domain.note875, isOn: Binding(
@@ -1392,6 +1410,9 @@ struct ICloudSyncSection874: View {
                     }
                 }
 
+    }
+
+    private var statusSection874: some View {
                 SettingsSection(dividerInset: 16) {
                     PlainRow687(title: "上次同步", subtitle: statusLine874) {
                         if sync.syncing874 { ProgressView() }
@@ -1425,13 +1446,6 @@ struct ICloudSyncSection874: View {
                     .buttonStyle(.plain)
                     .disabled(sync.syncing874)
                 }
-            }
-        }
-        .fileImporter(isPresented: $picking874, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result {
-                Task { await sync.connect874(picked: url) }
-            }
-        }
     }
 
     private var statusLine874: String {

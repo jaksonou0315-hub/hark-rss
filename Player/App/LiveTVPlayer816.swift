@@ -70,66 +70,80 @@ struct LivePlayer816: View {
             }
         }
         .dynamicTypeSize(.large)
-        .alert("开播提醒", isPresented: Binding(
-            get: { reminderNote851 != nil },
-            set: { if !$0 { reminderNote851 = nil } })) {
+        .alert("开播提醒", isPresented: reminderShown851) {
             Button("知道了", role: .cancel) {}
         } message: {
             Text(reminderNote851 ?? "")
         }
-        .onAppear {
-            refreshUpcoming875()
-            engine.onStep818 = { step($0) }
-            engine.onResumeRequest818 = { playCurrent() }
-            engine.onLineChange818 = { lineIndex = $0 }
-            if currentID.isEmpty {
-                currentID = channelID; snapshot818 = store.channel(channelID); playCurrent()
-            } else if inGuide875 {
-                // 875 H13 从完整节目单返回：播放未中断就什么都不做（不重新缓冲）；
-                // 节目单里开过别的台把本台暂停了、或引擎已死，才续播/重播
-                inGuide875 = false
-                if engine.isPlaying || engine.state == .loading {
-                    // 无缝续播中，不动
-                } else if wasPlayingGuide875 {
-                    if engine.hasPlayer858 && !isFailed818 { engine.toggle() } else { playCurrent() }
-                }
-                wasPlayingGuide875 = false
-            } else if resumeOnReturn818 {
-                resumeOnReturn818 = false
-                playCurrent()   // 818 切 tab 回来重播当前频道，播放键不再假死
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .liveGuideHidden875)) { _ in
-            // 875 H13 在节目单里切 tab 离开：停播并记返回重播，不在别的 tab 后台出声
-            guard inGuide875, !engine.isPiPActive839 else { return }
-            inGuide875 = false
-            resumeOnReturn818 = engine.isPlaying || engine.state == .loading
-            engine.stop()
-        }
-        .onDisappear {
-            if inGuide875 { return }   // 875 H13 只是推入节目单，播放不中断
-            if engine.isPiPActive839 { return }   // 839 PiP 中离页不停止
-            resumeOnReturn818 = engine.isPlaying || engine.state == .loading
-            engine.stop()
-        }
+        .onAppear { playerAppear818() }
+        .onReceive(NotificationCenter.default.publisher(for: .liveGuideHidden875)) { _ in guideHidden875() }
+        .onDisappear { playerDisappear818() }
         .task { reminders839 = await LiveReminder839.reconcile875() }   // 875 H15 改时孤儿对账后读
         .onChange(of: tick818) { _, _ in refreshUpcoming875() }
         .onChange(of: currentID) { _, _ in refreshUpcoming875() }
         .onChange(of: store.programs) { _, _ in refreshUpcoming875() }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)   // 839 节目进度 30 秒推进
-                tick818 = Date()
+        .task { await tickLoop818() }
+        .onChange(of: store.channels) { _, _ in channelsChanged818() }
+    }
+
+    // 878 编译修复：body 处理逻辑拆命名函数，防 type-check 超时
+    private var reminderShown851: Binding<Bool> {
+        Binding(get: { reminderNote851 != nil },
+                set: { if !$0 { reminderNote851 = nil } })
+    }
+
+    private func playerAppear818() {
+        refreshUpcoming875()
+        engine.onStep818 = { step($0) }
+        engine.onResumeRequest818 = { playCurrent() }
+        engine.onLineChange818 = { lineIndex = $0 }
+        if currentID.isEmpty {
+            currentID = channelID; snapshot818 = store.channel(channelID); playCurrent()
+        } else if inGuide875 {
+            // 875 H13 从完整节目单返回：播放未中断就什么都不做（不重新缓冲）；
+            // 节目单里开过别的台把本台暂停了、或引擎已死，才续播/重播
+            inGuide875 = false
+            if engine.isPlaying || engine.state == .loading {
+                // 无缝续播中，不动
+            } else if wasPlayingGuide875 {
+                if engine.hasPlayer858 && !isFailed818 { engine.toggle() } else { playCurrent() }
             }
+            wasPlayingGuide875 = false
+        } else if resumeOnReturn818 {
+            resumeOnReturn818 = false
+            playCurrent()   // 818 切 tab 回来重播当前频道，播放键不再假死
         }
-        .onChange(of: store.channels) { _, _ in
-            // 818 刷新后 id 变了：按订阅+tvg+名找回同一频道；订阅被删则保留快照继续播
-            guard !currentID.isEmpty, store.channel(currentID) == nil, let snap = snapshot818 else { return }
-            if let hit = store.channels.first(where: {
-                $0.subID == snap.subID && $0.tvgID == snap.tvgID && $0.name == snap.name
-            }) {
-                currentID = hit.id; snapshot818 = hit
-            }
+    }
+
+    private func guideHidden875() {
+        // 875 H13 在节目单里切 tab 离开：停播并记返回重播，不在别的 tab 后台出声
+        guard inGuide875, !engine.isPiPActive839 else { return }
+        inGuide875 = false
+        resumeOnReturn818 = engine.isPlaying || engine.state == .loading
+        engine.stop()
+    }
+
+    private func playerDisappear818() {
+        if inGuide875 { return }   // 875 H13 只是推入节目单，播放不中断
+        if engine.isPiPActive839 { return }   // 839 PiP 中离页不停止
+        resumeOnReturn818 = engine.isPlaying || engine.state == .loading
+        engine.stop()
+    }
+
+    private func tickLoop818() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)   // 839 节目进度 30 秒推进
+            tick818 = Date()
+        }
+    }
+
+    private func channelsChanged818() {
+        // 818 刷新后 id 变了：按订阅+tvg+名找回同一频道；订阅被删则保留快照继续播
+        guard !currentID.isEmpty, store.channel(currentID) == nil, let snap = snapshot818 else { return }
+        if let hit = store.channels.first(where: {
+            $0.subID == snap.subID && $0.tvgID == snap.tvgID && $0.name == snap.name
+        }) {
+            currentID = hit.id; snapshot818 = hit
         }
     }
 
