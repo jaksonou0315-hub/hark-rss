@@ -3074,7 +3074,8 @@ struct ReaderView: View {
         .task(id: PrefetchID588(chapter: chapterIndex, page: page, key: options.processKey)) {
             schedulePrefetch588()
         }
-        .sheet(isPresented: $showChapters) { chapterSheet.environment(\.colorScheme, .light).preferredColorScheme(.light).presentationBackground { MYZSheetGlassBackground(tint: Ink.surface.opacity(0.35), backing849: Ink.surface.opacity(0.92)) }   // 849 目录墨字钉纸色实衬+浅色标题 }
+        // 849 目录墨字钉纸色实衬+浅色标题
+        .sheet(isPresented: $showChapters) { chapterSheet.environment(\.colorScheme, .light).preferredColorScheme(.light).presentationBackground { MYZSheetGlassBackground(tint: Ink.surface.opacity(0.35), backing849: Ink.surface.opacity(0.92)) } }
         .sheet(isPresented: $showTranslate) { translateSheet.presentationBackground { MYZSheetGlassBackground(tint: Color.black.opacity(0.30)) } }
         .sheet(isPresented: $showCruise) { cruiseSheet.presentationBackground { MYZSheetGlassBackground(tint: Color.black.opacity(0.30)) } }
     }
