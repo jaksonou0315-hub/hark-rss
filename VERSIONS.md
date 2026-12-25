@@ -1,3 +1,7 @@
+## 1.23.854 (1039) rerun
+
+- 854 构建 run 51759670793 因 runner 未取得任务（基础设施）取消，rerun 标记重触发构建，代码不变。
+
 ## 1.23.849 (1034)
 
 - 849 全应用查 843 同类深底黑字/浅底白字弹窗并修复（本地攒批不出包，叠加848，用户问「还有其他的地方有吗」）。三路枚举全部 sheet/popover/菜单壳（影视来源设置直播Jing/音乐电台播客有声书/电子书漫画阅读器）。真问题修复：①直播源添加编辑外层 preferred dark 与843浅玻璃壳反向（胶囊/指示条深色解析小面积深底黑字）改 light；②漫画阅读器翻译/巡航白字压黑30%清玻璃透白页发糊，MYZSheetGlassBackground 加实色衬（黑72%），目录墨字加纸色92%衬+钉浅色标题；③应用到所有书 popover 白字无底改深色呈现底+preferred dark；④电子书全文搜索夜间主题标题白字压奶油底，整页钉 light；⑤更换歌手照片深海军蓝底靠浅色歌手照环境变黑字，appBackground/glassPage 共用壳钉 dark 环境+preferred（连带媒体库文件夹/待确认匹配/在线字幕/有声书四表单等深底弹窗全自钉，不再靠呈现页救场）；⑥移到分类白字格无底钉深底海军蓝呈现底；⑦文件夹类型弹窗零钉死钉浅底深字+白88%呈现底；⑧musicSheetGlass 白字玻璃钉 preferred dark（影视竖屏侧面板/专辑长按）；⑨选目录白底补呈现底白；⑩阅读器目录/操作与显示/手动匹配/扫描详情深底钉深色（部分为退役死代码同修防复活）。查过没问题：SourceSheet全家、MusicSheet552 glass787/白/奶油分支、播客奶油全线、电台深底、设置白底全线（无sheet）、Jing深底、电子书奶油菜单、漫画纸底菜单、系统 alert/confirmation/Menu。改动 Glass/CategorySheet/FolderKind/MusicSheetStyle/DriveFolderPicker/LiveTVViews816/MYZComicApp/YUEBookSearch/ReadingComicReader/ReadingComicTools/ReadingSeries/ReadingImport/project.yml/VERSIONS.md。未编译未真机验，攒批不出包。验收：直播源表单胶囊浅底深字、漫画白页翻译巡航白字清晰目录墨字清晰、应用到所有书深底白字、夜间全文搜索标题深字、浅色歌手照更换照片白字、白页移到分类/文件夹类型/侧面板字色清晰。
