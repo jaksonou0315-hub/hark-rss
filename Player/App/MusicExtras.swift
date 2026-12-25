@@ -164,6 +164,25 @@ final class MusicUserData: ObservableObject {
                        playlists: playlists.map { var p = $0; p.tracks = p.tracks.compactMap(out); return p })
     }
 
+    /// 874 iCloud 文件夹同步逐条合并后的结果整表写入（本机独有条目调用方已保留）
+    func applySync874(favorites newFavorites: [String], playlists newPlaylists: [MusicPlaylist]) {
+        guard newFavorites != favorites || newPlaylists != playlists else { return }
+        favorites = newFavorites
+        playlists = newPlaylists
+        changed(sync: false)
+    }
+
+    /// 875 manual 域：最近播放 / 播放次数 / 播放记录合并结果整表写入
+    /// （本机无身份源条目调用方已保留；同 applySync874 口径落盘不回声）
+    func applySync875(recent newRecent: [String], plays newPlays: [String: Int],
+                      playLog newPlayLog: [MusicPlayMark]) {
+        guard newRecent != recent || newPlays != plays || newPlayLog != playLog else { return }
+        recent = newRecent
+        plays = newPlays
+        playLog = newPlayLog
+        changed(sync: false)
+    }
+
     /// The newer side wins as a whole; entries that can't sync (Emby / Jellyfin, share links) stay on this device.
     func importState(_ r: MusicUserState, _ inKey: (String) -> String?, _ out: (String) -> String?) {
         guard r.updatedAt > updatedAt else { return }
@@ -883,19 +902,30 @@ final class MusicResume: ObservableObject {
     static let shared = MusicResume(file: AudiobookStore.dir.appendingPathComponent("resume.json"))
     static let podcasts = MusicResume(file: PodcastStore.dir.appendingPathComponent("resume.json"))
     struct Entry: Codable { var pos: Double; var dur: Double; var at: Date }
-    private struct Saved: Codable { var items: [String: Entry]; var last: [String: String] }
+    private struct Saved: Codable {
+        var items: [String: Entry]
+        var last: [String: String]
+        /// 875 清除墓碑（旧存档没有这个键，解码为 nil）
+        var cleared: [String: Date]? = nil
+    }
     /// 1.23.28：不用 @Published。播放中每 5 秒的定时保存不通知界面（否则书架、书页每 5 秒重绘，长按菜单会乱跳），
     /// 只有换集、标记已听完、清除位置这类变化才通知
     private(set) var items: [String: Entry] = [:]
     /// 专辑（书）→ 最近听的那一集
     private(set) var last: [String: String] = [:]
+    /// 875 清除进度 / 标记未听的墓碑：id → 清除时间。单独存，不塞进 items——
+    /// items 里有条目会被判「收听中」、at 会顶「最近收听」，墓碑不能污染这两处。
+    /// 同步时带真实清除时间进 LWW，别台旧进度不会把已清的写回来（仿 Resume 的 ms=0 墓碑）。
+    private(set) var cleared875: [String: Date] = [:]
     private var saveTask: Task<Void, Never>?
     private let file: URL
 
     private init(file: URL) {
         self.file = file
         Self.splitLegacy()
-        if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: d) { items = s.items; last = s.last }
+        if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
+            items = s.items; last = s.last; cleared875 = s.cleared ?? [:]
+        }
     }
 
     /// 旧版本有声书和播客的进度在同一个 Music/resume.json：拆成两份（一次，旧文件留着）
@@ -947,6 +977,7 @@ final class MusicResume: ObservableObject {
         let visible = !quiet || last[t.albumKey] != t.id || items[t.id] == nil
             || wasDone != (newEntry.dur > 0 && newEntry.dur - newEntry.pos < 20)
         if visible { notify() }
+        cleared875[t.id] = nil   // 875 又听了，清除墓碑作废
         items[t.id] = newEntry
         last[t.albumKey] = t.id
         persist()
@@ -961,6 +992,7 @@ final class MusicResume: ObservableObject {
         if e.dur > 0, e.dur - e.pos < 20 { e.pos = 0 }
         if e.dur <= 0, let d = t.duration { e.dur = d }
         e.at = Date()
+        cleared875[t.id] = nil   // 875
         items[t.id] = e
         last[t.albumKey] = t.id
         persist()
@@ -970,7 +1002,10 @@ final class MusicResume: ObservableObject {
         if !pods.isEmpty { Self.podcasts.reset(pods) }
         let mine = ids.filter { !pods.contains($0) }
         guard !mine.isEmpty else { return }
-        notify(); for i in mine { items[i] = nil }; persist()
+        notify()
+        let now875 = Date()
+        for i in mine { items[i] = nil; cleared875[i] = now875 }   // 875 留墓碑，同步时别台旧进度不复活
+        persist()
     }
     /// 书改名后，「最近听到哪一集」跟着换 key
     func moveBook(_ old: String, to new: String) {
@@ -990,9 +1025,35 @@ final class MusicResume: ObservableObject {
         notify()
         for t in mine {
             let d = max(1, t.duration ?? items[t.id]?.dur ?? 1)
+            cleared875[t.id] = nil   // 875
             items[t.id] = Entry(pos: d, dur: d, at: Date())
         }
         persist()
+    }
+
+    /// 875 iCloud 同步合并结果写入：逐条 LWW（at 不比本地条目/墓碑新就跳过，
+    /// 本机自己的条目回写也靠这条挡住，不空通知）。entry 为 nil = 别台清除了进度。
+    /// albumKey 有值时顺带更新「最近一集」（只在不比现有最近一集旧时）。
+    func applySync875(_ changes: [(id: String, entry: Entry?, at: Date, albumKey: String?)]) {
+        var hit = false
+        for c in changes {
+            let localAt = max(items[c.id]?.at ?? .distantPast, cleared875[c.id] ?? .distantPast)
+            guard c.at > localAt else { continue }
+            if let e = c.entry {
+                items[c.id] = e
+                cleared875[c.id] = nil
+                if let ak = c.albumKey {
+                    let curAt = last[ak].flatMap { items[$0]?.at } ?? .distantPast
+                    if e.at >= curAt { last[ak] = c.id }
+                }
+            } else {
+                items[c.id] = nil
+                cleared875[c.id] = c.at
+                for (k, v) in last where v == c.id { last[k] = nil }
+            }
+            hit = true
+        }
+        if hit { notify(); persist() }
     }
 
     /// A7 歌换了位置（新 id）：续播位置和「最近一集」跟着换
@@ -1001,6 +1062,7 @@ final class MusicResume: ObservableObject {
         var hit = false
         for (o, n) in map where o != n {
             if let e = items.removeValue(forKey: o) { if items[n] == nil { items[n] = e }; hit = true }
+            if let c = cleared875.removeValue(forKey: o) { if cleared875[n] == nil { cleared875[n] = c }; hit = true }
         }
         for (k, v) in last { if let n = map[v] { last[k] = n; hit = true } }
         if hit { persist(); notify() }
@@ -1010,12 +1072,12 @@ final class MusicResume: ObservableObject {
     func flushNow() {
         guard saveTask != nil else { return }
         saveTask?.cancel(); saveTask = nil
-        if let d = try? JSONEncoder().encode(Saved(items: items, last: last)) { try? d.write(to: file, options: .atomic) }
+        if let d = try? JSONEncoder().encode(Saved(items: items, last: last, cleared: cleared875.isEmpty ? nil : cleared875)) { try? d.write(to: file, options: .atomic) }
     }
 
     private func persist() {
         saveTask?.cancel()
-        let s = Saved(items: items, last: last)
+        let s = Saved(items: items, last: last, cleared: cleared875.isEmpty ? nil : cleared875)
         let url = file
         saveTask = Task.detached(priority: .utility) {
             try? await Task.sleep(nanoseconds: 1_000_000_000)

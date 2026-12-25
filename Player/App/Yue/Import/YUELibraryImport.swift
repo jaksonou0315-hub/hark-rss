@@ -20,27 +20,40 @@ extension YUELibrary {
         YUEBookFormat(fileExtension: url.pathExtension) != nil
     }
 
-    /// 统一导入：立即返回；同步阶段复制源文件（安全作用域 URL 只在此期间有效），后台解析，主线程写入书库。
-    /// 同名同大小的文件视为重复，跳过。
+    /// 统一导入：立即返回。C路859 复制也移后台（原同步 stage 在主线程复制大文件冻界面）：
+    /// 先把 importingCount 顶上显进度，安全作用域在后台复制期间逐个开/关，
+    /// 后台解析，主线程写入书库。同名同大小的文件视为重复，跳过。
     func importBooks(_ urls: [URL]) {
-        var staged: [YUEStagedImport] = []
-        var failures: [String] = []
-        for url in urls {
-            let name = url.lastPathComponent
-            guard Self.isSupported(url) else {
-                failures.append("\(name)：不支持的格式（仅 txt / epub / pdf）")
-                continue
-            }
-            do { staged.append(try Self.stage(url)) } catch {
-                failures.append("\(name)：\(error.localizedDescription)")
-            }
-        }
-        guard !staged.isEmpty || !failures.isEmpty else { return }
-        importingCount += staged.count
-        let files = staged
-        let initialFailures = failures
+        let supported = urls.filter { Self.isSupported($0) }
+        var failures: [String] = urls.filter { !Self.isSupported($0) }
+            .map { "\($0.lastPathComponent)：不支持的格式（仅 txt / epub / pdf）" }
+        guard !supported.isEmpty || !failures.isEmpty else { return }
+        importingCount += supported.count   // 进度先行：复制+解析全程 importingCount>0
 
         Task {
+            // 后台复制（stage 为 nonisolated，安全作用域在复制线程内开/关）
+            let stagedResult: ([YUEStagedImport], [String]) = await Task.detached(priority: .userInitiated) {
+                var ok: [YUEStagedImport] = []
+                var bad: [String] = []
+                for url in supported {
+                    do { ok.append(try Self.stage(url)) } catch {
+                        bad.append("\(url.lastPathComponent)：\(error.localizedDescription)")
+                    }
+                }
+                return (ok, bad)
+            }.value
+            let files = stagedResult.0
+            failures += stagedResult.1
+            // 复制失败的先扣回进度，剩下的在解析循环里逐个扣
+            importingCount = max(0, importingCount - stagedResult.1.count)
+            let initialFailures = failures
+            if files.isEmpty {
+                lastImportMessage = "失败 \(initialFailures.count) 个：" + initialFailures.joined(separator: "；")
+                importError = initialFailures.joined(separator: "\n")
+                NotificationCenter.default.post(name: .yueDidImport, object: nil,
+                                                userInfo: ["message": lastImportMessage ?? "", "titles": [String]()])
+                return
+            }
             var seen = Set(books.compactMap(\.sourceKey))
             var titles: [String] = []
             var importedIDs: [UUID] = []
@@ -142,8 +155,8 @@ extension YUELibrary {
         }
     }
 
-    /// 复制到 tmp/Yue/<uuid>/<原文件名>（保留文件名，作为后备书名）
-    private static func stage(_ url: URL) throws -> YUEStagedImport {
+    /// 复制到 tmp/Yue/<uuid>/<原文件名>（保留文件名，作为后备书名）。nonisolated 供后台复制。
+    nonisolated private static func stage(_ url: URL) throws -> YUEStagedImport {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let fm = FileManager.default
@@ -164,7 +177,7 @@ extension YUELibrary {
     }
 
     /// 系统 Inbox 拷贝（旧式「用阅打开」）与本 App 临时文件，导入后删除
-    private static func isDisposable(_ url: URL) -> Bool {
+    nonisolated private static func isDisposable(_ url: URL) -> Bool {
         let path = url.resolvingSymlinksInPath().path
         let tmp = YUEFileLocations.temp.resolvingSymlinksInPath().path
         return path.contains("/Documents/Inbox/") || path.hasPrefix(tmp)

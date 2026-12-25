@@ -66,8 +66,8 @@ struct SourcesView: View {
                                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                     Spacer()
-                                    if !s.isLoggedIn {
-                                        Text("未登录").font(.caption2.weight(.medium)).foregroundStyle(.orange).padding(.horizontal, 8).padding(.vertical, 4).background(Color.orange.opacity(0.14), in: Capsule())
+                                    if !s.isLoggedIn || pendingLogin875(s) {
+                                        Text(pendingLogin875(s) ? "待登录" : "未登录").font(.caption2.weight(.medium)).foregroundStyle(.orange).padding(.horizontal, 8).padding(.vertical, 4).background(Color.orange.opacity(0.14), in: Capsule())
                                     }
                                     Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                                 }
@@ -140,6 +140,13 @@ struct SourcesView: View {
     // MARK: - 762 服务器主页新设计（710 基础上大标题状态句/空状态两卡/单台卡状态胶囊/虚线添加卡，真实功能全保留）
     private var serverList710: [MediaSource] { store.sources.filter { $0.kind.isMediaServer } }
 
+    /// 875 待登录占位源：smb/webdav/cd2 的 isLoggedIn 恒 true，靠同步占位
+    /// 标记或「有账号没密码」判断（账号密码都空的访客源不误报）
+    private func pendingLogin875(_ s: MediaSource) -> Bool {
+        [.smb, .webdav, .cd2].contains(s.kind)
+            && (s.extra["icsync875placeholder"] == "1"
+                || (s.password.isEmpty && !s.username.isEmpty))
+    }
     private func brokenReason710(_ s: MediaSource) -> String? {
         if let r = broken710[s.id] { return r }
         if !s.isLoggedIn { return "登录已失效，点进去重新登录" }

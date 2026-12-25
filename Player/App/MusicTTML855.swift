@@ -1,6 +1,5 @@
 import Foundation
 
-// 856 rerun：run 51764389842 runner 未取得任务（基础设施），重触发构建，代码不变。
 /// 855 TTML 歌词（Apple Music 逐字 TTML 为主，兼容普通行级 TTML）→ 增强 LRC，
 /// 喂现有 Lyrics.parse，逐字点亮 / 翻译第二行都走原有渲染，不改播放页。
 /// 入口在 Lyrics.parse：文本像 TTML 才转，转不出（不是 TTML / 无歌词行）返回 nil 原样走 LRC。

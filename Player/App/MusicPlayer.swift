@@ -1094,9 +1094,22 @@ final class MusicPlayer: ObservableObject {
     private func loadLyrics(_ tr: MusicTrack, asset: AVURLAsset?) {
         guard lyricsFor != tr.id, !RadioStore.isRadio(tr), !PodcastStore.isPodcast(tr) else { return }
         lyricsFor = tr.id
-        lyrics = []
         lyricsNote = nil
-        if let c = Lyrics.cached(tr.id) { lyrics = Lyrics.parse(c); return }
+        // 857：同名 .ttml 是用户新放进来的，旧歌词缓存（多为之前缓存的 LRC）不能挡住它；
+        // 缓存本身已是 TTML 时照常用缓存。抓取失败时回退旧缓存（见下方 guard）。
+        let staleCache857 = Lyrics.cached(tr.id)
+        if let c = staleCache857, tr.lyrics?.ext != "ttml" || c.prefix(2000).contains("<tt") {
+            lyrics = Lyrics.parse(c); return
+        }
+        // C路857 回退完整：绕缓存抓 TTML 期间先显旧缓存不闪空；且同一 TTML 文件
+        // 抓取/解析失败后 24 小时内不再每播重抓（文件 id 变了才重试）。
+        if let c = staleCache857 { lyrics = Lyrics.parse(c) } else { lyrics = [] }
+        if let f = tr.lyrics, f.ext == "ttml",
+           let failAt = UserDefaults.standard.object(forKey: "lyrics.ttmlFail857.\(tr.id)") as? Date,
+           UserDefaults.standard.string(forKey: "lyrics.ttmlFailFile857.\(tr.id)") == f.id,
+           Date().timeIntervalSince(failAt) < 86_400 {
+            return
+        }
         lyricsLoading = true
         let id = tr.id
         Task { @MainActor in
@@ -1122,10 +1135,30 @@ final class MusicPlayer: ObservableObject {
                 if let ly = await MusicTagReader.read(p, tr.file)?.lyrics, !ly.trimmed.isEmpty { text = ly }
             }
             // 在线歌词只在用户点「在线搜索歌词」时查
-            guard let text, !text.trimmed.isEmpty else { return }
+            // C路857 校验后才替换：抓到的文本须真解析出歌词行（损坏 TTML 会被
+            // Lyrics.parse 当纯文本 XML 标签行），解析为空不覆盖旧缓存、不闪空。
+            let parsed857 = text.flatMap { $0.trimmed.isEmpty ? nil : Lyrics.parse($0) }
+            guard let text, let parsed857, !parsed857.isEmpty,
+                  !Self.isBrokenTTML857(text) else {
+                if tr.lyrics?.ext == "ttml" {
+                    UserDefaults.standard.set(Date(), forKey: "lyrics.ttmlFail857.\(id)")
+                    UserDefaults.standard.set(tr.lyrics?.id, forKey: "lyrics.ttmlFailFile857.\(id)")
+                }
+                if let c = staleCache857, self.lyricsFor == id { self.lyrics = Lyrics.parse(c) }
+                return
+            }
             Lyrics.store(id, text)
-            if self.lyricsFor == id { self.lyrics = Lyrics.parse(text) }
+            UserDefaults.standard.removeObject(forKey: "lyrics.ttmlFail857.\(id)")
+            UserDefaults.standard.removeObject(forKey: "lyrics.ttmlFailFile857.\(id)")
+            if self.lyricsFor == id { self.lyrics = parsed857 }
         }
+    }
+
+    /// C路857 像 TTML 却转不出增强 LRC = 损坏/空 TTML，不能当歌词存
+    static func isBrokenTTML857(_ text: String) -> Bool {
+        let head = text.prefix(2048)
+        guard head.contains("<tt"), head.contains("ttml") || text.contains("itunes:key") else { return false }
+        return TTMLLyrics855.toEnhancedLRC(text) == nil
     }
 
     /// 用户点了才在线找歌词（自定义接口 → LRCLIB），找到就替换现在的
@@ -1147,7 +1180,8 @@ final class MusicPlayer: ObservableObject {
             let text = await MusicOnline.lyrics(tr)
             guard self.current?.id == id else { return }
             self.lyricsLoading = false
-            guard let text, !text.trimmed.isEmpty else {
+            guard let text, !text.trimmed.isEmpty, !Self.isBrokenTTML857(text),
+                  !Lyrics.parse(text).isEmpty else {
                 self.lyricsNote = "没有在线找到这首的歌词"
                 MusicToast851.shared.show("没有在线找到这首的歌词")
                 return
@@ -1167,6 +1201,8 @@ final class MusicPlayer: ObservableObject {
     }
     /// 刮削页选中的歌词：存缓存，正在放这首就立刻换上
     func setLyrics(_ trackId: String, _ text: String) {
+        // C路857 刮削选中的损坏 TTML 不毁已有缓存
+        guard !Self.isBrokenTTML857(text), !Lyrics.parse(text).isEmpty else { return }
         Lyrics.store(trackId, text)
         if let tr = (current?.id == trackId ? current : nil) ?? MusicStore.shared.tracks.first(where: { $0.id == trackId }) {
             Self.saveLyricsToDrive(tr, text)

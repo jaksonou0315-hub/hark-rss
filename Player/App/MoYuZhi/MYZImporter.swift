@@ -95,6 +95,8 @@ struct Book: Codable, Identifiable, Hashable {
     var bangumiID: Int?
     var score: Double?
     var coverVersion: Int?             // 换封面时 +1，让界面重新读封面文件
+    /// 875 同步稳定键「原文件名|字节数」（导入时记录）；旧数据为 nil，同步时按书名/大小/页数兜底并写回
+    var sourceKey875: String? = nil
 
     var pageCount: Int { chapters.reduce(0) { $0 + $1.pages.count } }
     var isSingleChapter: Bool { chapters.count <= 1 }
@@ -443,6 +445,13 @@ enum Importer {
             case .images:
                 fatalError("handled above")
             }
+            // 875 同步稳定键：原文件名|字节数（文件夹按内容总字节数）
+            if format == .folder {
+                book.sourceKey875 = url.lastPathComponent + "|" + String(directorySize(url))
+            } else {
+                let sz = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                book.sourceKey875 = url.lastPathComponent + "|" + String(sz)
+            }
             // CBZ/CBR/文件夹里的 ComicInfo.xml
             if let info = ComicInfo.find(in: pagesDir) { info.apply(to: &book); try? FileManager.default.removeItem(at: info.url) }
             report("生成封面…", 0.95)
@@ -472,6 +481,9 @@ enum Importer {
         }
         var book = Book(id: id, title: title, format: .images, source: source,
                         chapters: [Chapter(index: 0, title: "全卷", pages: refs)])
+        // 875 同步稳定键：散图按 张数|总字节数|首图名（sorted 顺序稳定）
+        let total875 = sorted.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        book.sourceKey875 = "images|\(sorted.count)|\(total875)|" + (sorted.first?.lastPathComponent ?? "")
         makeCover(for: book)
         book.bytes = directorySize(dir)
         return book

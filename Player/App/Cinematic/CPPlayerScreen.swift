@@ -111,6 +111,8 @@ struct CPPlayerScreen: View {
                     .rotationEffect(.degrees(Double(vm.moreState840.rotation)))
                     .position(x: geometry.size.width / 2, y: geometry.size.height / 2 + swipeY)
 
+                if let c = vm.controller { PipPlaceholder873(c: c) }   // 873 PiP 接管时主画面占位，不双画面
+
                 gestureLayer
                     .ignoresSafeArea()
 

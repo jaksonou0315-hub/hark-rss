@@ -56,7 +56,7 @@ struct ReadingChannel790: View {
             Group {
                 if visitedEbook {
                     YUEEbookChannel()
-                        .hidden854(mode != .ebook)   // 850 隐藏树退出渲染，状态保活不变
+                        .hidden854(mode != .ebook)   // 850/C路 隐藏树停活不卸载，状态保活不变（见 Glass.hidden854）
                         .allowsHitTesting(mode == .ebook)
                         .accessibilityHidden(mode != .ebook)
                 }

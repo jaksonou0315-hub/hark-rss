@@ -9,17 +9,20 @@ final class StreamProbe: ObservableObject {
     enum Health839: Equatable {
         case ok(Int)          // 毫秒
         case dead
-        var isDead: Bool { self == .dead }
+        case unknown          // C路848 RTSP/UDP 等非 HTTP 线路测不了≠不可用（VLC 能播），不误标红
+        // C路Low 死代码删：isDead 全工程无调用
         var label: String {
             switch self {
             case .ok(let ms): return "\(ms)ms"
             case .dead: return "不可用"
+            case .unknown: return "不可测"
             }
         }
         var color: Color {
             switch self {
             case .ok(let ms): return ms < 400 ? .green : (ms < 1200 ? .orange : .red)
             case .dead: return .red
+            case .unknown: return .gray
             }
         }
     }
@@ -39,25 +42,35 @@ final class StreamProbe: ObservableObject {
         if urls.isEmpty { return .dead }
         var best: Int? = nil
         var allMeasured = true
+        var anyUnknown = false
         for u in urls {
             switch results839[u] {
             case .ok(let ms): best = min(best ?? ms, ms)
             case .dead: break
+            case .unknown: anyUnknown = true
             case nil: allMeasured = false
             }
         }
         if let best { return .ok(best) }
+        // C路848：有不可测线路（RTSP 等）时不能断言全不可用
+        if anyUnknown { return .unknown }
         return allMeasured ? .dead : nil
     }
 
     func request(_ url: URL, force: Bool = false) {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
-            results839[url] = .dead; return
+            results839[url] = .unknown; return   // C路848 RTSP/UDP/RTP 等不标不可用
         }
         if inflight839.contains(url) || queued848.contains(url) { return }
         if !force, let t = stamps839[url], Date().timeIntervalSince(t) < 60 { return }
         queued848.insert(url)
         if force { queue848.insert(url, at: 0) } else { queue848.append(url) }
+        // C路848 队列上限：快速滑过上千卡片时旧请求堆积无上限，封顶 120 丢最旧的非强制项
+        // （卡片再次出现会重新 request），强制测速在队首不受影响。
+        while queue848.count > 120 {
+            let dropped = queue848.removeLast()
+            queued848.remove(dropped)
+        }
         pump848()
     }
 
@@ -72,6 +85,11 @@ final class StreamProbe: ObservableObject {
                 self.inflight839.remove(url)
                 self.stamps839[url] = Date()
                 self.results839[url] = h
+                // C路848 结果表封顶：超 2000 条清掉最旧一半，防长会话无限涨
+                if self.results839.count > 2000 {
+                    let old = self.stamps839.sorted { $0.value < $1.value }.prefix(1000).map(\.key)
+                    for k in old { self.results839[k] = nil; self.stamps839[k] = nil }
+                }
                 self.pump848()
             }
         }
@@ -100,8 +118,8 @@ final class StreamProbe: ObservableObject {
     }
 
     private nonisolated static func probe839(_ url: URL) async -> Health839 {
-        let start = Date()
-        func ms() -> Int { max(1, Int(Date().timeIntervalSince(start) * 1000)) }
+        let start = DispatchTime.now().uptimeNanoseconds   // 单调时钟，改系统时间不影响测速
+        func ms() -> Int { max(1, Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)) }
         var req = URLRequest(url: url, timeoutInterval: 6)
         req.httpMethod = "HEAD"
         req.setValue("HarkPlayer/1.23", forHTTPHeaderField: "User-Agent")

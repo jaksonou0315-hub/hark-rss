@@ -38,6 +38,7 @@ final class PlayerController: NSObject, ObservableObject {
     @Published var videoQuality: VideoQuality?
     let pipBox = SamplePiP()
     @Published var pipActive = false
+    @Published var pipFrozen875 = false   // 875 H18 小窗静帧明说
     private var didBadge = false
     let request: PlayRequest
     var videoView: UIView { engine.view }
@@ -722,10 +723,14 @@ final class PlayerController: NSObject, ObservableObject {
         p.skipBy = { [weak self] s in self?.skip(Int32(s)) }
         p.duration = { [weak self] in Double(self?.lengthMs ?? 0) / 1000 }
         p.current = { [weak self] in Double(self?.timeMs ?? 0) / 1000 }
-        p.onState = { [weak self] on in self?.pipActive = on }
+        p.onState = { [weak self] on in self?.pipActive = on; if !on { self?.pipFrozen875 = false } }
+        p.onFrozen875 = { [weak self] f in self?.pipFrozen875 = f }
         // MPV draws through Metal, which iOS stops in the background: copying the view gives a frozen picture.
         // Ask the engine for the decoded frame instead (mpv screenshot-raw), off the main thread.
-        p.frameSource = { [weak self] in self?.engine.pipFrame() }
+        // 875 H17 直接捕获 engine：后台队列经 controller（主 actor）取 engine 是竞态
+        let eng875 = engine
+        p.frameSource = { eng875.pipFrame() }
+        p.videoSize = { eng875.videoDims }   // 873 小窗比例按视频真实宽高
         p.attach(to: videoView, auto: UserDefaults.standard.object(forKey: "av.pipAuto") as? Bool ?? true)
     }
     func stop() {
@@ -773,6 +778,28 @@ struct VideoSurface: UIViewRepresentable {
     let view: UIView
     func makeUIView(context: Context) -> VideoHost { VideoHost(view) }
     func updateUIView(_ uiView: VideoHost, context: Context) { uiView.setNeedsLayout() }
+}
+
+/// 873 PiP 小窗接管时主画面占位（引擎继续喂帧给小窗不能停，UI 不再双画面同播）；影视/影院两播放页共用
+struct PipPlaceholder873: View {
+    @ObservedObject var c: PlayerController
+    var body: some View {
+        if c.pipActive {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                VStack(spacing: 10) {
+                    Image(systemName: "pip").font(.system(size: 34)).foregroundStyle(.white.opacity(0.7))
+                    // 875 字号锁定固定值；静帧明说不假装小窗有画面
+                    Text(c.pipFrozen875 ? "画中画播放中（小窗为静帧）" : "画中画播放中")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                    Text(c.pipFrozen875 ? "当前内核后台取不到画面，声音继续播放；点小窗可回到这里" : "点小窗可回到这里")
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
+                        .multilineTextAlignment(.center).padding(.horizontal, 32)
+                }
+            }.allowsHitTesting(false)
+            .dynamicTypeSize(.large)   // 875 字号锁定
+        }
+    }
 }
 
 struct PlayerView: View {
@@ -838,6 +865,7 @@ struct PlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoSurface(view: c.videoView).ignoresSafeArea().offset(y: swipeY)
+            PipPlaceholder873(c: c)   // 873 PiP 小窗接管时主画面留占位，不再双画面同播
             if swipeY < -20 {
                 VStack { Spacer()
                     Label(c.nextRequest == nil ? "没有下一集了" : (swipeY < -120 ? "松手播放下一集" : "上滑播放下一集"), systemImage: "chevron.up")

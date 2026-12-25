@@ -584,6 +584,25 @@ enum MYZBridge {
         ids.remove(b.id)
     }
 
+    /// 875 reading 域：隐藏表合并结果全量应用（本机无身份源条目调用方已保留）
+    static func applyHidden875(_ newHidden: Set<String>) {
+        guard newHidden != hidden else { return }
+        hidden = newHidden
+        UserDefaults.standard.set(Array(hidden), forKey: "myz.hidden")
+        resync()
+    }
+
+    /// 875 reading 域：手动覆盖表合并结果全量应用（本机无身份源条目调用方已保留）
+    static func applyOverlays875(_ newOverlays: [String: MYZOverlay]) {
+        let cleaned = newOverlays.filter { !$0.value.isEmpty }
+        guard cleaned != overlays else { return }
+        overlays = cleaned
+        if let d = try? JSONEncoder().encode(overlays) {
+            UserDefaults.standard.set(d, forKey: "myz.overlays")
+        }
+        resync()
+    }
+
     /// 1.23.439 从源文件删除网盘漫画：走 ReadDeleteCenter，网盘上的文件一起删，
     /// 删完 removeBook 后 ReadingStore 变化触发 resync，漫画页面自动去掉这本
     static func deleteSource(_ b: Book) {

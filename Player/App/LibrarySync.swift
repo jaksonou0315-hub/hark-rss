@@ -350,7 +350,70 @@ final class LibrarySync: ObservableObject {
         return w.first { inLib.contains($0.id) } ?? w.first
     }
 
-    func noteLibraryChange() { libDirty = true }
+    // MARK: 875E iCloud 门控
+    // iCloud 文件夹同步开启且对应域开时，老网盘办法的对应部分停用防双写；
+    // iCloud 未开启（或没选文件夹）时全部为 false，下面的老路径原样走。
+    private var icloudOn875: Bool {
+        // H3：只看 bookmark 会在文件夹被删/授权失效时把老同步也停掉、
+        // 两边都不工作；连不上就恢复老网盘同步兜底并在设置页明说
+        let ic = ICloudFolderSync874.shared
+        return ic.enabled874 && ic.hasFolder874 && !ic.folderBroken874
+    }
+    /// H3 单开一域时另一半暂停的明说（设置页小字）
+    var pausedNote875: String? {
+        let ic = ICloudFolderSync874.shared
+        guard ic.enabled874, ic.hasFolder874 else { return nil }
+        if ic.folderBroken874 {
+            return "iCloud 同步文件夹连不上，已暂时恢复网盘快照同步；重新选择文件夹后自动切回。"
+        }
+        var paused: [String] = []
+        if marksViaICloud875 != musicRecentViaICloud875 {
+            paused.append(marksViaICloud875 ? "音乐最近播放" : "音乐收藏与歌单")
+        }
+        if libViaICloud875 != resumeViaICloud875 {
+            paused.append(libViaICloud875 ? "播放进度（网盘）" : "影视扫库（网盘）")
+        }
+        guard !paused.isEmpty else { return nil }
+        return "只开了一部分 iCloud 同步内容：\(paused.joined(separator: "、"))暂时暂停同步，避免新旧两套互相覆盖；把对应内容也打开即可恢复。"
+    }
+    /// 影视扫库走 iCloud（ICSync875E）：网盘 library-snapshot 停写停读
+    private var libViaICloud875: Bool {
+        icloudOn875 && ICloudFolderSync874.shared.domainEnabled874(.library)
+    }
+    /// 播放进度走 iCloud progress 域：user-state 的 resume 停写停读
+    private var resumeViaICloud875: Bool {
+        icloudOn875 && ICloudFolderSync874.shared.domainEnabled874(.progress)
+    }
+    /// 影视收藏/待看/已看 + 音乐收藏/歌单走 iCloud favorites 域
+    private var marksViaICloud875: Bool {
+        icloudOn875 && ICloudFolderSync874.shared.domainEnabled874(.favorites)
+    }
+    /// 音乐最近播放走 iCloud manual 域
+    private var musicRecentViaICloud875: Bool {
+        icloudOn875 && ICloudFolderSync874.shared.domainEnabled874(.manual)
+    }
+    /// 音乐收藏/歌单与最近同在 MusicUserState 一个整表新者胜结构里，
+    /// 任一走 iCloud 就整段停用老办法（写空字段会把没开 iCloud 的设备
+    /// 整表冲掉）；两域都开走 iCloud、都关走网盘，单开一域时另一半
+    /// 暂停同步但绝不写坏数据
+    private var musicViaICloud875: Bool { marksViaICloud875 || musicRecentViaICloud875 }
+    /// user-state 全部内容都已走 iCloud：整个文件停写停读
+    private var userStateViaICloud875: Bool {
+        resumeViaICloud875 && marksViaICloud875 && musicRecentViaICloud875
+    }
+
+    func noteLibraryChange() {
+        libDirty = true
+        // 875E：片库变化（含扫库落盘）防抖推 iCloud；扫描/匹配中途不推，
+        // 扫完由 start875E 的 scanning 观察者补推
+        if libViaICloud875 {
+            ICloudFolderSync874.shared.start875E()
+            let lib = LibraryStore.shared
+            if !lib.scanning && !lib.matching {
+                ICloudFolderSync874.shared.schedulePush874(delay: 5)
+            }
+        }
+    }
     func noteMusicChange() { userDirty = true }
 
     private func setStatus(_ s: String) {
@@ -390,6 +453,10 @@ final class LibrarySync: ObservableObject {
 
     /// 设置 › 立即同步
     func syncNow() async {
+        // 875E：走 iCloud 的部分一并立即同步，老办法只跑没被门控的部分
+        if libViaICloud875 || resumeViaICloud875 || marksViaICloud875 || musicRecentViaICloud875 {
+            await ICloudFolderSync874.shared.syncNow874()
+        }
         await pullAll(force: true)
         libDirty = true; userDirty = true
         await pushDue(final: true, ignoreGap: true)
@@ -397,8 +464,18 @@ final class LibrarySync: ObservableObject {
 
     /// A drive was just added on this device: read its snapshot before anything lists it.
     func sourceAdded(_ s: MediaSource) {
+        // 875E：扫库走 iCloud 时新源靠 iCloud 拉取对齐（海报墙免扫），
+        // 不再读网盘快照；与老办法开关 enabled 无关
+        // H4 换账号：新登录先忘旧 uid 再解析，iCloud 路径也一样
+        if CloudSync.kinds.contains(s.kind) { CloudSync.forget(s) }
+        if libViaICloud875 {
+            Task(priority: .utility) { @MainActor in
+                await CloudSync.resolve()
+                ICloudFolderSync874.shared.schedulePush874(delay: 2)
+            }
+            return
+        }
         guard enabled else { return }
-        if CloudSync.kinds.contains(s.kind) { CloudSync.forget(s) }      // maybe another account now
         Task(priority: .utility) { @MainActor in
             await CloudSync.resolve()
             guard let cur = SourceStore.shared.source(s.id), SyncDrive.io(cur) != nil else { return }
@@ -408,10 +485,16 @@ final class LibrarySync: ObservableObject {
 
     /// addFolder / addRoot ask first: when the drive's snapshot already holds this folder, no scan is needed.
     func covers(source s: MediaSource, dir: RemoteFile?) async -> Bool {
-        guard enabled else { return false }
-        await CloudSync.resolve()
-        guard SyncDrive.io(s) != nil else { return false }
-        if !pulledThisRun.contains(s.id) { _ = await pull(s, force: true) }
+        if libViaICloud875 {
+            // 先拉一轮 iCloud 应用别台扫库结果，已覆盖就免扫；没覆盖
+            // 返回 false 走正常扫描（扫描结果随后经 iCloud 发布）
+            await ICloudFolderSync874.shared.syncNow874()
+        } else {
+            guard enabled else { return false }
+            await CloudSync.resolve()
+            guard SyncDrive.io(s) != nil else { return false }
+            if !pulledThisRun.contains(s.id) { _ = await pull(s, force: true) }
+        }
         let lib = LibraryStore.shared
         let hasFiles = lib.items.contains { $0.files.contains { $0.sourceId == s.id } }
         guard hasFiles else { return false }
@@ -425,8 +508,10 @@ final class LibrarySync: ObservableObject {
         guard enabled else { return }
         await LibraryStore.shared.waitLoaded()
         await CloudSync.resolve()
-        for s in writableSources {
-            _ = await pull(s, force: force)
+        if !libViaICloud875 {
+            for s in writableSources {
+                _ = await pull(s, force: force)
+            }
         }
         await pullUserState()
     }
@@ -458,6 +543,7 @@ final class LibrarySync: ObservableObject {
     /// Returns true when the drive's snapshot replaced this device's copy.
     @discardableResult
     private func pull(_ s: MediaSource, force: Bool) async -> Bool {
+        guard !libViaICloud875 else { return false }   // 875E 网盘快照停读
         guard let id = SyncDrive.identity(s), let io = SyncDrive.io(s) else { return false }
         pulledThisRun.insert(s.id)
         if !force, Date().timeIntervalSince(lastPull(id)) < pullGap(s) { return false }
@@ -578,21 +664,31 @@ final class LibrarySync: ObservableObject {
 
     private func localUserState() -> UserStateFile {
         let maps = resumeIdentityMaps()
-        let snap = Resume.snapshot()
         var out: [String: UserStateFile.Entry] = [:]
-        for (k, ms) in snap.ms {
-            guard let at = snap.at[k], let ok = outKey(k, maps.toId) else { continue }
-            out[ok] = .init(ms: ms, total: snap.totals[k] ?? 0, at: at)
+        if !resumeViaICloud875 {
+            let snap = Resume.snapshot()
+            for (k, ms) in snap.ms {
+                guard let at = snap.at[k], let ok = outKey(k, maps.toId) else { continue }
+                out[ok] = .init(ms: ms, total: snap.totals[k] ?? 0, at: at)
+            }
         }
         let marks = ItemMarks.shared
+        // 875E：走 iCloud 的部分写空 + marksAt 置 distantPast。空 resume
+        // 按条合并无害；marksAt 不置空的话没开 iCloud 的设备会拿空收藏
+        // 整表覆盖（mergeUserState 只认 marksAt 新旧）
         return UserStateFile(updatedAt: Date(), device: device, resume: out,
-                             marksAt: (d.object(forKey: "sync.marksAt") as? Date) ?? .distantPast,
-                             fav: Array(marks.favorites).sorted(), list: Array(marks.watchlist).sorted(),
-                             watched: marks.watched.compactMap { outKey($0, maps.toId) }.sorted(),
-                             music: MusicUserData.shared.exportState { self.musicOut($0, maps.toId) })
+                             marksAt: marksViaICloud875 ? .distantPast
+                                 : ((d.object(forKey: "sync.marksAt") as? Date) ?? .distantPast),
+                             fav: marksViaICloud875 ? [] : Array(marks.favorites).sorted(),
+                             list: marksViaICloud875 ? [] : Array(marks.watchlist).sorted(),
+                             watched: marksViaICloud875 ? []
+                                 : marks.watched.compactMap { outKey($0, maps.toId) }.sorted(),
+                             music: musicViaICloud875 ? nil
+                                 : MusicUserData.shared.exportState { self.musicOut($0, maps.toId) })
     }
 
     private func pullUserState() async {
+        guard !userStateViaICloud875 else { return }   // 875E 全走 iCloud，停读
         guard let p = primary, let io = SyncDrive.io(p), let pid = SyncDrive.identity(p) else { return }
         let key = "user:" + pid
         if p.kind == .pan115, Date().timeIntervalSince(lastPull(key)) < pullGap(p) { return }
@@ -613,7 +709,7 @@ final class LibrarySync: ObservableObject {
         let maps = resumeIdentityMaps()
         let local = Resume.snapshot()
         var changed = false
-        for (k, e) in r.resume {
+        for (k, e) in resumeViaICloud875 ? [:] : r.resume {
             guard let lk = inKey(k, maps.toLocal) else { continue }
             if let la = local.at[lk], la >= e.at { continue }
             d.set(e.ms, forKey: "resume." + lk)
@@ -622,7 +718,7 @@ final class LibrarySync: ObservableObject {
             changed = true
         }
         let localMarks = (d.object(forKey: "sync.marksAt") as? Date) ?? .distantPast
-        if r.marksAt > localMarks {
+        if !marksViaICloud875, r.marksAt > localMarks {
             let m = ItemMarks.shared
             m.syncing = true
             m.favorites = Set(r.fav)
@@ -631,7 +727,7 @@ final class LibrarySync: ObservableObject {
             m.syncing = false
             d.set(r.marksAt, forKey: "sync.marksAt")
         }
-        if let m = r.music {
+        if let m = r.music, !musicViaICloud875 {
             MusicUserData.shared.importState(m, { self.inKey($0, maps.toLocal) }, { self.musicOut($0, maps.toId) })
         }
         if changed {
@@ -650,6 +746,7 @@ final class LibrarySync: ObservableObject {
         running = true
         defer { running = false }
         await CloudSync.resolve()
+        if libViaICloud875 { libDirty = false }   // 875E 网盘快照停写
         if libDirty {
             libDirty = false
             for s in writableSources where lib.folders.contains(where: { $0.sourceId == s.id }) {
@@ -674,6 +771,7 @@ final class LibrarySync: ObservableObject {
                 }
             }
         }
+        if userStateViaICloud875 { userDirty = false }   // 875E 全走 iCloud，停写
         if userDirty, let p = primary, let pid = SyncDrive.identity(p), let io = SyncDrive.io(p) {
             let key = "user:" + pid
             if ignoreGap || Date().timeIntervalSince(lastWrite(key)) >= writeGap(p) {

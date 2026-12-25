@@ -1,213 +1,581 @@
 import SwiftUI
 import AVKit
 
-// 852 电台播放页按用户 RadioNowPlayingView 代码落地（数值原样，金色 RadioStyle #E8B864）。
-// 桥接现有电台不建第二播放器：宿主 RadioPlayerView 传真实台名/节目/分类/台标图/已收听/
-// 线路测速，播放收藏音量上下台分享睡眠列表更多全接现有逻辑。
-// 与代码包的适配（明说）：①已收听改闭包读 RadioListenClock 真实累计（暂停不计、换台归零），
-// 原 listenedSince 日期差暂停也会涨；②LIVE 红点只在真播放时亮，暂停显「已暂停」、
-// 没放这个台显「待播放」（851 自查顶栏无条件造假同口径）；③加载中中心键显转圈；
-// ④内容宽封顶 560 居中（iPad 不拉满），背景图仍铺满；⑤背景区下滑收起保留旧手势。
-// level 无真实电平信号传 nil，按代码包注释用电平假动画（只在播放时动）。
+// 860 电台播放页按用户 RadioNowPlayingView 完整版整换（B 复古表盘 + 黄铜旋钮，
+// 数值照代码：台标图高230圆角24、表盘高84、台名 serif 28、金 #E8B864、
+// 旋钮宽104、白圆播放72、横距24、控件无玻璃纯白）。依赖 RotaryKnob.swift
+// 用户未发文件，RotaryKnobLogic/Ticks/Pointer 为自实现兼容件（RotaryKnob860.swift）。
+// 背景代码包不含：用现有台标重模糊压暗（852 口径 blur50/brightness-0.25）。
+// 与代码包的桥接适配（明说）：①已收听改闭包读 RadioListenClock 真实累计
+// （暂停不计、换台归零），原 listenedSince 日期差暂停也会涨；②LIVE 只在
+// 当前台真播放时亮，暂停显「已暂停」，调台预览别的台只显频率/地区不造 LIVE；
+// ③收藏/分享/更多作用于当前显示的台（调台预览时是预览台）；④artwork 可空，
+// 无台标显台色渐变+首字，不拿复古图冒充台标；⑤caption2 语义字号改固定 11
+// （字号锁定）；⑥内容宽封顶 560 居中（iPad 不拉满），背景铺满；
+// ⑦加载中中心键显转圈；⑧台标图下滑收起保留 852 手势。
+// 旧 852 元素按新版删除：电平柱、音量细轨、选台列表钮、线路耗时、节目行。
+// 861 布局分布（用户看预览问「中间空这么多吗」）：860 台标固定230+单个
+// Spacer 把剩余高度全堆在信息行与控件之间。861 台标随可用高度伸展
+// （有表盘基准230封顶340；无表盘封顶430补位），剩余高度按比例分到
+// 台标↔表盘/信息、表盘↔信息、信息↔控件、控件↔底行四段间距，
+// 中间不再一大片空；控件/底行仍在下部但不贴死。字号锁定不变。
+
+// MARK: - 数据
+
+struct RadioPlayerStation: Identifiable, Equatable {
+    let id: String
+    var name: String
+    var frequencyMHz: Double?      // 没有频率的网络台为 nil，表盘隐藏
+    var region: String? = nil
+    var artwork: Image? = nil      // 860 无台标 nil，显台色渐变+首字
+    var accent860: Color = Color(red: 0.48, green: 0.34, blue: 0.19)
+    var initial860: String = "台"
+
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+
+    var frequencyText: String? {
+        frequencyMHz.map { String(format: "FM %.1f", $0) }
+    }
+}
+
+// MARK: - 页面
 
 struct RadioNowPlayingView: View {
-    let stationName: String
-    let nowPlaying: String          // "正在播放 · 音乐"
-    let detail: String              // "FM 98.0 MHz · 音乐"
-    let artwork: Image
-    var listenedText: (Date) -> String
-    var lineLabel: String? = nil    // "线路 1 · 86ms"
-    var level: Double? = nil
-    var isLive: Bool = false        // 852 当前台就是这个台（暂停也算）
-    var isLoading: Bool = false     // 852 缓冲中中心键转圈
+    let stations: [RadioPlayerStation]       // 收藏列表（调台范围）
+    @Binding var currentIndex: Int
+    var listLabel860: String = "收藏"        // 无收藏单台时宿主传「电台」
+    var listenedText860: (Date) -> String    // 真实累计已收听
     @Binding var isPlaying: Bool
-    @Binding var isFavorite: Bool
-    @Binding var volume: Double
-    var onPrev: () -> Void
-    var onNext: () -> Void
-    var onShare: () -> Void
-    var onSleepTimer: () -> Void
-    var onStationList: () -> Void
-    var onMore: () -> Void
-    var onDismissDrag852: () -> Void = {}
+    var isLoading860: Bool = false
+    var isFavorite860: (RadioPlayerStation) -> Bool = { _ in false }
+    var onToggleFavorite860: (RadioPlayerStation) -> Void = { _ in }
+    var onTune: (RadioPlayerStation) -> Void  // 松手后真正切台
+    var onSleepTimer: () -> Void = {}
+    var onShare: (RadioPlayerStation) -> Void = { _ in }
+    var onMore: (RadioPlayerStation) -> Void = { _ in }
+    var onDismissDrag860: () -> Void = {}
 
+    @State private var scrubIndex: Int?
     @Environment(\.dismiss) private var dismiss
+
     private let gold = Color(red: 0.91, green: 0.72, blue: 0.39)
+
+    private var shownIndex: Int {
+        min(max(scrubIndex ?? currentIndex, 0), max(stations.count - 1, 0))
+    }
+    private var shown: RadioPlayerStation? {
+        stations.isEmpty ? nil : stations[shownIndex]
+    }
+    /// 875 H21 调台预览态：显示台 != 正在播的台，控件归属须明说不张冠李戴
+    private var isPreview860: Bool { shownIndex != currentIndex }
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: .top) {
-                // 背景：同图重模糊 + 顶部清晰台图渐隐
-                artwork.resizable().scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .blur(radius: 50).brightness(-0.25).saturation(1.2)
-                    .clipped()
-                artwork.resizable().scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height * 0.54)
-                    .clipped()
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.6),
-                                                 .init(color: .clear, location: 1)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 30).onEnded { v in
-                        if v.translation.height > 90 { onDismissDrag852() }
-                    })
-
-                VStack(spacing: 0) {
-                    topBar
-                    Spacer(minLength: 0)
-                    info
-                    LevelBars852(level: level, isPlaying: isPlaying)
-                        .frame(height: 34)
-                        .padding(.top, 18)
-                    HStack {
-                        Text("直播")
-                        Spacer()
-                        if let lineLabel { Text(lineLabel).monospacedDigit() }
+            ZStack {
+                background860(geo.size)
+                // 875 H21 横屏矮屏（高<620）内容可滚动，不再溢出裁切控件
+                if geo.size.height < 620 {
+                    ScrollView(showsIndicators: false) {
+                        content861(geo.size)
+                            .frame(maxWidth: 560)
+                            .frame(maxWidth: .infinity, minHeight: geo.size.height)
                     }
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .padding(.top, 6)
-
-                    controls.padding(.top, 34)
-                    volumeBar.padding(.top, 36)
-                    bottomRow.padding(.top, 28)
+                } else {
+                    content861(geo.size)
+                        .frame(maxWidth: 560)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 12)
-                .foregroundStyle(.white)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
             }
         }
-        .ignoresSafeArea(edges: .top)
         .background(Color(red: 0.08, green: 0.05, blue: 0.03))
         .toolbar(.hidden, for: .navigationBar)
         .dynamicTypeSize(.large)   // 字号锁定
     }
 
-    // MARK: 顶栏（无玻璃）
+    // MARK: 背景（台标重模糊压暗，852 口径）
+
+    @ViewBuilder
+    private func background860(_ size: CGSize) -> some View {
+        Group {
+            if let art = shown?.artwork {
+                art.resizable().scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .blur(radius: 50).brightness(-0.25).saturation(1.2)
+                    .clipped()
+            } else {
+                LinearGradient(colors: [(shown?.accent860 ?? gold).opacity(0.55),
+                                        Color(red: 0.08, green: 0.05, blue: 0.03)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .overlay(Color.black.opacity(0.25))
+        .ignoresSafeArea()
+        .animation(.smooth, value: shown?.id)
+    }
+
+    /// 861 纵向分布：台标随可用高度伸展，剩余分到四段间距，不再单个 Spacer 堆空。
+    /// 440×956（可用高约863）：有表盘台标340、四段间距约30/30/35/38；
+    /// 无表盘台标430、三段间距约36/47/44。短屏台标与间距同步收。
+    private func layout861(_ size: CGSize) -> (art: CGFloat, g1: CGFloat, g2: CGFloat, g3: CGFloat, g4: CGFloat) {
+        let h = size.height
+        let hasDial = shown?.frequencyMHz != nil
+        // 非台标固定高：顶栏44+台标上距12+表盘84+信息行119（无旋钮约76）+控件72+底行44+底距16
+        let infoH: CGFloat = stations.count > 1 ? 119 : 76
+        let fixed: CGFloat = 44 + 12 + (hasDial ? 84 : 0) + infoH + 72 + 44 + 16
+        let baseGaps: CGFloat = hasDial ? 24 + 24 + 24 + 32 : 24 + 24 + 32
+        let artCap: CGFloat = hasDial ? 340 : 430
+        let art = min(artCap, max(190, h - fixed - baseGaps))
+        let extra = max(0, h - fixed - art - baseGaps)
+        // 剩余按 20/20/40/20 分（无表盘 25/50/25），信息↔控件段多分一点
+        let g1 = 24 + extra * (hasDial ? 0.2 : 0.25)
+        let g2: CGFloat = hasDial ? 24 + extra * 0.2 : 0
+        let g3 = 24 + extra * (hasDial ? 0.4 : 0.5)
+        let g4 = 32 + extra * (hasDial ? 0.2 : 0.25)
+        return (art, g1, g2, g3, g4)
+    }
+
+    private func content861(_ size: CGSize) -> some View {
+        let lay = layout861(size)
+        return VStack(spacing: 0) {
+            topBar
+
+            if let shown {
+                artwork860(shown, height: lay.art)
+                    .padding(.top, 12)
+                    .animation(.smooth, value: shown.id)
+
+                if let mhz = shown.frequencyMHz {
+                    RadioFrequencyDial860(
+                        mhz: mhz,
+                        stops: stations.enumerated().compactMap { i, s in
+                            s.frequencyMHz.map { (index: i, mhz: $0) }
+                        },
+                        onScrub: { scrubIndex = $0 },
+                        onCommit: commit
+                    )
+                    .padding(.top, lay.g1)
+
+                    infoRow(shown).padding(.top, lay.g2)
+                } else {
+                    infoRow(shown).padding(.top, lay.g1)
+                }
+            }
+
+            Spacer(minLength: lay.g3)
+            controls
+            bottomRow.padding(.top, lay.g4)
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 16)
+        .foregroundStyle(.white)
+    }
+
+    @ViewBuilder
+    private func artwork860(_ s: RadioPlayerStation, height: CGFloat) -> some View {
+        Group {
+            if let art = s.artwork {
+                art.resizable().scaledToFill()
+            } else {
+                ZStack {
+                    LinearGradient(colors: [s.accent860, s.accent860.opacity(0.45)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 120, weight: .light))
+                        .foregroundStyle(.white.opacity(0.16))
+                        .offset(x: 90, y: 40)
+                    Text(s.initial860)
+                        .font(.system(size: 72, weight: .heavy, design: .serif))
+                        .foregroundStyle(.white.opacity(0.92))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)   // 861 随可用高度伸展，见 layout861
+        .clipShape(.rect(cornerRadius: 24))
+        .shadow(color: .black.opacity(0.6), radius: 25, y: 20)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 30).onEnded { v in
+            if v.translation.height > 90 { onDismissDrag860() }
+        })
+    }
+
+    // MARK: 顶栏
 
     private var topBar: some View {
         HStack {
-            PlainIcon852("chevron.down", size: 20) { dismiss() }
+            PlainIcon860("chevron.down", size: 20, label860: "收起播放页") { dismiss() }
             Spacer()
-            PlainIcon852("ellipsis", size: 20, action: onMore)
+            if let shown {
+                PlainIcon860("ellipsis", size: 20, label860: "更多") { onMore(shown) }
+            }
         }
-        .padding(.top, 58)
         .padding(.horizontal, -8)
     }
 
-    // MARK: 信息
+    // MARK: 台名 + 旋钮
 
-    private var info: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+    private func infoRow(_ s: RadioPlayerStation) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
-                    Circle().fill(isPlaying ? Color(red: 1, green: 0.3, blue: 0.24) : Color.white.opacity(0.35))
-                        .frame(width: 7, height: 7)
-                    Text(liveLine(ctx.date)).monospacedDigit()
+                    Circle().fill(isPlaying && shownIndex == currentIndex
+                                  ? gold : Color.white.opacity(0.35))
+                        .frame(width: 8, height: 8)
+                    Text(liveLine860(s))
                 }
                 .font(.system(size: 12, weight: .bold))
                 .tracking(1)
                 .foregroundStyle(gold)
-            }
-            Text(stationName)
-                .font(.system(size: 30, weight: .bold))
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .padding(.top, 8)
-            Text(nowPlaying)
-                .font(.system(size: 15))
-                .foregroundStyle(.white.opacity(0.75))
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.top, 2)
-            HStack {
-                Text(detail).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Spacer()
-                PlainIcon852(isFavorite ? "heart.fill" : "heart", size: 22,
-                             tint: isFavorite ? Color(red: 1, green: 0.35, blue: 0.37) : .white) {
-                    isFavorite.toggle()
+
+                Text(s.name)
+                    .font(.system(size: 28, weight: .bold, design: .serif))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .contentTransition(.opacity)
+                    .padding(.top, 6)
+
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    // 875 预览态不把当前台已收听时长安到预览台头上
+                    Text(isPreview860
+                         ? "\(listLabel860) \(shownIndex + 1) / \(stations.count) · 预览中，点播放切换"
+                         : "\(listLabel860) \(shownIndex + 1) / \(stations.count) · 已收听 \(listenedText860(ctx.date))")
+                        .monospacedDigit()
                 }
-                .sensoryFeedback(.impact(weight: .light), trigger: isFavorite)
-                PlainIcon852("square.and.arrow.up", size: 20, action: onShare)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.65))
+                .padding(.top, 4)
             }
-            .padding(.top, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if stations.count > 1 {
+                BrassTuningKnob860(
+                    index: $currentIndex,
+                    count: stations.count,
+                    onScrub: { scrubIndex = $0 },
+                    onCommit: commit
+                )
+                .frame(width: 104)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func liveLine(_ now: Date) -> String {
-        if isPlaying { return "LIVE · 已收听 " + listenedText(now) }
-        if isLive { return "已暂停 · 已收听 " + listenedText(now) }
-        return "待播放"
+    /// LIVE 只真播放亮；暂停显已暂停；预览别的台只显频率/地区
+    private func liveLine860(_ s: RadioPlayerStation) -> String {
+        var parts: [String] = []
+        if shownIndex == currentIndex {
+            parts.append(isPlaying ? "LIVE" : "已暂停")
+        }
+        if let f = s.frequencyText { parts.append(f) }
+        if parts.isEmpty, let r = s.region, !r.isEmpty { parts.append(r) }
+        return parts.isEmpty ? "电台" : parts.joined(separator: " · ")
     }
 
-    // MARK: 控件（纯白无玻璃）
+    // MARK: 播放控件（纯白无玻璃）
 
     private var controls: some View {
         HStack(spacing: 0) {
-            PlainIcon852("backward.fill", size: 30, action: onPrev).frame(maxWidth: .infinity)
-            Group {
-                if isLoading {
-                    ProgressView().tint(.white).controlSize(.large)
-                        .frame(width: 62, height: 62)
-                } else {
-                    PlainIcon852(isPlaying ? "pause.fill" : "play.fill", size: 46) { isPlaying.toggle() }
-                        .contentTransition(.symbolEffect(.replace))
+            // 875 H21 单台时上下台禁用变暗，不再假钮（点了原地重播）
+            PlainIcon860("backward.fill", size: 28, label860: "上一台") { step(-1) }
+                .frame(maxWidth: .infinity)
+                .disabled(stations.count <= 1)
+                .opacity(stations.count <= 1 ? 0.3 : 1)
+            Button {
+                // 875 预览态中心键 = 切换并播放预览台，不控制当前台冒充预览台
+                if isPreview860 { commit(shownIndex) } else { isPlaying.toggle() }
+            } label: {
+                Group {
+                    if isLoading860 && !isPreview860 {
+                        ProgressView().tint(.black)
+                    } else {
+                        Image(systemName: (!isPreview860 && isPlaying) ? "pause.fill" : "play.fill")
+                            .font(.system(size: 26, weight: .bold))
+                            .foregroundStyle(.black)
+                            .contentTransition(.symbolEffect(.replace))
+                    }
                 }
+                .frame(width: 72, height: 72)
+                .background(.white, in: Circle())
             }
+            .buttonStyle(FadePress860())
+            .accessibilityLabel(isPreview860 ? "播放该台" : (isPlaying ? "暂停" : "播放"))
             .frame(maxWidth: .infinity)
-            PlainIcon852("forward.fill", size: 30, action: onNext).frame(maxWidth: .infinity)
+            PlainIcon860("forward.fill", size: 28, label860: "下一台") { step(1) }
+                .frame(maxWidth: .infinity)
+                .disabled(stations.count <= 1)
+                .opacity(stations.count <= 1 ? 0.3 : 1)
         }
-    }
-
-    private var volumeBar: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "speaker.fill").font(.system(size: 13))
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.2))
-                    Capsule().fill(.white).frame(width: g.size.width * min(max(volume, 0), 1))
-                }
-                .frame(height: 4)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                    volume = min(max(v.location.x / max(g.size.width, 1), 0), 1)
-                })
-            }
-            .frame(height: 24)
-            Image(systemName: "speaker.wave.3.fill").font(.system(size: 13))
-        }
-        .foregroundStyle(.white.opacity(0.7))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("系统音量")
-        .accessibilityValue(Text("\(Int((min(max(volume, 0), 1) * 100).rounded()))%"))
     }
 
     private var bottomRow: some View {
         HStack {
-            PlainIcon852("timer", size: 20, tint: .white.opacity(0.8), action: onSleepTimer)
+            if let shown {
+                let fav: Bool = isFavorite860(shown)
+                PlainIcon860(fav ? "heart.fill" : "heart", size: 20,
+                             tint: fav ? Color(red: 1, green: 0.35, blue: 0.37) : .white.opacity(0.8),
+                             label860: fav ? "取消收藏" : "收藏") {
+                    onToggleFavorite860(shown)
+                }
+                .sensoryFeedback(.impact(weight: .light), trigger: fav)
+            }
             Spacer()
-            AirPlayRoute852().frame(width: 44, height: 44)
+            PlainIcon860("timer", size: 20, tint: .white.opacity(0.8), label860: "睡眠定时", action: onSleepTimer)
             Spacer()
-            PlainIcon852("list.bullet", size: 20, tint: .white.opacity(0.8), action: onStationList)
+            AirPlayRoute860().frame(width: 44, height: 44).accessibilityLabel("隔空播放")
+            Spacer()
+            if let shown {
+                PlainIcon860("square.and.arrow.up", size: 20, tint: .white.opacity(0.8), label860: "分享") {
+                    onShare(shown)
+                }
+            }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 8)
+    }
+
+    // MARK: 逻辑
+
+    private func step(_ d: Int) {
+        guard stations.count > 1 else { return }
+        let base = shownIndex   // 875 预览中上下台以预览台为基准
+        let n = (base + d + stations.count) % stations.count
+        commit(n)
+    }
+
+    private func commit(_ i: Int) {
+        scrubIndex = nil
+        guard stations.indices.contains(i) else { return }
+        if i != currentIndex { currentIndex = i }
+        onTune(stations[i])
     }
 }
 
-// MARK: - 无玻璃图标按钮（按下变淡）
+// MARK: - 黄铜旋钮
 
-private struct PlainIcon852: View {
+struct BrassTuningKnob860: View {
+    @Binding var index: Int
+    let count: Int
+    var onScrub: (Int) -> Void = { _ in }
+    var onCommit: (Int) -> Void = { _ in }
+
+    @State private var value: Double = 0
+    @State private var dragAngle: Double?
+    @State private var lastFinger: Double?
+    @State private var dragging = false
+
+    private let gold = Color(red: 0.91, green: 0.72, blue: 0.39)
+    private let ink = Color(red: 0.16, green: 0.10, blue: 0.05)
+    private var range: ClosedRange<Double> { 0...Double(max(count - 1, 1)) }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            GeometryReader { proxy in
+                let d = min(proxy.size.width, proxy.size.height)
+                let pointer = RotaryKnobLogic.angle(for: value, in: range)
+                ZStack {
+                    RotaryKnobTicks(count: min(max(count, 2), 12), length: d * 0.06)
+                        .stroke(gold.opacity(0.45), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                    RotaryKnobPointer(angle: pointer, length: d * 0.06)
+                        .stroke(gold, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                    brassFace(d)
+                        .padding(d * 0.15)
+                    RotaryKnobPointer(angle: pointer, length: d * 0.12)
+                        .stroke(ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .padding(d * 0.21)
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .contentShape(Circle())
+                .gesture(drag(size: proxy.size))
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .environment(\.layoutDirection, .leftToRight)
+
+            Text("调 台")
+                .font(.system(size: 11))   // 原 caption2，字号锁定改固定
+                .tracking(1)
+                .foregroundStyle(gold.opacity(0.8))
+        }
+        .sensoryFeedback(.selection, trigger: Int(value.rounded())) { _, _ in dragging }
+        .onAppear { value = Double(index) }
+        .onChange(of: index) { _, new in
+            if !dragging { withAnimation(.smooth) { value = Double(new) } }
+        }
+        .onChange(of: count) { _, _ in
+            if !dragging { value = min(max(value, range.lowerBound), range.upperBound) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("调台")
+        .accessibilityValue("第 \(index + 1) 个，共 \(count) 个")
+        .accessibilityAdjustableAction { dir in
+            switch dir {
+            case .increment: onCommit(min(index + 1, count - 1))
+            case .decrement: onCommit(max(index - 1, 0))
+            @unknown default: break
+            }
+        }
+    }
+
+    private func brassFace(_ d: CGFloat) -> some View {
+        Circle()
+            .fill(RadialGradient(
+                colors: [Color(red: 0.95, green: 0.87, blue: 0.71),
+                         Color(red: 0.77, green: 0.60, blue: 0.35),
+                         Color(red: 0.48, green: 0.34, blue: 0.19),
+                         Color(red: 0.24, green: 0.16, blue: 0.08)],
+                center: UnitPoint(x: 0.35, y: 0.28), startRadius: 0, endRadius: d * 0.45))
+            .overlay {
+                RotaryKnobTicks(count: 48, length: d * 0.03, fullCircle860: true)
+                    .stroke(Color(red: 0.24, green: 0.16, blue: 0.08).opacity(0.45), lineWidth: 1)
+                    .rotationEffect(.degrees(RotaryKnobLogic.angle(for: value, in: range)))
+            }
+            .overlay {
+                Circle().strokeBorder(
+                    LinearGradient(colors: [Color(red: 1, green: 0.95, blue: 0.84).opacity(0.8), .clear],
+                                   startPoint: .top, endPoint: .center), lineWidth: 1)
+            }
+            .overlay { Circle().fill(.black.opacity(0.08)).padding(d * 0.12) }
+            .shadow(color: .black.opacity(0.55), radius: d * 0.05, y: d * 0.04)
+    }
+
+    private func drag(size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { g in
+                dragging = true
+                guard let finger = RotaryKnobLogic.angle(of: g.location, in: size) else { return }
+                let start = dragAngle ?? RotaryKnobLogic.angle(for: value, in: range)
+                let angle = RotaryKnobLogic.turned(start, from: lastFinger ?? finger, to: finger)
+                dragAngle = angle
+                lastFinger = finger
+                let v = RotaryKnobLogic.value(atAngle: angle, in: range, step: nil)
+                value = v
+                onScrub(Int(v.rounded()))
+            }
+            .onEnded { _ in
+                let snapped = Int(value.rounded())
+                withAnimation(.spring(duration: 0.25)) { value = Double(snapped) }
+                dragAngle = nil
+                lastFinger = nil
+                dragging = false
+                onCommit(snapped)
+            }
+    }
+}
+
+// MARK: - 频率表盘（可点、可拖，吸附最近收藏台）
+
+struct RadioFrequencyDial860: View {
+    var mhz: Double
+    var stops: [(index: Int, mhz: Double)] = []
+    var onScrub: (Int) -> Void = { _ in }
+    var onCommit: (Int) -> Void = { _ in }
+    var range: ClosedRange<Double> = 87.5...108   // 875 与解析/刻度统一 FM 87.5–108
+
+    @State private var dragMHz: Double?
+    @State private var lastStop: Int?
+
+    private let gold = Color(red: 0.91, green: 0.72, blue: 0.39)
+    private let needle = Color(red: 1, green: 0.35, blue: 0.24)
+
+    var body: some View {
+        GeometryReader { p in
+            let w = p.size.width - 28
+            let span = range.upperBound - range.lowerBound
+            let shown = dragMHz ?? mhz
+            let t = (min(max(shown, range.lowerBound), range.upperBound) - range.lowerBound) / span
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, _ in
+                    for i in 0...40 {
+                        let x = 14 + w * CGFloat(i) / 40
+                        let h: CGFloat = i % 8 == 0 ? 28 : 12
+                        var path = Path()
+                        path.move(to: CGPoint(x: x, y: 44))
+                        path.addLine(to: CGPoint(x: x, y: 44 - h))
+                        ctx.stroke(path, with: .color(gold.opacity(0.5)), lineWidth: 1)
+                    }
+                    for s in stops where range.contains(s.mhz) {
+                        let x = 14 + w * CGFloat((s.mhz - range.lowerBound) / span)
+                        ctx.fill(Path(ellipseIn: CGRect(x: x - 2, y: 6, width: 4, height: 4)),
+                                 with: .color(gold))
+                    }
+                }
+                HStack {
+                    ForEach([88, 92, 96, 100, 104, 108], id: \.self) { n in
+                        Text("\(n)")
+                        if n != 108 { Spacer() }
+                    }
+                }
+                .font(.system(size: 11).monospacedDigit())   // 原 caption2，字号锁定改固定
+                .foregroundStyle(gold.opacity(0.7))
+                .padding(.horizontal, 14)
+                .offset(y: 50)
+
+                Capsule()
+                    .fill(needle)
+                    .frame(width: 2, height: p.size.height - 16)
+                    .shadow(color: needle, radius: 5)
+                    .offset(x: 14 + w * CGFloat(t) - 1, y: 8)
+                    .animation(.smooth(duration: 0.2), value: shown)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { g in
+                        guard !stops.isEmpty else { return }
+                        let f = min(max((g.location.x - 14) / w, 0), 1)
+                        let m = range.lowerBound + Double(f) * span
+                        dragMHz = m
+                        if let near = stops.filter({ range.contains($0.mhz) })
+                            .min(by: { abs($0.mhz - m) < abs($1.mhz - m) }),
+                           near.index != lastStop {
+                            lastStop = near.index
+                            onScrub(near.index)
+                        }
+                    }
+                    .onEnded { _ in
+                        if let i = lastStop { onCommit(i) }
+                        lastStop = nil
+                        withAnimation(.smooth) { dragMHz = nil }
+                    }
+            )
+            .sensoryFeedback(.selection, trigger: lastStop) { _, new in new != nil }
+        }
+        .frame(height: 84)
+        .background(
+            RadialGradient(colors: [Color(red: 1, green: 0.67, blue: 0.31).opacity(0.22), .clear],
+                           center: .center, startRadius: 0, endRadius: 90))
+        .background(LinearGradient(colors: [Color(red: 0.17, green: 0.11, blue: 0.06),
+                                            Color(red: 0.11, green: 0.07, blue: 0.04)],
+                                   startPoint: .top, endPoint: .bottom),
+                    in: .rect(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(gold.opacity(0.25)))
+        .clipShape(.rect(cornerRadius: 16))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("频率表盘")
+        .accessibilityValue(String(format: "FM %.1f", mhz))
+        .accessibilityAdjustableAction { dir in
+            // 875 表盘无障碍调台：按 stops 顺序上下切
+            let sorted = stops.sorted { $0.mhz < $1.mhz }
+            guard let cur = sorted.min(by: { abs($0.mhz - mhz) < abs($1.mhz - mhz) }),
+                  let i = sorted.firstIndex(where: { $0.index == cur.index }) else { return }
+            switch dir {
+            case .increment: if i + 1 < sorted.count { onCommit(sorted[i + 1].index) }
+            case .decrement: if i > 0 { onCommit(sorted[i - 1].index) }
+            @unknown default: break
+            }
+        }
+    }
+}
+
+// MARK: - 无玻璃图标按钮
+
+private struct PlainIcon860: View {
     let name: String
     var size: CGFloat
     var tint: Color = .white
+    var label860: String = ""
     let action: () -> Void
 
-    init(_ name: String, size: CGFloat, tint: Color = .white, action: @escaping () -> Void) {
-        self.name = name; self.size = size; self.tint = tint; self.action = action
+    init(_ name: String, size: CGFloat, tint: Color = .white, label860: String = "",
+         action: @escaping () -> Void) {
+        self.name = name; self.size = size; self.tint = tint
+        self.label860 = label860; self.action = action
     }
 
     var body: some View {
@@ -218,11 +586,12 @@ private struct PlainIcon852: View {
                 .frame(width: max(44, size + 16), height: max(44, size + 16))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(FadePress852())
+        .buttonStyle(FadePress860())
+        .accessibilityLabel(label860.isEmpty ? name : label860)
     }
 }
 
-private struct FadePress852: ButtonStyle {
+private struct FadePress860: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.45 : 1)
@@ -231,36 +600,9 @@ private struct FadePress852: ButtonStyle {
     }
 }
 
-// MARK: - 电平（代替假 FM 刻度）
-
-private struct LevelBars852: View {
-    var level: Double?
-    var isPlaying: Bool
-    private let count = 48
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 15, paused: !isPlaying)) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 3) {
-                ForEach(0..<count, id: \.self) { i in
-                    let base = level ?? 0.55
-                    let wobble = (sin(t * 6 + Double(i) * 0.7) + sin(t * 3.3 + Double(i) * 1.9)) / 4 + 0.5
-                    let h = isPlaying ? max(0.15, min(1, base * 0.6 + wobble * 0.5)) : 0.12
-                    Capsule()
-                        .fill(.white.opacity(0.35))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 34 * h)
-                }
-            }
-            .frame(maxHeight: .infinity)
-        }
-        .animation(.easeOut(duration: 0.3), value: isPlaying)
-    }
-}
-
 // MARK: - AirPlay
 
-private struct AirPlayRoute852: UIViewRepresentable {
+private struct AirPlayRoute860: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
         v.tintColor = UIColor.white.withAlphaComponent(0.8)

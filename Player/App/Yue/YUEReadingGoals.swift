@@ -51,6 +51,13 @@ final class YUEReadingStats: ObservableObject {
         save()
     }
 
+    /// 875 stats 域：读完记录按真实日期应用（并集取最早，跨年不串年）
+    func applyFinished875(_ id: UUID, _ date: Date) {
+        if let cur = finished[id], cur <= date { return }
+        finished[id] = date
+        save()
+    }
+
     // MARK: 统计
 
     func minutes(on date: Date) -> Int { (seconds[Self.key(date)] ?? 0) / 60 }

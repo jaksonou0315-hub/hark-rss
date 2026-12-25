@@ -587,6 +587,11 @@ final class AliyunProvider: SourceProvider {
 
     private func refreshIfNeeded() async throws {
         if !source.token.isEmpty, let e = source.tokenExpiry, e > Date() { return }
+        // 875 轮换档：刷新前先拉别台最新令牌，拉到的令牌还有效就不刷（旧 rt 可能已作废）
+        let before875 = source.refreshToken
+        source = await ICloudFolderSync874.beforeRefresh875(source)
+        if source.refreshToken != before875, !source.token.isEmpty,
+           (source.tokenExpiry ?? .distantPast) > Date() { return }
         guard !source.refreshToken.isEmpty else { throw AppError.message("请先扫码登录阿里云盘") }
         let o: [String: Any]
         if let proxy = source.extra["refreshURL"], !proxy.isEmpty, let u = URL(string: proxy) {
@@ -600,6 +605,7 @@ final class AliyunProvider: SourceProvider {
         if let rt = o.str("refresh_token") { source.refreshToken = rt }
         source.tokenExpiry = Date().addingTimeInterval(Double(o.int("expires_in") ?? 7000) - 120)
         await SourceStore.shared.updateCredentials(source)
+        await ICloudFolderSync874.afterRefresh875(source)   // 875 刷新后立即发布新令牌
     }
 
     func call(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
@@ -907,6 +913,11 @@ final class BaiduProvider: SourceProvider {
 
     func refreshIfNeeded() async throws {
         if !source.token.isEmpty, let e = source.tokenExpiry, e > Date() { return }
+        // 875 轮换档：刷新前先拉别台最新令牌
+        let before875 = source.refreshToken
+        source = await ICloudFolderSync874.beforeRefresh875(source)
+        if source.refreshToken != before875, !source.token.isEmpty,
+           (source.tokenExpiry ?? .distantPast) > Date() { return }
         guard !source.refreshToken.isEmpty else { throw AppError.message("请先登录百度网盘") }
         let u = URL(string: "https://openapi.baidu.com/oauth/2.0/token?grant_type=refresh_token&refresh_token=\(source.refreshToken)&client_id=\(source.extra["appKey"] ?? "")&client_secret=\(source.extra["secretKey"] ?? "")")!
         let o = try await HTTP.json(HTTP.request(u))
@@ -915,6 +926,7 @@ final class BaiduProvider: SourceProvider {
         source.refreshToken = o.str("refresh_token") ?? source.refreshToken
         source.tokenExpiry = Date().addingTimeInterval(Double(o.int("expires_in") ?? 2_592_000) - 600)
         await SourceStore.shared.updateCredentials(source)
+        await ICloudFolderSync874.afterRefresh875(source)   // 875 刷新后立即发布
     }
 
     func list(_ dir: RemoteFile?) async throws -> [RemoteFile] {

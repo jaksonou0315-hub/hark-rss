@@ -105,7 +105,7 @@ struct YUEEditBookInfoView: View {
             }
         }
         // 834 不再监听键盘高度改 @State：长按选字唤起键盘时整页重绘会打掉选区；
-        // 底部留白改固定值（见 form contentMargins）
+        // C路834 底部留白随 focus 有无切换（选字时 focus 已定不切换），无键盘不留340空白
         .alert("提示", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好") { message = nil }
         } message: { Text(message ?? "") }
@@ -192,7 +192,7 @@ struct YUEEditBookInfoView: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .contentMargins(.bottom, 340, for: .scrollContent)   // 834 固定键盘留白，不随键盘高度重绘
+        .contentMargins(.bottom, focus == nil ? 0 : 340, for: .scrollContent)   // C路834 留白只在键盘起时给，无键盘不留340空白（原固定340）
         .scrollPosition($scrollPos)
         .onScrollPhaseChange { _, phase in scrollLock834.userScrolling = phase.isScrolling }
         .onScrollGeometryChange(for: CGFloat.self) { g in

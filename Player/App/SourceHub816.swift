@@ -43,12 +43,12 @@ struct SourceHub816: View {
                             .foregroundStyle(.black.opacity(0.55))
                     }
                     .padding(.top, 48)
-                    card(icon: "folder.fill", colors: [.blue, .cyan], title: "文件源",
+                    card(icon: "folder.fill", colors: [.blue, Color(red: 0, green: 0.42, blue: 0.62)], title: "文件源",   // C路Low 图标对比加深
                          subtitle: fileSubtitle, route: .files)
-                    card(icon: "server.rack", colors: [.purple, .indigo], title: "服务器",
+                    card(icon: "server.rack", colors: [Color(red: 0.42, green: 0.20, blue: 0.72), .indigo], title: "服务器",
                          subtitle: serverSubtitle, route: .servers,
                          dot: serverList.isEmpty ? nil : (serverOnline > 0 ? Color.green : Color.orange))
-                    card(icon: "tv.fill", colors: [.orange, .pink], title: "直播源",
+                    card(icon: "tv.fill", colors: [Color(red: 0.78, green: 0.32, blue: 0), Color(red: 0.78, green: 0.12, blue: 0.38)], title: "直播源",
                          subtitle: liveSubtitle, route: .live,
                          badge: live.visibleChannels830.isEmpty ? nil : "● LIVE")
                     Color.clear.frame(height: 190)
@@ -165,12 +165,12 @@ struct SourceHub816: View {
                 }
                 Spacer()
                 if let badge {
-                    Text(badge).font(.system(size: 10.5, weight: .bold)).foregroundStyle(.red)
+                    Text(badge).font(.system(size: 10.5, weight: .bold)).foregroundStyle(Color(red: 0.72, green: 0, blue: 0.08))   // C路Low LIVE小字对比
                         .padding(.horizontal, 8).frame(height: 22)
                         .background(Color.red.opacity(0.18), in: Capsule())
                 }
                 Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.black.opacity(0.3))
+                    .foregroundStyle(.black.opacity(0.45))   // C路Low 箭头对比
             }
             .padding(12)
             .frame(minHeight: 72)

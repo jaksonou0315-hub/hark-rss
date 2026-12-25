@@ -27,10 +27,9 @@ extension SourceKind {
 struct AddSourceSheet: View {
     var onPick: (SourceKind) -> Void
     var onManage: () -> Void
+    var onLocalFiles859: () -> Void = {}   // 859 只记意图，外层 onDismiss 后开选择器
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = SourceStore.shared
-    @State private var pickLocal821 = false
-    @State private var localMsg821: String?
     @State private var inDrives831 = false   // 831 连接网盘改同弹窗内切换（原 NavigationLink 推页）
 
     static let fileServers: [SourceKind] = [.smb, .webdav, .cd2]
@@ -59,7 +58,7 @@ struct AddSourceSheet: View {
                 SheetSection(title: "本地") {
                     SheetGroup {
                         SourcePickRow(title: "添加本地文件", subtitle: "从「文件」选择，导入本机文件",
-                                      systemImage: "folder.fill", tint: .orange) { pickLocal821 = true }
+                                      systemImage: "folder.fill", tint: .orange) { onLocalFiles859(); dismiss() }
                     }
                 }
                 SheetSection(title: "文件服务器") { SheetGroup { rows(Self.fileServers) } }
@@ -72,10 +71,6 @@ struct AddSourceSheet: View {
                 }
             }
         }
-        .localFileImport821(picking: $pickLocal821, message: $localMsg821)
-        .alert("添加本地文件", isPresented: Binding(get: { localMsg821 != nil }, set: { if !$0 { localMsg821 = nil } })) {
-            Button("好") { localMsg821 = nil }
-        } message: { Text(localMsg821 ?? "") }
         .environment(\.colorScheme, .light)   // 758 添加来源浅色（玻璃底上深字）
         .sheetSize623(.fixed)   // 623 固定62%可上拉large
     }

@@ -111,7 +111,7 @@ enum HarkRootMenu490 {
 // 走 onSelectRoot 切根 tab 并退出全屏，点已选中的媒体库由
 // TabReselect846 接住重 tap 同样退出回媒体库（系统对已选中项不调用
 // selection setter，818 实证死钮），搜索走 onSearch（电子书/漫画保持
-// 各自频道内搜索不串频道，Jing 回根搜索）。expandedTabBar684 始终展开
+// 各自频道内搜索不串频道，Jing 回根搜索）。minimizingTabBar870 下滑收回
 // + searchTabSelection 独立搜索圆 + noBars669 去色块，与 RootView 同口径。
 struct HarkRootTabShell846<Content: View>: View {
     var hidden: Bool = false
@@ -140,7 +140,7 @@ struct HarkRootTabShell846<Content: View>: View {
             Tab("设置", systemImage: "gearshape", value: 3) { Color.clear }
             Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { Color.clear }
         }
-        .expandedTabBar684()   // 与影视 RootView 同：始终展开 + 搜索独立圆
+        .minimizingTabBar870()   // 与影视 RootView 同：下滑收回 + 搜索独立圆
         .noBars669()           // 与影视 RootView 同：去顶底色块/滚动边缘模糊
         .toolbar(hidden ? .hidden : .visible, for: .tabBar)
         .tint(tint)

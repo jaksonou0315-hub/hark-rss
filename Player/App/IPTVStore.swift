@@ -51,6 +51,9 @@ final class IPTVStore: ObservableObject {
     func nowNext(for c: IPTVChannel, at date: Date = Date())
         -> (now: IPTVProgram?, next: IPTVProgram?) { live.nowNext(for: c, at: date) }
     func programs(for c: IPTVChannel, day: Date) -> [IPTVProgram] { live.programs(for: c, day: day) }
+    func programs867(for c: IPTVChannel, from: Date, to: Date) -> [IPTVProgram] {
+        live.programs867(for: c, from: from, to: to)
+    }
 
     // MARK: 写（全部转发现有实现：去重/后台刷新/EPG/落盘口径不变）
     func addSubscription(name: String, url: String, epgURL: String = "") async {

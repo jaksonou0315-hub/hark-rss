@@ -219,6 +219,19 @@ final class FavoriteManager: ObservableObject {
         }
     }
 
+    /// 874 iCloud 文件夹同步合并结果写入（专辑/歌手收藏有序表）
+    func applySync874(albums: [String], artists: [String]) {
+        let a = Self.dedup(albums), r = Self.dedup(artists)
+        guard a != favoriteAlbumOrder || r != favoriteArtistOrder else { return }
+        favoriteAlbumOrder = a
+        favoriteArtistOrder = r
+        favoriteAlbumIDs = Set(a)
+        favoriteArtistIDs = Set(r)
+        resolvedAlbumCount = a.count
+        resolvedArtistCount = r.count
+        save()
+    }
+
     /// 总数用 resolve 后的数量，孤儿收藏不虚报
     var totalCount: Int { resolvedTrackCount + resolvedAlbumCount + resolvedArtistCount }
 }

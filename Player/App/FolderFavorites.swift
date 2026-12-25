@@ -91,6 +91,16 @@ final class FolderFavorites: ObservableObject {
         save()
     }
     func isReadingFav(_ f: FavoriteFolder) -> Bool { f.dir.map { ReadDirs.contains(f.sourceId, $0.id) } ?? false }
+    /// 875E iCloud 墓碑应用：按源+目录删收藏（dirId "__root__" 为整盘）
+    func removeSynced875(sourceId: UUID, dirId: String) {
+        let before = items.count
+        items.removeAll { f in
+            guard f.sourceId == sourceId else { return false }
+            if dirId == "__root__" { return f.dir == nil || f.dir?.meta["root"] == "1" }
+            return f.dir?.id == dirId
+        }
+        if items.count != before { save() }
+    }
     func remove(_ f: FavoriteFolder) { items.removeAll { $0.id == f.id }; unlink(f.sourceId, f.dir); save() }
     /// 取消收藏 also takes that folder (and its films) out of the media library.
     private func unlink(_ sid: UUID, _ d: RemoteFile?) {
@@ -180,6 +190,10 @@ struct FavoriteSourcesView: View {
     @AppStorage("sources.section") private var section = 0
     /// 1.23.60：右下角 ＋ 弹出「添加来源」玻璃面板
     @State private var showAddSheet = false
+    @State private var pending859: AddSourceAction859?   // 859 添加来源弹窗意图
+    @State private var pickLocal859 = false
+    @State private var localMsg859: String?
+    @State private var importing859 = false
     @State private var pendingRemove711: FavoriteFolder?   // 711 黄星移除先确认
 
     /// 1.23.158：按网盘（文件源）分组，组内保持收藏顺序；值是 favs.items 的下标
@@ -386,7 +400,12 @@ struct FavoriteSourcesView: View {
                 sourceHub820.pendingAddSource820 = false
                 showAddSheet = true
             }
-            .sheet(isPresented: $showAddSheet) {
+            .sheet(isPresented: $showAddSheet, onDismiss: {
+                // 859 弹窗关闭后再打开选择器，fileImporter 只挂外层这一处
+                guard pending859 == .localFiles else { return }
+                pending859 = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { pickLocal859 = true }
+            }) {
                 AddSourceSheet(onPick: { k in
                     showAddSheet = false
                     // 等面板收起再弹编辑页，两个 sheet 不能同时弹
@@ -394,8 +413,10 @@ struct FavoriteSourcesView: View {
                 }, onManage: {
                     showAddSheet = false
                     effectivePath816.wrappedValue.append(SourceRoute.added)
-                })
+                }, onLocalFiles859: { pending859 = .localFiles })
             }
+            .localFileImport821(picking: $pickLocal859, message: $localMsg859, importing: $importing859)
+            // 875 H22 结果弹窗改 LocalImportCenter875 全局呈现（防 sheet 吞/pop 丢失）
             .environment(\.colorScheme, .light)   // 758 文件源全线浅色外观
             .environment(\.isWhitePage758, true)   // 手动白底（SourceHomeBackground761）补标记给 glassRows
             .tint(.black)   // 809 手动白底漏钉 tint：音乐/阅读分段扫描转圈、推入页工具栏原继承根部白 tint 白压白
@@ -434,6 +455,7 @@ struct AddSourceListView: View {
     @State private var toast706: AddResult705?
     @State private var pickLocal821 = false
     @State private var localMsg821: String?
+    @State private var importing859 = false
 
     // 网盘顺序/图标/颜色按代码（Yandex 代码未列、真实支持，补在末尾用真实图标色）
     private let drives706: [SourceKind] = [.aliyun, .pan123, .pan115, .baidu, .quark, .guangya,
@@ -480,10 +502,8 @@ struct AddSourceListView: View {
                 }
             }
         }
-        .localFileImport821(picking: $pickLocal821, message: $localMsg821)
-        .alert("添加本地文件", isPresented: Binding(get: { localMsg821 != nil }, set: { if !$0 { localMsg821 = nil } })) {
-            Button("好") { localMsg821 = nil }
-        } message: { Text(localMsg821 ?? "") }
+        .localFileImport821(picking: $pickLocal821, message: $localMsg821, importing: $importing859)
+        // 875 H22 结果弹窗改 LocalImportCenter875 全局呈现（防 sheet 吞/pop 丢失）
         .addResultToast705($toast706) { r in
             // 重复提示点「查看」：推入已添加的该网盘根目录
             if let id = r.sourceID, let s = store.source(id) {
@@ -525,6 +545,11 @@ struct AddedSourcesView: View {
         }
         if [.smb, .webdav, .cd2].contains(s.kind), s.host.trimmed.isEmpty {
             return ("地址未填写，请点修改补全", .red)
+        }
+        // 875 待登录占位源（同步过来的配置还没补密码；访客源账号密码都空不误报）
+        if [.smb, .webdav, .cd2].contains(s.kind),
+           s.extra["icsync875placeholder"] == "1" || (s.password.isEmpty && !s.username.isEmpty) {
+            return ("待登录，请点修改补全密码", .red)
         }
         if !s.isLoggedIn {
             return ("登录已失效，请重新登录", .red)

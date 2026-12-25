@@ -43,12 +43,7 @@ enum FolderKind: String, Codable, CaseIterable, Identifiable {
         default: .video
         }
     }
-    static let video: [FolderKind] = [.movie, .animatedMovie, .tvShow, .anime, .variety, .documentary, .concert, .shortDrama]
-    // 826 弹窗分组：影视 / 节目
-    static let screen: [FolderKind] = [.auto, .movie, .tvShow, .animatedMovie, .anime, .shortDrama]
-    static let program: [FolderKind] = [.variety, .documentary, .concert]
-    static let audio: [FolderKind] = [.music, .audiobook, .podcast, .ambient]
-    static let reading: [FolderKind] = [.comic, .ebook]
+    // C路Low 死代码删：video/screen/program/audio/reading 五组静态数组全工程无调用（分组真相在 FolderScope.sections）
 
     var videoType: FolderVideoType? {
         switch self {
@@ -159,6 +154,7 @@ struct FolderKindPill: View {
     @ObservedObject private var reading = ReadingStore.shared
     @State private var showSheet826 = false
     @State private var sheetHeight827: CGFloat = 420
+    @Environment(\.verticalSizeClass) private var vSize827
 
     private var legacyKind: FolderKind? {
         guard let source else { return nil }
@@ -192,18 +188,19 @@ struct FolderKindPill: View {
                 }
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
             }
-            .foregroundStyle(.primary.opacity(inherited ? 0.45 : 0.8))
+            .foregroundStyle(.primary.opacity(inherited ? 0.62 : 0.85))   // C路Low 继承态小字对比
             .padding(.horizontal, 10)
             .frame(height: 28)
             .background(Capsule().fill(Color.primary.opacity(0.12)))
             .contentShape(Capsule())
+            .hit44(8)   // C路Low 胶囊命中高扩到44，视觉28不变
         }
         .sheet(isPresented: $showSheet826) {
             FolderKindSheet(folder: folder, scope: scope, subtitle: title, owners: owners,
                             current: current, ownerName: ownerName, ownerDisabled: other,
-                            onPick: { pick825($0) }, onPickOwner: { pickOwner825($0) })
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { (h: CGFloat) in sheetHeight827 = h }
-                .presentationDetents([.height(sheetHeight827)])
+                            onPick: { pick825($0) }, onPickOwner: { pickOwner825($0) },
+                            onContentHeight827: { sheetHeight827 = $0 })   // C路827 量内容高，不量弹窗高防反馈环
+                .presentationDetents([.height(min(sheetHeight827, vSize827 == .compact ? 320 : 640)), .large])   // C路827 横屏封顶防溢出，可上拉到 large
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(38)
                 .environment(\.colorScheme, .light)   // 849 钉浅底深字，深色页挂胶囊不深底黑字
@@ -236,7 +233,11 @@ struct FolderKindPill: View {
             onPicked?("「\(dir?.name ?? source.name)」\(msg)", 1)
         case .reading:
             guard let rk = k.readKind else { return }
+            // C路825 互斥补口：设阅读类型须同时移出影视收藏与音乐库（原只清 FolderRules，
+            // 文件夹同时留在影视/音乐库里，三库互斥被破）；与 audio 分支同口径。
             FolderRules.set(source.id, folder.path, nil)
+            if let dir { favs.setVideo(source, dir, on: false) }
+            if let f = MusicStore.folder(source.id, dir) { music.removeFolder(f) }
             let msg = ReadingStore.shared.setFolderKind(source: source, dir: dir, kind: rk) ?? ""
             onPicked?("「\(dir?.name ?? source.name)」\(msg)", 2)
         }
@@ -274,10 +275,13 @@ struct FolderKindSheet: View {
     var ownerDisabled = false
     var onPick: (FolderKind) -> Void = { _ in }
     var onPickOwner: (String?) -> Void = { _ in }
+    var onContentHeight827: (CGFloat) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
 
     var body: some View {
+        // C路827 内容可滚：横屏矮屏时弹窗封顶后下半部分（归属行）滚得到，不溢出屏外
+        ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 14) {
                     Button("取消") { dismiss() }
@@ -334,6 +338,9 @@ struct FolderKindSheet: View {
             .padding(.top, 20)
             .padding(.bottom, 24)
             .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onContentHeight827($0) }
+        }
+        .scrollBounceBehavior(.basedOnSize)
         .dynamicTypeSize(.large)
     }
 

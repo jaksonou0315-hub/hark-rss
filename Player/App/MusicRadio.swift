@@ -132,6 +132,8 @@ final class RadioStore: ObservableObject {
     @Published private(set) var recentAt: [String: Date] = [:]
     /// 1.23.276 电台设置
     @Published private(set) var prefs = RadioPrefs()
+    /// 875 最近收听清除时间（同步墓碑水位：这个时间之前的最近记录别台也不许写回来）
+    @Published private(set) var recentsClearedAt875: Date?
 
     private struct Saved: Codable {
         var stations: [RadioStation]
@@ -141,6 +143,7 @@ final class RadioStore: ObservableObject {
         var prefs: RadioPrefs?
         var recents: [UUID]?
         var recentAt: [String: Date]?
+        var recentsClearedAt875: Date?   // 875，旧存档没有这个键
     }
     /// 1.23.188：电台自己的目录，旧的 Music/radio.json 第一次启动时复制过来
     private static var file: URL { ChannelDirs.radio.appendingPathComponent("radio.json") }
@@ -152,6 +155,7 @@ final class RadioStore: ObservableObject {
             favs = s.favs ?? []
             recents = s.recents ?? []
             recentAt = s.recentAt ?? [:]
+            recentsClearedAt875 = s.recentsClearedAt875
             prefs = s.prefs ?? RadioPrefs()
         }
         // 旧数据没有加入顺序：按现在的顺序补上
@@ -170,7 +174,7 @@ final class RadioStore: ObservableObject {
     private static var logoCacheFile: URL { ChannelDirs.radio.appendingPathComponent("logo-cache-448.json") }
 
     private func save() {
-        let s = Saved(stations: stations, subs: subs, homeId: homeId, favs: favs, prefs: prefs, recents: recents, recentAt: recentAt)
+        let s = Saved(stations: stations, subs: subs, homeId: homeId, favs: favs, prefs: prefs, recents: recents, recentAt: recentAt, recentsClearedAt875: recentsClearedAt875)
         if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
     }
 
@@ -200,7 +204,7 @@ final class RadioStore: ObservableObject {
         save()
     }
     /// 1.23.671 首页最近收听「清除」
-    func clearRecents671() { recents = []; recentAt = [:]; save() }
+    func clearRecents671() { recents = []; recentAt = [:]; recentsClearedAt875 = Date(); save() }   // 875 留清除水位，同步不复活
     func recentDate671(_ id: UUID) -> Date? { recentAt[id.uuidString] }
 
     var favStations: [RadioStation] {
@@ -381,7 +385,24 @@ final class RadioStore: ObservableObject {
         if let h = homeId, ids.contains(h) { homeId = nil }
         save()
     }
-    func removeAll() { stations = []; subs = []; homeId = nil; favs = []; recents = []; recentAt = [:]; save() }
+    func removeAll() { stations = []; subs = []; homeId = nil; favs = []; recents = []; recentAt = [:]; recentsClearedAt875 = Date(); save() }
+
+    /// 875 iCloud 同步合并结果整表写入（对齐由调用方做好，见 ICSync875A；homeId 指向的台没了就清）
+    func applySync875(stations newStations: [RadioStation], subs newSubs: [RadioSub],
+                      favs newFavs: [UUID], recents newRecents: [UUID],
+                      recentAt newRecentAt: [String: Date], recentsClearedAt875 newClearedAt: Date?) {
+        let same = newStations == stations && newSubs == subs && newFavs == favs
+            && newRecents == recents && newRecentAt == recentAt && newClearedAt == recentsClearedAt875
+        guard !same else { return }
+        stations = newStations
+        subs = newSubs
+        favs = newFavs
+        recents = newRecents
+        recentAt = newRecentAt
+        recentsClearedAt875 = newClearedAt
+        if let h = homeId, !stations.contains(where: { $0.id == h }) { homeId = nil }
+        save()
+    }
 
     /// 680 EXTINF 台名 = 引号外第一个逗号之后（属性值里有逗号、台名含逗号都不截错）
     nonisolated static func extinfName673(_ line: String) -> String {

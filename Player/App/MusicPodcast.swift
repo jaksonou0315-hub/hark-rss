@@ -307,6 +307,13 @@ final class PodcastStore: ObservableObject {
         save()
     }
 
+    /// 875 iCloud 同步合并结果整表写入（对齐/保留单集缓存由调用方做好，见 ICSync875A）
+    func applySync875(shows newShows: [PodcastShow]) {
+        guard newShows != shows else { return }
+        shows = newShows
+        save()
+    }
+
     nonisolated static func stripQuery(_ u: String) -> String { u.split(separator: "?", maxSplits: 1).first.map(String.init) ?? u }
     /// 比较两个 RSS 地址：不分 http / https、大小写主机名、末尾斜杠
     nonisolated static func feedKey(_ u: String) -> String {

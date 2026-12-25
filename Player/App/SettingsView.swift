@@ -14,6 +14,7 @@ struct SettingsView: View {
     }
     @State private var page: Page?
     @State private var dest: Dest?
+    @ObservedObject private var icSync874 = ICloudFolderSync874.shared   // 874 多设备同步行 iCloud 状态小字
     @AppStorage(MetaSource.key) private var metaSource = "tmdb"
     @AppStorage("scan.low115") private var low115 = true
 
@@ -83,7 +84,8 @@ struct SettingsView: View {
                         SettingsNavRow(icon: ("photo.fill", .orange), title: "元数据和封面") { dest = .metadata }
                         SettingsNavRow(icon: ("rectangle.on.rectangle", .purple), title: "系列与版本") { dest = .collections }
                         SettingsNavRow(icon: ("text.bubble.fill", .cyan), title: "弹幕") { dest = .danmaku }
-                        SettingsNavRow(icon: ("arrow.triangle.2.circlepath", .blue), title: "多设备同步") { dest = .sync }
+                        SettingsNavRow(icon: ("arrow.triangle.2.circlepath", .blue), title: "多设备同步",
+                                       value: icSync874.enabled874 ? "iCloud" : nil) { dest = .sync }
                     }
 
                     SettingsSection(title: "媒体库 · \(library.items.count.formatted()) 部影片 · \(fileCount.formatted()) 个文件") {
@@ -1252,7 +1254,10 @@ struct SyncSettingsView: View {
 
     var body: some View {
         SettingsPage(title: "多设备同步") {
-            SettingsSection(footer: "刮削结果存在网盘根目录的 .harkplayer 里，另一台设备登录同一账号时直接读取，不用再全盘扫描。", dividerInset: 16) {
+            // 874 iCloud 文件夹同步在顶部；原网盘快照同步保留在下方不删
+            ICloudSyncSection874()
+
+            SettingsSection(title: "网盘快照同步", footer: sync.pausedNote875 ?? "刮削结果存在网盘根目录的 .harkplayer 里，另一台设备登录同一账号时直接读取，不用再全盘扫描。", dividerInset: 16) {
                 PlainToggleRow687(title: "在网盘里保存片库快照", isOn: $sync.enabled)
             }
 

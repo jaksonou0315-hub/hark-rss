@@ -258,10 +258,18 @@ final class CPPlayerViewModel: ObservableObject {
     func applyMoreState840(old: VideoMoreState, new: VideoMoreState) {
         if refreshingMore840 { refreshingMore840 = false; return }
         if old.autoSkip != new.autoSkip {
+            // C路840：面板单开关是三开关的 OR，关时先把三开关原样备份、开时按备份恢复，
+            // 不再三键同写一个值丢掉设置里的单项选择（无备份才三开）。
             let d = UserDefaults.standard
-            d.set(new.autoSkip, forKey: "play.skipIntro")
-            d.set(new.autoSkip, forKey: "play.skipCredits")
-            d.set(new.autoSkip, forKey: "play.skipPreview")
+            let keys840 = ["play.skipIntro", "play.skipCredits", "play.skipPreview"]
+            if new.autoSkip {
+                let saved840 = d.array(forKey: "play.skipTrioBackup840") as? [Bool]
+                for (i, k) in keys840.enumerated() { d.set(saved840?[safe: i] ?? true, forKey: k) }
+            } else {
+                d.set([PlayerPrefs.skipIntro, PlayerPrefs.skipCredits, PlayerPrefs.skipPreview],
+                      forKey: "play.skipTrioBackup840")
+                for k in keys840 { d.set(false, forKey: k) }
+            }
             statusMessage = new.autoSkip ? "自动跳过片头片尾已开启" : "自动跳过片头片尾已关闭"
         }
         if old.introEnd != new.introEnd || old.outroStart != new.outroStart {
@@ -298,7 +306,16 @@ final class CPPlayerViewModel: ObservableObject {
             return
         }
         if old.introEnd != new.introEnd {
-            ManualSegments.setIntroEnd(c.segKey, new.introEnd.map { Int32($0 * 1000) })
+            // C路840 标记校验：须为正、片长已知时在片内、且早于片尾标记；不合法不落盘并回滚面板
+            if let v = new.introEnd {
+                let dur840 = Double(c.lengthMs) / 1000
+                guard v > 0.5, dur840 <= 0 || v < dur840 - 1,
+                      new.outroStart.map({ v < $0 }) ?? true else {
+                    statusMessage = "片头标记不合法（须在片头且早于片尾），未保存"
+                    refreshMoreState840(); return
+                }
+            }
+            ManualSegments.setIntroEnd(c.segKey, new.introEnd.map { Int32(min($0, 86_400) * 1000) })
             statusMessage = new.introEnd == nil ? "已清除片头标记（恢复自动识别）" : "已把当前位置设为片头结束"
         }
         if old.outroStart != new.outroStart {
@@ -308,7 +325,14 @@ final class CPPlayerViewModel: ObservableObject {
                     refreshMoreState840()
                     return
                 }
-                ManualSegments.setCreditsFromEnd(c.segKey, max(0, c.lengthMs - Int32(v * 1000)))
+                // C路840：片尾须晚于片头标记、距片尾至少留 1 秒、且不在开头
+                let dur840 = Double(c.lengthMs) / 1000
+                guard v > 1, v < dur840 - 1,
+                      new.introEnd.map({ v > $0 }) ?? true else {
+                    statusMessage = "片尾标记不合法（须晚于片头且在片尾前），未保存"
+                    refreshMoreState840(); return
+                }
+                ManualSegments.setCreditsFromEnd(c.segKey, max(0, c.lengthMs - Int32(min(v, 86_400) * 1000)))
                 statusMessage = "已把当前位置设为片尾开始"
             } else {
                 ManualSegments.setCreditsFromEnd(c.segKey, nil)
@@ -331,7 +355,15 @@ final class CPPlayerViewModel: ObservableObject {
         case .minutes(let m):
             statusMessage = "定时关闭：\(m) 分钟后暂停"
             sleepTask840 = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(Double(m) * 60))
+                // C路840 单调时钟：以 mach uptime 为截止（改系统时间/时区不影响，
+                // 设备休眠不计入），分段醒来按剩余时长重算，不靠墙钟一次性睡满。
+                let deadline840 = DispatchTime.now().uptimeNanoseconds + UInt64(m) * 60_000_000_000
+                while !Task.isCancelled {
+                    let now840 = DispatchTime.now().uptimeNanoseconds
+                    if now840 >= deadline840 { break }
+                    let remain840 = min(deadline840 - now840, 30_000_000_000)
+                    try? await Task.sleep(nanoseconds: remain840)
+                }
                 guard let self, !Task.isCancelled else { return }
                 self.backend.pausePlayback840()
                 self.suppressSleepAnnounce840 = true

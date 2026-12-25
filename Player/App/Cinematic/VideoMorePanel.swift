@@ -113,6 +113,7 @@ struct VideoMorePanel: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 13, weight: .bold))
                             .frame(width: 32, height: 32)
+                            .hit44(6)   // C路Low 关闭钮命中区扩到44，视觉32不变
                             .background(Circle().fill(.white.opacity(0.12)))
                     }
                     .buttonStyle(.plain)
@@ -148,7 +149,7 @@ struct VideoMorePanel: View {
                 HStack {
                     sectionTitle("跳过片头片尾")
                     Spacer()
-                    Text("自动跳过").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                    Text("自动跳过").font(.system(size: 12)).foregroundStyle(.white.opacity(0.78))   // C路Low 深底小字对比
                     Toggle("", isOn: $state.autoSkip).labelsHidden().scaleEffect(0.8)
                         .tint(Color(red: 0.20, green: 0.78, blue: 0.35))
                 }
@@ -175,9 +176,9 @@ struct VideoMorePanel: View {
                     HStack {
                         Text("弹幕设置").font(.system(size: 14))
                         Spacer()
-                        Text(state.danmakuSummary).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                        Text(state.danmakuSummary).font(.system(size: 12)).foregroundStyle(.white.opacity(0.78))
                         Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.4))
+                            .foregroundStyle(.white.opacity(0.65))
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 44)
@@ -243,11 +244,11 @@ struct VideoMorePanel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(title) · 点按设为当前")
                     .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(0.78))
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Text(value.wrappedValue.map(timeString) ?? "未设置")
                     .font(.system(size: 15, weight: .bold).monospacedDigit())
-                    .foregroundStyle(value.wrappedValue == nil ? .white.opacity(0.4) : .white)
+                    .foregroundStyle(value.wrappedValue == nil ? .white.opacity(0.65) : .white)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
@@ -271,6 +272,7 @@ struct VideoMorePanel: View {
                 .foregroundStyle(on ? .black : .white.opacity(0.8))
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
+                .hit44(7)   // C路Low 比例段命中高扩到44，视觉30不变
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(on ? Color.white.opacity(0.92) : .clear))
         }

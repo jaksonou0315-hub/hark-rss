@@ -227,6 +227,15 @@ final class ReadingStore: ObservableObject {
         UserDefaults.standard.set(m, forKey: Self.titleKey)
         saveLibrary()
     }
+    /// 875 reading 域：改名墓碑撤回。只删改名表项——原名已被 applyTitles
+    /// 覆盖进 books 并落盘，本机无原名副本，显示名要等重扫才 revert（降级）。
+    func removeTitle875(_ id: String) {
+        var m = UserDefaults.standard.dictionary(forKey: Self.titleKey) as? [String: String] ?? [:]
+        guard m[id] != nil else { return }
+        m[id] = nil
+        UserDefaults.standard.set(m, forKey: Self.titleKey)
+        saveLibrary()
+    }
     private func applyTitles() {
         guard let m = UserDefaults.standard.dictionary(forKey: Self.titleKey) as? [String: String], !m.isEmpty else { return }
         var arr = books

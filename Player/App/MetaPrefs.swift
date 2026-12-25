@@ -90,7 +90,9 @@ struct MetadataSettingsView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: ratingMode)
-        .task { cacheBytes = await Self.measureCache696() }
+        // C路850 存储占用不显旧数：原 .task 只在首次挂载测一次，进存储页清理后返回仍显旧值；
+        // 改 onAppear 每次回到本页重测（后台测量，不冻界面）。
+        .onAppear { Task { cacheBytes = await Self.measureCache696() } }
     }
 
     /// 海报缓存 + TMDB 数据缓存的真实占用（点进去是存储与缓存全量页）

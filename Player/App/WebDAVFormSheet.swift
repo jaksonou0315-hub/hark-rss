@@ -44,7 +44,11 @@ struct WebDAVFormSheet<Extra: View>: View {
         if let u = URL(string: s.host), let host = u.host {
             let port = u.port.map { ":\($0)" } ?? ""
             _address = State(initialValue: "\(u.scheme ?? "https")://\(host)\(port)")
-            _path = State(initialValue: u.path == "/" ? "" : u.path)
+            // C路832 回填不丢 query/fragment（带 token 的 DAV 地址原样保留在路径栏）
+            var p832 = u.path == "/" ? "" : u.path
+            if let q = u.query, !q.isEmpty { p832 += "?\(q)" }
+            if let f = u.fragment, !f.isEmpty { p832 += "#\(f)" }
+            _path = State(initialValue: p832)
         } else {
             _address = State(initialValue: s.host)
             _path = State(initialValue: "")
@@ -55,8 +59,26 @@ struct WebDAVFormSheet<Extra: View>: View {
         var a = address.trimmingCharacters(in: .whitespacesAndNewlines)
         if !a.isEmpty, !a.contains("://") { a = "https://" + a }
         while a.hasSuffix("/") { a.removeLast() }
+        // 地址栏里直接带中文/空格路径同样编码，免保存钮静默禁用
+        if a.contains(where: { !$0.isASCII || $0 == " " }) {
+            let allowed832 = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;=%")
+            a = a.addingPercentEncoding(withAllowedCharacters: allowed832) ?? a
+        }
         let p = path.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        return p.isEmpty ? a : a + "/" + p
+        // C路832 路径编码：中文/空格路径原样拼 URL(string:) 为 nil，保存钮静默禁用无提示；
+        // 按段 percent-encode（已编码的 %XX 不重复编码），query/fragment 部分原样保留。
+        let split832 = p.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let pathPart832 = String(split832.first ?? "")
+        let encoded832 = pathPart832.split(separator: "/", omittingEmptySubsequences: false)
+            .map { seg -> String in
+                let str = String(seg)
+                return str.removingPercentEncoding == nil || str.contains("%")
+                    ? str : (str.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? str)
+            }
+            .joined(separator: "/")
+        let tail832 = split832.count > 1 ? "?" + String(split832[1]) : ""
+        let joined832 = encoded832 + tail832
+        return joined832.isEmpty ? a : a + "/" + joined832
     }
 
     private var canSave: Bool { URL(string: fullURL)?.host != nil }
@@ -168,10 +190,16 @@ struct WebDAVFormSheet<Extra: View>: View {
         defer { session.finishTasksAndInvalidate() }
 
         do {
-            let (_, resp) = try await session.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let (data832, resp) = try await session.data(for: req)
+            let http832 = resp as? HTTPURLResponse
+            let code = http832?.statusCode ?? 0
+            // C路832 真 PROPFIND 才报成功：普通网页/登录页重定向后 200 不是 WebDAV；
+            // 认 207 Multi-Status、DAV 响应头或 multistatus 响应体。
+            let isDAV832 = code == 207
+                || http832?.value(forHTTPHeaderField: "DAV") != nil
+                || String(decoding: data832.prefix(4096), as: UTF8.self).contains("multistatus")
             switch code {
-            case 200..<300: testState = .ok
+            case 200..<300: testState = isDAV832 ? .ok : .failed("不是 WebDAV 地址")
             case 401, 403: testState = .failed("账号或密码错误")
             case 404: testState = .failed("路径不存在")
             case 405: testState = .failed("不是 WebDAV 地址")

@@ -847,9 +847,11 @@ struct HomeView: View {
     @State private var barVisible = true
 
     @State private var lastBuild = Date.distantPast
+    @State private var lastContinueCheck850 = Date.distantPast   // C路850 继续观看空时防全库重扫
     /// While 数据同步中 the items change every few seconds; rebuilding every shelf that often recreated the
     /// tiles under the finger and cancelled taps (nothing opened). During a scan rebuild at most every 15 s.
     private func refreshContinue() {
+        lastContinueCheck850 = Date()
         var t = Transaction(); t.disablesAnimations = true
         withTransaction(t) { shelves.cont = Groupings.continueWatching(library.items) }
     }
@@ -995,9 +997,13 @@ struct HomeView: View {
                 if ReadingNav.fromReading { ReadingNav.fromReading = false; return }
                 // 850 切回媒体库不再每次全库重排（6358 部排序分组）；数据变化有各自触发，
                 // 这里只在从未建过或距上次 >120 秒时重排，其余只刷新继续观看。
-                if shelves.recent.isEmpty || Date().timeIntervalSince(lastBuild) > 120 {
+                // C路850：原判 shelves.recent.isEmpty，库为空/最近更新为空时每次切回都全库重排；
+                // 改判 lastBuild 是否建过。继续观看为空且刚查过也不再全库扫进度。
+                if lastBuild == .distantPast || Date().timeIntervalSince(lastBuild) > 120 {
                     rebuild(force: true)
-                } else { refreshContinue() }
+                } else if !shelves.cont.isEmpty || Date().timeIntervalSince(lastContinueCheck850) > 60 {
+                    refreshContinue()
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 if bgDirty { bgDirty = false; rebuild(force: true) }

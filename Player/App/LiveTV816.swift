@@ -247,6 +247,11 @@ final class LiveTVStore816: ObservableObject {
         if favorites.contains(c.id) { favorites.remove(c.id) } else { favorites.insert(c.id) }
         d.set(Array(favorites), forKey: "live816.favs")
     }
+    /// 864 搜索页「清除」真清最近观看记录（收藏不受影响）
+    func clearRecents864() {
+        recents = []
+        d.set(recents, forKey: "live816.recents")
+    }
     func markRecent(_ c: LiveChannel816) {
         recents.removeAll { $0 == c.id }
         recents.insert(c.id, at: 0)
@@ -282,6 +287,83 @@ final class LiveTVStore816: ObservableObject {
             if subscriptions.contains(where: { $0.isEnabled830 && !$0.epgURL.isEmpty }) { await refreshEPG() }
         }
     }
+    /// 874 iCloud 文件夹同步合并结果写入：订阅按 url 对齐（保留本机 id，
+    /// 新订阅后台刷新，被删订阅的频道/收藏一并清）；收藏频道按
+    /// 订阅url|tvgID|名|首线路 对齐现有频道，对不上的等频道刷新后下轮再对。
+    /// 875 最近观看同口径对齐（recentKeys874 已按最近在前排好）。
+    func applySync874(subscriptions synced: [LiveSubscription816], favoriteKeys874: [String],
+                      recentKeys874: [String] = []) {
+        var next: [LiveSubscription816] = []
+        var newIDs: [UUID] = []
+        for s in synced {
+            if let mine = subscriptions.first(where: { $0.url == s.url }) {
+                var merged = mine
+                merged.name = s.name
+                merged.epgURL = s.epgURL
+                merged.enabled830 = s.enabled830
+                next.append(merged)
+                if mine.epgURL != s.epgURL || mine.isEnabled830 != s.isEnabled830 {
+                    newIDs.append(mine.id)
+                }
+            } else {
+                var ns = s
+                // 875 同步值里的 id 已归一化（或与本机撞 id）：现生成，频道靠新 id 刷新挂上
+                if ns.id == UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+                    || subscriptions.contains(where: { $0.id == ns.id })
+                    || next.contains(where: { $0.id == ns.id }) {
+                    ns.id = UUID()
+                }
+                next.append(ns)
+                newIDs.append(ns.id)
+            }
+        }
+        let removedIDs = Set(subscriptions.map(\.id)).subtracting(next.map(\.id))
+        if next != subscriptions {
+            subscriptions = next
+            saveSubs()
+            if !removedIDs.isEmpty {
+                channels.removeAll { removedIDs.contains($0.subID) }
+                saveChannels()
+                pruneOrphans818()
+            }
+            for id in newIDs where subscriptions.first(where: { $0.id == id })?.isEnabled830 == true {
+                refreshInBackground818(id)
+            }
+        }
+        let subURLByID = Dictionary(subscriptions.map { ($0.id, $0.url) },
+                                     uniquingKeysWith: { a, _ in a })
+        var favs: Set<String> = []
+        var idByCrossKey875: [String: String] = [:]
+        for ch in channels {
+            guard let subURL = subURLByID[ch.subID] else { continue }
+            let cross = "\(subURL)|\(ch.tvgID)|\(ch.name)|\(ch.urls.first ?? "")"
+            if idByCrossKey875[cross] == nil { idByCrossKey875[cross] = ch.id }
+            if favoriteKeys874.contains(cross) {
+                favs.insert(ch.id)
+            }
+        }
+        // 875 频道还没加载齐时不对齐收藏与最近：整表替换会把本地的清掉。
+        // 本地收藏/最近里频道表暂时没有的（订阅未刷新）保留，频道在而
+        // 合并结果没有的才是真取消（C1/C2 同口径）。
+        let knownChannelIDs875 = Set(channels.map(\.id))
+        favs.formUnion(favorites.filter { !knownChannelIDs875.contains($0) })
+        if favs != favorites, !channels.isEmpty || favoriteKeys874.isEmpty {
+            favorites = favs
+            d.set(Array(favorites), forKey: "live816.favs")
+        }
+        if !channels.isEmpty || recentKeys874.isEmpty {
+            var recs = Array(recentKeys874.compactMap { idByCrossKey875[$0] }.prefix(30))
+            for id in recents where !knownChannelIDs875.contains(id) && !recs.contains(id) {
+                recs.append(id)
+            }
+            recs = Array(recs.prefix(30))
+            if recs != recents {
+                recents = recs
+                d.set(recents, forKey: "live816.recents")
+            }
+        }
+    }
+
     func removeSubscription(_ s: LiveSubscription816) {
         subscriptions.removeAll { $0.id == s.id }
         channels.removeAll { $0.subID == s.id }
@@ -438,6 +520,11 @@ final class LiveTVStore816: ObservableObject {
         guard let key = epgKey(for: c), let list = programsByKey818[key] else { return [] }
         let cal = Calendar.current
         return list.filter { cal.isDate($0.start, inSameDayAs: day) }
+    }
+    /// 867 节目单时间轴：取与 [from,to) 重叠的节目（跨午夜开始/结束的都不截断）
+    func programs867(for c: LiveChannel816, from: Date, to: Date) -> [LiveProgram816] {
+        guard let key = epgKey(for: c), let list = programsByKey818[key] else { return [] }
+        return list.filter { $0.stop > from && $0.start < to }
     }
     var hasEPG: Bool { !programs.isEmpty }
 }

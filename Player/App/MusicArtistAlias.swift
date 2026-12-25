@@ -157,6 +157,23 @@ final class ArtistAlias: ObservableObject {
         UserDefaults.standard.set(Array(block), forKey: blockKey)
         save()
     }
+    /// 875 manual 域：手动合并 / 手动拆开名单全量应用。blocked 从别名表移除，
+    /// manual 写入（指向它的旧别名一并改指主名，同 merge 口径），本地原手动
+    /// 名单里已不在 manual 的条目一并撤掉；自动合并的别名不动。
+    func applySync875(manual: [String: String], blocked: Set<String>) {
+        let manual875 = Dictionary(manual.map { ($0.key.lowercased(), $0.value) },
+                                   uniquingKeysWith: { a, _ in a })
+        let blocked875 = Set(blocked.map { $0.lowercased() })
+        for k in list(manualKey) where manual875[k] == nil { map[k] = nil }
+        for k in blocked875 { map[k] = nil }
+        for (k, target) in manual875 where k != target.lowercased() {
+            for (k2, v) in map where v.lowercased() == k { map[k2] = target }
+            map[k] = target
+        }
+        UserDefaults.standard.set(Array(manual875.keys), forKey: manualKey)
+        UserDefaults.standard.set(Array(blocked875), forKey: blockKey)
+        save()
+    }
     /// 手动：拆开这位歌手的所有别名
     func split(_ canonical: String) {
         let c = canonical.lowercased()

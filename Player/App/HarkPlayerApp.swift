@@ -26,7 +26,7 @@ struct HarkPlayerApp: App {
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 800 << 20)
         _ = AppActivity.shared
         MPVGuard.checkLastRun()
-        Task { @MainActor in KeyboardIdle.shared.start(); LibrarySync.shared.start(); AutoScan.shared.start(); AudiobookListenLog.shared.start() }     // 1.23.272 有声书今日收听统计（只观察播放器）
+        Task { @MainActor in KeyboardIdle.shared.start(); LibrarySync.shared.start(); AutoScan.shared.start(); AudiobookListenLog.shared.start(); ICloudFolderSync874.shared.start874() }     // 1.23.272 有声书今日收听统计（只观察播放器）；874 iCloud 文件夹同步恢复授权+启动拉取
     }
 
     var body: some Scene {
@@ -258,7 +258,7 @@ struct RootView: View {
 
     private func searchPage593<V: View>(_ id: String, _ mode: String, @ViewBuilder _ content: () -> V) -> some View {
         content()
-            .hidden854(id != mode)   // 850 隐藏保活页退出渲染（原 opacity0 仍画玻璃/图片层）
+            .hidden854(id != mode)   // 850/C路 隐藏保活页停活不卸载（见 Glass.hidden854 降级说明）
             .allowsHitTesting(id == mode)
             .accessibilityHidden(id != mode)
             .environment(\.searchActive593, id == mode)
@@ -383,7 +383,7 @@ private struct RootOverlays569: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .expandedTabBar684() // 684 底栏始终展开，不再下滑缩成选中圆钮
+            .minimizingTabBar870() // 870 恢复底栏下滑收回（684 曾改始终展开）
             // 818 根搜索右滑拖动中藏真实迷你条（底栏在 SwipeBack 内藏），
             // 只留快照里的迷你条/底栏，消双影；滑出切 tab/回弹落定后恢复
             .modifier(MusicAccessory(active: music.active && !music.hideMini672 && !swipeStore818.dragging818, light785: miniLight785))   // 672 整理电台时操作栏替换迷你条；785 浅底翻深字

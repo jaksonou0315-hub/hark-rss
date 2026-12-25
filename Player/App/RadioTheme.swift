@@ -111,26 +111,51 @@ enum RadioVintage {
     }
 }
 
-/// 频率：从台名读 FM 数（读不出 nil，刻度针停 98 不冒充）
+/// 频率：从台名读 FM 数（读不出 nil，不冒充）
+/// 875 收紧防造假：「90后电台」旧解析把 90 当 FM 90。现只认
+/// ①带 FM/MHz 标记的数（FM91.4 / 91.4MHz / FM 103）；
+/// ②87.5–108 区间内带一位小数的裸数（91.4 交通广播）。
+/// 整数裸数、区间外数一律不认。范围与表盘统一 87.5–108。
 enum RadioFreq {
     static func value(_ name: String) -> Double? {
-        var token: String = ""
+        let upper = name.uppercased()
+        // ① FM/MHz 标记
+        for marker in ["FM", "MHZ"] {
+            var search = upper.startIndex
+            while let r = upper.range(of: marker, range: search..<upper.endIndex) {
+                // 标记后找数（FM91.4）或标记前找数（91.4MHz）
+                // FM 只看标记后、MHz 只看标记前，防「90后…FM」把 90 误认
+                let cand = marker == "FM"
+                    ? String(upper[r.upperBound...].prefix(8))
+                    : String(upper[..<r.lowerBound].suffix(8))
+                for cand in [cand] {
+                    if let v = firstNumber875(cand), (87.5...108).contains(v) { return v }
+                }
+                search = r.upperBound
+            }
+        }
+        // ② 裸小数
+        var token = ""
         var found: Double? = nil
         func flush() {
-            let t: String = token.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            token = ""
-            guard found == nil, !t.isEmpty, let v = Double(t), v >= 70, v <= 110 else { return }
+            defer { token = "" }
+            guard found == nil, token.contains("."),
+                  let v = Double(token), (87.5...108).contains(v) else { return }
             found = v
         }
         for c in name {
-            if c.isNumber || c == "." {
-                token.append(c)
-            } else {
-                flush()
-            }
+            if c.isNumber || c == "." { token.append(c) } else { flush() }
         }
         flush()
         return found
+    }
+    private static func firstNumber875(_ text: String) -> Double? {
+        var token = ""
+        for c in text {
+            if c.isNumber || c == "." { token.append(c) }
+            else if !token.isEmpty { break }
+        }
+        return Double(token.trimmingCharacters(in: CharacterSet(charactersIn: ".")))
     }
 
     static func text(_ v: Double) -> String {
@@ -139,90 +164,6 @@ enum RadioFreq {
 
     static func label(_ s: RadioStation) -> String? {
         value(s.name).map { "FM " + text($0) }
-    }
-}
-
-/// FM 刻度盘：87.5–108 刻度 + 琥珀针（静态；onCream = 奶油页深棕刻度，showBubble = 针上频率气泡）
-struct RadioDialScale: View {
-    let freq: Double?
-    var onCream: Bool = false
-    var showBubble: Bool = false
-    /// 447 播放页一屏缩放（主页小刻度默认 1 不变）
-    var scale: CGFloat = 1
-
-    /// 851 读不出频率就没有针位（原来默认停 98 冒充真实频率）
-    private var value: Double? { freq.map { min(max($0, 87.5), 108) } }
-    private var tick: Color { onCream ? RadioVintage.ink.opacity(0.45) : RadioVintage.cream.opacity(0.55) }
-    private var labelInk: Color { onCream ? RadioVintage.inkSub : RadioVintage.cream.opacity(0.75) }
-
-    var body: some View {
-        GeometryReader { g in
-            let w: CGFloat = g.size.width
-            ZStack(alignment: .topLeading) {
-                ticks(w)
-                needle(w)
-            }
-        }
-        .frame(height: (showBubble ? 62 : 38) * scale)   // 460 主页小刻度收高，播放页 scale 同步
-        .accessibilityHidden(true)
-    }
-
-    private func x(_ f: Double, _ w: CGFloat) -> CGFloat {
-        CGFloat((f - 87.5) / 20.5) * w
-    }
-
-    private func ticks(_ w: CGFloat) -> some View {
-        let top: CGFloat = (showBubble ? 26 : 8) * scale
-        return ZStack(alignment: .topLeading) {
-            ForEach(88...108, id: \.self) { f in
-                let major: Bool = f % 4 == 0
-                Rectangle()
-                    .fill(tick)
-                    .frame(width: major ? 1.6 : 1, height: (major ? 13 : 7) * scale)
-                    .offset(x: x(Double(f), w) - 0.5, y: top)
-            }
-            // 1.23.394 播放页照定版图刻度字 87.5 / 92.0 / 96.5 / 101.0 / 104.5 / 108.0；主页小刻度不变
-            let labels: [Double] = showBubble ? [87.5, 92.0, 96.5, 101.0, 104.5, 108.0] : [88, 92, 96, 100, 104, 108]
-            ForEach(labels, id: \.self) { f in
-                Text(showBubble ? String(format: "%.1f", f) : String(Int(f)))
-                    .font(.system(size: 10 * scale, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(labelInk)
-                    .frame(width: 34 * scale)
-                    .offset(x: min(max(x(f, w) - 17 * scale, -4 * scale), w - 30 * scale), y: top + 16 * scale)
-            }
-        }
-    }
-
-    @ViewBuilder private func needle(_ w: CGFloat) -> some View {
-        if let value {
-            needle851(value, w)
-        }
-    }
-
-    private func needle851(_ value: Double, _ w: CGFloat) -> some View {
-        let nx: CGFloat = x(value, w)
-        let top: CGFloat = (showBubble ? 24 : 4) * scale
-        return ZStack(alignment: .topLeading) {
-            Rectangle()
-                .fill((showBubble && onCream) ? RadioVintage.ink : RadioVintage.amber)
-                .frame(width: 2.4, height: (showBubble ? 34 : 20) * scale)
-                .shadow(color: RadioVintage.amber.opacity(0.8), radius: 4)
-                .offset(x: nx - 1.2, y: top)
-            if showBubble {
-                Text(RadioFreq.text(value))
-                    .font(.system(size: 11 * scale, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(RadioVintage.ink)
-                    .padding(.horizontal, 10 * scale)
-                    .frame(height: 22 * scale)
-                    .background {
-                        Capsule().fill(Color.white.opacity(0.85))
-                        RadioGlassSurface(shape: Capsule(), tint: RadioVintage.creamGlassTint, interactive: true)
-                    }
-                    .offset(x: min(max(nx - 22 * scale, 0), max(w - 48 * scale, 0)), y: 0)
-            }
-        }
     }
 }
 

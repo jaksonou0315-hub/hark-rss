@@ -68,9 +68,16 @@ struct NoBars669: ViewModifier {
 extension View {
     func noBars669() -> some View { modifier(NoBars669()) }
 
-    /// 854 条件隐藏：SwiftUI hidden() 无参数（850 误写 hidden(Bool) 编译失败）。
-    /// 用 opacity 单表达式保身份/状态（保活页切走不销毁），不用 if/else 分支。
-    func hidden854(_ hide: Bool) -> some View { opacity(hide ? 0 : 1) }
+    /// 854 条件隐藏。C路850 诚实口径：SwiftUI 无「条件 hidden 保身份」API，
+    /// if/else 分支套 hidden() 会换身份销毁保活页的导航栈/滚动/搜索词（593/790 明确要保活），
+    /// 真卸载与保活不可兼得，此处降级为停活不卸载：opacity0 + 禁交互 + 禁控件 +
+    /// 无障碍隐藏，渲染层仍在树上（玻璃/图片层可能仍合成），不再声称「退出渲染」。
+    func hidden854(_ hide: Bool) -> some View {
+        opacity(hide ? 0 : 1)
+            .allowsHitTesting(!hide)
+            .accessibilityHidden(hide)
+            .environment(\.isEnabled, !hide)
+    }
 }
 
 /// glass(in:) 本体：要读 colorScheme 分浅/深，所以走 ViewModifier。
@@ -118,13 +125,14 @@ extension View {
     }
 
     @ViewBuilder
-    func expandedTabBar684() -> some View {
+    func minimizingTabBar870() -> some View {
         if #available(iOS 26.0, *) {
-            // 1.23.684 底栏始终展开：原 onScrollDown 下滑会缩成只剩选中项
-            // 圆钮（设置页截图只剩齿轮圆），改 .never 后滚动不再缩小，
-            // 媒体库/文件源/服务器/设置四项恒显。searchTabSelection 保留：
-            // 搜索回到右侧独立圆形按钮（同 1.23.150 口径）。
-            self.tabBarMinimizeBehavior(.never).tabViewSearchActivation(.searchTabSelection)
+            // 870 恢复底栏下滑收回（用户选）：684 曾改 .never 始终展开，
+            // 现回 onScrollDown——下滑看内容时底栏缩成只剩选中项圆钮、
+            // 回滑展开；听歌时迷你条附件位随之变 inline 紧凑版
+            // （MusicAccessoryBar placement 口径不变）。searchTabSelection
+            // 保留：搜索仍是右侧独立圆形按钮（同 1.23.150 口径）。
+            self.tabBarMinimizeBehavior(.onScrollDown).tabViewSearchActivation(.searchTabSelection)
         } else {
             self
         }

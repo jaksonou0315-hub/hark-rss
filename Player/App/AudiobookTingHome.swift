@@ -167,6 +167,19 @@ final class AudiobookListenLog: ObservableObject {
         return MusicStore.shared.kind(of: t) == .audiobook
     }
 
+    /// 875 stats 域：别台有声书按天秒数总量逐天取大应用（只增不减，不重复计数）
+    func applyDays875(_ totals: [String: Double]) {
+        var changed = false
+        for (day, sec) in totals where sec > (days[day] ?? 0) {
+            days[day] = sec
+            changed = true
+        }
+        guard changed else { return }
+        trim()
+        UserDefaults.standard.set(days, forKey: Self.storeKey)
+        publish()
+    }
+
     private func trim() {
         guard days.count > 400 else { return }
         let old = days.keys.sorted().prefix(days.count - 370)

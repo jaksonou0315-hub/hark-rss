@@ -1143,6 +1143,87 @@ final class LibraryStore: ObservableObject {
         Set(UserDefaults.standard.stringArray(forKey: "lib.excluded") ?? [])
     }
 
+    /// 875 manual 域：影视手动成果合并结果全量应用（本机无身份源条目调用方已保留）。
+    /// overrides 设内存（didSet 落盘 lib.overrides），排除 / 拆分 / 排除签名写
+    /// UserDefaults；片库即时生效：已排除文件（含签名命中）从条目里过滤、
+    /// 拆分文件移出成独立条目、新增/变化的手动匹配按 applyMatch 同口径重应用。
+    /// 降级：取消排除 / 取消拆分 / 撤销手动匹配后，被过滤掉的文件与原元数据
+    /// 本机已无副本，要等下次扫描 buildItems 重建才回来（存储层已即时生效）。
+    func applySync875(overrides newOverrides: [String: Override], excluded: Set<String>,
+                      split: [String: String], sigs: [String: String]) {
+        let oldOverrides = overrides
+        overrides = newOverrides
+        let d = UserDefaults.standard
+        d.set(Array(excluded), forKey: "lib.excluded")
+        d.set(split, forKey: Self.splitKey)
+        d.set(sigs, forKey: VideoIdMigration.excludedSigKey)
+
+        var next = items
+        // 已排除文件即时过滤（id 命中，或签名命中且签名指向的旧 id 在排除名单里，同 buildItems）
+        for j in next.indices {
+            next[j].files.removeAll { f in
+                if excluded.contains(f.id) { return true }
+                if let sg = VideoIdMigration.sig(f.sourceId, f.file),
+                   let oid = sigs[sg], excluded.contains(oid) { return true }
+                return false
+            }
+        }
+        next.removeAll { $0.files.isEmpty }
+        // 拆分文件即时移出成独立条目（同 splitVersion：复制原条目元数据）
+        for (fileId, key) in split {
+            guard let j = next.firstIndex(where: { $0.files.contains { $0.id == fileId } }),
+                  next[j].id != key,
+                  let fi = next[j].files.firstIndex(where: { $0.id == fileId }) else { continue }
+            let f = next[j].files.remove(at: fi)
+            if let t = next.firstIndex(where: { $0.id == key }) {
+                if !next[t].files.contains(where: { $0.id == fileId }) { next[t].files.append(f) }
+            } else {
+                var n = next[j]
+                n.id = key
+                n.files = [f]
+                n.added = Date()
+                next.insert(n, at: j + 1)
+                mergedInto[key] = nil
+            }
+            if next[j].files.isEmpty { next.remove(at: j) }
+        }
+        // 新增 / 变化的手动匹配即时重应用（同步部分同 applyMatch，联网补全走 enrich）
+        var appliedMatch875 = false
+        for (itemId, o) in newOverrides {
+            if let old = oldOverrides[itemId], old.match?.id == o.match?.id,
+               old.season == o.season, old.episode == o.episode { continue }
+            guard let j = next.firstIndex(where: { $0.id == itemId }) else { continue }
+            var it = next[j]
+            if let m = o.match {
+                it.title = m.title.isEmpty ? it.title : m.title
+                it.originalTitle = m.originalTitle; it.year = m.year ?? it.year; it.overview = m.overview
+                it.poster = m.poster; it.backdrop = m.backdrop; it.rating = m.rating; it.tmdbId = m.id
+                it.kind = m.kind
+                let gs = m.genreIds.compactMap { TMDB.genreName($0) }
+                it.genres = gs.isEmpty ? nil : gs
+                it.certification = nil; it.countries = nil; it.keywords = nil
+                it.collectionId = nil; it.collectionName = nil; it.collectionPoster = nil; it.regions = nil; it.lang = nil
+                it.dbId = nil; it.dbRating = nil; it.dbIntro = nil; it.dbGenres = nil
+                for i in it.files.indices { it.files[i].episodeTitle = nil; it.files[i].still = nil }
+                if let sn = o.season { Self.pinEpisodes(&it, season: sn, episode: o.episode) }
+                appliedMatch875 = true
+            } else {
+                let first = it.files.first
+                let p = first.map { NameParser.parse($0.file.name, parents: []) }
+                it.title = p?.title ?? it.title; it.year = p?.year; it.originalTitle = nil
+                it.overview = first?.file.overview; it.poster = first?.file.posterURL; it.backdrop = nil
+                it.rating = nil; it.tmdbId = nil; it.genres = nil; it.certification = nil; it.countries = nil; it.keywords = nil
+                it.collectionId = nil; it.collectionName = nil; it.collectionPoster = nil; it.regions = nil; it.lang = nil
+                it.dbId = nil; it.dbRating = nil; it.dbIntro = nil; it.dbGenres = nil
+            }
+            next[j] = it
+        }
+        if next != items { items = next }
+        Groupings.invalidateCaches()
+        save()
+        if appliedMatch875 { Task { await enrichDouban(); await enrich() } }
+    }
+
     /// 编辑信息: pin a TMDB match (or the file's own data) for this item; survives rescans.
     func applyMatch(_ itemId: String, _ m: TMDBMatch?, season: Int? = nil, episode: Int? = nil) async {
         var sn = season, ep = episode
