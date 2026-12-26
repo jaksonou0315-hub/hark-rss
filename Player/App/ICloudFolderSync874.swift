@@ -443,9 +443,9 @@ final class ICloudFolderSync874: ObservableObject {
         let scoped = url.startAccessingSecurityScopedResource() ? url : nil
         // 880 书签是亲选文件夹，同步根在其下子目录（旧书签无 subpath 记录=根就是它）
         let sub880 = d.string(forKey: "icsync874.subpath880") ?? ""
-        let url = sub880.isEmpty ? url : url.appendingPathComponent(sub880, isDirectory: true)
+        let root880 = sub880.isEmpty ? url : url.appendingPathComponent(sub880, isDirectory: true)
         var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
+        guard FileManager.default.fileExists(atPath: root880.path, isDirectory: &isDir), isDir.boolValue else {
             scoped?.stopAccessingSecurityScopedResource()
             folderBroken874 = true
             error874 = "同步文件夹不见了（可能被删），请重新选择"
@@ -454,7 +454,7 @@ final class ICloudFolderSync874: ObservableObject {
         }
         // repository.json 校验（Low）：不是 HarkPlayer 同步仓就报错不乱写；
         // 文件缺失（被删/还没下载）尝试重建，建不了报错（C5）
-        let manifest = url.appendingPathComponent("repository.json")
+        let manifest = root880.appendingPathComponent("repository.json")
         if let mdata = try? Data(contentsOf: manifest),
            let obj = try? JSONSerialization.jsonObject(with: mdata) as? [String: Any] {
             if (obj["application"] as? String) != "HarkPlayer" {
@@ -479,15 +479,15 @@ final class ICloudFolderSync874: ObservableObject {
         }
         if stale {
             // 880 刷新书签仍存亲选文件夹（根的父级），不存子目录
-            let pickedURL = sub880.isEmpty ? url : url.deletingLastPathComponent()
+            let pickedURL = url
             if let fresh = try? pickedURL.bookmarkData(options: .minimalBookmark) {
                 d.set(fresh, forKey: "icsync874.bookmark")
             }
         }
         scoped874 = scoped
-        root874 = url
+        root874 = root880
         folderBroken874 = false
-        folderLabel874 = Self.folderLabel874(url)
+        folderLabel874 = Self.folderLabel874(root880)
         error874 = nil
         attachPresenter874()
         schedulePull874()
