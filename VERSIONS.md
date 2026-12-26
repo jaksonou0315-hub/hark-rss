@@ -1,6 +1,6 @@
 ## 1.23.896 (1080)
 
-- 896 编译修复（895 run 51955665978 十条）：store 补 deletePayload890 墓碑、YUEReadingStats.key nonisolated、String?? 解包、NSFileCoordinator 闭包参数显式 URL、MusicAdaptive889 @MainActor、loadOnline 参数顺序。布局颜色功能不变。
+- 896 编译修复（895 run 51955665978 十条）：store 补 deletePayload890 墓碑、YUEReadingStats.key nonisolated、String?? 解包、NSFileCoordinator 闭包参数显式 URL、MusicAdaptive889 @MainActor、loadOnline 参数顺序。布局颜色功能不变。896 run 51959482589 排队15分钟被runner取消（基础设施），重新触发构建。
 
 ## 1.23.895 (1079)
 
