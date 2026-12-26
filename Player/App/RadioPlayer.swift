@@ -1,9 +1,10 @@
 import SwiftUI
 
 // MARK: - 电台播放页宿主（860 按用户 RadioNowPlayingView 完整版整换 852，功能真接）
-// 调台范围 = 收藏列表（无收藏用当前台单台、旋钮隐藏；当前台不在收藏时置于
-// 列表首位，保证页面显示正在放的台、旋钮可转进收藏）。频率 RadioFreq 从台名
-// 解析，读不出 nil 隐藏表盘不造假。播放走 RadioPlay/MusicPlayer 原链路，
+// 调台范围 = 收藏列表（无收藏用当前台单台、表盘旋钮照显不可拖；当前台不在
+// 收藏时置于列表首位，保证页面显示正在放的台、旋钮可转进收藏）。频率
+// RadioFreq 从台名解析，读不出 nil 表盘按列表位置落点不造假（878）。
+// 播放走 RadioPlay/MusicPlayer 原链路，
 // 收藏 RadioStore，睡眠 RadioSleepSheet，⋯ 底部弹窗 RadioPlayerSheet556，
 // 分享系统面板（shareURL851 校验），已收听 RadioListenClock 真实累计。
 // 旧 852 元素按新版删除：电平柱、音量细轨（含系统音量写入/同步）、

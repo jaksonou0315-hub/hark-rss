@@ -11,7 +11,7 @@ import ImageIO
 extension FileKinds {
     static let audio: Set<String> = ["mp3", "m4a", "aac", "flac", "alac", "wav", "aiff", "aif", "caf", "m4b", "ape", "dsf", "dff", "wma",
                                      "ogg", "oga", "opus", "wv", "tak", "ec3", "eac3", "ac3", "mka", "dts", "thd", "mlp"]
-    static let image: Set<String> = ["jpg", "jpeg", "png", "webp"]
+    // 881 FileKinds.image 归一到 Models.swift 十一格式（含 heic/heif），此处旧四格式定义删除
 }
 
 extension RemoteFile {
@@ -740,11 +740,41 @@ final class MusicStore: ObservableObject {
         if !stray.isEmpty { purgeDeleted(stray) }
     }
 
+    // 881 扫库忙排队重试：rescanAll / 单文件夹 scan 撞上正在扫的不再丢弃，
+    // 记待扫（rescanAll 模式合并、full 胜；单文件夹按 id 去重），当前扫描收尾时自动接着扫。
+    private var pendingRescanAll881: MusicScanMode?
+    private var pendingFolderScans881: [UUID: (folder: MusicFolder, mode: MusicScanMode)] = [:]
+    private var rescanAllRunning881 = false
+
+    private func queueRescanAll881(_ mode: MusicScanMode) {
+        pendingRescanAll881 = (pendingRescanAll881 == .full || mode == .full) ? .full : .newOnly
+        lastResult = "正在扫描，扫完自动重扫"
+    }
+
+    /// 当前扫描收尾后接着扫排队项（rescanAll 优先，它覆盖单文件夹）；文件夹已被移除的不扫
+    private func drainPendingScans881() {
+        guard scanning == nil else { return }
+        if let mode = pendingRescanAll881, !rescanAllRunning881 {
+            pendingRescanAll881 = nil
+            Task { await rescanAll(mode) }
+            return
+        }
+        // 排队期间文件夹被移除的直接丢弃，不扫回已删文件夹
+        pendingFolderScans881 = pendingFolderScans881.filter { pair in folders.contains { $0.id == pair.key } }
+        guard !rescanAllRunning881, let next = pendingFolderScans881.first else { return }
+        pendingFolderScans881[next.key] = nil
+        let item = next.value
+        Task { await scan(item.folder, mode: item.mode) }
+    }
+
     func rescanAll(_ mode: MusicScanMode = .newOnly) async {
-        guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return }
+        guard scanning == nil, !rescanAllRunning881 else { queueRescanAll881(mode); return }
+        rescanAllRunning881 = true
         var sum = MusicScanTally()
-        for f in folders { if let t = await scan(f, mode: mode) { sum = sum + t } }
+        for f in folders { if let t = await scan(f, mode: mode, fromRescanAll881: true) { sum = sum + t } }
+        rescanAllRunning881 = false
         lastResult = (mode == .full ? "完整重扫完成：" : "扫描新歌完成：") + sum.text
+        drainPendingScans881()   // 881 期间排队的重扫/单文件夹接着扫，不丢
     }
 
     /// 只重扫某一类（有声书页用）
@@ -768,17 +798,30 @@ final class MusicStore: ObservableObject {
     // MARK: scanning
 
     @discardableResult
-    func scan(_ folder: MusicFolder, mode: MusicScanMode = .newOnly) async -> MusicScanTally? {
+    func scan(_ folder: MusicFolder, mode: MusicScanMode = .newOnly, fromRescanAll881: Bool = false) async -> MusicScanTally? {
         let st = MusicStore.store(for: folder)
-        if st !== self { return await st.scan(folder, mode: mode) }
+        if st !== self { return await st.scan(folder, mode: mode, fromRescanAll881: fromRescanAll881) }
         await waitLoaded()                       // A5 库没读完不扫，免得扫描结果和读盘结果互相覆盖
-        guard loaded else { lastResult = "曲库还在读取，稍后再试"; return nil }
-        guard scanning == nil else { lastResult = "正在扫描别的文件夹，稍后再试"; return nil }
-        guard let s = SourceStore.shared.source(folder.sourceId) else { lastResult = "文件源已删除"; return nil }
+        // 881 库没读完/正忙/rescanAll 进行中（外部单扫）：排队等收尾自动扫，不再丢弃
+        // （addFolder 登记后触发的扫描撞忙被丢，导入的歌就一直不出现）
+        guard loaded else {
+            pendingFolderScans881[folder.id] = (folder, mode)
+            lastResult = "曲库还在读取，读完自动扫描"
+            return nil
+        }
+        guard scanning == nil, fromRescanAll881 || !rescanAllRunning881 else {
+            let old = pendingFolderScans881[folder.id]
+            pendingFolderScans881[folder.id] = (folder, (old?.mode == .full || mode == .full) ? .full : .newOnly)
+            lastResult = "正在扫描，扫完自动接着扫「\(folder.title)」"
+            return nil
+        }
+        guard let s = SourceStore.shared.source(folder.sourceId) else {
+            lastResult = "文件源已删除"; drainPendingScans881(); return nil   // 881 别让排队项卡在这一项后面
+        }
         let p = SourceStore.shared.provider(for: s)
         activeKind = folder.k
         scanning = folder.title
-        defer { scanning = nil }
+        defer { scanning = nil; drainPendingScans881() }
         do {
             var found: [MusicTrack]
             var foundMV: [MusicTrack] = []
@@ -1080,6 +1123,8 @@ final class MusicStore: ObservableObject {
                 out.append(t)
             }
             for var t in cueTracks {
+                // 881 CUE 分轨按曲名配同目录歌词（精确名优先，其次去曲序号的模糊名；整轨同名歌词不套到每轨）
+                t.lyrics = lrcs[t.title.lowercased()] ?? lrcs["~" + Self.lyricKey(t.title)]
                 t.motionCover = motion
                 t.artistMotionCover = Self.artistMotion596(dir: t.dir, byDir: artistMotionByDir596, tallDirs: artistTallDirs596)
                 t.cover = cover

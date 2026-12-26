@@ -115,30 +115,88 @@ final class SubtitleStyle: ObservableObject {
     func registerImportedFonts() {
         let files = (try? FileManager.default.contentsOfDirectory(at: Self.fontsDir, includingPropertiesForKeys: nil)) ?? []
         var fams: [String] = []
-        for f in files {
+        for f in files where !f.lastPathComponent.hasPrefix(".tmp881-") {
             CTFontManagerRegisterFontsForURL(f as CFURL, .process, nil)
             fams.append(contentsOf: families(in: f))
         }
         importedFamilies = Array(Set(fams)).sorted()
     }
 
-    /// Copies a .ttf/.otf/.ttc into the app and registers it. Returns the family name.
-    @discardableResult
-    func importFont(_ src: URL) throws -> String {
+    /// 881 先拷临时文件并校验能识别、成功才替换旧文件；失败旧字体原样保留。
+    /// nonisolated 供后台复制，不冻主线程。返回字体族名。
+    nonisolated static func importFontFile881(_ src: URL) throws -> String {
+        let name = src.lastPathComponent
+        guard ["ttf", "otf", "ttc"].contains(src.pathExtension.lowercased()) else {
+            throw NSError(domain: "Font", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "\(name)：不支持的字体格式（仅 ttf / otf / ttc）"])
+        }
         let access = src.startAccessingSecurityScopedResource()
         defer { if access { src.stopAccessingSecurityScopedResource() } }
-        let dst = Self.fontsDir.appendingPathComponent(src.lastPathComponent)
-        try? FileManager.default.removeItem(at: dst)
-        try FileManager.default.copyItem(at: src, to: dst)
-        let fams = families(in: dst)
+        let fm = FileManager.default
+        let dir = fontsDir
+        let tmp = dir.appendingPathComponent(".tmp881-" + UUID().uuidString + "." + src.pathExtension.lowercased())
+        defer { try? fm.removeItem(at: tmp) }
+        do { try fm.copyItem(at: src, to: tmp) } catch {
+            throw NSError(domain: "Font", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "\(name)：复制失败（\(error.localizedDescription)）"])
+        }
+        let descs = (CTFontManagerCreateFontDescriptorsFromURL(tmp as CFURL) as? [CTFontDescriptor]) ?? []
+        let fams = descs.compactMap { CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String }
         guard let fam = fams.first else {
-            try? FileManager.default.removeItem(at: dst)
-            throw NSError(domain: "Font", code: 1, userInfo: [NSLocalizedDescriptionKey: "无法识别这个字体文件"])
+            throw NSError(domain: "Font", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "\(name)：无法识别这个字体文件"])
+        }
+        let dst = dir.appendingPathComponent(name)
+        do {
+            if fm.fileExists(atPath: dst.path) {
+                _ = try fm.replaceItemAt(dst, withItemAt: tmp)
+            } else {
+                try fm.moveItem(at: tmp, to: dst)
+            }
+        } catch {
+            throw NSError(domain: "Font", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "\(name)：保存失败（\(error.localizedDescription)）"])
         }
         CTFontManagerRegisterFontsForURL(dst as CFURL, .process, nil)
+        return fam
+    }
+
+    /// Copies a .ttf/.otf/.ttc into the app and registers it. Returns the family name.
+    /// 同步版保留给设置页等既有调用；881 改走临时文件校验后替换，失败不毁旧字体。
+    @discardableResult
+    func importFont(_ src: URL) throws -> String {
+        let fam = try Self.importFontFile881(src)
         registerImportedFonts()
         font = fam
         return fam
+    }
+
+    /// 881 多选字体后台逐个导入：返回逐个结果文案，最后一行明说当前生效字体；
+    /// 全部失败时当前字体不变并明说。
+    @MainActor func importFonts881(_ urls: [URL]) async -> (message: String, hasFailure: Bool) {
+        var lines: [String] = []
+        var lastOK: String? = nil
+        var hasFailure = false
+        for u in urls {
+            do {
+                let fam = try await Task.detached(priority: .userInitiated) {
+                    try Self.importFontFile881(u)
+                }.value
+                registerImportedFonts()
+                font = fam
+                lastOK = fam
+                lines.append("\(u.lastPathComponent)：已导入「\(fam)」")
+            } catch {
+                hasFailure = true
+                lines.append(error.localizedDescription)
+            }
+        }
+        if let lastOK {
+            lines.append("当前生效字体：\(lastOK)")
+        } else if !urls.isEmpty {
+            lines.append("没有字体导入成功，当前字体不变")
+        }
+        return (lines.joined(separator: "\n"), hasFailure)
     }
 
     func reset() {
@@ -157,7 +215,9 @@ struct SubtitleStyleEditor: View {
     var positionEnabled851 = true
     @ObservedObject var style = SubtitleStyle.shared
     @State private var importing = false
+    @State private var importingBusy881 = false
     @State private var importError: String?
+    @State private var importHasFailure881 = false
 
     var body: some View {
         Section {
@@ -183,18 +243,35 @@ struct SubtitleStyleEditor: View {
                 Text("系统默认").tag("")
                 ForEach(style.availableFonts, id: \.1) { Text($0.0).font(.custom($0.1, size: 17)).tag($0.1) }
             }
-            Button { importing = true } label: { Label("导入字体（.ttf / .otf）…", systemImage: "textformat") }
-            if let importError { Text(importError).font(.footnote).foregroundStyle(.red) }
+            Button { importing = true } label: {
+                Label(importingBusy881 ? "导入字体中…" : "导入字体（.ttf / .otf）…", systemImage: "textformat")
+            }
+            .disabled(importingBusy881)
+            if let importError {
+                Text(importError).font(.footnote)
+                    .foregroundStyle(importHasFailure881 ? .red : .secondary)
+            }
             Button("恢复默认样式", role: .destructive) { style.reset() }
         } header: { Text("字幕样式") } footer: {
             Text("对 SRT / VTT 等文本字幕生效；ASS 特效字幕保留自带样式。")
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: UTType.fontFiles, allowsMultipleSelection: true) { r in
-            importError = nil
             switch r {
             case .success(let urls):
-                for u in urls { do { try style.importFont(u) } catch { importError = error.localizedDescription } }
-            case .failure(let e): importError = e.localizedDescription
+                guard !urls.isEmpty, !importingBusy881 else { return }
+                importingBusy881 = true
+                Task { @MainActor in
+                    let out = await style.importFonts881(urls)
+                    importError = out.message
+                    importHasFailure881 = out.hasFailure
+                    importingBusy881 = false
+                }
+            case .failure(let e):
+                // 881 用户取消静默；真失败明说
+                if !isSubtitleImportCancel881(e) {
+                    importError = "导入失败：\(e.localizedDescription)"
+                    importHasFailure881 = true
+                }
             }
         }
     }
@@ -372,4 +449,11 @@ struct ColorSlider: View {
             pos = np; color = Self.color(at: np)
         }
     }
+}
+
+/// 881 fileImporter 取消判定：用户取消静默，真失败才报错
+func isSubtitleImportCancel881(_ e: Error) -> Bool {
+    if let c = e as? CocoaError, c.code == .userCancelled { return true }
+    if let u = e as? URLError, u.code == .cancelled { return true }
+    return (e as NSError).code == NSUserCancelledError
 }

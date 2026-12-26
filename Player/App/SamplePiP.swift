@@ -20,6 +20,10 @@ final class SamplePiP: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate,
     /// 875 H18 小窗静帧通知：后台拿不到引擎帧（VLC/MPV VO 停转）时 true，
     /// 上层明说静帧不假装有画面；恢复喂帧 false
     var onFrozen875: (Bool) -> Void = { _ in }
+    /// 879 引擎直喂 layer（MPV vo_avfoundation）：我方停喂帧/停静帧判定，只留状态快照与 invalidate
+    var externalFeed879 = false
+    /// 879 PiP 即将开始（按钮/自动都走 willStart）：上层在此切引擎 VO
+    var onWillStart879: () -> Void = {}
     // 875 H17 播放状态快照：isPlaying/duration/current 闭包捕获主 actor 的
     // PlayerController，旧实现在 grabQ/系统回调队列直接调用 = 跨 actor 竞态崩溃。
     // 改主线程喂帧时刷新快照，系统回调只读快照（锁保护）。
@@ -166,6 +170,7 @@ final class SamplePiP: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate,
                 lastInvalidate873 = Date()
                 DispatchQueue.main.async { [weak self] in self?.pip?.invalidatePlaybackState() }
             }
+            if externalFeed879 { return }   // 879 引擎直喂，不抢 layer、不报静帧
             if let img = frameSource() {
                 lastFrameAt875 = Date()
                 setFrozen875(false)
@@ -338,6 +343,7 @@ final class SamplePiP: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate,
     // MARK: AVPictureInPictureControllerDelegate
     func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
         DispatchQueue.main.async {
+            self.onWillStart879()   // 879 先切引擎 VO 直喂，再开喂帧状态机
             self.active = true
             self.lastFrameAt875 = Date()
             self.layoutLayer873()

@@ -16,14 +16,6 @@ struct MusicPlaylist: Codable, Identifiable, Hashable {
     var updatedAt = Date()
 }
 
-/// What syncs to the 主盘 along with watch progress (track ids as "<drive identity>|<file id>").
-struct MusicUserState: Codable {
-    var updatedAt: Date
-    var favorites: [String]
-    var recent: [String]
-    var playlists: [MusicPlaylist]
-}
-
 @MainActor
 final class MusicUserData: ObservableObject {
     static let shared = MusicUserData()
@@ -50,7 +42,7 @@ final class MusicUserData: ObservableObject {
         updatedAt = Date()
         let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt, plays: plays, playLog: playLog)
         if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
-        if sync { LibrarySync.shared.noteMusicChange() }
+        _ = sync   // 880 旧网盘同步已删，音乐变更由 iCloud 同步观察
     }
 
     // favorites
@@ -157,12 +149,7 @@ final class MusicUserData: ObservableObject {
         return ids.compactMap { lib[$0] }
     }
 
-    // MARK: sync (called by LibrarySync)
-
-    func exportState(_ out: (String) -> String?) -> MusicUserState {
-        MusicUserState(updatedAt: updatedAt, favorites: favorites.compactMap(out), recent: recent.compactMap(out),
-                       playlists: playlists.map { var p = $0; p.tracks = p.tracks.compactMap(out); return p })
-    }
+    // MARK: iCloud 同步写入
 
     /// 874 iCloud 文件夹同步逐条合并后的结果整表写入（本机独有条目调用方已保留）
     func applySync874(favorites newFavorites: [String], playlists newPlaylists: [MusicPlaylist]) {
@@ -181,22 +168,6 @@ final class MusicUserData: ObservableObject {
         plays = newPlays
         playLog = newPlayLog
         changed(sync: false)
-    }
-
-    /// The newer side wins as a whole; entries that can't sync (Emby / Jellyfin, share links) stay on this device.
-    func importState(_ r: MusicUserState, _ inKey: (String) -> String?, _ out: (String) -> String?) {
-        guard r.updatedAt > updatedAt else { return }
-        func localOnly(_ ids: [String]) -> [String] { ids.filter { out($0) == nil } }
-        favorites = r.favorites.compactMap(inKey) + localOnly(favorites)
-        recent = Array((r.recent.compactMap(inKey) + localOnly(recent)).prefix(200))
-        var lists = r.playlists.map { p -> MusicPlaylist in var p = p; p.tracks = p.tracks.compactMap(inKey); return p }
-        for (i, p) in lists.enumerated() {
-            if let mine = playlists.first(where: { $0.id == p.id }) { lists[i].tracks += localOnly(mine.tracks) }
-        }
-        playlists = lists
-        updatedAt = r.updatedAt
-        let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt, plays: plays, playLog: playLog)
-        if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
     }
 }
 

@@ -7,7 +7,7 @@ enum LocalArt {
     private static let posterNames = ["poster", "folder", "cover"]
     private static let backdropNames = ["fanart", "backdrop", "landscape", "background"]
     private static let logoNames = ["clearlogo", "logo"]     // 1.23.168 剧名 logo
-    private static let imageExts = ["jpg", "jpeg", "png", "webp"]
+    private static let imageExts = FileKinds.image   // 881 影视封面补 heic/heif 等，与音乐/阅读统一集合
 
     static func isImage(_ f: RemoteFile) -> Bool { !f.isDir && imageExts.contains((f.name.lowercased() as NSString).pathExtension) }
     static func videoBases(_ listing: [RemoteFile]) -> Set<String> {

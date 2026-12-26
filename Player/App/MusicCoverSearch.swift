@@ -389,7 +389,7 @@ struct CoverPickerView: View {
             dir = next
         }
         guard let files = try? await p.list(dir) else { folderNote = "读取文件夹失败"; return }
-        let imgs = files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }.prefix(6)
+        let imgs = files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }.prefix(6)   // 881 同文件夹封面补 heic/heif
         if imgs.isEmpty { folderNote = "这个文件夹里没有图片"; return }
         var out: [MusicCoverSearch.Hit] = []
         for f in imgs {

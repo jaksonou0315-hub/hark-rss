@@ -452,6 +452,8 @@ struct SubtitleSettingsPage: View {
     @AppStorage("av.pipAuto") private var pipAuto = true
     @State private var showResetConfirm692 = false
     @State private var importing692 = false
+    @State private var importBusy881 = false        // 881 后台多选导入中
+    @State private var importHasFailure881 = false  // 881 反馈文案里含失败才标红
     @State private var importError692: String?
 
     private let swatches692: [Int] = [0xFFFFFF, 0xFFE14D, 0x8CFF9E, 0x7FD4FF, 0xD940F2, 0xFF8FC7]
@@ -550,7 +552,7 @@ struct SubtitleSettingsPage: View {
                     } label: { MenuValue684(fontLabel692) }
                 }
                 Button { importing692 = true } label: {
-                    PlainRow687(title: "导入字体", subtitle: ".ttf / .otf") {
+                    PlainRow687(title: "导入字体", subtitle: importBusy881 ? "导入中…" : ".ttf / .otf") {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.primary.opacity(0.35))
@@ -558,8 +560,11 @@ struct SubtitleSettingsPage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(importBusy881)
                 if let importError692 {
-                    Text(importError692).font(.system(size: 13)).foregroundStyle(.red)
+                    // 881 多选逐个结果 + 当前生效字体；有失败标红，全成功用次级色
+                    Text(importError692).font(.system(size: 13))
+                        .foregroundStyle(importHasFailure881 ? .red : .secondary)
                         .padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }
@@ -579,11 +584,25 @@ struct SubtitleSettingsPage: View {
             Button("取消", role: .cancel) {}
         }
         .fileImporter(isPresented: $importing692, allowedContentTypes: UTType.fontFiles, allowsMultipleSelection: true) { r in
-            importError692 = nil
             switch r {
             case .success(let urls):
-                for u in urls { do { try style.importFont(u) } catch { importError692 = error.localizedDescription } }
-            case .failure(let e): importError692 = e.localizedDescription
+                guard !urls.isEmpty, !importBusy881 else { return }
+                importBusy881 = true
+                importError692 = nil
+                importHasFailure881 = false
+                // 881 后台逐个导入，逐个结果明说，不再同步冻主线程/只留最后一个错误
+                Task { @MainActor in
+                    let out = await style.importFonts881(urls)
+                    importError692 = out.message
+                    importHasFailure881 = out.hasFailure
+                    importBusy881 = false
+                }
+            case .failure(let e):
+                // 881 用户取消静默（旧反馈保留）；真失败明说
+                if !isSubtitleImportCancel881(e) {
+                    importError692 = "导入失败：\(e.localizedDescription)"
+                    importHasFailure881 = true
+                }
             }
         }
     }
@@ -1236,114 +1255,16 @@ struct StorageDetailView: View {
 }
 
 
-// MARK: - 多设备同步（784 SettingsKit 外壳/分组，真实功能全保留）
+// MARK: - 多设备同步（880 旧网盘快照同步已删，只留 iCloud 同步）
 
 struct SyncSettingsView: View {
-    @ObservedObject private var sync = LibrarySync.shared
-    @ObservedObject private var sources = SourceStore.shared
-    @State private var busy = false
-    @State private var resolved = false
-
-    private var primaryLabel699: String {
-        if sync.primaryChoice.isEmpty {
-            return "自动（\(sync.primary?.name ?? "无可写网盘")）"
-        }
-        return sync.writableSources.first { SyncDrive.identity($0) == sync.primaryChoice }?.name
-            ?? "自动（\(sync.primary?.name ?? "无可写网盘")）"
-    }
-
     var body: some View {
         SettingsPage(title: "多设备同步") {
-            // 874 iCloud 文件夹同步在顶部；原网盘快照同步保留在下方不删
             ICloudSyncSection874()
-
-            SettingsSection(title: "网盘快照同步", footer: sync.pausedNote875 ?? "刮削结果存在网盘根目录的 .harkplayer 里，另一台设备登录同一账号时直接读取，不用再全盘扫描。", dividerInset: 16) {
-                PlainToggleRow687(title: "在网盘里保存片库快照", isOn: $sync.enabled)
-            }
-
-            SettingsSection(dividerInset: 16) {
-                NavigationLink { SupportedDrivesView699() } label: {
-                    PlainRow687(title: "支持的网盘与写入间隔") { chevron699 }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            Group {
-                SettingsSection(title: "播放记录", footer: "播放进度、收藏、待看和已看只存在主盘里的一个小文件，按更新时间取新。", dividerInset: 16) {
-                    PlainRow687(title: "主盘") {
-                        Menu {
-                            Picker("主盘", selection: $sync.primaryChoice) {
-                                Text("自动（\(sync.primary?.name ?? "无可写网盘")）").tag("")
-                                ForEach(sync.writableSources) { s in
-                                    if let id = SyncDrive.identity(s) { Text(s.name).tag(id) }
-                                }
-                            }
-                        } label: { MenuValue684(primaryLabel699) }
-                    }
-                    Button {
-                        busy = true
-                        Task { await sync.syncNow(); busy = false }
-                    } label: {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("立即同步")
-                                    .font(.system(size: SettingsMetrics.titleSize, weight: .medium))
-                                    .foregroundStyle(.green)
-                                Text(busy ? "正在同步…" : (sync.status.isEmpty ? "还没有同步记录" : sync.status))
-                                    .font(.system(size: SettingsMetrics.subtitleSize))
-                                    .foregroundStyle(.primary.opacity(0.45))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                            }
-                            Spacer()
-                            if busy { ProgressView().tint(.green) }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(busy)
-                }
-            }
-            .disabled(!sync.enabled)
-            .opacity(sync.enabled ? 1 : 0.4)
-            .animation(.easeOut(duration: 0.2), value: sync.enabled)
-        }
-        .id(resolved)
-        .task { await CloudSync.resolve(); resolved = true }
-    }
-
-    private var chevron699: some View {
-        Image(systemName: "chevron.right")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.primary.opacity(0.35))
-    }
-}
-
-// MARK: - 支持的网盘（784 SettingsKit 外壳/分组，间隔与 LibrarySync.writeGap 真实口径一致）
-struct SupportedDrivesView699: View {
-    private let rows699: [(String, String)] = [
-        ("115 网盘", "≥ 10 分钟"),
-        ("阿里云盘", "≥ 5 分钟"), ("百度网盘", "≥ 5 分钟"), ("123 云盘", "≥ 5 分钟"),
-        ("OneDrive", "≥ 5 分钟"), ("Dropbox", "≥ 5 分钟"), ("Box", "≥ 5 分钟"),
-        ("pCloud", "≥ 5 分钟"), ("Yandex", "≥ 5 分钟"),
-        ("CloudDrive2", "≥ 3 分钟"), ("WebDAV", "≥ 3 分钟"), ("SMB", "≥ 3 分钟"),
-    ]
-
-    var body: some View {
-        SettingsPage(title: "支持的网盘") {
-            SettingsSection(title: "可写入快照 · 写入间隔", footer: "夸克、光鸭、Emby、Jellyfin 和分享链接只存本机。阿里云盘需要重新扫码登录一次，才能获得写入权限。", dividerInset: 16) {
-                ForEach(Array(rows699.enumerated()), id: \.offset) { i, r in
-                    PlainRow687(title: r.0) {
-                        Text(r.1).font(.system(size: SettingsMetrics.valueSize)).foregroundStyle(.secondary)
-                    }
-                }
-            }
         }
     }
 }
+
 
 // 786 rerun marker
 

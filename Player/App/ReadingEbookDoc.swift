@@ -230,7 +230,7 @@ final class ReadEpub {
             if let d = data("META-INF/container.xml"), let x = ReadXML.parse(d), let p = x.first("rootfile")?.attr("full-path"), find(p) != nil { return find(p) }
             return names.first { $0.lowercased().hasSuffix(".opf") }
         }
-        var isImage: (String) -> Bool { { ["jpg", "jpeg", "png", "gif", "webp", "bmp"].contains(($0 as NSString).pathExtension.lowercased()) } }
+        var isImage: (String) -> Bool { { FileKinds.image.contains(($0 as NSString).pathExtension.lowercased()) } }   // 881 EPUB 内图补 heic/heif，与封面统一集合
     }
 
     static func author(_ z: ReadZip) -> String? { author(Pack.zip(z)) }

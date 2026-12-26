@@ -2703,20 +2703,44 @@ struct RadioImportSheet: View {
     }
 
     private func importM3U(_ r: Result<[URL], Error>) {
-        guard case .success(let urls) = r, let u = urls.first else { return }
-        let ok: Bool = u.startAccessingSecurityScopedResource()
-        defer { if ok { u.stopAccessingSecurityScopedResource() } }
-        guard let d = try? Data(contentsOf: u) else {
-            let f = RadioImportFailure673(name: u.lastPathComponent, url: u.path,
-                                          reason: .other("读不了这个文件"))
-            withAnimation(.snappy) {
-                phase = .result(RadioImportResult673(recognized: 1, added: [], duplicates: [],
-                                                     failures: [f], isSingle: false))
+        switch r {
+        case .failure(let e):
+            // 881 用户取消静默；真失败进结果页明说（原一律静默，真失败也看不见）
+            if isRadioImportCancel881(e) { return }
+            showM3UFail881(name: "M3U 文件", reason: "选择文件失败：\(e.localizedDescription)")
+        case .success(let urls):
+            guard let u = urls.first else { return }   // 空选按取消静默
+            // 881 后台读文件，不冻主线程；安全作用域在读线程内开/关
+            Task { @MainActor in
+                let loaded: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+                    let ok: Bool = u.startAccessingSecurityScopedResource()
+                    defer { if ok { u.stopAccessingSecurityScopedResource() } }
+                    do {
+                        let d = try Data(contentsOf: u)
+                        return .success(MusicCue.decode(d) ?? String(decoding: d, as: UTF8.self))
+                    } catch { return .failure(error) }
+                }.value
+                switch loaded {
+                case .failure(let e):
+                    showM3UFail881(name: u.lastPathComponent,
+                                   reason: "读不了这个文件（\(e.localizedDescription)）")
+                case .success(let text):
+                    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        showM3UFail881(name: u.lastPathComponent, reason: "文件是空的")
+                    } else {
+                        withAnimation(.snappy) { phase = .result(radio.importDetailed673(text)) }
+                    }
+                }
             }
-            return
         }
-        let text: String = MusicCue.decode(d) ?? String(decoding: d, as: UTF8.self)
-        withAnimation(.snappy) { phase = .result(radio.importDetailed673(text)) }
+    }
+
+    private func showM3UFail881(name: String, reason: String) {
+        let f = RadioImportFailure673(name: name, url: "", reason: .other(reason))
+        withAnimation(.snappy) {
+            phase = .result(RadioImportResult673(recognized: 1, added: [], duplicates: [],
+                                                 failures: [f], isSingle: false))
+        }
     }
 }
 
@@ -2952,4 +2976,11 @@ struct RadioSearchView: View {
         .radioGlass(19, tint: RadioVintage.glassTint)
         .dynamicTypeSize(.large)
     }
+}
+
+/// 881 fileImporter 取消判定：用户取消静默，真失败才报错
+func isRadioImportCancel881(_ e: Error) -> Bool {
+    if let c = e as? CocoaError, c.code == .userCancelled { return true }
+    if let u = e as? URLError, u.code == .cancelled { return true }
+    return (e as NSError).code == NSUserCancelledError
 }

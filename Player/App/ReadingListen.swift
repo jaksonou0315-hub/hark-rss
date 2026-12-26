@@ -260,20 +260,71 @@ final class ReadingBGM: ObservableObject {
         didSet { UserDefaults.standard.set(volume, forKey: "reading.bgmVolume"); player?.volume = Float(volume) }
     }
     private var player: AVAudioPlayer?
+    /// 881 导入结果（失败带文件名+原因；成功明说已生效），供声音页显示
+    @Published var importError881: String?
+    @Published var importMessage881: String?
+    @Published var importing881 = false
 
+    /// 881 后台复制：先拷临时文件并验证可播放、成功才替换旧 BGM；
+    /// 失败旧文件与开关原样保留，不再先删旧的再拷、失败两头空。
     func importFile(_ src: URL) {
-        let ok = src.startAccessingSecurityScopedResource()
-        defer { if ok { src.stopAccessingSecurityScopedResource() } }
-        if let old = file { try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(old)) }
-        let dst = Self.dir.appendingPathComponent(src.lastPathComponent)
-        try? FileManager.default.removeItem(at: dst)
-        guard (try? FileManager.default.copyItem(at: src, to: dst)) != nil else { return }
-        file = dst.lastPathComponent
-        on = true
+        guard !importing881 else {
+            importError881 = "正在导入背景音乐，请稍候"
+            return
+        }
+        importing881 = true
+        importError881 = nil
+        let name = src.lastPathComponent
+        let dir = Self.dir
+        Task {
+            let result: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+                let ok = src.startAccessingSecurityScopedResource()
+                defer { if ok { src.stopAccessingSecurityScopedResource() } }
+                let fm = FileManager.default
+                let ext = src.pathExtension.isEmpty ? "audio" : src.pathExtension.lowercased()
+                let tmp = dir.appendingPathComponent(".tmp881-" + UUID().uuidString + "." + ext)
+                defer { try? fm.removeItem(at: tmp) }
+                do { try fm.copyItem(at: src, to: tmp) } catch {
+                    return .failure(NSError(domain: "ReadingBGM", code: 1, userInfo: [
+                        NSLocalizedDescriptionKey: "\(name)：复制失败（\(error.localizedDescription)）"]))
+                }
+                guard let probe = try? AVAudioPlayer(contentsOf: tmp), probe.duration > 0 else {
+                    return .failure(NSError(domain: "ReadingBGM", code: 2, userInfo: [
+                        NSLocalizedDescriptionKey: "\(name)：不是可播放的音频文件"]))
+                }
+                let dst = dir.appendingPathComponent(name)
+                do {
+                    if fm.fileExists(atPath: dst.path) {
+                        _ = try fm.replaceItemAt(dst, withItemAt: tmp)
+                    } else {
+                        try fm.moveItem(at: tmp, to: dst)
+                    }
+                } catch {
+                    return .failure(NSError(domain: "ReadingBGM", code: 3, userInfo: [
+                        NSLocalizedDescriptionKey: "\(name)：保存失败（\(error.localizedDescription)）"]))
+                }
+                return .success(name)
+            }.value
+            importing881 = false
+            switch result {
+            case .success(let importedName):
+                if let old = file, old != importedName {
+                    try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(old))
+                }
+                file = importedName
+                on = true
+                importMessage881 = "已导入背景音乐：\(importedName)（已开启）"
+            case .failure(let e):
+                importError881 = e.localizedDescription
+                importMessage881 = nil
+            }
+        }
     }
     func removeFile() {
         if let f = file { try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(f)) }
         file = nil
+        importError881 = nil
+        importMessage881 = nil
     }
 
     /// 朗读在出声且开了背景音乐：播；否则暂停
@@ -343,17 +394,35 @@ enum ReadFonts {
         get { (UserDefaults.standard.data(forKey: "reading.customFonts").flatMap { try? JSONDecoder().decode([F].self, from: $0) }) ?? [] }
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "reading.customFonts") }
     }
-    /// 导入一个字体文件，返回它在字体列表里的序号（4 起）
+    /// 导入一个字体文件，返回它在字体列表里的序号（4 起）。
+    /// 881 先拷临时文件校验（ttf/otf/ttc 识别不出不入库）、同族同大小已导入则
+    /// 直接返回已有序号不重复添加；失败清临时文件返回 nil。
+    /// 注：当前全仓无调用点（阅读字体实际走 YUEFontManager），保留接口。
     static func importFont(_ src: URL) -> Int? {
+        let ext = src.pathExtension.lowercased()
+        guard ["ttf", "otf", "ttc", "woff", "woff2"].contains(ext) else { return nil }
         let ok = src.startAccessingSecurityScopedResource()
         defer { if ok { src.stopAccessingSecurityScopedResource() } }
-        let name = String(UUID().uuidString.prefix(8)) + "." + src.pathExtension.lowercased()
-        let dst = dir.appendingPathComponent(name)
-        guard (try? FileManager.default.copyItem(at: src, to: dst)) != nil else { return nil }
+        let fm = FileManager.default
+        let tmp = dir.appendingPathComponent(".tmp881-" + UUID().uuidString + "." + ext)
+        defer { try? fm.removeItem(at: tmp) }
+        guard (try? fm.copyItem(at: src, to: tmp)) != nil else { return nil }
         var family = src.deletingPathExtension().lastPathComponent
-        if let ds = CTFontManagerCreateFontDescriptorsFromURL(dst as CFURL) as? [CTFontDescriptor], let d = ds.first,
+        let descs = CTFontManagerCreateFontDescriptorsFromURL(tmp as CFURL) as? [CTFontDescriptor]
+        if ["ttf", "otf", "ttc"].contains(ext), (descs ?? []).isEmpty { return nil }
+        if let d = descs?.first,
            let n = CTFontDescriptorCopyLocalizedAttribute(d, kCTFontFamilyNameAttribute, nil) as? String, !n.isEmpty { family = n }
+        let tmpSize = ((try? tmp.resourceValues(forKeys: [.fileSizeKey]))?.fileSize) ?? -1
         var l = list
+        if let i = l.firstIndex(where: {
+            $0.name == family
+                && (((try? dir.appendingPathComponent($0.file).resourceValues(forKeys: [.fileSizeKey]))?.fileSize) ?? -2) == tmpSize
+        }) {
+            return ReadEbookStyle.fonts.count + i
+        }
+        let name = String(UUID().uuidString.prefix(8)) + "." + ext
+        let dst = dir.appendingPathComponent(name)
+        guard (try? fm.moveItem(at: tmp, to: dst)) != nil else { return nil }
         l.append(F(file: dst.lastPathComponent, name: family))
         list = l
         return ReadEbookStyle.fonts.count + l.count - 1

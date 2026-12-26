@@ -636,6 +636,7 @@ struct YUEReaderSettings: View {
     @AppStorage("pageMargin") private var pageMargin: YUEPageMargin = .standard
     @AppStorage("letterSpacing") private var letterSpacing851: YUELetterSpacing = .standard   // 851 字间距补入口（原设置无入口恒标准）
     @State private var importingFont = false
+    @State private var fontImportBusy881 = false   // 881 后台导入中，防重复点选
     @State private var fontError: String?
     @State private var imported: [YUEFontEntry] = YUEFontManager.shared.availableFonts().filter(\.isImported)
 
@@ -722,7 +723,9 @@ struct YUEReaderSettings: View {
                                         Button(role: .destructive) { removeFont(f) } label: { Label("删除这个字体", systemImage: "trash") }
                                     }
                             }
-                            chip("＋导入", on: false) { importingFont = true }
+                            chip(fontImportBusy881 ? "导入中…" : "＋导入", on: false) {
+                                if !fontImportBusy881 { importingFont = true }
+                            }
                         }
                     }
                 }
@@ -765,16 +768,33 @@ struct YUEReaderSettings: View {
         .presentationBackground(panelBG)
         .animation(.easeOut(duration: 0.15), value: theme)
         .fileImporter(isPresented: $importingFont, allowedContentTypes: [.font], allowsMultipleSelection: false) { r in
-            do {
-                guard let url = try r.get().first else { return }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                if let first = try YUEFontManager.shared.importFont(from: url).first {
-                    imported = YUEFontManager.shared.availableFonts().filter(\.isImported)
-                    customFontName = first.name
-                    font = .custom
+            switch r {
+            case .success(let urls):
+                guard let url = urls.first, !fontImportBusy881 else { return }
+                fontImportBusy881 = true
+                // 881 后台导入不冻主线程；安全域访问由 importFont 内部持有，
+                // 这里不能再 defer stop（异步完成前就会放掉）
+                Task { @MainActor in
+                    do {
+                        let entries = try await YUEFontManager.shared.importFontAsync881(from: url)
+                        if let first = entries.first {
+                            imported = YUEFontManager.shared.availableFonts().filter(\.isImported)
+                            customFontName = first.name
+                            font = .custom
+                        } else {
+                            fontError = "\(url.lastPathComponent)：字体文件无法识别"
+                        }
+                    } catch {
+                        // 881 失败报文件名（底层错误已带名，缺了就补上）
+                        let msg = error.localizedDescription
+                        fontError = msg.contains(url.lastPathComponent) ? msg : "\(url.lastPathComponent)：\(msg)"
+                    }
+                    fontImportBusy881 = false
                 }
-            } catch { fontError = error.localizedDescription }
+            case .failure(let e):
+                // 881 用户取消静默；真失败明说
+                if !isReadingImportCancel881(e) { fontError = "导入失败：\(e.localizedDescription)" }
+            }
         }
         .alert("字体导入失败", isPresented: Binding(get: { fontError != nil }, set: { if !$0 { fontError = nil } })) {
             Button("好") { fontError = nil }

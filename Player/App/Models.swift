@@ -123,6 +123,9 @@ struct RemoteFile: Codable, Identifiable, Hashable {
 enum FileKinds {
     static let video: Set<String> = ["mkv", "mp4", "m4v", "mov", "avi", "wmv", "flv", "ts", "m2ts", "mts", "tp", "trp", "webm", "rmvb", "rm", "mpg", "mpeg", "vob", "iso", "3gp", "ogv", "f4v", "divx", "asf", "strm"]
     static let subtitle: Set<String> = ["srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi", "lrc"]
+    /// 881 封面/图片统一集合（含 heic/heif，与阅读 ReadExt.images、漫画 imageExtensions 一致）；
+    /// 原 Music.swift 旧四格式定义已删，音乐扫描/影视封面/EPUB 内图共用这一份
+    static let image: Set<String> = ["jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif", "tif", "tiff"]
 }
 
 /// Everything VLC needs to open one item.

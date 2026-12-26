@@ -10,7 +10,7 @@ import AVKit
 // （暂停不计、换台归零），原 listenedSince 日期差暂停也会涨；②LIVE 只在
 // 当前台真播放时亮，暂停显「已暂停」，调台预览别的台只显频率/地区不造 LIVE；
 // ③收藏/分享/更多作用于当前显示的台（调台预览时是预览台）；④artwork 可空，
-// 无台标显台色渐变+首字，不拿复古图冒充台标；⑤caption2 语义字号改固定 11
+// 无台标 878 显绘制复古收音机占位（明示占位不冒充台标）；⑤caption2 语义字号改固定 11
 // （字号锁定）；⑥内容宽封顶 560 居中（iPad 不拉满），背景铺满；
 // ⑦加载中中心键显转圈；⑧台标图下滑收起保留 852 手势。
 // 旧 852 元素按新版删除：电平柱、音量细轨、选台列表钮、线路耗时、节目行。
@@ -19,15 +19,20 @@ import AVKit
 // （有表盘基准230封顶340；无表盘封顶430补位），剩余高度按比例分到
 // 台标↔表盘/信息、表盘↔信息、信息↔控件、控件↔底行四段间距，
 // 中间不再一大片空；控件/底行仍在下部但不贴死。字号锁定不变。
+// 878（用户真机截图 BCC中广流行 无频率）：没频率也显示表盘+黄铜旋钮，
+// 不再整段隐藏留空。无频率表盘刻度照画但不标 88–108 数字（不造假频率），
+// 收藏台按列表位置均匀落点、指针停当前台，拖动吸附收藏台逻辑不变；
+// 单台旋钮照显示但不可拖（防松手重播当前台）。无台标占位弃字母色块，
+// 改 SwiftUI 绘制复古收音机（天线/木纹机身/喇叭格栅/表盘窗/双旋钮）。
 
 // MARK: - 数据
 
 struct RadioPlayerStation: Identifiable, Equatable {
     let id: String
     var name: String
-    var frequencyMHz: Double?      // 没有频率的网络台为 nil，表盘隐藏
+    var frequencyMHz: Double?      // 没有频率的网络台为 nil，878 表盘照显不标数字
     var region: String? = nil
-    var artwork: Image? = nil      // 860 无台标 nil，显台色渐变+首字
+    var artwork: Image? = nil      // 878 无台标 nil，显绘制复古收音机占位
     var accent860: Color = Color(red: 0.48, green: 0.34, blue: 0.19)
     var initial860: String = "台"
 
@@ -118,12 +123,13 @@ struct RadioNowPlayingView: View {
     /// 无表盘台标430、三段间距约36/47/44。短屏台标与间距同步收。
     private func layout861(_ size: CGSize) -> (art: CGFloat, g1: CGFloat, g2: CGFloat, g3: CGFloat, g4: CGFloat) {
         let h = size.height
-        let hasDial = shown?.frequencyMHz != nil
-        // 非台标固定高：顶栏44+台标上距12+表盘84+信息行119（无旋钮约76）+控件72+底行44+底距16
-        let infoH: CGFloat = stations.count > 1 ? 119 : 76
-        let fixed: CGFloat = 44 + 12 + (hasDial ? 84 : 0) + infoH + 72 + 44 + 16
-        let baseGaps: CGFloat = hasDial ? 24 + 24 + 24 + 32 : 24 + 24 + 32
-        let artCap: CGFloat = hasDial ? 340 : 430
+        // 878 表盘+旋钮恒显（没频率/单台也显），布局恒按有表盘口径
+        let hasDial = true
+        // 非台标固定高：顶栏44+台标上距12+表盘84+信息行119+控件72+底行44+底距16
+        let infoH: CGFloat = 119
+        let fixed: CGFloat = 44 + 12 + 84 + infoH + 72 + 44 + 16
+        let baseGaps: CGFloat = 24 + 24 + 24 + 32
+        let artCap: CGFloat = 340
         let art = min(artCap, max(190, h - fixed - baseGaps))
         let extra = max(0, h - fixed - art - baseGaps)
         // 剩余按 20/20/40/20 分（无表盘 25/50/25），信息↔控件段多分一点
@@ -144,21 +150,8 @@ struct RadioNowPlayingView: View {
                     .padding(.top, 12)
                     .animation(.smooth, value: shown.id)
 
-                if let mhz = shown.frequencyMHz {
-                    RadioFrequencyDial860(
-                        mhz: mhz,
-                        stops: stations.enumerated().compactMap { i, s in
-                            s.frequencyMHz.map { (index: i, mhz: $0) }
-                        },
-                        onScrub: { scrubIndex = $0 },
-                        onCommit: commit
-                    )
-                    .padding(.top, lay.g1)
-
-                    infoRow(shown).padding(.top, lay.g2)
-                } else {
-                    infoRow(shown).padding(.top, lay.g1)
-                }
+                dial878(shown).padding(.top, lay.g1)
+                infoRow(shown).padding(.top, lay.g2)
             }
 
             Spacer(minLength: lay.g3)
@@ -170,23 +163,47 @@ struct RadioNowPlayingView: View {
         .foregroundStyle(.white)
     }
 
+    /// 878 表盘恒显：收藏全有频率才按真频率落点标数字；只要混着没频率
+    /// 的台，整表盘改按列表位置均匀落点（首尾内缩 6%），刻度照画不标
+    /// 数字——否则在有频率台上拖表盘够不到没频率台（旋钮能、表盘不能），
+    /// 两边落点口径还不一致。单台表盘只显不拖，防针能拖走又弹回的假手势。
+    private func dial878(_ shown: RadioPlayerStation) -> some View {
+        let lo = 87.5, hi = 108.0
+        func pos878(_ i: Int) -> Double {
+            guard stations.count > 1 else { return (lo + hi) / 2 }
+            let f = 0.06 + 0.88 * Double(i) / Double(stations.count - 1)
+            return lo + f * (hi - lo)
+        }
+        let allFreq878 = stations.allSatisfy { $0.frequencyMHz != nil }
+        if allFreq878, let mhz = shown.frequencyMHz {
+            return AnyView(RadioFrequencyDial860(
+                mhz: mhz,
+                stops: stations.enumerated().compactMap { i, s in
+                    s.frequencyMHz.map { (index: i, mhz: $0) }
+                },
+                onScrub: { scrubIndex = $0 },
+                onCommit: commit,
+                interactive878: stations.count > 1
+            ))
+        }
+        return AnyView(RadioFrequencyDial860(
+            mhz: pos878(shownIndex),
+            stops: stations.indices.map { (index: $0, mhz: pos878($0)) },
+            onScrub: { scrubIndex = $0 },
+            onCommit: commit,
+            showLabels878: false,
+            accessibilityValue878: "收藏第 \(shownIndex + 1) 个，共 \(stations.count) 个",
+            interactive878: stations.count > 1
+        ))
+    }
+
     @ViewBuilder
     private func artwork860(_ s: RadioPlayerStation, height: CGFloat) -> some View {
         Group {
             if let art = s.artwork {
                 art.resizable().scaledToFill()
             } else {
-                ZStack {
-                    LinearGradient(colors: [s.accent860, s.accent860.opacity(0.45)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 120, weight: .light))
-                        .foregroundStyle(.white.opacity(0.16))
-                        .offset(x: 90, y: 40)
-                    Text(s.initial860)
-                        .font(.system(size: 72, weight: .heavy, design: .serif))
-                        .foregroundStyle(.white.opacity(0.92))
-                }
+                VintageRadioPlaceholder878(accent: s.accent860)
             }
         }
         .frame(maxWidth: .infinity)
@@ -246,15 +263,15 @@ struct RadioNowPlayingView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if stations.count > 1 {
-                BrassTuningKnob860(
-                    index: $currentIndex,
-                    count: stations.count,
-                    onScrub: { scrubIndex = $0 },
-                    onCommit: commit
-                )
-                .frame(width: 104)
-            }
+            // 878 旋钮恒显；单台不可拖（防松手重播），样子不变
+            BrassTuningKnob860(
+                index: $currentIndex,
+                count: max(stations.count, 1),
+                onScrub: { scrubIndex = $0 },
+                onCommit: commit
+            )
+            .frame(width: 104)
+            .allowsHitTesting(stations.count > 1)
         }
     }
 
@@ -342,6 +359,7 @@ struct RadioNowPlayingView: View {
     private func commit(_ i: Int) {
         scrubIndex = nil
         guard stations.indices.contains(i) else { return }
+        if stations.count <= 1 { return }   // 878 单台不重播当前台
         if i != currentIndex { currentIndex = i }
         onTune(stations[i])
     }
@@ -393,17 +411,22 @@ struct BrassTuningKnob860: View {
                 .foregroundStyle(gold.opacity(0.8))
         }
         .sensoryFeedback(.selection, trigger: Int(value.rounded())) { _, _ in dragging }
-        .onAppear { value = Double(index) }
+        // 878 单台指针居中，与表盘针停中间一致（原 value 0 指针偏左下）
+        .onAppear { value = count <= 1 ? 0.5 : Double(index) }
         .onChange(of: index) { _, new in
-            if !dragging { withAnimation(.smooth) { value = Double(new) } }
+            if !dragging { withAnimation(.smooth) { value = count <= 1 ? 0.5 : Double(new) } }
         }
-        .onChange(of: count) { _, _ in
-            if !dragging { value = min(max(value, range.lowerBound), range.upperBound) }
+        .onChange(of: count) { _, newCount in
+            if !dragging {
+                value = newCount <= 1 ? 0.5
+                    : min(max(value, range.lowerBound), range.upperBound)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("调台")
         .accessibilityValue("第 \(index + 1) 个，共 \(count) 个")
         .accessibilityAdjustableAction { dir in
+            guard count > 1 else { return }   // 878 单台旋钮只显不调
             switch dir {
             case .increment: onCommit(min(index + 1, count - 1))
             case .decrement: onCommit(max(index - 1, 0))
@@ -466,6 +489,9 @@ struct RadioFrequencyDial860: View {
     var onScrub: (Int) -> Void = { _ in }
     var onCommit: (Int) -> Void = { _ in }
     var range: ClosedRange<Double> = 87.5...108   // 875 与解析/刻度统一 FM 87.5–108
+    var showLabels878: Bool = true   // 878 没频率不标 88–108 数字，不造假频率
+    var accessibilityValue878: String? = nil
+    var interactive878: Bool = true   // 878 单台只显不拖，针不假拖弹回
 
     @State private var dragMHz: Double?
     @State private var lastStop: Int?
@@ -488,7 +514,7 @@ struct RadioFrequencyDial860: View {
             .clipShape(.rect(cornerRadius: 16))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("频率表盘")
-            .accessibilityValue(String(format: "FM %.1f", mhz))
+            .accessibilityValue(accessibilityValue878 ?? String(format: "FM %.1f", mhz))
             .accessibilityAdjustableAction { adjust860($0) }
     }
 
@@ -499,7 +525,7 @@ struct RadioFrequencyDial860: View {
         let t = (min(max(shown, range.lowerBound), range.upperBound) - range.lowerBound) / span
         return ZStack(alignment: .topLeading) {
             ticks860(w: w, span: span)
-            labels860
+            if showLabels878 { labels860 }
             needle860(t: t, w: w, height: height, shown: shown)
         }
         .contentShape(Rectangle())
@@ -550,7 +576,7 @@ struct RadioFrequencyDial860: View {
     private func drag860(w: CGFloat, span: Double) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { g in
-                guard !stops.isEmpty else { return }
+                guard interactive878, !stops.isEmpty else { return }
                 let f = min(max((g.location.x - 14) / w, 0), 1)
                 let m = range.lowerBound + Double(f) * span
                 dragMHz = m
@@ -569,6 +595,7 @@ struct RadioFrequencyDial860: View {
     }
 
     private func adjust860(_ dir: AccessibilityAdjustmentDirection) {
+        guard interactive878 else { return }   // 878 单台不调
         // 875 表盘无障碍调台：按 stops 顺序上下切
         let sorted = stops.sorted { $0.mhz < $1.mhz }
         guard let cur = sorted.min(by: { abs($0.mhz - mhz) < abs($1.mhz - mhz) }),
@@ -615,6 +642,120 @@ private struct FadePress860: ButtonStyle {
             .opacity(configuration.isPressed ? 0.45 : 1)
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+// MARK: - 878 无台标复古收音机占位（SwiftUI 绘制，明示占位不冒充台标）
+
+private struct VintageRadioPlaceholder878: View {
+    var accent: Color
+    private let gold = Color(red: 0.91, green: 0.72, blue: 0.39)
+    private let cream = Color(red: 0.96, green: 0.90, blue: 0.78)
+    private let woodDark = Color(red: 0.23, green: 0.13, blue: 0.07)
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let bw = min(w * 0.78, h * 1.15)          // 机身宽
+            let bh = bw * 0.62                         // 机身高
+            ZStack {
+                LinearGradient(colors: [accent.opacity(0.85), woodDark],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                radio878(bw: bw, bh: bh)
+                    .offset(y: bh * 0.10)
+            }
+            .frame(width: w, height: h)
+        }
+    }
+
+    private func radio878(bw: CGFloat, bh: CGFloat) -> some View {
+        ZStack {
+            antenna878(bw: bw, bh: bh)
+            body878(bw: bw, bh: bh)
+        }
+        .frame(width: bw, height: bh * 1.55)
+    }
+
+    private func antenna878(bw: CGFloat, bh: CGFloat) -> some View {
+        ZStack {
+            Capsule().fill(cream.opacity(0.75))
+                .frame(width: 3, height: bh * 0.95)
+                .rotationEffect(.degrees(38))
+                .offset(x: bw * 0.30, y: -bh * 0.62)
+            Circle().fill(gold).frame(width: 10, height: 10)
+                .offset(x: bw * 0.30 + bh * 0.29, y: -bh * 0.99)
+            Circle().fill(gold).frame(width: 14, height: 14)
+                .offset(x: bw * 0.30, y: -bh * 0.28)
+        }
+    }
+
+    private func body878(bw: CGFloat, bh: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: bh * 0.14)
+                .fill(LinearGradient(colors: [Color(red: 0.45, green: 0.27, blue: 0.14),
+                                              Color(red: 0.28, green: 0.16, blue: 0.08)],
+                                     startPoint: .top, endPoint: .bottom))
+                .overlay(RoundedRectangle(cornerRadius: bh * 0.14)
+                    .strokeBorder(gold.opacity(0.45), lineWidth: 1.5))
+                .shadow(color: .black.opacity(0.55), radius: 18, y: 12)
+            HStack(spacing: bw * 0.05) {
+                speaker878(d: bh * 0.66)
+                VStack(spacing: bh * 0.10) {
+                    dialWindow878(w: bw * 0.42, h: bh * 0.30)
+                    HStack(spacing: bw * 0.08) {
+                        knob878(d: bh * 0.24)
+                        knob878(d: bh * 0.24)
+                    }
+                }
+            }
+            .padding(.horizontal, bw * 0.07)
+        }
+        .frame(width: bw, height: bh)
+        .offset(y: bh * 0.26)
+    }
+
+    private func speaker878(d: CGFloat) -> some View {
+        ZStack {
+            Circle().fill(woodDark.opacity(0.85))
+            Circle().strokeBorder(gold.opacity(0.6), lineWidth: 2)
+            ForEach(0..<4, id: \.self) { r in
+                Circle().strokeBorder(cream.opacity(0.28), lineWidth: 1.5)
+                    .padding(d * (0.10 + 0.11 * CGFloat(r)))
+            }
+            Circle().fill(gold.opacity(0.85)).frame(width: d * 0.14, height: d * 0.14)
+        }
+        .frame(width: d, height: d)
+    }
+
+    private func dialWindow878(w: CGFloat, h: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8).fill(cream)
+            HStack(spacing: 0) {
+                ForEach(0..<9, id: \.self) { i in
+                    Capsule().fill(woodDark.opacity(0.65))
+                        .frame(width: 1.5, height: i % 4 == 0 ? h * 0.42 : h * 0.26)
+                    if i != 8 { Spacer() }
+                }
+            }
+            .padding(.horizontal, 10)
+            Capsule().fill(Color(red: 1, green: 0.35, blue: 0.24))
+                .frame(width: 2, height: h * 0.72)
+                .offset(x: w * 0.12)
+        }
+        .frame(width: w, height: h)
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(gold.opacity(0.7), lineWidth: 1.5))
+    }
+
+    private func knob878(d: CGFloat) -> some View {
+        Circle()
+            .fill(RadialGradient(colors: [Color(red: 0.95, green: 0.87, blue: 0.71),
+                                          Color(red: 0.62, green: 0.45, blue: 0.24)],
+                                 center: UnitPoint(x: 0.35, y: 0.3),
+                                 startRadius: 0, endRadius: d * 0.55))
+            .overlay(Capsule().fill(woodDark).frame(width: 2.5, height: d * 0.30)
+                .offset(y: -d * 0.22))
+            .shadow(color: .black.opacity(0.5), radius: 4, y: 3)
+            .frame(width: d, height: d)
     }
 }
 

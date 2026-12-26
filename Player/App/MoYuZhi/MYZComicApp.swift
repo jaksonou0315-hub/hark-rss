@@ -527,6 +527,7 @@ struct ShelfView: View {
     @AppStorage("shelfSort") private var sort: ShelfSort = .recent
     @State private var query = ""
     @State private var picker: ImportPicker?
+    @State private var importPickError881: String?   // 881 fileImporter 真失败明说（取消静默）
     @State private var menuBook: Book?          // 1.23.439 长按自绘菜单
     @State private var menuDeleteOpen = false   // 长按菜单里「删除」展开两种删法
     @State private var removeAsk: Book?         // 只在漫画页面移除确认
@@ -664,8 +665,20 @@ struct ShelfView: View {
         .fileImporter(isPresented: Binding(get: { picker != nil }, set: { if !$0 { picker = nil } }),
                       allowedContentTypes: picker == .folder ? [.folder] : Importer.fileTypes,
                       allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { library.importItems(urls, source: "文件") }
+            switch result {
+            case .success(let urls):
+                library.importItems(urls, source: "文件")
+            case .failure(let e):
+                // 881 用户取消静默；真失败明说，不再无声吞掉
+                if !isReadingImportCancel881(e) {
+                    importPickError881 = "导入失败：\(e.localizedDescription)"
+                }
+            }
         }
+        .alert("导入漫画失败", isPresented: Binding(get: { importPickError881 != nil },
+                                                  set: { if !$0 { importPickError881 = nil } })) {
+            Button("好") { importPickError881 = nil }
+        } message: { Text(importPickError881 ?? "") }
         // 1.23.439 长按自绘玻璃面板（定版图）：收藏 / 删除（展开只移除 / 删源文件两种），无箭头、无查看详情
         // 623 长按菜单改底部系统 sheet .fit（原右侧锚定面板退役）
         .overlay {

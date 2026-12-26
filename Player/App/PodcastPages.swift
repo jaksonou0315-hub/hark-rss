@@ -688,17 +688,35 @@ struct PodcastHistoryPage: View {
 
 // MARK: - 导入 OPML（22）
 
+/// 881 OPML 导入会话放全局：添加中离页不丢进度/结果，回页仍可见
+/// （原 @State 离页即销毁，添加任务写回已消失的 State，结果丢失）。
+@MainActor final class PodcastOPMLSession881: ObservableObject {
+    static let shared = PodcastOPMLSession881()
+    @Published var text = ""
+    @Published var items: [PodcastStore.OPMLItem] = []
+    @Published var parsed = false
+    @Published var adding = false
+    @Published var reading881 = false
+    @Published var done: [String: Bool] = [:]
+    @Published var progress = 0
+    @Published var total881 = 0
+    @Published var result676: PodImportResult676?
+    @Published var retrying680: Set<UUID> = []
+    @Published var fileError881: String?
+    private init() {}
+}
+
 struct PodcastOPMLPage: View {
     @ObservedObject private var store = PodcastStore.shared
-    @State private var text = ""
-    @State private var items: [PodcastStore.OPMLItem] = []
-    @State private var parsed = false
+    @ObservedObject private var session881 = PodcastOPMLSession881.shared
     @State private var picking = false
-    @State private var adding = false
-    @State private var done: [String: Bool] = [:]
-    @State private var progress = 0
-    @State private var result676: PodImportResult676?
-    @State private var retrying680: Set<UUID> = []   // 680 OPML 重试 busy guard
+    // 881 以下均为 session881 的透传，离页不丢
+    private var text: String { session881.text }
+    private var items: [PodcastStore.OPMLItem] { session881.items }
+    private var parsed: Bool { session881.parsed }
+    private var adding: Bool { session881.adding }
+    private var done: [String: Bool] { session881.done }
+    private var progress: Int { session881.progress }
 
     var body: some View {
         PodMeasure { m in
@@ -709,14 +727,21 @@ struct PodcastOPMLPage: View {
                         .multilineTextAlignment(.center).frame(maxWidth: .infinity)
                     editor(m)
                     HStack(spacing: 12) {
-                        Button { picking = true } label: { Text("选择文件").fontWeight(.bold) }
+                        // 881 添加中/读文件中不能换文件，避免进度与列表对不上
+                        Button { picking = true } label: { Text(session881.reading881 ? "读取中…" : "选择文件").fontWeight(.bold) }
                             .buttonStyle(PodSecondaryStyle(height: m.f(52)))
-                        Button { if let s = UIPasteboard.general.string { text = s } } label: { Text("从剪贴板粘贴") }
+                            .disabled(adding || session881.reading881)
+                        Button { if let s = UIPasteboard.general.string { session881.text = s } } label: { Text("从剪贴板粘贴") }
                             .buttonStyle(PodSecondaryStyle(height: m.f(52)))
+                            .disabled(adding || session881.reading881)
                     }
-                    Button(action: parse) { Text("解析 OPML") }
-                        .buttonStyle(PodPrimaryStyle(height: m.f(52), enabled: !text.trimmed.isEmpty))
-                        .disabled(text.trimmed.isEmpty)
+                    Button(action: { parse() }) { Text("解析 OPML") }
+                        .buttonStyle(PodPrimaryStyle(height: m.f(52), enabled: !text.trimmed.isEmpty && !adding && !session881.reading881))
+                        .disabled(text.trimmed.isEmpty || adding || session881.reading881)
+                    if let e = session881.fileError881 {
+                        Text(e).font(.system(size: m.f(14))).foregroundStyle(PodTheme.bad)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     if parsed { resultSection(m) }
                 }
                 .frame(maxWidth: 760)
@@ -728,17 +753,40 @@ struct PodcastOPMLPage: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .podPage("导入 OPML")
-        .sheet(item: $result676) { r in
+        .sheet(item: $session881.result676) { r in
             PodcastImportResult676View(result: r, onRetry: { item in if let item { retry676(item) } },
-                                       retrying680: retrying680)
+                                       retrying680: session881.retrying680)
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: types) { r in
-            guard case .success(let u) = r else { return }
-            let ok: Bool = u.startAccessingSecurityScopedResource()
-            defer { if ok { u.stopAccessingSecurityScopedResource() } }
-            if let d = try? Data(contentsOf: u) {
-                text = String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
-                parse()
+            switch r {
+            case .success(let u):
+                guard !session881.adding, !session881.reading881 else { return }
+                session881.reading881 = true
+                session881.fileError881 = nil
+                // 881 后台读文件，不冻主线程；安全作用域在读线程内开/关
+                Task { @MainActor in
+                    let loaded: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+                        let ok: Bool = u.startAccessingSecurityScopedResource()
+                        defer { if ok { u.stopAccessingSecurityScopedResource() } }
+                        do {
+                            let d = try Data(contentsOf: u)
+                            return .success(String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self))
+                        } catch { return .failure(error) }
+                    }.value
+                    session881.reading881 = false
+                    switch loaded {
+                    case .success(let t):
+                        session881.text = t
+                        parse(sourceName881: u.lastPathComponent)
+                    case .failure(let e):
+                        session881.fileError881 = "\(u.lastPathComponent)：读不了这个文件（\(e.localizedDescription)）"
+                    }
+                }
+            case .failure(let e):
+                // 881 用户取消静默；真失败明说
+                if !isPodcastImportCancel881(e) {
+                    session881.fileError881 = "选择文件失败：\(e.localizedDescription)"
+                }
             }
         }
     }
@@ -757,11 +805,12 @@ struct PodcastOPMLPage: View {
                     .padding(.horizontal, 5).padding(.vertical, 8)
                     .allowsHitTesting(false)
             }
-            TextEditor(text: $text).tint(.textSelection833)
+            TextEditor(text: $session881.text).tint(.textSelection833)
                 .font(.system(size: m.f(14), design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+                .disabled(adding || session881.reading881)   // 881 添加中不能改文本换一批
         }
         .frame(height: m.f(140))
         .padding(m.f(14))
@@ -769,11 +818,20 @@ struct PodcastOPMLPage: View {
         .overlay { RoundedRectangle(cornerRadius: m.f(22), style: .continuous).stroke(PodTheme.ring, lineWidth: 0.8) }
     }
 
-    private func parse() {
-        items = PodcastStore.parseOPML(text)
-        parsed = true
-        done = [:]
-        if items.isEmpty { PodToast.shared.show("没有找到订阅源") }
+    private func parse(sourceName881: String? = nil) {
+        guard !session881.adding else { return }   // 881 添加中不换批，进度与列表对齐
+        session881.items = PodcastStore.parseOPML(session881.text)
+        session881.parsed = true
+        session881.done = [:]
+        session881.progress = 0
+        session881.total881 = 0
+        if session881.items.isEmpty {
+            let msg = (sourceName881.map { "\($0)：" } ?? "") + "没有找到订阅源"
+            session881.fileError881 = msg
+            PodToast.shared.show(msg)
+        } else {
+            session881.fileError881 = nil
+        }
     }
 
     private var newItems: [PodcastStore.OPMLItem] { items.filter { store.subscribed($0.feed) == nil && done[$0.feed] == nil } }
@@ -790,7 +848,7 @@ struct PodcastOPMLPage: View {
             .podGlass(m.f(26))
         }
         Button(action: addAll) {
-            if adding { Text("正在添加 \(progress)/\(max(1, fresh + progress))…") } else { Text("添加 \(fresh) 个节目") }
+            if adding { Text("正在添加 \(progress)/\(max(1, session881.total881))…") } else { Text("添加 \(fresh) 个节目") }
         }
         .buttonStyle(PodPrimaryStyle(height: m.f(52), enabled: fresh > 0 && !adding))
         .disabled(fresh == 0 || adding)
@@ -833,7 +891,7 @@ struct PodcastOPMLPage: View {
             let ex = store.show(exId)
             return PodImportItem676(title: ex?.title ?? it.title, artwork: ex?.artwork, url: it.feed)
         }
-        adding = true; progress = 0
+        session881.adding = true; session881.progress = 0; session881.total881 = list.count
         Task {
             var ok676: [PodImportItem676] = []
             var failed676: [PodImportItem676] = []
@@ -842,16 +900,16 @@ struct PodcastOPMLPage: View {
                     var s = try await PodcastStore.fetch(it.feed)
                     if s.title.isEmpty { s.title = it.title }
                     store.add(s, via: "OPML", link: nil)
-                    done[it.feed] = true
+                    session881.done[it.feed] = true
                     ok676.append(PodImportItem676(title: s.title, artwork: s.artwork, url: it.feed))
                 } catch {
-                    done[it.feed] = false
+                    session881.done[it.feed] = false
                     failed676.append(PodImportItem676(title: it.title, artwork: nil, url: it.feed, reason: PodcastStore.failText(error)))
                 }
-                progress += 1
+                session881.progress += 1
             }
-            adding = false
-            result676 = PodImportResult676(kind: .batch(ok: ok676, dup: dup676, failed: failed676))
+            session881.adding = false
+            session881.result676 = PodImportResult676(kind: .batch(ok: ok676, dup: dup676, failed: failed676))
         }
     }
 
@@ -860,15 +918,15 @@ struct PodcastOPMLPage: View {
     /// 认作新 item 先关再重弹——改保留同一 id 只换 kind，原地刷新；
     /// ②busy guard：同行重试中连点不再并行 fetch/重复 add，行按钮同步禁用。
     private func retry676(_ item: PodImportItem676) {
-        guard !retrying680.contains(item.id) else { return }
-        retrying680.insert(item.id)
-        Task {
-            defer { retrying680.remove(item.id) }
+        guard !session881.retrying680.contains(item.id) else { return }
+        session881.retrying680.insert(item.id)
+        Task { @MainActor in
+            defer { session881.retrying680.remove(item.id) }
             do {
                 var s = try await PodcastStore.fetch(item.url)
                 if s.title.isEmpty { s.title = item.title }
                 store.add(s, via: "OPML", link: nil)
-                done[item.url] = true
+                session881.done[item.url] = true
                 updateBatch680 { ok, dup, failed in
                     (ok + [PodImportItem676(title: s.title, artwork: s.artwork, url: item.url)],
                      dup, failed.filter { $0.id != item.id })
@@ -888,10 +946,10 @@ struct PodcastOPMLPage: View {
     private func updateBatch680(
         _ f: ([PodImportItem676], [PodImportItem676], [PodImportItem676])
             -> ([PodImportItem676], [PodImportItem676], [PodImportItem676])) {
-        guard var r = result676, case let .batch(ok, dup, failed) = r.kind else { return }
+        guard var r = session881.result676, case let .batch(ok, dup, failed) = r.kind else { return }
         let g = f(ok, dup, failed)
         r.kind = .batch(ok: g.0, dup: g.1, failed: g.2)
-        result676 = r
+        session881.result676 = r
     }
 }
 
@@ -946,4 +1004,11 @@ struct PodcastExportOPMLPage: View {
         }
         .podPage("导出 OPML")
     }
+}
+
+/// 881 fileImporter 取消判定：用户取消静默，真失败才报错
+func isPodcastImportCancel881(_ e: Error) -> Bool {
+    if let c = e as? CocoaError, c.code == .userCancelled { return true }
+    if let u = e as? URLError, u.code == .cancelled { return true }
+    return (e as NSError).code == NSUserCancelledError
 }

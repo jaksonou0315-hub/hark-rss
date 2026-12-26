@@ -28,8 +28,10 @@ struct SourceHub816: View {
     @ObservedObject private var hubState820 = SourceHubState816.shared   // 820 观察 pending 请求变化（onChange 需视图被失效才触发）
     @State private var path = NavigationPath()   // 无类型路径：内嵌页的 BrowseTarget/SourceRoute 才能同栈推入
     @State private var currentRoute816: SourceHubRoute816?
+    @State private var dropTargeted881 = false   // 881 iPad 文件源拖放高亮
 
-    private var fileCount: Int { store.sources.filter { !$0.kind.isMediaServer }.count }
+    // 881 本机源恒在（Store 播种），计数只算用户添加的文件源，否则恒≥1、「还没有文件源」永假
+    private var fileCount: Int { store.sources.filter { $0.kind != .local && !$0.kind.isMediaServer }.count }
     private var serverList: [MediaSource] { store.sources.filter { $0.kind.isMediaServer } }
     private var serverOnline: Int { serverList.filter { $0.isLoggedIn }.count }
 
@@ -62,7 +64,18 @@ struct SourceHub816: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SourceHubRoute816.self) { r in
                 switch r {
-                case .files: FavoriteSourcesView(embedded816: true, hubPath816: $path)
+                case .files:
+                    // 881 iPad 拖放导入（与电子书/漫画一致）：拖到文件源根页走添加本地文件同一入口，
+                    // 结果由 LocalImportCenter875 在本页的导入弹窗呈现；推入子页后本页被盖住不再接拖放
+                    FavoriteSourcesView(embedded816: true, hubPath816: $path)
+                        .overlay {
+                            if dropTargeted881 {
+                                RoundedRectangle(cornerRadius: 20).stroke(Color.blue, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                                    .padding(8).allowsHitTesting(false)
+                            }
+                        }
+                        .dropDestination(for: URL.self) { urls, _ in importDropped881(urls) }
+                            isTargeted: { dropTargeted881 = $0 }
                 case .servers: SourcesView(mode: .servers, embedded816: true, hubPath816: $path)
                 case .live: LiveManage816()
                 }
@@ -97,6 +110,18 @@ struct SourceHub816: View {
         }
         .dynamicTypeSize(.large)
         .preferredColorScheme(.light)
+    }
+
+    /// 881 拖放导入：与添加本地文件同一入口/结果中心，导入中重复拖放直接拒绝不并发
+    private func importDropped881(_ urls: [URL]) -> Bool {
+        let files = urls.filter { $0.isFileURL }
+        guard !files.isEmpty, !LocalImportCenter875.shared.importing else { return false }
+        LocalImportCenter875.shared.importing = true
+        Task { @MainActor in
+            LocalImportCenter875.shared.message = await LocalFileImport821.handleAsync828(files)
+            LocalImportCenter875.shared.importing = false
+        }
+        return true
     }
 
     /// 820 route/light 同步到根层可读状态（搜索分流 + 迷你条深浅字）

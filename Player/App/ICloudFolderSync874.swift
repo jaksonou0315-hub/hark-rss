@@ -176,7 +176,7 @@ final class ICloudFolderSync874: ObservableObject {
     var manualSync874 = false          // 用户点「立即同步」：允许整域清空传播
     var blockedDomains874: Set<String> = []   // 损坏/新版本/空表防护暂停删除的域
     var pendingAlign874 = 0            // 待对齐条目数（reading/live/library 等汇总）
-    private(set) var folderBroken874 = false   // H3：授权在但文件夹连不上，老网盘同步恢复兜底
+    private(set) var folderBroken874 = false   // 授权在但文件夹连不上
     private var lastSyncEnd874 = Date.distantPast
     private var syncGeneration874 = 0  // 关域/关总开关后在途轮次作废（H11）
     private var lastResolve874 = Date.distantPast
@@ -369,8 +369,12 @@ final class ICloudFolderSync874: ObservableObject {
             for domain in ICSyncDomain874.allCases {
                 d.removeObject(forKey: "icsync874.hash." + domain.rawValue)
             }
-            let bookmark = try root.bookmarkData(options: .minimalBookmark)
+            // 880 书签存用户亲选的文件夹本身（授权只给它），子目录名另存；
+            // 旧版存 HarkPlayer 子目录的 minimalBookmark，重启后 startAccessing
+            // 可能拿不到授权、文件夹明明在却报不见了/写不进去
+            let bookmark = try picked.bookmarkData(options: .minimalBookmark)
             d.set(bookmark, forKey: "icsync874.bookmark")
+            d.set(already ? "" : "HarkPlayer", forKey: "icsync874.subpath880")
             folderLabel874 = Self.folderLabel874(root)
             d.set(folderLabel874, forKey: "icsync874.folderLabel")
             scoped874 = scoped
@@ -391,6 +395,12 @@ final class ICloudFolderSync874: ObservableObject {
             error874 = "这个文件夹写不进去：\(error.localizedDescription)"
             status874 = "未连接"
         }
+    }
+
+    /// 880 文件夹选择器失败时页面明说原因
+    func notePickError880(_ e: Error) {
+        error874 = "没选上文件夹：\(e.localizedDescription)"
+        status874 = "未连接"
     }
 
     func setEnabled874(_ on: Bool) {
@@ -431,6 +441,9 @@ final class ICloudFolderSync874: ObservableObject {
             return
         }
         let scoped = url.startAccessingSecurityScopedResource() ? url : nil
+        // 880 书签是亲选文件夹，同步根在其下子目录（旧书签无 subpath 记录=根就是它）
+        let sub880 = d.string(forKey: "icsync874.subpath880") ?? ""
+        let url = sub880.isEmpty ? url : url.appendingPathComponent(sub880, isDirectory: true)
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
             scoped?.stopAccessingSecurityScopedResource()
@@ -464,8 +477,12 @@ final class ICloudFolderSync874: ObservableObject {
                 d.removeObject(forKey: "icsync874.hash." + domain.rawValue)
             }
         }
-        if stale, let fresh = try? url.bookmarkData(options: .minimalBookmark) {
-            d.set(fresh, forKey: "icsync874.bookmark")
+        if stale {
+            // 880 刷新书签仍存亲选文件夹（根的父级），不存子目录
+            let pickedURL = sub880.isEmpty ? url : url.deletingLastPathComponent()
+            if let fresh = try? pickedURL.bookmarkData(options: .minimalBookmark) {
+                d.set(fresh, forKey: "icsync874.bookmark")
+            }
         }
         scoped874 = scoped
         root874 = url
@@ -484,6 +501,7 @@ final class ICloudFolderSync874: ObservableObject {
         root874 = nil
         if clearBookmark {
             d.removeObject(forKey: "icsync874.bookmark")
+            d.removeObject(forKey: "icsync874.subpath880")
             folderLabel874 = ""
             d.removeObject(forKey: "icsync874.folderLabel")
         }
@@ -875,7 +893,7 @@ final class ICloudFolderSync874: ObservableObject {
             if rerun874 { rerun874 = false; schedulePull874() }
         }
         // H4 身份解析：iCloud 同步自己触发账号 uid 解析（节流 10 分钟），
-        // 不等老网盘同步先跑；解析不到的源本轮按组合键/不进同步，下轮再对
+        // 自己触发；解析不到的源本轮按组合键/不进同步，下轮再对
         if Date().timeIntervalSince(lastResolve874) > 600,
            SourceStore.shared.sources.contains(where: {
                CloudSync.kinds.contains($0.kind) && $0.isLoggedIn && CloudSync.cachedUID($0) == nil
@@ -1371,15 +1389,19 @@ struct ICloudSyncSection874: View {
             }
         }
         .fileImporter(isPresented: $picking874, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result {
+            switch result {
+            case .success(let url):
                 Task { await sync.connect874(picked: url) }
+            case .failure(let e):
+                // 880 选文件夹失败明说，不静默（取消不走 failure）
+                sync.notePickError880(e)
             }
         }
     }
 
     private var mainSection874: some View {
         Group {
-            SettingsSection(footer: "开启后选择 iCloud Drive 中的文件夹（选本机文件夹只在本机存，不会同步到别台），各设备选同一个。同步文件放在你选的文件夹里，删掉文件夹需重新选择。直播源、播客与电台地址可能内嵌账号密码，会明文存在该文件夹中。开启后影视扫库结果走 iCloud 文件夹同步，网盘里的旧片库快照与进度/收藏文件自动停用，不会双写；关闭后恢复网盘同步。整类数据在本机为空时默认不传播清空，确认要清空到别台时点「立即同步」。", dividerInset: 16) {
+            SettingsSection(footer: "开启后选择 iCloud Drive 中的文件夹（选本机文件夹只在本机存，不会同步到别台），各设备选同一个。同步文件放在你选的文件夹里，删掉文件夹需重新选择。直播源、播客与电台地址可能内嵌账号密码，会明文存在该文件夹中。影视扫库结果也走 iCloud 文件夹同步。整类数据在本机为空时默认不传播清空，确认要清空到别台时点「立即同步」。", dividerInset: 16) {
                 PlainToggleRow687(title: "iCloud 同步",
                                   subtitle: "在设备间同步收藏、进度、直播源和设置",
                                   isOn: Binding(

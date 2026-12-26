@@ -192,8 +192,9 @@ struct FavoriteSourcesView: View {
     @State private var showAddSheet = false
     @State private var pending859: AddSourceAction859?   // 859 添加来源弹窗意图
     @State private var pickLocal859 = false
-    @State private var localMsg859: String?
     @State private var importing859 = false
+    @State private var visible859 = false       // 881 本页在不在场（延时开选择器竞态判定）
+    @State private var pendingPick859 = false   // 881 选择器待开：页不在场/弹窗没关净就等下次机会
     @State private var pendingRemove711: FavoriteFolder?   // 711 黄星移除先确认
 
     /// 1.23.158：按网盘（文件源）分组，组内保持收藏顺序；值是 favs.items 的下标
@@ -263,6 +264,20 @@ struct FavoriteSourcesView: View {
         .padding(S750(4))
         .background(Capsule().fill(SourceInk759.segTrack))   // 761 分段轨道黑 5%
         .overlay(Capsule().strokeBorder(SourceInk759.cardLine, lineWidth: 1))
+    }
+
+    /// 881 延时开本地文件选择器：本页在场且没有弹窗占着才开，否则重试；
+    /// 重试耗尽保留待开标记，onAppear/弹窗关闭时补开，不静默丢意图
+    private func schedulePick859(_ attempt: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            guard pendingPick859 else { return }
+            if visible859, !showAddSheet, editing == nil {
+                pendingPick859 = false
+                pickLocal859 = true
+            } else if attempt < 10 {
+                schedulePick859(attempt + 1)
+            }
+        }
     }
 
     var body: some View {
@@ -337,12 +352,20 @@ struct FavoriteSourcesView: View {
                 }
             }
             .onAppear {
+                visible859 = true
+                // 881 上次没开成的本地文件选择器，回页补开
+                if pendingPick859 { schedulePick859(0) }
                 // 818 请求在挂载前就已发出时 onChange 不触发，出现时补消费
                 if let id = addCenter705.browseRequest705, let s = store.source(id),
                    !s.kind.isMediaServer {
                     effectivePath816.wrappedValue.append(BrowseTarget(source: s, dir: nil))
                     addCenter705.browseRequest705 = nil
                 }
+            }
+            .onDisappear { visible859 = false }
+            .onChange(of: showAddSheet) { _, open in
+                // 881 添加弹窗关了且有待开选择器，补开（延时竞态兜底）
+                if !open, pendingPick859 { schedulePick859(0) }
             }
             .sheet(item: $editItem) { EditInfoView(item: $0).environmentObject(library).sheetSize623(.large) }
             .confirmationDialog("选择要编辑匹配的影片", isPresented: $showPick, titleVisibility: .visible) {
@@ -402,9 +425,12 @@ struct FavoriteSourcesView: View {
             }
             .sheet(isPresented: $showAddSheet, onDismiss: {
                 // 859 弹窗关闭后再打开选择器，fileImporter 只挂外层这一处
+                // 881 延时竞态：0.35s 内用户重开弹窗/切页/推入子页时旧写法照样置位，
+                // 选择器呈现冲突被吞或开在别的页上；改待开标记+条件重试，回页/关弹窗补开
                 guard pending859 == .localFiles else { return }
                 pending859 = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { pickLocal859 = true }
+                pendingPick859 = true
+                schedulePick859(0)
             }) {
                 AddSourceSheet(onPick: { k in
                     showAddSheet = false
@@ -415,7 +441,9 @@ struct FavoriteSourcesView: View {
                     effectivePath816.wrappedValue.append(SourceRoute.added)
                 }, onLocalFiles859: { pending859 = .localFiles })
             }
-            .localFileImport821(picking: $pickLocal859, message: $localMsg859, importing: $importing859)
+            .localFileImport821(picking: $pickLocal859, importing: $importing859,
+                                sheetOpen881: showAddSheet || editing != nil || editItem != nil
+                                    || pendingRemove711 != nil || showPick)
             // 875 H22 结果弹窗改 LocalImportCenter875 全局呈现（防 sheet 吞/pop 丢失）
             .environment(\.colorScheme, .light)   // 758 文件源全线浅色外观
             .environment(\.isWhitePage758, true)   // 手动白底（SourceHomeBackground761）补标记给 glassRows
@@ -454,7 +482,6 @@ struct AddSourceListView: View {
     @EnvironmentObject var store: SourceStore
     @State private var toast706: AddResult705?
     @State private var pickLocal821 = false
-    @State private var localMsg821: String?
     @State private var importing859 = false
 
     // 网盘顺序/图标/颜色按代码（Yandex 代码未列、真实支持，补在末尾用真实图标色）
@@ -502,7 +529,8 @@ struct AddSourceListView: View {
                 }
             }
         }
-        .localFileImport821(picking: $pickLocal821, message: $localMsg821, importing: $importing859)
+        .localFileImport821(picking: $pickLocal821, importing: $importing859,
+                            sheetOpen881: editing != nil)
         // 875 H22 结果弹窗改 LocalImportCenter875 全局呈现（防 sheet 吞/pop 丢失）
         .addResultToast705($toast706) { r in
             // 重复提示点「查看」：推入已添加的该网盘根目录

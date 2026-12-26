@@ -723,7 +723,28 @@ final class PlayerController: NSObject, ObservableObject {
         p.skipBy = { [weak self] s in self?.skip(Int32(s)) }
         p.duration = { [weak self] in Double(self?.lengthMs ?? 0) / 1000 }
         p.current = { [weak self] in Double(self?.timeMs ?? 0) / 1000 }
-        p.onState = { [weak self] on in self?.pipActive = on; if !on { self?.pipFrozen875 = false } }
+        p.onState = { [weak self] on in
+            self?.pipActive = on
+            if !on {   // 879 出 PiP 切回 gpu-next 全屏 VO
+                self?.pipFrozen875 = false
+                self?.pipBox.externalFeed879 = false
+                (self?.engine as? MPVEngine)?.restoreMainVO879()
+            }
+        }
+        // 879 进 PiP：MPV 切 vo_avfoundation 直喂小窗 layer（后台真出帧）；0.8 秒后校验
+        // current-vo，没切成（旧 mpv 不认运行时 wid/vo）就回退 gpu-next+旧喂帧静帧明说
+        p.onWillStart879 = { [weak self] in
+            guard let self, let mpv = self.engine as? MPVEngine else { return }
+            self.pipBox.layer.flushAndRemoveImage()
+            mpv.switchToPiPVO879(layer: self.pipBox.layer)
+            self.pipBox.externalFeed879 = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self, self.pipActive, !mpv.voIsAvfoundation879 else { return }
+                MPVLog.write("879 pip vo switch failed, revert")
+                self.pipBox.externalFeed879 = false
+                mpv.restoreMainVO879()
+            }
+        }
         p.onFrozen875 = { [weak self] f in self?.pipFrozen875 = f }
         // MPV draws through Metal, which iOS stops in the background: copying the view gives a frozen picture.
         // Ask the engine for the decoded frame instead (mpv screenshot-raw), off the main thread.
@@ -734,6 +755,8 @@ final class PlayerController: NSObject, ObservableObject {
         p.attach(to: videoView, auto: UserDefaults.standard.object(forKey: "av.pipAuto") as? Bool ?? true)
     }
     func stop() {
+        pipBox.externalFeed879 = false
+        (engine as? MPVEngine)?.restoreMainVO879()   // 879 关播放页先切回主 VO 再停引擎
         pipBox.detach()
         captioner.stop()
         if let k = playable?.resumeKey, timeMs > 10_000, !ended { Resume.set(k, timeMs, total: lengthMs) }

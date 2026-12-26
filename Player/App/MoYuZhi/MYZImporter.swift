@@ -186,6 +186,50 @@ final class Library {
     var books: [Book] = []
     var jobs: [ImportJob] = []
 
+    // 881 导入队列与去重：同时最多 2 个在跑，其余排队；in-flight 键防并发重复；
+    // 失败键持久化，共享文件夹自动扫描不再回前台反复重试同一坏文件报错
+    // （手动重新导入仍可重试，成功后清除记录）。
+    private var activeImports881 = 0
+    private var importQueue881: [QueuedImport881] = []
+    private var inFlightKeys881: Set<String> = []
+    private var failedKeys881: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "myz.importFailed881") ?? [])
+
+    private struct QueuedImport881: Sendable {
+        let jobID: UUID
+        let name: String
+        let fileName: String
+        let key: String?
+        let cleanupOnFailure: Bool
+        let work: @Sendable (@escaping @Sendable (String, Double) -> Void) async throws -> Book
+        let cleanup: @Sendable () -> Void
+    }
+
+    /// 去重键：文件 = 文件名小写|字节数（与 sourceKey875 同口径）；文件夹只按名（内容大小要遍历，入库后再按 sourceKey875 精确去重）
+    static func importKey881(_ url: URL) -> String {
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            return "folder|" + url.lastPathComponent.lowercased()
+        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        return url.lastPathComponent.lowercased() + "|" + String(size)
+    }
+
+    private func persistFailed881() {
+        UserDefaults.standard.set(Array(failedKeys881), forKey: "myz.importFailed881")
+    }
+
+    /// 跳过重复也要有可见结果：挂一条 job，几秒后自动消失
+    private func reportSkip881(name: String, message: String) {
+        let job = ImportJob(name: name, status: message, fraction: 1)
+        jobs.append(job)
+        let id = job.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            self?.jobs.removeAll { $0.id == id }
+        }
+    }
+
     init() {
         if let data = try? Data(contentsOf: Store.index),
            let list = try? JSONDecoder().decode([Book].self, from: data) {
@@ -273,26 +317,90 @@ final class Library {
     // MARK: 导入
 
     /// 从「文件」、分享、拖放、共享文件夹导入。多选的散图合成一本。
-    func importItems(_ urls: [URL], source: String, deleteSource: Bool = false) {
+    /// 881 auto=true 为共享文件夹自动扫描：失败过的坏文件静默跳过，不反复报错；
+    /// 已入库/正在导入的同名同大小文件跳过并报结果，不重复入库。
+    func importItems(_ urls: [URL], source: String, deleteSource: Bool = false, auto881: Bool = false) {
         let images = urls.filter { BookFormat.detect($0) == .images }
         let others = urls.filter { BookFormat.detect($0) != .images }
         for url in others {
-            run(name: url.deletingPathExtension().lastPathComponent) { report in
+            let key = Self.importKey881(url)
+            let name = url.deletingPathExtension().lastPathComponent
+            if auto881, failedKeys881.contains(key) { continue }
+            if inFlightKeys881.contains(key) {
+                reportSkip881(name: name, message: "正在导入，跳过重复：\(url.lastPathComponent)")
+                // 拖放副本（本 App 临时目录）可删；共享文件夹原文件正被首个导入读，不能删
+                if deleteSource, url.path.hasPrefix(Store.downloads.path) {
+                    try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+                }
+                continue
+            }
+            if books.contains(where: { $0.sourceKey875?.lowercased() == key }) {
+                reportSkip881(name: name, message: "已在书库，跳过重复：\(url.lastPathComponent)")
+                if deleteSource { try? FileManager.default.removeItem(at: url) }
+                continue
+            }
+            run(name: name, fileName: url.lastPathComponent, key: key,
+                cleanupOnFailure: url.path.hasPrefix(Store.downloads.path)) { report in
                 try Importer.make(from: url, source: source, report: report)
-            } cleanup: { if deleteSource { try? FileManager.default.removeItem(at: url) } }
+            } cleanup: {
+                // 拖放副本连同其 uuid 临时目录一起清；共享文件夹只删文件本身
+                if deleteSource {
+                    try? FileManager.default.removeItem(at: url.path.hasPrefix(Store.downloads.path)
+                                                        ? url.deletingLastPathComponent() : url)
+                }
+            }
         }
         if !images.isEmpty {
+            let sorted = images.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            let total = sorted.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+            let key = "images|\(sorted.count)|\(total)|" + (sorted.first?.lastPathComponent.lowercased() ?? "")
             let title = images.count == 1 ? images[0].deletingPathExtension().lastPathComponent
                                           : "图片 \(Date().formatted(date: .numeric, time: .shortened))"
-            run(name: title) { report in
-                try Importer.makeFromImages(images, title: title, source: source, report: report)
-            } cleanup: { if deleteSource { images.forEach { try? FileManager.default.removeItem(at: $0) } } }
+            if auto881, failedKeys881.contains(key) {
+                // 自动扫描的散图失败过：静默跳过，不反复报错
+            } else if inFlightKeys881.contains(key) {
+                reportSkip881(name: title, message: "正在导入，跳过重复：\(sorted.first?.lastPathComponent ?? title)")
+                if deleteSource { images.filter { $0.path.hasPrefix(Store.downloads.path) }
+                    .forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
+            } else if books.contains(where: { $0.sourceKey875?.lowercased() == key }) {
+                reportSkip881(name: title, message: "已在书库，跳过重复：\(sorted.first?.lastPathComponent ?? title)")
+                if deleteSource {
+                    images.forEach {
+                        try? FileManager.default.removeItem(at: $0.path.hasPrefix(Store.downloads.path)
+                                                            ? $0.deletingLastPathComponent() : $0)
+                    }
+                }
+            } else {
+                run(name: title, fileName: sorted.first?.lastPathComponent ?? title, key: key,
+                    cleanupOnFailure: images.allSatisfy { $0.path.hasPrefix(Store.downloads.path) }) { report in
+                    try Importer.makeFromImages(images, title: title, source: source, report: report)
+                } cleanup: {
+                    if deleteSource {
+                        images.forEach {
+                            try? FileManager.default.removeItem(at: $0.path.hasPrefix(Store.downloads.path)
+                                                                ? $0.deletingLastPathComponent() : $0)
+                        }
+                    }
+                }
+            }
         }
     }
 
     /// WebDAV：单个文件
     func importRemoteFile(_ item: DAVItem, client: DAVClient) {
-        run(name: (item.name as NSString).deletingPathExtension) { report in
+        let key = item.size > 0 ? item.name.lowercased() + "|" + String(item.size)
+                                : "dav|" + item.url.absoluteString
+        if inFlightKeys881.contains(key) {
+            reportSkip881(name: (item.name as NSString).deletingPathExtension,
+                          message: "正在导入，跳过重复：\(item.name)")
+            return
+        }
+        if item.size > 0, books.contains(where: { $0.sourceKey875?.lowercased() == key }) {
+            reportSkip881(name: (item.name as NSString).deletingPathExtension,
+                          message: "已在书库，跳过重复：\(item.name)")
+            return
+        }
+        run(name: (item.name as NSString).deletingPathExtension, fileName: item.name, key: key) { report in
             report("下载中…", 0)
             let local = try await client.download(item.url, named: item.name) { report("下载中 \(Int($0 * 100))%", $0 * 0.6) }
             defer { try? FileManager.default.removeItem(at: local) }
@@ -302,7 +410,12 @@ final class Library {
 
     /// WebDAV：整个文件夹（里面的图片，子文件夹作为分话）
     func importRemoteFolder(_ item: DAVItem, client: DAVClient) {
-        run(name: item.name) { report in
+        let key = "folder|" + item.name.lowercased()
+        if inFlightKeys881.contains(key) {
+            reportSkip881(name: item.name, message: "正在导入，跳过重复：\(item.name)")
+            return
+        }
+        run(name: item.name, fileName: item.name, key: key) { report in
             let local = Store.downloads.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 .appendingPathComponent(item.name, isDirectory: true)
             defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
@@ -322,19 +435,42 @@ final class Library {
         let inbox = items.filter { $0.lastPathComponent == "Inbox" }
             .flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
         let candidates = (items.filter { $0.lastPathComponent != "Inbox" } + inbox).filter { BookFormat.detect($0) != nil }
-        let busy = Set(jobs.map(\.name))
-        let fresh = candidates.filter { !busy.contains($0.deletingPathExtension().lastPathComponent) }
-        if !fresh.isEmpty { importItems(fresh, source: "共享文件夹", deleteSource: true) }
+        // 881 失败过/正在导入的静默跳过（回前台不再反复重试坏文件报错）；
+        // 已入库的交给 importItems 报跳过并移走共享文件夹副本
+        let fresh = candidates.filter {
+            let k = Self.importKey881($0)
+            return !failedKeys881.contains(k) && !inFlightKeys881.contains(k)
+        }
+        if !fresh.isEmpty { importItems(fresh, source: "共享文件夹", deleteSource: true, auto881: true) }
     }
 
     func dismissJob(_ job: ImportJob) { jobs.removeAll { $0.id == job.id } }
 
-    private func run(name: String,
+    private func run(name: String, fileName: String? = nil, key: String? = nil,
+                     cleanupOnFailure: Bool = false,
                      _ work: @escaping @Sendable (@escaping @Sendable (String, Double) -> Void) async throws -> Book,
                      cleanup: @escaping @Sendable () -> Void = {}) {
-        let job = ImportJob(name: name)
+        let job = ImportJob(name: name, status: activeImports881 >= 2 ? "排队中…" : "准备中…")
         jobs.append(job)
-        let id = job.id
+        if let key { inFlightKeys881.insert(key) }
+        importQueue881.append(QueuedImport881(jobID: job.id, name: name, fileName: fileName ?? name,
+                                              key: key, cleanupOnFailure: cleanupOnFailure,
+                                              work: work, cleanup: cleanup))
+        pumpImports881()
+    }
+
+    /// 881 并发上限 2：队列里逐个放行，避免多选大包同时解压抢内存/磁盘
+    private func pumpImports881() {
+        while activeImports881 < 2, !importQueue881.isEmpty {
+            let q = importQueue881.removeFirst()
+            activeImports881 += 1
+            if let i = jobs.firstIndex(where: { $0.id == q.jobID }) { jobs[i].status = "准备中…" }
+            startImport881(q)
+        }
+    }
+
+    private func startImport881(_ q: QueuedImport881) {
+        let id = q.jobID
         Task.detached(priority: .userInitiated) { [weak self] in
             let report: @Sendable (String, Double) -> Void = { status, f in
                 Task { @MainActor in
@@ -343,10 +479,29 @@ final class Library {
                 }
             }
             do {
-                let book = try await work(report)
-                cleanup()
+                let book = try await q.work(report)
                 await MainActor.run {
                     guard let self else { return }
+                    self.finishImport881(q)
+                    // 881 入库前按 sourceKey875 精确去重（文件夹/WebDAV 大小口径在此对齐）：
+                    // 已有同源书则丢弃新解压目录、报跳过，不重复入库
+                    if let sk = book.sourceKey875,
+                       self.books.contains(where: { $0.sourceKey875?.lowercased() == sk.lowercased() }) {
+                        Task.detached { try? FileManager.default.removeItem(at: Store.dir(book.id)) }
+                        q.cleanup()
+                        if let i = self.jobs.firstIndex(where: { $0.id == id }) {
+                            self.jobs[i].status = "已在书库，跳过重复：\(q.fileName)"
+                            self.jobs[i].fraction = 1
+                        }
+                        Task { @MainActor [weak self] in
+                            try? await Task.sleep(nanoseconds: 4_000_000_000)
+                            self?.jobs.removeAll { $0.id == id }
+                        }
+                        return
+                    }
+                    q.cleanup()
+                    if let key = q.key { self.failedKeys881.remove(key); self.persistFailed881() }
+                    if let sk = book.sourceKey875 { self.failedKeys881.remove(sk.lowercased()); self.persistFailed881() }
                     self.books.insert(book, at: 0)
                     self.save()
                     // 文件里缺资料：按书名走刮削链自动补全（1.23.265 ComicInfo → Bangumi → MangaUpdates → AniList → MangaDex；「我的」里可关）
@@ -357,12 +512,23 @@ final class Library {
                     withAnimation { self.jobs.removeAll { $0.id == id } }
                 }
             } catch {
+                // 881 拖放失败副本清理（临时目录拷贝）；共享文件夹原文件失败保留，不删用户文件
+                if q.cleanupOnFailure { q.cleanup() }
                 await MainActor.run {
-                    guard let self, let i = self.jobs.firstIndex(where: { $0.id == id }) else { return }
-                    self.jobs[i].error = error.localizedDescription
+                    guard let self else { return }
+                    self.finishImport881(q)
+                    if let key = q.key { self.failedKeys881.insert(key); self.persistFailed881() }
+                    guard let i = self.jobs.firstIndex(where: { $0.id == id }) else { return }
+                    self.jobs[i].error = "\(q.fileName)：\(error.localizedDescription)"
                 }
             }
         }
+    }
+
+    private func finishImport881(_ q: QueuedImport881) {
+        activeImports881 = max(0, activeImports881 - 1)
+        if let key = q.key { inFlightKeys881.remove(key) }
+        pumpImports881()
     }
 }
 
@@ -471,6 +637,7 @@ enum Importer {
         try FileManager.default.createDirectory(at: pagesDir, withIntermediateDirectories: true)
         let sorted = urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         var refs: [PageRef] = []
+        do {
         for (i, u) in sorted.enumerated() {
             let scoped = u.startAccessingSecurityScopedResource()
             defer { if scoped { u.stopAccessingSecurityScopedResource() } }
@@ -487,6 +654,10 @@ enum Importer {
         makeCover(for: book)
         book.bytes = directorySize(dir)
         return book
+        } catch {
+            try? FileManager.default.removeItem(at: dir)   // 881 散图导入失败不留半成品目录
+            throw error
+        }
     }
 
     // MARK: 文件夹 → 分话（每个含图片的子文件夹是一话，按自然顺序排）
@@ -760,10 +931,15 @@ struct DroppedFile: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .item) { received in
             let dir = Store.downloads.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let to = dir.appendingPathComponent(received.file.lastPathComponent)
-            try FileManager.default.copyItem(at: received.file, to: to)
-            return DroppedFile(url: to)
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let to = dir.appendingPathComponent(received.file.lastPathComponent)
+                try FileManager.default.copyItem(at: received.file, to: to)
+                return DroppedFile(url: to)
+            } catch {
+                try? FileManager.default.removeItem(at: dir)   // 881 拖放拷贝失败不留空目录
+                throw error
+            }
         }
     }
 }

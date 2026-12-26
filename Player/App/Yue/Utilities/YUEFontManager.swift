@@ -27,33 +27,63 @@ final class YUEFontManager {
         let dir = YUEFileLocations.fonts
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         var result: [YUEFontEntry] = []
-        for url in files where Self.isFontFile(url) {
+        for url in files where Self.isFontFile(url) && !url.lastPathComponent.hasPrefix(".tmp881-") {
             result.append(contentsOf: register(url))
         }
         lock.lock(); importedFonts = result; lock.unlock()
     }
 
-    /// 导入字体文件：复制到 Fonts/ 并注册，返回其中的字体条目
+    /// 881 后台导入版：复制/校验/替换全在后台，不冻主线程
+    func importFontAsync881(from source: URL) async throws -> [YUEFontEntry] {
+        try await Task.detached(priority: .userInitiated) {
+            try YUEFontManager.shared.importFont(from: source)
+        }.value
+    }
+
+    /// 导入字体文件：复制到 Fonts/ 并注册，返回其中的字体条目。
+    /// 881 先拷临时文件并校验能识别、成功才替换旧文件；失败旧字体原样保留，
+    /// 错误带文件名。同步版保留给既有调用（阅读页），新调用走 importFontAsync881。
     @discardableResult
     func importFont(from source: URL) throws -> [YUEFontEntry] {
+        let name = source.lastPathComponent
         guard Self.isFontFile(source) else {
-            throw NSError(domain: "FontManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "不支持的字体格式"])
+            throw NSError(domain: "FontManager", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "\(name)：不支持的字体格式（仅 ttf / otf / ttc）"])
         }
-        let dest = YUEFileLocations.fonts.appendingPathComponent(source.lastPathComponent)
-        if FileManager.default.fileExists(atPath: dest.path) {
-            try FileManager.default.removeItem(at: dest)
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        let fm = FileManager.default
+        let dir = YUEFileLocations.fonts
+        let tmp = dir.appendingPathComponent(".tmp881-" + UUID().uuidString + "." + source.pathExtension.lowercased())
+        defer { try? fm.removeItem(at: tmp) }
+        do { try fm.copyItem(at: source, to: tmp) } catch {
+            throw NSError(domain: "FontManager", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "\(name)：复制失败（\(error.localizedDescription)）"])
         }
-        try FileManager.default.copyItem(at: source, to: dest)
+        // 先在临时文件上验证可识别且能注册，旧文件此时还没动
+        let probed = register(tmp)
+        if probed.isEmpty {
+            throw NSError(domain: "FontManager", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "\(name)：字体文件无法识别"])
+        }
+        let dest = dir.appendingPathComponent(name)
+        do {
+            if fm.fileExists(atPath: dest.path) {
+                _ = try fm.replaceItemAt(dest, withItemAt: tmp)
+            } else {
+                try fm.moveItem(at: tmp, to: dest)
+            }
+        } catch {
+            throw NSError(domain: "FontManager", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "\(name)：保存失败（\(error.localizedDescription)）"])
+        }
         let entries = register(dest)
-        if entries.isEmpty {
-            try? FileManager.default.removeItem(at: dest)
-            throw NSError(domain: "FontManager", code: 2, userInfo: [NSLocalizedDescriptionKey: "字体文件无法识别"])
-        }
+        let final = entries.isEmpty ? probed : entries
         lock.lock()
-        importedFonts.removeAll { e in entries.contains { $0.name == e.name } }
-        importedFonts.append(contentsOf: entries)
+        importedFonts.removeAll { e in final.contains { $0.name == e.name } }
+        importedFonts.append(contentsOf: final)
         lock.unlock()
-        return entries
+        return final
     }
 
     /// 可选字体：系统 + 内置中文字体 + 导入字体

@@ -26,7 +26,7 @@ struct HarkPlayerApp: App {
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 800 << 20)
         _ = AppActivity.shared
         MPVGuard.checkLastRun()
-        Task { @MainActor in KeyboardIdle.shared.start(); LibrarySync.shared.start(); AutoScan.shared.start(); AudiobookListenLog.shared.start(); ICloudFolderSync874.shared.start874() }     // 1.23.272 有声书今日收听统计（只观察播放器）；874 iCloud 文件夹同步恢复授权+启动拉取
+        Task { @MainActor in KeyboardIdle.shared.start(); AutoScan.shared.start(); AudiobookListenLog.shared.start(); ICloudFolderSync874.shared.start874() }     // 1.23.272 有声书今日收听统计（只观察播放器）；874 iCloud 文件夹同步恢复授权+启动拉取
     }
 
     var body: some Scene {
@@ -68,10 +68,20 @@ struct HarkPlayerApp: App {
             .sheet(item: $catPick.pick) { CategorySheet(pick: $0) }
             .tint(.white) // 1.23.447 粉只留随机/收藏/正在播放等重点，全局控件中性
             // 1.23.254 原 YueApp 的 onOpenURL：「用 Hark 影音打开」/ 共享来的 txt、epub、pdf 导入「阅」书库
+            // 881 文档类型补齐音频/视频/漫画/字幕歌词后，非电子书走添加本地文件同一入口
+            // （复制进本机文件 + 重扫各库，结果进 LocalImportCenter875，文件源页弹窗呈现）
             .onOpenURL { url in
-                guard url.isFileURL, ["txt", "epub", "pdf"].contains(url.pathExtension.lowercased()) else { return }
-                YUEBridge.start()
-                YUEBridge.library.importBooks([url])
+                guard url.isFileURL else { return }
+                if ["txt", "epub", "pdf"].contains(url.pathExtension.lowercased()) {
+                    YUEBridge.start()
+                    YUEBridge.library.importBooks([url])
+                } else if !LocalImportCenter875.shared.importing {
+                    LocalImportCenter875.shared.importing = true
+                    Task { @MainActor in
+                        LocalImportCenter875.shared.message = await LocalFileImport821.handleAsync828([url])
+                        LocalImportCenter875.shared.importing = false
+                    }
+                }
             }
         }
     }

@@ -1,3 +1,19 @@
+## 1.23.881 (1065)
+
+- 881 全修本地添加文件自查 High8/Medium~10/Low~8（本地攒批不出包，叠880，用户选全修）。核心重写 LocalFileImport821：按类型分流 Documents/本机导入/{音乐,有声书,影视,漫画,字幕歌词封面,直播源} 并登记各库真扫范围（音乐/有声书 MusicStore、影视 LibraryStore、漫画 ReadingStore、电子书阅导入 await 真结果），结果逐行明说进了哪个库；不支持格式（mobi/azw3/kepub/7z/docx/未知/文件夹/隐藏）逐个明说不复制，m3u 建直播订阅、opml 真订阅播客、字体真导入阅读字体、sidecar 配上同名主文件放同目录真配上没配上明说、sup/idx/sub 明说不支持、双扩展名/txt字幕/sample 分别处理说明。同名更新比大小+SHA256 同内容跳过不同原子替换（编号增殖消除），新 lrc/ttml 失效歌词缓存补857洞。拷贝临时件+coordinator+分块可取消+空间预检+后台保活+失败报文件名原因；遮罩改 fullScreenCover 盖顶栏底栏、第二批排队合并弹窗、结果 presenter 不在场暂存标上次结果、sheet 开着等关再弹、859 延时呈现竞态重试补开。Music 扫库忙排队重试不丢、CUE 分轨配歌词、封面格式十一格式全仓归一（heic/heif）。电子书导入 completion 回调+并发同书去重+结果带文件名；漫画导入去重+并发上限2+坏文件失败记录不反复重试+拖放副本清理；ReadingLocalImport 内容校验（zip没图/epub缺OPF/pdf坏/分卷RAR明说）；播客OPML session 离页不丢+添加中禁换批+进度分母锁定；字幕/阅读字体与朗读BGM 临时文件验证后替换失败不毁原有+后台+多选逐个反馈，调用点（阅读页/设置/声音页/漫画页）取消静默失败明说；电台M3U后台读空文件明说。Low：来源计数排除本机源「还没有文件源」可达、AddSourceSheet 回调改必填防假按钮、Info.plist 文档类型补音频/视频/漫画/字幕歌词+onOpenURL 非电子书走同一导入入口（原静默丢）、iPad 文件源拖放导入、message 死参数删净。删：旧平铺Documents根+编号逻辑、rescan821全库重扫、旧overlay、message死参数链、Music旧FileKinds.image、ReadingHomeView整页及级联死代码15个（1630→196行，全仓无挂载核实）、AddSourceSheet默认空闭包、两处旧封面扩展名集。未根治：直播file://订阅未真机验且存绝对路径重装失效、选择器收起间隙遮罩可能被sheet挡、同名替换影视元数据刷新未验、电子书解析无取消、漫画旧书无sourceKey去重可能漏、瞬时失败记入漫画失败表靠手动重试。未编译未真机验。
+
+## 1.23.880 (1064)
+
+- 880 删旧网盘快照同步、只留 iCloud 同步（本地攒批不出包；用户指令取消以前的同步）。删：LibrarySync 协调器整套（网盘 .harkplayer 快照/用户状态读写、主盘、写入间隔）、DriveSnapshot/UserStateFile、DAV/SMB/CloudSyncIO 快照 IO、SyncDrive.io、MusicUserState+export/import、设置页网盘快照区/支持的网盘页/播放记录主盘/立即同步旧 UI、启动与各处调用点（扫库 covers 短路、加源读快照、音乐变更通知）。留：SyncDrive 身份/打包（iCloud 复用）、CloudSync 账号解析与 ops（DriveSave 字幕歌词存回网盘）、Pan115SyncIO 上传（DriveSave）、.harkplayer 旧文件夹扫库跳过。网盘播放/扫库本身不动，新源直接增量扫描。iCloud 查修：书签改存用户亲选文件夹+子目录名另存（旧存 HarkPlayer 子目录 minimalBookmark，重启后授权可能拿不到、文件夹在却报不见了/写不进去），restore 按子目录拼根、stale 刷新仍存亲选夹；文件夹选择器失败明说不静默；页脚文案删旧快照停用/恢复。空文件夹首选路径核过：建 HarkPlayer 子目录+repository.json 校验+清 hash+开关开+立即 syncNow 首写 Devices 文件，状态文案属实。未编译未真机验。
+
+## 1.23.879 (1063)
+
+- 879 影视 PiP 静帧有声修复（本地攒批不出包；用户真机视频桌面小窗画面不动有声，873 明说未知项证实冻结）。根因：MPV gpu-next/MoltenVK 后台 GPU 被 iOS 停，VO flip 堵死、screenshot-raw 取不到新帧，SamplePiP 只能停喂保最后一帧（帧带字幕=前台 view 拷贝）。改：进 PiP（按钮/自动 willStart）MPV 运行时切 vo=avfoundation（MPVKit 自带，直喂小窗 AVSampleBufferDisplayLayer、后台照常出帧，composite-osd=yes 字幕烧进小窗帧），我方停喂不抢 layer；出 PiP/关播放页切回 gpu-next（DV/HDR libplacebo 全屏不变）。0.8 秒校验 current-vo，没切成自动回退旧喂帧+静帧明说，不假装。VLC 无直喂路径仍静帧明说不变。未编译未真机验；不保证：运行时 wid/vo 切换在当前 MPVKit 构建是否生效、自动 PiP 划回桌面时切换时机、avfoundation VO 的 HDR/字幕样式与 gpu-next 差异。
+
+## 1.23.878 (1062)
+
+- 878 电台播放页没频率也显示表盘+黄铜旋钮（本地攒批不出包；用户真机截图 BCC中广流行 无频率表盘旋钮整段隐藏、紫色字母占位、页面空）。无频率表盘刻度照画不标 88–108 数字（不造假频率），收藏台按列表位置均匀落点、指针停当前台，拖动吸附收藏台逻辑不变；单台旋钮照显示但不可拖、防松手重播当前台；布局恒按有表盘口径（台标封顶340）。无台标占位弃字母色块，改 SwiftUI 绘制复古收音机（天线/木纹机身/喇叭格栅/表盘窗/双旋钮，明示占位不冒充台标）。收藏全有频率才按真频率落点标数字，混着没频率台整表盘改列表位置落点（否则有频率台上拖表盘够不到没频率台）；单台表盘只显不拖、旋钮指针居中与表盘针一致。字号锁定。未编译未真机验。
+
 ## 1.23.877 (1061) 编译修复 878
 
 - CI 443 唯一错误 LiveGuide867.swift:93 type-check 超时：拆 LiveGuide867 body/节目块、LiveTVPlayer816 body 处理、RadioNowPlayingView 表盘、ICloudFolderSync874 设置分区为命名子视图，版式数值不变。CI 444/445 排队约15分钟未取得 runner 失败（infra），本条再次重触发。

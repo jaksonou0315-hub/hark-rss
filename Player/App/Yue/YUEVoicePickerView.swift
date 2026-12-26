@@ -175,7 +175,12 @@ struct YUEVoicePickerView: View {
                     content
                 }
             }
-            .safeAreaInset(edge: .bottom) { footer }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 0) {
+                    bgmStatus881   // 881 背景音乐导入中/成功/失败明说（ReadingBGM.shared）
+                    footer
+                }
+            }
             .navigationTitle("声音")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -195,7 +200,16 @@ struct YUEVoicePickerView: View {
             if phase == .active { refresh795() }   // 795 去设置下载人声回来，引导卡/列表立刻刷新
         }
         .fileImporter(isPresented: $showBGMImporter661, allowedContentTypes: [.audio]) { r in
-            if case .success(let u) = r { bgm661.importFile(u) }
+            switch r {
+            case .success(let u):
+                bgm661.importFile(u)   // 881 结果写回 bgm661.importError881/importMessage881，状态行显示
+            case .failure(let e):
+                // 881 用户取消静默；选择器真失败明说
+                if !isReadingImportCancel881(e) {
+                    bgm661.importError881 = "导入失败：\(e.localizedDescription)"
+                    bgm661.importMessage881 = nil
+                }
+            }
         }
     }
 
@@ -420,6 +434,27 @@ struct YUEVoicePickerView: View {
 
     // MARK: 底部固定行：定时 / 循环 / 背景音乐 / 跟读
 
+    /// 881 背景音乐导入状态行：导入中转圈、失败红字（带文件名）、成功明说已开启；
+    /// 无状态时不占高。数据在 ReadingBGM.shared（bgm661 已 ObservedObject 订阅）
+    @ViewBuilder private var bgmStatus881: some View {
+        if bgm661.importing881 {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("正在导入背景音乐…").font(.caption).foregroundStyle(subInk)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).padding(.top, 8)
+        } else if let e = bgm661.importError881 {
+            Text(e).font(.caption).foregroundStyle(.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).padding(.top, 8)
+        } else if let m = bgm661.importMessage881 {
+            Text(m).font(.caption).foregroundStyle(subInk)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).padding(.top, 8)
+        }
+    }
+
     private var footer: some View {
         HStack(spacing: 8) {
             footerMenu("moon.zzz", narrator.sleepRemaining > 0 ? sleepText
@@ -433,7 +468,8 @@ struct YUEVoicePickerView: View {
                     ForEach(YUENarrator.LoopMode.allCases) { Text($0.rawValue).tag($0) }
                 }
             }
-            footerMenu("music.note", bgm661.on && bgm661.file != nil ? "背景音乐·开" : "背景音乐·关") {
+            footerMenu("music.note", bgm661.importing881 ? "背景音乐·导入中"
+                       : (bgm661.on && bgm661.file != nil ? "背景音乐·开" : "背景音乐·关")) {
                 if let f = bgm661.file {
                     Button { bgm661.on.toggle() } label: {
                         Label(bgm661.on ? "关闭背景音乐" : "开启背景音乐", systemImage: bgm661.on ? "checkmark" : "music.note")

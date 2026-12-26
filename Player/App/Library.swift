@@ -380,7 +380,6 @@ final class LibraryStore: ObservableObject {
     }
     private func save() {
         guard loaded else { saveWanted = true; return }
-        LibrarySync.shared.noteLibraryChange()
         guard saveTask == nil else { return }
         saveTask = Task { @MainActor [weak self] in
             // while scanning / matching the library changes every few seconds; rewriting the whole JSON each time
@@ -424,11 +423,7 @@ final class LibraryStore: ObservableObject {
         }) else { return }      // already in the library, or inside a library folder
         folders.append(LibraryFolder(sourceId: source.id, dir: dir, title: "\(source.name) · \(dir.name)"))
         save()
-        Task {
-            // 多设备同步: the drive's snapshot already holds this folder → no listing at all (115 风控)
-            if await LibrarySync.shared.covers(source: source, dir: dir) { return }
-            await scan(force: false)   // delta pass: only the new folder has never been listed
-        }
+        Task { await scan(force: false) }   // 880 旧快照 covers 已删，直接增量扫描
     }
 
     /// Whole drive as one library folder (used by 自动扫描).
@@ -438,10 +433,7 @@ final class LibraryStore: ObservableObject {
         root.meta["root"] = "1"
         folders.append(LibraryFolder(sourceId: source.id, dir: root, title: "\(source.name) · 全部"))
         save()
-        Task {
-            if await LibrarySync.shared.covers(source: source, dir: nil) { return }
-            await scan()
-        }
+        Task { await scan() }
     }
 
     /// 791 自动扫描关闭保存时撤下整盘 root（收藏的文件夹保留）；root 只由自动扫描加入。

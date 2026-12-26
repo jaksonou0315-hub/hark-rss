@@ -68,8 +68,7 @@ final class SourceStore: ObservableObject {
         }
         providers[s.id] = nil
         save()
-        // 多设备同步: a drive just added / logged in → read its snapshot (whole library, no scan)
-        if s.isLoggedIn && !wasLoggedIn { LibrarySync.shared.sourceAdded(s) }
+        _ = wasLoggedIn   // 880 旧网盘快照同步已删，新源直接扫库
     }
 
     /// Called by providers when tokens are refreshed: keeps the cached provider.

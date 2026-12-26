@@ -382,6 +382,13 @@ final class MPVCore: @unchecked Sendable {
     }
 
     func set(_ k: String, _ v: String) { if let h = handle { mpv_set_property_string(h, k, v) } }
+    /// 879 运行时换 wid（vo 切换时指向新 layer）；旧 mpv 不认运行时 wid 时由上层 current-vo 校验兜底回退
+    func setWid879(_ layer: CALayer) {
+        guard let h = handle else { return }
+        var l = Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
+        mpv_set_property(h, "wid", MPV_FORMAT_INT64, &l)
+    }
+    var currentVO879: String? { getString("current-vo") }
     func getString(_ k: String) -> String? {
         guard let h = handle, let c = mpv_get_property_string(h, k) else { return nil }
         defer { mpv_free(c) }
@@ -485,6 +492,32 @@ final class MPVEngine: MediaEngine {
     private let core: MPVCore
     func pipFrame() -> CGImage? { core.rawFrame() }
     private var opened = false
+    /// 879 PiP 期间 VO 已切 avfoundation（直喂小窗 AVSampleBufferDisplayLayer）
+    private(set) var pipVO879 = false
+
+    /// 879 根因：gpu-next/MoltenVK 后台 GPU 被 iOS 停，VO flip 堵死、screenshot-raw 取不到新帧，
+    /// 小窗只能停喂保最后一帧（真机证实静帧有声）。MPVKit 自带 vo_avfoundation 直喂
+    /// AVSampleBufferDisplayLayer、后台照常出帧。进 PiP 切它、出 PiP 切回 gpu-next（DV/HDR
+    /// libplacebo 只在全屏需要）。composite-osd=yes 字幕烧进小窗帧（与旧拷贝帧一致）且走
+    /// HDR metadata 路径。切换后上层延时校验 current-vo，不成自动回退旧静帧明说路径。
+    func switchToPiPVO879(layer: CALayer) {
+        guard !pipVO879 else { return }
+        pipVO879 = true
+        MPVLog.write("879 pip vo -> avfoundation")
+        core.set("vo", "null")
+        core.setWid879(layer)
+        core.set("vo", "avfoundation")
+        core.set("avfoundation-composite-osd", "yes")
+    }
+    func restoreMainVO879() {
+        guard pipVO879 else { return }
+        pipVO879 = false
+        MPVLog.write("879 pip vo -> gpu-next, current-vo=\(core.currentVO879 ?? "nil")")
+        core.set("vo", "null")
+        core.setWid879(mview.metalLayer)
+        core.set("vo", "gpu-next")
+    }
+    var voIsAvfoundation879: Bool { core.currentVO879 == "avfoundation" }
 
     init() {
         mview.backgroundColor = .black

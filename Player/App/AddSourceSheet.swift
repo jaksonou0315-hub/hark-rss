@@ -27,7 +27,7 @@ extension SourceKind {
 struct AddSourceSheet: View {
     var onPick: (SourceKind) -> Void
     var onManage: () -> Void
-    var onLocalFiles859: () -> Void = {}   // 859 只记意图，外层 onDismiss 后开选择器
+    var onLocalFiles859: () -> Void   // 859 只记意图，外层 onDismiss 后开选择器；881 必填，删默认空闭包防假按钮
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = SourceStore.shared
     @State private var inDrives831 = false   // 831 连接网盘改同弹窗内切换（原 NavigationLink 推页）
