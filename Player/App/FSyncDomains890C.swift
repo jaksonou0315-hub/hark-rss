@@ -260,7 +260,7 @@ private enum FSyncDomains890C {
         }
         for k in map.keys.sorted() {
             mix(k)
-            mix(map[k] ?? nil ?? "\u{0}tombstone")
+            mix((map[k] ?? nil) ?? "\u{0}tombstone")
         }
         for s in SourceStore.shared.sources {
             mix(s.id.uuidString)

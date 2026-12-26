@@ -1036,8 +1036,9 @@ final class PlayerController: NSObject, ObservableObject {
             return
         }
         let ambiguous = onlineWarning888(first)?.hasPrefix("ambiguous:") ?? false
-        await loadOnline(first, saveToDrive888: !ambiguous, auto888: true,
-                         successSuffix888: ambiguous ? "（自动匹配，标题未标注集数，可能错集）" : "（自动匹配）")
+        await loadOnline(first, saveToDrive888: !ambiguous,
+                         successSuffix888: ambiguous ? "（自动匹配，标题未标注集数，可能错集）" : "（自动匹配）",
+                         auto888: true)
     }
 
     func loadOnline(_ s: OnlineSubtitle, saveToDrive888: Bool = true, successSuffix888: String = "",

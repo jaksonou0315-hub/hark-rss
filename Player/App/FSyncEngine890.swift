@@ -917,9 +917,9 @@ actor FSyncIO890 {
         var result: Result<T, Error>?
         let c = NSFileCoordinator(filePresenter: nil)
         if writing {
-            c.coordinate(writingItemAt: url, options: .forReplacing, error: &coordError) { result = Result { try body($0) } }
+            c.coordinate(writingItemAt: url, options: .forReplacing, error: &coordError) { (u: URL) in result = Result { try body(u) } }
         } else {
-            c.coordinate(readingItemAt: url, options: [], error: &coordError) { result = Result { try body($0) } }
+            c.coordinate(readingItemAt: url, options: [], error: &coordError) { (u: URL) in result = Result { try body(u) } }
         }
         if let coordError { throw coordError }
         guard let result else { throw FSyncError890.folderUnavailable }

@@ -1,3 +1,7 @@
+## 1.23.896 (1080)
+
+- 896 编译修复（895 run 51955665978 十条）：store 补 deletePayload890 墓碑、YUEReadingStats.key nonisolated、String?? 解包、NSFileCoordinator 闭包参数显式 URL、MusicAdaptive889 @MainActor、loadOnline 参数顺序。布局颜色功能不变。
+
 ## 1.23.895 (1079)
 
 - 895 FolderSync 自查全修（本地攒批不出包，叠894；Critical6+High10+Medium+Low 全修）。引擎串行队列+世代号，import 先 collect 本地再 merge、只 apply 真变化域、apply 期触发排队；整类删光可传播不复活；身份键脱敏不带内嵌密码、改 host 清全部秘密、脱敏表补全；登录域默认关不导入不导出并 purge，关域/disconnect 撤回持久对账重试、旧874/875残留检测清理；关域清记录重开 rebaseline；顺序独立条目不 bump 全体、live 交叉键去首线路 URL 孤儿迁移、双边改按新旧、撞键消歧不打墓碑、apply 签名竞态、墓碑时间守卫、单条解码逐条跳过、stats epoch 重置/剪枝防乒乓、library 删除传播+pendingAlign 设置页计数、选择器在途/呈现失败、漫画取消静默、初始化降级不崩、书签校验、未下载不报已同步、后台导出保护、counter 溢出防护、死代码删（store 泛型/meta、旧钩子、全量 applyMerged）。已知限制：stats 重置显示值降不下来（业务层无降值接口）、墨与纸本机库无即时触发、collect counter 为收集时刻、别台旧目录非登录文件只提示不删。未编译未真机双设备验。

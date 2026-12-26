@@ -293,7 +293,7 @@ final class FSyncBridge890: ObservableObject {
                 try? engine.store.putPayload890(payload, domain: domain.rawValue, id: id)
             }
             for item in aliveExisting where current[item.id] == nil {
-                try? engine.store.delete(domain: domain.rawValue, id: item.id)
+                try? engine.store.deletePayload890(domain: domain.rawValue, id: item.id)
             }
         }
     }

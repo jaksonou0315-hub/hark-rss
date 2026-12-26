@@ -84,6 +84,11 @@ final class FSyncLocalStore890 {
         try write(domain: domain, id: id, payload: payload)
     }
 
+    /// 896：墓碑删除（payload=nil），桥接 collect 用
+    func deletePayload890(domain: String, id: String) throws {
+        try write(domain: domain, id: id, payload: nil)
+    }
+
     /// 890 登录域关闭撤回：清本机该域记录（不打墓碑，别台已登录不受影响）
     func purgeDomain890(_ domain: String) throws {
         try queue.sync {

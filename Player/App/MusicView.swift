@@ -7,6 +7,7 @@ import SwiftUI
 // 新公式：列数 = max(手机列数, floor((宽+间距)/(最小格宽+间距)))，随宽连续增列，
 // 手机宽（内容 ≈408）逐项验算与旧版一致（专辑 2 / 格子 3 / 歌手 4 / MV 2 / 文件夹 2）。
 // 播放页 / 歌手 / 专辑详情仍走 MusicLayout 原口径，本批不动。
+@MainActor
 enum MusicAdaptive889 {
     /// 还没量到宽（首帧）用窗口宽兜底，避免 iPad 首帧先按手机列数闪一下
     static func eff(_ width: CGFloat) -> CGFloat {
