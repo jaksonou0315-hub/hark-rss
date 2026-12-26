@@ -1375,9 +1375,40 @@ final class ICloudFolderSync874: ObservableObject {
 
 // MARK: - 874 设置 › 多设备同步 顶部 iCloud 区（按预览图，白底 758 口径、字号锁定）
 
+/// 882 选同步文件夹走 UIKit 原地打开，不用 SwiftUI fileImporter：
+/// fileImporter 是拷贝导入语义（asCopy），选文件夹时进空文件夹点「打开」
+/// 没反应、选择器不收起（用户真机视频）；目录授权的正规路是
+/// UIDocumentPickerViewController(forOpeningContentTypes:[.folder], asCopy:false)，
+/// 回 security-scoped URL 再存 bookmark（同 Player.swift SubFilePicker 呈现法）。
+@MainActor
+final class FolderPicker882: NSObject, UIDocumentPickerDelegate {
+    private static var current882: FolderPicker882?
+    private let onPick882: (URL) -> Void
+    private init(_ f: @escaping (URL) -> Void) { onPick882 = f }
+
+    /// 呈现失败（找不到顶层 VC）返回 false，调用方明说不静默
+    static func present882(_ f: @escaping (URL) -> Void) -> Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let root = (scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first)?.rootViewController else { return false }
+        var top = root
+        while let p = top.presentedViewController, !p.isBeingDismissed { top = p }
+        let picker = FolderPicker882(f)
+        current882 = picker
+        let vc = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        vc.delegate = picker
+        vc.allowsMultipleSelection = false
+        top.present(vc, animated: true)
+        return true
+    }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if let u = urls.first { onPick882(u) }
+        Self.current882 = nil
+    }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { Self.current882 = nil }
+}
+
 struct ICloudSyncSection874: View {
     @ObservedObject private var sync = ICloudFolderSync874.shared
-    @State private var picking874 = false
 
     // 878 编译修复：body 拆命名分区，防 type-check 超时
     var body: some View {
@@ -1388,14 +1419,15 @@ struct ICloudSyncSection874: View {
                 statusSection874
             }
         }
-        .fileImporter(isPresented: $picking874, allowedContentTypes: [.folder]) { result in
-            switch result {
-            case .success(let url):
-                Task { await sync.connect874(picked: url) }
-            case .failure(let e):
-                // 880 选文件夹失败明说，不静默（取消不走 failure）
-                sync.notePickError880(e)
-            }
+    }
+
+    private func pickFolder882() {
+        let ok = FolderPicker882.present882 { url in
+            Task { await sync.connect874(picked: url) }
+        }
+        if !ok {
+            sync.notePickError880(NSError(domain: "HarkPlayer", code: 882,
+                                          userInfo: [NSLocalizedDescriptionKey: "文件夹选择器打不开，请重试"]))
         }
     }
 
@@ -1407,13 +1439,13 @@ struct ICloudSyncSection874: View {
                                   isOn: Binding(
                                     get: { sync.enabled874 },
                                     set: { on in
-                                        if on && !sync.hasFolder874 { picking874 = true }
+                                        if on && !sync.hasFolder874 { pickFolder882() }
                                         else { sync.setEnabled874(on) }
                                     }))
                 if sync.hasFolder874 || sync.error874 != nil {
                     PlainRow687(title: sync.folderLabel874.isEmpty ? "同步文件夹" : sync.folderLabel874,
                                 subtitle: sync.error874) {
-                        Button(sync.error874 == nil ? "更换" : "重新选择") { picking874 = true }
+                        Button(sync.error874 == nil ? "更换" : "重新选择") { pickFolder882() }
                             .font(.system(size: SettingsMetrics.valueSize))
                             .foregroundStyle(.blue)
                     }

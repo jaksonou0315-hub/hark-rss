@@ -309,7 +309,7 @@ struct ImportJobsCard: View {
 
 // MARK: - 书架（Apple Books 式木纹书架）
 
-enum ImportPicker { case files, folder }
+enum ImportPicker { case files }   // 882 folder 改走 UIKit 原地选（fileImporter 拷贝语义选文件夹点打开没反应）
 
 
 /// 1.23.461 漫画背景用用户找到的原图（MangaPaperBg，1125×2438），
@@ -663,7 +663,7 @@ struct ShelfView: View {
         // WebDAV 不再用 isPresented destination（同样会同栈重复），入口改直接 NavigationLink 推页。
         .modifier(MangaBookRoute486(enabled: mode470 == .home))
         .fileImporter(isPresented: Binding(get: { picker != nil }, set: { if !$0 { picker = nil } }),
-                      allowedContentTypes: picker == .folder ? [.folder] : Importer.fileTypes,
+                      allowedContentTypes: Importer.fileTypes,
                       allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
@@ -800,7 +800,7 @@ struct ShelfView: View {
                     VStack(spacing: 0) {
                         sheetRow576("doc", "从「文件」导入", value: nil) { showTopMenu576 = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { picker = .files } }   // 623 等 sheet 收完再弹 fileImporter
                         sheetSep576
-                        sheetRow576("folder", "导入图片文件夹", value: nil) { showTopMenu576 = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { picker = .folder } }
+                        sheetRow576("folder", "导入图片文件夹", value: nil) { showTopMenu576 = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { pickComicFolder882() } }
                         sheetSep576
                         // 623 系统 sheet 内无导航栈，改关弹窗后 destination 推页
                         Button {
@@ -1510,6 +1510,15 @@ struct ShelfView: View {
         .hit44(2)
     }
 
+    /// 882 图片文件夹走 UIKit 原地打开选文件夹（同 iCloud 同步 882），
+    /// Importer.make 内 startAccessing 读图拷贝；呈现失败明说
+    private func pickComicFolder882() {
+        let ok = FolderPicker882.present882 { url in
+            library.importItems([url], source: "文件")
+        }
+        if !ok { importPickError881 = "导入失败：文件夹选择器打不开，请重试" }
+    }
+
     private var emptyState: some View {
         VStack(spacing: 14) {
             Image(systemName: "books.vertical").font(.system(size: 38)).foregroundStyle(Ink.line)
@@ -1517,7 +1526,7 @@ struct ShelfView: View {
             Text("ZIP / CBZ · RAR / CBR · EPUB · PDF · 图片文件夹").font(Ink.caption).foregroundStyle(Ink.muted)
             VStack(spacing: 10) {
                 importButton("从「文件」导入", "doc", filled: true) { picker = .files }
-                importButton("导入图片文件夹", "folder") { picker = .folder }
+                importButton("导入图片文件夹", "folder") { pickComicFolder882() }
                 NavigationLink { WebDAVServersView() } label: {
                     Label("从 WebDAV 导入", systemImage: "externaldrive.connected.to.line.below").font(Ink.headline)
                         .foregroundStyle(Ink.ink)

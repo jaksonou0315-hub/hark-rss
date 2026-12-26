@@ -43,7 +43,10 @@ final class LocalImportCenter875: ObservableObject {
     private var presenters875: [UUID] = []
     var topPresenter875: UUID? { presenters875.last }
     func register875(_ id: UUID) {
-        if !presenters875.contains(id) { presenters875.append(id) }
+        // 883 最近出现的最上层：重复出现（切 tab 回来/pop 回根）移到末尾，
+        // 免得遮罩/结果弹窗门控在已不在场的旧 presenter 上、导入了却什么都不显示
+        presenters875.removeAll { $0 == id }
+        presenters875.append(id)
         // 881 暂存结果等到回文件源才弹：标明是上次导入结果，不冒充刚导入的
         if messageStale881, let m = message, !m.hasPrefix("上次导入结果") {
             message = "上次导入结果：\n" + m
@@ -665,6 +668,51 @@ enum LocalFileImport821 {
     }
 }
 
+/// 883 本地文件选择器（UIKit 顶层呈现，asCopy 拷贝导入语义与旧 fileImporter 一致：
+/// 回的是 App 沙盒临时副本 URL，可直接读；多选 .item 全格式，分流/不支持判定在导入核心）
+final class LocalFilePicker883: NSObject, UIDocumentPickerDelegate {
+    @MainActor private static var current883: LocalFilePicker883?
+    private let onPick883: ([URL]) -> Void
+    private init(_ f: @escaping ([URL]) -> Void) { onPick883 = f }
+
+    @MainActor static func present883(_ f: @escaping ([URL]) -> Void, onFail883: @escaping () -> Void) {
+        present883(attempt: 0, f, onFail883: onFail883)
+    }
+    @MainActor private static func present883(attempt: Int, _ f: @escaping ([URL]) -> Void,
+                                   onFail883: @escaping () -> Void) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let root = (scenes.flatMap(\.windows).first { $0.isKeyWindow }
+                          ?? scenes.first?.windows.first)?.rootViewController else {
+            onFail883(); return
+        }
+        var top = root
+        while let presented = top.presentedViewController, !presented.isBeingDismissed {
+            top = presented
+        }
+        // 添加来源 sheet 还在收起动画里：等它收净再呈现，免得 present 被系统吞掉
+        if top.isBeingDismissed || top.transitionCoordinator != nil {
+            guard attempt < 10 else { onFail883(); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                present883(attempt: attempt + 1, f, onFail883: onFail883)
+            }
+            return
+        }
+        let picker = LocalFilePicker883(f)
+        current883 = picker
+        let vc = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        vc.delegate = picker
+        vc.allowsMultipleSelection = true
+        top.present(vc, animated: true)
+    }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        let f = onPick883
+        Task { @MainActor in f(urls); Self.current883 = nil }
+    }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        Task { @MainActor in Self.current883 = nil }
+    }
+}
+
 struct LocalFileImportModifier821: ViewModifier {
     @Binding var picking: Bool
     @Binding var importing859: Bool   // 859 导入中进度（后台复制期间显示）
@@ -674,9 +722,15 @@ struct LocalFileImportModifier821: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
-                switch r {
-                case .success(let urls):
+            // 883 不再用 SwiftUI fileImporter：它与同页 fullScreenCover/alert 叠挂在
+            // TabView+sheet 层级里呈现冲突，用户真机选好 m4a 点「打开」没反应、
+            // 选择器不收起（881 已装仍不行，与 882 文件夹选择器同病；Player.swift
+            // 字幕导入早有 fileImporter 在面板里丢回调的先例）。改 UIKit 顶层呈现
+            // UIDocumentPicker(asCopy:true)，delegate 直达导入，取消静默、打不开明说。
+            .onChange(of: picking) { _, on in
+                guard on else { return }
+                picking = false
+                LocalFilePicker883.present883 { urls in
                     guard !urls.isEmpty else { return }
                     // 881 导入进行中再选一批：排队接着跑并在遮罩上明说，不再静默吞
                     if center875.importing {
@@ -684,12 +738,8 @@ struct LocalFileImportModifier821: ViewModifier {
                         return
                     }
                     startImport881(urls)
-                case .failure(let error):
-                    if (error as? CocoaError)?.code == .userCancelled { return }
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 450_000_000)
-                        center875.postMessage881("添加失败：\(error.localizedDescription)")
-                    }
+                } onFail883: {
+                    center875.postMessage881("文件选择器打不开，请重试")
                 }
             }
             // 881 全屏遮罩：旧 overlay 只盖内容区，顶栏＋/底栏仍可点（能切页、再开添加弹窗）；
